@@ -68,6 +68,16 @@ import {
   handleUploadPracticeTrack,
 } from './practice.js';
 import {
+  handleCreateWorksheet,
+  handleDeleteWorksheet,
+  handleListClassWorksheets,
+  handleStudentGetWorksheet,
+  handleStudentListWorksheets,
+  handleStudentSubmitWorksheet,
+  handleUpdateWorksheet,
+  handleWorksheetResults,
+} from './worksheets.js';
+import {
   handleDeleteSubmission,
   handleDeleteSubmissionAudio,
   handleExportGradebookCsv,
@@ -304,6 +314,29 @@ async function route(request, env) {
   }
   if (method === 'GET' && path === '/api/student/practice-tracks') {
     return withStudent(request, env, auth => handleStudentListPracticeTracks(request, env, auth));
+  }
+
+  // Theory worksheets (questions are rebuilt and graded on the server)
+  if ((m = path.match(/^\/api\/classes\/([^/]+)\/worksheets$/))) {
+    const classId = decodeSeg(m[1]);
+    if (method === 'GET') return withTeacher(request, env, auth => handleListClassWorksheets(request, env, auth, classId));
+    if (method === 'POST') return withTeacher(request, env, auth => handleCreateWorksheet(request, env, auth, classId));
+  }
+  if ((m = path.match(/^\/api\/worksheets\/([^/]+)$/))) {
+    const wsId = decodeSeg(m[1]);
+    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateWorksheet(request, env, auth, wsId));
+    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteWorksheet(request, env, auth, wsId));
+  }
+  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results$/))) {
+    return withTeacher(request, env, auth => handleWorksheetResults(request, env, auth, decodeSeg(m[1])));
+  }
+  if (method === 'GET' && path === '/api/student/worksheets') {
+    return withStudent(request, env, auth => handleStudentListWorksheets(request, env, auth));
+  }
+  if ((m = path.match(/^\/api\/student\/worksheets\/([^/]+)$/))) {
+    const wsId = decodeSeg(m[1]);
+    if (method === 'GET') return withStudent(request, env, auth => handleStudentGetWorksheet(request, env, auth, wsId));
+    if (method === 'POST') return withStudent(request, env, auth => handleStudentSubmitWorksheet(request, env, auth, wsId));
   }
 
   // /api/classes/:classId/gradebook & /api/classes/:classId/gradebook.csv

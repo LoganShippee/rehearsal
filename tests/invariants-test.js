@@ -36,6 +36,11 @@ const jsFiles = [
   'web/settings.js',
   'web/score.js',
   'web/tools.js',
+  'web/ws-format.js',
+  'web/ws-gens.js',
+  'web/ws-grade.js',
+  'web/ws-render.js',
+  'web/worksheet.js',
   'web/sw.js'
 ];
 for (const f of jsFiles) {

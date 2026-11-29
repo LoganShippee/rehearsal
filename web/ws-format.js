@@ -1,0 +1,95 @@
+'use strict';
+/* Interactive worksheets: the shared format and music-spelling helpers (pure code, no screen).
+   A worksheet is { v:1, title, blocks:[...] }. A block is either a finished question
+   (choice / text / noteName, with its answer) or a generator block { type:'gen', gen, opts }
+   that WS.expand() turns into finished questions from a seed, so each student can get their own set. */
+var WS = globalThis.WS || (globalThis.WS = {});   // shared by the browser and the homework server (which imports this same file)
+
+// Same small random generator for everyone, so the same seed always gives the same worksheet.
+WS.hash = str => {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+};
+WS.rng = seed => {
+  let s = (typeof seed === 'string' ? WS.hash(seed) : seed) >>> 0;
+  const r = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ s >>> 15, s | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+  r.int = (a, b) => a + Math.floor(r() * (b - a + 1));        // whole number from a to b
+  r.pick = arr => arr[Math.floor(r() * arr.length)];
+  r.shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  return r;
+};
+
+// ---------- note spelling. A note is { l:'C'..'B', acc:-2..2, oct }
+WS.LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+WS.LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+WS.pc = n => (((WS.LETTER_PC[n.l] + n.acc) % 12) + 12) % 12;
+WS.accStr = acc => acc === 0 ? '' : acc > 0 ? '#'.repeat(acc) : 'b'.repeat(-acc);
+WS.name = n => n.l + WS.accStr(n.acc);                       // "F#", "Bb" (ASCII, what answers are stored as)
+// "F#" -> "F♯", "Bb" -> "B♭" for display (works on a whole sentence of note names)
+WS.show = s => String(s).replace(/\b([A-G])([#b]{1,2})(?![a-zA-Z])/g, (m, l, a) => l + a.replace(/##/g, '𝄪').replace(/#/g, '♯').replace(/b/g, '♭'));
+WS.vexKey = n => n.l.toLowerCase() + '/' + n.oct;
+
+// Move a note up by `steps` letters (0 = same letter) and `semis` half steps; the spelling follows the letter.
+// Returns null if it would need more than one sharp or flat (too fiddly for a first worksheet).
+WS.above = (n, steps, semis) => {
+  const abs = n.oct * 7 + WS.LETTERS.indexOf(n.l) + steps;
+  const l = WS.LETTERS[((abs % 7) + 7) % 7], oct = Math.floor(abs / 7);
+  let acc = (((WS.pc(n) + semis - WS.LETTER_PC[l]) % 12) + 12) % 12;
+  if (acc > 6) acc -= 12;
+  return Math.abs(acc) > 1 ? null : { l, acc, oct };
+};
+
+// Interval names. Number 1..8; quality P, M, m (kept to the ones students meet first).
+WS.IV_SEMIS = [0, 2, 4, 5, 7, 9, 11, 12];                    // size of the major / perfect version of each number
+WS.IV_PERFECT = [true, false, false, true, true, false, false, true];
+WS.ivSemis = (num, q) => WS.IV_SEMIS[num - 1] + (q === 'm' ? -1 : 0);
+WS.ivName = (num, q) => q + num;                             // "M3", "P5", "m7"
+WS.ivWords = (num, q) => ({ P: 'Perfect', M: 'Major', m: 'Minor' }[q]) + ' ' + ['unison', '2nd', '3rd', '4th', '5th', '6th', '7th', 'octave'][num - 1];
+
+// ---------- key signatures. fifths: -7 (7 flats) .. +7 (7 sharps)
+WS.MAJOR_KEYS = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
+WS.MINOR_KEYS = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
+WS.keyOf = (fifths, minor) => (minor ? WS.MINOR_KEYS : WS.MAJOR_KEYS)[fifths + 7];
+WS.sigWords = f => f === 0 ? 'no sharps or flats' : Math.abs(f) + (f > 0 ? ' sharp' : ' flat') + (Math.abs(f) === 1 ? '' : 's');
+
+// ---------- answers. Students type "f#", "F♯", "bb", "B♭"; all become "F#", "Bb".
+WS.norm = s => {
+  s = String(s == null ? '' : s).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/𝄪/g, '##').replace(/\s+/g, '');
+  return s ? s[0].toUpperCase() + s.slice(1).replace(/B/g, 'b') : '';
+};
+
+// ---------- worksheets
+// Turn generator blocks into finished questions. The seed (e.g. class + student + assignment) decides
+// the questions, so the same student always sees the same sheet and the server can rebuild it.
+WS.expand = (sheet, seed) => {
+  const out = [];
+  for (const b of sheet.blocks || []) {
+    if (b.type !== 'gen') { out.push(b); continue; }
+    const gen = WS.GENS && WS.GENS[b.gen];
+    if (!gen) continue;
+    const r = WS.rng(String(seed) + ':' + b.id);
+    gen(r, b.opts || {}).forEach((q, i) => out.push(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
+  }
+  return out;
+};
+
+WS.validate = sheet => {
+  const errs = [];
+  if (!sheet || sheet.v !== 1 || !Array.isArray(sheet.blocks)) return ['Not a worksheet'];
+  const ids = new Set();
+  sheet.blocks.forEach((b, i) => {
+    if (!b.id || ids.has(b.id)) errs.push('Question ' + (i + 1) + ' needs its own id');
+    ids.add(b.id);
+    if (b.type === 'gen') { if (!WS.GENS || !WS.GENS[b.gen]) errs.push('Unknown question set: ' + b.gen); return; }
+    if (!['choice', 'text', 'noteName'].includes(b.type)) errs.push('Question ' + (i + 1) + ' has an unknown type');
+    if (b.type === 'choice' && (!Array.isArray(b.options) || b.options.length < 2 || !(b.answer >= 0 && b.answer < b.options.length))) errs.push('Question ' + (i + 1) + ' needs choices and an answer');
+    if (b.type !== 'choice' && !b.answer) errs.push('Question ' + (i + 1) + ' needs an answer');
+  });
+  return errs;
+};

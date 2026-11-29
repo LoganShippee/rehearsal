@@ -1,0 +1,48 @@
+/* Interactive worksheets (practice page and, later, homework). Uses the app's --e-* colors; the staff stays white with dark ink. */
+.ws-page { --e-bg: #f5f6f8; --e-panel: #ffffff; --e-text: #1d2330; --e-muted: #6b7385; --e-line: #e3e6ec; --e-accent: #3b6cf6; --e-accent-ink: #fff; --e-soft: #eef2fe; --e-ok: #1b7a2a; --e-bad: #c62828;
+  margin: 0; background: var(--e-bg); color: var(--e-text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+@media (prefers-color-scheme: dark) {
+  .ws-page { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; --e-ok: #5fd37a; --e-bad: #ff7b7b; }
+}
+.ws-page * { box-sizing: border-box; }
+.ws-page button, .ws-page input, .ws-page select { font: inherit; color: inherit; }
+.ws-wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
+.ws-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.ws-top h1 { font-size: 20px; margin: 0; flex: 1; }
+.ws-btn { border: 1px solid var(--e-line); background: var(--e-panel); padding: 8px 14px; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+.ws-btn.primary { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+
+/* picker */
+.ws-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ws-set { text-align: left; border: 2px solid var(--e-line); background: var(--e-panel); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.ws-set b { display: block; font-size: 16px; }
+.ws-set span { color: var(--e-muted); font-size: 13px; }
+.ws-set.on { border-color: var(--e-accent); background: var(--e-soft); }
+.ws-opts { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 14px; }
+.ws-opts label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ws-opts select { padding: 5px 8px; border: 1px solid var(--e-line); border-radius: 6px; background: var(--e-panel); }
+
+/* worksheet */
+.ws-title { font-size: 18px; margin: 0 0 12px; }
+.ws-q { background: var(--e-panel); border: 2px solid var(--e-line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.ws-q.right { border-color: var(--e-ok); }
+.ws-q.wrong { border-color: var(--e-bad); }
+.ws-qhead { display: flex; gap: 10px; align-items: baseline; font-size: 16px; margin-bottom: 8px; }
+.ws-num { font-weight: 700; color: var(--e-muted); min-width: 1.6em; }
+.ws-staff { background: #fff; border: 1px solid var(--e-line); border-radius: 8px; padding: 4px 6px; margin-bottom: 10px; overflow-x: auto; }
+.ws-staff svg { display: block; max-width: 100%; height: auto; }
+.ws-choices, .ws-letters, .ws-accs { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-choice, .ws-letter, .ws-acc, .ws-check, .ws-go { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; touch-action: manipulation; }
+.ws-letter, .ws-acc { min-width: 44px; padding: 10px; font-weight: 600; }
+.ws-notepad { display: flex; flex-direction: column; gap: 8px; }
+.ws-choice.on, .ws-letter.on, .ws-acc.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.ws-yours { color: var(--e-muted); font-size: 14px; }
+.ws-yours b { color: var(--e-text); font-size: 16px; }
+.ws-text { width: 100%; max-width: 320px; padding: 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); }
+.ws-check { margin-top: 10px; padding: 6px 14px; min-height: 36px; font-size: 14px; }
+.ws-fb { min-height: 1.3em; margin-top: 8px; font-size: 14px; color: var(--e-muted); }
+.ws-q.right .ws-fb { color: var(--e-ok); font-weight: 600; }
+.ws-q.wrong .ws-fb { color: var(--e-bad); }
+.ws-foot { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+.ws-go { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; font-weight: 600; }
+.ws-score { font-weight: 600; }

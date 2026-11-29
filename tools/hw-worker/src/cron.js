@@ -92,6 +92,12 @@ export async function runDailyCleanup(env) {
     await env.DB.prepare('DELETE FROM submissions WHERE id = ?').bind(row.id).run();
     testSubmissionsPurged++;
   }
+  // Test Student worksheet tries go after 7 days too (no audio, so one statement does it).
+  const wsTestRes = await env.DB.prepare(
+    `DELETE FROM worksheet_submissions
+     WHERE submitted_at <= ? AND student_id IN (SELECT id FROM students WHERE is_test = 1)`
+  ).bind(now - 7 * DAY_MS).run();
+  testSubmissionsPurged += Number(wsTestRes?.meta?.changes || 0);
 
   return {
     audioScrubbed,

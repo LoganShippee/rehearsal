@@ -806,6 +806,20 @@ export async function handleDeleteStudent(request, env, auth, classId, studentId
   }, 200, request, env);
 }
 
+// Theory worksheet tries belong in the export too: every answer the student turned in and its score.
+async function exportWorksheetSubmissions(env, studentId, classId) {
+  const res = await env.DB.prepare(
+    `SELECT s.id, s.assignment_id, w.title, s.attempt_num, s.answers_json, s.earned, s.possible, s.score_pct, s.submitted_at
+     FROM worksheet_submissions s LEFT JOIN worksheet_assignments w ON w.id = s.assignment_id
+     WHERE s.student_id = ? AND s.class_id = ? ORDER BY s.submitted_at ASC`
+  ).bind(studentId, classId).all();
+  return (res?.results || []).map(r => ({
+    id: r.id, worksheetId: r.assignment_id, worksheetTitle: r.title || '', attemptNum: Number(r.attempt_num),
+    answers: safeJsonParse(r.answers_json, {}), earned: Number(r.earned), possible: Number(r.possible),
+    scorePct: Number(r.score_pct), submittedAt: r.submitted_at,
+  }));
+}
+
 // ALLOWED even in read-only mode (FERPA/COPPA right to access & export student data)
 export async function handleExportStudentData(request, env, auth, classId, studentId) {
   const cls = await getOwnedClass(env, classId, auth.teacher.id);
@@ -915,6 +929,7 @@ export async function handleExportStudentData(request, env, auth, classId, stude
       updatedAt: student.updated_at,
     },
     submissions,
+    worksheetSubmissions: await exportWorksheetSubmissions(env, studentId, classId),
   };
 
   const filename = `student-data-${safeFileSlug(student.display_name, student.id)}.json`;
