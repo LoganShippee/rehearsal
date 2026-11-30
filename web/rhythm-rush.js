@@ -1593,6 +1593,7 @@
       function startRun() {
         ensureAudio();
         setSettingsOpen(false); // the sheet would otherwise cover the right side of the track
+        openDrawer(null); // fold Worlds / Meter & rhythms / Class board so the track and the music both fit on screen
         if (calState && calState.timer) { clearTimeout(calState.timer); calState = null; }
         hadInputThisRun = false;
         noInputFailStreak = 0;

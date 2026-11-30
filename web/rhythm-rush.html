@@ -249,6 +249,8 @@
     .rr-slide { display: inline-flex; align-items: center; gap: 8px; }
     .rr-slide input { width: 110px; }
     .rr-slide strong { min-width: 52px; text-align: right; font-family: ui-monospace, monospace; font-size: 12px; }
+    /* Never squeeze the music: when Worlds or the board is open, the game area gives up the room instead */
+    #notationWrap { flex: none; }
     #metroRow { display: flex; justify-content: center; align-items: center; gap: 10px; height: 30px; flex: none; }
     #metroRow.idle { visibility: hidden; }
     #metroRow span { width: 22px; height: 22px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center;
