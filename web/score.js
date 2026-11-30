@@ -285,7 +285,7 @@ function spClick(dest, time, accent) {
   const c = dest.context || ac(), os = c.createOscillator(), g = c.createGain();
   os.type = 'sine'; os.frequency.value = accent ? 3200 : 2500;
   g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime((accent ? 0.3 : 0.2) * v, time + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
-  os.connect(g).connect(dest); os.start(time); os.stop(time + 0.04);
+  os.connect(g).connect(dest.clk || dest); os.start(time); os.stop(time + 0.04);
 }
 
 // ---------- hold a chord (for tuning)
@@ -470,7 +470,7 @@ function spStopVocalRec(saveTake = true) {
   }
   if (SP_PLAY.ctl === ctl && ctl?.playing) {
     clearInterval(SP_PLAY.timer); SP_PLAY.timer = null; cancelAnimationFrame(SP_PLAY.raf);
-    try { SP_PLAY.master && SP_PLAY.master.disconnect(); } catch { }
+    outKill(SP_PLAY.master);
     spStopVocalNodes(ctl);
     SP_PLAY.master = null; SP_PLAY.ctl = null;
     ctl.playing = false; ctl.hidePlayhead();
@@ -623,7 +623,7 @@ function spStop() {
     return;
   }
   clearInterval(SP_PLAY.timer); SP_PLAY.timer = null; cancelAnimationFrame(SP_PLAY.raf); SP_PLAY.raf = 0;
-  try { SP_PLAY.master && SP_PLAY.master.disconnect(); } catch { }
+  outKill(SP_PLAY.master);
   const ctl = SP_PLAY.ctl; SP_PLAY.master = null; SP_PLAY.ctl = null;
   if (ctl) {
     spStopVocalNodes(ctl);
@@ -716,7 +716,7 @@ function spPlay(ctl, playOpts = null) {
   if (SP_PLAY.ctl) {
     const prev = SP_PLAY.ctl;
     clearInterval(SP_PLAY.timer); SP_PLAY.timer = null; cancelAnimationFrame(SP_PLAY.raf); SP_PLAY.raf = 0;
-    try { SP_PLAY.master && SP_PLAY.master.disconnect(); } catch { }
+    outKill(SP_PLAY.master);
     spStopVocalNodes(prev);
     prev._paintPlayhead = null;
     if (prev !== ctl) { prev.playing = false; prev.hideCountOverlay?.(); prev.hidePlayhead(); prev.updateBar(); }
@@ -726,7 +726,7 @@ function spPlay(ctl, playOpts = null) {
   c.resume && c.resume();
   if (typeof srKeepAwake === 'function') srKeepAwake(c);
   SP_ACTIVE = ctl;
-  const master = c.createGain(); master.gain.value = 0.9; master.connect(musicOut(c));
+  const master = playOut(c, 0.9);
   const recVolFor = i => (playOpts?.recordingLine != null)
     ? (st.recHeadphones && spRecHear(st, sc, playOpts.recordingLine, i) ? (st.parts[i]?.vol ?? 1) : 0)
     : spLineVol(ctl, i);
@@ -1112,8 +1112,7 @@ async function spGradeStart(ctl, btn, inputOverride = null) {
   host.__grResult = null;
   ctl.drawGradeMarks?.();
   if (typeof srKeepAwake === 'function') srKeepAwake(c);
-  GR.out = c.createGain();
-  GR.out.connect(musicOut(c));
+  GR.out = playOut(c, 1);
 
   const fac = (Number(st.tempo) || 100) / 100;
   const q0 = 60 / spBpmAt(sc, R.a) / fac;
@@ -1133,7 +1132,7 @@ async function spGradeStart(ctl, btn, inputOverride = null) {
   // Metronome clicks while performing. They're always scheduled, through their own volume, so the
   // Metronome button can turn them on or off in the middle of a take (it used to cancel the take,
   // leaving the mic open and the Grade button stuck).
-  const metroG = c.createGain(); metroG.gain.value = st.metronome ? 0.45 : 0; metroG.connect(GR.out);
+  const metroG = c.createGain(); metroG.gain.value = st.metronome ? 0.45 : 0; metroG.connect(GR.out.clk);
   for (const b of sc.pbeats) {
     if (b.q >= R.a - 1e-6 && b.q < R.b - 1e-6) {
       const dt = spTimeBetweenQ(sc, R.a, b.q, fac);
@@ -1316,7 +1315,7 @@ function mountScore(host, st, onChange0, key) {
     file: () => `<span class="sp-grp" data-ctl="file"><select class="sp-file" data-spk="file" title="Switch score"></select><button data-sp="addscore" title="Add a score file (MusicXML / MuseScore)" aria-label="Add a score file">${IC('ico:plus')}</button><button data-sp="remscore" title="Remove this score from the list" aria-label="Remove this score from the list" hidden>${IC('ico:trash')}</button></span>`,
     play: () => `<button data-sp="play" data-ctl="play" class="sp-primary">${IC('ico:play')} Play</button>`,
     tempo: () => `<span class="sp-step" data-ctl="tempo" title="Tempo (BPM &amp; percent of original score tempo)"><button data-sp="tempo-step" data-d="-5" title="Slower (-5%)" aria-label="Slower">${IC('ico:minus')}</button><output class="sp-bpm" data-sp="tempo-edit" title="Click to type a BPM"></output><button data-sp="tempo-step" data-d="5" title="Faster (+5%)" aria-label="Faster">${IC('ico:plus')}</button><button class="sp-treset" data-sp="tempo-reset" title="Reset to 100% original score tempo" aria-label="Reset tempo to 100%" hidden>${IC('ico:reload')}</button></span>`,
-    metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>`,
+    metronome: () => `<span class="sp-grp sp-metgrp" data-ctl="metronome"><button data-sp="metro" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>${metVolSlider('')}</span>`,
     loop: () => `<button data-sp="loop" data-ctl="loop" title="Loop the selected measures (click or drag on the music to choose them)">${IC('ico:repeat')} <span class="sp-looplbl">Loop</span></button>`,
     range: () => `<span class="sp-range" data-ctl="range">m. <input type="number" min="1" data-spk="from" title="First measure"> – <input type="number" min="1" data-spk="to" title="Last measure"></span>`,
     spots: () => `<button data-sp="spots" data-ctl="spots" title="Rehearsal list: saved spots to step through">${IC('ico:agenda')} Spots</button>`,
@@ -1532,7 +1531,7 @@ function mountScore(host, st, onChange0, key) {
       <span class="sp-vbar-sep" aria-hidden="true"></span>
       <div class="sp-parts">${ctl.partMixerHTML(true)}</div>
       <span class="sp-vbar-end">
-        <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>
+        <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>${metVolSlider('')}
         <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : spSvg('mic') + ' Record vocals ▾'}</button>
         <label data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts !== false ? 'checked' : ''}> Colour</label>
         <select data-spk="view" data-ctl="show" title="Choose which staves are visible">${opt('all', 'All staves')}${opt('voices', 'Voices only')}${opt('focus', 'Focus only')}</select>

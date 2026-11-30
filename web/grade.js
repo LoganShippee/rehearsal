@@ -722,7 +722,7 @@ function grClick(c, time, accent, gain = 1) {
   const os = c.createOscillator(), g = c.createGain();
   os.frequency.value = accent ? 3200 : 2500;
   g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.22 * gain, time + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
-  os.connect(g).connect(grOut(c)); os.start(time); os.stop(time + 0.04);
+  os.connect(g).connect(GR.out?.clk || grOut(c)); os.start(time); os.stop(time + 0.04);
 }
 
 // A plain sung-reference tone for the count-in cue (same timbre as the playback tone).
@@ -898,7 +898,7 @@ function grStop(show = true) {
   if (!GR.on) return;
   clearInterval(GR.timer);
   grRemoveTapPad();
-  try { GR.out?.disconnect(); } catch { }
+  outKill(GR.out);
   GR.out = null;
   const stopTime = GR.c ? GR.c.currentTime : GR.end;
   if (GR.mic) { clearTimeout(GR.mic.idle); GR.mic.idle = setTimeout(grMicClose, GR_MIC_IDLE); }
@@ -1000,7 +1000,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   host.__grResult = null; grClearMarks(host);
   if (typeof srStop === 'function') srStop();                  // a running Play (or listen-back) must not play over the take
   srKeepAwake(c);
-  GR.out = c.createGain(); GR.out.connect(musicOut(c));
+  GR.out = playOut(c, 1);
   const t0 = c.currentTime + 0.3;
   // Count-in: the Count-in setting (at least 1 bar, so the singer hears the tempo)
   const cueMode = st.mode === 'solfege' ? (o.countPitch ?? 'do') : 'none';
@@ -1288,8 +1288,9 @@ function grListen(host, mix, btn) {
   const clock = host.__listen(take.tempo, { noMetro: !!A, mix, take });                       // the example from bar 1, at the tempo you performed (mute synth metronome when mic audio already has it)
   if (!clock) return;
   if (mix === 'rec') {
-    if (clock.master) clock.master.gain.value = 0;
-    else if (typeof SR_PLAY !== 'undefined' && SR_PLAY.master) SR_PLAY.master.gain.value = 0;   // keep the playhead, mute the example
+    // keep the playhead, mute the example (and its clicks, which have their own output)
+    const m = clock.master || (typeof SR_PLAY !== 'undefined' ? SR_PLAY.master : null);
+    if (m) { m.gain.value = 0; if (m.clk) m.clk.gain.value = 0; }
   }
   const out = c.createGain(); out.connect(musicOut(c));
   const nodes = [out];

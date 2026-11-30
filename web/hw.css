@@ -368,9 +368,10 @@ body.hw-page {
 .hw-student-view .sp-custom {
   display: none !important;
 }
-/* Score practice for students: Play, Loop, speed, Metronome and every part's on/off, volume and Solo stay.
-   Teacher pieces (switching files, saved spots, the classroom Grade button, Assign, Settings, choir-track
-   recording, colours, which staves show, the extra pitch buttons, per-part Focus) are hidden. */
+/* Score practice for students: Play, Loop, speed, Metronome (and its volume) and every part's on/off,
+   volume, Focus and Solo stay. Teacher pieces (switching files, saved spots, the classroom Grade button,
+   Assign, Settings, choir-track recording, colours, which staves show, the extra pitch buttons) are hidden.
+   The parts bar's own Metronome button and volume are hidden too: students use the one in the top bar. */
 .hw-student-view .sp-top [data-ctl="file"],
 .hw-student-view .sp-top .tb-div,
 .hw-student-view .sp-top [data-ctl="spots"],
@@ -382,10 +383,10 @@ body.hw-page {
 .hw-student-view .sp-voices [data-sp="pitch"][data-w],
 .hw-student-view .sp-voices .sp-vbar-sep,
 .hw-student-view .sp-voices [data-sp="metro"],
+.hw-student-view .sp-voices .metvol,
 .hw-student-view .sp-voices [data-sp="rec-menu"],
 .hw-student-view .sp-voices [data-ctl="colour"],
-.hw-student-view .sp-voices [data-ctl="show"],
-.hw-student-view .sp-voices [data-sp="focus"] {
+.hw-student-view .sp-voices [data-ctl="show"] {
   display: none !important;
 }
 
@@ -1061,6 +1062,13 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
   font: inherit; font-size: 16px; font-weight: 700; text-align: left; cursor: pointer; box-shadow: 0 2px 10px rgba(15, 23, 42, .05); }
 .hw-practice-btn::after { content: ' →'; color: #2563eb; }
 .hw-practice-btn:hover { border-color: #2563eb; }
+/* a game outside the teacher's game hours: still clickable (it says why), but looks closed */
+.hw-practice-btn.is-closed { opacity: .6; cursor: default; }
+.hw-practice-btn.is-closed::after { content: none; }
+.hw-practice-btn.is-closed::before { content: '🔒 '; }
+.hw-practice-btn.is-closed:hover { border-color: #dce2ec; }
+.hw-practice-note { display: block; margin-top: 6px; font-size: 13px; font-weight: 500; color: #64748b; }
+.hw-games-over { text-align: center; padding: 40px 20px; }
 /* free Sight Reading practice: Sight Reading's own toolbar and Settings, minus the teacher tools
    (building by hand, saving to a class, assigning, printing worksheets) */
 .hw-free [data-sr="mode"][data-v="build"],

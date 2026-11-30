@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS classes (
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  guest_seat_cap INTEGER NOT NULL DEFAULT 40   -- 0008: guest practice devices per week (0 = off)
+  guest_seat_cap INTEGER NOT NULL DEFAULT 40,  -- 0008: guest practice devices per week (0 = off)
+  game_hours TEXT                              -- 0009: when students may open games (JSON); NULL = any time
 );
 
 CREATE INDEX IF NOT EXISTS idx_classes_teacher ON classes(teacher_id, archived_at);

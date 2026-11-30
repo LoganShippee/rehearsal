@@ -1454,9 +1454,11 @@ function hwRenderPracticeButtons() {
     <button type="button" class="hw-practice-btn" id="hw-practice-rocket">Solfege Rocket</button>
     <button type="button" class="hw-practice-btn" id="hw-practice-tracks">Practice tracks</button>`;
   $('#hw-practice-sr').onclick = () => hwOpenFreePractice('rhythm');
-  $('#hw-practice-rush').onclick = () => hwOpenRhythmRush();
-  $('#hw-practice-rocket').onclick = () => hwOpenSolfegeRocket();
+  // games follow the teacher's game hours (hw-game-hours.js)
+  $('#hw-practice-rush').onclick = async () => { if (await hwGamesGate()) hwOpenRhythmRush(); };
+  $('#hw-practice-rocket').onclick = async () => { if (await hwGamesGate()) hwOpenSolfegeRocket(); };
   $('#hw-practice-tracks').onclick = () => hwOpenPracticeTracks();
+  hwDecorateGameButtons();
 }
 
 function hwOpenSolfegeRocket() {

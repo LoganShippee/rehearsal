@@ -17,6 +17,7 @@ import {
 } from './crypto.js';
 import { checkRateLimit, clearRateLimit, recordRateFailure } from './rate-limit.js';
 import { computePlanState, DEFAULT_STUDENT_SOFT_CAP, getServerCapabilities, TRIAL_DAYS } from './billing.js';
+import { publicGameHours } from './game-hours.js';
 
 const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;          // 10 minutes
 const EMAIL_CODE_MAX_FAILS = 5;
@@ -143,7 +144,7 @@ export async function requireStudent(request, env) {
   const row = await env.DB.prepare(
     `SELECT ss.id AS session_id, ss.auth_method, ss.expires_at,
             st.id AS student_id, st.class_id, st.display_name, st.email, st.part, st.google_sub, st.archived_at AS student_archived,
-            c.name AS class_name, c.join_code, c.teacher_id, c.archived_at AS class_archived
+            c.name AS class_name, c.join_code, c.teacher_id, c.archived_at AS class_archived, c.game_hours
      FROM student_sessions ss
      JOIN students st ON st.id = ss.student_id
      JOIN classes c ON c.id = ss.class_id
@@ -658,6 +659,7 @@ export async function handleStudentCodeLogin(request, env) {
       id: cls.id,
       name: cls.name,
       joinCode: cls.join_code,
+      gameHours: publicGameHours(cls.game_hours),
     },
   }, 200, request, env);
 }
@@ -732,13 +734,13 @@ export async function handleStudentGoogleLogin(request, env) {
       expiresAt: session.expiresAt,
       authMethod: 'google',
       student: { id: student.id, displayName: student.display_name, part: student.part || '' },
-      class: { id: cls.id, name: cls.name, joinCode: cls.join_code },
+      class: { id: cls.id, name: cls.name, joinCode: cls.join_code, gameHours: publicGameHours(cls.game_hours) },
     }, 200, request, env);
   }
 
   // Path B: Returning Google student without a join code
   const memberships = await env.DB.prepare(
-    `SELECT st.id AS student_id, st.display_name, st.part, c.id AS class_id, c.name AS class_name, c.join_code
+    `SELECT st.id AS student_id, st.display_name, st.part, c.id AS class_id, c.name AS class_name, c.join_code, c.game_hours
      FROM students st
      JOIN classes c ON c.id = st.class_id
      WHERE st.google_sub = ? AND st.archived_at IS NULL AND c.archived_at IS NULL
@@ -765,7 +767,7 @@ export async function handleStudentGoogleLogin(request, env) {
     expiresAt: session.expiresAt,
     authMethod: 'google',
     student: { id: chosen.student_id, displayName: chosen.display_name, part: chosen.part || '' },
-    class: { id: chosen.class_id, name: chosen.class_name, joinCode: chosen.join_code },
+    class: { id: chosen.class_id, name: chosen.class_name, joinCode: chosen.join_code, gameHours: publicGameHours(chosen.game_hours) },
   }, 200, request, env);
 }
 
@@ -788,6 +790,7 @@ export async function handleStudentMe(request, env, auth) {
       joinCode: auth.student.join_code,
       teacherName: teacher?.name || '',
       acceptingSubmissions: plan.canWrite,
+      gameHours: publicGameHours(auth.student.game_hours),
     },
   }, 200, request, env);
 }

@@ -1009,6 +1009,7 @@
         submissionCount,
         guestSeatCap: c.guestSeatCap ?? 40,
         guestDevices: 0,   // the sandbox has no guest devices
+        gameHours: c.gameHours ?? null,
       };
     }
 
@@ -1537,6 +1538,11 @@
           const cap = Number(p.guestSeatCap);
           if (!Number.isInteger(cap) || cap < 0 || cap > 500) return demoErr(400, 'INVALID_GUEST_CAP', 'Practice devices must be a whole number from 0 to 500.');
           cls.guestSeatCap = cap;
+        }
+        if (p.gameHours !== undefined) {
+          const gh = p.gameHours;
+          if (gh && gh.mode === 'times' && !(Array.isArray(gh.days) && gh.days.length)) return demoErr(400, 'INVALID_GAME_HOURS', 'Pick at least one day for games.');
+          cls.gameHours = gh && (gh.mode === 'off' || gh.mode === 'times') ? gh : null;
         }
         if (p.archived !== undefined) cls.archivedAt = p.archived ? (cls.archivedAt || now) : null;
         if (p.rotateJoinCode === true) {

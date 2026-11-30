@@ -11,6 +11,7 @@ import {
 import { assertTeacherWritable } from './billing.js';
 import { createStudentSession } from './auth.js';
 import { DEFAULT_GUEST_SEAT_CAP, GUEST_WINDOW_MS, MAX_GUEST_SEAT_CAP } from './guest.js';
+import { cleanGameHours, publicGameHours } from './game-hours.js';
 
 // Counts guest practice devices seen this week; bind (now - GUEST_WINDOW_MS) first.
 const GUEST_DEVICE_COUNT_SQL =
@@ -52,6 +53,7 @@ function formatClass(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     guestSeatCap: Number(row.guest_seat_cap ?? DEFAULT_GUEST_SEAT_CAP),
+    gameHours: publicGameHours(row.game_hours),
   };
   if (row.guest_device_count !== undefined) out.guestDevices = Number(row.guest_device_count || 0);
   if (row.student_count !== undefined) out.studentCount = Number(row.student_count || 0);
@@ -230,6 +232,10 @@ export async function handleUpdateClass(request, env, auth, classId) {
       return errResponse(`Practice devices must be a whole number from 0 to ${MAX_GUEST_SEAT_CAP}.`, 400, 'INVALID_GUEST_CAP', request, env);
     }
   }
+  // Game hours only narrow what students can do, so they can be changed even in read-only mode.
+  const hasGameHours = body.data.gameHours !== undefined;
+  const gameHours = hasGameHours ? cleanGameHours(body.data.gameHours) : null;
+  if (gameHours && !gameHours.ok) return errResponse(gameHours.error, 400, 'INVALID_GAME_HOURS', request, env);
 
   // Archiving and turning guest practice off are allowed even in read-only mode; all other edits require a writable plan.
   const needsWritable = hasName || hasLocked || wantRotate || (hasArchived && !body.data.archived) || (hasGuestCap && guestCap > 0);
@@ -271,6 +277,11 @@ export async function handleUpdateClass(request, env, auth, classId) {
   if (hasGuestCap) {
     updates.push('guest_seat_cap = ?');
     binds.push(guestCap);
+  }
+
+  if (hasGameHours) {
+    updates.push('game_hours = ?');
+    binds.push(gameHours.value);
   }
 
   if (updates.length) {

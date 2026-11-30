@@ -8,6 +8,7 @@
 import { DAY_MS, cleanText, errResponse, getBearerToken, getClientIp, jsonResponse, nowMs, readJsonBody } from './util.js';
 import { bytesToBase64Url, formatCode, getPepper, hmacSha256Hex, sha256Hex, timingSafeEqual } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
+import { publicGameHours } from './game-hours.js';
 
 export const GUEST_TOKEN_TTL_MS = 7 * DAY_MS;    // renewed each visit, so a student who practices weekly stays in
 export const GUEST_WINDOW_MS = 7 * DAY_MS;       // the seat cap counts devices seen in the last 7 days
@@ -110,7 +111,7 @@ async function guestSessionResponse(request, env, cls, devHash, now) {
     token,
     expiresAt,
     // joinCode lets "Sign in for homework" fill in the Class Code (the guest already typed it)
-    class: { id: cls.id, name: cls.name, joinCode: cls.join_code, teacherName: teacher?.name || '' },
+    class: { id: cls.id, name: cls.name, joinCode: cls.join_code, teacherName: teacher?.name || '', gameHours: publicGameHours(cls.game_hours) },
   }, 200, request, env);
 }
 

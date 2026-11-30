@@ -684,6 +684,47 @@
       background: var(--card);
     }
     .tune-foot .btn { flex: 1 1 auto; justify-content: center; }
+
+    /* Nothing moves while you play: the toolbar and the bottom bar keep one size whatever their text
+       says (Start/Pause/Restart, hearts, boost, the pattern card), so the game area never resizes. */
+    .brand small { display: none; }
+    .brand-icon { width: 26px; height: 26px; font-size: 15px; }
+    #playBtn { min-width: 6.4em; }
+    .topbar { flex-wrap: nowrap; }
+    .controls { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+    /* on narrower screens the menus show just their values (each still says what it is on hover) */
+    @media (max-width: 1240px) { .ctrl-group label { display: none; } .brand h1 { font-size: 14px; } }
+    @media (max-width: 1000px) { .brand > div:last-child { display: none; } }
+    .controls .btn { padding: 0 8px; }
+    .hud-bar { flex-wrap: nowrap; height: 88px; box-sizing: border-box; padding: 4px 10px; overflow: hidden; flex: none; }
+    .hud-left { flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+    .hud-meter { display: flex; flex-direction: column; gap: 7px; flex: none; }
+    .hud-meter-row { display: flex; align-items: center; gap: 6px; }
+    .hud-meter .mic-pill { width: 112px; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+    .hud-meter .pitch-read { width: 140px; min-width: 0; white-space: nowrap; overflow: hidden; }
+    .hud-meter .cents-meter { width: 100%; box-sizing: border-box; }
+    .cue-card { flex: 0 1 auto; min-width: 0; max-height: 78px; box-sizing: border-box; overflow: hidden; }
+    .pat-pills { flex-wrap: nowrap; }
+    .hud-right { display: grid; grid-template-columns: 178px 150px 116px; grid-auto-rows: 24px; gap: 4px 6px; flex: none; }
+    .hud-right > * { box-sizing: border-box; height: 24px; min-width: 0; overflow: hidden; white-space: nowrap; padding: 0 8px; }
+    .hud-right .hearts-pill { font-size: 12px; border-width: 1px; gap: 5px; }
+    .hud-right .hearts { font-size: 11px; letter-spacing: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+    .hud-right .heal-bar-wrap { width: 34px; flex: none; }
+    /* three tidy rows: Wave · Lives · Score / Streak · Next life · Hits / Boost */
+    .hud-right > :nth-child(1) { order: 1; }
+    #heartsPill { order: 2; }
+    .hud-right > :nth-child(5) { order: 3; }
+    .hud-right > .streak { order: 4; }
+    #healProgPill { order: 5; }
+    .hud-right > .correct { order: 6; }
+    #boostProgPill { order: 7; }
+    /* Tonic and Pattern hold buttons inside their labelled group */
+    .ctrl-group .btn { height: 22px; padding: 0 7px; }
+    .gs-icon { width: 30px; padding: 0; }
+    .gs-icon[aria-expanded="true"] { border-color: var(--primary); }
+    .gs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; font-size: 13px; }
+    .gs-row select { height: 30px; min-width: 170px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); padding: 0 6px; }
+    .gs-row .btn { min-width: 4.5em; }
   </style>
 </head>
 <body>
@@ -697,57 +738,45 @@
     </div>
 
     <div class="controls">
+      <button id="playBtn" class="btn primary" type="button">Start</button>
       <div class="ctrl-group">
-        <label for="modeSel">Mode</label>
-        <select id="modeSel">
-          <option value="read">Read Pattern (Staff)</option>
-          <option value="hear">Echo Pattern (Ear)</option>
-          <option value="leap" selected>Solfege Pattern</option>
-          <option value="mix">Mix (Arcade)</option>
+        <label for="modeSel">Exercise</label>
+        <select id="modeSel" title="Exercise">
+          <option value="read">Sight-sing from staff</option>
+          <option value="leap" selected>Sight-sing from solfège</option>
+          <option value="hear">Echo by ear</option>
+          <option value="mix">Mixed</option>
         </select>
       </div>
       <div class="ctrl-group">
         <label for="keySel">Key</label>
-        <select id="keySel"></select>
-        <select id="scaleSel">
+        <select id="keySel" title="Key"></select>
+        <select id="scaleSel" title="Major or minor">
           <option value="major">Major</option>
           <option value="minor">Minor</option>
         </select>
       </div>
       <div class="ctrl-group">
-        <label for="voiceSel">Voice</label>
-        <select id="voiceSel">
+        <label for="voiceSel">Voice part</label>
+        <select id="voiceSel" title="Voice part">
           <option value="written">Soprano / Alto</option>
-          <option value="tenor">Tenor (-8va)</option>
-          <option value="bass">Bass (-8va)</option>
-          <option value="lowbass">Low Bass (-15va)</option>
+          <option value="tenor">Tenor (8vb)</option>
+          <option value="bass">Bass (8vb)</option>
+          <option value="lowbass">Low bass (15mb)</option>
         </select>
       </div>
       <div class="ctrl-group">
-        <label for="strictSel">Pitch</label>
-        <select id="strictSel">
-          <option value="20">Forgiving (±84¢)</option>
-          <option value="50" selected>Standard (±60¢)</option>
-          <option value="80">Strict (±39¢)</option>
-        </select>
+        <label>Tonic</label>
+        <button id="doBtn" class="btn" type="button" title="Play the tonic (do)">Play do</button>
+        <button id="droneBtn" class="btn" type="button" title="Hold a soft drone on the tonic">Drone</button>
       </div>
       <div class="ctrl-group">
-        <label for="speedSel">Speed</label>
-        <select id="speedSel">
-          <option value="0.8">Chill</option>
-          <option value="1.0">Normal</option>
-          <option value="1.25" selected>Fast</option>
-          <option value="1.55">Turbo</option>
-        </select>
+        <label>Pattern</label>
+        <button id="cueBtn" class="btn" type="button" title="Hear the current pattern again">Hear it</button>
       </div>
-      <button id="doBtn" class="btn" type="button" title="Play tonic (Do)">♪ Do</button>
-      <button id="droneBtn" class="btn" type="button" title="Toggle soft tonic drone">Drone</button>
-      <button id="musicBtn" class="btn active" type="button" title="Toggle beat-synced space backing music (in key)">🎵 Music</button>
-      <button id="sfxBtn" class="btn active" type="button" title="Toggle charge-up, ring-clear & fanfare sound effects">🔊 SFX</button>
-      <button id="cueBtn" class="btn" type="button" title="Replay current audio cue">↻ Cue</button>
-      <button id="autoBtn" class="btn" type="button" title="Let the computer play perfectly while you tune settings live">🤖 Auto</button>
-      <button id="tuneBtn" class="btn" type="button" title="Open live game tuning parameters">🎛️ Tune</button>
-      <button id="playBtn" class="btn primary" type="button">Start</button>
+      <button id="settingsBtn" class="btn gs-icon" type="button" aria-label="Settings" title="Settings" aria-expanded="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+      </button>
     </div>
   </header>
 
@@ -771,15 +800,82 @@
         </div>
         <div class="modal-actions">
           <button id="startMicBtn" class="btn primary" type="button">🎤 Start with Microphone</button>
-          <button id="startKeysBtn" class="btn" type="button">⌨️ Space / Click</button>
-          <button id="startAutoBtn" class="btn" type="button">🤖 Auto-Pilot (Tune Live)</button>
         </div>
         <div id="micErr" class="mic-err"></div>
         <div class="mic-note">
-          Tip: Click <b>♪ Do</b> to hear your starting pitch, <b>↻ Cue</b> to hear the pattern, or <b>🎛️ Tune</b> to customize speed, spacing, and patterns live!
+          Tip: Click <b>Play do</b> to hear your starting pitch, or <b>Hear it</b> to hear the pattern.
         </div>
       </div>
     </div>
+
+    <!-- Settings: slides over the game, so opening it never resizes anything -->
+    <aside id="settingsDrawer" class="tune-drawer hidden" aria-label="Settings">
+      <div class="tune-head">
+        <h3>Settings</h3>
+        <button id="settingsCloseBtn" class="btn" type="button" aria-label="Close settings" style="padding:3px 8px;">✕</button>
+      </div>
+      <div class="tune-body">
+        <div class="tune-sec">
+          <h4>Music</h4>
+          <label class="gs-row"><span>Intonation</span>
+            <select id="strictSel" title="How close to the pitch you need to sing">
+              <option value="20">Relaxed (±84 cents)</option>
+              <option value="50" selected>Standard (±60 cents)</option>
+              <option value="80">Precise (±39 cents)</option>
+            </select>
+          </label>
+          <label class="gs-row"><span>Tempo</span>
+            <select id="speedSel" title="Starting tempo; it speeds up a little each wave">
+              <option value="0.8">Largo (49 bpm)</option>
+              <option value="1.0">Adagio (61 bpm)</option>
+              <option value="1.25" selected>Andante (76 bpm)</option>
+              <option value="1.55">Moderato (95 bpm)</option>
+            </select>
+          </label>
+        </div>
+        <div class="tune-sec">
+          <h4>Sound</h4>
+          <div class="gs-row"><span>Accompaniment</span>
+            <button id="musicBtn" class="btn active" type="button" title="Backing music in the key you chose">On</button>
+          </div>
+          <div class="gs-row"><span>Sound effects</span>
+            <button id="sfxBtn" class="btn active" type="button" title="Charge-up, ring and fanfare sounds">On</button>
+          </div>
+        </div>
+        <div class="tune-sec">
+          <h4>Teacher tools</h4>
+          <label class="gs-row"><span>Patterns per level</span>
+            <select data-cfg="patternsPerWave" title="How many patterns students sing before the next level">
+              <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option>
+            </select>
+          </label>
+          <label class="gs-row"><span>Starting level</span>
+            <select data-cfg="startWave" title="Which level a new run begins on">
+              <option value="1">Level 1</option><option value="2">Level 2</option><option value="3">Level 3</option><option value="4">Level 4</option><option value="5">Level 5</option>
+            </select>
+          </label>
+          <label class="gs-row"><span>Lives</span>
+            <select data-cfg="hearts" title="Misses allowed before the run ends">
+              <option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="9">9</option>
+            </select>
+          </label>
+          <label class="gs-row"><span>Extra life after</span>
+            <select data-cfg="streakForLife" title="In-tune notes in a row that earn back a life">
+              <option value="5">5 in-tune notes</option><option value="8">8 in-tune notes</option><option value="12">12 in-tune notes</option><option value="20">20 in-tune notes</option>
+            </select>
+          </label>
+          <div class="gs-row"><span>Play without a mic (Space / click)</span>
+            <button id="startKeysBtn" class="btn" type="button" title="Start a run steered with Space or clicks instead of singing">Start</button>
+          </div>
+          <div class="gs-row"><span>Demo (plays itself)</span>
+            <button id="autoBtn" class="btn" type="button" title="The computer sings every pattern perfectly">Demo</button>
+          </div>
+          <div class="gs-row"><span>Tuning lab</span>
+            <button id="tuneBtn" class="btn" type="button" title="Change speed, spacing and patterns live">Open</button>
+          </div>
+        </div>
+      </div>
+    </aside>
 
     <!-- Live Tuning / Designer Drawer -->
     <aside id="tuneDrawer" class="tune-drawer hidden" aria-label="Game Tuning Controls">
@@ -1024,12 +1120,16 @@
 
   <footer class="hud-bar">
     <div class="hud-left">
-      <span class="mic-pill"><span id="micDot" class="mic-dot"></span><span id="micLabel">Mic off</span></span>
-      <span id="pitchRead" class="pitch-read">-- · --</span>
-      <div class="cents-meter" title="Live tuning error relative to nearest solfege degree">
-        <div id="centsZone" class="cents-zone"></div>
-        <div class="cents-mid"></div>
-        <div id="centsPip" class="cents-pip"></div>
+      <div class="hud-meter">
+        <div class="hud-meter-row">
+          <span class="mic-pill"><span id="micDot" class="mic-dot"></span><span id="micLabel">Mic off</span></span>
+          <span id="pitchRead" class="pitch-read">-- · --</span>
+        </div>
+        <div class="cents-meter" title="Live tuning error relative to nearest solfege degree">
+          <div id="centsZone" class="cents-zone"></div>
+          <div class="cents-mid"></div>
+          <div id="centsPip" class="cents-pip"></div>
+        </div>
       </div>
       <!-- Compact Pattern Cue tucked cleanly inside the bottom HUD bar -->
       <div id="cueCard" class="cue-card hidden">

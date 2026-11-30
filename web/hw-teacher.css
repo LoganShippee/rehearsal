@@ -385,6 +385,23 @@
 .hwt-guest-cap { display: flex; align-items: center; gap: 8px; }
 .hwt-guest-cap input { width: 5.5em; }
 
+/* When students can play games: same row look, with day toggles and times under it */
+.hwt-games-times { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.hwt-games-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.hwt-games-day { position: relative; cursor: pointer; }
+.hwt-games-day input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.hwt-games-day span {
+  display: inline-block;
+  min-width: 2.6em;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 12px;
+  border: 1px solid var(--e-line);
+  border-radius: 6px;
+}
+.hwt-games-day input:checked + span { background: var(--e-accent); border-color: var(--e-accent); color: var(--e-accent-ink); }
+.hwt-games-day input:focus-visible + span { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+
 .hwt-joincode-big {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: clamp(24px, 3vw, 32px);

@@ -188,6 +188,9 @@
   const cueBtn = document.getElementById('cueBtn');
   const autoBtn = document.getElementById('autoBtn');
   const tuneBtn = document.getElementById('tuneBtn');
+  const settingsBtn = document.getElementById('settingsBtn');
+  const settingsDrawer = document.getElementById('settingsDrawer');
+  const settingsCloseBtn = document.getElementById('settingsCloseBtn');
   const playBtn = document.getElementById('playBtn');
 
   const cueBar = document.getElementById('cueBar');
@@ -209,7 +212,6 @@
   const stBest = document.getElementById('stBest');
   const startMicBtn = document.getElementById('startMicBtn');
   const startKeysBtn = document.getElementById('startKeysBtn');
-  const startAutoBtn = document.getElementById('startAutoBtn');
   const micErr = document.getElementById('micErr');
 
   const micDot = document.getElementById('micDot');
@@ -1403,7 +1405,7 @@
     autoBtn.classList.toggle('active', G.autoPilot);
     if (G.autoPilot) {
       micDot.classList.add('live');
-      micLabel.textContent = '🤖 Auto-Pilot';
+      micLabel.textContent = 'Demo playing';
       if (G.state === 'idle' || G.state === 'over') {
         ensureAudio();
         overlay.classList.add('hidden');
@@ -1426,6 +1428,7 @@
   }
 
   async function startGame(inputMode) {
+    toggleSettings(false); // keep the whole flight path visible
     G.inputMode = inputMode;
     G.autoPilot = false;
     autoBtn.classList.remove('active');
@@ -2565,6 +2568,14 @@
     G.musicOn = CFG.soundMusic !== false;
     musicBtn.classList.toggle('active', G.musicOn && CFG.soundMaster !== false);
     if (sfxBtn) sfxBtn.classList.toggle('active', CFG.soundMaster !== false && (CFG.soundCharge || CFG.soundClear || CFG.soundFanfare));
+    // These two live in Settings as plain On/Off switches
+    [musicBtn, sfxBtn].forEach(b => { if (b) b.textContent = b.classList.contains('active') ? 'On' : 'Off'; });
+    // Teacher tools selects mirror the Tuning lab sliders; add the value if a slider set an in-between one
+    settingsDrawer.querySelectorAll('select[data-cfg]').forEach(sel => {
+      const v = String(CFG[sel.dataset.cfg]);
+      if (![...sel.options].some(o => o.value === v)) sel.add(new Option(v, v));
+      sel.value = v;
+    });
     renderPatternToggles();
     syncHud();
   }
@@ -2644,14 +2655,32 @@
     saveCfg();
   });
 
+  // Settings and the Tuning lab share the same slide-over spot, so only one is open at a time
+  function toggleSettings(force) {
+    const open = force !== undefined ? force : settingsDrawer.classList.contains('hidden');
+    settingsDrawer.classList.toggle('hidden', !open);
+    settingsBtn.setAttribute('aria-expanded', String(open));
+    if (open) { tuneDrawer.classList.add('hidden'); tuneBtn.classList.remove('active'); syncDrawerFromCfg(); }
+  }
   function toggleDrawer(force) {
     const open = force !== undefined ? force : tuneDrawer.classList.contains('hidden');
+    if (open) toggleSettings(false);
     tuneDrawer.classList.toggle('hidden', !open);
     tuneBtn.classList.toggle('active', open);
     if (open) syncDrawerFromCfg();
   }
   tuneBtn.addEventListener('click', () => toggleDrawer());
   tuneCloseBtn.addEventListener('click', () => toggleDrawer(false));
+  settingsBtn.addEventListener('click', () => { settingsBtn.blur(); toggleSettings(); });
+  settingsCloseBtn.addEventListener('click', () => toggleSettings(false));
+  settingsDrawer.querySelectorAll('select[data-cfg]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      sel.blur();
+      CFG[sel.dataset.cfg] = Number(sel.value);
+      saveCfg();
+      syncDrawerFromCfg();
+    });
+  });
 
   cfgApplyBtn.addEventListener('click', () => {
     saveCfg();
@@ -2764,9 +2793,8 @@
   }
 
   startMicBtn.addEventListener('click', () => startGame('mic'));
-  startKeysBtn.addEventListener('click', () => startGame('keys'));
-  startAutoBtn.addEventListener('click', () => { setAutoPilot(true); toggleDrawer(true); });
-  autoBtn.addEventListener('click', () => setAutoPilot(!G.autoPilot));
+  startKeysBtn.addEventListener('click', () => { toggleSettings(false); startGame('keys'); });
+  autoBtn.addEventListener('click', () => { if (!G.autoPilot) toggleSettings(false); setAutoPilot(!G.autoPilot); });
   doBtn.addEventListener('click', playTonic);
   droneBtn.addEventListener('click', toggleDrone);
   musicBtn.addEventListener('click', () => {

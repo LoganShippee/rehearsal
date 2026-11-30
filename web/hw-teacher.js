@@ -987,6 +987,7 @@
               <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
             </div>
             ${renderGuestPracticeHTML(cls, writable)}
+            ${renderGameHoursHTML(cls)}
           </div>
 
           ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
@@ -1113,6 +1114,61 @@
           <input type="number" min="0" max="500" step="1" value="${cap}" data-hwt-change="guest-seat-cap" ${writable || cap > 0 ? '' : 'disabled'} title="0 turns it off">
         </label>
       </div>`;
+  }
+
+  // When students may open the games (Rhythm Rush, Solfege Rocket) on the student page.
+  // null = any time; { mode: 'off' }; or { mode: 'times', days (0 = Sun), from, to, tz }. Saves on every change.
+  const GAME_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function renderGameHoursHTML(cls) {
+    const gh = cls.gameHours || null;
+    const mode = gh?.mode === 'off' || gh?.mode === 'times' ? gh.mode : 'always';
+    const opt = (v, label) => `<option value="${v}" ${mode === v ? 'selected' : ''}>${label}</option>`;
+    const tz = gh?.tz || '';
+    const myTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } })();
+    const times = mode !== 'times' ? '' : `
+        <div class="hwt-games-times">
+          <div class="hwt-games-days" role="group" aria-label="Days">
+            ${GAME_DAYS.map((d, i) => `<label class="hwt-games-day"><input type="checkbox" data-hwt-change="game-hours" data-gh-day="${i}" ${gh.days?.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}
+          </div>
+          <label class="small">From <input type="time" data-hwt-change="game-hours" data-gh="from" value="${escHtml(gh.from || '15:00')}"></label>
+          <label class="small">to <input type="time" data-hwt-change="game-hours" data-gh="to" value="${escHtml(gh.to || '21:00')}"></label>
+          ${tz && myTz && tz !== myTz ? `<span class="small muted">Times are ${escHtml(tz)} time. Change any setting to use your time zone.</span>` : ''}
+        </div>`;
+    return `
+      <div class="hwt-guest-row hwt-games-row">
+        <div class="hwt-guest-text">
+          <strong>When students can play games</strong>
+          <span class="small muted">${mode === 'off'
+            ? 'Off. Rhythm Rush and Solfege Rocket are closed on the student page.'
+            : mode === 'times'
+              ? 'Rhythm Rush and Solfege Rocket open only on these days and times. A game that is open closes when time is up. An end time before the start time runs past midnight.'
+              : 'Rhythm Rush and Solfege Rocket are open any time.'} Sight reading and practice tracks stay open.</span>
+        </div>
+        <label class="small hwt-guest-cap">Games
+          <select data-hwt-change="game-hours" data-gh="mode">
+            ${opt('always', 'Any time')}${opt('times', 'Only at set times')}${opt('off', 'Off')}
+          </select>
+        </label>
+        ${times}
+      </div>`;
+  }
+
+  // Reads the games row back into the shape the server saves.
+  function readGameHoursRow(row) {
+    const mode = row.querySelector('[data-gh="mode"]')?.value || 'always';
+    if (mode === 'always') return null;
+    if (mode === 'off') return { mode: 'off' };
+    let tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch {}
+    const days = [...row.querySelectorAll('[data-gh-day]')].filter(b => b.checked).map(b => Number(b.dataset.ghDay));
+    return {
+      mode: 'times',
+      // switching to set times starts from school days after school
+      days: row.querySelector('[data-gh-day]') ? days : [1, 2, 3, 4, 5],
+      from: row.querySelector('[data-gh="from"]')?.value || '15:00',
+      to: row.querySelector('[data-gh="to"]')?.value || '21:00',
+      tz,
+    };
   }
 
   function renderCodeAlertHTML(codeAlert) {
@@ -2314,6 +2370,24 @@
         await loadClassesAndActiveData();
         renderAll();
         showToast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
+        break;
+      }
+      case 'game-hours': {
+        const cls = getSelectedClass();
+        const row = t.closest('.hwt-games-row');
+        if (!cls || !row) break;
+        const next = readGameHoursRow(row);
+        const modeChanged = (next?.mode || 'always') !== (cls.gameHours?.mode || 'always');
+        const res = await api.updateClass(cls.id, { gameHours: next });
+        if (!res?.ok) {
+          showToast(res?.error || 'Could not save game hours.');
+          renderAll();   // put the row back to what is saved
+          break;
+        }
+        cls.gameHours = res.class?.gameHours ?? null;
+        // only a new mode changes the row's shape; re-rendering on every time edit would steal focus
+        if (modeChanged) renderAll();
+        showToast(!next ? 'Games are open any time.' : next.mode === 'off' ? 'Games are off for this class.' : 'Game hours saved.');
         break;
       }
       case 'toggle-archived-classes':

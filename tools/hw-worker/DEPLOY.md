@@ -154,3 +154,11 @@ Students can enter only the Class Code to use games, sight reading and practice 
 Deploy order matters: the class list query reads `guest_devices`, so a worker deployed before the migration breaks every teacher's class list. Run `tools/hw-worker/backup-d1.sh`, apply `migrations/0008_guest_access.sql` (staging first with `tools/staging.sh`, then production), deploy the worker, and only then publish the web UI.
 
 Guest tokens and device IDs are keyed with `SESSION_PEPPER` and do not use `PREVIOUS_SESSION_PEPPERS`: rotating the pepper signs every guest out (they just type the Class Code again), and each device may count twice toward its class's weekly limit for up to 7 days.
+
+---
+
+## 10. Game hours (migration 0009)
+
+Teachers can choose when students may open the games (Rhythm Rush, Solfege Rocket) on the student page: any time, only on chosen days and times (in the teacher's time zone), or off. Set with `PATCH /api/classes/:id { gameHours }` (`null` = any time, `{ mode: 'off' }`, or `{ mode: 'times', days, from, to, tz }`). It comes back as `class.gameHours` on the class list, student sign-in, `GET /api/auth/student/me`, and guest responses. Adds the nullable `classes.game_hours` column. The games are static pages, so the student page enforces the hours, not the server.
+
+Deploy order matters: student sign-in reads `c.game_hours`, so a worker deployed before the migration signs every student out. Run `tools/hw-worker/backup-d1.sh`, apply `migrations/0009_game_hours.sql` (staging first with `tools/staging.sh`, then production), deploy the worker, and only then publish the web UI.

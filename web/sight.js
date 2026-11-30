@@ -949,7 +949,7 @@ function srVoice(c, dest, time, midi, dur, ins = 'soft', cue = false) {
   }
 }
 function srStop() {
-  try { SR_PLAY.master && SR_PLAY.master.disconnect(); } catch { }
+  outKill(SR_PLAY.master);
   SR_PLAY.master = null; SR_PLAY.host = null; clearInterval(SR_PLAY.timer); SR_PLAY.timer = null;
   for (const n of SR_PLAY.extra || []) { try { n.stop ? n.stop() : n.disconnect(); } catch { } }   // a take being listened back
   SR_PLAY.extra = [];
@@ -966,16 +966,31 @@ function srKeepAwake(c) {
     c.__awake = true;
   } catch { }
 }
+// Metronome and count-in clicks get their own way to the speakers, beside the music's limiter.
+// Sharing it, the limiter squashed louder clicks, so the Metronome volume slider barely did anything.
+// It follows the music volume (setMusicVol), so at 100% the clicks sit where they always did.
+function clickOut(c) {
+  if (!c.__clicks) {
+    const g = c.createGain(), lim = c.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
+    g.gain.value = musicVol(); g.connect(lim).connect(c.destination); c.__clicks = g;
+    if (typeof MUSIC_OUTS !== 'undefined') MUSIC_OUTS.add(g);
+  }
+  return c.__clicks;
+}
+// One playback's output: music goes into the shared limiter, clicks go to .clk beside it.
+// Stop it with outKill so both are cut.
+function playOut(c, gain) {
+  const m = c.createGain(); m.gain.value = gain; m.connect(musicOut(c));
+  m.clk = c.createGain(); m.clk.gain.value = gain; m.clk.connect(clickOut(c));
+  return m;
+}
+function outKill(m) { try { m?.disconnect(); } catch { } try { m?.clk?.disconnect(); } catch { } }
 function srPlay(st, timeline, onEnd) {
   srStop();
   let c = typeof acForPlayback === 'function' ? acForPlayback() : ac();
   c.resume && c.resume(); srKeepAwake(c);
-  const makeMaster = ctx => {
-    const m = ctx.createGain();
-    m.gain.value = (timeline.parts || 1) > 1 ? 0.55 : 0.9;
-    m.connect(musicOut(ctx));
-    return m;
-  };
+  const makeMaster = ctx => playOut(ctx, (timeline.parts || 1) > 1 ? 0.55 : 0.9);
   let master = makeMaster(c); SR_PLAY.master = master;
   const o = st[st.mode]; const [beats, kind] = SR_METERS[o.ts];
   const beatQ = kind === 'compound' ? 1.5 : 1;                  // tempo counts the beat (dotted quarter in compound)
@@ -994,7 +1009,7 @@ function srPlay(st, timeline, onEnd) {
     const os = c.createOscillator(), g = c.createGain();
     os.type = 'sine'; os.frequency.value = accent ? 3200 : 2500;
     g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.22 * gain, time + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
-    os.connect(g).connect(master); os.start(time); os.stop(time + 0.04);
+    os.connect(g).connect(master.clk); os.start(time); os.stop(time + 0.04);
   };
   const noise = (time, dur, type, freq, q, peak) => {
     ensureNoise();
@@ -1097,7 +1112,7 @@ function srPlay(st, timeline, onEnd) {
   if (typeof watchPlaybackClock === 'function') {
     watchPlaybackClock(c, () => SR_PLAY.master === master, () => {
       if (SR_PLAY.master !== master) return;
-      try { master.disconnect(); } catch { }
+      outKill(master);
       c = ac(); c.resume && c.resume(); srKeepAwake(c);
       master = makeMaster(c); SR_PLAY.master = master;
       ensureNoise();

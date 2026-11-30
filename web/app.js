@@ -473,6 +473,7 @@ function resetAudioEngine() {
   AC_NEEDS_RESET = false;
   if (old) {
     if (old.__music) MUSIC_OUTS.delete(old.__music);
+    if (old.__clicks) MUSIC_OUTS.delete(old.__clicks);
     try { if (old.state !== 'closed') old.close(); } catch { }
   }
   const fresh = ac();

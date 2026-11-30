@@ -208,107 +208,191 @@
     #topChrome { transition: opacity 220ms ease; }
     #topChrome.is-playing { opacity: 0.36; }
     #topChrome.is-playing:hover, #topChrome.is-playing:focus-within { opacity: 1; }
+    /* The game takes whatever height is left, so nothing around it may change size mid-run:
+       text that changes while playing keeps a fixed width (the rows never re-wrap) and the
+       status line stays on one line, cut off with "…" when it is too long. */
+    #bpmHud, #accHud, #streakHud, #portalHud, #scoreHud { display: inline-block; }
+    #bpmHud { min-width: 3ch; }
+    #accHud { min-width: 4ch; }
+    #streakHud, #portalHud { min-width: 2ch; }
+    #scoreHud { min-width: 6ch; }
+    #readMultBadge.hidden { display: inline-block !important; visibility: hidden; }
+    /* Top bar: one row of labelled music choices (labels drop away on narrow screens). */
+    #rrBar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    .rr-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted-foreground); }
+    .rr-field select, .rr-btn { height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--foreground); font-size: 13px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+    .rr-btn:hover, .rr-field select:hover { border-color: var(--primary); }
+    .rr-start { height: 36px; min-width: 5.2em; padding: 0 16px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground);
+      font-weight: 700; font-size: 14px; cursor: pointer; text-align: center; }
+    .rr-start:hover { opacity: 0.9; }
+    .rr-right { margin-left: auto; display: flex; align-items: flex-end; gap: 6px; }
+    .rr-icon { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    .rr-icon:hover, .rr-icon[aria-expanded="true"] { border-color: var(--primary); }
+    .rr-gold { color: var(--warning); font-weight: 700; }
+    @media (max-width: 900px) { .rr-field > span { display: none; } }
+    #rrHud { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap;
+      overflow: hidden; padding: 2px 0 4px; border-bottom: 1px solid var(--card-border); }
+    #rrHud strong { color: var(--foreground); }
+    #activeModeBadge { display: inline-block; width: 19em; flex: none; overflow: hidden; text-overflow: ellipsis; text-align: center; white-space: nowrap; padding: 1px 8px;
+      border: 1px solid currentColor; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+    /* Settings side sheet */
+    #settingsPanel { position: fixed; top: 0; right: 0; bottom: 0; width: min(340px, 92vw); z-index: 40; overflow-y: auto;
+      background: var(--card); border-left: 1px solid var(--card-border); padding: 14px 16px; box-shadow: -12px 0 30px rgba(0, 0, 0, 0.35); }
+    #settingsPanel[hidden] { display: none; }
+    .rr-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .rr-sheet-head h2 { margin: 0; font-size: 17px; }
+    #settingsPanel h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-foreground); }
+    .rr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; min-height: 40px; }
+    .rr-row select { height: 32px; width: 170px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); padding: 0 6px; }
+    .rr-slide { display: inline-flex; align-items: center; gap: 8px; }
+    .rr-slide input { width: 110px; }
+    .rr-slide strong { min-width: 52px; text-align: right; font-family: ui-monospace, monospace; font-size: 12px; }
+    #metroRow { display: flex; justify-content: center; align-items: center; gap: 10px; height: 30px; flex: none; }
+    #metroRow.idle { visibility: hidden; }
+    #metroRow span { width: 22px; height: 22px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center;
+      font: bold 11px system-ui, sans-serif; background: var(--card); border: 1px solid var(--border); color: var(--muted-foreground);
+      transition: transform 0.08s ease-out; }
+    #metroRow span.on { background: #60efff; border-color: #60efff; color: #0b1020; transform: scale(1.25); }
+    #metroRow span.on.one { background: #facc15; border-color: #facc15; }
+    #bottomStrip { flex-wrap: nowrap; }
+    #bottomStrip > div { flex: none; }
+    #timingReadout { min-width: 64px; }
+    #statusText { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
 </head>
 <body class="text-[var(--foreground)] antialiased select-none" tabindex="-1">
   <div id="rdRoot">
-    <div id="topChrome" class="space-y-1.5">
-    <!-- Row 1: Speed Difficulty, Portal Mode Roulette, Active Badge, HUD, Start/Stop -->
-    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <select id="speedSelect" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-2 py-1 text-xs font-medium focus:outline-none">
-          <option value="chill">Start: Chill (72+ BPM)</option>
-          <option value="steady" selected>Start: Steady (86+ BPM)</option>
-          <option value="brisk">Start: Brisk (102+ BPM)</option>
-          <option value="hyper">Start: Hyper (118+ BPM)</option>
+    <div id="topChrome">
+    <!-- One row of music choices. Sound, backing and challenge options live in Settings. -->
+    <div id="rrBar">
+      <button id="playBtn" type="button" class="rr-start">Start</button>
+      <label class="rr-field"><span>Tempo</span>
+        <select id="speedSelect">
+          <option value="chill">Andante (72 bpm)</option>
+          <option value="steady" selected>Moderato (86 bpm)</option>
+          <option value="brisk">Allegretto (102 bpm)</option>
+          <option value="hyper">Allegro (118 bpm)</option>
         </select>
-
-        <select id="rouletteSelect" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-2 py-1 text-xs font-medium focus:outline-none">
-          <option value="overdrive" selected>Mode: 🔥 Endless Overdrive</option>
-          <option value="stream">Mode: ∞ Endless Stream</option>
-          <option value="random">Portal Mode: 🎲 Random</option>
-          <option value="live">Lock: Live Sight</option>
-          <option value="blind">Lock: Pure Sight (Hidden Track)</option>
-          <option value="echo">Lock: Memory Echo (2-Bar)</option>
-          <option value="turbo">Lock: Turbo Rush (4-Bar Fast)</option>
+      </label>
+      <label class="rr-field"><span>Exercise</span>
+        <select id="rouletteSelect">
+          <option value="overdrive" selected>Challenge (mixed)</option>
+          <option value="random">Mixed</option>
+          <option value="live">Sight-read</option>
+          <option value="blind">Notation only</option>
+          <option value="echo">Call &amp; response</option>
+          <option value="turbo">Long phrases (4 bars)</option>
+          <option value="stream">Continuous</option>
         </select>
-
-        <span id="activeModeBadge" class="px-2 py-0.5 rounded border text-[11px] font-bold tracking-wide">
-          LIVE SIGHT
-        </span>
+      </label>
+      <label class="rr-field"><span>Tempo change</span>
+        <select id="tempoChangeSelect">
+          <option value="accel" selected>Accelerando</option>
+          <option value="steady">Steady</option>
+        </select>
+      </label>
+      <div class="rr-field"><span>Meter &amp; rhythms</span>
+        <button id="menuToggleBtn" type="button" class="rr-btn" title="Time signature, rhythms and ties"><span id="menuSummary">4/4 · 5 rhythms</span> <span id="menuCaret">▾</span></button>
       </div>
-
-      <div class="flex items-center gap-2.5">
-        <div class="flex items-center gap-2 font-mono tabular-nums">
-          <span class="text-[var(--muted-foreground)]"><strong id="bpmHud" class="text-[var(--foreground)]">86</strong> BPM</span>
-          <span class="text-[var(--muted-foreground)]">Acc <strong id="accHud" class="text-[var(--foreground)]">100%</strong></span>
-          <span class="text-[var(--muted-foreground)]">Streak <strong id="streakHud" class="text-[var(--success)]">0</strong></span>
-          <span id="shieldHud" class="inline-flex items-center gap-1" title="Accuracy Shield: sustain 85%+ accuracy to charge an extra life that saves you from a miss">
-            <span id="shieldLives" class="font-bold text-[var(--primary)]">🛡0</span>
-            <span class="relative inline-block w-12 h-2 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden">
-              <span id="shieldBar" class="block h-full bg-[var(--success)] transition-all duration-150" style="width: 0%;"></span>
-            </span>
-          </span>
-          <span id="layerPills" class="inline-flex items-center gap-0.5" title="Adaptive Band Layers (unlocks Bass at 5, Chords at 10, Arp at 15 streak)">
-            <span class="px-1 rounded border text-[10px] font-bold">D</span>
-            <span class="px-1 rounded border text-[10px] font-bold">B</span>
-            <span class="px-1 rounded border text-[10px] font-bold">C</span>
-            <span class="px-1 rounded border text-[10px] font-bold">A</span>
-          </span>
-          <span class="text-[var(--muted-foreground)]">Portals <strong id="portalHud" class="text-[var(--primary)]">0</strong></span>
-          <span class="text-[var(--muted-foreground)]">Score <strong id="scoreHud" class="text-[var(--warning)]">0</strong></span>
-          <span id="readMultBadge" class="hidden px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[10px] font-bold">READ ×1</span>
-        </div>
-        <button id="playBtn" type="button" class="px-3 py-1 rounded font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
-          Start
+      <label class="rr-field"><span>Counting</span>
+        <select id="rhySysSelect">
+          <option value="off">Off</option>
+          <option value="numbers" selected>1 e &amp; a</option>
+          <option value="kodaly">Kodály (ta ti-ti)</option>
+          <option value="takadimi">Takadimi</option>
+        </select>
+      </label>
+      <div class="rr-right">
+        <button id="worldsToggleBtn" type="button" class="rr-btn" title="Worlds, stars, skins and trails">Worlds <span id="starsSummary" class="rr-gold">★0</span></button>
+        <button id="boardToggleBtn" type="button" class="rr-btn" title="Class leaderboard and weekly challenge">Class board</button>
+        <button id="settingsBtn" type="button" class="rr-icon" aria-label="Settings" title="Settings" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
         </button>
       </div>
     </div>
 
-    <!-- Row 2: Collapsible Menus (Meter & Rhythms, Worlds & Skins, Class Board) + Groove & Gameplay Toggles -->
-    <div class="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[var(--card-border)] text-xs">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <button id="menuToggleBtn" type="button" class="px-2 py-0.5 rounded border border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] font-medium hover:opacity-85 transition cursor-pointer" title="Open full Meter, Counting & Rhythms menu (from Rehearsal Sight Reading)">
-          ⚙ <span id="menuSummary">4/4 · 5 rhythms</span> <span id="menuCaret">▾</span>
-        </button>
-        <button id="worldsToggleBtn" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] font-medium hover:border-[var(--primary)] transition cursor-pointer" title="8 Curriculum Worlds, 3-Star Mastery, and Unlockable Cube Skins & Trails">
-          🗺 Worlds <span id="starsSummary" class="text-[var(--warning)] font-bold">★0</span>
-        </button>
-        <button id="boardToggleBtn" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] font-medium hover:border-[var(--primary)] transition cursor-pointer" title="Class-Scoped Leaderboard, Weekly Seeded Challenge & Co-op Goal">
-          🏆 Board
-        </button>
-        <select id="grooveSelect" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-1.5 py-0.5 text-xs font-medium focus:outline-none" title="Choose Web Audio backing groove style">
-          <option value="electro" selected>Groove: Neon Synth</option>
-          <option value="funk">Groove: Funky Pocket</option>
-          <option value="lofi">Groove: Lo-Fi Chill</option>
-          <option value="rock">Groove: Driving Rock</option>
-          <option value="march">Groove: Drumline</option>
-          <option value="chiptune">Groove: 8-Bit Chip</option>
-          <option value="jazz">Groove: Jazz Swing</option>
-          <option value="click">Audio: Click Only</option>
-        </select>
-      </div>
+    <!-- Score line: every number keeps a fixed width so nothing shifts while playing -->
+    <div id="rrHud" class="font-mono tabular-nums">
+      <span id="activeModeBadge">SIGHT-READ</span>
+      <span>Tempo <strong id="bpmHud">86</strong> bpm</span>
+      <span>Accuracy <strong id="accHud">100%</strong></span>
+      <span>Streak <strong id="streakHud" class="text-[var(--success)]">0</strong></span>
+      <span>Phrases <strong id="portalHud" class="text-[var(--primary)]">0</strong></span>
+      <span>Score <strong id="scoreHud" class="text-[var(--warning)]">0</strong></span>
+      <span id="readMultBadge" class="hidden px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[10px] font-bold">READ ×1</span>
+    </div>
 
-      <div class="flex flex-wrap items-center gap-1.5">
-        <button id="readModeBtn" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-85 transition cursor-pointer" title="Tricks = fake spikes on rests, pop-up stealth spikes, and mist-end holds (forces reading!); Pure = fog curtain hides all obstacles; Visual = open track">
-          Read: <span id="readModeLabel" class="font-semibold text-[var(--primary)]">Tricks</span>
+    </div>
+
+    <!-- Settings: a side sheet over the page, so opening it never resizes the game -->
+    <aside id="settingsPanel" hidden aria-label="Settings">
+      <div class="rr-sheet-head">
+        <h2>Settings</h2>
+        <button id="settingsCloseBtn" type="button" class="rr-icon" aria-label="Close settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
         </button>
-        <button id="restartBtn" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-85 transition cursor-pointer" title="Auto-restart current pattern on mistake vs Keep Going">
-          On Miss: <span id="restartLabel" class="font-semibold text-[var(--warning)]">Restart</span>
-        </button>
-        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer">
-          <input id="countsToggle" type="checkbox" checked class="accent-[var(--primary)] rounded cursor-pointer" />
-          <span>Counts</span>
-        </label>
       </div>
-    </div>
-    </div>
+      <h3>Music</h3>
+      <label class="rr-row"><span>Accompaniment</span>
+        <select id="grooveSelect">
+          <option value="electro" selected>Synth</option>
+          <option value="funk">Funk</option>
+          <option value="lofi">Lo-fi</option>
+          <option value="rock">Rock</option>
+          <option value="march">Drumline</option>
+          <option value="chiptune">8-bit</option>
+          <option value="jazz">Swing</option>
+          <option value="click">Metronome only</option>
+        </select>
+      </label>
+      <label class="rr-row" title="Tricky rests: fake-outs on rests make you read the music. Fog: the track is hidden until the last moment."><span>Reading challenge</span>
+        <select id="readModeSelect">
+          <option value="tricks" selected>Tricky rests</option>
+          <option value="pure">Fog hides the track</option>
+          <option value="visual">Off (track shown)</option>
+        </select>
+      </label>
+      <label class="rr-row"><span>After a mistake</span>
+        <select id="restartSelect">
+          <option value="restart" selected>Repeat the phrase</option>
+          <option value="keep">Keep going</option>
+        </select>
+      </label>
+      <h3>Sound</h3>
+      <label class="rr-row"><span>Volume</span>
+        <span class="rr-slide"><input id="volSlider" type="range" min="0" max="100" step="5" value="85" class="accent-[var(--primary)]" /><strong id="volVal">85%</strong></span>
+      </label>
+      <label class="rr-row" title="Make up for Bluetooth or speaker delay"><span>Tap delay</span>
+        <span class="rr-slide"><input id="avOffsetSlider" type="range" min="-150" max="250" step="5" value="0" class="accent-[var(--primary)]" /><strong id="avOffsetVal">0 ms</strong></span>
+      </label>
+      <div class="rr-row"><span>Find your tap delay</span>
+        <button id="avCalBtn" type="button" class="rr-btn" title="Tap along with 4 clicks">Calibrate</button>
+      </div>
+      <h3>Teacher tools</h3>
+      <label class="rr-row" title="How long each phrase is. Long phrases always use 4."><span>Measures per phrase</span>
+        <select id="measuresSelect">
+          <option value="1">1 measure</option>
+          <option value="2" selected>2 measures</option>
+          <option value="3">3 measures</option>
+          <option value="4">4 measures</option>
+        </select>
+      </label>
+      <label class="rr-row" title="Students earn an extra life by keeping a streak at 85% accuracy or better"><span>Extra lives</span>
+        <select id="livesSelect">
+          <option value="2" selected>Up to 2</option>
+          <option value="1">Up to 1</option>
+          <option value="0">Off</option>
+        </select>
+      </label>
+    </aside>
 
     <!-- Collapsible Full Sight-Reading Meter & Rhythms Panel (borrowed from Rehearsal web/sight.js) -->
     <div id="rhythmMenuPanel" class="hidden rounded border border-[var(--card-border)] bg-[var(--card)] p-2 space-y-1.5 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-semibold text-[var(--foreground)]">Meter &amp; Counting</span>
+          <span class="font-semibold text-[var(--foreground)]">Meter &amp; rhythms</span>
           <label class="flex items-center gap-1 text-[var(--muted-foreground)]">Time
             <select id="tsSelect" class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded px-1.5 py-0.5 text-xs">
               <option value="2/4">2/4</option>
@@ -317,13 +401,6 @@
               <option value="6/8">6/8</option>
               <option value="9/8">9/8</option>
               <option value="12/8">12/8</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-1 text-[var(--muted-foreground)]">Counts
-            <select id="rhySysSelect" class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded px-1.5 py-0.5 text-xs">
-              <option value="numbers" selected>Numbers (1 e &amp; a)</option>
-              <option value="kodaly">Kodály (ta ti-ti)</option>
-              <option value="takadimi">Takadimi (ta ta-di)</option>
             </select>
           </label>
           <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer" title="Hold a note across the bar line with a tie">
@@ -341,21 +418,6 @@
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-1" id="rhythmChips"></div>
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
-        <div class="flex flex-wrap items-center gap-2">
-          <label class="flex items-center gap-1" title="Compensate for Bluetooth / speaker audio latency">
-            <span>Audio sync</span>
-            <input id="avOffsetSlider" type="range" min="-150" max="250" step="5" value="0" class="w-24 accent-[var(--primary)] cursor-pointer" />
-            <strong id="avOffsetVal" class="font-mono text-[var(--foreground)] min-w-[44px]">0 ms</strong>
-          </label>
-          <button id="avCalBtn" type="button" class="px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer" title="Tap along with 4 clicks to auto-calibrate audio latency">Calibrate…</button>
-        </div>
-        <label class="flex items-center gap-1" title="Master volume (through soft limiter)">
-          <span>Vol</span>
-          <input id="volSlider" type="range" min="0" max="100" step="5" value="85" class="w-20 accent-[var(--primary)] cursor-pointer" />
-          <strong id="volVal" class="font-mono text-[var(--foreground)] min-w-[30px]">85%</strong>
-        </label>
-      </div>
     </div>
 
     <!-- Collapsible Curriculum Worlds & Skins/Trails Panel -->
@@ -432,13 +494,17 @@
       <canvas id="notationCanvas" class="block w-full cursor-pointer touch-none" style="height: 128px;"></canvas>
     </div>
 
+    <!-- Metronome: one numbered dot per beat, the current beat lights up (gold on beat 1).
+         Always takes its space so the game area never changes size when it appears. -->
+    <div id="metroRow" class="idle" aria-hidden="true"></div>
+
     <!-- Dedicated Touch / Tap & Hold Pad (phones, iPads, touchscreen Chromebooks & desktop click) -->
     <button id="touchPad" type="button" class="w-full py-2.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] font-bold text-xs tracking-wider uppercase transition cursor-pointer" aria-label="Tap or hold to jump">
       TAP / HOLD TO JUMP <span class="font-normal text-[var(--muted-foreground)] ml-1">(or Space / ↑)</span>
     </button>
 
     <!-- Bottom Strip: Live Early / Perfect / Late Timing Meter + Status -->
-    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+    <div id="bottomStrip" class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
       <div class="flex items-center gap-2">
         <span class="text-[11px]">Early</span>
         <div class="relative w-28 h-2.5 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden" title="Live Timing Meter: Center is dead on the beat">

@@ -56,10 +56,10 @@
       };
 
       const SPEED_LEVELS = {
-        chill:  { label: 'Chill',  bpm: 72,  inc: 4, max: 144 },
-        steady: { label: 'Steady', bpm: 86,  inc: 4, max: 154 },
-        brisk:  { label: 'Brisk',  bpm: 102, inc: 5, max: 168 },
-        hyper:  { label: 'Hyper',  bpm: 118, inc: 6, max: 180 }
+        chill:  { label: 'Andante',    bpm: 72,  inc: 4, max: 144 },
+        steady: { label: 'Moderato',   bpm: 86,  inc: 4, max: 154 },
+        brisk:  { label: 'Allegretto', bpm: 102, inc: 5, max: 168 },
+        hyper:  { label: 'Allegro',    bpm: 118, inc: 6, max: 180 }
       };
 
       let currentTs = '4/4';
@@ -375,18 +375,18 @@
       const coopBar = document.getElementById('coopBar');
       const boardRows = document.getElementById('boardRows');
       const topChrome = document.getElementById('topChrome');
-      const readModeBtn = document.getElementById('readModeBtn');
-      const readModeLabel = document.getElementById('readModeLabel');
-      const restartBtn = document.getElementById('restartBtn');
-      const restartLabel = document.getElementById('restartLabel');
-      const countsToggle = document.getElementById('countsToggle');
+      const readModeSelect = document.getElementById('readModeSelect');
+      const restartSelect = document.getElementById('restartSelect');
+      const measuresSelect = document.getElementById('measuresSelect');
+      const livesSelect = document.getElementById('livesSelect');
+      const tempoChangeSelect = document.getElementById('tempoChangeSelect');
+      const settingsBtn = document.getElementById('settingsBtn');
+      const settingsPanel = document.getElementById('settingsPanel');
+      const settingsCloseBtn = document.getElementById('settingsCloseBtn');
       const playBtn = document.getElementById('playBtn');
       const bpmHud = document.getElementById('bpmHud');
       const accHud = document.getElementById('accHud');
       const streakHud = document.getElementById('streakHud');
-      const shieldLives = document.getElementById('shieldLives');
-      const shieldBar = document.getElementById('shieldBar');
-      const layerPills = document.getElementById('layerPills');
       const portalHud = document.getElementById('portalHud');
       const timingPip = document.getElementById('timingPip');
       const timingReadout = document.getElementById('timingReadout');
@@ -546,6 +546,7 @@
         const s = ((subIdx % stepsPerBar) + stepsPerBar) % stepsPerBar;
         if (s % macroSub === 0) {
           beatPulse = s === 0 ? 1.0 : (s === Math.floor(stepsPerBar / 2) ? 0.8 : 0.55);
+          metroBeat = Math.floor(s / macroSub); metroBeats = Math.max(1, Math.round(stepsPerBar / macroSub));
         }
         if (grooveStyle === 'click' || isCountIn) {
           if (Math.abs(subIdx) % macroSub === 0) playClick(s === 0, at);
@@ -835,6 +836,12 @@
             floating: !isAirCorridor && curLevel >= 1 && !hasRestInSeg && Math.random() < 0.55
           });
         }
+        // Coming out of a portal on a raised ending, the count-in runs on solid ground at that same
+        // height, so the cube stands on terrain instead of floating over the empty track before beat 1.
+        if (elevSegments.length && elevSegments[0].level > 0) {
+          elevSegments[0].floating = false;
+          elevSegments.unshift({ startBeat: -barQ * 3, endBeat: 0, level: elevSegments[0].level, floating: false });
+        }
         lastEndLevel = elevSegments.length ? elevSegments[elevSegments.length - 1].level : 0;
         return out;
       }
@@ -936,6 +943,7 @@
       }
       let grooveStyle = 'electro';
       let autoRestartOnMiss = true;
+      let accelerando = true; // Tempo change: speed up after each cleared phrase, or stay steady
       let autoRestartTimer = null;
       let hadInputThisRun = false;
       let noInputFailStreak = 0;
@@ -947,6 +955,11 @@
       let activeTapRec = null;
       let isPointerOrKeyDown = false;
       let liveActiveGlide = null;
+      // A press that came a little before the next note's hit window: if it is still held when the
+      // window opens, it counts as an EARLY hit (students often press a long note a touch early and
+      // hold it; that used to be silently ignored, so the note was missed).
+      let earlyHeld = null;   // { note, beat }
+      const EARLY_HOLD_EXTRA_MS = 150;
       let phaseStartPerf = 0;
       let phaseStartSec = 0;
       let phaseBeat = 0;
@@ -973,6 +986,7 @@
       let screenShake = 0;
       let downbeatPulse = 0;
       let beatPulse = 0;
+      let metroBeat = -1, metroBeats = 4;   // which beat of the bar the on-screen metronome lights
       let portalFlash = 0;
       const PORTAL_HUES = [222, 290, 168, 18, 258, 195, 332];
       let portalHueIdx = 0;
@@ -988,6 +1002,15 @@
       let streak = 0;
       let shieldCharge = 0;
       let extraLives = 0;
+      // Teacher tools: phrase length and the extra-life cap, kept on this device between visits
+      const TEACHER_KEY = 'rehearsal-rr-teacher';
+      let phraseBars = 2;
+      let maxExtraLives = 2;
+      try {
+        const t = JSON.parse(localStorage.getItem(TEACHER_KEY) || '{}');
+        if ([1, 2, 3, 4].includes(t.bars)) phraseBars = t.bars;
+        if ([0, 1, 2].includes(t.lives)) maxExtraLives = t.lives;
+      } catch {}
       let shieldFlash = 0;
       let portalsCleared = 0;
       let runPortals = 0;
@@ -1029,7 +1052,7 @@
       }
 
       function modeBars() {
-        return activePortalMode === 'turbo' ? 4 : 2;
+        return activePortalMode === 'turbo' ? 4 : phraseBars;
       }
 
       function activeWorldObj() {
@@ -1099,6 +1122,21 @@
 
       function gdHue(intensity = overdriveIntensity()) {
         return Math.round(((stageHue + intensity * 90 + performance.now() * 0.002) % 360 + 360) % 360);
+      }
+
+      // The metronome row under the written music: one numbered dot per beat, the current beat lights
+      // up (gold on beat 1). It is the only thing that moves with the beat (the background no longer
+      // flashes). Only touches the page when the beat or the meter changes.
+      let metroKey = '';
+      function updateMetroRow(active) {
+        const row = document.getElementById('metroRow');
+        if (!row) return;
+        const n = Math.min(12, metroBeats), key = active ? `${n}|${metroBeat}` : 'idle';
+        if (key === metroKey) return;
+        metroKey = key;
+        row.classList.toggle('idle', !active);
+        if (row.children.length !== n) row.innerHTML = Array.from({ length: n }, (_, i) => `<span>${i + 1}</span>`).join('');
+        [...row.children].forEach((d, i) => { d.classList.toggle('on', active && i === metroBeat); d.classList.toggle('one', i === 0); });
       }
 
       function gdSkyTop(intensity = overdriveIntensity(), pulse = 0) {
@@ -1181,14 +1219,14 @@
 
       function refreshModeBadge() {
         const t = getTheme();
-        let label = 'TURBO RUSH';
+        let label = 'LONG PHRASE';
         let col = t.warning;
-        if (activePortalMode === 'live') { label = 'LIVE SIGHT'; col = t.primary; }
-        else if (activePortalMode === 'blind') { label = 'PURE SIGHT'; col = t.success; }
-        else if (activePortalMode === 'echo') { label = 'MEMORY ECHO'; col = t.accent; }
-        else if (activePortalMode === 'stream') { label = '∞ STREAM'; col = t.primary; }
+        if (activePortalMode === 'live') { label = 'SIGHT-READ'; col = t.primary; }
+        else if (activePortalMode === 'blind') { label = 'NOTATION ONLY'; col = t.success; }
+        else if (activePortalMode === 'echo') { label = 'CALL & RESPONSE'; col = t.accent; }
+        else if (activePortalMode === 'stream') { label = 'CONTINUOUS'; col = t.primary; }
         if (isOverdriveRun()) {
-          label = `🔥 ${label}`;
+          label = `CHALLENGE · ${label}`;
           col = overdriveIntensity() > 0.1 ? odHue(0) : t.error;
         }
         activeModeBadge.textContent = label;
@@ -1283,7 +1321,7 @@
         rouletteSetting = 'live';
         rouletteSelect.value = 'live';
         readEnforceMode = 'tricks';
-        readModeLabel.textContent = 'Tricks';
+        readModeSelect.value = 'tricks';
         renderRhythmChips();
         boardPanel.classList.add('hidden');
         startRun();
@@ -1392,19 +1430,10 @@
       }
 
       function updateHud() {
-        const t = getTheme();
         const acc = totalJudged > 0 ? Math.round((totalHits / totalJudged) * 100) : 100;
         bpmHud.textContent = String(effectiveBpm());
         accHud.textContent = `${acc}%`;
         streakHud.textContent = String(streak);
-        if (shieldLives) {
-          shieldLives.textContent = `🛡${extraLives}`;
-          shieldLives.style.color = extraLives > 0 ? t.success : t.muted;
-        }
-        if (shieldBar) {
-          shieldBar.style.width = `${extraLives >= 2 ? 100 : Math.round(shieldCharge)}%`;
-          shieldBar.style.backgroundColor = extraLives >= 2 ? t.primary : t.success;
-        }
         portalHud.textContent = String(portalsCleared);
         scoreHud.textContent = String(score);
         if (readCombo >= 2) {
@@ -1412,15 +1441,6 @@
           readMultBadge.classList.remove('hidden');
         } else {
           readMultBadge.classList.add('hidden');
-        }
-
-        const thresholds = [0, 5, 10, 15];
-        const pills = layerPills.children;
-        for (let i = 0; i < pills.length; i++) {
-          const active = streak >= thresholds[i];
-          pills[i].style.borderColor = active ? (i === 3 ? t.warning : t.success) : t.border;
-          pills[i].style.color = active ? (i === 3 ? t.warning : t.success) : t.muted;
-          pills[i].style.opacity = active ? '1' : '0.45';
         }
       }
 
@@ -1454,6 +1474,7 @@
         screenShake = 0;
         downbeatPulse = 0;
         beatPulse = 0;
+        metroBeat = -1;
         portalFlash = 0;
         shieldCharge = 0;
         extraLives = 0;
@@ -1518,6 +1539,7 @@
         recordedTaps = [];
         activeTapRec = null;
         liveActiveGlide = null;
+        earlyHeld = null;
         crashInfo = null;
         justWarpedPortal = fromPortal;
         if (!fromPortal) {
@@ -1543,26 +1565,26 @@
           phaseStartSec = nowSec - (carryQ / qps(1.0));
           phaseBeat = -leadQ + carryQ;
           lastSubStep = Math.floor(-leadQ * 2) - 1;
-          statusText.textContent = `${isOverdriveRun() ? '🔥 OVERDRIVE · ' : ''}MEMORY ECHO (${bpm} BPM): Listen, then echo right away!`;
+          statusText.textContent = `${isOverdriveRun() ? 'Challenge · ' : ''}Call & response · ${bpm} bpm · Listen, then echo it back`;
         } else if (activePortalMode === 'turbo') {
           phase = 'countin';
           phaseStartPerf = now - (carryQ / qps(modeSpeedMult())) * 1000;
           phaseStartSec = nowSec - (carryQ / qps(modeSpeedMult()));
           phaseBeat = -countInQ + carryQ;
           lastSubStep = Math.floor(-countInQ * 2) - 1;
-          statusText.textContent = `TURBO RUSH (4 bars @ ${effectiveBpm()} BPM): Simple rhythms, fast tempo!`;
+          statusText.textContent = `Long phrase · 4 measures at ${effectiveBpm()} bpm`;
         } else {
           phase = 'countin';
           phaseStartPerf = now - (carryQ / qps(1.0)) * 1000;
           phaseStartSec = nowSec - (carryQ / qps(1.0));
           phaseBeat = -countInQ + carryQ;
           lastSubStep = Math.floor(-countInQ * 2) - 1;
-          const prefix = isOverdriveRun() ? `🔥 OVERDRIVE (Best ${overdriveBest}) · ` : '';
+          const prefix = isOverdriveRun() ? `Challenge (best ${overdriveBest}) · ` : '';
           statusText.textContent = activePortalMode === 'blind'
-            ? `${prefix}PURE SIGHT (${bpm} BPM): Read the music — track reveals as you pass!`
+            ? `${prefix}Notation only · ${bpm} bpm · Read the music; the track appears as you pass`
             : activePortalMode === 'stream'
-              ? `∞ ENDLESS STREAM (${bpm} BPM): One count-in, then nonstop!`
-              : `${prefix}LIVE SIGHT (${bpm} BPM): Look ahead during count-in!`;
+              ? `Continuous · ${bpm} bpm · One count-in, then no breaks`
+              : `${prefix}Sight-read · ${bpm} bpm · Read ahead during the count-in`;
         }
         syncFocusChrome();
         if (!rafId) rafId = requestAnimationFrame(tick);
@@ -1570,6 +1592,7 @@
 
       function startRun() {
         ensureAudio();
+        setSettingsOpen(false); // the sheet would otherwise cover the right side of the track
         if (calState && calState.timer) { clearTimeout(calState.timer); calState = null; }
         hadInputThisRun = false;
         noInputFailStreak = 0;
@@ -1628,8 +1651,8 @@
           shockwaves.push({ x: PLAYER_X, y: py, r: 12, color: '#60efff', life: 1.0 });
           playVoiceNote(523.25, 0.12, 'triangle', 0.18);
           playVoiceNote(392.0, 0.18, 'sine', 0.16);
-          popups.push({ text: '🛡 SHIELD SAVED!', color: '#60efff', beat: Math.max(0, beat), life: 1.3 });
-          statusText.textContent = `🛡 Shield absorbed: ${message} — keep going!`;
+          popups.push({ text: 'EXTRA LIFE USED', color: '#60efff', beat: Math.max(0, beat), life: 1.3 });
+          statusText.textContent = `Extra life used: ${message} · keep going`;
           updateHud();
           return;
         }
@@ -1678,7 +1701,7 @@
           overdrivePortals = 0;
           cubeTrail = [];
           playBtn.textContent = 'Stop';
-          statusText.textContent = `${message} · Slowing back down to ${baseStartBpm()} BPM...`;
+          statusText.textContent = `${message} · Ritardando back to ${baseStartBpm()} bpm`;
           updateHud();
           refreshModeBadge();
           if (!rafId) rafId = requestAnimationFrame(tick);
@@ -1704,8 +1727,9 @@
         }
       }
 
-      function handlePress() {
+      function handlePress(opts) {
         ensureAudio();
+        earlyHeld = null;
         isPointerOrKeyDown = true;
         hadInputThisRun = true;
         noInputFailStreak = 0;
@@ -1773,7 +1797,9 @@
 
         if (best) {
           notationDirty = true;
-          const signedMs = Math.round(((curBeat - best.beat) / curQps) * 1000);
+          // an early press that was held until the window opened is timed from when it was pressed
+          const pressBeat = opts && opts.fromBeat != null ? opts.fromBeat : curBeat;
+          const signedMs = Math.round(((pressBeat - best.beat) / curQps) * 1000);
           const errMs = Math.abs(signedMs);
           best.signedMs = signedMs;
           lastHitTiming = { ms: signedMs, life: 1.0 };
@@ -1806,11 +1832,11 @@
 
           // Accuracy Shield Meter: sustain >=85% accuracy over a streak to earn an Extra Life
           const liveAcc = totalJudged > 0 ? (totalHits / totalJudged) * 100 : 100;
-          if (streak >= 4 && liveAcc >= 85 && extraLives < 2) {
+          if (streak >= 4 && liveAcc >= 85 && extraLives < maxExtraLives) {
             shieldCharge = Math.min(100, shieldCharge + (errMs <= PERFECT_MS ? 9 : 5));
             if (shieldCharge >= 100) {
               shieldCharge = 0;
-              extraLives = Math.min(2, extraLives + 1);
+              extraLives = Math.min(maxExtraLives, extraLives + 1);
               shieldFlash = 1.0;
               playVoiceNote(783.99, 0.14, 'triangle', 0.2);
               setTimeout(() => playVoiceNote(1046.5, 0.22, 'triangle', 0.2), 85);
@@ -1860,12 +1886,24 @@
             updateHud();
           }
         } else {
-          playVoiceNote(220, 0.08, 'sine', 0.1);
+          const next = events.find((e) => e.kind === 'note' && e.result === null && e.beat > curBeat);
+          const aheadMs = next ? ((next.beat - curBeat) / curQps) * 1000 : Infinity;
+          if (next && aheadMs <= hitWindowQ(curQps, next) / curQps * 1000 + EARLY_HOLD_EXTRA_MS) {
+            earlyHeld = { note: next, beat: curBeat };   // judged when its window opens, if still held
+          } else {
+            playVoiceNote(220, 0.08, 'sine', 0.1);
+          }
         }
       }
 
       function handleRelease() {
         isPointerOrKeyDown = false;
+        if (earlyHeld) {
+          // let go before the note arrived: say so, instead of a silent miss
+          popups.push({ text: 'TOO EARLY', color: getTheme().warning, beat: earlyHeld.note.beat, life: 0.9 });
+          playVoiceNote(220, 0.08, 'sine', 0.1);
+          earlyHeld = null;
+        }
         const adjSec = nowClockSec() - (avOffsetMs / 1000);
         const curBeat = phase === 'echo_listen'
           ? (-echoLeadQ() + (adjSec - phaseStartSec) * qps(1.0) - totalQ)
@@ -1923,21 +1961,21 @@
         if (isOverdriveRun()) {
           overdrivePortals += 1;
           overdriveBest = Math.max(overdriveBest, overdrivePortals);
-          bpm = Math.min(188, bpm + 6);
+          if (accelerando) bpm = Math.min(188, bpm + 6);
           const odCol = odHue(40);
           spawnBurst(PLAYER_X, playerYFor(cubeY), odCol, 28);
-          popups.push({ text: `🔥 OVERDRIVE ${bpm} BPM!`, color: odCol, beat: 1.0, life: 1.4 });
+          popups.push({ text: accelerando ? `ACCELERANDO · ${bpm} BPM` : `PHRASE ${overdrivePortals} CLEARED`, color: odCol, beat: 1.0, life: 1.4 });
         } else {
           spawnBurst(PLAYER_X, playerYFor(cubeY), isBossPortal ? '#ffd84d' : t.success, 26);
           const spdCfg = SPEED_LEVELS[speedPreset];
           const prevBpm = bpm;
-          if (spdCfg.inc > 0) {
+          if (accelerando && spdCfg.inc > 0) {
             bpm = Math.min(spdCfg.max, bpm + spdCfg.inc);
           }
           if (isBossPortal) {
             popups.push({ text: `🔥 BOSS CLEARED! 2×`, color: '#ffd84d', beat: 1.0, life: 1.5 });
           } else if (bpm > prevBpm) {
-            popups.push({ text: `SPEED UP! ${bpm} BPM`, color: t.warning, beat: 1.0, life: 1.3 });
+            popups.push({ text: `ACCELERANDO · ${bpm} BPM`, color: t.warning, beat: 1.0, life: 1.3 });
           }
         }
         playPortalWarp();
@@ -2005,7 +2043,7 @@
             phaseBeat = carryQ;
             lastSubStep = -1;
             notationWrap.style.borderColor = t.accent;
-            statusText.textContent = 'MEMORY ECHO — GO! Jump from ear!';
+            statusText.textContent = 'Your turn: echo the rhythm by ear';
           }
         } else if (phase === 'countin') {
           const curQps = qps(modeSpeedMult());
@@ -2035,16 +2073,9 @@
               const at = phaseStartSec + ((s / 2) + countInQ) / curQps;
               triggerGroove(s, true, at);
               const macro = Math.max(1, Math.min(mi.beats, Math.floor((s + countInQ * 2) / macroSub) + 1));
-              const odPrefix = isOverdriveRun() ? `🔥 OVERDRIVE (${bpm} BPM · Portal ${overdrivePortals + 1}) · ` : '';
-              if (activePortalMode === 'turbo') {
-                statusText.textContent = `⚡ TURBO RUSH (4 bars @ ${effectiveBpm()} BPM) · Count in ${macro}`;
-              } else if (activePortalMode === 'blind') {
-                statusText.textContent = `${odPrefix}PURE SIGHT (${bpm} BPM) · Count in ${macro}`;
-              } else if (activePortalMode === 'stream') {
-                statusText.textContent = `∞ ENDLESS STREAM (${bpm} BPM) · Count in ${macro}`;
-              } else {
-                statusText.textContent = `${odPrefix}LIVE SIGHT (${bpm} BPM) · Count in ${macro}`;
-              }
+              const odPrefix = isOverdriveRun() ? `Challenge · phrase ${overdrivePortals + 1} · ` : '';
+              const name = { turbo: 'Long phrase', blind: 'Notation only', stream: 'Continuous' }[activePortalMode] || 'Sight-read';
+              statusText.textContent = `${activePortalMode === 'turbo' || activePortalMode === 'stream' ? '' : odPrefix}${name} · ${activePortalMode === 'turbo' ? effectiveBpm() : bpm} bpm · Count-in ${macro}`;
             }
             if (Math.random() < Math.min(1, 0.5 * f60)) {
               particles.push({
@@ -2055,19 +2086,19 @@
             }
           } else {
             phase = 'live';
-            const odPrefix = isOverdriveRun() ? `🔥 OVERDRIVE (${bpm} BPM · Best ${overdriveBest}) · ` : '';
+            const odPrefix = isOverdriveRun() ? `Challenge (best ${overdriveBest}) · ` : '';
             if (activePortalMode === 'turbo') {
               notationWrap.style.borderColor = t.warning;
-              statusText.textContent = `⚡ TURBO RUSH (4 bars @ ${effectiveBpm()} BPM) — Go fast!`;
+              statusText.textContent = `Long phrase · 4 measures at ${effectiveBpm()} bpm`;
             } else if (activePortalMode === 'blind') {
               notationWrap.style.borderColor = isOverdriveRun() && overdriveIntensity() > 0.05 ? odHue(0) : t.success;
-              statusText.textContent = `${odPrefix}PURE SIGHT (${bpm} BPM) — Read the music! Obstacles reveal as you pass!`;
+              statusText.textContent = `${odPrefix}Notation only · ${bpm} bpm · Read the music`;
             } else if (activePortalMode === 'stream') {
               notationWrap.style.borderColor = t.primary;
-              statusText.textContent = `∞ ENDLESS STREAM (${bpm} BPM · Bar 1) — Nonstop!`;
+              statusText.textContent = `Continuous · ${bpm} bpm · Measure 1`;
             } else {
               notationWrap.style.borderColor = isOverdriveRun() && overdriveIntensity() > 0.05 ? odHue(0) : t.primary;
-              statusText.textContent = `${odPrefix}LIVE SIGHT (${bpm} BPM) — Jump on the rhythm!`;
+              statusText.textContent = `${odPrefix}Sight-read · ${bpm} bpm · Play the rhythm`;
             }
           }
         }
@@ -2084,6 +2115,11 @@
           }
 
           const judgeBeat = phaseBeat - (avOffsetMs / 1000) * curQps;
+          if (earlyHeld) {
+            const n = earlyHeld.note;
+            if (!isPointerOrKeyDown || n.result !== null) earlyHeld = null;
+            else if (judgeBeat >= n.beat - hitWindowQ(curQps, n)) handlePress({ fromBeat: earlyHeld.beat });
+          }
           for (const e of events) {
             const win = hitWindowQ(curQps, e);
             if (e.kind === 'note' && e.result === null && judgeBeat > e.beat + win) {
@@ -2234,15 +2270,15 @@
                   portalHueIdx = (portalHueIdx + 1) % PORTAL_HUES.length;
                   targetStageHue = PORTAL_HUES[portalHueIdx];
                   const spdCfg = SPEED_LEVELS[speedPreset];
-                  if (spdCfg.inc > 0 && bpm < spdCfg.max) {
+                  if (accelerando && spdCfg.inc > 0 && bpm < spdCfg.max) {
                     const curBeatExact = phaseBeat;
                     bpm = Math.min(spdCfg.max, bpm + spdCfg.inc);
                     phaseStartPerf = now - ((countInQ + curBeatExact) / qps(1.0)) * 1000;
                     phaseStartSec = nowSec - (countInQ + curBeatExact) / qps(1.0);
-                    popups.push({ text: `SPEED UP! ${bpm} BPM`, color: t.warning, beat: phaseBeat + 0.5, life: 1.3 });
+                    popups.push({ text: `ACCELERANDO · ${bpm} BPM`, color: t.warning, beat: phaseBeat + 0.5, life: 1.3 });
                   }
                 }
-                statusText.textContent = `∞ ENDLESS STREAM (${bpm} BPM · Bar ${streamBarsCleared + 1} · Best ${streamBestBars})`;
+                statusText.textContent = `Continuous · ${bpm} bpm · Measure ${streamBarsCleared + 1} · Best ${streamBestBars}`;
                 updateHud();
               }
             } else if (phaseBeat >= totalQ) {
@@ -2423,8 +2459,10 @@
         }
 
         // Dark-rich neon sky gradient + softer parallax biomes for strong figure-ground separation
-        const skyTopCol = gdSkyTop(od, beatPulse);
-        const skyBotCol = gdSkyBot(od, beatPulse);
+        // The background stays steady (it used to swell and brighten on every beat, which read as
+        // flashing); the metronome row under the written music shows the beat instead.
+        const skyTopCol = gdSkyTop(od);
+        const skyBotCol = gdSkyBot(od);
         const skyKey = `${skyTopCol}|${skyBotCol}|${Math.round(groundY)}`;
         if (skyKey !== cachedSkyKey) {
           cachedSkyKey = skyKey;
@@ -2441,7 +2479,7 @@
           const wallTile = 68;
           const wallOff = -(((worldScrollBeat * pxPerQ * 0.16) % wallTile + wallTile) % wallTile);
           gCtx.fillStyle = 'rgba(0, 0, 0, 0.10)';
-          gCtx.strokeStyle = `rgba(255, 255, 255, ${(0.03 + beatPulse * 0.025).toFixed(3)})`;
+          gCtx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
           gCtx.lineWidth = 1.1;
           gCtx.beginPath();
           for (let wy = groundY - wallTile; wy > -wallTile; wy -= wallTile) {
@@ -2459,24 +2497,23 @@
           for (let bi = -1; bi <= bgCount; bi++) {
             const bxBg = bi * bgSlot - bgShift;
             const baseBH = 22 + ((bi * 37 + 19) % 44);
-            const pulseBH = baseBH + beatPulse * (4 + od * 8);
-            gCtx.rect(bxBg, groundY - pulseBH, bgSlot * 0.62, pulseBH);
+            gCtx.rect(bxBg, groundY - baseBH, bgSlot * 0.62, baseBH);
           }
           gCtx.fill();
         } else if (biome === 'mountains') {
           gCtx.fillStyle = 'rgba(255, 210, 90, 0.09)';
           gCtx.beginPath();
-          gCtx.arc(vw * 0.72, groundY - 46, 32 + beatPulse * 4, 0, Math.PI * 2);
+          gCtx.arc(vw * 0.72, groundY - 46, 32, 0, Math.PI * 2);
           gCtx.fill();
           const mSlot = 110;
           const mOff = ((worldScrollBeat * pxPerQ * 0.11) % mSlot + mSlot) % mSlot;
           gCtx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-          gCtx.strokeStyle = `rgba(255, 255, 255, ${(0.07 + beatPulse * 0.06).toFixed(3)})`;
+          gCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
           gCtx.lineWidth = 1.2;
           gCtx.beginPath();
           for (let mi = -1; mi <= Math.ceil(vw / mSlot) + 1; mi++) {
             const mx = mi * mSlot - mOff;
-            const mh = 42 + ((mi * 29 + 13) % 34) + beatPulse * 5;
+            const mh = 42 + ((mi * 29 + 13) % 34);
             gCtx.moveTo(mx - 20, groundY);
             gCtx.lineTo(mx + mSlot * 0.5, groundY - mh);
             gCtx.lineTo(mx + mSlot + 20, groundY);
@@ -2503,13 +2540,13 @@
           for (let si = 0; si < 26; si++) {
             const sx = ((si * 67 - worldScrollBeat * pxPerQ * (0.18 + (si % 3) * 0.12)) % vw + vw) % vw;
             const sy = 14 + ((si * 43) % (groundY - 26));
-            const len = 4 + (si % 3) * 5 + beatPulse * 5;
+            const len = 4 + (si % 3) * 5;
             gCtx.moveTo(sx, sy);
             gCtx.lineTo(sx - len, sy);
           }
           gCtx.stroke();
         } else {
-          gCtx.fillStyle = `rgba(255, 255, 255, ${(0.045 + beatPulse * 0.035).toFixed(3)})`;
+          gCtx.fillStyle = 'rgba(255, 255, 255, 0.05)';
           gCtx.beginPath();
           for (let li = 0; li < 4; li++) {
             const lx = (vw / 5) * (li + 1);
@@ -2581,26 +2618,11 @@
         }
         if (isBossPortal) {
           gCtx.fillStyle = '#ff4d6d';
-          gCtx.globalAlpha = 0.06 + beatPulse * 0.08;
+          gCtx.globalAlpha = 0.1;   // a steady red tint (it used to flash on every beat)
           gCtx.fillRect(0, 0, vw, groundY);
           gCtx.globalAlpha = 1;
         }
 
-        // Gentle radial beat-pulse rings synced to the groove
-        if (od > 0.15 || beatPulse > 0.08) {
-          const ringCx = vw * 0.64;
-          const ringCy = groundY * 0.52;
-          const expand = 1 - beatPulse;
-          gCtx.strokeStyle = od > 0.12 ? odHue(25, od) : '#ffffff';
-          gCtx.lineWidth = 1.6;
-          for (let ri = 0; ri < 2; ri++) {
-            const rad = 22 + expand * (60 + od * 50) + ri * 28;
-            gCtx.globalAlpha = Math.max(0, beatPulse * (0.07 + od * 0.12) * (ri === 0 ? 1 : 0.55));
-            gCtx.beginPath();
-            gCtx.arc(ringCx, ringCy, rad, 0, Math.PI * 2);
-            gCtx.stroke();
-          }
-        }
         if (portalFlash > 0.03) {
           gCtx.fillStyle = '#ffffff';
           gCtx.globalAlpha = portalFlash * 0.16;
@@ -3997,36 +4019,36 @@
 
         let badge = `${SPEED_LEVELS[speedPreset].label.toUpperCase()} (${bpm} BPM) · PRESS START OR SPACE`;
         let bCol = '#e2e8f0';
-        const bossPrefix = isBossPortal ? '🔥 BOSS BAR (2×) · ' : '';
-        const odBannerPrefix = isOverdrive ? `🔥 OVERDRIVE · PORTAL ${overdrivePortals + 1} (BEST ${overdriveBest}) · ` : bossPrefix;
+        const bossPrefix = isBossPortal ? 'BONUS PHRASE (2×) · ' : '';
+        const odBannerPrefix = isOverdrive ? `CHALLENGE · PHRASE ${overdrivePortals + 1} (BEST ${overdriveBest}) · ` : bossPrefix;
         if (phase === 'cooldown') {
-          badge = `🔥 HIT! SLOWING DOWN TO ${baseStartBpm()} BPM... (BEST: ${overdriveBest} PORTALS)`;
+          badge = `MISSED · RITARDANDO TO ${baseStartBpm()} BPM (BEST: ${overdriveBest} PHRASES)`;
           bCol = '#ff6b81';
         } else if (phase === 'echo_listen') {
-          badge = `${odBannerPrefix}MEMORY ECHO (2 BARS) — LISTEN CLOSELY!`;
+          badge = `${odBannerPrefix}CALL & RESPONSE · LISTEN`;
           bCol = isOverdrive && od > 0.05 ? '#fde047' : '#c084fc';
         } else if (phase === 'countin') {
           const mi = meterInfo();
           const macro = Math.max(1, Math.min(mi.beats, Math.floor((phaseBeat + countInQ) / mi.beatQ) + 1));
           badge = activePortalMode === 'turbo'
-            ? `⚡ TURBO RUSH (4 BARS @ ${effectiveBpm()} BPM) · COUNT-IN: ${macro}`
+            ? `LONG PHRASE (4 MEASURES · ${effectiveBpm()} BPM) · COUNT-IN: ${macro}`
             : activePortalMode === 'blind'
-              ? `${odBannerPrefix}PURE SIGHT (${bpm} BPM) · COUNT-IN: ${macro}`
+              ? `${odBannerPrefix}NOTATION ONLY (${bpm} BPM) · COUNT-IN: ${macro}`
               : activePortalMode === 'stream'
-                ? `∞ ENDLESS STREAM (${bpm} BPM) · ONE COUNT-IN: ${macro}`
-                : `${odBannerPrefix}LIVE SIGHT (${bpm} BPM) · COUNT-IN: ${macro}`;
+                ? `CONTINUOUS (${bpm} BPM) · COUNT-IN: ${macro}`
+                : `${odBannerPrefix}SIGHT-READ (${bpm} BPM) · COUNT-IN: ${macro}`;
           bCol = '#ffe64d';
         } else if (phase === 'live') {
           const gimTag = isGravityFlipped ? '↕ FLIPPED · ' : gimmick === 'fly' ? '✈ SKY SHIP · ' : gimmick === 'underwater' ? '🌊 UNDERWATER · ' : gimmick === 'wave' ? '🚀 ZERO-G · ' : gimmick === 'bounce' ? '🦘 BOUNCE · ' : gimmick === 'canyon' ? '🏔 CANYON · ' : '';
           badge = activePortalMode === 'echo'
-            ? `${odBannerPrefix}${gimTag}MEMORY ECHO (2 BARS) — JUMP FROM MEMORY!`
+            ? `${odBannerPrefix}${gimTag}CALL & RESPONSE · ECHO IT BACK`
             : activePortalMode === 'turbo'
-              ? `⚡ TURBO RUSH (4 BARS @ ${effectiveBpm()} BPM) — GO FAST!`
+              ? `LONG PHRASE (4 MEASURES · ${effectiveBpm()} BPM)`
               : activePortalMode === 'blind'
-                ? `${odBannerPrefix}${gimTag}PURE SIGHT (${bpm} BPM) — TRACK REVEALS BEHIND YOU`
+                ? `${odBannerPrefix}${gimTag}NOTATION ONLY (${bpm} BPM) · READ THE MUSIC`
                 : activePortalMode === 'stream'
-                  ? `∞ ENDLESS STREAM (${bpm} BPM) · BAR ${streamBarsCleared + 1} (BEST ${streamBestBars})`
-                  : `${odBannerPrefix}${gimTag}LIVE SIGHT (${bpm} BPM) — JUMP EVERY NOTE ON THE BEAT!`;
+                  ? `CONTINUOUS (${bpm} BPM) · MEASURE ${streamBarsCleared + 1} (BEST ${streamBestBars})`
+                  : `${odBannerPrefix}${gimTag}SIGHT-READ (${bpm} BPM) · PLAY EACH NOTE ON TIME`;
           bCol = (isOverdrive && od > 0.08) ? '#ffffff' : activePortalMode === 'echo' ? '#c084fc' : activePortalMode === 'turbo' ? '#ffe64d' : activePortalMode === 'blind' ? '#66ff88' : '#60efff';
         } else if (phase === 'crashed') {
           badge = `CRASHED! ${crashInfo ? crashInfo.message : ''}`;
@@ -4060,10 +4082,11 @@
           badgeCtx.fillText(badge, 8, 12.5, badgeSpriteW - 14);
         }
         gCtx.drawImage(badgeSprite, 8, 4, badgeSpriteW, 18);
+        updateMetroRow(phase === 'countin' || phase === 'live' || phase === 'echo_listen');
 
         const liveAcc = totalJudged > 0 ? Math.round((totalHits / totalJudged) * 100) : 100;
         const flashBucket = shieldFlash > 0.05 ? Math.round(shieldFlash * 5) : 0;
-        const sKey = `${extraLives}|${streak < 4 ? streak : 4}|${Math.round(shieldCharge)}|${liveAcc}|${flashBucket}`;
+        const sKey = `${extraLives}/${maxExtraLives}|${streak < 4 ? streak : 4}|${Math.round(shieldCharge)}|${liveAcc}|${flashBucket}`;
         if (sKey !== shieldSpriteKey) {
           shieldSpriteKey = sKey;
           if (shieldSprite.width !== shW * 2 || shieldSprite.height !== shH * 2) {
@@ -4079,7 +4102,7 @@
           shieldCtx.strokeStyle = (extraLives > 0 || flashBucket > 0) ? '#60efff' : 'rgba(148, 163, 184, 0.35)';
           shieldCtx.lineWidth = (extraLives > 0 || flashBucket > 0) ? (1.4 + (flashBucket / 5) * 1.6) : 1;
           shieldCtx.stroke();
-          for (let si = 0; si < 2; si++) {
+          for (let si = 0; si < maxExtraLives; si++) {
             const dcx = 11 + si * 12;
             const dcy = 7.5;
             const filled = si < extraLives;
@@ -4103,7 +4126,7 @@
               shieldCtx.stroke();
             }
           }
-          const shTitle = extraLives >= 2 ? 'SHIELD ×2' : extraLives === 1 ? 'SHIELD READY' : 'NO SHIELD';
+          const shTitle = extraLives >= 2 ? 'EXTRA LIVES ×2' : extraLives === 1 ? 'EXTRA LIFE READY' : 'NO EXTRA LIFE';
           shieldCtx.font = 'bold 9px system-ui, sans-serif';
           shieldCtx.fillStyle = extraLives > 0 ? '#60efff' : '#94a3b8';
           shieldCtx.textAlign = 'left';
@@ -4112,10 +4135,10 @@
           shieldCtx.fillStyle = 'rgba(30, 41, 59, 0.9)';
           shieldCtx.fillRect(barX, barY, barW, barH);
           let fillPct = 0, fillCol = '#34d399', subText = '', subCol = '#cbd5e1';
-          if (extraLives >= 2) {
-            fillPct = 1; fillCol = '#60efff'; subText = 'MAX SHIELDS'; subCol = '#60efff';
+          if (extraLives >= maxExtraLives) {
+            fillPct = 1; fillCol = '#60efff'; subText = 'FULL'; subCol = '#60efff';
           } else if (streak < 4) {
-            fillPct = Math.max(0, Math.min(1, streak / 4)); fillCol = '#fbbf24'; subText = `STREAK ${streak}/4 → SHIELD`; subCol = '#cbd5e1';
+            fillPct = Math.max(0, Math.min(1, streak / 4)); fillCol = '#fbbf24'; subText = `STREAK ${streak}/4 → EXTRA LIFE`; subCol = '#cbd5e1';
           } else if (liveAcc < 85) {
             fillPct = Math.max(0, Math.min(1, shieldCharge / 100)); fillCol = '#94a3b8'; subText = `NEED 85%+ ACC (${liveAcc}%)`; subCol = '#fbbf24';
           } else {
@@ -4129,7 +4152,8 @@
           shieldCtx.fillStyle = subCol;
           shieldCtx.fillText(subText, barX, 22);
         }
-        gCtx.drawImage(shieldSprite, shX, shY, shW, shH);
+        // Hidden when the teacher turned extra lives off
+        if (maxExtraLives > 0) gCtx.drawImage(shieldSprite, shX, shY, shW, shH);
 
         gCtx.restore();
       }
@@ -4498,14 +4522,23 @@
         refreshAllUI();
       });
 
-      readModeBtn.addEventListener('click', () => {
-        readModeBtn.blur();
-        const t = getTheme();
-        readEnforceMode = readEnforceMode === 'tricks' ? 'pure' : readEnforceMode === 'pure' ? 'visual' : 'tricks';
-        readModeLabel.textContent = readEnforceMode === 'tricks' ? 'Tricks' : readEnforceMode === 'pure' ? 'Pure Fog' : 'Visual';
-        readModeLabel.style.color = readEnforceMode === 'tricks' ? t.primary : readEnforceMode === 'pure' ? t.success : t.muted;
+      tempoChangeSelect.addEventListener('change', () => {
+        tempoChangeSelect.blur();
+        accelerando = tempoChangeSelect.value === 'accel';
+      });
+
+      readModeSelect.addEventListener('change', () => {
+        readModeSelect.blur();
+        readEnforceMode = readModeSelect.value;
         drawAll();
       });
+
+      function setSettingsOpen(open) {
+        settingsPanel.hidden = !open;
+        settingsBtn.setAttribute('aria-expanded', String(open));
+      }
+      settingsBtn.addEventListener('click', () => { settingsBtn.blur(); setSettingsOpen(settingsPanel.hidden); });
+      settingsCloseBtn.addEventListener('click', () => { settingsCloseBtn.blur(); setSettingsOpen(false); });
 
       function openDrawer(which) {
         rhythmMenuPanel.classList.toggle('hidden', which !== 'rhythm' || !rhythmMenuPanel.classList.contains('hidden'));
@@ -4601,7 +4634,9 @@
 
       rhySysSelect.addEventListener('change', () => {
         rhySysSelect.blur();
-        currentRhySys = rhySysSelect.value;
+        // "Off" hides the counting syllables; the other choices pick the counting system
+        showCounts = rhySysSelect.value !== 'off';
+        if (showCounts) currentRhySys = rhySysSelect.value;
         if (phase === 'idle') {
           if (isStreamMode()) initStream();
           else events = generatePattern(modeBars(), activePortalMode === 'turbo');
@@ -4699,18 +4734,27 @@
         }, Math.round((0.35 + 4 * step + 0.35) * 1000));
       });
 
-      restartBtn.addEventListener('click', () => {
-        restartBtn.blur();
-        const t = getTheme();
-        autoRestartOnMiss = !autoRestartOnMiss;
-        restartLabel.textContent = autoRestartOnMiss ? 'Restart' : 'Keep Going';
-        restartLabel.style.color = autoRestartOnMiss ? t.warning : t.muted;
+      restartSelect.addEventListener('change', () => {
+        restartSelect.blur();
+        autoRestartOnMiss = restartSelect.value === 'restart';
       });
 
-      countsToggle.addEventListener('change', () => {
-        countsToggle.blur();
-        showCounts = countsToggle.checked;
-        drawNotation();
+      // Teacher tools: a new phrase length takes effect on the next phrase
+      function saveTeacherOpts() {
+        try { localStorage.setItem(TEACHER_KEY, JSON.stringify({ bars: phraseBars, lives: maxExtraLives })); } catch {}
+      }
+      measuresSelect.value = String(phraseBars);
+      livesSelect.value = String(maxExtraLives);
+      measuresSelect.addEventListener('change', () => {
+        measuresSelect.blur();
+        phraseBars = Number(measuresSelect.value);
+        saveTeacherOpts();
+      });
+      livesSelect.addEventListener('change', () => {
+        livesSelect.blur();
+        maxExtraLives = Number(livesSelect.value);
+        extraLives = Math.min(extraLives, maxExtraLives);
+        saveTeacherOpts();
       });
 
       playBtn.addEventListener('click', () => {

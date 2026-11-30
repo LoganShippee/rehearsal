@@ -1711,6 +1711,25 @@ async function main() {
     assertEq((await off.json()).code, 'GUEST_OFF', 'Turned-off guest practice says so');
   }
 
+  // --- Game hours: what a teacher may save, and what students get back
+  {
+    const gh = await import('../tools/hw-worker/src/game-hours.js');
+    assertEq(gh.cleanGameHours(null).value, null, 'No game hours means any time');
+    assertEq(gh.cleanGameHours({ mode: 'always' }).value, null, 'Any time is stored as nothing');
+    assertEq(gh.cleanGameHours({ mode: 'off' }).value, '{"mode":"off"}', 'Off is stored');
+    const ok = gh.cleanGameHours({ mode: 'times', days: [5, 1, 1, 9], from: '15:00', to: '08:00', tz: 'America/Chicago' });
+    assert(ok.ok, 'Set times are accepted');
+    assertEq(ok.value, '{"mode":"times","days":[1,5],"from":"15:00","to":"08:00","tz":"America/Chicago"}', 'Days are cleaned and sorted');
+    assert(!gh.cleanGameHours({ mode: 'times', days: [], from: '08:00', to: '09:00' }).ok, 'Set times need a day');
+    assert(!gh.cleanGameHours({ mode: 'times', days: [1], from: '8am', to: '09:00' }).ok, 'Times must be HH:MM');
+    assert(!gh.cleanGameHours({ mode: 'later' }).ok, 'Unknown modes are refused');
+    assert(!gh.cleanGameHours('off').ok, 'A bare string is refused');
+    assertEq(gh.cleanGameHours({ mode: 'times', days: [1], from: '08:00', to: '09:00', tz: '<x>' }).value.includes('tz'), false, 'A bad time zone is dropped');
+    assertEq(gh.publicGameHours(null), null, 'Students get null for any time');
+    assertEq(gh.publicGameHours('{"mode":"off"}').mode, 'off', 'Students get the stored hours');
+    assertEq(gh.publicGameHours('not json'), null, 'Broken stored hours fall back to any time');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 
