@@ -144,3 +144,13 @@ curl -X POST https://<your-worker>.workers.dev/api/admin/po-grant \
 Practice tracks let a teacher share MusicXML files with a whole class for free practice (not graded). Routes: `GET/POST /api/classes/:id/practice-tracks`, `PATCH/DELETE /api/practice-tracks/:id`, `GET /api/practice-tracks/:id/score`, `GET /api/student/practice-tracks`. Files live in R2 under `practice/<classId>/<trackId>.mxl|xml`.
 
 Deploy order: run `tools/hw-worker/backup-d1.sh`, apply `migrations/0006_practice_tracks.sql` (staging first with `tools/staging.sh`, then production), deploy the worker, and only then publish the web UI.
+
+---
+
+## 9. Guest practice with just the Class Code (migration 0008)
+
+Students can enter only the Class Code to use games, sight reading and practice tracks (no homework). Routes: `POST /api/auth/guest/join`, `GET /api/auth/guest/me`; guest tokens (`rg_…`) also work on `GET /api/student/practice-tracks` and `GET /api/practice-tracks/:id/score`. Adds `classes.guest_seat_cap` (default 40, so it is on for every class; 0 turns it off) and the `guest_devices` table.
+
+Deploy order matters: the class list query reads `guest_devices`, so a worker deployed before the migration breaks every teacher's class list. Run `tools/hw-worker/backup-d1.sh`, apply `migrations/0008_guest_access.sql` (staging first with `tools/staging.sh`, then production), deploy the worker, and only then publish the web UI.
+
+Guest tokens and device IDs are keyed with `SESSION_PEPPER` and do not use `PREVIOUS_SESSION_PEPPERS`: rotating the pepper signs every guest out (they just type the Class Code again), and each device may count twice toward its class's weekly limit for up to 7 days.

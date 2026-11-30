@@ -1,7 +1,7 @@
 // Rehearsal Online Homework Backend — Cloudflare Worker Router & Scheduled Cron.
 // Zero external dependencies; pure Cloudflare Workers ESM (D1 + R2).
 
-import { corsHeaders, errResponse, isDevMode, jsonResponse } from './util.js';
+import { corsHeaders, errResponse, getBearerToken, isDevMode, jsonResponse } from './util.js';
 import {
   handleOAuthHandoffComplete,
   handleOAuthHandoffPoll,
@@ -89,6 +89,7 @@ import {
   handleSubmitAttempt,
 } from './submissions.js';
 import { runDailyCleanup } from './cron.js';
+import { handleGuestJoin, handleGuestMe, isGuestToken, requireGuest } from './guest.js';
 import { handleGetTeacherData, handlePutTeacherData, handleStartTrial } from './teacherdata.js';
 
 function decodeSeg(seg) {
@@ -197,6 +198,14 @@ async function route(request, env) {
   }
   if (method === 'POST' && path === '/api/auth/student/logout') {
     return withStudent(request, env, auth => handleStudentLogout(request, env, auth));
+  }
+
+  // ---------- Guest practice (Class Code only: games, sight reading, practice tracks; never homework)
+  if (method === 'POST' && path === '/api/auth/guest/join') {
+    return handleGuestJoin(request, env);
+  }
+  if (method === 'GET' && path === '/api/auth/guest/me') {
+    return handleGuestMe(request, env);
   }
 
   // ---------- Billing & Admin PO Grants
@@ -313,6 +322,12 @@ async function route(request, env) {
     return handleDownloadPracticeTrackScore(request, env, decodeSeg(m[1]));
   }
   if (method === 'GET' && path === '/api/student/practice-tracks') {
+    // Class Code guests may list practice tracks too (their class comes from the signed guest token).
+    if (isGuestToken(getBearerToken(request))) {
+      const g = await requireGuest(request, env);
+      if (g.error) return g.error;
+      return handleStudentListPracticeTracks(request, env, { student: { class_id: g.guest.class_id } });
+    }
     return withStudent(request, env, auth => handleStudentListPracticeTracks(request, env, auth));
   }
 

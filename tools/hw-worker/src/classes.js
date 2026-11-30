@@ -10,6 +10,11 @@ import {
 } from './crypto.js';
 import { assertTeacherWritable } from './billing.js';
 import { createStudentSession } from './auth.js';
+import { DEFAULT_GUEST_SEAT_CAP, GUEST_WINDOW_MS, MAX_GUEST_SEAT_CAP } from './guest.js';
+
+// Counts guest practice devices seen this week; bind (now - GUEST_WINDOW_MS) first.
+const GUEST_DEVICE_COUNT_SQL =
+  '(SELECT COUNT(*) FROM guest_devices g WHERE g.class_id = c.id AND g.last_seen_at > ?) AS guest_device_count';
 
 const MAX_BULK_STUDENTS = 250;
 const MAX_CODE_GEN_ATTEMPTS = 10;
@@ -46,7 +51,9 @@ function formatClass(row) {
     archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    guestSeatCap: Number(row.guest_seat_cap ?? DEFAULT_GUEST_SEAT_CAP),
   };
+  if (row.guest_device_count !== undefined) out.guestDevices = Number(row.guest_device_count || 0);
   if (row.student_count !== undefined) out.studentCount = Number(row.student_count || 0);
   if (row.assignment_count !== undefined) out.assignmentCount = Number(row.assignment_count || 0);
   if (row.submission_count !== undefined) out.submissionCount = Number(row.submission_count || 0);
@@ -134,11 +141,12 @@ export async function handleListClasses(request, env, auth) {
        c.*,
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
        (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
-       (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count
+       (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
+       ${GUEST_DEVICE_COUNT_SQL}
      FROM classes c
      WHERE c.teacher_id = ? ${whereArchived}
      ORDER BY c.archived_at IS NOT NULL ASC, c.created_at DESC`
-  ).bind(auth.teacher.id).all();
+  ).bind(nowMs(env) - GUEST_WINDOW_MS, auth.teacher.id).all();
 
   const classes = (res?.results || []).map(formatClass);
   return jsonResponse({ ok: true, classes }, 200, request, env);
@@ -195,6 +203,8 @@ export async function handleCreateClass(request, env, auth) {
       studentCount: 0,
       assignmentCount: 0,
       submissionCount: 0,
+      guestSeatCap: DEFAULT_GUEST_SEAT_CAP,
+      guestDevices: 0,
     },
   }, 201, request, env);
 }
@@ -210,9 +220,19 @@ export async function handleUpdateClass(request, env, auth, classId) {
   const hasLocked = body.data.locked !== undefined;
   const hasArchived = body.data.archived !== undefined;
   const wantRotate = body.data.rotateJoinCode === true;
+  const hasGuestCap = body.data.guestSeatCap !== undefined;
+  let guestCap = 0;
+  if (hasGuestCap) {
+    // a blank or missing value is an error, not 0 (0 would quietly turn guest practice off)
+    const raw = body.data.guestSeatCap;
+    guestCap = (raw === null || String(raw).trim() === '') ? NaN : Number(raw);
+    if (!Number.isInteger(guestCap) || guestCap < 0 || guestCap > MAX_GUEST_SEAT_CAP) {
+      return errResponse(`Practice devices must be a whole number from 0 to ${MAX_GUEST_SEAT_CAP}.`, 400, 'INVALID_GUEST_CAP', request, env);
+    }
+  }
 
-  // Archiving is allowed even in read-only mode; all other edits require a writable plan.
-  const needsWritable = hasName || hasLocked || wantRotate || (hasArchived && !body.data.archived);
+  // Archiving and turning guest practice off are allowed even in read-only mode; all other edits require a writable plan.
+  const needsWritable = hasName || hasLocked || wantRotate || (hasArchived && !body.data.archived) || (hasGuestCap && guestCap > 0);
   if (needsWritable) {
     const writableErr = assertTeacherWritable(auth.teacher, request, env);
     if (writableErr) return writableErr;
@@ -248,6 +268,11 @@ export async function handleUpdateClass(request, env, auth, classId) {
     binds.push(nextCode);
   }
 
+  if (hasGuestCap) {
+    updates.push('guest_seat_cap = ?');
+    binds.push(guestCap);
+  }
+
   if (updates.length) {
     updates.push('updated_at = ?');
     binds.push(now, classId, auth.teacher.id);
@@ -265,15 +290,22 @@ export async function handleUpdateClass(request, env, auth, classId) {
     sessionsRevoked = Number(rev?.meta?.changes || 0);
   }
 
+  // A new code already ends every guest token (each one carries the old code's fingerprint);
+  // clearing the device list frees the seats so the count starts over with the new code.
+  if (wantRotate) {
+    await env.DB.prepare('DELETE FROM guest_devices WHERE class_id = ?').bind(classId).run();
+  }
+
   const updated = await env.DB.prepare(
     `SELECT
        c.*,
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
        (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
-       (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count
+       (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
+       ${GUEST_DEVICE_COUNT_SQL}
      FROM classes c
      WHERE c.id = ? AND c.teacher_id = ?`
-  ).bind(classId, auth.teacher.id).first();
+  ).bind(now - GUEST_WINDOW_MS, classId, auth.teacher.id).first();
 
   const resp = { ok: true, class: formatClass(updated) };
   if (hasArchived && body.data.archived) resp.sessionsRevoked = sessionsRevoked;

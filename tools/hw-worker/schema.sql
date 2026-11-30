@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS classes (
   locked INTEGER NOT NULL DEFAULT 0,
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  guest_seat_cap INTEGER NOT NULL DEFAULT 40   -- 0008: guest practice devices per week (0 = off)
 );
 
 CREATE INDEX IF NOT EXISTS idx_classes_teacher ON classes(teacher_id, archived_at);
@@ -299,3 +300,14 @@ CREATE TABLE IF NOT EXISTS worksheet_submissions (
 
 CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_assignment ON worksheet_submissions(assignment_id, student_id);
 CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_student ON worksheet_submissions(student_id, submitted_at DESC);
+
+-- 0008: guest practice devices (Class Code only, no homework). Hashed random device ID, nothing about the student.
+CREATE TABLE IF NOT EXISTS guest_devices (
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  device_hash TEXT NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (class_id, device_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_devices_seen ON guest_devices(class_id, last_seen_at);

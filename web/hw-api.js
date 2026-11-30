@@ -121,6 +121,25 @@
     setToken('');
   }
 
+  // Guest practice tokens start with rg_. The device ID is a random value made once per browser so the
+  // teacher's device limit can count this Chromebook; it says nothing about the student.
+  const GUEST_TOKEN_PREFIX = 'rg_';
+  const DEMO_GUEST_TOKEN = 'rg_demo';
+  const GUEST_DEVICE_KEY = 'rehearsal-hw-guest-device';
+  function getGuestDeviceId() {
+    try {
+      let id = localStorage.getItem(GUEST_DEVICE_KEY);
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(id || '')) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem(GUEST_DEVICE_KEY, id);
+      }
+      return id;
+    } catch {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    }
+  }
+
   function isDemoOffline() {
     try { return sessionStorage.getItem(DEMO_OFFLINE_KEY) === '1'; } catch { return false; }
   }
@@ -598,6 +617,43 @@
       return partial;
     },
 
+    // ---------- Guest practice: Class Code only (games, sight reading, practice tracks; never homework)
+    isGuest() {
+      return getToken().startsWith(GUEST_TOKEN_PREFIX);
+    },
+
+    async joinAsGuest({ joinCode }) {
+      if (!isDemoMode()) {
+        const res = await liveFetch('/api/auth/guest/join', {
+          method: 'POST',
+          auth: false,
+          json: { joinCode, deviceId: getGuestDeviceId() },
+        });
+        if (res.ok && res.token) setToken(res.token);
+        return res;
+      }
+      const netErr = demoNetworkGuard();
+      if (netErr) return netErr;
+      const db = loadDemoDb();
+      if (formatCode(joinCode) !== db.cls.joinCode) {
+        return demoErr(401, 'INVALID_CODE', 'That Class Code didn’t match. Check for typos or ask your teacher.');
+      }
+      setToken(DEMO_GUEST_TOKEN);
+      return { ok: true, guest: true, class: { id: db.cls.id, name: db.cls.name, joinCode: db.cls.joinCode, teacherName: db.cls.teacherName } };
+    },
+
+    // Checks a kept guest sign-in and swaps in a fresh token (good for 7 more days).
+    async getGuestMe() {
+      if (!isDemoMode()) {
+        const res = await liveFetch('/api/auth/guest/me');
+        if (res.ok && res.token) setToken(res.token);
+        return res;
+      }
+      if (getToken() !== DEMO_GUEST_TOKEN) return demoErr(401, 'SESSION_INVALID', 'Enter your Class Code again.');
+      const db = loadDemoDb();
+      return { ok: true, guest: true, class: { id: db.cls.id, name: db.cls.name, joinCode: db.cls.joinCode, teacherName: db.cls.teacherName } };
+    },
+
     async loginWithCode({ joinCode, studentCode, name = '' }) {
       if (!isDemoMode()) {
         const res = await liveFetch('/api/auth/student/code', {
@@ -764,6 +820,10 @@
     },
 
     async logout() {
+      if (getToken().startsWith(GUEST_TOKEN_PREFIX)) {   // guest tokens aren't stored on the server: just forget it
+        clearSession();
+        return { ok: true };
+      }
       if (!isDemoMode()) {
         const res = await liveFetch('/api/auth/student/logout', { method: 'POST', json: {} }).catch(() => ({ ok: true }));
         clearSession();
@@ -815,7 +875,7 @@
         return liveFetch('/api/student/practice-tracks');
       }
       const db = loadDemoDb();
-      const auth = demoAuthStudent(db);
+      const auth = getToken() === DEMO_GUEST_TOKEN || demoAuthStudent(db);
       if (!auth) return demoErr(401, 'SESSION_INVALID', 'Session expired — please sign in again.');
       return { ok: true, tracks: clone(db.practiceTracks || []).filter(t => !t.archivedAt) };
     },

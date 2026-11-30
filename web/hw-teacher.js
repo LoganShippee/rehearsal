@@ -983,9 +983,10 @@
               <button type="button" class="btn small" data-hwt="copy-join-code">Copy Code</button>
               <button type="button" class="btn small" data-hwt="copy-portal-link">Copy Student Link</button>
               <button type="button" class="btn small primary" data-hwt="project-big">Project Big</button>
-              <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Rotate Join Code</button>
+              <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Make New Code</button>
               <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
             </div>
+            ${renderGuestPracticeHTML(cls, writable)}
           </div>
 
           ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
@@ -1089,6 +1090,29 @@
         </div>
       </div>
     `;
+  }
+
+  // Practice with just the Class Code (games, sight reading, practice tracks; no homework).
+  // The cap limits how many devices can use the code in a week; 0 turns it off.
+  function renderGuestPracticeHTML(cls, writable) {
+    const cap = Number(cls.guestSeatCap ?? 40);
+    const used = Number(cls.guestDevices || 0);
+    const students = Number(cls.studentCount || 0);
+    const tooMany = cap > 0 && used > Math.max(students, 10) * 1.5;
+    return `
+      <div class="hwt-guest-row">
+        <div class="hwt-guest-text">
+          <strong>Practice with just the Class Code</strong>
+          <span class="small muted">${cap > 0
+            ? `Students can open games, sight reading and practice tracks without signing in. Homework still needs their own sign-in.`
+            : `Off. Students must sign in to practice.`}</span>
+          ${cap > 0 ? `<span class="small">Devices this week: <b>${used}</b> of ${cap}</span>` : ''}
+          ${tooMany ? `<span class="small hwt-guest-warn">More devices than students. If the code was shared outside class, click Make New Code.</span>` : ''}
+        </div>
+        <label class="small hwt-guest-cap">Device limit
+          <input type="number" min="0" max="500" step="1" value="${cap}" data-hwt-change="guest-seat-cap" ${writable || cap > 0 ? '' : 'disabled'} title="0 turns it off">
+        </label>
+      </div>`;
   }
 
   function renderCodeAlertHTML(codeAlert) {
@@ -2276,6 +2300,22 @@
       case 'auth-ephemeral':
         S_STATE.auth.ephemeral = !!t.checked;
         break;
+      case 'guest-seat-cap': {
+        const cls = getSelectedClass();
+        if (!cls) break;
+        const oldCap = cls.guestSeatCap ?? 40;
+        // a cleared box puts the old number back instead of saving 0 (which would turn guest practice off)
+        if (String(t.value).trim() === '') { t.value = oldCap; break; }
+        const cap = Math.round(Number(t.value));
+        if (!Number.isFinite(cap) || cap < 0 || cap > 500) { showToast('Enter a device limit from 0 to 500.'); t.value = oldCap; break; }
+        if (cap === oldCap) break;
+        const res = await api.updateClass(cls.id, { guestSeatCap: cap });
+        if (!res?.ok) { showToast(res?.error || 'Could not save the device limit.'); t.value = oldCap; break; }
+        await loadClassesAndActiveData();
+        renderAll();
+        showToast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
+        break;
+      }
       case 'toggle-archived-classes':
         S_STATE.showArchivedClasses = !!t.checked;
         await loadClassesAndActiveData();
@@ -2595,12 +2635,12 @@
       case 'rotate-join-code': {
         const cls = getSelectedClass();
         if (!cls) break;
-        if (!confirm(`Generate a new Class Join Code for "${cls.name}"? The old join code will stop working for new logins.`)) break;
+        if (!confirm(`Make a new Class Code for "${cls.name}"? The old code stops working right away, and anyone practicing with it is signed out. Students already signed in with their own code stay signed in, but new sign-ins (and printed code slips) need the new Class Code.`)) break;
         const res = await api.updateClass(cls.id, { rotateJoinCode: true });
-        if (!res?.ok) { showToast(res?.error || 'Could not rotate join code.'); break; }
+        if (!res?.ok) { showToast(res?.error || 'Could not make a new code.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast('New join code generated.');
+        showToast('New Class Code made.');
         break;
       }
       case 'toggle-lock-class': {

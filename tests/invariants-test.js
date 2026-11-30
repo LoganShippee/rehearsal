@@ -44,6 +44,7 @@ const jsFiles = [
   'web/worksheet.js',
   'web/hw-worksheets-teacher.js',
   'web/hw-worksheets-student.js',
+  'web/hw-guest.js',
   'web/hw-teacher.js',
   'web/hw-student.js',
   'web/hw-api.js',

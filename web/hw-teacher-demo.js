@@ -1007,6 +1007,8 @@
         studentCount,
         assignmentCount,
         submissionCount,
+        guestSeatCap: c.guestSeatCap ?? 40,
+        guestDevices: 0,   // the sandbox has no guest devices
       };
     }
 
@@ -1531,6 +1533,11 @@
           cls.name = cleanName;
         }
         if (p.locked !== undefined) cls.locked = !!p.locked;
+        if (p.guestSeatCap !== undefined) {
+          const cap = Number(p.guestSeatCap);
+          if (!Number.isInteger(cap) || cap < 0 || cap > 500) return demoErr(400, 'INVALID_GUEST_CAP', 'Practice devices must be a whole number from 0 to 500.');
+          cls.guestSeatCap = cap;
+        }
         if (p.archived !== undefined) cls.archivedAt = p.archived ? (cls.archivedAt || now) : null;
         if (p.rotateJoinCode === true) {
           const used = new Set(db.classes.map(c => c.joinCode));

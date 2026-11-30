@@ -369,6 +369,22 @@
   gap: 14px;
 }
 
+/* Practice with just the Class Code: a full-width row at the bottom of the join code card */
+.hwt-guest-row {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--e-line);
+}
+.hwt-guest-text { display: flex; flex-direction: column; gap: 3px; max-width: 60ch; }
+.hwt-guest-warn { color: var(--hwt-warn-fg); }
+.hwt-guest-cap { display: flex; align-items: center; gap: 8px; }
+.hwt-guest-cap input { width: 5.5em; }
+
 .hwt-joincode-big {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: clamp(24px, 3vw, 32px);

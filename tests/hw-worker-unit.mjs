@@ -1603,6 +1603,114 @@ async function main() {
     assertEq(delOther.status, 404, 'Deleting an unknown practice track returns 404');
   }
 
+  // --- Guest practice: Class Code only (signed tokens, weekly device cap, new code ends tokens)
+  {
+    const guestMod = await import('../tools/hw-worker/src/guest.js');
+    const cls = { id: 'cls_g', teacher_id: 'tch_g', name: 'Choir', join_code: 'ABC-DEF', archived_at: null, guest_seat_cap: 2 };
+    const devices = new Map();   // device_hash -> last_seen_at
+    const rates = new Map();
+    const tracks = [{ id: 'pt_g1', class_id: 'cls_g', title: 'Warmup', score_r2_key: 'practice/cls_g/pt_g1.xml', score_filename: 'w.musicxml', score_bytes: 10, created_at: 1, archived_at: null }];
+    const db = {
+      prepare(sql) {
+        const q = sql.replace(/\s+/g, ' ').trim();
+        let p = [];
+        const stmt = {
+          bind(...a) { p = a; return stmt; },
+          async first() {
+            if (q.startsWith('SELECT * FROM classes WHERE join_code = ?')) return p[0] === cls.join_code && !cls.archived_at ? { ...cls } : null;
+            if (q.startsWith('SELECT * FROM classes WHERE id = ?')) return p[0] === cls.id && !cls.archived_at ? { ...cls } : null;
+            if (q.startsWith('SELECT name FROM teachers')) return { name: 'Ms. G' };
+            if (q.startsWith('SELECT last_seen_at FROM guest_devices')) return devices.has(p[1]) ? { last_seen_at: devices.get(p[1]) } : null;
+            if (q.startsWith('SELECT COUNT(*) AS n FROM guest_devices')) return { n: [...devices.values()].filter(t => t > p[1]).length };
+            if (q.includes('FROM rate_limits WHERE key = ?')) return rates.get(p[0]) || null;
+            if (q.startsWith('SELECT * FROM practice_tracks WHERE id = ? AND class_id = ?')) return tracks.find(t => t.id === p[0] && t.class_id === p[1]) || null;
+            if (q.includes('FROM teacher_sessions') || q.includes('FROM student_sessions')) return null;
+            throw new Error('unexpected first(): ' + q);
+          },
+          async all() {
+            if (q.includes('FROM practice_tracks WHERE class_id = ?')) return { results: tracks.filter(t => t.class_id === p[0]) };
+            throw new Error('unexpected all(): ' + q);
+          },
+          async run() {
+            if (q.startsWith('INSERT INTO guest_devices')) devices.set(p[1], p[3]);
+            else if (q.startsWith('UPDATE guest_devices')) devices.set(p[2], p[0]);
+            else if (q.startsWith('INSERT INTO rate_limits')) rates.set(p[0], { key: p[0], count: p[1], window_start: p[2], blocked_until: p[3] ?? null });
+            else throw new Error('unexpected run(): ' + q);
+            return { meta: { changes: 1 } };
+          },
+        };
+        return stmt;
+      },
+    };
+    const bucket = { async get() { return { body: 'x', size: 1, httpMetadata: { contentType: 'application/xml' } }; } };
+    const env = { SESSION_PEPPER: 'guest-test-pepper', DB: db, BUCKET: bucket, APP_ORIGINS: '*' };
+    const call = (method, path, token, json) => {
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (json) headers['content-type'] = 'application/json';
+      return indexMod.default.fetch(new Request(`https://hw.example.com${path}`, { method, headers, body: json ? JSON.stringify(json) : undefined }), env, {});
+    };
+    const join = (code, dev) => call('POST', '/api/auth/guest/join', null, { joinCode: code, deviceId: dev });
+    const devA = 'a'.repeat(32), devB = 'b'.repeat(32), devC = 'c'.repeat(32);
+
+    const bad = await join('ZZZ-ZZZ', devA);
+    assertEq(bad.status, 401, 'Guest join with a wrong Class Code is refused');
+    const noDev = await join('ABC-DEF', 'short');
+    assertEq(noDev.status, 400, 'Guest join needs a device ID');
+
+    const okA = await join('abcdef', devA);
+    const bodyA = await okA.json();
+    assertEq(okA.status, 200, 'Guest joins with only the Class Code');
+    assert(bodyA.guest === true && bodyA.token.startsWith('rg_'), 'Guest join returns a guest token');
+    assertEq(bodyA.class.name, 'Choir', 'Guest join returns the class name');
+    assert(!JSON.stringify(bodyA).includes('student'), 'Guest join returns nothing about students');
+    const againA = await join('ABC-DEF', devA);
+    assertEq(againA.status, 200, 'The same device can join again without using another seat');
+    assertEq(devices.size, 1, 'One device is counted once');
+    assertEq((await join('ABC-DEF', devB)).status, 200, 'A second device fits under a cap of 2');
+    const full = await join('ABC-DEF', devC);
+    assertEq(full.status, 429, 'A third device is refused when the cap is 2');
+    assertEq((await full.json()).code, 'GUEST_CLASS_FULL', 'Full class says so');
+
+    // No hourly limit: a big class can all join at once, up to the teacher's device limit
+    cls.guest_seat_cap = 60;
+    let bigOk = 0;
+    for (let i = 0; i < 58; i++) if ((await join('ABC-DEF', i.toString(16).padStart(32, 'e'))).status === 200) bigOk++;
+    assertEq(bigOk, 58, '60-seat class lets 58 more devices join in one go');
+    assertEq((await join('ABC-DEF', 'f'.repeat(32))).status, 429, 'Device 61 is refused at a limit of 60');
+    devices.clear();
+    cls.guest_seat_cap = 2;
+    assertEq((await join('ABC-DEF', devA)).status, 200, 'Guest rejoins after the big-class check');
+
+    const tokA = bodyA.token;
+    const list = await call('GET', '/api/student/practice-tracks', tokA);
+    assertEq(list.status, 200, 'Guest can list practice tracks');
+    assertEq((await list.json()).tracks.length, 1, 'Guest sees their class practice tracks');
+    const dl = await call('GET', '/api/practice-tracks/pt_g1/score', tokA);
+    assertEq(dl.status, 200, 'Guest can open a practice track');
+    const hw = await call('GET', '/api/student/assignments', tokA);
+    assertEq(hw.status, 401, 'Guest token cannot list homework');
+    const ws = await call('GET', '/api/student/worksheets', tokA);
+    assertEq(ws.status, 401, 'Guest token cannot list worksheets');
+    const me = await call('GET', '/api/auth/guest/me', tokA);
+    assertEq(me.status, 200, 'Guest me renews a valid token');
+
+    const forged = tokA.slice(0, -2) + (tokA.endsWith('00') ? '11' : '00');
+    assertEq((await call('GET', '/api/student/practice-tracks', forged)).status, 401, 'A tampered guest token is refused');
+    const expired = await guestMod.signGuestToken(env, { classId: 'cls_g', joinCode: 'ABC-DEF', devHash: 'x', expiresAt: Date.now() - 1 });
+    assertEq((await call('GET', '/api/student/practice-tracks', expired)).status, 401, 'An expired guest token is refused');
+
+    cls.join_code = 'NEW-COD';   // teacher clicked Make New Code
+    assertEq((await call('GET', '/api/student/practice-tracks', tokA)).status, 401, 'A new Class Code ends old guest tokens');
+    assertEq((await call('GET', '/api/auth/guest/me', tokA)).status, 401, 'A new Class Code ends guest renewals too');
+    assertEq((await join('ABC-DEF', devA)).status, 401, 'The old Class Code no longer joins');
+
+    cls.guest_seat_cap = 0;   // teacher turned guest practice off
+    const off = await join('NEW-COD', devA);
+    assertEq(off.status, 403, 'Guest join is refused when the device limit is 0');
+    assertEq((await off.json()).code, 'GUEST_OFF', 'Turned-off guest practice says so');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

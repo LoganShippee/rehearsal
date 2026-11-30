@@ -799,6 +799,19 @@ body.hw-page {
   gap: 13px;
 }
 
+/* "Just practicing?" Class Code only (hw-guest.js) */
+.hw-guest-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+}
+.hw-guest-line { display: flex; gap: 8px; }
+.hw-guest-line input { flex: 1; min-width: 0; }
+.hw-guest-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+
 .hw-field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

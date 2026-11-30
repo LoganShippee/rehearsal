@@ -1329,6 +1329,13 @@ async function hwSignOut() {
 // ---------- My Assignments List
 async function hwRefreshAssignments() {
   if (!HW_STATE.session) return;
+  if (HW_STATE.session.guest) {   // Class Code guests (hw-guest.js) only get practice tracks, never homework
+    try {
+      const pr = await HW_API.listPracticeTracks();
+      if (pr?.ok && Array.isArray(pr.tracks)) HW_STATE.practiceTracks = pr.tracks;
+    } catch { }
+    return;
+  }
   const res = await HW_API.listAssignments();
   if (res.ok && Array.isArray(res.assignments)) {
     HW_STATE.assignments = res.assignments;
@@ -1362,6 +1369,7 @@ function hwRenderAssignmentList() {
     </div>`;
 
   hwRenderPracticeButtons();
+  if (HW_STATE.session.guest) { hwGuestHomeworkCard(grid); return; }
   if (!HW_STATE.assignments.length) {
     grid.innerHTML = HW_STATE.worksheets?.length ? '' : `<div class="hw-empty hw-empty-card">No homework right now.</div>`;
     window.hwWsAppendCards?.(grid);
@@ -2940,6 +2948,12 @@ async function hwBoot() {
     HW_STATE.isTestSession = true;   // a teacher previewing: don't offer to connect Google
     try { history.replaceState(null, '', location.pathname + location.search); } catch { }
     HW_API.setToken(decodeURIComponent(testTok));
+  }
+
+  // A kept Class Code (guest) sign-in: hw-guest.js checks it and renews it
+  if (HW_API.isGuest()) {
+    if (await hwGuestResume()) return;
+    HW_API.clearSession();
   }
 
   // Restore the kept sign-in (localStorage on this Chromebook, or this tab's copy)

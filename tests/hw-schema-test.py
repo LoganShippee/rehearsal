@@ -30,6 +30,7 @@ EXPECTED_TABLES = {
     "practice_tracks",
     "worksheet_assignments",
     "worksheet_submissions",
+    "guest_devices",
 }
 
 passed = 0
@@ -69,9 +70,9 @@ def main():
     actual_tables = {r[0] for r in rows}
     check(
         actual_tables == EXPECTED_TABLES,
-        f"Expected 17 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
+        f"Expected 18 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
     )
-    check(len(actual_tables) == 17, "Exactly 17 tables created")
+    check(len(actual_tables) == 18, "Exactly 18 tables created")
 
     now = 1_700_000_000_000
     trial_end = now + 30 * 86_400_000

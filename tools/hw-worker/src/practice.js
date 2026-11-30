@@ -1,10 +1,11 @@
 // Practice tracks: MusicXML files a teacher shares with a whole class for free practice.
 // Not graded, never saved as a submission. Zero external dependencies.
 
-import { bestEffortDeleteR2Key, cleanText, errResponse, jsonResponse, makeId, nowMs, readJsonBody, requireOwnedClass } from './util.js';
+import { bestEffortDeleteR2Key, cleanText, errResponse, getBearerToken, jsonResponse, makeId, nowMs, readJsonBody, requireOwnedClass } from './util.js';
 import { assertTeacherWritable } from './billing.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { readValidatedScoreUpload, streamAssignmentScoreResponse } from './assignments.js';
+import { isGuestToken, requireGuest } from './guest.js';
 
 // Each track can be up to 10 MB, so cap how many one class can hold.
 export const MAX_TRACKS_PER_CLASS = 40;
@@ -139,7 +140,8 @@ export async function handleDeletePracticeTrack(request, env, auth, trackId) {
   return jsonResponse({ ok: true, deleted: true, id: trackId }, 200, request, env);
 }
 
-// A student only ever sees their own class (taken from the sign-in, never from the URL).
+// A student (or a Class Code guest) only ever sees their own class (taken from the sign-in, never from the URL).
+// auth is { student: { class_id } } for both.
 export async function handleStudentListPracticeTracks(request, env, auth) {
   const rows = await env.DB.prepare(
     `SELECT id, class_id, title, score_filename, score_bytes, created_at, archived_at
@@ -151,7 +153,13 @@ export async function handleStudentListPracticeTracks(request, env, auth) {
 }
 
 export async function handleDownloadPracticeTrackScore(request, env, trackId) {
-  const actor = await requireTeacherOrStudent(request, env);
+  let actor;
+  if (isGuestToken(getBearerToken(request))) {
+    const g = await requireGuest(request, env);
+    actor = g.error ? g : { role: 'guest', student: { class_id: g.guest.class_id } };
+  } else {
+    actor = await requireTeacherOrStudent(request, env);
+  }
   if (actor.error) return actor.error;
 
   const track = actor.role === 'teacher'
