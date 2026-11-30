@@ -33,6 +33,7 @@
     showArchivedAssignments: false,
 
     practiceTracks: [],   // free-practice files shared with the selected class
+    worksheets: [],       // theory worksheets assigned to the selected class (see hw-worksheets-teacher.js)
     showArchivedTracks: false,
 
     gradebook: null,
@@ -422,19 +423,22 @@
       S_STATE.students = [];
       S_STATE.assignments = [];
       S_STATE.practiceTracks = [];
+      S_STATE.worksheets = [];
       S_STATE.gradebook = null;
       return;
     }
 
-    const [stuRes, asgnRes, gbRes, trackRes] = await Promise.all([
+    const [stuRes, asgnRes, gbRes, trackRes, wsRes] = await Promise.all([
       api.listStudents(classId, S_STATE.showArchivedStudents),
       api.listAssignments(classId, S_STATE.showArchivedAssignments),
       api.getGradebook(classId),
       Promise.resolve(api.listPracticeTracks?.(classId, S_STATE.showArchivedTracks)).catch(() => null),
+      Promise.resolve(api.listWorksheets?.(classId, S_STATE.showArchivedAssignments)).catch(() => null),
     ]);
 
-    // Not in `errs`: an older server without practice tracks answers 404, which should stay quiet.
+    // Not in `errs`: an older server without practice tracks or worksheets answers 404, which should stay quiet.
     S_STATE.practiceTracks = trackRes?.ok && Array.isArray(trackRes.tracks) ? trackRes.tracks : [];
+    S_STATE.worksheets = wsRes?.ok && Array.isArray(wsRes.worksheets) ? wsRes.worksheets : [];
 
     const errs = [];
     if (stuRes?.ok) S_STATE.students = Array.isArray(stuRes.students) ? stuRes.students : [];
@@ -1199,6 +1203,7 @@
         <div class="row">
           <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${writable && cls ? '' : 'disabled'}>+ Sight Reading / Score</button>
           <button type="button" class="btn small" data-hwt="open-assign-audio" ${writable && cls ? '' : 'disabled'}>+ Audio Recording</button>
+          <button type="button" class="btn small" data-hwt="ws-build" ${writable && cls ? '' : 'disabled'}>+ Theory worksheet</button>
         </div>
       </div>
 
@@ -1208,6 +1213,7 @@
             <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign Homework" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
           `}
         </div>
+        ${window.HWT_WS ? window.HWT_WS.cardHTML(S_STATE.worksheets || [], { escHtml, formatDateTimeShort, writable, online }) : ''}
         ${renderPracticeTracksCardHTML(writable, online)}
       `}
     `;
@@ -2858,6 +2864,17 @@
         showToast('Assignment deleted.');
         break;
       }
+      case 'ws-build':
+      case 'ws-results':
+      case 'ws-archive':
+      case 'ws-restore':
+      case 'ws-delete':
+        // Theory worksheets live in hw-worksheets-teacher.js; it gets what it needs from here.
+        await window.HWT_WS?.act(act, btn, {
+          api, S_STATE, escHtml, formatDateTimeShort, showToast, writable: canWrite(), online: canDeleteOrExport(),
+          reload: async () => { await loadClassDetails(S_STATE.selectedClassId); renderAll(); },
+        });
+        break;
       case 'rename-track': {
         const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
         const title = prompt('Name for this practice track', t?.title || '');

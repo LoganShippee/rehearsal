@@ -75,11 +75,31 @@ WS.mount = (host, o) => {
     if (answers[b.id] === undefined || answers[b.id] === '') { card(b.id).querySelector('.ws-fb').textContent = 'Pick an answer first.'; return; }
     mark(b, WS.gradeBlock(b, answers[b.id]));
   };
-  const finish = () => {
+  let locked = false;
+  const finish = async () => {
+    if (o.server) {   // homework: the server grades it, so there is no answer key here to grade against
+      const go = host.querySelector('.ws-go'), sc = host.querySelector('.ws-score');
+      if (go.disabled) return;
+      go.disabled = true; sc.textContent = 'Turning in…';
+      try { await o.onSubmit(answers); } finally { go.disabled = locked; }   // stays off once the last try locked the sheet
+      return;
+    }
     const res = WS.gradeSheet(blocks, answers);
     if (practice) { blocks.forEach(b => { if (answers[b.id] !== undefined && answers[b.id] !== '') mark(b, res.per[b.id]); }); }
     host.querySelector('.ws-score').textContent = practice ? `${res.earned} of ${res.possible} right (${res.pct}%)` : 'Turned in.';
     if (o.onSubmit) o.onSubmit(answers, res);
+  };
+
+  // Homework results from the server: mark each question, show the answers when the server sends them, and optionally lock the sheet.
+  // Before the last try the server sends only the score (no per), so nothing is marked right or wrong.
+  const showResults = (per, key, text, lock) => {
+    if (per) blocks.forEach(b => {
+      const ok = !!per[b.id], c = card(b.id), k = key && key[b.id];
+      c.classList.toggle('right', ok); c.classList.toggle('wrong', !ok);
+      c.querySelector('.ws-fb').textContent = ok ? '✓ Correct' : '✗ Not quite.' + (k ? ' Answer: ' + WS.show(k.answer) + (k.explain ? ' — ' + WS.show(k.explain) : '') : '');
+    });
+    host.querySelector('.ws-score').textContent = text || '';
+    if (lock) { locked = true; host.querySelectorAll('button, input, textarea').forEach(el => { el.disabled = true; }); }
   };
 
   host.onclick = e => {
@@ -94,5 +114,5 @@ WS.mount = (host, o) => {
   host.oninput = e => {
     const c = e.target.closest('.ws-q'); if (c && e.target.classList.contains('ws-text')) answers[c.dataset.id] = e.target.value;
   };
-  return { answers, finish };
+  return { answers, finish, showResults };
 };

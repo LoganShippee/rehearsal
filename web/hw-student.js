@@ -997,6 +997,8 @@ function hwSetView(view) {
   if (authEl) authEl.hidden = view !== 'auth';
   if (listEl) listEl.hidden = view !== 'list';
   if (runEl) runEl.hidden = view !== 'runner';
+  const wsEl = $('#hw-ws-view');   // the theory worksheet screen is opened by hw-worksheets-student.js after this
+  if (wsEl) wsEl.hidden = true;
   hwSyncSpaceSuppression();
   hwRenderHeaderChips();
   hwRenderOfflineBanner();
@@ -1339,6 +1341,11 @@ async function hwRefreshAssignments() {
     const pr = await HW_API.listPracticeTracks?.();
     if (pr?.ok && Array.isArray(pr.tracks)) HW_STATE.practiceTracks = pr.tracks;
   } catch { }
+  // Theory worksheets are optional too: an older server just means none are listed.
+  try {
+    const wr = await HW_API.listWorksheets?.();
+    if (wr?.ok && Array.isArray(wr.worksheets)) HW_STATE.worksheets = wr.worksheets;
+  } catch { }
 }
 
 function hwRenderAssignmentList() {
@@ -1356,7 +1363,8 @@ function hwRenderAssignmentList() {
 
   hwRenderPracticeButtons();
   if (!HW_STATE.assignments.length) {
-    grid.innerHTML = `<div class="hw-empty hw-empty-card">No homework right now.</div>`;
+    grid.innerHTML = HW_STATE.worksheets?.length ? '' : `<div class="hw-empty hw-empty-card">No homework right now.</div>`;
+    window.hwWsAppendCards?.(grid);
     return;
   }
 
@@ -1422,6 +1430,7 @@ function hwRenderAssignmentList() {
   grid.querySelectorAll('[data-open-asgn]').forEach(btn => {
     btn.onclick = () => hwOpenAssignment(btn.dataset.openAsgn);
   });
+  window.hwWsAppendCards?.(grid);
 }
 
 // ---------- Free practice (no assignment): big buttons under the assignments.

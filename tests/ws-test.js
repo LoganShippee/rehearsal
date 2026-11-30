@@ -159,5 +159,31 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   }
 }
 
+// ---- 9. Builder: what counts as a finished worksheet, and how answers are remapped
+{
+  const C = state => WS.builder.clean(Object.assign({ blocks: [] }, state));
+  const own = o => Object.assign({ id: 'b1', type: 'choice', points: 1, prompt: 'Q?', options: ['a', 'b', 'c'], answer: 1 }, o);
+  check(C({}).blocks.length === 0 && C({}).errors.length === 0, 'empty worksheet has no parts and no problems');
+  let r = C({ blocks: [own({ prompt: '  ' })] });
+  check(r.blocks.length === 0 && /Part 1 needs its question text/.test(r.errors[0]), 'a blank question is flagged: ' + J(r.errors));
+  r = C({ blocks: [own({ options: ['only', '', ''] })] });
+  check(/at least 2 choices/.test(r.errors[0]), 'one choice is flagged: ' + J(r.errors));
+  r = C({ blocks: [own({ options: ['a', '', 'c'], answer: 1 })] });
+  check(/pick which choice is right/.test(r.errors[0]), 'right answer on a blank choice is flagged: ' + J(r.errors));
+  r = C({ blocks: [own({ options: ['a', '', 'c', 'd'], answer: 2 })] });
+  check(r.errors.length === 0 && J(r.blocks[0].options) === J(['a', 'c', 'd']) && r.blocks[0].answer === 1, 'blank choices are dropped and the right answer follows: ' + J(r.blocks));
+  r = C({ blocks: [{ id: 'b2', type: 'text', prompt: 'Fast?', answer: ' Allegro ', accept: 'allegro con brio, , presto ' }] });
+  check(r.blocks[0].answer === 'Allegro' && J(r.blocks[0].accept) === J(['allegro con brio', 'presto']), 'typed answers are trimmed and alternates split: ' + J(r.blocks));
+  check(WS.gradeBlock(r.blocks[0], 'PRESTO'), 'an accepted alternate is marked right');
+  r = C({ blocks: [{ id: 'b3', type: 'gen', gen: 'triads', points: 99, opts: { count: 4 } }, own({ id: 'b4' })] });
+  check(r.blocks[0].points === 10, 'points are capped at 10');
+  check(WS.validate({ v: 1, blocks: r.blocks }).length === 0, 'a builder worksheet passes the same check the server uses');
+  const o = { count: 6, qualities: ['major', 'minor'] }, f = WS.GEN_FIELDS.triads[1];
+  check(WS.fieldGet(f, o) === false, 'diminished/augmented starts off');
+  WS.fieldSet(f, o, true); check(WS.fieldGet(f, o) === true && o.qualities.length === 4, 'tick turns on all four triad kinds');
+  WS.fieldSet(f, o, false); check(WS.fieldGet(f, o) === false && o.qualities.length === 2, 'untick goes back to major and minor');
+  const ka = {}; WS.fieldSet(WS.GEN_FIELDS.keySigs[1], ka, '7'); check(ka.maxAccidentals === 7, 'drop-down numbers are stored as numbers');
+}
+
 print(`${passed} passed, ${failed} failed`);
 if (failed) throw new Error('ws-test failed');

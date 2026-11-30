@@ -292,7 +292,7 @@ export async function handleStudentListWorksheets(request, env, auth) {
   ).bind(auth.student.class_id).all();
   const subs = await env.DB.prepare(
     `SELECT assignment_id, COUNT(*) AS n, MAX(score_pct) AS best FROM worksheet_submissions WHERE student_id = ? GROUP BY assignment_id`
-  ).bind(auth.student.id).all();
+  ).bind(auth.student.student_id).all();
   const mine = new Map((subs?.results || []).map(r => [r.assignment_id, r]));
   const list = (rows?.results || []).map(r => {
     const m = mine.get(r.id), used = Number(m?.n || 0);
@@ -304,11 +304,11 @@ export async function handleStudentListWorksheets(request, env, auth) {
 export async function handleStudentGetWorksheet(request, env, auth, id) {
   const row = await getStudentWorksheet(env, id, auth.student.class_id);
   if (!row) return notFound(request, env);
-  const att = await attemptsOf(env, id, auth.student.id);
+  const att = await attemptsOf(env, id, auth.student.student_id);
   return jsonResponse({
     ok: true,
     worksheet: formatWorksheet(row, { attemptsUsed: att.used, attemptsRemaining: remainingOf(row, att.used), bestPct: att.bestPct }),
-    questions: questionsFor(row, auth.student.id).map(publicQuestion),
+    questions: questionsFor(row, auth.student.student_id).map(publicQuestion),
   }, 200, request, env);
 }
 
@@ -324,7 +324,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
   const raw = body.data?.answers;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return errResponse('No answers were sent.', 400, 'INVALID_ANSWERS', request, env);
 
-  const questions = questionsFor(row, student.id);
+  const questions = questionsFor(row, student.student_id);
   const answers = {};
   for (const q of questions) {
     const v = raw[q.id];
@@ -332,7 +332,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
     else if (typeof v === 'string') answers[q.id] = v.slice(0, 100);
   }
 
-  const att = await attemptsOf(env, id, student.id);
+  const att = await attemptsOf(env, id, student.student_id);
   if (att.used >= MAX_TRIES_EVER) {
     return errResponse('You have used all your tries on this worksheet.', 409, 'NO_TRIES_LEFT', request, env);
   }
@@ -346,7 +346,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
     await env.DB.prepare(
       `INSERT INTO worksheet_submissions (id, assignment_id, class_id, student_id, attempt_num, answers_json, earned, possible, score_pct, submitted_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(subId, id, student.class_id, student.id, attemptNum, JSON.stringify(answers), result.earned, result.possible, result.pct, now).run();
+    ).bind(subId, id, student.class_id, student.student_id, attemptNum, JSON.stringify(answers), result.earned, result.possible, result.pct, now).run();
   } catch (err) {
     // Two taps at once land on the same try number; the second is refused rather than counted twice.
     if (/UNIQUE/i.test(String(err?.message || err))) return errResponse('That try was already turned in.', 409, 'DUPLICATE_SUBMISSION', request, env);

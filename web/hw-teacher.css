@@ -1425,3 +1425,48 @@
 .hwt-beta-err:empty {
   display: none;
 }
+
+/* ---------- theory worksheets: builder and results popup (z-index: 150) ---------- */
+.hwt-ws-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 20px 12px;
+  overflow-y: auto;
+}
+.hwt-ws-box {
+  position: relative;
+  width: 100%;
+  max-width: 1100px;
+  border-radius: 14px;
+  padding: 14px 16px 20px;
+  background: var(--e-bg);
+  color: var(--e-text);
+}
+.hwt-ws-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+}
+.hwt-ws-for {
+  padding: 0 70px 0 4px;
+}
+.hwt-ws-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.hwt-ws-table th,
+.hwt-ws-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--e-line);
+}
+.hwt-ws-box .wb {
+  padding-top: 8px;
+}

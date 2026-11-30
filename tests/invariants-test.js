@@ -40,7 +40,14 @@ const jsFiles = [
   'web/ws-gens.js',
   'web/ws-grade.js',
   'web/ws-render.js',
+  'web/ws-builder.js',
   'web/worksheet.js',
+  'web/hw-worksheets-teacher.js',
+  'web/hw-worksheets-student.js',
+  'web/hw-teacher.js',
+  'web/hw-student.js',
+  'web/hw-api.js',
+  'web/hw-teacher-api.js',
   'web/sw.js'
 ];
 for (const f of jsFiles) {

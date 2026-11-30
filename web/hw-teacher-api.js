@@ -1007,6 +1007,28 @@
       });
     },
 
+    // ---------- Theory worksheets (Online Homework only: the local demo has none)
+    async listWorksheets(classId, includeArchived = false) {
+      if (isDemoMode()) return { ok: true, worksheets: [] };
+      return liveFetch(`/api/classes/${encodeURIComponent(classId)}/worksheets${includeArchived ? '?includeArchived=1' : ''}`);
+    },
+    async createWorksheet(classId, body) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/classes/${encodeURIComponent(classId)}/worksheets`, { method: 'POST', json: body || {} });
+    },
+    async updateWorksheet(id, patch) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`, { method: 'PATCH', json: patch || {} });
+    },
+    async deleteWorksheet(id) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    async worksheetResults(id) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results`);
+    },
+
     // ---------- Practice tracks: free-practice files shared with a whole class (not graded)
     async listPracticeTracks(classId, includeArchived = false) {
       if (isDemoMode()) return demo.listPracticeTracks(classId, includeArchived);

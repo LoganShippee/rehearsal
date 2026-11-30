@@ -794,6 +794,21 @@
       };
     },
 
+    // Theory worksheets. The server builds each student's questions and does the grading.
+    // (Online Homework only: the local demo has no worksheets.)
+    async listWorksheets() {
+      if (isDemoMode()) return { ok: true, worksheets: [] };
+      return liveFetch('/api/student/worksheets');
+    },
+    async getWorksheet(id) {
+      if (isDemoMode()) return demoErr(404, 'WORKSHEET_NOT_FOUND', 'Worksheets need the live homework server.');
+      return liveFetch(`/api/student/worksheets/${encodeURIComponent(id)}`);
+    },
+    async submitWorksheet(id, answers) {
+      if (isDemoMode()) return demoErr(404, 'WORKSHEET_NOT_FOUND', 'Worksheets need the live homework server.');
+      return liveFetch(`/api/student/worksheets/${encodeURIComponent(id)}`, { method: 'POST', json: { answers } });
+    },
+
     // Free-practice files the teacher shared with the whole class (not graded).
     async listPracticeTracks() {
       if (!isDemoMode()) {

@@ -1,0 +1,52 @@
+/* Worksheet builder (teacher). Reuses the colors and the white staff from ws.css. */
+.wb { max-width: 1080px; margin: 0 auto; padding: 16px 16px 70px; }
+.wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.wb-title { flex: 1 1 240px; min-width: 0; font-size: 20px; font-weight: 700; padding: 8px 12px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); }
+.wb-count { color: var(--e-muted); font-size: 14px; }
+.wb-msg { min-height: 1.4em; margin-bottom: 8px; font-size: 14px; color: var(--e-muted); }
+.wb-msg.bad { color: var(--e-bad); font-weight: 600; }
+.wb-cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .wb-cols { grid-template-columns: 1fr; } }
+.wb-pal { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 760px) { .wb-pal { position: static; } }
+.wb-pal h3 { margin: 0 0 2px; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
+.wb-add { text-align: left; border: 1px dashed var(--e-line); background: var(--e-panel); border-radius: 10px; padding: 10px 12px; cursor: pointer; touch-action: manipulation; }
+.wb-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-add b { display: block; font-size: 14px; }
+.wb-add span { color: var(--e-muted); font-size: 12px; }
+.wb-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wb-empty { border: 2px dashed var(--e-line); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--e-muted); display: flex; flex-direction: column; gap: 4px; }
+.wb-empty b { color: var(--e-text); font-size: 16px; }
+.wb-card { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; }
+.wb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.wb-tools { display: flex; gap: 4px; }
+.wb-ic { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; min-width: 36px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
+.wb-ic:disabled { opacity: .35; cursor: default; }
+.wb-ic.danger, .wb-link.danger { color: var(--e-bad); }
+.wb-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.wb-f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--e-muted); }
+.wb-f:has(input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 6px; color: var(--e-text); font-size: 14px; }
+.wb-f.wide { width: 100%; margin-bottom: 8px; }
+.wb-f input[type="number"], .wb-f input[type="text"], .wb-f input[type="datetime-local"], .wb-f select, .wb-f textarea, .wb-opt input[type="text"] {
+  padding: 8px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
+.wb-f input[type="number"] { width: 80px; }
+.wb-f textarea { width: 100%; resize: vertical; }
+.wb-sample { margin-top: 10px; background: var(--e-bg); border-radius: 10px; padding: 8px 10px; }
+.wb-sample-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--e-muted); margin-bottom: 6px; }
+.wb-link { border: 0; background: none; color: var(--e-accent); cursor: pointer; font-size: 13px; padding: 4px 2px; }
+.wb-sample-q { font-size: 14px; margin-bottom: 6px; }
+.wb-sample-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wb-sample-opts span { border: 1px solid var(--e-line); border-radius: 6px; padding: 3px 9px; font-size: 13px; background: var(--e-panel); }
+.wb-sample .ws-staff { margin-bottom: 0; }
+.wb-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.wb-opt { display: flex; align-items: center; gap: 8px; }
+.wb-opt input[type="text"] { flex: 1; min-width: 0; }
+.wb-opt input[type="radio"] { width: 20px; height: 20px; }
+.wb-hint { color: var(--e-muted); font-size: 12px; }
+.wb-radios { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
+.wb-foot { display: flex; justify-content: space-between; align-items: center; }
+.wb-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; justify-content: center; align-items: flex-start; padding: 24px 12px; overflow-y: auto; z-index: 10; }
+.wb-overlay[hidden] { display: none; }
+.wb-modal { background: var(--e-bg); border-radius: 14px; width: 100%; max-width: 760px; padding: 14px 16px 20px; }
+.wb-modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.wb-modal-note { color: var(--e-muted); font-size: 13px; margin-bottom: 12px; }

@@ -126,3 +126,16 @@ WS.GEN_INFO = {
   intervals: { label: 'Intervals', blurb: 'Name an interval, or write the note above.', opts: { count: 6, clef: 'treble' } },
   triads: { label: 'Triads', blurb: 'Name the kind of triad, or spell it.', opts: { count: 6, clef: 'treble', qualities: ['major', 'minor'] } },
 };
+
+// The options each topic offers, as data so the practice page and the builder share one list.
+// choices = drop-down of [value, label]; no choices = tick box. A tick box with on/off swaps a whole list.
+const WS_CLEFS = [['treble', 'Treble'], ['bass', 'Bass'], ['alto', 'Alto'], ['tenor', 'Tenor'], ['mixed', 'Treble + bass']];
+WS.GEN_FIELDS = {
+  noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }],
+  keySigs: [{ k: 'minor', label: 'Minor keys' }, { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] }],
+  intervals: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }],
+  triads: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'qualities', label: 'Include diminished and augmented', on: ['major', 'minor', 'diminished', 'augmented'], off: ['major', 'minor'] }],
+};
+// Read and write one option on an opts object (handles the on/off lists and numbers).
+WS.fieldGet = (f, o) => f.on ? (o[f.k] || f.off).length > f.off.length : o[f.k];
+WS.fieldSet = (f, o, v) => { o[f.k] = f.on ? (v ? f.on.slice() : f.off.slice()) : f.num ? Number(v) : v; };
