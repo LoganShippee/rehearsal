@@ -342,7 +342,7 @@ Object.assign(A, {
   'board-cols': el => { const box = boardBox(el), c = boardOwner(box); if (c) boardSet('boardCols', (c.boardCols || 1) % 3 + 1, box); },
   'board-img': async el => {
     const board = el.closest('.board'); if (!board) return;
-    const files = await pickFile('image/*', true);
+    const files = await pickFile('image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/*', true);
     if (files?.length) await boardAddImageFiles(board, files);
   },
   'board-img-del': el => {
@@ -365,8 +365,11 @@ Object.assign(A, {
 // Insert, drag and resize pictures floating in front of the Text tab or a Text window.
 async function boardAddImageFiles(board, files, dropPt) {
   const box = board?.querySelector('[data-board]'), owner = boardOwner(box);
-  const imgs = [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f.name || ''));
-  if (!board || !owner || !imgs.length) return;
+  const all = [...(files || [])];
+  const imgs = all.filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f.name || ''));
+  if (!board || !owner) return;
+  if (all.length && !imgs.length) { toast('Only picture files (PNG, JPG, GIF, WebP) can be added here.', 3500); return; }
+  if (!imgs.length) return;
   const rect = board.getBoundingClientRect();
   let topZ = Math.max(0, ...(owner.boardImgs || []).map(x => x.z || 0));
   for (let i = 0; i < imgs.length; i++) {
@@ -380,6 +383,8 @@ async function boardAddImageFiles(board, files, dropPt) {
     list.push({ id: uid(), fileId, x: +x.toFixed(4), y: +y.toFixed(4), w, z: ++topZ });
   }
   save(); boardRenderImgs(board);
+  const skipped = all.length - imgs.length;
+  if (skipped > 0) toast(`Skipped ${skipped} file${skipped === 1 ? '' : 's'} — only pictures can be added here.`, 3500);
 }
 let BIMGD = null;
 document.addEventListener('pointerdown', e => {
@@ -432,10 +437,8 @@ document.addEventListener('dragover', e => {
 document.addEventListener('drop', e => {
   const board = e.target.closest?.('.board');
   if (!board || !e.dataTransfer?.files?.length) return;
-  const imgs = [...e.dataTransfer.files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f.name || ''));
-  if (!imgs.length) return;
   e.preventDefault();
-  boardAddImageFiles(board, imgs, { x: e.clientX, y: e.clientY });
+  boardAddImageFiles(board, e.dataTransfer.files, { x: e.clientX, y: e.clientY });
 });
 
 // ============================================================ Text windows
