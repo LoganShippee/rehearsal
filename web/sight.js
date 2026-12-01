@@ -142,12 +142,29 @@ function srGenRhythm(ts, measures, allowed, ties) {
   return out;
 }
 
-// Rhythm syllable systems: 'numbers' (1 e & a), 'kodaly' (ta ti-ti / tika-tika / syn-co-pa), 'takadimi' (ta ta-di / ta-ka-di-mi / ta-ki-da)
+// Rhythm syllable systems: 'numbers' (1 e & a), 'kodaly' (ta ti-ti / tika-tika / syn-co-pa), 'takadimi' (ta ta-di / ta-ka-di-mi / ta-ki-da),
+// 'gordon' (du du-de / du-ta-de-ta / du-da-di)
 const RHYTHM_SYSTEMS = [
   ['numbers', 'Numbers (1 e & a)'],
   ['kodaly', 'Kodály (ta ti-ti)'],
   ['takadimi', 'Takadimi (ta ta-di)'],
+  ['gordon', 'Gordon (du du-de)'],
 ];
+// Systems that name each sound by where it falls in the beat, so a beat's syllables are joined with dashes.
+const RHY_DASHED = new Set(['kodaly', 'takadimi', 'gordon']);
+// Gordon (Music Learning Theory): every beat is "du". In 2/4, 3/4 and 4/4 the half beat is "de" and the
+// quarter beats are "ta"; in 6/8, 9/8 and 12/8 the beat splits into "du da di", with "ta" between them.
+// Rests are silent, and a long note just keeps its "du".
+function gordonSyllable(p, kind) {
+  const r = x => Math.round(x * 12) / 12;
+  if (kind === 'simple') {
+    const f = r(p - Math.floor(r(p) + 1e-9));
+    return f === 0 ? 'du' : f === .5 ? 'de' : f === .25 || f === .75 ? 'ta'
+      : Math.abs(f - 1 / 3) < .02 ? 'da' : Math.abs(f - 2 / 3) < .02 ? 'di' : '·';
+  }
+  const sub = r(r(p / .5) % 3);
+  return sub === 0 ? 'du' : sub === 1 ? 'da' : sub === 2 ? 'di' : sub === .5 || sub === 1.5 || sub === 2.5 ? 'ta' : '·';
+}
 const RHY_KODALY_SIMPLE = {
   w: ['ta-a-a-a'], hd: ['ta-a-a'], h: ['ta-a'], q: ['ta'],
   ee: ['ti', 'ti'], qr: ['(sh)'], hr: ['(sh-h)'],
@@ -193,6 +210,7 @@ function rhythmSyllable(p, kind, rest, val = 1, cellId = null, ei = 0, sys = rhy
       return 'ka';
     }
   }
+  if (sys === 'gordon') return rest ? '' : gordonSyllable(p, kind);
   if (sys === 'takadimi') {
     if (rest) return '';
     let s;
@@ -224,6 +242,7 @@ function srCount(p, kind, rest, val = 1, cellId = null, ei = 0) {
 window.rhythmSyllable = rhythmSyllable;
 window.rhythmSys = rhythmSys;
 window.RHYTHM_SYSTEMS = RHYTHM_SYSTEMS;
+window.RHY_DASHED = RHY_DASHED;
 
 // ---------- solfege melody on top of a rhythm
 function srSpell(key, scale, d, clef) {
@@ -804,9 +823,9 @@ function srDraw(el, st) {
   timeline.parts = P;
   // Counting / solfege under each staff: keep every syllable aligned on ONE crisp horizontal baseline.
   // If a tight 16th-note run gets crowded, gently scale the font size for that label instead of dropping it to a lower line.
-  // In Kodály mode, draw clean hyphens (-) centered between grouped syllables (ti - ti, ti - ka - ti - ka, syn - co - pa).
+  // In Kodály, Takadimi and Gordon modes, draw clean hyphens (-) centered between grouped syllables (ti - ti, ti - ka - ti - ka, syn - co - pa).
   const measureText = (txt, sz = 14) => { try { const w = ctx.measureText(txt).width; if (w > 0) return w; } catch { } return txt.length * (sz * 0.54); };
-  const useDashes = rhythmSys() === 'kodaly' || rhythmSys() === 'takadimi';
+  const useDashes = RHY_DASHED.has(rhythmSys());
   Object.entries(rowLabels).forEach(([lkey, items]) => {
     const below = lkey.endsWith('|c') && rowLabels[lkey.slice(0, -2)] ? 24 : 0;   // counts go cleanly under syllables
     if (!items.length) return;
@@ -842,7 +861,7 @@ function srDraw(el, st) {
       ctx.restore();
       placed.push({ it, cx, x, w, sz });
     }
-    // Draw group dashes (-) centered between adjacent syllables in the same rhythmic group (Kodály & Takadimi)
+    // Draw group dashes (-) centered between adjacent syllables in the same rhythmic group (Kodály, Takadimi & Gordon)
     if (useDashes) {
       for (let idx = 1; idx < placed.length; idx++) {
         const a = placed[idx - 1], b = placed[idx];

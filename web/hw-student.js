@@ -1929,7 +1929,7 @@ function hwRenderTeacherOptions() {
   if (!box) return;
   const rhySystems = typeof RHYTHM_SYSTEMS !== 'undefined'
     ? RHYTHM_SYSTEMS
-    : [['numbers', 'Numbers (1 e & a)'], ['kodaly', 'Kodály (ta / ti-ti)'], ['takadimi', 'Takadimi (ta / ta-di)']];
+    : [['numbers', 'Numbers (1 e & a)'], ['kodaly', 'Kodály (ta / ti-ti)'], ['takadimi', 'Takadimi (ta / ta-di)'], ['gordon', 'Gordon (du / du-de)']];
 
   if (HW_STATE.tab === 'sight') {
     const st = HW_STATE.srState || (HW_STATE.srState = srDefaults());

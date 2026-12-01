@@ -30,7 +30,7 @@ Draft by Claude Code, 2026-11-23, for Logan to correct. Antigravity and Claude C
 | 17 | Recorder / track player | web/app.js, web/tools.js | Recordings save and play back. | Break-it-all | None |
 | 18 | Annotation, tools | web/app.js, web/tools.js | Drawing on top, buttons still clickable. | Cosmetic | Shape checks (stacking) |
 | 19 | Updates & releases | native/updater.swift, release.sh | Signed updates install; bad ones refused. | Break-it-all | Only tests/run.sh |
-| 20 | Rhythm systems (Numbers / Kodály / Takadimi) | web/sight.js | Each count/syllable matches the rhythm shown. | Quiet | None |
+| 20 | Rhythm systems (Numbers / Kodály / Takadimi / Gordon) | web/sight.js | Each count/syllable matches the rhythm shown. | Quiet | None |
 | 21 | Tuner transposition (Concert / B♭ / E♭ / F) | web/music.js | Written note shown for each instrument key is right. | Quiet | None |
 | 22 | Homework paid-plan gating | tools/hw-worker/src/billing.js | Trials and lapsed plans become read-only on time; paid plans unlock. | Break-it-all (teachers locked out) | Some unit checks in hw-worker-unit; not reviewed yet |
 | 23 | No-account classroom mode | web/app.js | Classroom features never ask for a login. | Break-it-all | None |

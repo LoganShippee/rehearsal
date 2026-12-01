@@ -284,7 +284,7 @@ function pianoDrawWarmupStaff(host, st, root) {
     const mTxt = txt => { try { const w = ctx.measureText(txt).width; if (w > 0) return w; } catch { } return txt.length * 7; };
 
     let beatPos = 0;
-    const useDashes = typeof rhythmSys === 'function' && (rhythmSys() === 'kodaly' || rhythmSys() === 'takadimi');
+    const useDashes = typeof rhythmSys === 'function' && typeof RHY_DASHED !== 'undefined' && RHY_DASHED.has(rhythmSys());
     const countPlaced = [];
     notes.forEach((n, i) => {
       const cx = headX(n);

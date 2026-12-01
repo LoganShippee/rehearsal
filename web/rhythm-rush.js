@@ -105,6 +105,17 @@
           if (sub === 1 || sub === 2) return val >= 0.9 ? 'ta' : 'ti';
           return 'ka';
         }
+        if (sys === 'gordon') {
+          // Same rules as gordonSyllable() in sight.js (this page loads on its own, without sight.js).
+          if (rest) return '';
+          if (kind === 'simple') {
+            const f = r(p - Math.floor(r(p) + 1e-9));
+            return f === 0 ? 'du' : f === 0.5 ? 'de' : f === 0.25 || f === 0.75 ? 'ta'
+              : Math.abs(f - 1 / 3) < 0.02 ? 'da' : Math.abs(f - 2 / 3) < 0.02 ? 'di' : '·';
+          }
+          const sub = r(r(p / 0.5) % 3);
+          return sub === 0 ? 'du' : sub === 1 ? 'da' : sub === 2 ? 'di' : sub === 0.5 || sub === 1.5 || sub === 2.5 ? 'ta' : '·';
+        }
         if (sys === 'takadimi') {
           if (rest) return '';
           if (kind === 'simple') {
