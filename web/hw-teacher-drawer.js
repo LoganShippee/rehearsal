@@ -507,8 +507,10 @@
     if (sr.mode === 'build') sr.mode = 'solfege';
     sr.ex ||= {};
     if (sr.mode === 'rhythm') {
-      if (typeof srGenRhythm === 'function') {
-        const o = sr.rhythm || {};
+      const o = sr.rhythm || {};
+      if (o.pattern && typeof PERC_LESSONS !== 'undefined') {   // a drum rudiment: the same sticking pattern, just more or fewer bars
+        sr.ex.rhythm = { rhythm: PERC_LESSONS.pattern(o.pattern, o.measures || 4, o.ts || '4/4') };
+      } else if (typeof srGenRhythm === 'function') {
         sr.ex.rhythm = { rhythm: srGenRhythm(o.ts || '4/4', o.measures || 4, o.cells || ['q', 'h', 'ee', 'qr'], !!o.ties) };
       } else {
         delete sr.ex.rhythm;
@@ -882,6 +884,7 @@
     D.percLessonId = id;
     D.srState = { ...base, mode: 'rhythm', show: false, solRhythm: false, rhythm: { ...base.rhythm, ...L.rhythm }, ex: {} };
     regenSightExcerpt(D.srState);
+    if (L.rhythm.pattern) D.showPreview = true;      // rudiments: show the music so the teacher sees the sticking
     D.showCounts = L.showCounts;
     D.srState.showCounts = L.showCounts;
     D.strictness.rhythm = L.strictness;
@@ -920,6 +923,12 @@
     if (key === 'perc-lesson') {
       stopPreviewAudio();
       applyPercLesson(el.value);
+      return;
+    }
+    if (key === 'sr-lefty') {                         // left-hand lead: every R and L in the sticking swaps
+      const o = D.srState?.rhythm;
+      if (o) o.lefty = !!el.checked;
+      renderSightPreviewStaff();
       return;
     }
     if (key === 'sr-toggle-preview') {
@@ -978,6 +987,7 @@
       }
 
       D.selectedPresetId = '';
+      if (key === 'sr-ts' || key === 'sr-cell') delete o.pattern;   // a new meter or rhythm choice leaves the drum rudiment
       if (needRegen) regenSightExcerpt(sr);
       if (!D.titleTouched && !D.editId) D.title = defaultSightTitle(sr);
       render();
@@ -1491,7 +1501,7 @@
             </div>
             <div class="row">
               ${typeof srPlay === 'function' ? `<button type="button" class="btn small ${previewPlaying ? 'primary' : ''}" data-hwt="sr-preview-play">${previewPlaying ? '■ Stop' : '▶ Listen'}</button>` : ''}
-              ${!isBuildMode ? `<button type="button" class="btn small" data-hwt="sr-regen">↻ New Example</button>` : ''}
+              ${!isBuildMode && !(curMode === 'rhythm' && o.pattern) ? `<button type="button" class="btn small" data-hwt="sr-regen">↻ New Example</button>` : ''}
             </div>
           </div>
           <div class="sr-staff hwt-sr-preview-staff" id="hwt-drawer-sr-staff"></div>
@@ -1601,6 +1611,12 @@
               <input type="checkbox" data-hwt-change="sr-metronome" ${o.metronome !== false ? 'checked' : ''}>
               <span>Metronome click</span>
             </label>
+            ${curMode === 'rhythm' && o.pattern ? `
+              <label class="chk" title="Swaps every R and L, for students who lead with the left hand">
+                <input type="checkbox" data-hwt-change="sr-lefty" ${o.lefty ? 'checked' : ''}>
+                <span>Lefty sticking</span>
+              </label>
+            ` : ''}
           </div>
 
           <div class="fld">

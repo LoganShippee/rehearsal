@@ -564,6 +564,49 @@ function srHeadY(n, stave) {
   try { const ys = n.getYs(); if (ys && ys.length) return ys.reduce((a, b) => a + b, 0) / ys.length; } catch { }
   return stave.getYForLine(2);
 }
+// ---------- drum marks
+// A rhythm note can carry a 4th item: { h: 'R' | 'L', acc: 1, roll: 'z' } (percussion lessons, web/perc-lessons.js).
+// Accents go on as VexFlow articulations before the notes are placed; the hand letters and the buzz "z" are drawn
+// after, inside each note's own group, so they light up with the note during playback.
+const SR_LEFTY = { R: 'L', L: 'R', r: 'l', l: 'r' };
+function srMarkNote(n, mk, list, stave) {
+  if (mk.acc && SR_VF.Articulation) {
+    try { n.addArticulation(0, new SR_VF.Articulation('a>').setPosition(SR_VF.Modifier.Position.ABOVE)); } catch { }
+  }
+  if (mk.h || mk.roll) list.push({ n, mk, stave });
+}
+function srDrawStickMarks(list, lefty) {
+  const NS = 'http://www.w3.org/2000/svg';
+  // sticking sits on one even line per staff row, just above the highest note, beam or accent in that row
+  const rowY = new Map();
+  for (const { n, stave } of list) {
+    const top = stave.getYForLine(0);
+    let y = rowY.has(top) ? rowY.get(top) : top - 22;
+    try { const bb = n.getBoundingBox(); if (bb) y = Math.min(y, bb.getY() - 8); } catch { }
+    // the drawn group includes the accent, which VexFlow's bounding box leaves out
+    try { const gb = n.attrs.el.getBBox(); if (gb && gb.height) y = Math.min(y, gb.y - 6); } catch { }
+    rowY.set(top, y);
+  }
+  for (const { n, mk, stave } of list) {
+    const g = n.attrs && n.attrs.el; if (!g) continue;
+    const x = srHeadX(n), top = stave.getYForLine(0);
+    const text = (s, tx, ty, size, cls) => {
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', tx); t.setAttribute('y', ty); t.setAttribute('text-anchor', 'middle'); t.setAttribute('class', cls);
+      t.setAttribute('font-family', 'Georgia, "Times New Roman", serif'); t.setAttribute('font-size', size); t.setAttribute('font-weight', 'bold');
+      t.textContent = s; g.appendChild(t);
+    };
+    if (mk.h) {
+      const h = String(mk.h).split('').map(c => lefty ? (SR_LEFTY[c] || c) : c).join('');
+      text(h, x, rowY.get(top), 17, 'sr-stick');
+    }
+    if (mk.roll === 'z') {
+      let sx = x, sy = top - 6;                    // no stem (whole note): above the head
+      try { if (n.hasStem && n.hasStem()) { sx = n.getStemX(); const ext = n.getStemExtents(); sy = (ext.topY + ext.baseY) / 2 - 2; } } catch { }
+      text('z', sx, sy, 15, 'sr-buzz');
+    }
+  }
+}
 function srDraw(el, st) {
   el.innerHTML = '';
   if (!SR_VF) { el.innerHTML = '<div class="sr-msg">Music notation library missing.</div>'; return []; }
@@ -623,6 +666,7 @@ function srDraw(el, st) {
   let grpSeq = 0;                            // unique id per multi-note rhythm cell (for Kodály dashes)
   const pIdx = parts.map(() => 0);           // next pitch for each part
   const tieOpen = parts.map(() => null), tieList = [];   // a tie waiting for its second note, per part
+  const stickMarks = [];                     // drum sticking / buzz marks to draw once the measure's notes are placed
   let t = 0;
   for (let i = 0; i < nM; i++) {
     const mStart = t, firstEv = timeline.length;
@@ -656,7 +700,7 @@ function srDraw(el, st) {
         const group = [];
         const cellGrp = c.ev.length > 1 ? ++grpSeq : 0;
         for (let ei = 0; ei < c.ev.length; ei++) {
-          const [dur, val, rest] = c.ev[ei];
+          const [dur, val, rest, mk] = c.ev[ei];
           let keys = ['b/4'], label = srCount(pos, kind, rest, val, c.id, ei), info = null;
           const tiedIn = !rest && tieOpen[p];                  // the held-over half of a tied note
           if (mode === 'rhythm') keys = ['b/4'];
@@ -665,6 +709,7 @@ function srDraw(el, st) {
           if (tiedIn) label = mode === 'rhythm' ? `(${srCount(pos, kind, false, val, c.id, ei)})` : '';
           const n = new VF.StaveNote({ keys, duration: dur.replace('d', '') + (rest ? 'r' : ''), clef, dots: dur.includes('d') ? 1 : 0, auto_stem: mode !== 'rhythm' });
           if (dur.includes('d')) { if (VF.Dot && VF.Dot.buildAndAttach) VF.Dot.buildAndAttach([n], { all: true }); else n.addDotToAll(); }
+          if (mk && !rest) srMarkNote(n, mk, stickMarks, stave);
           const lk = row + '|' + p;
           const grp = (!rest && !tiedIn && cellGrp) ? cellGrp : 0;
           if (showLbl && (!rest || mode === 'rhythm') && label) (rowLabels[lk] ||= []).push({ n, text: label, rest: !!rest || !!tiedIn, stave, grp, isRhy: mode === 'rhythm' });
@@ -677,7 +722,7 @@ function srDraw(el, st) {
           }
           notes.push(n); group.push({ n, dur, rest });
           allNotes.push({ n, pos, val, dotted: dur.includes('d'), text: (showLbl && (!rest || mode === 'rhythm') ? label : '') || (st.showCounts && mode !== 'rhythm' ? srCount(pos, kind, rest, val, c.id, ei) : '') });
-          const tev = { t: tt, len: val, rest: !!rest, midi: info ? info.midi : null, n, part: p, stave };
+          const tev = { t: tt, len: val, rest: !!rest, midi: info ? info.midi : null, n, part: p, stave, mk: mk || null };
           if (tiedIn) { tev.tiedFrom = true; const h = tieOpen[p].head; h.sound = (h.sound || h.len) + val; tieList.push({ a: tieOpen[p].n, b: n, rowA: tieOpen[p].row, rowB: row }); }
           timeline.push(tev);
           // this note is held into the next one: remember it (a chain of ties keeps the first note as the sound)
@@ -732,6 +777,7 @@ function srDraw(el, st) {
       srBeamHalves(b, [...root.childNodes].slice(before));
     });
     tupsAll.forEach(tp => tp.setContext(ctx).draw());
+    srDrawStickMarks(stickMarks.splice(0), !!o.lefty);
     t = mStart + mLen;
     // playhead knots: (time, x, top, bottom) at every moment, across all parts, plus the end of the measure
     const evs = timeline.slice(firstEv);
@@ -1037,22 +1083,23 @@ function srPlay(st, timeline, onEnd) {
     g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(peak, time + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
     src.connect(f).connect(g).connect(master); src.start(time, Math.random() * 0.5); src.stop(time + dur + 0.02);
   };
-  const clap = (time) => {   // hand clap: three quick bursts + a short room tail
-    for (const dt of [0, 0.011, 0.022]) noise(time + dt, 0.02, 'bandpass', 1200, 0.9, 1.0);
-    noise(time + 0.03, 0.14, 'bandpass', 1100, 0.7, 0.55);
+  // v = loudness (1 = normal); drum lessons play unaccented notes softer so the accents stand out
+  const clap = (time, v = 1) => {   // hand clap: three quick bursts + a short room tail
+    for (const dt of [0, 0.011, 0.022]) noise(time + dt, 0.02, 'bandpass', 1200, 0.9, 1.0 * v);
+    noise(time + 0.03, 0.14, 'bandpass', 1100, 0.7, 0.55 * v);
   };
-  const drum = (time) => {   // snare-ish: noise crack + low body
-    noise(time, 0.16, 'highpass', 1500, 0.7, 0.7);
+  const drum = (time, v = 1) => {   // snare-ish: noise crack + low body
+    noise(time, 0.16, 'highpass', 1500, 0.7, 0.7 * v);
     const os = c.createOscillator(), g = c.createGain();
     os.type = 'triangle'; os.frequency.setValueAtTime(220, time); os.frequency.exponentialRampToValueAtTime(140, time + 0.1);
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.9, time + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.9 * v, time + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
     os.connect(g).connect(master); os.start(time); os.stop(time + 0.16);
   };
-  const block = (time) => {   // woodblock-ish
+  const block = (time, v = 1) => {   // woodblock-ish
     const os = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
     os.type = 'triangle'; os.frequency.setValueAtTime(900, time); os.frequency.exponentialRampToValueAtTime(600, time + 0.08);
     f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 3;
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.9, time + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
+    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.9 * v, time + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
     os.connect(f).connect(g).connect(master); os.start(time); os.stop(time + 0.14);
   };
   // notes use the chosen instrument and note length (read each time, so changes apply right away);
@@ -1100,7 +1147,8 @@ function srPlay(st, timeline, onEnd) {
     pos(now) { return this.anchorPos + (now - this.anchorT) / this.q; },
     timeAt(pos) { return this.anchorT + (pos - this.anchorPos) * this.q; },
   };
-  const evs = timeline.map(e => ({ t: e.t, len: e.sound || e.len, rest: e.rest || !!e.tiedFrom, midi: e.midi }));
+  const evs = timeline.map(e => ({ t: e.t, len: e.sound || e.len, rest: e.rest || !!e.tiedFrom, midi: e.midi, mk: e.mk }));
+  const hasAcc = evs.some(e => e.mk?.acc);
   let nextBeat = Math.ceil(tStart / beatQ - 1e-6), nextEv = evs.findIndex(e => e.t >= tStart - 1e-6);   // count-in clicks were scheduled above
   if (nextEv < 0) nextEv = evs.length;
   // Look ~300 ms ahead every 25 ms, reading the current settings each time: metronome on/off,
@@ -1122,7 +1170,13 @@ function srPlay(st, timeline, onEnd) {
       const et = clock.timeAt(e.t);
       if (et < now - 0.12) continue;   // don't fire a stale burst of missed notes after a resize/pause
       const at = Math.max(now, et);
-      if (st.mode === 'rhythm') { if (oo.sound !== 'none') ({ clap, drum, woodblock: block }[oo.sound] || clap)(at); } else tone(at, e.midi, e.len * clock.q);
+      if (st.mode === 'rhythm') {
+        if (oo.sound !== 'none') {
+          const v = hasAcc && !e.mk?.acc ? 0.5 : 1;
+          ({ clap, drum, woodblock: block }[oo.sound] || clap)(at, v);
+          if (e.mk?.roll === 'z') noise(at + 0.02, Math.max(0.05, e.len * clock.q - 0.04), 'highpass', 2500, 0.7, 0.3 * v);   // buzz roll: a held press
+        }
+      } else tone(at, e.midi, e.len * clock.q);
     }
     if (nextEv >= evs.length && clock.pos(now) > total + 0.4) { srStop(); onEnd && onEnd(); }
   }, 25);
@@ -1225,6 +1279,14 @@ function srAnimate(host, st, getTimeline, clock) {
           for (const kk of mm.knots) { if (kk[2] != null) up = Math.max(up, lt - kk[2]); if (kk[3] != null) dn = Math.max(dn, kk[3] - lb); }
         }
         dn = Math.min(dn, 40);
+        // drum sticking (R / L) printed above the staff: the upper mark goes above it
+        let stick = 0;
+        for (const tx of svg.querySelectorAll('text.sr-stick')) {
+          let bb; try { bb = tx.getBBox(); } catch { continue; }
+          const lt = Math.min(...geo.measures.map(mm => mm.y0 + 18).filter(t => t > bb.y), Infinity);
+          if (lt < Infinity) stick = Math.max(stick, lt - bb.y + 2);
+        }
+        up = Math.max(Math.min(up, 40), Math.min(stick, 70));
         // solfege syllables / counts printed under the staff: the lower mark goes beneath them
         const lines = [...new Set(geo.measures.map(mm => mm.y1 - 18))];
         for (const tx of svg.querySelectorAll('text')) {
@@ -1237,7 +1299,7 @@ function srAnimate(host, st, getTimeline, clock) {
             if (cy > lb && cy < Math.min(lb + 70, nextTop - 14)) dn = Math.max(dn, bb.y + bb.height - lb + 2);
           }
         }
-        geo.gap = { up: Math.min(up, 40), dn };
+        geo.gap = { up, dn };
       }
       const place = (m, x) => {
         const pad = 6, len = 22;
