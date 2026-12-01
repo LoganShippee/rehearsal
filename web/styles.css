@@ -1487,7 +1487,6 @@ canvas.rec-pwave { height: 84px; cursor: pointer; touch-action: none; }
 .sp-st { font-size: .75em; opacity: .65; white-space: nowrap; }
 .sp-bar { width: 44px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; flex: none; }
 .sp-bar i { display: block; height: 100%; background: #2fbf5b; }
-.ink.papered { padding: 72px 56px 0; box-sizing: border-box; }
 
 /* ---------- YouTube window */
 .yt { display: flex; flex-direction: column; height: 100%; }

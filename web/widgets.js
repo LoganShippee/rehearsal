@@ -2,7 +2,8 @@
 // Classroom display widgets: Calendar, Progress, YouTube, and Recorder (loaded after app.js).
 // ============================================================ calendar & progress windows
 const WIDGETS = { cal: { title: 'Calendar', icon: 'ico:events' }, prog: { title: 'Progress', icon: 'ico:gauge' }, rec: { title: 'Recorder', icon: 'ico:mic' }, yt: { title: 'YouTube', icon: 'ico:youtube' }, piano: { title: 'Piano & Warm-up', icon: 'ico:piano' }, solboard: { title: 'Solfege board', icon: 'ico:ladder' } };
-const WG_RENDER = k => ({ cal: renderCal, prog: renderProg, rec: renderRec, yt: renderYt, piano: typeof renderPiano === 'function' ? renderPiano : null, solboard: typeof renderSolBoard === 'function' ? renderSolBoard : null })[k];
+const WG_EXTRA = {};   // widgets added by later files (classtools.js: Points, Random, Board)
+const WG_RENDER = k => ({ cal: renderCal, prog: renderProg, rec: renderRec, yt: renderYt, piano: typeof renderPiano === 'function' ? renderPiano : null, solboard: typeof renderSolBoard === 'function' ? renderSolBoard : null })[k] || WG_EXTRA[k];
 const widgetHost = (kind, cls = '', extra = '') => `<div class="wg-host ${cls}" data-wg="${kind}"${extra ? ' ' + extra : ''}></div>`;
 function mountWidgets(root = document) { for (const h of root.querySelectorAll('.wg-host')) WG_RENDER(h.dataset.wg)?.(h); }
 // Re-render keeps each widget's scroll position (rebuilding the HTML would otherwise jump to the top).

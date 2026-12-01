@@ -726,7 +726,7 @@ const FEATURE_GUIDES = [
       {
         setup: () => {
           tourClosePopovers();
-          P.ink.on = true; P.ink.blank = false; P.ink.interact = false;
+          P.ink.on = true; P.ink.interact = false;
           updateInkUI(); renderDock();
         },
         delay: 90,

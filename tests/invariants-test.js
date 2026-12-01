@@ -32,6 +32,7 @@ const jsFiles = [
   'web/widgets.js',
   'web/quick-edit.js',
   'web/board.js',
+  'web/classtools.js',
   'web/editor.js',
   'web/looks.js',
   'web/settings.js',

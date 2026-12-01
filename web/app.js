@@ -401,7 +401,7 @@ const P = {
   signal: null,
   music: null,
   tools: {},               // name -> {x,y}
-  ink: { on: false, tool: 'pen', color: '#e63946', size: 4, interact: false, blank: false },
+  ink: { on: false, tool: 'pen', color: '#e63946', size: 4, interact: false },
   inkStore: {},            // ctxKey|stage -> dataURL (kept for the session)
   searchNotice: {},        // winId | 'stage-' + resId -> last browser search query
   layoutKey: '', sideKey: '', stageKey: '',
@@ -888,7 +888,7 @@ function resKind(r) {
   if (/canva\.com/.test(u)) return 'canva';
   return 'web';
 }
-const KIND_ICON = { files: 'ico:folder', cal: 'ico:events', prog: 'ico:gauge', tuner: 'ico:tuner', metro: 'ico:metro', sight: 'ico:sight', score: 'ico:score', slides: 'ico:slides', doc: 'ico:doc', sheet: 'ico:sheet', form: 'ico:form', drive: 'ico:folder', youtube: 'ico:youtube', canva: 'ico:look', web: 'ico:web', pdf: 'ico:file', image: 'ico:image', video: 'ico:video', audio: 'ico:audio', file: 'ico:attach', missing: 'ico:warn' };
+const KIND_ICON = { files: 'ico:folder', cal: 'ico:events', prog: 'ico:gauge', points: 'ico:points', random: 'ico:random', draw: 'ico:board', tuner: 'ico:tuner', metro: 'ico:metro', sight: 'ico:sight', score: 'ico:score', slides: 'ico:slides', doc: 'ico:doc', sheet: 'ico:sheet', form: 'ico:form', drive: 'ico:folder', youtube: 'ico:youtube', canva: 'ico:look', web: 'ico:web', pdf: 'ico:file', image: 'ico:image', video: 'ico:video', audio: 'ico:audio', file: 'ico:attach', missing: 'ico:warn' };
 const isGoogle = r => /google\.com/.test(r.url || '');
 
 // ============================================================ render root
@@ -950,8 +950,8 @@ function stopAllPresentAudio(opts = {}) {
 }
 function onClassSwitched() {
   stopAllPresentAudio({ stageOnly: true });
-  if (P.tools.random) rerenderTool('random');
-  if (P.tools.points) rerenderTool('points');
+  refreshWidgets('random');
+  refreshWidgets('points');
   refreshWidgets('cal');
   refreshWidgets('prog');
 }
@@ -1027,12 +1027,12 @@ function applyTheme(el, theme) {
 // ============================================================ toolbar (dock): customizable + movable
 const DOCK_ITEMS = {
   timer: { icon: 'ico:timer', label: 'Timer', act: 'tool', tool: 'timer' },
-  points: { icon: 'ico:points', label: 'Points', act: 'tool', tool: 'points' },
+  points: { icon: 'ico:points', label: 'Points', act: 'wm-points', on: () => winList().some(w => w.kind === 'points') },
   noise: { icon: 'ico:noise', label: 'Noise', act: 'tool', tool: 'noise' },
-  random: { icon: 'ico:random', label: 'Random', act: 'tool', tool: 'random' },
+  random: { icon: 'ico:random', label: 'Random', act: 'wm-random', on: () => winList().some(w => w.kind === 'random') },
   signal: { icon: 'ico:signal', label: 'Signal', act: 'tool', tool: 'signal' },
-  annotate: { icon: 'ico:annotate', label: 'Annotate', act: 'ink-toggle', on: () => P.ink.on && !P.ink.blank },
-  board: { icon: 'ico:board', label: 'Board', act: 'board-toggle', on: () => P.ink.on && P.ink.blank },
+  annotate: { icon: 'ico:annotate', label: 'Annotate', act: 'ink-toggle', on: () => P.ink.on },
+  board: { icon: 'ico:board', label: 'Board', act: 'wm-draw', on: () => winList().some(w => w.kind === 'draw') },
   tuner: { icon: 'ico:tuner', label: 'Tuner & drone', act: 'open-music', kind: 'tuner', on: () => winList().some(w => w.kind === 'tuner') },
   metro: { icon: 'ico:metro', label: 'Metronome', act: 'open-music', kind: 'metro', on: () => winList().some(w => w.kind === 'metro') },
   sight: { icon: 'ico:sight', label: 'Sight reading', act: 'wm-sight' },
@@ -1459,7 +1459,6 @@ function setHTML(sel, html) { const el = $(sel); if (el && el._h !== html) { el.
 
 function desiredInkKey(ctx = context(now())) {
   const base = ctx?.key || 'screen';
-  if (P.ink.blank) return `${base}:board:${S.settings.boardPaper || 'staff'}`;
   const tab = P.stageSel[base] || 'warmup';
   return `${base}:annot:${tab}`;
 }
@@ -1533,7 +1532,7 @@ function updateClassBody(ctx, t) {
       if (typeof prevStageId === 'string' && prevStageId.startsWith('app:') && !activeExtApp) {
         undockStageApp(true);
       }
-      if (!P.ink.blank) switchInkKey(desiredInkKey(ctx));
+      switchInkKey(desiredInkKey(ctx));
     }
     const nat = res && res.url ? isNativeWeb(res) : false;
     const isSlides = res && res.url && resKind(res) === 'slides';
@@ -1730,6 +1729,7 @@ function winTitle(w) {
   if (w.kind === 'piano') return 'Piano & Warm-up';
   if (w.kind === 'solboard') return 'Solfege board';
   if (w.kind === 'prog') { const c = currentClass(); return 'Progress' + (c ? ' — ' + c.name : ''); }
+  if (WIDGETS[w.kind]) return WIDGETS[w.kind].title;
   if (w.kind === 'app') return (w.appName || 'App') + (w.title ? ' — ' + w.title : '');
   if (w.kind === 'warmup') return 'Text';
   if (w.kind === 'files') return 'Files';
@@ -2531,47 +2531,33 @@ function boardPaper(kind) {
   if (kind === 'grid') return tiled(svg(32, 32, `<path d='M32 0H0V32' fill='none' stroke='#c9ced8' stroke-width='1'/>`));
   return '';
 }
-// Keep the first staff clear of the drawing bar when the bar sits in its usual top-middle spot
-function inkPaperTop() {
-  const host = $('#ink'), bar = $('#ink-bar'); if (!host) return;
-  host.style.paddingTop = '';
-  if (!host.classList.contains('papered') || !bar || S.settings.inkBar?.mode === 'float') return;
-  const below = bar.getBoundingClientRect().bottom - host.getBoundingClientRect().top + 16;
-  if (below > 72) host.style.paddingTop = Math.ceil(below) + 'px';
-}
 function updateInkUI() {
   const host = $('#ink'); if (!host) return;
   host.classList.toggle('on', P.ink.on);
   if (P.ink.on) requestAnimationFrame(inkFit), setTimeout(inkFit, 50);
   host.classList.toggle('passive', P.ink.interact);
-  const paperKind = S.settings.boardPaper || 'staff';
-  const paper = P.ink.blank ? boardPaper(paperKind) : '';
-  host.style.background = !P.ink.blank ? 'transparent' : paper || '#ffffff';
-  host.classList.toggle('papered', P.ink.blank && paperKind !== 'blank');
   const colors = [['#e63946', 'Red'], ['#1d3557', 'Navy'], ['#2a9d8f', 'Teal'], ['#f4a261', 'Orange'], ['#7b2cbf', 'Purple'], ['#111111', 'Black'], ['#ffffff', 'White'], ['#ffd60a', 'Yellow']];
   const drawingActive = !P.ink.interact;
   const tb = (t, label) => `<button class="${drawingActive && P.ink.tool === t ? 'on' : ''}" data-action="ink-tool" data-t="${t}" style="${drawingActive ? '' : 'opacity:.5'}">${label}</button>`;
   $('#ink-bar').innerHTML = `<span class="ink-grip" title="Drag to move this toolbar">⋮⋮</span>
-    ${P.ink.blank ? '' : `<span class="ink-mode-seg" role="group" aria-label="Drawing mode"><button class="${drawingActive ? 'on' : ''}" data-action="ink-mode" data-m="draw" title="Draw on top of the screen">${IC('ico:pen')} Draw</button><button class="${!drawingActive ? 'on' : ''}" data-action="ink-mode" data-m="interact" title="Interact with slides/tools underneath (drawings stay visible)">${IC('ico:pointer')} Interact</button></span>`}
+    <span class="ink-mode-seg" role="group" aria-label="Drawing mode"><button class="${drawingActive ? 'on' : ''}" data-action="ink-mode" data-m="draw" title="Draw on top of the screen">${IC('ico:pen')} Draw</button><button class="${!drawingActive ? 'on' : ''}" data-action="ink-mode" data-m="interact" title="Interact with slides/tools underneath (drawings stay visible)">${IC('ico:pointer')} Interact</button></span>
     ${tb('pen', `${IC('ico:pen')} Pen`)}${tb('hl', `${IC('ico:highlight')} Highlight`)}${tb('line', `${IC('ico:line')} Line`)}${tb('arrow', `${IC('ico:arrow')} Arrow`)}${tb('rect', `${IC('ico:box')} Box`)}${tb('circle', `${IC('ico:circle')} Circle`)}${tb('text', 'T Text')}${tb('erase', `${IC('ico:erase')} Erase`)}
     <span style="width:6px"></span>
     ${colors.map(([c, nm]) => `<button class="dot ${P.ink.color === c ? 'on' : ''}" style="background:${c}" data-action="ink-color" data-c="${c}" title="${nm}" aria-label="${nm}"></button>`).join('')}
     <select data-action-change="ink-size" aria-label="Brush size" style="background:transparent;color:#fff;border:1px solid #555;border-radius:6px;padding:2px">
       ${[2, 4, 8, 14].map(s => `<option value="${s}" ${P.ink.size === s ? 'selected' : ''} style="color:#000">${s}px</option>`).join('')}</select>
-    ${P.ink.blank ? `<select data-action-change="board-paper" title="Paper" aria-label="Board paper" style="background:transparent;color:#fff;border:1px solid #555;border-radius:6px;padding:2px">${[['blank', 'Blank'], ['staff', 'Music staff'], ['treble', 'Treble staff'], ['bass', 'Bass staff'], ['grand', 'Grand staff'], ['grid', 'Grid']].map(([v, l]) => `<option value="${v}" ${paperKind === v ? 'selected' : ''} style="color:#000">${l}</option>`).join('')}</select>` : ''}
     <button data-action="ink-undo" title="Undo (${IS_MAC_OS ? '⌘Z' : 'Ctrl+Z'})" ${inkUndo.length ? '' : 'disabled'}>${IC('ico:undo')} Undo</button>
     <button data-action="ink-clear" title="Clear board (can be undone)">${IC('ico:trash')} Clear</button>
     <button data-action="ink-close" title="Close drawing (Esc)" aria-label="Close drawing">${IC('ico:close')}</button>`;
   placeInkBar();
   host.querySelector('#ink-paused-pill')?.remove();
-  if (P.ink.on && !P.ink.blank && P.ink.interact) {
+  if (P.ink.on && P.ink.interact) {
     const pill = document.createElement('div');
     pill.id = 'ink-paused-pill';
     pill.className = 'ink-paused-pill';
     pill.innerHTML = `<span>Drawing paused</span><button type="button" data-action="ink-mode" data-m="draw">Resume</button>`;
     host.appendChild(pill);
   }
-  inkPaperTop();
 }
 window.closeGlobalAnnotate = () => {
   if (!P.ink.on) return;
@@ -2624,9 +2610,9 @@ document.addEventListener('pointerup', () => {
   if (!INKDRAG) return; INKDRAG = false;
   const b = $('#ink-bar');
   if (b.classList.contains('snap-home')) S.settings.inkBar = { mode: 'home' };
-  b.classList.remove('snap-home'); placeInkBar(); inkPaperTop(); save();
+  b.classList.remove('snap-home'); placeInkBar(); save();
 });
-window.addEventListener('resize', () => { placeInkBar(); inkPaperTop(); });
+window.addEventListener('resize', () => placeInkBar());
 function inkPos(e) { const r = INKRECT || (INKRECT = inkCanvas.getBoundingClientRect()); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 let INKRECT = null;                       // cached during a stroke (reading layout every move is slow)
 let inkPrev = null, inkPrevCtx = null;    // light preview layer for shapes / highlighter while dragging
@@ -2782,7 +2768,7 @@ function restoreInk() {
 }
 
 // ============================================================ floating tools
-const TOOL_TITLES = { timer: `${IC('ico:timer')} Timer`, points: `${IC('ico:points')} Points`, noise: `${IC('ico:noise')} Noise meter`, random: `${IC('ico:random')} Randomizer`, signal: `${IC('ico:signal')} Signals` };
+const TOOL_TITLES = { timer: `${IC('ico:timer')} Timer`, noise: `${IC('ico:noise')} Noise meter`, signal: `${IC('ico:signal')} Signals` };
 function currentClass() { const c = context(now()); return c.mode === 'class' ? c.cls : null; }
 function renderTools() {
   const host = $('#p-tools'); if (!host) return;
@@ -2811,7 +2797,7 @@ function placeTool(n, fresh) {
   }
   P.tools[n] = p; el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
 }
-function rerenderTool(name) { const el = $(`[data-toolwin="${name}"] .tool-body`); if (el) el.innerHTML = toolBody(name); }
+function rerenderTool(name) { const el = $(`[data-toolwin="${name}"] .tool-body`); if (el) el.innerHTML = toolBody(name); if (WIDGETS[name]) refreshWidgetsKeep(name); }   // Points and Random are windows
 const R_MAP = {};
 let R_TIMER = 0;
 function randState(cls) {
@@ -2979,12 +2965,12 @@ const A = {
   pt: el => { const c = currentClass(); if (!c) return; c.points[el.dataset.i].score += Number(el.dataset.d); save(); rerenderTool('points'); },
   'pt-add': () => { const c = currentClass(); if (!c) return; c.points.push({ name: `Team ${c.points.length + 1}`, score: 0 }); save(); rerenderTool('points'); },
   'pt-del-row': el => { const c = currentClass(), i = +el.dataset.i; if (!c || c.points.length <= 1 || !c.points[i]) return; const prev = JSON.parse(JSON.stringify(c.points)), name = c.points[i].name; c.points.splice(i, 1); save(); rerenderTool('points'); undoToast(`Removed “${name}”.`, () => { c.points = prev; save(); rerenderTool('points'); }); },
-  'pt-del': () => { const c = currentClass(); if (!c || c.points.length <= 1) return; const prev = JSON.parse(JSON.stringify(c.points)), last = c.points.pop(); save(); rerenderTool('points'); undoToast(`Removed “${last.name}”.`, () => { c.points = prev; save(); rerenderTool('points'); }); },
   'pt-reset': () => { const c = currentClass(); if (!c || !c.points.some(p => p.score)) return; const prev = JSON.parse(JSON.stringify(c.points)); c.points.forEach(p => p.score = 0); save(); rerenderTool('points'); undoToast('Reset all team scores to 0.', () => { c.points = prev; save(); rerenderTool('points'); }); },
   'noise-start': () => noiseStart(),
   'noise-stop': () => noiseStop(),
-  'rand-quick-add': () => {
-    const c = currentClass(), raw = $('#rand-quick-ta')?.value || '';
+  'rand-quick-add': el => {
+    // a Random window and a pinned Random tab can both be showing: read the box next to the button that was clicked
+    const c = currentClass(), raw = (el?.closest('.ct, .tool')?.querySelector('#rand-quick-ta') || $('#rand-quick-ta'))?.value || '';
     if (!c) return;
     const names = raw.split(/\r?\n|,/).map(x => x.trim()).filter(Boolean);
     if (!names.length) return toast('Paste at least one student name first.');
@@ -2998,9 +2984,9 @@ const A = {
     const rs = randState(c);
     clearInterval(R_TIMER);
     let pool = c.roster; if (rs.noRepeat) { pool = c.roster.filter(n => !rs.used.has(n)); if (!pool.length) { rs.used.clear(); pool = c.roster; } }
-    const out = $('#rand-out'); let n = 0;
+    const outs = document.querySelectorAll('.rand-out'); let n = 0;   // the window and a pinned tab can both be showing
     R_TIMER = setInterval(() => {
-      if (out) out.textContent = c.roster[Math.floor(Math.random() * c.roster.length)];
+      const name = c.roster[Math.floor(Math.random() * c.roster.length)]; outs.forEach(o => { o.textContent = name; });
       if (++n > 14) { clearInterval(R_TIMER); R_TIMER = 0; rs.last = pool[Math.floor(Math.random() * pool.length)]; rs.used.add(rs.last); rerenderTool('random'); playSound('ding'); }
     }, 65);
   },
@@ -3421,29 +3407,19 @@ const A = {
       : w.kind === 'files' ? { id: uid(), title: 'Files', filesBrowser: true }
       : w.kind === 'sight' ? { id: uid(), title: (w.sr?.mode === 'solfege' ? 'Solfege' : 'Rhythm') + ' reading', sight: JSON.parse(JSON.stringify({ ...w.sr, settingsOpen: false })) }
       : w.kind === 'score' ? { id: uid(), title: winTitle(w), score: JSON.parse(JSON.stringify(w.score)) }
-      : WIDGETS[w.kind] ? { id: uid(), title: WIDGETS[w.kind].title, widget: { kind: w.kind } }
+      : WIDGETS[w.kind] ? { id: uid(), title: WIDGETS[w.kind].title, widget: { kind: w.kind, ...(w.wgState ? { state: JSON.parse(JSON.stringify(w.wgState)) } : {}) } }   // a Board keeps its drawing
       : w.kind === 'tuner' || w.kind === 'metro' ? { id: uid(), title: w.kind === 'tuner' ? 'Tuner' : 'Metronome', music: { kind: w.kind, mu: JSON.parse(JSON.stringify(w.mu || muDefaults(w.kind))) } }
       : { id: uid(), title: winTitle(w), url: w.url, mode: 'embed', native: !!(IS_NATIVE && w.native) };
     if (w.kind === 'web' && !w.url) return toast('Open a page first.');
-    cls.resources.push(r); Object.assign(w, { kind: 'res', resId: r.id }); delete w.fileId; delete w.sr; delete w.score; delete w.mu;
+    cls.resources.push(r); Object.assign(w, { kind: 'res', resId: r.id }); delete w.fileId; delete w.sr; delete w.score; delete w.mu; delete w.wgState;
     save(); P.stageKey = ''; renderWins(context(now()), true); toast(`Saved “${r.title}” to ${cls.name}`);
   },
   // ink
   'ink-toggle': () => {
-    if (P.ink.on && !P.ink.blank) { saveInk(); P.ink.on = false; }
+    if (P.ink.on) { saveInk(); P.ink.on = false; }
     else {
       if (typeof window.closeAllPdfAnnot === 'function') window.closeAllPdfAnnot();
-      saveInk(); P.ink.on = true; P.ink.blank = false; P.ink.interact = false;
-      switchInkKey(desiredInkKey());
-    }
-    updateInkUI(); renderDock();
-  },
-  'board-toggle': () => {
-    if (P.ink.on && P.ink.blank) { saveInk(); P.ink.on = false; }
-    else {
-      if (typeof window.closeAllPdfAnnot === 'function') window.closeAllPdfAnnot();
-      saveInk(); P.ink.on = true; P.ink.blank = true; P.ink.interact = false;
-      if (P.ink.color === '#ffffff') P.ink.color = '#111111';
+      saveInk(); P.ink.on = true; P.ink.interact = false;
       switchInkKey(desiredInkKey());
     }
     updateInkUI(); renderDock();
@@ -3622,7 +3598,6 @@ function calibrateSync() {
   timer = setTimeout(() => done(false), (t0 - c.currentTime + (lead + n) * beat + 0.6) * 1000);
 }
 const CHANGE = {
-  'board-paper': el => { saveInk(); S.settings.boardPaper = el.value; save(); switchInkKey(desiredInkKey()); updateInkUI(); },
   pin: el => { P.pinned = el.value || null; S.settings.lastPinned = P.pinned || ''; save(); P.layoutKey = ''; onClassSwitched(); renderDock(); },
   'ink-size': el => { P.ink.size = Number(el.value); },
   'noise-beep': el => { NOISE.beep = el.checked; S.settings.noiseBeep = el.checked; save(); },

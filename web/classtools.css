@@ -1,0 +1,48 @@
+/* Points, Random and Board windows (web/classtools.js). */
+
+/* ---------- Points and Random: everything grows with the window (.wg-host is a size container) */
+.ct { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: .6em; padding: 1em 1.2em;
+  font-size: clamp(14px, min(4.5cqw, 6cqh), 64px); }
+.ct .row { gap: .5em; }
+.ct .small, .ct .chk { font-size: .75em; }
+.ct input, .ct textarea { font: inherit; font-size: .8em; padding: .3em .5em; border-radius: .4em; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.ct .btn { font-size: .75em; min-height: 2.4em; padding: 0 1em; border-radius: .6em; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.ct .btn.small { font-size: .65em; }
+.ct .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.ct .muted { color: inherit; opacity: .7; }
+.ct-points { justify-content: center; }
+.ct .team { grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: .4em; }
+.ct .team input { min-width: 4em; font-weight: 700; }
+/* narrow window: the team name gets its own line above its score */
+@container (max-width: 340px) {
+  .ct .team { grid-template-columns: auto 1fr auto auto; row-gap: .2em; margin-bottom: .3em; }
+  .ct .team input { grid-column: 1 / -1; }
+}
+.ct .team .btn { width: 2em; height: 2em; min-height: 0; padding: 0; font-size: 1em; }
+.ct .team .score { font-size: 2em; min-width: 1.6em; }
+.ct .team .iconbtn { color: inherit; opacity: .5; font-size: .8em; }
+.ct .team .iconbtn:hover { opacity: 1; }
+.ct-random .rand-out { flex: 1; display: grid; place-items: center; min-height: 1.4em; font-size: 2.4em; line-height: 1.1; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ct-random .grow { flex: 1; }
+.ct .groups { max-height: none; font-size: .7em; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); }
+.ct .groups div { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* ---------- Board: a toolbar like the Text tab's, and a page of paper that fills the rest of the window */
+.db { position: absolute; inset: 0; display: flex; flex-direction: column; background: #ffffff; color: #1d2330; }
+.db-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid #e2e5eb; background: #f6f7f9; }
+.wg-host .db-bar button { min-width: 2.2em; height: 2.2em; padding: 0 .45em; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: none; color: #1d2330; }
+.wg-host .db-bar button:hover { background: #e6e8ee; }
+.wg-host .db-bar button.on { background: var(--accent); color: #fff; }
+.wg-host .db-bar button:disabled { opacity: .35; cursor: default; background: none; }
+.wg-host .db-bar .db-dot { min-width: 0; width: 1.6em; height: 1.6em; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #c9ced8; }
+.wg-host .db-bar .db-dot:hover { box-shadow: 0 0 0 2px var(--accent); }
+.wg-host .db-bar .db-dot.on { box-shadow: 0 0 0 3px var(--accent); }
+.db-bar .ico { width: 1.15em; height: 1.15em; }
+.db-size { display: block; border-radius: 50%; background: currentColor; }
+.db-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: #e2e5eb; }
+.db-bar select { height: 2.2em; border-radius: 8px; border: 1px solid #d8dce4; background: #fff; color: #1d2330; font: inherit; padding: 0 .4em; }
+.db-bar .grow { flex: 1; }
+.db-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.db-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.db-ink { display: block; touch-action: none; cursor: crosshair; fill: none; stroke-linecap: round; stroke-linejoin: round; }
