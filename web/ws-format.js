@@ -97,15 +97,21 @@ WS.noRepeats = (gen, r, o) => {
 };
 // Turn generator blocks into finished questions. The seed (e.g. class + student + assignment) decides
 // the questions, so the same student always sees the same sheet and the server can rebuild it.
+// A lesson part ({ type:'lesson', title, text, examples }) is not a question: it rides along on the first
+// question after it as q.lead (a list, in case two lessons sit together), so it shows above that question
+// and never changes the questions, their ids, the count or the score.
 WS.expand = (sheet, seed) => {
   const out = [];
+  let lead = null;
+  const take = q => { if (lead) { q = Object.assign({}, q, { lead }); lead = null; } out.push(q); };
   for (const b of sheet.blocks || []) {
-    if (b.type !== 'gen') { out.push(b); continue; }
+    if (b.type === 'lesson') { (lead ||= []).push({ title: b.title || '', text: b.text || '', examples: b.examples || [] }); continue; }
+    if (b.type !== 'gen') { take(b); continue; }
     const gen = WS.GENS && WS.GENS[b.gen];
     if (!gen) continue;
     const r = WS.rng(String(seed) + ':' + b.id);
     const made = sheet.gv >= 2 ? WS.noRepeats(gen, r, b.opts || {}) : gen(r, b.opts || {});
-    made.forEach((q, i) => out.push(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
+    made.forEach((q, i) => take(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
   }
   return out;
 };
@@ -118,6 +124,7 @@ WS.validate = sheet => {
     if (!b.id || ids.has(b.id)) errs.push('Question ' + (i + 1) + ' needs its own id');
     ids.add(b.id);
     if (b.type === 'gen') { if (!WS.GENS || !WS.GENS[b.gen]) errs.push('Unknown question set: ' + b.gen); return; }
+    if (b.type === 'lesson') { if (!String(b.title || '').trim() && !String(b.text || '').trim()) errs.push('Part ' + (i + 1) + ' (a lesson) needs some words'); return; }
     if (!['choice', 'text', 'noteName'].includes(b.type)) errs.push('Question ' + (i + 1) + ' has an unknown type');
     if (b.type === 'choice' && (!Array.isArray(b.options) || b.options.length < 2 || !(b.answer >= 0 && b.answer < b.options.length))) errs.push('Question ' + (i + 1) + ' needs choices and an answer');
     if (b.type !== 'choice' && !b.answer) errs.push('Question ' + (i + 1) + ' needs an answer');

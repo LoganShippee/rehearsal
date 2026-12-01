@@ -1,32 +1,21 @@
 'use strict';
 /* Saved questions for the worksheet builder: the teacher's own questions kept in named folders, so they can be
-   reused on later worksheets. Kept on this device (localStorage), like the builder's draft.
+   reused on later worksheets. Kept with the builder's drafts (ws-library.js): on this device, and on the
+   teacher's account when signed in to Online Homework.
    WS.saved.paletteHTML() draws the folders in the builder's Add menu, WS.saved.formHTML() the "Save to a folder"
    row on a question card, and WS.saved.act() handles their buttons. */
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.saved = (() => {
-  const KEY = 'rehearsal.ws.saved';
-  const MAX_FOLDERS = 50, MAX_QS = 200, MAX_NAME = 60;
+  const MAX_FOLDERS = 40, MAX_QS = 200, MAX_NAME = 60;
   const esc = s => WS.esc(s);
   // Only the parts that make up the question, so the saved copy has nothing tied to one worksheet.
   const FIELDS = ['type', 'points', 'prompt', 'options', 'answer', 'accept', 'notation', 'symbols'];
 
-  function load() {
-    try {
-      const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-      // Anything that isn't a proper folder is left out, so a damaged copy can't blank the builder.
-      if (d && Array.isArray(d.folders)) {
-        d.folders = d.folders.filter(f => f && Number.isInteger(f.id) && Array.isArray(f.qs)).map(f => Object.assign(f, { name: cleanName(f.name) || 'Folder' }));
-        d.n = Math.max(Number(d.n) || 0, ...d.folders.map(f => f.id));
-        return d;
-      }
-    } catch (e) { /* nothing saved yet */ }
-    return { folders: [], n: 0 };
-  }
-  function store(d) {
-    try { localStorage.setItem(KEY, JSON.stringify(d)); return true; } catch (e) { return false; }
-  }
+  // Anything that isn't a proper folder is left out by the library, so a damaged copy can't blank the builder.
+  const load = () => ({ folders: WS.library.folders().map(f => Object.assign(f, { name: cleanName(f.name) || 'Folder' })) });
+  // Each change saves just the folder it touched (or deletes it), so edits on two devices don't undo each other.
+  const store = f => WS.library.putFolder(f);
   const copyOf = b => JSON.parse(JSON.stringify(FIELDS.reduce((o, k) => (b[k] !== undefined && (o[k] = b[k]), o), {})));
   const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, MAX_NAME);
 
@@ -72,24 +61,24 @@ WS.saved = (() => {
         to = d.folders.find(x => x.name.toLowerCase() === name.toLowerCase());
         if (!to) {
           if (d.folders.length >= MAX_FOLDERS) { api.msg(`You can have up to ${MAX_FOLDERS} folders.`, true); return true; }
-          to = { id: ++d.n, name, qs: [] }; d.folders.push(to);
+          to = { id: WS.library.newId('f'), name, qs: [] }; d.folders.push(to);
         }
       }
       if (to.qs.length >= MAX_QS) { api.msg(`A folder holds up to ${MAX_QS} questions.`, true); return true; }
       to.qs.push(copyOf(b));
-      if (!store(d)) { api.msg('Could not save here. This device may be out of space.', true); return true; }
+      if (!store(to)) { api.msg('Could not save here. This device may be out of space.', true); return true; }
       api.cancel(); api.render(); api.msg(`Saved to "${to.name}".`);
     } else if (a === 'sv-cancel') { api.cancel(); api.render(); }
     else if (!f) return true;                      // the folder is gone (deleted in another tab)
     else if (a === 'sv-add' && f.qs[j]) api.add(copyOf(f.qs[j]));
     else if (a === 'sv-all') { api.addAll(f.qs.map(copyOf)); api.msg(`Added ${f.qs.length} questions from "${f.name}".`); }
-    else if (a === 'sv-del' && f.qs[j]) { f.qs.splice(j, 1); store(d); api.render(); }
+    else if (a === 'sv-del' && f.qs[j]) { f.qs.splice(j, 1); store(f); api.render(); }
     else if (a === 'sv-rename') {
       const name = cleanName(window.prompt('New name for this folder:', f.name));
-      if (name) { f.name = name; store(d); api.render(); }
+      if (name) { f.name = name; store(f); api.render(); }
     } else if (a === 'sv-rmf') {
       if (confirm(`Delete the folder "${f.name}" and the ${f.qs.length} question${f.qs.length === 1 ? '' : 's'} in it?`)) {
-        d.folders.splice(d.folders.indexOf(f), 1); store(d); api.render();
+        WS.library.removeFolder(f.id); api.render();
       }
     }
     return true;

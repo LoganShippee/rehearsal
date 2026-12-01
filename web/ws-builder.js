@@ -2,22 +2,65 @@
 /* Worksheet builder (teacher). WS.builder.mount(host, opts) shows a two-pane editor:
    question sets to add on the left, the worksheet as a stack of cards on the right.
    opts.onAssign(payload) is called when the teacher presses Assign with a finished, checked worksheet
-   (payload = { title, instructions, perStudent, maxAttempts, dueAt, sheet }). Without it, the button explains
-   that assigning happens from the Homework tab. The draft is kept on this device. */
+   (payload = { title, instructions, perStudent, maxAttempts, dueAt, showAnswers, latePolicy, gradePolicy, sheet }).
+   Without it, the button explains that assigning happens from the Homework tab.
+   opts.startWith = { sheet, title, settings } opens that worksheet as a new draft (a copy of an assigned one).
+   Drafts are named and kept by ws-library.js (this device, and the teacher's account when signed in);
+   "My worksheets" lists them; the starter worksheets (ws-starters.js) have their own tab in the Add menu. */
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.builder = (() => {
-  const DRAFT_KEY = 'rehearsal.ws.draft';
   const esc = s => WS.esc(s);
   const TRIES = [[1, '1 try'], [2, '2 tries'], [3, '3 tries'], [5, '5 tries'], ['', 'As many as they like']];
-  const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '', dueAt: '', blocks: [], n: 0 });
+  // showAnswers '' = best fit: right/wrong after each try when tries are unlimited, otherwise after the last try.
+  const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '', dueAt: '', showAnswers: '', latePolicy: 'accept', gradePolicy: 'best', blocks: [], n: 0 });
+  const SHOW = [['', 'Best fit for the tries (recommended)'], ['after_try', 'After every try'], ['marks', 'Right/wrong after every try, answers at the end'],
+    ['last_try', 'Score only, then everything after the last try'], ['due', 'Score only, then everything after the due date'], ['never', 'Never (score only)']];
+  const LATE = [['accept', 'Take it, marked late'], ['lock', 'Stop taking it']];
+  const KEPT = [['best', 'Best try'], ['last', 'Last try'], ['avg', 'Average of tries']];
+  const showFor = s => s.showAnswers || (s.maxAttempts === '' ? 'marks' : 'last_try');
+  const isEmpty = s => !s.blocks.length && !String(s.title || '').trim() && !String(s.instructions || '').trim();
 
-  function loadDraft() {
-    try {
-      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-      if (d && Array.isArray(d.blocks)) return Object.assign(fresh(), d);
-    } catch (e) { /* no saved draft */ }
-    return fresh();
+  // What students will see, in plain words, with a warning when the choice could hand out the answers or hide them for good.
+  function answersHint(s) {
+    const mode = showFor(s), due = !!s.dueAt, shared = !s.perStudent, unlimited = s.maxAttempts === '';
+    // Matches worksheets-rules.js feedbackFor: with their own questions, the due date shows answers only when late work isn't taken.
+    const lock = s.latePolicy === 'lock', atDue = due && (shared || lock);
+    const when = atDue ? (shared ? 'after the due date' : 'after their last try or the due date, whichever comes first') : 'after their last try';
+    const words = {
+      after_try: 'Students see what was right and the answers after every try.',
+      marks: unlimited && !atDue ? 'Students see which questions were right after every try. With unlimited tries there is no last try, so the answers aren’t shown.'
+        : `Students see which questions were right after every try, and the answers ${when}.`,
+      last_try: unlimited && !atDue ? 'Students see just their score (with unlimited tries there is no last try).' : `Students see just their score, then everything ${when}.`,
+      due: due ? 'Students see just their score until the due date, then everything.' : 'Students see just their score, then everything after their last try (there is no due date).',
+      never: 'Students only ever see their score.',
+    }[mode];
+    const warn = [];
+    if (shared && !due && ['after_try', 'marks', 'last_try', 'due'].includes(mode)) warn.push('Everyone has the same questions, so the first student to see the answers could share them. Add a due date to hold the answers until then, or give each student their own questions.');
+    if (shared && mode === 'after_try') warn.push('With the same questions for everyone and answers after every try, students can copy answers from each other.');
+    if (unlimited && ((mode === 'last_try' && !atDue) || (mode === 'due' && !due))) warn.push('With unlimited tries there is no last try, so students will only see their score.' + (due ? ' Choose "Stop taking it" after the due date to show the answers then.' : ''));
+    if (s.latePolicy === 'lock' && !due) warn.push('"Stop taking it" needs a due date to do anything.');
+    return { words, warn };
+  }
+
+  // A worksheet (as the server and starters store it) back into a draft the builder can edit. The teacher's own
+  // questions come in folded up (finished); question sets keep their settings.
+  function fromSheet(sheet, title, settings = {}) {
+    const s = Object.assign(fresh(), { title: title || '' });
+    ['instructions', 'perStudent', 'showAnswers', 'latePolicy', 'gradePolicy'].forEach(k => { if (settings[k] !== undefined && settings[k] !== null) s[k] = settings[k]; });
+    s.maxAttempts = settings.maxAttempts == null ? '' : String(settings.maxAttempts);
+    ((sheet && sheet.blocks) || []).forEach(b => {
+      const id = 'b' + (++s.n), points = Number(b.points) || 1;
+      if (b.type === 'gen') { if (WS.GEN_INFO[b.gen]) s.blocks.push({ id, type: 'gen', gen: b.gen, points, opts: Object.assign({}, WS.GEN_INFO[b.gen].opts, b.opts) }); return; }
+      if (b.type === 'lesson') { s.blocks.push({ id, type: 'lesson', title: String(b.title || ''), text: String(b.text || ''), examples: JSON.parse(JSON.stringify(b.examples || [])), done: true }); return; }
+      const c ={ id, type: b.type, points, prompt: String(b.prompt || ''), done: true };
+      if (b.notation) c.notation = JSON.parse(JSON.stringify(b.notation));
+      if (b.symbols) c.symbols = b.symbols;
+      if (b.type === 'choice') Object.assign(c, { options: (b.options || []).slice(), answer: Number(b.answer) || 0, accept: '' });
+      else Object.assign(c, { answer: String(b.answer || ''), accept: (b.accept || []).join(', ') });
+      s.blocks.push(c);
+    });
+    return s;
   }
 
   // The blocks as the server and the student page want them, plus plain-words problems for any that aren't finished.
@@ -27,6 +70,12 @@ WS.builder = (() => {
       const at = 'Part ' + (i + 1);
       const points = Math.max(1, Math.min(10, Math.floor(Number(b.points) || 1)));
       if (b.type === 'gen') { blocks.push({ id: b.id, type: 'gen', gen: b.gen, points, opts: Object.assign({}, b.opts) }); return; }
+      if (b.type === 'lesson') {
+        const title = String(b.title || '').trim(), text = String(b.text || '').trim();
+        if (!title && !text) errors.push(at + ': type the lesson, or remove it.');
+        else blocks.push({ id: b.id, type: 'lesson', title, text, examples: b.examples || [] });
+        return;
+      }
       const prompt = String(b.prompt || '').trim();
       if (!prompt) { errors.push(at + ' needs its question text.'); return; }
       // A staff with only a key or time signature counts as music too (those questions made editable).
@@ -48,6 +97,10 @@ WS.builder = (() => {
         else blocks.push(Object.assign({ id: b.id, type: 'text', points, prompt, answer }, music, accept.length ? { accept } : {}));
       }
     });
+    // A lesson shows above the question after it, so one at the very end would never be seen.
+    let lastQ = -1;
+    state.blocks.forEach((b, i) => { if (b.type !== 'lesson') lastQ = i; });
+    state.blocks.forEach((b, i) => { if (b.type === 'lesson' && i > lastQ) errors.push(`Part ${i + 1}: a lesson needs a question after it. Move it up, or add questions below it.`); });
     return { blocks, errors };
   }
 
@@ -104,6 +157,7 @@ WS.builder = (() => {
         <div class="wb-sumrow"><span class="wb-sum" data-sum="${i}">${esc(genSummary(b))}</span><button type="button" class="ws-btn" data-a="customize" data-i="${i}">${editing ? 'Customizing…' : 'Customize'}</button></div>
         <div class="wb-sample"><div class="wb-sample-head"><span class="wb-sample-title" data-stitle="${i}">Example set</span><button type="button" class="wb-link" data-a="resample" data-i="${i}">Make a new set</button></div><div class="wb-sample-body" data-sample="${i}"></div></div></section>`;
     }
+    if (b.type === 'lesson') return lessonCardHTML(b, i, move);
     const kind = `<label class="wb-f">Answer type <select data-i="${i}" data-s="type"><option value="choice" ${b.type === 'choice' ? 'selected' : ''}>Pick one</option><option value="text" ${b.type === 'text' ? 'selected' : ''}>Type it</option><option value="noteName" ${b.type === 'noteName' ? 'selected' : ''}>Name a note</option></select></label>`;
     const mk = (b.notation && b.notation.mark) || '';
     // New markings come from the symbol bank. A question made from a Musical terms set still has its marking
@@ -133,6 +187,21 @@ WS.builder = (() => {
       <div class="wb-foot wb-own-foot"><span class="wb-hint">Done folds this question up so it looks like it will on the worksheet.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
+  // A lesson: words that explain the idea before the questions (students see it above the next question).
+  // Folded up it reads as students will see it; its staff examples (from a starter) can be taken off.
+  function lessonCardHTML(b, i, move) {
+    const head = `<div class="wb-head"><b>${i + 1}. Lesson</b>${move}</div>`;
+    const lead = [{ title: b.title, text: b.text, examples: b.examples || [] }];
+    if (b.done) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}
+      <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div></section>`;
+    const exs = (b.examples || []).map((x, j) => `<div class="wb-lx"><div class="ws-staff" data-lx="c${i}:0:${j}"></div><span class="wb-hint">${esc(WS.show(x.caption || ''))}</span> <button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove this example</button></div>`).join('');
+    return `<section class="wb-card" data-i="${i}">${head}
+      <label class="wb-f wide">Heading <input type="text" value="${esc(b.title || '')}" maxlength="100" data-i="${i}" data-s="title" placeholder="The treble clef"></label>
+      <label class="wb-f wide">Explanation <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
+      <div class="wb-hint">Leave a blank line between paragraphs. Start a line with "- " to make a list.</div>${exs}
+      <div class="wb-foot wb-own-foot"><span class="wb-hint">Students read this above the next question. It isn't graded.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
+  }
+
   // A finished own question, folded up: it reads as it will on the worksheet (right answer marked), with Edit
   // to open it again. Anything still missing is said in plain words.
   function ownViewHTML(b, i) {
@@ -157,7 +226,17 @@ WS.builder = (() => {
   }
 
   function mount(host, o = {}) {
-    let state = loadDraft();
+    const L = WS.library;
+    let state = fresh(), draftId = '';
+    let panel = false;  // true while "My worksheets" (the teacher's drafts) fills the left menu
+    let addTab = 'q';   // which tab of the Add menu is showing: 'q' (questions) or 'st' (starter worksheets)
+    const useDraft = (id, s) => { draftId = id; state = Object.assign(fresh(), s); L.setCurrent(id); };
+    // Open where the teacher left off: the draft they last had open, else their newest, else a new one.
+    if (o.startWith) useDraft(L.newId('d'), fromSheet(o.startWith.sheet, o.startWith.title, o.startWith.settings));
+    else {
+      const id = L.current(), s = id && L.getDraft(id), newest = L.drafts()[0];
+      if (s) useDraft(id, s); else if (newest) useDraft(newest.id, L.getDraft(newest.id)); else useDraft(L.newId('d'), fresh());
+    }
     const seeds = {};   // sample number for each card, so "Show another" can change it
     const samples = {}; // the example questions each card shows, for "Copy as image"
     let editing = null; // id of the question set whose settings fill the left menu, or null for the Add list
@@ -171,8 +250,47 @@ WS.builder = (() => {
     // <details> toggles don't bubble, so listen on the way down.
     host.addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grp; if (g) openGroups[e.target.open ? 'add' : 'delete'](g); }, true);
 
-    const save = () => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(state)); } catch (e) { /* storage full or blocked: the draft just isn't kept */ } };
+    // A blank new worksheet isn't kept until something is typed or added, so the list doesn't fill with empties.
+    // (If the device is out of space the draft just isn't kept, as before.)
+    const save = () => { if (!isEmpty(state) || L.getDraft(draftId)) L.putDraft(draftId, state); };
+    if (o.startWith) save();
     const msg = (text, bad) => { const m = host.querySelector('.wb-msg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+    const syncWords = () => {
+      const s = L.state();
+      if (!s.synced) return 'Saved on this device as you go.';
+      return { synced: 'Saved to your account as you go, so your drafts show on your other devices.', pending: 'Saving to your account…', syncing: 'Saving to your account…',
+        offline: 'Saved on this device. Your drafts go to your account next time you are online.',
+        error: 'Saved on this device. Could not save to your account' + (s.problem ? ': ' + s.problem : '.') }[s.status] || 'Saved on this device as you go.';
+    };
+    const unwatch = L.watch(() => { if (!host.isConnected) { unwatch(); return; } const el = host.querySelector('.wb-sync'); if (el) el.textContent = syncWords(); });
+    // Switching worksheets: nothing open or remembered about the old one may carry over.
+    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const paintHint = () => {
+      const el = host.querySelector('[data-anshint]'); if (!el) return;
+      const h = answersHint(state);
+      el.innerHTML = `<div class="wb-hint">${esc(h.words)}</div>` + h.warn.map(w => `<div class="wb-warn">${esc(w)}</div>`).join('');
+    };
+
+    // "My worksheets": the teacher's drafts, newest first. (Starter worksheets have their own tab in the Add menu.)
+    function draftsHTML() {
+      const fmt = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const rows = L.drafts().map(d => `<div class="wb-draft${d.id === draftId ? ' on' : ''}"><button type="button" class="wb-draft-open" data-a="open-draft" data-d="${esc(d.id)}"><b>${esc(d.title || 'Untitled worksheet')}</b><span>${d.parts} part${d.parts === 1 ? '' : 's'} · ${d.id === draftId ? 'open now' : 'edited ' + esc(fmt(d.updated))}</span></button><button type="button" class="wb-ic danger" data-a="del-draft" data-d="${esc(d.id)}" aria-label="Delete this draft" title="Delete this draft">✕</button></div>`).join('');
+      return `<div class="wb-drafts"><div class="wb-drafts-head"><h3>My worksheets</h3><button type="button" class="wb-link" data-a="panel-close">Back to adding questions</button></div>
+        <button type="button" class="ws-btn primary" data-a="new-draft">+ New worksheet</button>
+        ${rows || '<div class="wb-hint">No drafts yet.</div>'}</div>`;
+    }
+    // The Add menu: two tabs, the questions to add and the ready-made starter worksheets.
+    function addHTML(own, kept, set) {
+      const tab = (k, label) => `<button type="button" role="tab" class="wb-tab${addTab === k ? ' on' : ''}" aria-selected="${addTab === k}" data-a="add-tab" data-t="${k}">${label}</button>`;
+      const tabs = WS.starters ? `<div class="wb-tabs" role="tablist">${tab('q', 'Questions')}${tab('st', 'Starter worksheets')}</div>` : '';
+      if (addTab === 'st' && WS.starters) return tabs + `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Open one, change anything, then assign it.</div>${WS.starters.listHTML(openGroups)}`;
+      return tabs + `<h3>Add to your worksheet</h3>${own}${kept}<h3>Question sets</h3>${set}`;
+    }
+    const roomForAnother = () => {
+      if (L.drafts().filter(d => d.id !== draftId).length < L.MAX_LIVE - 1) return true;
+      msg(`You can keep up to ${L.MAX_LIVE} drafts. Delete one under My worksheets first.`, true);
+      return false;
+    };
     const summary = () => {
       const q = questionCount(state);
       host.querySelector('.wb-count').textContent = state.blocks.length ? `${q} question${q === 1 ? '' : 's'} in ${state.blocks.length} part${state.blocks.length === 1 ? '' : 's'}` : 'Empty';
@@ -202,22 +320,24 @@ WS.builder = (() => {
       Object.keys(WS.GEN_INFO).forEach(k => (groups[WS.GEN_INFO[k].group] ||= []).push(k));
       const set = Object.keys(groups).map(g => `<details class="wb-group" data-grp="${esc(g)}"${openGroups.has(g) ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
         ${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</details>`).join('');
-      const own = `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>`;
+      const own = `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` +
+        `<button type="button" class="wb-add wb-own" data-a="add-lesson"><b>+ A short lesson</b><span>Explain the idea before the questions.</span></button>`;
       const kept = WS.saved ? WS.saved.paletteHTML(openGroups) : '';
       const due = state.dueAt || '';
       const ei = state.blocks.findIndex(b => b.id === editing && b.type === 'gen');
       if (ei < 0) editing = null;
       host.innerHTML = `
-        <div class="wb-bar"><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
+        <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your worksheets in progress">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
           <span class="wb-count"></span>
-          <button type="button" class="ws-btn" data-a="preview">Preview / Edit</button>
+          <button type="button" class="ws-btn" data-a="preview">Preview / Format</button>
           <button type="button" class="ws-btn" data-a="print">Print / PDF…</button>
           <button type="button" class="ws-btn primary" data-a="assign">Assign…</button></div>
         <div class="wb-msg" role="status"></div>
         <div class="wb-cols">
-          <aside class="wb-pal">${ei >= 0 ? settingsHTML(state.blocks[ei], ei) : `<h3>Add to your worksheet</h3>${own}${kept}<h3>Question sets</h3>${set}`}</aside>
+          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML(own, kept, set)}</aside>
           <main class="wb-main">
-            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('') : '<div class="wb-empty"><b>Start by adding a question set</b><span>Pick one on the left. You can mix several topics and add your own questions.</span></div>'}
+            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('') : `<div class="wb-empty"><b>Start by adding a question set</b><span>Pick one on the left. You can mix several topics and add your own questions.</span>
+              ${WS.starters ? '<span>Or open a ready-made worksheet:</span><div class="wb-starters">' + WS.starters.list().map(s => `<button type="button" class="ws-btn" data-a="starter" data-k="${esc(s.k)}" title="${esc(s.blurb)}">${esc(s.title)}</button>`).join('') + '</div>' : ''}</div>`}
             <section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b></div>
               <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
               <div class="wb-fields">
@@ -226,11 +346,17 @@ WS.builder = (() => {
               </div>
               <div class="wb-radios"><label><input type="radio" name="per" data-s="perStudent" value="1" ${state.perStudent ? 'checked' : ''}> Each student gets their own questions</label>
                 <label><input type="radio" name="per" data-s="perStudent" value="0" ${state.perStudent ? '' : 'checked'}> Everyone gets the same questions</label></div>
-              <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint">Saved on this device as you go.</span></div>
+              <div class="wb-fields">
+                <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+                <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+                <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+              </div>
+              <div class="wb-anshint" data-anshint></div>
+              <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
             </section>
           </main>
         </div>
-        <div class="wb-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Edit</b>
+        <div class="wb-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
           <label class="wb-pv-pics" hidden><input type="checkbox" data-pv-pics> Symbol pictures</label>
           <button type="button" class="ws-btn" data-a="close">Close</button></div><div class="wb-modal-note"></div><div class="wb-modal-body" data-pv-body></div></div></div>`;
@@ -238,7 +364,8 @@ WS.builder = (() => {
       // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
       host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; save(); }); });
       host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
-      summary();
+      WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
+      summary(); paintHint();
     }
 
     // The worksheet is ready only when every part is finished and there's a name.
@@ -369,9 +496,37 @@ WS.builder = (() => {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
         addAll: qs => { qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); save(); render(); },
       })) return;
+      if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); return; }
+      if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; editing = null; render(); return; }
+      if (a === 'new-draft') {
+        if (!roomForAnother()) return;
+        switchTo(L.newId('d'), fresh()); render(); msg('New worksheet started. Your other drafts are under My worksheets.'); return;
+      }
+      if (a === 'open-draft') {
+        const s = L.getDraft(t.dataset.d);
+        if (s) { switchTo(t.dataset.d, s); render(); msg(`Opened "${s.title || 'Untitled worksheet'}".`); }
+        return;
+      }
+      if (a === 'del-draft') {
+        const s = L.getDraft(t.dataset.d);
+        if (!s || !confirm(`Delete the draft "${s.title || 'Untitled worksheet'}"? This can't be undone.`)) return;
+        L.removeDraft(t.dataset.d);
+        if (t.dataset.d === draftId) { const next = L.drafts()[0]; switchTo(next ? next.id : L.newId('d'), next ? L.getDraft(next.id) : fresh()); panel = true; }
+        render(); return;
+      }
+      if (a === 'starter') {
+        const st = WS.starters && WS.starters.sheet(t.dataset.k);
+        if (!st) return;
+        // A blank worksheet becomes the starter; otherwise it opens as a new draft and the current one is kept.
+        if (!isEmpty(state) && !roomForAnother()) return;
+        switchTo(isEmpty(state) ? draftId : L.newId('d'), fromSheet(st.sheet, st.title, st.settings));
+        save(); render(); msg(`Opened the starter "${st.title}". Change anything you like, then Assign.`); return;
+      }
       if (a === 'add') { editing = 'b' + (state.n + 1); } // a new set opens with its settings showing
       if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) });
       else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' });
+      else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] });
+      else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); save(); render(); }
       else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; save(); render(); }
       else if (a === 'del') { state.blocks.splice(i, 1); save(); render(); }
       else if (a === 'resample') { const b = state.blocks[i]; seeds[b.id] = (seeds[b.id] || 0) + 1; drawSample(i); }
@@ -401,7 +556,7 @@ WS.builder = (() => {
       else if (a === 'cust-done') { editing = null; render(); }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); save(); render(); }
       else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; save(); render(); }
-      else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { state = fresh(); forget(); save(); render(); } }
+      else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { L.removeDraft(draftId); switchTo(L.newId('d'), fresh()); render(); } }
       else if (PREVIEW[a]) {
         const r = ready(); if (r.error) { msg(r.error, true); return; }
         showPreview(PREVIEW[a], r.sheet);
@@ -416,12 +571,13 @@ WS.builder = (() => {
           title: state.title.trim(), instructions: state.instructions.trim(), perStudent: !!state.perStudent,
           maxAttempts: state.maxAttempts === '' ? null : Number(state.maxAttempts),
           dueAt: state.dueAt ? new Date(state.dueAt).getTime() : null, sheet: r.sheet,
+          showAnswers: showFor(state), latePolicy: state.latePolicy, gradePolicy: state.gradePolicy,
         };
         // onAssign may answer { ok } or { error } (maybe later): show the error, or clear the draft once it is assigned.
         msg('Assigning…');
         Promise.resolve(o.onAssign(sent)).then(res => {
           if (res && res.error) msg(res.error, true);
-          else if (res && res.ok) { state = fresh(); forget(); save(); render(); msg(res.message || 'Assigned.'); }
+          else if (res && res.ok) { L.removeDraft(draftId); switchTo(L.newId('d'), fresh()); render(); msg(res.message || 'Assigned.'); }
           else msg('');
         }).catch(() => msg('Could not assign this right now. Check your connection and try again.', true));
       }
@@ -443,6 +599,7 @@ WS.builder = (() => {
         const k = el.dataset.s;
         if (!b) {                                       // worksheet-level settings
           if (k === 'perStudent') { state.perStudent = el.value === '1'; state.blocks.forEach((_, j) => drawSample(j)); } else state[k] = el.value;
+          paintHint();
         } else if (k === 'option') b.options[Number(el.dataset.j)] = el.value;
         else if (k === 'answer' && b.type === 'choice') b.answer = Number(el.dataset.j);
         else if (k === 'type') { if (e.type === 'change') { b.type = el.value; if (b.type !== 'choice') b.answer = ''; else { b.answer = 0; b.options = b.options && b.options.length ? b.options : ['', '', '', '']; } save(); render(); return; } }
@@ -469,7 +626,7 @@ WS.builder = (() => {
     return { state: () => state, ready };
   }
 
-  return { mount, clean };
+  return { mount, clean, fromSheet, answersHint };
 })();
 
 // The standalone page has an element with this id; the Homework tab mounts the builder itself.

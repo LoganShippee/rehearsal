@@ -48,6 +48,18 @@
 .ws-num { font-weight: 700; color: var(--e-muted); min-width: 1.4em; }
 .ws-staff { background: #fff; border: 1px solid var(--e-line); border-radius: 8px; padding: 2px 6px; margin-bottom: 8px; overflow-x: auto; }
 .ws-staff svg { display: block; max-width: 100%; height: auto; }
+/* A lesson (ws-render.js WS.lessonHTML): the explanation a part opens with, like a theory workbook page. */
+.ws-lesson { min-width: 0; background: var(--e-soft); border: 1px solid var(--e-line); border-left: 4px solid var(--e-accent); border-radius: 10px; padding: 12px 16px; line-height: 1.5; }
+.ws-lesson.wide { grid-column: 1 / -1; }
+.ws-lesson-tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--e-accent); }
+.ws-lesson h3 { margin: 2px 0 6px; font-size: 18px; }
+.ws-lesson p, .ws-lesson ul { margin: 0 0 8px; }
+.ws-lesson ul { padding-left: 1.3em; }
+.ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 10px; }
+.ws-lesson figure { margin: 0; flex: 1 1 260px; min-width: 0; }
+.ws-lesson figure.wide { flex-basis: 100%; }   /* a chart of note values, one per bar, needs the whole row */
+.ws-lesson figure .ws-staff { margin-bottom: 4px; }
+.ws-lesson figcaption { font-size: 14px; color: var(--e-muted); }
 .ws-accs { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The seven letters always fit on one row, even in a half-width card */
 .ws-letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }

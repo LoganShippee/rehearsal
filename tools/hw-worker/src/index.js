@@ -68,15 +68,20 @@ import {
   handleUploadPracticeTrack,
 } from './practice.js';
 import {
+  handleCopyWorksheet,
   handleCreateWorksheet,
   handleDeleteWorksheet,
+  handleGetWorksheet,
   handleListClassWorksheets,
   handleStudentGetWorksheet,
   handleStudentListWorksheets,
   handleStudentSubmitWorksheet,
   handleUpdateWorksheet,
   handleWorksheetResults,
+  handleWorksheetResultsCsv,
+  handleWorksheetStudent,
 } from './worksheets.js';
+import { handleGetWsLibrary, handlePutWsLibrary } from './ws-library.js';
 import {
   handleDeleteSubmission,
   handleDeleteSubmissionAudio,
@@ -339,11 +344,25 @@ async function route(request, env) {
   }
   if ((m = path.match(/^\/api\/worksheets\/([^/]+)$/))) {
     const wsId = decodeSeg(m[1]);
+    if (method === 'GET') return withTeacher(request, env, auth => handleGetWorksheet(request, env, auth, wsId));
     if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateWorksheet(request, env, auth, wsId));
     if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteWorksheet(request, env, auth, wsId));
   }
   if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results$/))) {
     return withTeacher(request, env, auth => handleWorksheetResults(request, env, auth, decodeSeg(m[1])));
+  }
+  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results\.csv$/))) {
+    return withTeacher(request, env, auth => handleWorksheetResultsCsv(request, env, auth, decodeSeg(m[1])));
+  }
+  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/))) {
+    return withTeacher(request, env, auth => handleWorksheetStudent(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
+  }
+  if (method === 'POST' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/copy$/))) {
+    return withTeacher(request, env, auth => handleCopyWorksheet(request, env, auth, decodeSeg(m[1])));
+  }
+  if (path === '/api/teacher/worksheet-library') {
+    if (method === 'GET') return withTeacher(request, env, auth => handleGetWsLibrary(request, env, auth));
+    if (method === 'PUT') return withTeacher(request, env, auth => handlePutWsLibrary(request, env, auth));
   }
   if (method === 'GET' && path === '/api/student/worksheets') {
     return withStudent(request, env, auth => handleStudentListWorksheets(request, env, auth));

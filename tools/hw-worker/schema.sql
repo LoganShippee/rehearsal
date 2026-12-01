@@ -279,7 +279,10 @@ CREATE TABLE IF NOT EXISTS worksheet_assignments (
   published INTEGER NOT NULL DEFAULT 1,
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  show_answers TEXT NOT NULL DEFAULT 'last_try',   -- 0010: after_try | marks | last_try | due | never
+  late_policy TEXT NOT NULL DEFAULT 'accept',      -- 0010: accept (mark late) | lock
+  grade_policy TEXT NOT NULL DEFAULT 'best'        -- 0010: best | last | avg
 );
 
 CREATE INDEX IF NOT EXISTS idx_worksheet_assignments_class ON worksheet_assignments(class_id, archived_at, published);
@@ -301,6 +304,14 @@ CREATE TABLE IF NOT EXISTS worksheet_submissions (
 
 CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_assignment ON worksheet_submissions(assignment_id, student_id);
 CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_student ON worksheet_submissions(student_id, submitted_at DESC);
+
+-- 0010: the worksheet builder's drafts and saved-question folders, kept on the teacher's account.
+CREATE TABLE IF NOT EXISTS worksheet_library (
+  teacher_id TEXT PRIMARY KEY REFERENCES teachers(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
 
 -- 0008: guest practice devices (Class Code only, no homework). Hashed random device ID, nothing about the student.
 CREATE TABLE IF NOT EXISTS guest_devices (

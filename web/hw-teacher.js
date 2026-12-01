@@ -310,6 +310,7 @@
     if (t === 'sight') return 'Sight Reading';
     if (t === 'score') return 'Score Practice';
     if (t === 'audio') return 'Audio Recording';
+    if (t === 'worksheet') return 'Theory Worksheet';
     return t || 'Assignment';
   }
 
@@ -1537,10 +1538,13 @@
     if (cell.attempts > 1) badges.push(`<span>×${cell.attempts}</span>`);
     if (cell.overridden) badges.push(`<span title="Teacher override">✎</span>`);
     if (cell.audioAvailable) badges.push(`<span title="Audio recording saved">♪</span>`);
+    if (cell.late) badges.push(`<span title="Turned in after the due date">Late</span>`);
+    // A worksheet cell opens that student's answers (hw-worksheets-results.js) instead of a recording.
+    const open = cell.worksheet ? `data-hwt="ws-student" data-id="${escHtml(asgn.id)}"` : `data-hwt="open-sub" data-asgn="${escHtml(asgn.id)}"`;
 
     return `
       <td class="hwt-gb-cell">
-        <button type="button" class="hwt-cell-btn ${clsName}" data-hwt="open-sub" data-stu="${escHtml(st.id)}" data-asgn="${escHtml(asgn.id)}">
+        <button type="button" class="hwt-cell-btn ${clsName}" ${open} data-stu="${escHtml(st.id)}">
           <span>${escHtml(label)}</span>
           ${badges.length ? `<span class="hwt-cell-badges">${badges.join('')}</span>` : ''}
         </button>
@@ -2983,6 +2987,10 @@
       case 'ws-archive':
       case 'ws-restore':
       case 'ws-delete':
+      case 'ws-student':
+      case 'ws-settings':
+      case 'ws-copy':
+      case 'ws-open-copy':
         await runWorksheetAct(act, btn);
         break;
       case 'rename-track': {

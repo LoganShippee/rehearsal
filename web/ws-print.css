@@ -15,6 +15,17 @@
 .wsp-space-lots .wsp-q { padding-bottom: 36pt; }
 .wsp-q { break-inside: avoid; min-width: 0; }
 .wsp-q.wide { grid-column: 1 / -1; }
+/* A lesson box above the questions it teaches (ws-render.js WS.lessonHTML), in plain ink for paper. */
+.wsp-lesson { grid-column: 1 / -1; break-inside: avoid; }
+.wsp-doc .ws-lesson { background: none; color: #000; border: 1.5pt solid #000; border-radius: 6pt; padding: 6pt 10pt; line-height: 1.35; }
+.wsp-doc .ws-lesson-tag { color: #000; font-size: 9pt; font-weight: bold; text-transform: uppercase; letter-spacing: .06em; }
+.wsp-doc .ws-lesson h3 { margin: 1pt 0 3pt; font-size: 13pt; }
+.wsp-doc .ws-lesson p, .wsp-doc .ws-lesson ul { margin: 0 0 4pt; }
+.wsp-doc .ws-lesson ul { padding-left: 1.2em; }
+.wsp-doc .ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 4pt 14pt; }
+.wsp-doc .ws-lesson figure { margin: 0; }
+.wsp-doc .ws-lesson figcaption { color: #000; font-size: 10pt; font-style: italic; }
+.wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
 .wsp-q:not(.wide) .wsp-line span { width: 1in; }
 .wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */
 .ws-syms.wsp-syms { font-size: 3.6em; line-height: 1.3; margin: 0 0 4pt; color: #000; }   /* big symbols from the symbol bank */

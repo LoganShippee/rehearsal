@@ -77,7 +77,10 @@ WS.print = (() => {
     if (q.type === 'choice') ans = '<div class="wsp-choices">' + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
     else ans = '<div class="wsp-line">Answer: <span></span></div>';
     const wide = isWide(q, k, L);
-    return `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
+    // A lesson prints full width above the question it opens (it moves with that question).
+    // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
+    const lesson = q.lead ? `<li class="wsp-lesson">${WS.lessonHTML(q.lead, v + '-' + k, 'ws-lesson')}</li>` : '';
+    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
   // On the preview it's typed into right on the page.
@@ -126,6 +129,8 @@ WS.print = (() => {
       WS.draw(el, sets[el.dataset.v][el.dataset.k].notation, { width: el.closest('.wide') ? 620 : L.cols === 2 ? 400 : 300 });
       trim(el.querySelector('svg'));
     });
+    WS.drawLessons(area, key => { const [v, k] = key.split('-'); return sets[v] && sets[v][k] && sets[v][k].lead; }, 620);
+    area.querySelectorAll('.wsp-lesson svg').forEach(trim);
     paginate(area);
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
@@ -137,8 +142,9 @@ WS.print = (() => {
   function overflow(page) {
     const ol = page.querySelector('.wsp-qs'), lis = ol ? [...ol.children] : [];
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
-    const cut = lis.findIndex((li, i) => i && li.getBoundingClientRect().bottom - top > PAGE_H);
+    let cut = lis.findIndex((li, i) => i && li.getBoundingClientRect().bottom - top > PAGE_H);
     if (cut < 1) return null;   // fits (or one question taller than a sheet, which can't be helped)
+    while (cut > 1 && lis[cut - 1].classList.contains('wsp-lesson')) cut--;   // a lesson goes to the next page with its question
     const next = document.createElement('section'), rest = ol.cloneNode(false);
     next.className = 'wsp-page'; next.appendChild(rest);
     lis.slice(cut).forEach(li => rest.appendChild(li));

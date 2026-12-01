@@ -87,5 +87,122 @@ for (const q of a1) right[q.id] = q.answer;
 ok(WS.gradeSheet(a1, right).pct === 100, 'answer key scores 100');
 ok(WS.gradeSheet(a1, {}).pct === 0, 'no answers scores 0');
 
+// ---- What a student sees after a try, and when a worksheet closes (worksheets-rules.js).
+{
+  const { feedbackFor, closedReason, keptScore, keptTry, isLate, itemAnalysis } = await import('../tools/hw-worker/src/worksheets-rules.js');
+  const T = 1e12, DAY = 864e5, base = { per_student: 1, due_at: null, max_attempts: 2, show_answers: 'last_try', late_policy: 'accept' };
+  const fb = (o, remaining, now = T) => feedbackFor({ ...base, ...o }, remaining, now);
+  ok(!fb({}, 1).marks && !fb({}, 1).key, 'last_try: nothing shown while tries are left');
+  ok(fb({}, 0).marks && fb({}, 0).key, 'last_try: everything after the last try');
+  ok(fb({ show_answers: 'marks', max_attempts: null }, null).marks && !fb({ show_answers: 'marks', max_attempts: null }, null).key, 'unlimited tries with marks: right/wrong but no answers');
+  ok(fb({ show_answers: 'after_try' }, 1).key, 'after_try shows answers every time');
+  ok(!fb({ show_answers: 'never' }, 0).marks, 'never shows nothing');
+  // Same questions for everyone with a due date: one student's last try must not hand out the key early.
+  ok(!fb({ per_student: 0, due_at: T + DAY, max_attempts: 1 }, 0).key, 'shared questions: no answers before the due date');
+  ok(fb({ per_student: 0, due_at: T - DAY, max_attempts: 1 }, 0).key, 'shared questions: answers once it is due');
+  ok(fb({ show_answers: 'due', due_at: T + DAY }, 0).key === false && fb({ show_answers: 'due', due_at: T - DAY }, 1).key, 'due: answers only after the due date');
+
+  const row = o => ({ ...base, ...o });
+  ok(closedReason(row({}), 2, T, 50).includes('tries'), 'closed when tries run out');
+  ok(closedReason(row({}), 1, T, 50) === '', 'open with a try left');
+  ok(closedReason(row({ late_policy: 'lock', due_at: T - 1 }), 0, T, 50).includes('due'), 'locked after the due date');
+  ok(closedReason(row({ late_policy: 'accept', due_at: T - 1 }), 0, T, 50) === '', 'late work taken when allowed');
+  ok(closedReason(row({ max_attempts: null }), 49, T, 50) === '' && closedReason(row({ max_attempts: null }), 50, T, 50) !== '', 'unlimited tries still have a ceiling');
+  ok(closedReason(row({ per_student: 0, due_at: T - 1, max_attempts: 3 }), 1, T, 50).includes('answers'), 'closed once answers are showing');
+  ok(closedReason(row({ show_answers: 'after_try', max_attempts: 3 }), 1, T, 50) === '', 'after_try keeps it open for more tries');
+  // Own questions, past due, late work taken, tries left: keep going, no answers yet (as before these settings).
+  ok(!fb({ due_at: T - DAY, max_attempts: 3 }, 2).key && closedReason(row({ due_at: T - DAY, max_attempts: 3 }), 1, T, 50) === '', 'own questions past due with late work taken stay open');
+  ok(fb({ due_at: T - DAY, max_attempts: 3, late_policy: 'lock' }, 2).key, 'own questions past due and locked: answers show');
+  // Same questions, answers out at the due date: a student who hasn't started can't turn it in and copy them.
+  ok(closedReason(row({ per_student: 0, due_at: T - 1, max_attempts: 3 }), 0, T, 50).includes('answers'), 'shared questions: closed to a new student once answers are out');
+  ok(closedReason(row({ per_student: 0, due_at: T + DAY, max_attempts: 3 }), 0, T, 50) === '', 'shared questions: open before the due date');
+
+  const tries = [{ score_pct: 60, answers_json: '1' }, { score_pct: 90, answers_json: '2' }, { score_pct: 75, answers_json: '3' }];
+  ok(keptScore(tries, 'best') === 90 && keptScore(tries, 'last') === 75 && keptScore(tries, 'avg') === 75, 'score that counts: best, last, average');
+  ok(keptScore([], 'best') === null, 'no tries, no score');
+  ok(keptTry(tries, 'best').answers_json === '2' && keptTry(tries, 'last').answers_json === '3', 'try that counts');
+  ok(isLate({ due_at: T }, T + 1) && !isLate({ due_at: T }, T) && !isLate({ due_at: null }, T), 'late only after a due date');
+
+  // Item analysis: per part, and per question with the most common wrong answer when questions are shared.
+  const sheet = { blocks: [{ id: 'q1', type: 'choice', prompt: 'Which?', options: ['A', 'B', 'C'], answer: 1 }, { id: 'q2', type: 'text', prompt: 'Name it', answer: 'forte', accept: [] }] };
+  const qs = sheet.blocks;
+  const ia = itemAnalysis(sheet, [{ questions: qs, answers: { q1: 1, q2: 'forte' } }, { questions: qs, answers: { q1: 2, q2: 'piano' } }, { questions: qs, answers: { q1: 2 } }], true);
+  const p1 = ia.parts.find(p => p.id === 'q1'), i1 = ia.questions.find(q => q.id === 'q1');
+  ok(p1 && p1.right === 1 && p1.total === 3, 'part totals counted');
+  ok(i1 && i1.topWrong && i1.topWrong.text === 'C' && i1.topWrong.count === 2, 'most common wrong answer found, got ' + JSON.stringify(i1 && i1.topWrong));
+  ok(itemAnalysis(sheet, [{ questions: qs, answers: {} }], false).questions.length === 0, 'own questions each: no per-question table');
+}
+
+// ---- The teacher's drafts and folders on their account: checked before they're kept.
+{
+  const { cleanLibrary } = await import('../tools/hw-worker/src/ws-library.js');
+  ok(cleanLibrary(null).error && cleanLibrary({ drafts: 'x' }).error, 'a bad library is refused');
+  ok(cleanLibrary({ drafts: Array.from({ length: 61 }, (_, i) => ({ id: 'd' + i })) }).error, 'too many drafts refused');
+  const c = cleanLibrary({ drafts: [{ id: 'd1', updated: 1, state: { blocks: [] } }, { id: '' }, 5], folders: [] });
+  ok(c.text && JSON.parse(c.text).drafts.length === 1, 'damaged items are left out');
+}
+
+// ---- Merging two copies of the library: the newer edit of each item wins, and deletions stick.
+{
+  await import('../web/ws-library.js');
+  const L = globalThis.WS.library, t = 10;   // "now", just after the edits below
+  const a = { drafts: [{ id: 'x', updated: 5, state: { blocks: [], title: 'old' } }, { id: 'y', updated: 5, state: { blocks: [] } }], folders: [] };
+  const b = { drafts: [{ id: 'x', updated: 9, state: { blocks: [], title: 'new' } }, { id: 'y', updated: 7, deleted: true }], folders: [{ id: 'f', updated: 1, name: 'F', qs: [] }] };
+  const m = L.merge(a, b, t);
+  ok(m.drafts.find(d => d.id === 'x').state.title === 'new', 'newer edit wins');
+  ok(m.drafts.find(d => d.id === 'y').deleted, 'a deletion beats an older copy');
+  ok(m.folders.length === 1, 'folders from both sides kept');
+  ok(L.merge({ drafts: [{ id: 'z', updated: 1, deleted: true }] }, null, 1 + 31 * 864e5).drafts.length === 0, 'old deletions are cleared out');
+  ok(L.merge(b, a, t).drafts.find(d => d.id === 'x').state.title === 'new', 'merge order does not matter');
+}
+
+// ---- Starter worksheets: each one is a sheet the server accepts, and builds questions for a student.
+{
+  await import('../web/ws-lessons.js');
+  await import('../web/ws-starters.js');
+  const st = globalThis.WS.starters, list = st.list();
+  ok(list.length >= 20, 'all starters available, got ' + list.length);
+  for (const s of list) {
+    const one = st.sheet(s.k), r = cleanSheet(one.sheet);
+    ok(!r.error, `starter "${s.k}" accepted by the server${r.error ? ': ' + r.error : ''}`);
+    if (r.error) continue;
+    const qs = questionsFor({ id: 'w_' + s.k, per_student: 1, sheet_json: JSON.stringify(r.sheet) }, 'stu_a');
+    ok(qs.length >= 8 && qs.every(q => q.prompt && q.answer !== undefined), `starter "${s.k}" builds questions (${qs.length})`);
+    // Every starter opens with a lesson, kept by the server (examples and labels too) and sent with the first question.
+    const sent = one.sheet.blocks.filter(b => b.type === 'lesson'), kept = r.sheet.blocks.filter(b => b.type === 'lesson');
+    ok(sent.length >= 1 && kept.length === sent.length, `starter "${s.k}" keeps its lessons`);
+    const shape = bs => JSON.stringify(bs.map(b => b.examples.map(x => [x.notation.labels || [], !!x.notation.each])));
+    ok(shape(kept) === shape(sent), `starter "${s.k}" keeps its example labels and note-value charts`);
+    ok(qs[0].lead && qs[0].lead[0].title === sent[0].title && publicQuestion(qs[0]).lead === qs[0].lead, `starter "${s.k}" lesson rides on question 1 and goes to students`);
+    ok(qs.filter(q => q.lead).length === sent.length, `starter "${s.k}" each lesson shows once`);
+  }
+}
+
+// ---- Lessons: not questions. Adding one changes no question, id, count or score.
+{
+  const base = { v: 1, gv: 2, blocks: [{ id: 'b1', type: 'gen', gen: 'noteNames', points: 1, opts: { count: 5 } }] };
+  const withLesson = { v: 1, gv: 2, blocks: [{ id: 'b9', type: 'lesson', title: 'Lines', text: 'E G B D F', examples: [] }, base.blocks[0]] };
+  const a = cleanSheet(base), b = cleanSheet(withLesson);
+  ok(!a.error && !b.error && a.questionCount === b.questionCount, 'a lesson adds no questions');
+  const row = s => ({ id: 'w1', per_student: 1, sheet_json: JSON.stringify(s.sheet) });
+  const qa = questionsFor(row(a), 's1'), qb = questionsFor(row(b), 's1');
+  ok(JSON.stringify(qa.map(q => [q.id, q.prompt, q.answer])) === JSON.stringify(qb.map(q => [q.id, q.prompt, q.answer])), 'same questions with or without a lesson');
+  const ans = Object.fromEntries(qa.map(q => [q.id, q.answer]));
+  ok(globalThis.WS.gradeSheet(qb, ans).possible === globalThis.WS.gradeSheet(qa, ans).possible, 'a lesson is not scored');
+  ok(cleanSheet({ v: 1, gv: 2, blocks: [{ id: 'b1', type: 'lesson', title: '', text: '  ' }, base.blocks[0]] }).error, 'an empty lesson is refused');
+  ok(cleanSheet({ v: 1, gv: 2, blocks: [{ id: 'b1', type: 'lesson', title: 'Only words' }] }).error, 'a lesson alone is not a worksheet');
+  const big = cleanSheet({ v: 1, gv: 2, blocks: [{ id: 'b9', type: 'lesson', title: 'x'.repeat(500), text: 'y'.repeat(5000), examples: [1, 2, 3, 4, 5].map(() => ({ notation: { clef: 'treble', notes: [[{ l: 'C', acc: 0, oct: 4 }]], labels: ['a very long label here'] }, caption: '<b>hi</b>' })) }, base.blocks[0]] });
+  const L = big.sheet && big.sheet.blocks[0];
+  ok(L && L.title.length <= 100 && L.text.length <= 1500 && L.examples.length === 3 && L.examples[0].notation.labels[0].length <= 12, 'lesson sizes are capped');
+  // A bad note dropped from the middle takes its label with it, so the rest stay under the right notes.
+  const C = l => [{ l, acc: 0, oct: 4 }];
+  const lab = cleanSheet({ v: 1, gv: 2, blocks: [{ id: 'b9', type: 'lesson', title: 'x', examples: [{ notation: { clef: 'treble', notes: [C('C'), [{ l: 'Z' }], C('E')], labels: ['C', 'bad', 'E'] } }] }, base.blocks[0]] });
+  ok(JSON.stringify(lab.sheet && lab.sheet.blocks[0].examples[0].notation.labels) === '["C","E"]', 'labels follow the notes that were kept');
+  // Results and the CSV don't list a lesson as a part.
+  const { partLabels } = await import('../tools/hw-worker/src/worksheets-rules.js');
+  const pl = partLabels(lab.sheet);
+  ok(!('b9' in pl) && Object.keys(pl).length === 1 && /^Part 2: /.test(Object.values(pl)[0]), 'a lesson is not a part in results');
+}
+
 print(`ws-worker-test: ${pass} passed, ${fail} failed`);
 if (fail) throw new Error('ws-worker-test failed');

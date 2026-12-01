@@ -1,0 +1,83 @@
+'use strict';
+/* Lessons for the starter worksheets (ws-starters.js): the short explanation each part opens with, set out
+   like a page of a theory workbook: the idea in a few sentences, a memory trick, and a labeled example.
+   WS.LESSONS[key] = { title, text, examples: [{ notation, caption }] }. A teacher can change any of it
+   in the builder. Words are plain text: a blank line is a new paragraph, "- " lines are a list. */
+var WS = globalThis.WS || (globalThis.WS = {});
+
+WS.LESSONS = (() => {
+  // 'E4 G4 C5+E5' -> notes for a staff; '+' stacks a chord. b = flat, # = sharp, bb = double flat.
+  const N = s => s.split(' ').map(t => t.split('+').map(x => {
+    const m = /^([A-G])(bb|b|#)?(\d)$/.exec(x);
+    return { l: m[1], acc: { bb: -2, b: -1, '#': 1 }[m[2]] || 0, oct: Number(m[3]) };
+  }));
+  const staff = (clef, notes, labels, more) => Object.assign({ clef, notes: N(notes), labels: labels.split(' ') }, more);
+  const rhythm = (durs, labels, time) => Object.assign({ clef: 'treble', rhythm: true, notes: durs.map(() => N('B4')[0]), durs, labels: labels.split(' ') }, time ? { time } : { each: true });
+  const ex = (notation, caption) => ({ notation, caption });
+
+  return {
+    treble: { title: 'The treble clef',
+      text: 'Music is written on a staff: 5 lines and the 4 spaces between them. The higher a note sits on the staff, the higher it sounds.\n\nThe treble clef is also called the G clef. Its curl wraps around the second line from the bottom, which is G above middle C.\n\n- Lines, bottom to top: E G B D F. Remember "Every Good Boy Does Fine."\n- Spaces, bottom to top: F A C E. They spell FACE.\n\nThe music alphabet only uses the letters A to G. After G it starts again at A.',
+      examples: [ex(staff('treble', 'E4 G4 B4 D5 F5', 'E G B D F'), 'Line notes: Every Good Boy Does Fine'), ex(staff('treble', 'F4 A4 C5 E5', 'F A C E'), 'Space notes spell FACE')] },
+    bass: { title: 'The bass clef',
+      text: 'Low instruments and the piano\'s left hand read the bass clef. It is also called the F clef: its two dots sit on either side of the fourth line, which is F below middle C.\n\n- Lines, bottom to top: G B D F A. Remember "Good Boys Do Fine Always."\n- Spaces, bottom to top: A C E G. Remember "All Cows Eat Grass."\n\nTip: if you know a line note, the space just above it is the next letter.',
+      examples: [ex(staff('bass', 'G2 B2 D3 F3 A3', 'G B D F A'), 'Line notes: Good Boys Do Fine Always'), ex(staff('bass', 'A2 C3 E3 G3', 'A C E G'), 'Space notes: All Cows Eat Grass')] },
+    ledger: { title: 'Ledger lines and accidentals',
+      text: 'Ledger lines are short extra lines for notes above or below the staff. Count on from the staff one letter at a time: every line and every space is the next letter.\n\nMiddle C sits on one ledger line below the treble staff, and on one ledger line above the bass staff.\n\nAccidentals change a note by a half step (the very next key on a piano):\n- Sharp (♯): a half step higher\n- Flat (♭): a half step lower\n- Natural (♮): cancels a sharp or flat\n\nThe sign is written before the note, but said after it: "F sharp."',
+      examples: [ex(staff('treble', 'A3 C4 A5 C6', 'A C A C'), 'Below and above the treble staff. Middle C has one ledger line.'), ex(staff('treble', 'F#4 Bb4 C#5 Eb5', 'F# Bb C# Eb'), 'Sharps and flats sit just to the left of the note.')] },
+    enharmonic: { title: 'Enharmonic notes',
+      text: 'Some notes have two names. F# and Gb are the same key on the piano and sound the same: they are enharmonic.\n\n- C# = Db, D# = Eb, F# = Gb, G# = Ab, A# = Bb\n- There is no black key between E and F or between B and C, so E# = F and Cb = B.',
+      examples: [ex(staff('treble', 'F#4 Gb4 C#5 Db5', 'F# Gb C# Db'), 'Each pair sounds the same.')] },
+    noteValues: { title: 'Note and rest values',
+      text: 'A note\'s shape tells you how long it lasts. In 4/4 time the quarter note gets one beat.\n\n- Whole note: 4 beats\n- Half note: 2 beats\n- Quarter note: 1 beat\n- Eighth note: 1/2 beat (two make one beat)\n- Sixteenth note: 1/4 beat (four make one beat)\n\nA dot after a note adds half of its value: a dotted half note gets 2 + 1 = 3 beats.\n\nEvery note has a rest that lasts just as long. A rest means silence.\n\nTo find how many beats a group gets, add them up: half + quarter + quarter = 4.',
+      examples: [ex(rhythm(['w', 'h', 'q', '8', '16'], '4 2 1 ½ ¼'), 'Beats for each note in 4/4'), ex(rhythm(['wr', 'hr', 'qr', '8r'], '4 2 1 ½'), 'Rests that last the same')] },
+    counting: { title: 'Counting rhythms',
+      text: 'Count every beat out loud: "1 2 3 4." A note lasts until the next one starts, so keep counting through long notes.\n\n- Quarter notes get one number each: 1 2 3 4\n- Eighth notes split the beat: 1 & 2 & 3 & 4 &\n- Sixteenth notes split it in four: 1 e & a\n- A half note is said on its first beat and held through the next: "1 (2)"\n\nA measure (the space between two bar lines) in 4/4 holds exactly 4 beats. To finish a measure, add up the beats that are there. What is missing is the answer.',
+      examples: [ex(rhythm(['q', 'q', '8', '8', 'q', 'h', 'q', 'q'], '1 2 3 & 4 1 3 4', '4/4'), 'Two measures of 4/4, counted'), ex(rhythm(['8', '8', '8', '8', '16', '16', '16', '16', 'q'], '1 & 2 & 3 e & a 4', '4/4'), 'Eighths and sixteenths')] },
+    timeSigs: { title: 'Time signatures',
+      text: 'The time signature is the two numbers at the start of the music.\n\n- The top number says how many beats are in each measure.\n- The bottom number says which note gets one beat: 4 = quarter note, 8 = eighth note, 2 = half note.\n\nCommon ones:\n- 4/4 (common time, sometimes written C): 4 quarter-note beats\n- 3/4: 3 beats, the feel of a waltz\n- 2/4: 2 beats, the feel of a march\n- 6/8: 6 eighth notes, felt as 2 big beats of 3',
+      examples: [ex(rhythm(['h', 'q', 'q', 'q', 'q'], '1 3 1 2 3', '3/4'), '3/4: three quarter-note beats in each measure'), ex(rhythm(['8', '8', '8', '8', '8', '8'], '1 2 3 4 5 6', '6/8'), '6/8: six eighth notes, felt in two groups of three')] },
+    majorKeys: { title: 'Major key signatures',
+      text: 'The key signature is the group of sharps or flats at the start of every line. Those notes stay sharp or flat all the way through, so they don\'t need a sign each time.\n\n- Order of sharps: F C G D A E B ("Father Charles Goes Down And Ends Battle")\n- Order of flats: B E A D G C F (the same, backwards)\n\nTo name the key:\n- Sharps: go up a half step from the last sharp. Last sharp C# means D major.\n- Flats: the second-to-last flat is the key. Bb Eb means Bb major.\n- Two to memorize: C major has no sharps or flats, and F major has one flat (Bb).',
+      examples: [ex({ clef: 'treble', keySig: 'D' }, 'D major: F# and C#. A half step above C# is D.'), ex({ clef: 'treble', keySig: 'Eb' }, 'Eb major: Bb Eb Ab. The second-to-last flat is Eb.')] },
+    orderOf: { title: 'The order of sharps and flats',
+      text: 'Sharps and flats are always written in the same order.\n- Sharps: F C G D A E B\n- Flats: B E A D G C F\n\nA key with 3 sharps has the first 3: F# C# G#. A key with 2 flats has the first 2: Bb Eb.' },
+    minorKeys: { title: 'Minor keys and relative keys',
+      text: 'Every key signature belongs to two keys: a major key and its relative minor. They share the same notes but start on a different one.\n\n- From a major key, count down 3 half steps (or go to the 6th note of the scale) to find its relative minor. C major goes to A minor.\n- From a minor key, count up 3 half steps to find its relative major. E minor goes to G major.\n\nA parallel key starts on the same note but changes from major to minor: C major and C minor are parallel keys.',
+      examples: [ex({ clef: 'treble', keySig: 'G' }, 'One sharp: G major or E minor'), ex(staff('treble', 'A4 B4 C5 D5 E5 F5 G5 A5', 'A B C D E F G A'), 'A minor uses the same notes as C major, starting on A.')] },
+    majorScales: { title: 'Major scales',
+      text: 'A scale is a row of notes going up or down by step. Every major scale follows the same pattern of whole steps (W) and half steps (H):\n\nW W H W W W H\n\nThe half steps fall between notes 3 and 4, and between 7 and 8. Each letter is used once, in order, so a scale never has both F and F#.\n\nThe notes are numbered as scale degrees 1 to 8 (8 is 1 again, an octave higher). In solfège they are do re mi fa sol la ti do.',
+      examples: [ex(staff('treble', 'C4 D4 E4 F4 G4 A4 B4 C5', '1 2 3 4 5 6 7 8'), 'C major: no sharps or flats. Half steps E-F and B-C.'), ex(staff('treble', 'G4 A4 B4 C5 D5 E5 F#5 G5', 'do re mi fa sol la ti do'), 'G major needs F# to keep the pattern.')] },
+    circle: { title: 'The circle of fifths',
+      text: 'The circle of fifths puts all the keys in order, like a clock.\n\n- Going clockwise, each key is a 5th higher and has one more sharp: C G D A E B F# C#\n- Going counterclockwise, each key is a 5th lower (a 4th higher) and has one more flat: C F Bb Eb Ab Db Gb Cb\n\nAt the bottom the circle meets itself: B and Cb, F# and Gb, C# and Db are the same keys spelled two ways. Each major key\'s relative minor sits just inside it on the circle (C and A minor, G and E minor).',
+      examples: [ex(staff('treble', 'C4 G4 D5 A5', 'C G D A'), 'Up a 5th each time: 0, 1, 2, 3 sharps'), ex(staff('treble', 'C5 F4 Bb4 Eb4', 'C F Bb Eb'), 'Down a 5th each time: 0, 1, 2, 3 flats')] },
+    intervals: { title: 'Intervals',
+      text: 'An interval is the distance between two notes. It has a number and a quality.\n\nNumber: count the letters from the bottom note to the top note, counting both. C up to E is C D E, so it is a 3rd. Lines and spaces help: line to next line is a 3rd, line to next space is a 2nd.\n\nQuality: think of the major scale of the bottom note.\n- The 2nd, 3rd, 6th and 7th are Major (M).\n- The unison, 4th, 5th and octave are Perfect (P).\n- One half step smaller than major is minor (m): C to Eb is a minor 3rd.',
+      examples: [ex(staff('treble', 'C4+D4 C4+E4 C4+F4 C4+G4 C4+A4 C4+B4 C4+C5', 'M2 M3 P4 P5 M6 M7 P8'), 'Up from C: every note of the C major scale'), ex(staff('treble', 'C4+E4 C4+Eb4 D4+A4 E4+G4', 'M3 m3 P5 m3'), 'A major 3rd made a half step smaller is minor.')] },
+    triads: { title: 'Triads',
+      text: 'A triad is a three-note chord built in 3rds: the root (the bottom, which names it), the third, and the fifth. On the staff a triad in root position stacks all on lines or all in spaces, like a snowman.\n\nThe kind of triad depends on its 3rds:\n- Major: major 3rd, then minor 3rd (C E G)\n- Minor: minor 3rd, then major 3rd (C Eb G)\n- Diminished: two minor 3rds (C Eb Gb)\n- Augmented: two major 3rds (C E G#)',
+      examples: [ex(staff('treble', 'C4+E4+G4 C4+Eb4+G4 C4+Eb4+Gb4 C4+E4+G#4', 'C Cm C° C+'), 'C major, C minor, C diminished, C augmented')] },
+    inversions: { title: 'Inversions',
+      text: 'A triad doesn\'t always have its root at the bottom. Which note is lowest decides its position:\n- Root position: the root is lowest\n- 1st inversion: the third is lowest\n- 2nd inversion: the fifth is lowest\n\nTo find the root of any triad, rearrange its notes until they stack in 3rds. The bottom note of that stack is the root.',
+      examples: [ex(staff('treble', 'C4+E4+G4 E4+G4+C5 G4+C5+E5', 'Root 1st 2nd'), 'C major in root position, 1st inversion and 2nd inversion')] },
+    roman: { title: 'Roman numerals and cadences',
+      text: 'Build a triad on each note of a major scale and you get its seven chords. Roman numerals name them by scale degree:\n- Capital letters are major: I, IV, V\n- Small letters are minor: ii, iii, vi\n- ° means diminished: vii°\n\nA cadence is the pair of chords that ends a phrase, like punctuation:\n- Authentic, V to I: sounds finished, like a period\n- Plagal, IV to I: the "Amen" at the end of a hymn\n- Half: ends on V and sounds unfinished, like a question\n- Deceptive: V goes to vi instead of I, a surprise',
+      examples: [ex(staff('treble', 'C4+E4+G4 D4+F4+A4 E4+G4+B4 F4+A4+C5 G4+B4+D5 A4+C5+E5 B4+D5+F5', 'I ii iii IV V vi vii°'), 'The chords of C major')] },
+    sevenths: { title: 'Seventh chords',
+      text: 'Add one more 3rd on top of a triad and you get a seventh chord: root, third, fifth and seventh.\n\n- Major 7th (Cmaj7): major triad + major 7th: C E G B\n- Dominant 7th (C7): major triad + minor 7th: C E G Bb. It is the V7 chord of a key and wants to move to I.\n- Minor 7th (Cm7): minor triad + minor 7th: C Eb G Bb\n- Half-diminished 7th (Cø7): diminished triad + minor 7th: C Eb Gb Bb\n- Diminished 7th (C°7): diminished triad + diminished 7th: C Eb Gb Bbb',
+      examples: [ex(staff('treble', 'C4+E4+G4+B4 C4+E4+G4+Bb4 C4+Eb4+G4+Bb4 C4+Eb4+Gb4+Bb4', 'Cmaj7 C7 Cm7 Cø7'), 'Seventh chords on C')] },
+    dynamicsTempo: { title: 'Dynamics and tempo',
+      text: 'Dynamics tell you how loud or soft to play. They are Italian words, written as letters:\n- pp pianissimo: very soft\n- p piano: soft\n- mp mezzo piano: medium soft\n- mf mezzo forte: medium loud\n- f forte: loud\n- ff fortissimo: very loud\n- Crescendo (cresc.): gradually louder. Decrescendo or diminuendo (dim.): gradually softer.\n\nTempo tells you how fast. From slow to fast: largo, adagio, andante (a walking pace), moderato, allegro, presto.\n- Ritardando (rit.): gradually slower\n- Accelerando (accel.): gradually faster\n- A tempo: back to the original speed' },
+    articulation: { title: 'Articulation and road signs',
+      text: 'Articulations tell you how to play each note:\n- Staccato (a dot over or under the note): short and separated\n- Legato (a curved slur over the notes): smooth and connected\n- Accent (>): play with extra emphasis\n- Tenuto (a short line): hold it for its full value\n- Fermata (a dot under an arch): hold longer than its value\n- Tie (a curve joining two notes of the same pitch): play it as one long note\n\nRoad signs tell you where to go next:\n- Repeat signs: play the section again\n- 1st and 2nd endings: skip the 1st ending the second time through\n- D.C. (da capo): go back to the beginning\n- D.S. (dal segno): go back to the sign\n- Fine: the end\n- Coda: jump to the separate ending marked with the coda sign' },
+    instruments: { title: 'Instrument families',
+      text: 'Instruments are grouped into families by how they make their sound.\n- Woodwinds blow air across an edge or through a reed: flute, clarinet, oboe, bassoon, saxophone.\n- Brass buzz their lips into a cup-shaped mouthpiece: trumpet, French horn, trombone, euphonium, tuba.\n- Strings are bowed or plucked: violin, viola, cello, double bass, harp.\n- Percussion is struck, shaken or scraped. Some play pitches (timpani, xylophone, bells); some don\'t (snare drum, cymbals).\n\nIn each family the bigger instrument usually plays lower. High instruments read the treble clef (flute, violin, trumpet); low ones read the bass clef (tuba, trombone, cello, bassoon); the viola reads the alto clef.' },
+    transposing: { title: 'Transposing instruments',
+      text: 'Some instruments sound a different note from the one written on their music. The note the audience hears is called concert pitch. The instrument\'s name tells you what sounds when it plays a written C.\n\n- Bb instruments (clarinet, trumpet): written C sounds Bb, a major 2nd lower. To write their part, go up a major 2nd from concert pitch. The tenor sax sounds an octave lower still.\n- Eb instruments (alto sax): written C sounds Eb, a major 6th lower. Write their part a major 6th higher. The baritone sax sounds an octave lower still.\n- F instruments (French horn): written C sounds F, a perfect 5th lower. Write their part a perfect 5th higher.',
+      examples: [ex(staff('treble', 'C5 Bb4', 'Written Sounds'), 'Bb clarinet or trumpet: written C sounds Bb'), ex(staff('treble', 'C5 F4', 'Written Sounds'), 'French horn: written C sounds F')] },
+    reviewPitch: { title: 'Theory review',
+      text: 'Quick reminders before you start:\n- Treble lines E G B D F, spaces F A C E. Bass lines G B D F A, spaces A C E G.\n- Sharps go in the order F C G D A E B; flats B E A D G C F.\n- Interval number: count both notes. 2nds, 3rds, 6ths and 7ths are major or minor; unisons, 4ths, 5ths and octaves are perfect.\n- Major triad: major 3rd + minor 3rd. Minor triad: minor 3rd + major 3rd.' },
+    reviewRhythm: { title: 'Rhythm review',
+      text: 'Quick reminders before you start:\n- In 4/4: whole = 4 beats, half = 2, quarter = 1, eighth = 1/2, sixteenth = 1/4.\n- A dot adds half the note\'s value.\n- Count eighths 1 & 2 &, and sixteenths 1 e & a.\n- Time signature: top = beats in a measure, bottom = the note that gets one beat.' },
+  };
+})();

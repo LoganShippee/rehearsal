@@ -16,6 +16,11 @@
 .wb-add span { color: var(--e-muted); font-size: 12px; }
 .wb-add.wb-own { border-style: solid; border-color: var(--e-accent); background: var(--e-soft); }
 .wb-pal h3 ~ h3 { margin-top: 6px; }
+/* The Add menu's two tabs: Questions, and Starter worksheets */
+.wb-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--e-line); margin-bottom: 4px; }
+.wb-tab { flex: 1; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--e-muted); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 6px; cursor: pointer; }
+.wb-tab:hover { color: var(--e-text); }
+.wb-tab.on { color: var(--e-accent); border-bottom-color: var(--e-accent); }
 /* Folding groups in the Add menu: topics of question sets, and the teacher's saved-question folders */
 .wb-group, .wb-folder { display: flex; flex-direction: column; gap: 6px; }
 .wb-group > summary, .wb-folder > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); font-size: 14px; font-weight: 600; touch-action: manipulation; }
@@ -145,3 +150,17 @@
 .se-staff { cursor: crosshair; min-height: 140px; }
 .se-staff:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; }
 .se-hint { margin-top: 2px; }
+
+/* "My worksheets": named drafts and starter worksheets (ws-library.js, ws-starters.js). */
+.ws-btn.on { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-drafts { display: flex; flex-direction: column; gap: 8px; }
+.wb-drafts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wb-draft { display: flex; align-items: center; gap: 4px; }
+.wb-draft-open { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 10px; padding: 8px 10px; cursor: pointer; touch-action: manipulation; }
+.wb-draft-open:hover { border-color: var(--e-accent); }
+.wb-draft.on .wb-draft-open { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-draft-open b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-draft-open span { color: var(--e-muted); font-size: 12px; }
+.wb-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.wb-starters .ws-btn { font-size: 13px; padding: 6px 10px; color: var(--e-text); }
+.wb-anshint { margin-top: 8px; }

@@ -1028,6 +1028,35 @@
       if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results`);
     },
+    async getWorksheet(id) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`);
+    },
+    async copyWorksheet(id, body) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/copy`, { method: 'POST', json: body || {} });
+    },
+    async worksheetStudent(id, studentId) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/students/${encodeURIComponent(studentId)}`);
+    },
+    async downloadWorksheetCsv(id) {
+      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      const res = await liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results.csv`, { responseType: 'text' });
+      if (!res.ok) return res;
+      const fn = res.filename || 'worksheet-results.csv';
+      triggerDownload(res.text, fn, 'text/csv;charset=utf-8');
+      return { ok: true, filename: fn };
+    },
+    // The builder's drafts and saved questions, kept on the account (web/ws-library.js merges on a conflict).
+    async getWsLibrary() {
+      if (isDemoMode()) return { ok: false, error: 'Needs a signed-in Online Homework account.' };
+      return liveFetch('/api/teacher/worksheet-library');
+    },
+    async putWsLibrary(data, baseRev) {
+      if (isDemoMode()) return { ok: false, error: 'Needs a signed-in Online Homework account.' };
+      return liveFetch('/api/teacher/worksheet-library', { method: 'PUT', json: { data, baseRev } });
+    },
 
     // ---------- Practice tracks: free-practice files shared with a whole class (not graded)
     async listPracticeTracks(classId, includeArchived = false) {

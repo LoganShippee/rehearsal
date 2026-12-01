@@ -22,6 +22,7 @@ WS.symsHTML = (s, cls = 'ws-syms') => `<div class="${cls}">${WS.symParts(s).map(
 // Split the notes into measures by the time signature (no time = one measure holding everything).
 function wsMeasures(nt) {
   const n = (nt.notes || []).length, all = [...Array(n).keys()];
+  if (nt.each) return all.map(i => [i]);   // a lesson's chart of note values: one bar each, so a whole note doesn't crowd out the rest
   const m = /^(\d+)\/(\d+)$/.exec(nt.time || '');
   if (!m || !nt.durs) return [all];
   const cap = Number(m[1]) * 4 / Number(m[2]), out = [[]];
@@ -31,6 +32,25 @@ function wsMeasures(nt) {
     out[out.length - 1].push(i); used += WS.durBeats(nt.durs[i]);
   });
   return out;
+}
+
+// A lesson example's labels ("E", "1", "M3") sit in one row centered under their notes: below the staff, or
+// lower when a note (or its stem) hangs below it, so middle C's label doesn't sit on top of it.
+function wsLabelRow(el, notes, stave, texts) {
+  const bottom = sn => { let b = Math.max(...sn.getYs()); if (sn.hasStem()) { const e = sn.getStemExtents(); b = Math.max(b, e.topY, e.baseY); } return b; };
+  const y = Math.max(stave.getYForLine(4) + 26, ...notes.map(sn => bottom(sn) + 22));
+  notes.forEach((sn, k) => wsLabel(el, sn, y, texts[k]));
+}
+function wsLabel(el, sn, y, text) {
+  const svg = el.querySelector('svg');
+  if (!text || !svg) return;
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', (sn.getNoteHeadBeginX() + sn.getNoteHeadEndX()) / 2);
+  t.setAttribute('y', y);
+  t.setAttribute('text-anchor', 'middle');
+  t.setAttribute('font-family', 'Arial, sans-serif'); t.setAttribute('font-size', '13'); t.setAttribute('font-weight', 'bold');
+  t.textContent = WS.show(text);
+  svg.appendChild(t);
 }
 
 // Draws the staff and returns where things landed, so the click-to-place editor can tell what was clicked:
@@ -59,7 +79,9 @@ WS.draw = (el, nt, o = {}) => {
   const lastRow = systems[systems.length - 1], spare = (o.minWidth || 0) - sysW(lastRow);
   if (spare > 0 && lastRow.length) { const m = lastRow[lastRow.length - 1]; m.fit = m.w; m.w += spare; }   // notes keep their spacing
   // One line needs less height: the row moves up so its line sits where the stems and beams have room.
-  const W = Math.max(o.minWidth || 0, ...systems.map(sysW)) + 6, rowH = rhythm ? 80 : 120, top = rhythm ? -15 : 25, H = (rhythm ? 0 : 20) + systems.length * rowH;
+  // Lesson examples label each note underneath ("E", "1", "M3"), which needs room below the staff.
+  const labels = Array.isArray(nt.labels) && nt.labels.some(Boolean) ? nt.labels : null;
+  const W = Math.max(o.minWidth || 0, ...systems.map(sysW)) + 6, rowH = (rhythm ? 80 : 120) + (labels ? 40 : 0), top = rhythm ? -15 : 25, H = (rhythm ? 0 : 20) + systems.length * rowH;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
   r.resize(W, H);
   el.querySelector('svg')?.setAttribute('viewBox', `0 0 ${W} ${H}`);   // so it shrinks to fit narrow screens and paper
@@ -104,6 +126,7 @@ WS.draw = (el, nt, o = {}) => {
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());
+        if (labels) wsLabelRow(el, notes, stave, m.ms.map(i => labels[i]));
         mark('after', { notes });
         notes.forEach((sn, k) => { layout.notes[m.ms[k]] = { x: sn.getAbsoluteX() + 6, staff: layout.staves.length - 1 }; });
       }
@@ -112,6 +135,38 @@ WS.draw = (el, nt, o = {}) => {
   });
   return layout;
 };
+
+// ---------- lessons: the explanation a part opens with, like a page of a theory workbook.
+// lead = [{ title, text, examples: [{ notation, caption }] }] (see WS.expand). The words are plain text:
+// a blank line starts a new paragraph, and lines starting with "• " or "- " become a list.
+WS.lessonText = text => String(text || '').split(/\n\s*\n/).map(p => {
+  const lines = p.split('\n').map(s => s.trim()).filter(Boolean), isItem = s => /^[•-]\s+/.test(s);
+  // Runs of list lines become a list and the lines between them a paragraph, so "Quality:" can lead into its list.
+  const runs = [];
+  lines.forEach(s => { const last = runs[runs.length - 1]; if (last && last.list === isItem(s)) last.lines.push(s); else runs.push({ list: isItem(s), lines: [s] }); });
+  return runs.map(r => r.list ? '<ul>' + r.lines.map(s => `<li>${WS.esc(WS.show(s.replace(/^[•-]\s+/, '')))}</li>`).join('') + '</ul>'
+    : `<p>${r.lines.map(s => WS.esc(WS.show(s))).join('<br>')}</p>`).join('');
+}).join('');
+// A chart of note values, or more than 5 notes, is too small to read half-width, so it takes the whole row.
+const wsWideExample = nt => !!nt && (nt.each || (nt.notes || []).length > 5);
+// cls = the box's class; key = what ties each example's staff to its picture (data-lx="key:lesson:example").
+WS.lessonHTML = (lead, key, cls = 'ws-lesson') => (lead || []).map((l, li) => `<div class="${cls}"><div class="ws-lesson-tag">Learn it</div>
+  ${l.title ? `<h3>${WS.esc(WS.show(l.title))}</h3>` : ''}${WS.lessonText(l.text)}
+  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}><div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>`).join('');
+// Draws every lesson example inside box. find(key) gives back the lead the key was made from.
+WS.drawLessons = (box, find, width) => box.querySelectorAll('[data-lx]').forEach(el => {
+  const [key, li, xi] = el.dataset.lx.split(':'), lead = find(key), x = lead && lead[li] && lead[li].examples[xi];
+  if (!x) return;
+  WS.draw(el, x.notation, { width: width || Math.min(640, (el.clientWidth || 640) - 14) });
+  // An example has no answer to leave room for, so cut the empty space VexFlow keeps above and below the staff.
+  const svg = el.querySelector('svg'); let b;
+  try { b = svg && svg.getBBox(); } catch (e) { return; }
+  if (!b || !b.width) return;
+  const w = b.width + 12, h = b.height + 12;
+  svg.setAttribute('viewBox', `${b.x - 6} ${b.y - 6} ${w} ${h}`);
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  svg.style.width = svg.style.height = '';   // VexFlow's own fixed size would keep the old height
+});
 
 // ---------- a worksheet on screen
 const WS_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -138,11 +193,11 @@ WS.mount = (host, o) => {
   const wide = [];
   for (let i = 0; i < blocks.length; i++) {
     if (wsWide(blocks[i])) { wide[i] = true; continue; }
-    if (i + 1 < blocks.length && !wsWide(blocks[i + 1])) { i++; continue; }   // a pair
+    if (i + 1 < blocks.length && !wsWide(blocks[i + 1]) && !blocks[i + 1].lead) { i++; continue; }   // a pair (a lesson starts a new row)
     wide[i] = true;
   }
   host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') + '<div class="ws-qs">' +
-    blocks.map((b, i) => `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
+    blocks.map((b, i) => (b.lead ? WS.lessonHTML(b.lead, b.id, 'ws-lesson wide') : '') + `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
       (b.symbols ? WS.symsHTML(b.symbols) : '') +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
       '<div class="ws-fb" aria-live="polite"></div>' +
@@ -150,6 +205,7 @@ WS.mount = (host, o) => {
     '<div class="ws-foot"><button type="button" class="ws-go">' + (practice ? 'Check all' : 'Turn in') + '</button><span class="ws-score" aria-live="polite"></span></div>';
   const card = id => host.querySelector(`.ws-q[data-id="${CSS.escape(id)}"]`);
   blocks.forEach(b => { if (b.notation) { const el = card(b.id).querySelector('.ws-staff'); WS.draw(el, b.notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }); } });
+  WS.drawLessons(host, id => (blocks.find(b => b.id === id) || {}).lead);
 
   // Show what the student has picked so far on one question.
   const paint = b => {
@@ -199,17 +255,28 @@ WS.mount = (host, o) => {
     if (lock) { locked = true; host.querySelectorAll('button, input, textarea').forEach(el => { el.disabled = true; }); }
   };
 
+  // Answers the student already had (saved on this device, or their last try) go back in place.
+  // o.onChange(answers) hears every change, so homework can keep them if the page closes.
+  const changed = () => { if (o.onChange) o.onChange(answers); };
+  if (o.initial) blocks.forEach(b => {
+    const a = o.initial[b.id];
+    if (a === undefined || a === null || a === '') return;
+    if (b.type === 'choice') { if (Number.isInteger(a) && a >= 0 && a < b.options.length) { answers[b.id] = a; paint(b); } return; }
+    answers[b.id] = String(a);
+    if (b.type === 'noteName') paint(b); else { const el = card(b.id).querySelector('.ws-text'); if (el) el.value = answers[b.id]; }
+  });
+
   host.onclick = e => {
     const t = e.target.closest('button'); if (!t) return;
     const c = t.closest('.ws-q'), b = c && blocks.find(x => x.id === c.dataset.id);
-    if (b && t.classList.contains('ws-choice')) { answers[b.id] = Number(t.dataset.i); paint(b); }
-    else if (b && t.classList.contains('ws-letter')) { const a = answers[b.id] || ''; answers[b.id] = t.dataset.l + a.slice(1); paint(b); }
-    else if (b && t.classList.contains('ws-acc')) { const L = (answers[b.id] || '')[0]; if (L) { answers[b.id] = L + t.dataset.a; paint(b); } }
+    if (b && t.classList.contains('ws-choice')) { answers[b.id] = Number(t.dataset.i); paint(b); changed(); }
+    else if (b && t.classList.contains('ws-letter')) { const a = answers[b.id] || ''; answers[b.id] = t.dataset.l + a.slice(1); paint(b); changed(); }
+    else if (b && t.classList.contains('ws-acc')) { const L = (answers[b.id] || '')[0]; if (L) { answers[b.id] = L + t.dataset.a; paint(b); changed(); } }
     else if (b && t.classList.contains('ws-check')) checkOne(b);
     else if (t.classList.contains('ws-go')) finish();
   };
   host.oninput = e => {
-    const c = e.target.closest('.ws-q'); if (c && e.target.classList.contains('ws-text')) answers[c.dataset.id] = e.target.value;
+    const c = e.target.closest('.ws-q'); if (c && e.target.classList.contains('ws-text')) { answers[c.dataset.id] = e.target.value; changed(); }
   };
   return { answers, finish, showResults };
 };

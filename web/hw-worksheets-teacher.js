@@ -1,11 +1,12 @@
 'use strict';
 /* Teacher Homework tab: theory worksheets. Exposes window.HWT_WS for hw-teacher.js:
      HWT_WS.cardHTML(list, ctx)   the "Theory worksheets" card under Assignments
-     HWT_WS.act(name, btn, ctx)   open the builder, see results, archive, delete
+     HWT_WS.act(name, btn, ctx)   open the builder, results (hw-worksheets-results.js), settings, copy, archive, delete
    ctx = { api, S_STATE, escHtml, formatDateTimeShort, showToast, reload(), writable, online }.
    The builder (and the drawing code it needs) loads only when a teacher opens it. */
 (() => {
-  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js', 'ws-saved.js', 'ws-symbols.js', 'ws-suggest.js', 'ws-builder.js'];
+  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js',
+    'ws-library.js', 'ws-saved.js', 'ws-symbols.js', 'ws-suggest.js', 'ws-lessons.js', 'ws-starters.js', 'ws-builder.js', 'hw-worksheets-results.js'];
   let loading = null;
 
   function loadAssets() {
@@ -17,7 +18,7 @@
       const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s);
     });
     // In order: each file uses the one before it.
-    loading = Promise.all([add('ws.css'), add('ws-builder.css'), add('ws-print.css')]).then(() => SCRIPTS.reduce((p, f) => p.then(() => script(f)), Promise.resolve()))
+    loading = Promise.all([add('ws.css'), add('ws-builder.css'), add('ws-print.css'), add('ws-results.css')]).then(() => SCRIPTS.reduce((p, f) => p.then(() => script(f)), Promise.resolve()))
       .catch(e => { loading = null; throw e; });
     return loading;
   }
@@ -38,16 +39,21 @@
 
   function cardHTML(list, c) {
     const e = c.escHtml;
+    const SHOW = { after_try: 'answers after every try', marks: 'right/wrong after every try', last_try: 'answers after the last try', due: 'answers after the due date', never: 'answers never shown' };
     const row = w => {
       const due = w.dueAt ? `Due ${c.formatDateTimeShort(w.dueAt)}` : 'No due date';
       const tries = w.maxAttempts ? `${w.maxAttempts} ${w.maxAttempts === 1 ? 'try' : 'tries'} max` : 'Unlimited tries';
-      const done = w.studentsDone ? `${w.studentsDone} turned in · Avg ${w.avgPct}%` : 'Nobody has turned it in yet';
+      const done = w.studentsDone ? `${w.studentsDone} turned in · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : 'Nobody has turned it in yet';
+      const extra = [SHOW[w.showAnswers], w.latePolicy === 'lock' ? 'closes at the due date' : '', w.published === false ? 'hidden from students' : ''].filter(Boolean).join(' · ');
       return `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25)">
         <div><b>${e(w.title)}</b>${w.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
-          <div class="muted small">${e(due)} · ${e(tries)} · ${w.perStudent ? 'Own questions each' : 'Same for everyone'}</div>
+          <div class="muted small">${e(due)} · ${e(tries)} · ${w.perStudent ? 'Own questions each' : 'Same for everyone'}${extra ? ' · ' + e(extra) : ''}</div>
           <div class="muted small">${e(done)}</div></div>
         <div class="row">
           <button type="button" class="btn small" data-hwt="ws-results" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Results</button>
+          <button type="button" class="btn small" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
+          <button type="button" class="btn small" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
+          <button type="button" class="btn small" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
           <button type="button" class="btn small" data-hwt="${w.archivedAt ? 'ws-restore' : 'ws-archive'}" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>${w.archivedAt ? 'Restore' : 'Archive'}</button>
           <button type="button" class="btn small danger" data-hwt="ws-delete" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Delete</button>
         </div></div>`;
@@ -62,12 +68,25 @@
     </div>`;
   }
 
-  async function openBuilder(c) {
+  // WS only exists once the builder files have loaded, which closing the popup early can beat.
+  const flushLibrary = () => globalThis.WS?.library?.flush();
+
+  // The teacher's drafts and saved folders follow them to every device. A slow server never holds up the
+  // builder: after a few seconds it opens with what this device has, and the sync finishes in the background.
+  function connectLibrary(c) {
+    const remote = c.online ? { get: () => c.api.getWsLibrary(), put: (d, r) => c.api.putWsLibrary(d, r) } : null;
+    const done = WS.library.connect(remote, c.S_STATE.me?.teacher?.id || '').catch(() => null);
+    return Promise.race([done, new Promise(ok => setTimeout(ok, 4000))]);
+  }
+
+  async function openBuilder(c, startWith, m) {
     const cls = c.S_STATE.classes.find(x => x.id === c.S_STATE.selectedClassId);
-    const m = overlay('<div class="muted" style="padding:20px">Opening the builder…</div>');
+    m = m || overlay('<div class="muted" style="padding:20px">Opening the builder…</div>', flushLibrary);
     try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
+    await connectLibrary(c);
     m.body.innerHTML = `<div class="hwt-ws-for muted small">Assigning to <b>${c.escHtml(cls?.name || 'this class')}</b></div><div id="hwt-ws-builder"></div>`;
     WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), {
+      startWith,
       onAssign: async payload => {
         const res = await c.api.createWorksheet(c.S_STATE.selectedClassId, payload);
         if (!res?.ok) return { error: res?.error || 'Could not assign this worksheet.' };
@@ -78,21 +97,40 @@
     });
   }
 
-  async function showResults(id, c) {
-    const m = overlay('<div class="muted" style="padding:20px">Loading results…</div>');
-    const res = await c.api.worksheetResults(id);
-    if (!res?.ok) { m.body.innerHTML = `<div style="padding:20px">${c.escHtml(res?.error || 'Could not load results.')}</div>`; return; }
-    const e = c.escHtml, rows = res.students || [];
-    m.body.innerHTML = `<h3 style="margin:0 0 4px">${e(res.worksheet.title)}</h3>
-      <div class="muted small" style="margin-bottom:10px">${rows.length} student${rows.length === 1 ? '' : 's'} turned it in.</div>
-      ${rows.length ? `<table class="hwt-ws-table"><thead><tr><th>Student</th><th>Tries</th><th>Best</th><th>Latest</th><th>Last turned in</th></tr></thead><tbody>${rows.map(s =>
-        `<tr><td>${e(s.name)}</td><td>${s.attempts}</td><td>${s.bestPct}%</td><td>${s.lastPct}%</td><td>${e(c.formatDateTimeShort(s.lastAt))}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  // Opens an assigned worksheet's questions and settings as a new draft in the builder.
+  async function openCopy(id, c, m) {
+    m.body.innerHTML = '<div class="muted" style="padding:20px">Opening a copy…</div>';
+    const res = await c.api.getWorksheet(id);
+    if (!res?.ok || !res.sheet) { m.body.innerHTML = `<div style="padding:20px">${c.escHtml(res?.error || 'Could not open this worksheet.')}</div>`; return; }
+    const w = res.worksheet;
+    openBuilder(c, { sheet: res.sheet, title: `${w.title} (copy)`, settings: w }, m);
+  }
+
+  // The results popup (hw-worksheets-results.js) and the screens it leads to share one popup; its buttons land here.
+  async function popup(c, first) {
+    const m = overlay('<div class="muted" style="padding:20px">Loading…</div>', flushLibrary);
+    try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load this. Check your connection and try again.</div>'; return; }
+    const R = window.HWT_WSR;
+    let fromResults = false;
+    const go = (a, t) => {
+      const id = t.dataset.id;
+      if (a === 'results') { fromResults = true; return R.results(id, c, m); }
+      if (a === 'student') return R.student(id, t.dataset.stu, c, m, fromResults);
+      if (a === 'try') return m.pickTry && m.pickTry(Number(t.dataset.k));
+      if (a === 'settings') return R.settings(id, c, m);
+      if (a === 'copy') return R.copy(id, c, m);
+      if (a === 'open-copy') return openCopy(id, c, m);
+      if (a === 'csv') return c.api.downloadWorksheetCsv(id).then(r => { if (r && r.ok === false) c.showToast(r.error || 'Could not download the spreadsheet.'); });
+    };
+    m.el.addEventListener('click', ev => { const t = ev.target.closest('[data-wsr]'); if (t && m.el.contains(t)) go(t.dataset.wsr, t); });
+    go(first.a, first.t);
   }
 
   async function act(name, btn, c) {
     const id = btn.dataset.id;
     if (name === 'ws-build') return openBuilder(c);
-    if (name === 'ws-results') return showResults(id, c);
+    const toPopup = { 'ws-results': 'results', 'ws-student': 'student', 'ws-settings': 'settings', 'ws-copy': 'copy', 'ws-open-copy': 'open-copy' }[name];
+    if (toPopup) return popup(c, { a: toPopup, t: btn });
     if (name === 'ws-archive' || name === 'ws-restore') {
       const res = await c.api.updateWorksheet(id, { archived: name === 'ws-archive' });
       if (!res?.ok) { c.showToast(res?.error || 'Could not update this worksheet.'); return; }

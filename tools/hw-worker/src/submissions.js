@@ -10,6 +10,7 @@ import {
 } from './util.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { assertClassTeacherWritable, assertTeacherWritable } from './billing.js';
+import { worksheetGradebook } from './worksheets.js';
 
 const VALID_NOTE_STATUSES = new Set(['ok', 'timing', 'pitch', 'wrong', 'missed']);
 const MAX_NOTES = 2000;
@@ -671,11 +672,23 @@ export async function handleGetGradebook(request, env, auth, classId) {
     arr.push(s);
   }
 
+  // Theory worksheets sit in the same gradebook: their own columns, scored by the try the teacher picked.
+  const wsg = await worksheetGradebook(env, classId);
+
   const now = nowMs(env);
   const studentRows = students.map(st => {
     const cells = {};
     let scoreSum = 0;
     let scoreCount = 0;
+
+    for (const w of wsg.columns) {
+      const c = wsg.cell(st.id, w.id);
+      if (c) { scoreSum += c.score; scoreCount++; }
+      cells[w.id] = {
+        status: c ? 'graded' : 'missing', score: c ? c.score : null, attempts: c ? c.attempts : 0, late: !!c?.late,
+        hasFlags: false, submissionId: null, submittedAt: c ? c.submittedAt : null, audioAvailable: false, overridden: false, worksheet: true,
+      };
+    }
 
     for (const a of assignments) {
       const list = byPair.get(`${st.id}:${a.id}`) || [];
@@ -747,7 +760,8 @@ export async function handleGetGradebook(request, env, auth, classId) {
       maxAttempts: a.max_attempts,
       gradePolicy: a.grade_policy,
       published: !!a.published,
-    })),
+      sortAt: Number(a.due_at ?? a.created_at),
+    })).concat(wsg.columns).sort((x, y) => x.sortAt - y.sortAt),
     students: studentRows,
   }, 200, request, env);
 }
@@ -935,15 +949,17 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
   const students = studentsRes?.results || [];
 
   let assignments = [];
+  // A worksheet id works as the filter too (worksheets live in their own table).
+  const wsg = await worksheetGradebook(env, classId, filterAssignmentId || null);
   if (filterAssignmentId) {
     const one = await env.DB.prepare(
       'SELECT id, title, type, grade_policy FROM assignments WHERE id = ? AND class_id = ? AND archived_at IS NULL'
     ).bind(filterAssignmentId, classId).first();
-    if (!one) return errResponse('Assignment not found', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
-    assignments = [one];
+    if (!one && !wsg.columns.length) return errResponse('Assignment not found', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
+    assignments = one ? [one] : [];
   } else {
     const aRes = await env.DB.prepare(
-      `SELECT id, title, type, grade_policy
+      `SELECT id, title, type, grade_policy, due_at, created_at
        FROM assignments
        WHERE class_id = ? AND archived_at IS NULL
        ORDER BY COALESCE(due_at, created_at) ASC, created_at ASC`
@@ -977,38 +993,47 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
     arr.push(s);
   }
 
+  // One column list for recordings and worksheets, each knowing how to score a student.
+  const columns = assignments.map(a => ({
+    title: a.title, sortAt: Number(a.due_at ?? a.created_at ?? 0),
+    result(st) {
+      const list = byPair.get(`${st.id}:${a.id}`) || [];
+      const chosen = pickGradedSubmission(list, a.grade_policy);
+      return { score: chosen ? effectiveSubmissionScore(chosen) : null, attempts: list.length, comment: chosen?.teacher_comment || '' };
+    },
+  })).concat(wsg.columns.map(w => ({
+    title: w.title, sortAt: w.sortAt,
+    result(st) { const c = wsg.cell(st.id, w.id); return { score: c ? c.score : null, attempts: c ? c.attempts : 0, comment: c?.late ? 'Late' : '' }; },
+  }))).sort((x, y) => x.sortAt - y.sortAt);
+
   const lines = [];
   if (filterAssignmentId) {
-    const a = assignments[0];
+    const a = columns[0];
     lines.push([
       'Student', 'Part', 'Email', a.title, 'Attempts', 'Comment',
     ].map(csvCell).join(','));
 
     for (const st of students) {
-      const list = byPair.get(`${st.id}:${a.id}`) || [];
-      const chosen = pickGradedSubmission(list, a.grade_policy);
-      const score = chosen ? effectiveSubmissionScore(chosen) : null;
+      const r = a.result(st);
       lines.push([
         st.display_name,
         st.part || '',
         st.email || '',
-        score === null ? '' : score,
-        list.length,
-        chosen?.teacher_comment || '',
+        r.score === null ? '' : r.score,
+        r.attempts,
+        r.comment,
       ].map(csvCell).join(','));
     }
   } else {
     lines.push([
-      'Student', 'Part', 'Email', ...assignments.map(a => a.title), 'Average (%)',
+      'Student', 'Part', 'Email', ...columns.map(a => a.title), 'Average (%)',
     ].map(csvCell).join(','));
 
     for (const st of students) {
       let scoreSum = 0;
       let scoreCount = 0;
-      const cells = assignments.map(a => {
-        const list = byPair.get(`${st.id}:${a.id}`) || [];
-        const chosen = pickGradedSubmission(list, a.grade_policy);
-        const score = chosen ? effectiveSubmissionScore(chosen) : null;
+      const cells = columns.map(a => {
+        const score = a.result(st).score;
         if (score !== null) {
           scoreSum += score;
           scoreCount++;
