@@ -569,6 +569,7 @@ function tourClosePopovers() {
   if (P.winMenu) { P.winMenu = false; P.appPick = null; renderWinMenu(); }
   if (P.tools.timer) { delete P.tools.timer; renderTools(); }
   if (P.dockMore) { P.dockMore = false; renderDock(); }
+  if (P.lookOpen) { P.lookOpen = false; renderLook(); }
   document.querySelectorAll('.sp-grmenu').forEach(el => el.remove());
   $('#bug-modal[data-tour-demo="1"]')?.remove();
 }
@@ -660,13 +661,14 @@ const FEATURE_GUIDES = [
         delay: 90,
         sel: '[data-sr="grade"]', fallback: '.sr-host',
         title: 'Grade & Listen Back',
-        body: 'Click Grade to sing, or tap the space bar along with the example. When finished, use Listen back to review your take.',
+        body: 'Click Grade ▾ and pick Microphone to sing it (rhythm and pitch) or Tap rhythm to tap along with the space bar or screen. When finished, use Listen back to review your take. Grading works on 1-line examples.',
       },
     ],
   },
   {
     id: 'extapps',
     cat: 'Workspace',
+    nativeOnly: true, // other apps' windows only exist in the Mac app
     icon: 'ico:app',
     title: 'External Apps & Floating Agenda Bar',
     summary: 'Switch to another app on your computer while Rehearsal stays on top as a small agenda bar, or pin apps as workspace tabs.',
@@ -842,7 +844,7 @@ const FEATURE_GUIDES = [
     cat: 'Classroom',
     icon: 'ico:edit',
     title: 'Edit Class & Agenda',
-    summary: 'Edit the class title, warm-up, and agenda right on the Present screen, and drag agenda items to reorder them.',
+    summary: 'Edit the class name, agenda and announcements right on the Present screen, and drag agenda items to reorder them.',
     tips: [
       'Click Edit class in the toolbar to edit directly on screen without opening App settings.',
       'Double-click the class name, subtitle, an agenda step or the notes to change just that one (Enter saves, Esc cancels).',
@@ -869,9 +871,138 @@ const FEATURE_GUIDES = [
         delay: 80,
         sel: '#p-title', fallback: '.p-head',
         title: 'Editing the Class Header',
-        body: 'You can also edit the class name, subtitle, and warm-up right here. Click Edit class again in the toolbar when you are done.',
+        body: 'You can also edit the class name, subtitle and this period\'s times right here. Click Edit class again in the toolbar when you are done. (The warm-up is changed on the Text tab: just click its text.)',
       },
     ],
+  },
+  {
+    id: 'text',
+    cat: 'Classroom',
+    icon: 'ico:warmup',
+    title: 'Text Tab, Agenda Tab & Side Panel Size',
+    summary: 'Write the warm-up in a text box like Canva, show the agenda big on the main screen, and set how large the side panel text is.',
+    tips: [
+      'Click the text on the Text tab to type. Select words to change their size, color, highlight or style.',
+      'Need more text boxes? ＋ Open → Text opens a new one in its own window each time. Pin one to keep it as a class tab.',
+      'Press the pin on the Agenda card to show the agenda as its own big tab. Its ✕ puts it away again. If you remove the Text or Agenda tab, ＋ Open brings it back.',
+      'Use A− and A+ at the bottom of the side panel to change its text size. Auto makes it grow as you drag the panel wider.',
+    ],
+    steps: [
+      {
+        setup: () => { tourClosePopovers(); const ctx = context(now()); if (ctx.cls) { P.stageSel[ctx.key] = 'warmup'; P.stageKey = ''; tick(); } },
+        delay: 120,
+        sel: '.warmup.board', fallback: '#stage-tabs',
+        title: 'The Text Tab',
+        body: 'Click the text and type, the way you would in a document. Select words to change their size, color, highlight or style with the bar that appears at the bottom while you type. It saves as you go.',
+      },
+      {
+        setup: () => { tourClosePopovers(); },
+        delay: 80,
+        sel: '[data-action="agenda-big"]', fallback: '#p-side',
+        title: 'Agenda as a Big Tab',
+        body: 'The pin shows the agenda as its own tab on the main screen, with Back and Next buttons big enough for students to follow from across the room.',
+      },
+      {
+        setup: () => { tourClosePopovers(); },
+        delay: 80,
+        sel: '.side-size', fallback: '#p-side',
+        title: 'Side Panel Text Size',
+        body: 'Make the agenda, notes and announcements bigger or smaller. Drag the edge of the side panel to make it wider or narrower; double-click that edge to hide it.',
+      },
+    ],
+  },
+  {
+    id: 'board',
+    cat: 'Classroom',
+    icon: 'ico:board',
+    title: 'Board, Points & Random Picker',
+    summary: 'Draw on music paper, keep team points and pick students at random, each in a window you can move, resize or pin as a class tab.',
+    tips: [
+      'Board: pick staff, treble, bass, grand staff, grid or blank paper, then draw with pen, highlighter or eraser.',
+      'Points: add teams and click + or − to score. Random: paste your roster once, then pick a name.',
+      'Pin any of these windows to keep it as a tab for this class, drawings and scores included.',
+    ],
+    steps: [
+      {
+        setup: () => { tourClosePopovers(); tourEnsureTempWin('__tour_draw', { kind: 'draw' }, { x: 0.2, y: 0.1, w: 0.6, h: 0.72 }); },
+        delay: 140,
+        sel: '.win[data-win="__tour_draw"]', fallback: '[data-dock-id="board"]',
+        title: 'The Board',
+        body: 'Click Board in the toolbar for music paper you can draw on. Change the paper, pen color and size at the top, and use Undo or Clear to start over.',
+      },
+      {
+        setup: () => { tourClosePopovers(); tourEnsureTempWin('__tour_draw', { kind: 'draw' }, { x: 0.2, y: 0.1, w: 0.6, h: 0.72 }); },
+        delay: 90,
+        sel: '.win[data-win="__tour_draw"] .win-bar', fallback: '.win[data-win="__tour_draw"]',
+        title: 'Move, Resize & Pin',
+        body: 'Drag the title bar to move the window, drag a corner to resize it, or use the pin to keep it as a tab for this class. Points and Random work the same way.',
+      },
+    ],
+  },
+  {
+    id: 'classlook',
+    cat: 'Classroom',
+    icon: 'ico:look',
+    title: 'Class Look, Automations & Copy / Paste',
+    summary: 'Give each class its own colors and background picture, make things happen on their own during class, and copy tabs or agendas between classes.',
+    tips: [
+      'Turn on Edit class, then use Look & background to pick colors, a theme and a picture.',
+      'Automations runs steps on a timeline: switch tabs, move the agenda or show a signal at a set time in class.',
+      'Copy / paste: tick tabs, agenda, Text tab or look, press Copy, switch class, press Paste.',
+    ],
+    steps: [
+      {
+        setup: () => { tourClosePopovers(); P.editMode = true; P.lookOpen = true; P.sideKey = P.stageKey = ''; renderDock(); tick(); renderLook(); },
+        delay: 140,
+        sel: '#look-panel', fallback: '[data-dock-id="editmode"]',
+        title: 'Look & Background',
+        body: 'Pick a color theme or a background picture for this class. Dimming keeps text easy to read over a busy picture.',
+      },
+      {
+        setup: () => { tourClosePopovers(); P.editMode = true; P.sideKey = P.stageKey = ''; renderDock(); tick(); },
+        delay: 100,
+        sel: '[data-action="auto-open"]', fallback: '[data-dock-id="editmode"]',
+        title: 'Automations & Copy / Paste',
+        body: 'Automations opens this class\'s timeline. Copy / paste, next to it, moves tabs, agendas, warm-ups and looks from one class to another. Click Edit class in the toolbar when you are done.',
+      },
+    ],
+  },
+  {
+    id: 'games',
+    cat: 'Music',
+    icon: 'ico:scan',
+    title: 'Scan & Fix and Games',
+    // Scan & fix is everywhere; the Mac/Windows apps leave the two games to the web version.
+    get summary() { return 'Scan & fix turns a PDF or photo of sheet music into a score you can play.' + (IS_NATIVE ? ' The reading games Rhythm Rush and Solfege Rocket are in the web version.' : ' Rhythm Rush and Solfege Rocket are reading games for students.'); },
+    get tips() {
+      return [
+        IS_NATIVE ? 'Open ＋ Open and pick Scan & fix. For Rhythm Rush and Solfege Rocket, use the web version of Rehearsal.' : 'Open ＋ Open and pick Scan & fix, Rhythm Rush or Solfege Rocket.',
+        'Scan & fix marks measures that look wrong, so you can check and fix them before saving the score.',
+      ];
+    },
+    steps: [
+      {
+        setup: () => { tourClosePopovers(); P.winMenu = true; renderWinMenu(); renderDock(); },
+        delay: 140,
+        sel: '[data-action="wm-scan"]', fallback: '.win-menu',
+        title: 'Scan & Fix and Games',
+        get body() { return IS_NATIVE ? 'Scan & fix is in the ＋ Open menu and opens in its own window.' : 'Scan & fix, Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.'; },
+      },
+    ],
+  },
+  {
+    id: 'homework',
+    cat: 'Online Homework',
+    icon: 'ico:users',
+    title: 'Online Homework & Worksheets',
+    summary: 'Give students sight-reading, score or theory worksheet homework they do at home, then see their grades in the Gradebook.',
+    tips: [
+      'Open App settings → Homework to create a class. Students join with its 6-character Class Code and their own student code.',
+      '+ Assign Homework sends Sight Reading, Score Practice, Audio-Only or a Theory Worksheet to one or several classes.',
+      '+ Build a worksheet makes a theory worksheet, or start from one of the ready-made starter worksheets.',
+      'The Gradebook shows every student\'s work: listen back, change a grade, leave a comment, or download a spreadsheet.',
+    ],
+    steps: [],
   },
   {
     id: 'bug',
@@ -899,7 +1030,7 @@ const FEATURE_GUIDES = [
 ];
 function helpTutorialsCard() {
   const q = (P.helpSearch || '').trim().toLowerCase();
-  const list = FEATURE_GUIDES.filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
+  const list = FEATURE_GUIDES.filter(g => !(g.nativeOnly && !IS_NATIVE) && !(g.webOnly && IS_NATIVE)).filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
   return `<div class="card help-card" id="settings-help">
     <div class="card-head">
       <h2>Tutorials</h2>
@@ -919,9 +1050,9 @@ function helpTutorialsCard() {
         </summary>
         <div class="help-body">
           <ul>${g.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-          <div class="help-acts">
+          ${g.steps.length ? `<div class="help-acts">
             <button class="btn small primary" data-action="feature-tour" data-fid="${g.id}">Show me →</button>
-          </div>
+          </div>` : ''}
         </div>
       </details>`).join('') : '<div class="empty">No matching tutorials found.</div>'}
     </div>

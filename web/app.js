@@ -888,7 +888,7 @@ function resKind(r) {
   if (/canva\.com/.test(u)) return 'canva';
   return 'web';
 }
-const KIND_ICON = { files: 'ico:folder', cal: 'ico:events', prog: 'ico:gauge', points: 'ico:points', random: 'ico:random', draw: 'ico:board', tuner: 'ico:tuner', metro: 'ico:metro', sight: 'ico:sight', score: 'ico:score', slides: 'ico:slides', doc: 'ico:doc', sheet: 'ico:sheet', form: 'ico:form', drive: 'ico:folder', youtube: 'ico:youtube', canva: 'ico:look', web: 'ico:web', pdf: 'ico:file', image: 'ico:image', video: 'ico:video', audio: 'ico:audio', file: 'ico:attach', missing: 'ico:warn' };
+const KIND_ICON = { files: 'ico:folder', cal: 'ico:events', prog: 'ico:gauge', points: 'ico:points', random: 'ico:random', draw: 'ico:board', note: 'ico:warmup', tuner: 'ico:tuner', metro: 'ico:metro', sight: 'ico:sight', score: 'ico:score', slides: 'ico:slides', doc: 'ico:doc', sheet: 'ico:sheet', form: 'ico:form', drive: 'ico:folder', youtube: 'ico:youtube', canva: 'ico:look', web: 'ico:web', pdf: 'ico:file', image: 'ico:image', video: 'ico:video', audio: 'ico:audio', file: 'ico:attach', missing: 'ico:warn' };
 const isGoogle = r => /google\.com/.test(r.url || '');
 
 // ============================================================ render root
@@ -1518,11 +1518,11 @@ function updateClassBody(ctx, t) {
   if (isAppTab && !activeExtApp) sel = 'warmup';
   // warm-up tab removed for this class: show the first tab instead
   if (sel === 'agenda' && !cls.agendaTab) sel = 'warmup';
-  if (!activeExtApp && cls.hideWarmup && sel !== 'agenda' && !cls.resources.some(r => r.id === sel)) sel = cls.resources[0]?.id || 'warmup';
+  if (!activeExtApp && cls.hideWarmup && sel !== 'agenda' && !cls.resources.some(r => r.id === sel)) sel = cls.resources[0]?.id || (cls.agendaTab ? 'agenda' : 'warmup');
   const res = activeExtApp ? null : cls.resources.find(r => r.id === sel);
   const pinnedSig = IS_NATIVE ? pinnedApps().map(p => [appKey(p), p.app, !!p.appIcon]) : [];
   const dockSig = activeExtApp ? [activeAppKey, P.dockedApp?.status || '', P.dockedApp?.title || '', isAppPinned(activeExtApp)] : null;
-  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, !!cls.agendaTab, pinnedSig, dockSig]);
+  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, !!cls.agendaTab, cls.tabPlace || null, pinnedSig, dockSig]);
   if (stageKey !== P.stageKey && !ieFocused('#stage-content')) {
     const prevStageId = P.lastStageId;
     P.lastStageId = sel;
@@ -1539,9 +1539,7 @@ function updateClassBody(ctx, t) {
     const isPresenting = isSlides && res.mode === 'present';
     $('#stage-tabs').innerHTML = `
       <div class="stage-tabs-scroll">
-        ${cls.hideWarmup ? '' : `<span class="tabwrap"><button class="${!res && !activeExtApp && sel !== 'agenda' ? 'on' : ''}" data-action="stage" data-id="warmup">${iconOn('tabs') ? icoSp(icoCfg().kind?.warmup ?? 'ico:warmup') : ''}Text</button><button class="tab-x" data-action="warmup-hide" title="Remove the Text tab from this class">${IC('ico:close')}</button></span>`}
-        ${agendaTabHTML(cls, sel)}
-        ${stageTabsHTML(cls, res)}
+        ${stageTabsHTML(cls, activeExtApp ? '' : res ? res.id : sel === 'agenda' ? 'agenda' : 'warmup')}
         ${IS_NATIVE ? stageExternalAppTabsHTML(activeAppKey) : ''}
       </div>
       <div class="stage-tabs-end">
@@ -3293,11 +3291,11 @@ const A = {
   },
   'tab-group': el => { P.groupMenu = P.groupMenu === el.dataset.id ? null : el.dataset.id; renderGroupMenu(); },
   'group-out': el => {
-    const c = ieClass(); if (!c) return; const r = c.cls.resources.find(x => x.id === el.dataset.id); if (!r) return;
-    const members = c.cls.resources.filter(x => x.group === r.group); delete r.group;
-    const list = c.cls.resources, last = members.filter(x => x !== r).pop();
+    const c = ieClass(); if (!c) return; const list = tabItems(c.cls), r = list.find(x => x.id === el.dataset.id); if (!r) return;
+    const members = list.filter(x => x.group === r.group); delete r.group;
+    const last = members.filter(x => x !== r).pop();
     if (last) { list.splice(list.indexOf(r), 1); list.splice(list.indexOf(last) + 1, 0, r); }
-    tidyGroups(c.cls); save(); P.stageKey = ''; renderGroupMenu();
+    setTabItems(c.cls, list); tidyGroups(c.cls); save(); P.stageKey = ''; renderGroupMenu();
   },
   'group-rename': el => {
     const c = ieClass(); if (!c) return; const g = (c.cls.groups || []).find(x => x.id === el.dataset.id); if (!g) return;
@@ -3306,7 +3304,7 @@ const A = {
   },
   'group-dissolve': el => {
     const c = ieClass(); if (!c) return;
-    for (const r of c.cls.resources) if (r.group === el.dataset.id) delete r.group;
+    for (const r of [...c.cls.resources, ...Object.values(c.cls.tabPlace || {})]) if (r.group === el.dataset.id) delete r.group;
     tidyGroups(c.cls); P.groupMenu = null; renderGroupMenu(); save(); P.stageKey = '';
   },
   'backup-now': async () => { const r = await fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }); toast(r.ok ? 'Backup saved.' : 'Could not make a backup.'); loadBackups(); },
@@ -3324,7 +3322,11 @@ const A = {
     cls.hideWarmup = true; if (prevSel === 'warmup') delete P.stageSel[c.key]; save(); P.stageKey = '';
     undoToast(`Hid the Text tab from ${cls.name}.`, () => { cls.hideWarmup = false; if (prevSel === 'warmup') P.stageSel[c.key] = 'warmup'; save(); P.stageKey = ''; });
   },
-  'warmup-show': () => { const c = ieClass() || null, cls = c?.cls || selClass(); if (!cls) return; cls.hideWarmup = false; save(); P.stageKey = ''; if (VIEW !== 'present') renderEditor(); },
+  'warmup-show': () => {
+    const c = ieClass() || null, cls = c?.cls || selClass(); if (!cls) return; cls.hideWarmup = false;
+    if (c && P.winMenu) { P.stageSel[c.key] = 'warmup'; P.winMenu = false; renderWinMenu(); renderDock(); } // from ＋ Open: show it right away
+    save(); P.stageKey = ''; if (VIEW !== 'present') renderEditor();
+  },
   'res-remove': el => {
     const c = context(now()), cls = c.cls; if (!cls) return;
     const idx = cls.resources.findIndex(x => x.id === el.dataset.id), r = idx >= 0 ? cls.resources[idx] : null; if (!r) return;
@@ -3766,8 +3768,8 @@ window.__companionState = on => { if (!on && P.companion) { P.companion = null; 
 // Apps menu in Companion HUD opens on deliberate click (no accidental 240 ms hover hijack)
 
 const TOUR_STEPS = [
-  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock', title: '1. Edit Class', body: 'Click Edit class to change the class name, warm-up, agenda, or class colors right on the Present screen. You can also double-click the class name, an agenda step or the notes to change just that.' },
-  { sel: '[data-dock-id="window"]', fallback: '#p-dock', title: '2. Open Windows (＋ Open)', body: 'Click ＋ Open to launch Sight Reading, Score Practice, the Files browser, web pages, Piano, Tuner, Metronome, or switch to External Apps.' },
+  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock', title: '1. Edit Class', body: 'Click Edit class to change the class name, agenda, announcements or class colors right on the Present screen. You can also double-click the class name, an agenda step or the notes to change just that. To change the warm-up, just click the text on the Text tab.' },
+  { sel: '[data-dock-id="window"]', fallback: '#p-dock', title: '2. Open Windows (＋ Open)', get body() { return `Click ＋ Open for Sight Reading, Score Practice, Scan & fix, Files, web pages, YouTube, Calendar, Progress, Piano, Recorder, the Solfege board, Text boxes${IS_NATIVE ? ', or to switch to another app on your computer' : ', Rhythm Rush and Solfege Rocket'}.`; } },
   { sel: '.win[data-win="__tour_win"] .win-bar', fallback: '.win[data-win="__tour_win"]', sampleWin: true, title: '3. Pin & Arrange Windows', body: 'Every floating window has a Pin button to save it as a tab for this class, plus Tile and Maximize buttons to arrange your screen.' },
   { sel: '#p-dock .dock-more', fallback: '#p-dock', title: '4. Customize the Toolbar (⋯)', body: 'Click ⋯ → Customize toolbar to add, hide, or drag toolbar buttons into your own order, change the toolbar color, or open Report a Bug.' },
   { sel: '[data-dock-id="edit"]', fallback: '#p-dock', title: '5. App Settings & Tutorials', body: 'Click App settings to edit your classes, bell schedules, files, and settings. If you want to learn more, check out App settings → Tutorials anytime, or just close this and explore!' },

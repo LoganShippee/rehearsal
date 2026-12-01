@@ -98,11 +98,25 @@ function boardFit(el) {
 }
 function boardFitAll() { document.querySelectorAll('[data-board]').forEach(boardFit); }
 const boardClass = () => context(now()).cls;
-const boardBox = () => document.querySelector('#stage-content [data-board]');
+// Several text boxes can be open at once (the Text tab and Text windows), so the toolbar works on the one it sits in,
+// and the selection and size box follow the one typed in last.
+let boardCur = null;
+document.addEventListener('focusin', e => { const b = e.target.closest?.('[data-board]'); if (b) boardCur = b; });
+const boardBox = el => el?.closest?.('.board')?.querySelector('[data-board]') || (boardCur?.isConnected ? boardCur : document.querySelector('#stage-content [data-board]'));
+const boardNoteHost = box => box?.closest('.wg-host[data-wg="note"]');
+// A Text window keeps its own words, size and columns; the Text tab keeps them on the class.
+const boardOwner = box => { const h = boardNoteHost(box); return h ? noteState(h) : boardClass(); };
 // The text is read right away (a class switch could remove the editor any moment); only the saving waits.
 // Formatting too long to keep is dropped, and the plain text stays.
 let boardTimer = 0;
 function boardSave(el) {
+  const nh = boardNoteHost(el);
+  if (nh) {
+    const st = noteState(nh), text = el.innerText.trim(), html = text ? boardClean(el.innerHTML) : '';
+    st.html = html.length < 20000 ? html : esc(text).replace(/\n/g, '<br>');
+    clearTimeout(boardTimer); boardTimer = setTimeout(save, 300);
+    boardFit(el); return;
+  }
   const cls = boardClass(); if (!cls) return;
   const text = el.innerText.replace(/ /g, ' ').trim(), html = text ? boardClean(el.innerHTML) : '';
   cls.warmup = text;
@@ -113,22 +127,24 @@ function boardSave(el) {
 // Each tick: the text steps aside while Annotate is drawing (so the pen works over it), and copies of it in floating
 // windows are updated in place, so typing never reloads the other windows.
 function boardTick(ctx) {
-  const box = boardBox();
-  if (box) {
-    const inking = !!(P.ink.on && !P.ink.interact);
+  const inking = !!(P.ink.on && !P.ink.interact);
+  document.querySelectorAll('[data-board]').forEach(box => {
     if ((box.contentEditable === 'true') === inking) { box.contentEditable = inking ? 'false' : 'true'; if (inking && document.activeElement === box) box.blur(); }
-  }
-  const wins = document.querySelectorAll('.win-body .board-text');
+  });
+  const wins = document.querySelectorAll('.win-body .board-text:not([data-board])');   // windows that show the class's Text tab
   const h = wins.length ? (ctx.cls && boardHTML(ctx.cls)) || 'Welcome!' : '';
   wins.forEach(w => { if (w._h !== h) { w.innerHTML = h; w._h = h; } });
   const fs = document.querySelector('.ag-ctl [data-action="stage-max"]'), lbl = P.stageMax ? 'Exit full screen' : 'Full screen';
   if (fs && fs.dataset.lbl !== lbl) { fs.dataset.lbl = lbl; fs.innerHTML = `${IC(P.stageMax ? 'ico:restore' : 'ico:maximize')} ${lbl}`; }
 }
-function boardSet(k, v) {
-  const cls = boardClass(); if (!cls) return;
+function boardSet(k, v, box = boardBox()) {
+  const cls = boardOwner(box); if (!cls) return;
   cls[k] = v; save();
-  document.querySelectorAll('.board').forEach(b => b.setAttribute('style', boardStyle(cls)));
-  const n = document.querySelector('[data-action="board-cols"]'); if (n) n.textContent = 'Columns: ' + (cls.boardCols || 1);
+  const boards = boardNoteHost(box) ? [box.closest('.board')] : [...document.querySelectorAll('.board')].filter(b => !boardNoteHost(b));
+  boards.forEach(b => {
+    b.setAttribute('style', boardStyle(cls));
+    const n = b.querySelector('[data-action="board-cols"]'); if (n) n.textContent = 'Columns: ' + (cls.boardCols || 1);
+  });
   boardFitAll(); boardSync();
 }
 
@@ -148,17 +164,17 @@ function boardRestore(box) {
   if (boardRange && box.contains(boardRange.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(boardRange); }
 }
 function boardSizeNow(box, el) {
-  const cls = boardClass(), whole = BOARD_BASE * ((cls && cls.boardSize) || 1);
+  const cls = boardOwner(box), whole = BOARD_BASE * ((cls && cls.boardSize) || 1);
   if (!el || el === box) return Math.round(whole);
   return Math.round(whole * parseFloat(getComputedStyle(el).fontSize) / parseFloat(getComputedStyle(box).fontSize));
 }
 // With words selected, only they change size; with nothing selected, the whole text does.
-function boardSizeTo(n) {
-  const box = boardBox(), cls = boardClass(); if (!box || !cls) return;
+function boardSizeTo(n, box = boardBox()) {
+  const cls = boardOwner(box); if (!box || !cls) return;
   n = clamp(Math.round(n) || BOARD_BASE, 8, 200);
   boardRestore(box);
   const s = getSelection(), r = s.rangeCount ? s.getRangeAt(0) : null;
-  if (!r || r.collapsed || !box.contains(r.commonAncestorContainer)) { boardSet('boardSize', clamp(n / BOARD_BASE, 0.4, 2.5)); return; }
+  if (!r || r.collapsed || !box.contains(r.commonAncestorContainer)) { boardSet('boardSize', clamp(n / BOARD_BASE, 0.4, 2.5), box); return; }
   const rel = n / (BOARD_BASE * (cls.boardSize || 1));   // compared with the whole text, measured below (shrink-to-fit may run in between)
   // The browser's own size command marks the selected words (size 7); those marks become sizes relative to the text.
   document.execCommand('styleWithCSS', false, false);
@@ -237,8 +253,9 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.board-popwrap')) boardClosePops();
 });
 document.addEventListener('change', e => {
-  const t = e.target, box = boardBox(); if (!box || !t.closest?.('.board-bar')) return;
-  if (t.matches('[data-board-size]')) { boardSizeTo(+t.value); return; }
+  const t = e.target; if (!t.closest?.('.board-bar')) return;
+  const box = boardBox(t); if (!box) return;
+  if (t.matches('[data-board-size]')) { boardSizeTo(+t.value, box); return; }
   boardRestore(box);
   if (t.matches('[data-board-style]')) document.execCommand('formatBlock', false, '<' + t.value + '>');
   if (t.matches('[data-board-font]')) {
@@ -250,11 +267,9 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('[data-board-size]')) { e.preventDefault(); e.target.blur(); } });
 window.addEventListener('resize', () => requestAnimationFrame(boardFitAll));
-// The toolbar shows only while editing and takes room above the text, so the text is fitted again as it comes and goes.
-['focusin', 'focusout'].forEach(ev => document.addEventListener(ev, e => { if (e.target.closest?.('.board')) requestAnimationFrame(boardFitAll); }));
 Object.assign(A, {
   'board-cmd': el => {
-    const box = boardBox(); if (!box) return;
+    const box = boardBox(el); if (!box) return;
     boardRestore(box);
     const cmd = el.dataset.cmd;
     document.execCommand('styleWithCSS', false, /Color$/.test(cmd));
@@ -262,22 +277,43 @@ Object.assign(A, {
     document.execCommand('styleWithCSS', false, false);
     boardClosePops(); boardSave(box); boardSync();
   },
-  'board-pop': el => { const pop = el.parentElement.querySelector('.board-pop'), open = !pop.classList.contains('open'); boardClosePops(); pop.classList.toggle('open', open); },
+  'board-pop': el => {
+    const pop = el.parentElement.querySelector('.board-pop'), open = !pop.classList.contains('open');
+    boardClosePops(); pop.classList.toggle('open', open);
+    if (!open) return;
+    pop.style.left = '';
+    const pr = pop.getBoundingClientRect(), br = (pop.closest('.board') || document.documentElement).getBoundingClientRect();
+    if (pr.right > br.right - 8) pop.style.left = Math.round(Math.max(br.left + 8 - pr.left, br.right - 8 - pr.right)) + 'px';
+  },
   'board-size': el => {
-    const box = boardBox(); if (!box) return;
+    const box = boardBox(el); if (!box) return;
     const cur = boardSizeNow(box, boardSelEl(box) || (boardRange && !boardRange.collapsed && box.contains(boardRange.startContainer) ? boardRange.startContainer.parentElement : null));
     const next = +el.dataset.d > 0 ? BOARD_STEPS.find(v => v > cur) ?? cur + 12 : [...BOARD_STEPS].reverse().find(v => v < cur) ?? Math.max(8, cur - 2);
-    boardSizeTo(next);
+    boardSizeTo(next, box);
   },
-  'board-cols': () => { const c = boardClass(); if (c) boardSet('boardCols', (c.boardCols || 1) % 3 + 1); },
+  'board-cols': el => { const box = boardBox(el), c = boardOwner(box); if (c) boardSet('boardCols', (c.boardCols || 1) % 3 + 1, box); },
+  'wm-note': () => addWindow({ kind: 'note' }, { w: 0.5, h: 0.5 }),
 });
+
+// ============================================================ Text windows
+// ＋ Open → Text opens a new text box each time, with its own words, size and columns, kept with the window (or with
+// the class tab once it's pinned). It is the same editor as the Text tab.
+WIDGETS.note = { title: 'Text', icon: 'ico:warmup' };
+function noteState(h) {
+  const rid = h.dataset.wgRes, wid = h.dataset.wgWin;
+  const holder = rid ? findRes(rid)?.widget : wid ? findWin(wid) : null;
+  return holder ? (holder[rid ? 'state' : 'wgState'] ||= {}) : (h.__st ||= {});
+}
+WG_EXTRA.note = h => {
+  const st = noteState(h);
+  h.innerHTML = `<div class="warmup board" style="${boardStyle(st)}">${boardBarHTML(st)}
+    <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here…" data-ph-off="Click to type">${st.html ? boardClean(st.html) : ''}</div></div>`;
+  requestAnimationFrame(boardFitAll);
+};
 
 // ============================================================ Agenda on the stage
 // A tab the teacher opens with the pin on the side panel's Agenda card; ✕ on the tab puts it away again.
-function agendaTabHTML(cls, sel) {
-  if (!cls.agendaTab) return '';
-  return `<span class="tabwrap"><button class="${sel === 'agenda' ? 'on' : ''}" data-action="stage" data-id="agenda">${iconOn('tabs') ? icoSp('ico:agenda') : ''}Agenda</button><button class="tab-x" data-action="agenda-tab-hide" title="Put the Agenda tab away">${IC('ico:close')}</button></span>`;
-}
+// (Its tab is drawn with the class's other tabs: stageTabsHTML in quick-edit.js.)
 // Built once with the stage; the buttons stay put while the step and time left change, so clicks aren't lost.
 function agendaStageHTML() {
   return `<div class="ag-stage"><div class="ag-body" id="ag-body"></div>
@@ -304,6 +340,7 @@ Object.assign(A, {
   'agenda-big': () => {
     const c = context(now()); if (!c.cls) return;
     c.cls.agendaTab = true; P.stageSel[c.key] = 'agenda'; save(); P.stageKey = '';
+    if (P.winMenu) { P.winMenu = false; renderWinMenu(); renderDock(); } // picked from ＋ Open
   },
   'agenda-tab-hide': () => {
     const c = context(now()); if (!c.cls) return;

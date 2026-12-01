@@ -164,17 +164,43 @@ document.addEventListener('pointerup', () => {
   P.sideKey = '';
 });
 // ---------- tab folders: a folder is one tab with a drop-down of its tabs
-function stageTabsHTML(cls, res) {
-  const out = [], seen = new Set(), groups = cls.groups || [];
-  for (const r of cls.resources) {
+// The Text and Agenda tabs move and go in folders like the class's own tabs. They aren't resources, so where each
+// one sits (its place among all the tabs) and its folder are kept in cls.tabPlace and put back in when the tabs are listed.
+const BUILTIN_TABS = { warmup: { title: 'Text', hide: 'warmup-hide', tip: 'Remove the Text tab from this class' }, agenda: { title: 'Agenda', hide: 'agenda-tab-hide', tip: 'Put the Agenda tab away' } };
+const builtinShown = (cls, id) => id === 'warmup' ? !cls.hideWarmup : !!cls.agendaTab;
+const builtinIcon = id => id === 'warmup' ? icoCfg().kind?.warmup ?? 'ico:warmup' : 'ico:agenda';
+const tabName = x => x.builtin ? BUILTIN_TABS[x.id].title : x.title || 'Tab';
+const tabIco = x => x.builtin ? (iconOn('tabs') ? icoSp(builtinIcon(x.id)) : '') : tabIcon(x);
+// Every shown tab in order: the class's own tabs with the Text and Agenda tabs put back in their places
+// (by default Text first, then Agenda, as before).
+function tabItems(cls) {
+  const list = [...cls.resources];
+  Object.keys(BUILTIN_TABS).filter(id => builtinShown(cls, id))
+    .map((id, i) => ({ id, builtin: true, at: cls.tabPlace?.[id]?.at ?? i, group: cls.tabPlace?.[id]?.group }))
+    .sort((a, b) => a.at - b.at).forEach(b => list.splice(Math.min(b.at, list.length), 0, b));
+  return list;
+}
+// After a drag: the class's own tabs take the new order, and the Text and Agenda tabs remember where they landed.
+function setTabItems(cls, list) {
+  cls.resources.splice(0, cls.resources.length, ...list.filter(x => !x.builtin));
+  list.forEach((x, i) => { if (x.builtin) (cls.tabPlace ||= {})[x.id] = x.group ? { at: i, group: x.group } : { at: i }; });
+}
+function stageTabsHTML(cls, onId) {
+  const out = [], seen = new Set(), groups = cls.groups || [], items = tabItems(cls);
+  for (const r of items) {
     const g = r.group && groups.find(x => x.id === r.group);
+    if (!g && r.builtin) {
+      const b = BUILTIN_TABS[r.id];
+      out.push(`<span class="tabwrap" draggable="true" data-tab-id="${r.id}"><button class="${onId === r.id ? 'on' : ''}" data-action="stage" data-id="${r.id}" title="Drag onto another tab to make a folder">${tabIco(r)}${b.title}</button><button class="tab-x" data-action="${b.hide}" title="${b.tip}">${IC('ico:close')}</button></span>`);
+      continue;
+    }
     if (!g) {
-      out.push(`<span class="tabwrap" draggable="true" data-tab-id="${r.id}"><button class="${res === r ? 'on' : ''}" data-action="stage" data-id="${r.id}" title="Double-click to rename · drag onto another tab to make a folder">${tabIcon(r)}${esc(r.title || 'Resource')}</button><button class="tab-x" data-action="res-remove" data-id="${r.id}" title="Remove from this class">${IC('ico:close')}</button></span>`);
+      out.push(`<span class="tabwrap" draggable="true" data-tab-id="${r.id}"><button class="${onId === r.id ? 'on' : ''}" data-action="stage" data-id="${r.id}" title="Double-click to rename · drag onto another tab to make a folder">${tabIcon(r)}${esc(r.title || 'Resource')}</button><button class="tab-x" data-action="res-remove" data-id="${r.id}" title="Remove from this class">${IC('ico:close')}</button></span>`);
       continue;
     }
     if (seen.has(g.id)) continue; seen.add(g.id);
-    const cur = cls.resources.find(x => x.group === g.id && x === res);
-    out.push(`<span class="tabwrap tabgroup" draggable="true" data-group-id="${g.id}"><button class="${cur ? 'on' : ''} ${P.groupMenu === g.id ? 'open' : ''}" data-action="tab-group" data-id="${g.id}" title="Folder — click to choose a tab · double-click to rename">${iconOn('tabs') ? icoSp(g.icon || 'ico:folder') : ''}${esc(g.name)}${cur ? `<span class="tg-cur"> · ${esc(cur.title || '')}</span>` : ''} <span class="tg-caret">▾</span></button></span>`);
+    const cur = items.find(x => x.group === g.id && x.id === onId);
+    out.push(`<span class="tabwrap tabgroup" draggable="true" data-group-id="${g.id}"><button class="${cur ? 'on' : ''} ${P.groupMenu === g.id ? 'open' : ''}" data-action="tab-group" data-id="${g.id}" title="Folder — click to choose a tab · double-click to rename">${iconOn('tabs') ? icoSp(g.icon || 'ico:folder') : ''}${esc(g.name)}${cur ? `<span class="tg-cur"> · ${esc(tabName(cur))}</span>` : ''} <span class="tg-caret">▾</span></button></span>`);
   }
   return out.join('');
 }
@@ -183,10 +209,10 @@ function renderGroupMenu() {
   const c = ieClass(); if (!P.groupMenu || !c) return;
   const cls = c.cls, g = (cls.groups || []).find(x => x.id === P.groupMenu); if (!g) { P.groupMenu = null; return; }
   const btn = $(`.stage-tabs [data-action="tab-group"][data-id="${g.id}"]`); if (!btn) return;
-  const sel = P.stageSel[c.key];
+  const sel = P.stageSel[c.key] || (cls.hideWarmup ? cls.resources[0]?.id || (cls.agendaTab ? 'agenda' : '') : 'warmup');
   const m = document.createElement('div'); m.id = 'group-menu'; m.className = 'group-menu';
-  m.innerHTML = cls.resources.filter(r => r.group === g.id).map(r => `<div class="gm-row ${sel === r.id ? 'on' : ''}">
-      <button class="gm-open" data-action="stage" data-id="${r.id}">${tabIcon(r)}${esc(r.title || 'Tab')}</button>
+  m.innerHTML = tabItems(cls).filter(r => r.group === g.id).map(r => `<div class="gm-row ${sel === r.id ? 'on' : ''}">
+      <button class="gm-open" data-action="stage" data-id="${r.id}">${tabIco(r)}${esc(tabName(r))}</button>
       <button class="gm-x" data-action="group-out" data-id="${r.id}" title="Take out of the folder">${IC('ico:out')}</button></div>`).join('')
     + `<hr><button class="gm-act" data-action="group-rename" data-id="${g.id}">${IC('ico:annotate')} Rename folder</button><button class="gm-act" data-action="group-dissolve" data-id="${g.id}">${IC('ico:folderOpen')} Unfold (keep the tabs)</button>`;
   $('#present').appendChild(m);
@@ -198,8 +224,10 @@ document.addEventListener('pointerdown', e => {
   if (P.groupMenu && !e.target.closest?.('#group-menu, [data-action="tab-group"]')) { P.groupMenu = null; renderGroupMenu(); P.stageKey = ''; }
 }, true);
 function tidyGroups(cls) {
-  cls.groups = (cls.groups || []).filter(g => cls.resources.filter(r => r.group === g.id).length >= 1);
+  const items = tabItems(cls);
+  cls.groups = (cls.groups || []).filter(g => items.some(r => r.group === g.id));
   for (const r of cls.resources) if (r.group && !cls.groups.some(g => g.id === r.group)) delete r.group;
+  for (const p of Object.values(cls.tabPlace || {})) if (p.group && !cls.groups.some(g => g.id === p.group)) delete p.group;
 }
 // ---------- drag class tabs: onto the middle of a tab = make a folder, onto a folder = put it in, near an edge = reorder
 document.addEventListener('dragstart', e => {
@@ -218,9 +246,8 @@ document.addEventListener('drop', e => {
   const t = e.target.closest?.('.stage-tabs .tabwrap'); if (!t) return;
   e.preventDefault(); t.classList.remove('drop-in');
   const c = ieClass(); if (!c) return;
-  const cls = c.cls, list = cls.resources, id = e.dataTransfer.getData('text/plain');
+  const cls = c.cls, list = tabItems(cls), id = e.dataTransfer.getData('text/plain');   // the Text and Agenda tabs included
   const rect = t.getBoundingClientRect(), mid = Math.abs(e.clientX - (rect.left + rect.width / 2)) < rect.width * 0.28;
-  const moveAfter = (items, anchorIdx) => { for (const it of items) list.splice(list.indexOf(it), 1); const at = Math.min(list.length, anchorIdx); list.splice(at, 0, ...items); };
   if (id.startsWith('g:')) {                                          // moving a whole folder
     const items = list.filter(r => r.group === id.slice(2)); if (!items.length) return;
     const targetFirst = t.dataset.groupId ? list.find(r => r.group === t.dataset.groupId) : list.find(r => r.id === t.dataset.tabId);
@@ -239,7 +266,7 @@ document.addEventListener('drop', e => {
         let gid = target.group;
         if (!gid) {
           gid = uid();
-          const k1 = resKind(target), k2 = resKind(r);
+          const k1 = !target.builtin && resKind(target), k2 = !r.builtin && resKind(r);
           const NAMES = { pdf: 'PDFs', youtube: 'Videos', video: 'Videos', image: 'Pictures', web: 'Links', score: 'Scores', sight: 'Sight reading', slides: 'Slides', doc: 'Docs', sheet: 'Sheets' };
           (cls.groups ||= []).push({ id: gid, name: k1 === k2 && NAMES[k1] ? NAMES[k1] : 'Folder' });
           target.group = gid;
@@ -252,7 +279,7 @@ document.addEventListener('drop', e => {
       }
     }
   }
-  tidyGroups(cls); save(); P.stageKey = '';
+  setTabItems(cls, list); tidyGroups(cls); save(); P.stageKey = '';
 });
 document.addEventListener('dragend', () => $$('.tabwrap.dragging').forEach(x => x.classList.remove('dragging')));
 // Double-click a pinned tab, or a window's title, to rename it right there (Enter saves, Esc cancels).
@@ -699,6 +726,9 @@ function renderWinMenu() {
       ${tile('wm-cal', 'ico:events', 'Calendar')}
       ${tile('wm-prog', 'ico:gauge', 'Progress')}
       ${tile('wm-yt', 'ico:youtube', 'YouTube')}
+      ${tile('wm-note', 'ico:warmup', 'Text', 'title="A new text box in its own window (open as many as you like)"')}
+      ${cls?.hideWarmup ? tile('warmup-show', 'ico:warmup', 'Text tab', 'title="Bring back the Text tab for this class"') : ''}
+      ${cls && !cls.agendaTab ? tile('agenda-big', 'ico:agenda', 'Agenda tab', 'title="Show the agenda as a big tab for this class"') : ''}
     </div>
     ${openTools.length ? `<div class="wm-head">Tools</div>
     <div class="wm-grid">

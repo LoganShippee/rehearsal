@@ -1,12 +1,12 @@
 /* Present screen extras (web/board.js): the Text tab, the Agenda tab, and the side panel's text size. */
 
 /* ---------- Text tab (code name: board): the warm-up as a text box, like one in Canva. Students see only the text.
-   Hovering shows a faint outline; clicking the text shows the box and the toolbar above it (Esc or a click outside
-   puts them away). */
+   Hovering shows a faint outline; clicking the text shows the box and a floating toolbar at the bottom without moving
+   the text (Esc or a click outside puts them away). */
 .board { padding: 1.4em 2.4em 2em; justify-content: flex-start; }
-/* A bar like Canva's or Word's ribbon: one row of controls in a rounded card, wrapping on narrow screens. */
-.board-bar { flex: none; align-self: center; max-width: 100%; margin-bottom: .9em; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px;
-  border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 6px 22px rgb(0 0 0 / .14);
+/* A bar like Canva's or Word's ribbon: floats at the bottom so popping it up never shifts the text. */
+.board-bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface, color-mix(in srgb, var(--bg) 90%, var(--text))); color: var(--text); box-shadow: 0 6px 22px rgb(0 0 0 / .14);
   font-size: clamp(12px, 1vw, 15px); }
 .board:not(:focus-within) .board-bar { display: none; }
 .board-bar button { min-width: 2.2em; min-height: 2.2em; padding: 0 .5em; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
@@ -21,8 +21,8 @@
 .board-a { font-weight: 800; padding: 0 .1em; border-bottom: 3px solid currentColor; line-height: 1.1; }
 .board-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--line); }
 .board-popwrap { position: relative; display: inline-flex; }
-.board-pop { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 3; grid-template-columns: repeat(6, 1.9em); gap: 6px; padding: 8px;
-  border-radius: 10px; border: 1px solid var(--line); background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.board-pop { display: none; position: absolute; bottom: calc(100% + 6px); top: auto; left: 0; z-index: 3; grid-template-columns: repeat(6, 1.9em); gap: 6px; padding: 8px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface, color-mix(in srgb, var(--bg) 90%, var(--text))); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
 .board-pop.open { display: grid; }
 .board-bar .board-sw { min-width: 0; width: 1.9em; min-height: 0; height: 1.9em; padding: 0; border-radius: 50%; border: 1px solid var(--line); }
 .board-bar .board-sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -42,7 +42,7 @@
 .board .board-text ul, .board .board-text ol { margin: .2em 0; padding-left: 1.2em; white-space: normal; }
 .board .board-text li { break-inside: avoid; }
 .win-body .board { padding: 1em 1.4em; }
-.win-body .board .board-text { font-size: calc(2em * var(--board-size, 1)); }
+.win-body .board .board-text { font-size: calc(2em * var(--board-size, 1) * var(--board-fit, 1)); }
 
 /* ---------- Agenda tab: the current step big, sized to the stage (container units), or the whole list */
 .ag-stage { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1.6em 2.4em 1.2em; container-type: size; }
