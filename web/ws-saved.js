@@ -10,7 +10,7 @@ WS.saved = (() => {
   const MAX_FOLDERS = 50, MAX_QS = 200, MAX_NAME = 60;
   const esc = s => WS.esc(s);
   // Only the parts that make up the question, so the saved copy has nothing tied to one worksheet.
-  const FIELDS = ['type', 'points', 'prompt', 'options', 'answer', 'accept', 'notation'];
+  const FIELDS = ['type', 'points', 'prompt', 'options', 'answer', 'accept', 'notation', 'symbols'];
 
   function load() {
     try {

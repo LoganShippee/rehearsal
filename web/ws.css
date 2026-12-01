@@ -1,6 +1,12 @@
 /* Interactive worksheets (practice page and, later, homework). Uses the app's --e-* colors; the staff stays white with dark ink. */
+/* Music symbols from the symbol bank (ws-symbols.js) are characters in the Private Use Area. Only those
+   characters come from Bravura Text, so putting it first in a font list leaves every other letter alone. */
+@font-face { font-family: "Rehearsal Symbols"; src: url("vendor/bravura/BravuraText.woff2") format("woff2"); unicode-range: U+E000-F8FF; font-display: swap; }
 .ws-page { --e-bg: #f5f6f8; --e-panel: #ffffff; --e-text: #1d2330; --e-muted: #6b7385; --e-line: #e3e6ec; --e-accent: #3b6cf6; --e-accent-ink: #fff; --e-soft: #eef2fe; --e-ok: #1b7a2a; --e-bad: #c62828;
-  margin: 0; background: var(--e-bg); color: var(--e-text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  margin: 0; background: var(--e-bg); color: var(--e-text); font-family: "Rehearsal Symbols", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+.ws-symfont { font-family: "Rehearsal Symbols", serif; }
+/* The big symbols under a question */
+.ws-syms { font-family: "Rehearsal Symbols", serif; font-size: 64px; line-height: 1.3; letter-spacing: .25em; margin: 0 0 6px; }
 @media (prefers-color-scheme: dark) {
   .ws-page { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; --e-ok: #5fd37a; --e-bad: #ff7b7b; }
 }
@@ -8,6 +14,7 @@
 /* Inside the student homework page (always light, like the rest of that page) */
 .ws-page.ws-embed { --e-bg: #f5f6f8; --e-panel: #ffffff; --e-text: #182235; --e-muted: #5a6578; --e-line: #dce2ec; --e-soft: #eef2fe; --e-ok: #1b7a2a; --e-bad: #c62828; background: transparent; margin-top: 12px; }
 .ws-page button, .ws-page input, .ws-page select { font: inherit; color: inherit; }
+.ws-page textarea { font-family: inherit; }
 .ws-wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
 .ws-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .ws-top h1 { font-size: 20px; margin: 0; flex: 1; }

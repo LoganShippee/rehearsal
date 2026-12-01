@@ -94,6 +94,9 @@ function cleanBlock(raw, i) {
   const b = { id, type: raw.type, points, prompt };
   const notation = cleanNotation(raw.notation); if (notation) b.notation = notation;
   if (raw.explain) b.explain = cleanText(raw.explain, 300);
+  // Big music symbols from the symbol bank (web/ws-symbols.js): only font symbol characters, up to 8.
+  const symbols = Array.from(typeof raw.symbols === 'string' ? raw.symbols : '').filter(c => { const n = c.codePointAt(0); return n >= 0xE000 && n <= 0xF8FF; }).slice(0, 8).join('');
+  if (symbols) b.symbols = symbols;
   if (raw.type === 'choice') {
     const options = Array.isArray(raw.options) ? raw.options.slice(0, 6).map(o => cleanText(o, 100)).filter(Boolean) : [];
     const answer = Number(raw.answer);
@@ -147,6 +150,7 @@ export function questionsFor(row, studentId) {
 export function publicQuestion(b) {
   const q = { id: b.id, type: b.type, points: b.points || 1, prompt: b.prompt };
   if (b.notation) q.notation = b.notation;
+  if (b.symbols) q.symbols = b.symbols;
   if (b.options) q.options = b.options;
   if (b.accidentals) q.accidentals = true;
   return q;

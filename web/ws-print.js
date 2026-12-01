@@ -77,7 +77,7 @@ WS.print = (() => {
     if (q.type === 'choice') ans = '<div class="wsp-choices">' + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
     else ans = '<div class="wsp-line">Answer: <span></span></div>';
     const wide = isWide(q, k, L);
-    return `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
+    return `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? `<div class="ws-syms wsp-syms">${esc(q.symbols)}</div>` : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
   // On the preview it's typed into right on the page.
@@ -338,7 +338,10 @@ WS.print = (() => {
     return lines;
   }
   async function picture(q) {
-    const W = 680, pad = 24, scale = 2, font = '20px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+    const W = 680, pad = 24, scale = 2, font = '20px "Rehearsal Symbols", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+    const symFont = '60px "Rehearsal Symbols", serif', syms = q.symbols ? Array.from(q.symbols).join(' ') : '';
+    // A canvas only draws with a font that's already loaded, so wait for the symbol font first.
+    if (document.fonts && (syms || /[-]/.test((q.prompt || '') + (q.options || []).join('')))) await document.fonts.load(symFont, '').catch(() => {});
     let staff = null;
     if (q.notation) {
       const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-10000px;top:0';
@@ -349,12 +352,13 @@ WS.print = (() => {
     const lines = wrap(probe, WS.show(q.prompt || ''), W - 2 * pad);
     const choices = q.options && q.options.length ? q.options.map((t, i) => LETTER(i) + '. ' + WS.show(t)).join('     ') : '';
     const sw = staff ? Math.min(W - 2 * pad, staff.width) : 0, sh = staff ? staff.height * sw / staff.width : 0;
-    const H = pad + lines.length * 28 + (staff ? sh + 12 : 0) + (choices ? 36 : 0) + pad;
+    const H = pad + lines.length * 28 + (syms ? 80 : 0) + (staff ? sh + 12 : 0) + (choices ? 36 : 0) + pad;
     const c = document.createElement('canvas'); c.width = W * scale; c.height = H * scale;
     const ctx = c.getContext('2d'); ctx.scale(scale, scale);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#111'; ctx.font = font; ctx.textBaseline = 'top';
     let y = pad;
     lines.forEach(l => { ctx.fillText(l, pad, y); y += 28; });
+    if (syms) { ctx.font = symFont; ctx.textBaseline = 'alphabetic'; ctx.fillText(syms, pad, y + 56); ctx.font = font; ctx.textBaseline = 'top'; y += 80; }
     if (staff) { ctx.drawImage(staff, pad, y + 4, sw, sh); y += sh + 12; }
     if (choices) ctx.fillText(choices, pad, y + 6);
     return new Promise(ok => c.toBlob(ok, 'image/png'));

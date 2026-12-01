@@ -18,6 +18,16 @@ ok(cleanSheet({ blocks: [{ id: 'a', type: 'choice', prompt: 'Q', options: ['x'],
 ok(cleanSheet({ blocks: [{ id: 'a', type: 'choice', prompt: 'Q', options: ['x', 'y'], answer: 5 }] }).error, 'missing right answer refused');
 ok(cleanSheet({ blocks: [{ id: 'a', type: 'text', prompt: 'Q', answer: 'x' }, { id: 'a', type: 'text', prompt: 'Q', answer: 'y' }] }).error, 'repeated id refused');
 
+// Big symbols from the symbol bank: only font symbol characters, at most 8, and students get them.
+{
+  const r = cleanSheet({ blocks: [{ id: 's', type: 'text', prompt: 'Name ', answer: 'forte', symbols: '<b>x' + ''.repeat(10) }] });
+  const b = r.sheet && r.sheet.blocks[0];
+  ok(b && b.symbols === '' + ''.repeat(6), 'symbols filtered to 8 symbol characters');
+  ok(b && b.prompt === 'Name ', 'a symbol inside the question words is kept');
+  ok(b && publicQuestion(b).symbols === b.symbols, 'students are sent the symbols');
+  ok(!cleanSheet({ blocks: [{ id: 's', type: 'text', prompt: 'Q', answer: 'x', symbols: 42 }] }).sheet.blocks[0].symbols, 'non-text symbols dropped');
+}
+
 // Music from the click-to-place staff keeps its note lengths and time signature; bad lengths become whole notes.
 {
   const n = (l, oct) => ({ l, acc: 0, oct });

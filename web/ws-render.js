@@ -136,6 +136,7 @@ WS.mount = (host, o) => {
   }
   host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') + '<div class="ws-qs">' +
     blocks.map((b, i) => `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
+      (b.symbols ? `<div class="ws-syms">${WS.esc(b.symbols)}</div>` : '') +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
       '<div class="ws-fb" aria-live="polite"></div>' +
       (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') + '</div>' +

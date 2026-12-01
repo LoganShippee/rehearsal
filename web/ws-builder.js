@@ -31,6 +31,8 @@ WS.builder = (() => {
       if (!prompt) { errors.push(at + ' needs its question text.'); return; }
       // A staff with only a key or time signature counts as music too (those questions made editable).
       const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time) ? { notation: b.notation } : {};
+      const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
+      if (syms) music.symbols = syms;
       if (b.type === 'choice') {
         const opts = b.options.map((t, j) => ({ t: String(t).trim(), j })).filter(o => o.t);
         const right = opts.findIndex(o => o.j === b.answer);
@@ -83,7 +85,17 @@ WS.builder = (() => {
     return out.concat(p + ' point' + (p === 1 ? '' : 's') + ' each').join(' · ');
   }
 
-  function cardHTML(b, i, last, editing, saving) {
+  // The big symbols on one of the teacher's own questions (click one to take it off), and the symbol search
+  // when it's open (sp = its search words and where a symbol goes).
+  function symbolsHTML(b, i, sp) {
+    if (!WS.symbols) return '';
+    const have = Array.from(WS.symbols.clean(b.symbols));
+    const row = have.length ? `<div class="wb-symrow"><span class="wb-hint">Big symbols:</span>${have.map((c, j) => `<button type="button" class="wb-symx" data-a="sym-del" data-i="${i}" data-j="${j}" title="Take this symbol off"><span class="ws-syms">${esc(c)}</span><small>✕</small></button>`).join('')}</div>` : '';
+    return row + (sp ? WS.symbols.pickerHTML(i, b, sp)
+      : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="sym-open" data-i="${i}">+ Add a symbol</button><span class="wb-hint">Search music symbols by name: forte, fermata, coda…</span></div>`);
+  }
+
+  function cardHTML(b, i, last, editing, saving, sp) {
     const move = `<span class="wb-tools"><button type="button" class="wb-ic" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="wb-ic" data-a="down" data-i="${i}" ${last ? 'disabled' : ''} aria-label="Move down">↓</button><button type="button" class="wb-ic danger" data-a="del" data-i="${i}" aria-label="Remove">✕</button></span>`;
     const pts = `<label class="wb-f">Points each <input type="number" min="1" max="10" value="${Number(b.points) || 1}" data-i="${i}" data-s="points"></label>`;
     if (b.type === 'gen') {
@@ -110,6 +122,7 @@ WS.builder = (() => {
       <label class="wb-f wide">Question <textarea rows="2" data-i="${i}" data-s="prompt" placeholder="What does allegro mean?">${esc(b.prompt || '')}</textarea></label>
       ${b.notation ? `<div class="wb-music"><div class="wb-sample-head"><span>Music</span><span><button type="button" class="wb-link" data-a="copy-img" data-i="${i}">Copy as image</button> <button type="button" class="wb-link danger" data-a="del-music" data-i="${i}">Remove music</button></span></div><div class="wb-se" data-se="${i}"></div></div>`
         : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-music" data-i="${i}">+ Add music</button><span class="wb-hint">Click notes onto a staff.</span></div>`}
+      ${symbolsHTML(b, i, sp)}
       <div class="wb-fields">${kind}${sym}${pts}</div>${body}</section>`;
   }
 
@@ -129,6 +142,10 @@ WS.builder = (() => {
     const samples = {}; // the example questions each card shows, for "Copy as image"
     let editing = null; // id of the question set whose settings fill the left menu, or null for the Add list
     let savingId = null; // id of the own question showing its "Save to" row
+    let symOpen = null;  // the symbol search that's open: { id, q, to }, or null
+    const carets = {};   // where the cursor last was in a question's words or choices ("b3:prompt", "b3:opt1")
+    // A fresh worksheet numbers its parts from b1 again, so nothing open or remembered may carry over.
+    const forget = () => { symOpen = null; Object.keys(carets).forEach(k => delete carets[k]); };
     const openGroups = new Set(); // which groups of the Add menu are open, so a redraw keeps them that way
     host.classList.add('wb');
     // <details> toggles don't bubble, so listen on the way down.
@@ -180,7 +197,7 @@ WS.builder = (() => {
         <div class="wb-cols">
           <aside class="wb-pal">${ei >= 0 ? settingsHTML(state.blocks[ei], ei) : `<h3>Add to your worksheet</h3>${own}${kept}<h3>Question sets</h3>${set}`}</aside>
           <main class="wb-main">
-            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId)).join('') : '<div class="wb-empty"><b>Start by adding a question set</b><span>Pick one on the left. You can mix several topics and add your own questions.</span></div>'}
+            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('') : '<div class="wb-empty"><b>Start by adding a question set</b><span>Pick one on the left. You can mix several topics and add your own questions.</span></div>'}
             <section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b></div>
               <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
               <div class="wb-fields">
@@ -270,6 +287,28 @@ WS.builder = (() => {
       msg(`Made ${own.length} questions you can edit.`);
     }
 
+    // A symbol from the search goes big under the question, or into its words or a choice where the teacher
+    // last had the cursor (at the end if they haven't clicked in that box).
+    function addSymbol(i, c) {
+      const b = state.blocks[i];
+      let to = symOpen ? symOpen.to : 'big';
+      if (/^opt/.test(to) && (b.type !== 'choice' || Number(to.slice(3)) >= b.options.length)) to = symOpen.to = 'big';   // that choice is gone
+      if (to === 'big') {
+        const s = WS.symbols.clean(b.symbols);
+        if (Array.from(s).length >= WS.symbols.MAX) { msg(`A question can have up to ${WS.symbols.MAX} big symbols.`, true); return; }
+        b.symbols = s + c;
+      } else {
+        const j = to === 'prompt' ? -1 : Number(to.slice(3)), key = b.id + ':' + to;
+        const old = j < 0 ? String(b.prompt || '') : String(b.options[j] || '');
+        const at = key in carets ? Math.min(carets[key], old.length) : old.length;
+        if (j < 0) b.prompt = old.slice(0, at) + c + old.slice(at); else b.options[j] = old.slice(0, at) + c + old.slice(at);
+        carets[key] = at + c.length;   // the next symbol goes after this one
+      }
+      const list = host.querySelector(`[data-syml="${i}"]`), top = list ? list.scrollTop : 0;
+      save(); render();
+      const again = host.querySelector(`[data-syml="${i}"]`); if (again) again.scrollTop = top;
+    }
+
     function addBlock(b) { b.id = 'b' + (++state.n); state.blocks.push(b); save(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 
     host.onclick = e => {
@@ -294,11 +333,15 @@ WS.builder = (() => {
         if (q) WS.print.copyImage(q).then(m => msg(m), () => msg('Could not copy the picture here. Try another browser.', true));
       }
       else if (a === 'edit-q') editSet(i, j);
+      else if (a === 'sym-open') { symOpen = { id: state.blocks[i].id, q: '', to: 'big' }; render(); host.querySelector(`[data-symq="${i}"]`)?.focus(); }
+      else if (a === 'sym-close') { symOpen = null; render(); }
+      else if (a === 'sym-del') { const b = state.blocks[i], s = Array.from(WS.symbols.clean(b.symbols)); s.splice(j, 1); b.symbols = s.join(''); save(); render(); }
+      else if (a === 'sym-add') addSymbol(i, t.dataset.c);
       else if (a === 'customize') { editing = state.blocks[i].id; render(); host.querySelector('.wb-pal')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       else if (a === 'cust-done') { editing = null; render(); }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); save(); render(); }
       else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; save(); render(); }
-      else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { state = fresh(); save(); render(); } }
+      else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { state = fresh(); forget(); save(); render(); } }
       else if (PREVIEW[a]) {
         const r = ready(); if (r.error) { msg(r.error, true); return; }
         showPreview(PREVIEW[a], r.sheet);
@@ -318,7 +361,7 @@ WS.builder = (() => {
         msg('Assigning…');
         Promise.resolve(o.onAssign(sent)).then(res => {
           if (res && res.error) msg(res.error, true);
-          else if (res && res.ok) { state = fresh(); save(); render(); msg(res.message || 'Assigned.'); }
+          else if (res && res.ok) { state = fresh(); forget(); save(); render(); msg(res.message || 'Assigned.'); }
           else msg('');
         }).catch(() => msg('Could not assign this right now. Check your connection and try again.', true));
       }
@@ -328,6 +371,8 @@ WS.builder = (() => {
     const onEdit = e => {
       const el = e.target, i = Number(el.dataset.i), b = state.blocks[i];
       if (el.dataset.svf !== undefined) { if (e.type === 'change') WS.saved.onPick(el, host); return; }
+      if (el.dataset.symq !== undefined) { if (symOpen) { symOpen.q = el.value; WS.symbols.search(host, el.dataset.symq, el.value); } return; }
+      if (el.dataset.symto !== undefined) { if (symOpen) symOpen.to = el.value; return; }
       if (el.dataset.g !== undefined && b) {            // a question-set option
         if (el.dataset.g === 'count') b.opts.count = Math.max(1, Math.min(30, Math.floor(Number(el.value)) || 1));
         else if (!WS.fieldSet(WS.GEN_FIELDS[b.gen].find(f => f.k === el.dataset.g), b.opts, el.type === 'checkbox' ? el.checked : el.value, el.dataset.v)) {
@@ -351,6 +396,13 @@ WS.builder = (() => {
     };
     host.oninput = onEdit;
     host.onchange = onEdit;
+    // Remember the cursor in a question's words and choices, so a symbol from the search lands there.
+    const keepCaret = e => {
+      const el = e.target, b = state.blocks[Number(el.dataset && el.dataset.i)];
+      if (!b || (el.dataset.s !== 'prompt' && el.dataset.s !== 'option')) return;
+      carets[b.id + ':' + (el.dataset.s === 'prompt' ? 'prompt' : 'opt' + el.dataset.j)] = el.selectionEnd;
+    };
+    ['keyup', 'mouseup', 'input'].forEach(t => host.addEventListener(t, keepCaret));
     // Enter in the new folder's name box saves, like pressing Save.
     host.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.svn !== undefined) { e.preventDefault(); host.querySelector(`[data-a="sv-save"][data-i="${e.target.dataset.svn}"]`)?.click(); } });
 
