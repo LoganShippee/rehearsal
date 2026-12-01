@@ -742,6 +742,7 @@
       <div class="ctrl-group">
         <label for="modeSel">Exercise</label>
         <select id="modeSel" title="Exercise">
+          <option value="names">Note names + staff</option>
           <option value="read">Sight-sing from staff</option>
           <option value="leap" selected>Sight-sing from solfège</option>
           <option value="hear">Echo by ear</option>
@@ -749,7 +750,7 @@
         </select>
       </div>
       <div class="ctrl-group">
-        <label for="keySel">Key</label>
+        <label for="keySel" id="keyLabel">Key</label>
         <select id="keySel" title="Key"></select>
         <select id="scaleSel" title="Major or minor">
           <option value="major">Major</option>
@@ -757,12 +758,15 @@
         </select>
       </div>
       <div class="ctrl-group">
-        <label for="voiceSel">Voice part</label>
-        <select id="voiceSel" title="Voice part">
-          <option value="written">Soprano / Alto</option>
-          <option value="tenor">Tenor (8vb)</option>
-          <option value="bass">Bass (8vb)</option>
-          <option value="lowbass">Low bass (15mb)</option>
+        <label for="voiceSel">Part</label>
+        <select id="voiceSel" title="Voice part or band instrument">
+          <optgroup label="Voices">
+            <option value="written">Soprano / Alto</option>
+            <option value="tenor">Tenor (8vb)</option>
+            <option value="bass">Bass (8vb)</option>
+            <option value="lowbass">Low bass (15mb)</option>
+          </optgroup>
+          <optgroup id="bandGroup" label="Band"></optgroup>
         </select>
       </div>
       <div class="ctrl-group">
@@ -1166,6 +1170,7 @@
   <script src="sight.js"></script>
   <script src="music.js"></script>
   <script src="grade.js"></script>
+  <script src="gate-instruments.js"></script>
   <script src="gate-singer.js"></script>
 </body>
 </html>

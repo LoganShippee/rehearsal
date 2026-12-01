@@ -245,13 +245,53 @@
   const cfgApplyBtn = document.getElementById('cfgApplyBtn');
   const cfgResetBtn = document.getElementById('cfgResetBtn');
 
-  // Populate keys from Rehearsal's SR_KEYS
-  SR_KEYS.forEach(k => {
-    const opt = document.createElement('option');
-    opt.value = k;
-    opt.textContent = k.replace('b', '♭');
-    keySel.appendChild(opt);
-  });
+  // ---------- Part: voice or band instrument ----------
+  // Voices pick from Rehearsal's SR_KEYS; band instruments pick a concert scale and read their own
+  // written key. The last part, scale and exercise are remembered on this device.
+  const UI_KEY = 'rehearsal_gate_singer_ui_v1';
+  const keyLabel = document.getElementById('keyLabel');
+  const bandGroup = document.getElementById('bandGroup');
+  GI_INSTRUMENTS.forEach(ins => bandGroup.appendChild(new Option(ins.name, ins.id)));
+  const MODE_TEXT = {
+    voice: { read: 'Sight-sing from staff', leap: 'Sight-sing from solfège' },
+    band: { read: 'Read from staff', leap: 'Read from solfège' },
+  };
+  function instrument() { return GI_BY_ID[voiceSel.value] || null; }
+  function writtenKey() {
+    const ins = instrument();
+    return ins ? giWrittenKey(ins, keySel.value, scaleSel.value) : null;
+  }
+  function fillKeys(prev) {
+    const ins = instrument();
+    const keys = ins ? GI_CONCERT_KEYS : SR_KEYS;
+    keySel.innerHTML = '';
+    keys.forEach(k => keySel.appendChild(new Option(ins ? `Concert ${giPretty(k)}` : giPretty(k), k)));
+    keySel.value = keys.includes(prev) ? prev : (ins ? 'Bb' : 'C');
+    keyLabel.textContent = ins ? 'Scale' : 'Key';
+  }
+  // Called when the part changes: band parts default to note names over the staff
+  function syncPartUI(prevWasBand) {
+    const band = !!instrument();
+    const switched = prevWasBand !== undefined && prevWasBand !== band;
+    fillKeys(switched ? null : keySel.value);
+    const txt = MODE_TEXT[band ? 'band' : 'voice'];
+    [...modeSel.options].forEach(o => { if (txt[o.value]) o.textContent = txt[o.value]; });
+    if (switched) {
+      if (band) modeSel.value = 'names';
+      else if (modeSel.value === 'names') modeSel.value = 'leap';
+    }
+  }
+  function saveUI() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ part: voiceSel.value, key: keySel.value, scale: scaleSel.value, mode: modeSel.value })); } catch (_) {}
+  }
+  (function loadUI() {
+    let ui = null;
+    try { ui = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); } catch (_) {}
+    const pick = (sel, v) => { if (v && [...sel.options].some(o => o.value === v)) sel.value = v; };
+    if (ui) { pick(voiceSel, ui.part); pick(scaleSel, ui.scale); }
+    syncPartUI();
+    if (ui) { pick(keySel, ui.key); pick(modeSel, ui.mode); }
+  })();
 
   // ---------- Game State ----------
   const G = {
@@ -341,11 +381,26 @@
 
   // ---------- Helpers: Solfege & Pitch Math ----------
   function currentClef() {
+    const ins = instrument();
+    if (ins) return ins.clef;
     return (voiceSel.value === 'bass' || voiceSel.value === 'lowbass') ? 'bass' : 'treble';
   }
   function voiceShift() {
-    if (currentClef() === 'bass') return 0;
+    if (instrument() || currentClef() === 'bass') return 0;
     return GR_VOICE_SHIFT[voiceSel.value] || 0;
+  }
+  // Note names (instead of solfège) for an exercise: always in "Note names + staff", and for band
+  // parts everywhere except the solfège exercise.
+  function namesFor(cueMode) {
+    return cueMode === 'names' || (!!instrument() && cueMode !== 'leap');
+  }
+  // The note a player reads for a sounding pitch (band parts read transposed), spelled to match
+  // the key signature on their staff
+  function readName(midi) {
+    if (midi == null) return '';
+    const ins = instrument();
+    if (ins) return giNameInKey(writtenKey().written, scaleSel.value, midi - ins.t);
+    return giNameInKey(keySel.value, scaleSel.value, midi);
   }
   function pitchTolCents() {
     return Math.max(15, Math.min(125, Number(CFG.pitchCents) || 60));
@@ -354,22 +409,31 @@
     return pitchTolCents() / 100;
   }
   function tonicMidi() {
-    const sp = srSpell(keySel.value, scaleSel.value, 0, currentClef());
-    return grCueMidi(sp.midi + voiceShift());
+    return degreeInfo(0).cueMidi;
   }
   function degreeInfo(d) {
-    const sp = srSpell(keySel.value, scaleSel.value, d, currentClef());
-    const sounding = sp.midi + voiceShift();
+    const ins = instrument();
+    let sp, sounding, name;
+    if (ins) {
+      const gs = giSpell(ins, writtenKey(), scaleSel.value, d);
+      sp = gs; sounding = gs.sounding; name = gs.name;
+    } else {
+      sp = srSpell(keySel.value, scaleSel.value, d, currentClef());
+      sounding = sp.midi + voiceShift();
+      name = giPretty(sp.key.split('/')[0]);
+    }
     const label = d >= 7 ? `${sp.syl}'` : d < 0 ? `${sp.syl},` : sp.syl;
     return {
       d,
       key: sp.key,
       midi: sp.midi,
       soundingMidi: sounding,
-      cueMidi: grCueMidi(sounding),
-      pc: ((sp.midi % 12) + 12) % 12,
+      // Guide tones stay in a listenable range (bells sound two octaves above what they read)
+      cueMidi: (m => { while (m > 88) m -= 12; return m; })(grCueMidi(sounding)),
+      pc: ((sounding % 12) + 12) % 12,
       syl: sp.syl,
       label,
+      name,
     };
   }
   function pcDiff(midiFloat, targetPc) {
@@ -955,7 +1019,7 @@
   function pickCueMode() {
     const m = modeSel.value;
     if (m !== 'mix') return m;
-    const pool = ['read', 'hear', 'leap'];
+    const pool = instrument() ? ['names', 'read', 'hear'] : ['read', 'hear', 'leap'];
     return pool[Math.floor(Math.random() * pool.length)];
   }
   function getEligiblePatterns() {
@@ -990,17 +1054,21 @@
       n * pxPerDeg * 1.2
     );
     let runX = startX;
+    const useNames = namesFor(cueMode);
 
     const gates = picked.degs.map((d, idx) => {
       const lead = idx === 0 ? 0 : gapFor(Math.abs(d - picked.degs[idx - 1]));
       runX += lead;
       const info = degreeInfo(d);
+      // What the circle, pills and popups call this note: solfège or the written note name
+      const lbl = useNames ? info.name : info.label.toUpperCase();
       const cy = degreeToY(d);
       const uid = G.nextGateUid++;
       return {
         uid,
         idx,
         info,
+        lbl,
         x: runX,
         lead: lead || gapX,
         w: gateW,
@@ -1066,7 +1134,7 @@
   function renderVexPattern(pat) {
     vexBox.innerHTML = '';
     if (!window.Vex || !Vex.Flow) {
-      vexBox.textContent = pat.gates.map(g => g.info.label).join(' ');
+      vexBox.textContent = pat.gates.map(g => g.lbl).join(' ');
       return;
     }
     const VF = Vex.Flow;
@@ -1078,7 +1146,9 @@
     const clef = currentClef();
     const stave = new VF.Stave(4, -6, Math.round(width / 0.76) - 10);
     stave.addClef(clef);
-    const vfKey = scaleSel.value === 'minor' ? (keySel.value + 'm') : keySel.value;
+    const wk = writtenKey();
+    const sigKey = wk ? wk.written : keySel.value;
+    const vfKey = scaleSel.value === 'minor' ? (sigKey + 'm') : sigKey;
     try { stave.addKeySignature(vfKey); } catch (_) {}
     stave.setContext(vctx).draw();
 
@@ -1098,6 +1168,14 @@
     voice.draw(vctx, stave);
   }
 
+  // "Key of D major" for voices; "Concert B♭ major · reads C" for band parts
+  function keyText() {
+    const wk = writtenKey();
+    if (!wk) return `Key of ${giPretty(keySel.value)} ${scaleSel.value}`;
+    const reads = wk.written === wk.concert ? '' : ` · reads ${giPretty(wk.written)}`;
+    return `Concert ${giPretty(wk.concert)} ${scaleSel.value}${reads}`;
+  }
+
   function updateCueCard(pat) {
     if (!pat) {
       const wasVisible = !cueCard.classList.contains('hidden');
@@ -1113,9 +1191,15 @@
     vexBox.classList.add('hidden');
     handBox.classList.add('hidden');
 
-    if (pat.cueMode === 'read') {
+    if (pat.cueMode === 'names') {
+      cueTag.textContent = `NOTE NAMES · ${pat.name.toUpperCase()}`;
+      cuePrompt.textContent = cur ? `Next: ${cur.lbl}` : 'Pattern complete!';
+      cueSub.textContent = 'Play or sing each note in order';
+      vexBox.classList.remove('hidden');
+      renderVexPattern(pat);
+    } else if (pat.cueMode === 'read') {
       cueTag.textContent = `READ PATTERN · ${pat.name.toUpperCase()}`;
-      cuePrompt.textContent = `Key of ${keySel.value.replace('b', '♭')} ${scaleSel.value}`;
+      cuePrompt.textContent = keyText();
       cueSub.textContent = 'Sing each note in order to clear its circle';
       vexBox.classList.remove('hidden');
       renderVexPattern(pat);
@@ -1139,8 +1223,8 @@
       const cls = g.status === 'cleared' ? 'done'
         : g.status === 'missed' ? 'miss'
         : isCur ? 'active' : '';
-      const showSyl = pat.cueMode === 'leap' || g.status !== 'pending';
-      const txt = showSyl ? g.info.label.toUpperCase() : '?';
+      const showSyl = pat.cueMode === 'leap' || pat.cueMode === 'names' || g.status !== 'pending';
+      const txt = showSyl ? g.lbl : '?';
       return `<span class="pat-pill ${cls}">${txt}</span>`;
     }).join('');
   }
@@ -1163,9 +1247,12 @@
     const an = G.audio.an;
     const buf = G.audio.buf;
     an.getFloatTimeDomainData(buf);
-    const freshBuf = buf.subarray(buf.length - 1536);
+    // Band parts hear their instrument's own range; low brass needs the whole buffer to catch a full cycle
+    const ins = instrument();
+    const lim = ins ? giPitchLimits(ins) : null;
+    const freshBuf = lim && lim.minHz < 70 ? buf : buf.subarray(buf.length - 1536);
     const sr = muAC().sampleRate;
-    const opts = Object.assign({}, GR_PITCH_OPTS, {
+    const opts = Object.assign({}, GR_PITCH_OPTS, lim || {}, {
       minClarity: Number(CFG.minClarity) || 0.6,
       octaveFix: true,
     });
@@ -1203,9 +1290,11 @@
     }
 
     const deg = nearestScaleDegree(midi);
-    const noteStr = grName(midi);
+    const noteStr = readName(midi);
     const sign = deg.cents >= 0 ? '+' : '';
-    pitchRead.textContent = `${noteStr} · ${deg.label} (${sign}${deg.cents}¢)`;
+    pitchRead.textContent = namesFor(modeSel.value)
+      ? `${noteStr} (${sign}${deg.cents}¢)`
+      : `${noteStr} · ${deg.label} (${sign}${deg.cents}¢)`;
 
     const clamped = Math.max(-60, Math.min(60, deg.cents));
     const pct = 50 + (clamped / 60) * 46;
@@ -1459,7 +1548,7 @@
       localStorage.setItem(BEST_KEY, String(G.best));
     }
     modalTitle.textContent = 'Nice Singing!';
-    modalDesc.textContent = `Correct pitches: ${G.gatesCleared} / ${G.gatesAttempted} · Best streak: ${G.bestStreak} · Patterns cleared: ${G.patternsCleared} (${keySel.value.replace('b', '♭')} ${scaleSel.value}).`;
+    modalDesc.textContent = `Correct pitches: ${G.gatesCleared} / ${G.gatesAttempted} · Best streak: ${G.bestStreak} · Patterns cleared: ${G.patternsCleared} (${keyText()}).`;
     stScore.textContent = String(G.score);
     stGates.textContent = String(G.patternsCleared);
     stBest.textContent = String(G.best);
@@ -1534,11 +1623,12 @@
       lockGate(curGate);
       if (G.autoPilot && G.boostTimer <= 0) {
         playGuideTone(curGate.info.cueMidi, 0.34, 0.01, 0.72);
-        pitchRead.textContent = `${grName(curGate.info.soundingMidi)} · ${curGate.info.syl} (+0¢)`;
+        const nameNow = readName(curGate.info.soundingMidi);
+        pitchRead.textContent = namesFor(modeSel.value) ? `${nameNow} (+0¢)` : `${nameNow} · ${curGate.lbl} (+0¢)`;
         centsPip.style.left = 'calc(50% - 4px)';
         centsPip.style.background = 'var(--success)';
       } else if (G.boostTimer > 0) {
-        pitchRead.textContent = `⚡ HYPERDRIVE · ${curGate.info.syl.toUpperCase()}`;
+        pitchRead.textContent = `⚡ HYPERDRIVE · ${curGate.lbl}`;
         centsPip.style.left = 'calc(50% - 4px)';
         centsPip.style.background = '#fde047';
       }
@@ -1648,7 +1738,7 @@
             G.score += pts;
             G.shake = 0.2;
             spawnBurst(g.x + g.w / 2, g.cy, G.boostTimer > 0 ? '#fde047' : '#34d399', 20);
-            spawnPopup(G.bird.x + 28, g.cy - 22, `+${pts} ${g.info.label.toUpperCase()}`, G.boostTimer > 0 ? '#fde047' : '#34d399');
+            spawnPopup(G.bird.x + 28, g.cy - 22, `+${pts} ${g.lbl}`, G.boostTimer > 0 ? '#fde047' : '#34d399');
             playSmashSfx(g.info.cueMidi, ((g.info.d % 7) + 7) % 7);
             if (G.boostTimer <= 0) G.musicBeatAcc = 0;
 
@@ -1659,8 +1749,8 @@
                 const sorted = G.audio.anchorVotes.slice().sort((a, b) => a - b);
                 G.audio.singerOctShift = sorted[sorted.length >> 1];
                 G.audio.anchorLocked = true;
-                const homeDo = grName(degreeInfo(0).soundingMidi + G.audio.singerOctShift);
-                spawnPopup(G.W * 0.5, G.H * 0.22, `🎤 Home Do Locked (${homeDo})`, '#38bdf8');
+                const homeDo = readName(degreeInfo(0).soundingMidi + G.audio.singerOctShift);
+                spawnPopup(G.W * 0.5, G.H * 0.22, instrument() ? `Octave set (${homeDo})` : `🎤 Home Do Locked (${homeDo})`, '#38bdf8');
               }
             }
 
@@ -1713,7 +1803,7 @@
               g.hitSide = null;
               g.hitFlash = 0.8;
               spawnBurst(G.bird.x + 14, G.bird.y, '#fb7185', 16);
-              spawnPopup(G.bird.x + 26, G.bird.y - 24, `Missed ${g.info.label.toUpperCase()}`, '#fb7185');
+              spawnPopup(G.bird.x + 26, G.bird.y - 24, `Missed ${g.lbl}`, '#fb7185');
             }
             playBonkSfx(g.info.cueMidi);
             if (G.hearts <= 0) {
@@ -1864,14 +1954,16 @@
     // Shows every scale step — including unrepresented gap notes like re & fa between do, mi, sol
     const minVisibleDeg = Math.floor(G.camMinDeg) - 1;
     const maxVisibleDeg = Math.ceil(G.camMaxDeg) + 1;
-    const ladderKey = `${keySel.value}|${scaleSel.value}|${minVisibleDeg}|${maxVisibleDeg}`;
+    const ladderNames = namesFor(modeSel.value);
+    const ladderKey = `${voiceSel.value}|${keySel.value}|${scaleSel.value}|${ladderNames}|${minVisibleDeg}|${maxVisibleDeg}`;
     if (ladderKey !== _ladderCacheKey) {
       _ladderCacheKey = ladderKey;
       _ladderCache = [];
       for (let d = maxVisibleDeg; d >= minVisibleDeg; d--) {
         const mod = ((d % 7) + 7) % 7;
         const tier = mod === 0 ? 2 : (mod === 2 || mod === 4) ? 1 : 0;
-        _ladderCache.push({ d, lbl: degreeInfo(d).label, tier });
+        const info = degreeInfo(d);
+        _ladderCache.push({ d, lbl: ladderNames ? info.name : info.label, tier });
       }
     }
     ctx.save();
@@ -2246,7 +2338,7 @@
         ? true
         : CFG.pipeLabels === 'hide'
           ? (g.locked || g.status !== 'pending')
-          : (pat.cueMode === 'leap' || g.locked || g.status !== 'pending');
+          : (pat.cueMode === 'leap' || pat.cueMode === 'names' || g.locked || g.status !== 'pending');
 
       ctx.save();
       const txtCol = missed ? '#fb7185' : g.locked ? '#6ee7b7' : isCur ? '#ffffff' : 'rgba(226, 232, 240, 0.85)';
@@ -2259,7 +2351,7 @@
       ctx.font = `900 ${fontPx}px system-ui, -apple-system, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(showSyl ? g.info.label.toUpperCase() : '?', cx, g.cy, Math.max(20, ringR * 1.75));
+      ctx.fillText(showSyl ? g.lbl : '?', cx, g.cy, Math.max(20, ringR * 1.75));
       ctx.restore();
     }
   }
@@ -2598,9 +2690,13 @@
       if (data[k] !== undefined) clean[k] = data[k];
     }
     CFG = clean;
-    [[modeSel, data.uiMode], [keySel, data.uiKey], [scaleSel, data.uiScale], [voiceSel, data.uiVoice]].forEach(([sel, val]) => {
-      if (val && [...sel.options].some(o => o.value === val)) sel.value = val;
-    });
+    const pickOpt = (sel, val) => { if (val && [...sel.options].some(o => o.value === val)) sel.value = val; };
+    // Part first: it decides which keys (voice keys or concert scales) are in the list
+    pickOpt(voiceSel, data.uiVoice);
+    syncPartUI();
+    partIsBand = !!instrument();
+    [[modeSel, data.uiMode], [keySel, data.uiKey], [scaleSel, data.uiScale]].forEach(([sel, val]) => pickOpt(sel, val));
+    saveUI();
     if (data.uiSpeedMult != null) {
       const match = [...speedSel.options].find(o => Math.abs(Number(o.value) - Number(data.uiSpeedMult)) < 0.05);
       if (match) speedSel.value = match.value;
@@ -2832,8 +2928,11 @@
     }
   });
 
+  let partIsBand = !!instrument();
   [keySel, scaleSel, voiceSel, modeSel].forEach(el => {
     el.addEventListener('change', () => {
+      if (el === voiceSel) { syncPartUI(partIsBand); partIsBand = !!instrument(); }
+      saveUI();
       syncHud();
       renderPatternToggles();
       if (G.droneOn) { stopDrone(); toggleDrone(); }
