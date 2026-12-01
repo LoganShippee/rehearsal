@@ -122,7 +122,9 @@ WS.draw = (el, nt, o = {}) => {
         mark('notes', { notes });
         const beats = durs ? Math.max(1, m.ms.reduce((s, i) => s + WS.durBeats(durs[i]), 0)) : 4 * notes.length;
         const voice = new VF.Voice({ num_beats: beats * 4, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
-        const beams = durs ? VF.Beam.generateBeams(notes, rhythm ? { stem_direction: 1 } : {}) : [];
+        // In 3/8, 6/8, 9/8 and 12/8 the beat is a dotted quarter, so eighths beam in threes, not pairs (VexFlow's default).
+        const compound = /^(3|6|9|12)\/8$/.test(nt.time || '');
+        const beams = durs ? VF.Beam.generateBeams(notes, Object.assign(rhythm ? { stem_direction: 1 } : {}, compound ? { groups: [new VF.Fraction(3, 8)] } : {})) : [];
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());

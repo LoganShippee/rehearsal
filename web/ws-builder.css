@@ -1,5 +1,14 @@
 /* Worksheet builder (teacher). Reuses the colors and the white staff from ws.css. */
-.wb { max-width: 1080px; margin: 0 auto; padding: 16px 16px 70px; }
+/* The builder fills the window: the bar stays put, and the menu (left) and the worksheet (right) each scroll on
+   their own. On a narrow screen the two stack and the page scrolls as usual. */
+.wb { max-width: 1080px; margin: 0 auto; padding: 16px 16px 12px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.wb-cols { flex: 1; min-height: 0; }
+.wb-pal, .wb-main { min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.wb-main { padding-right: 4px; }
+@media (max-width: 760px) {
+  .wb { height: auto; padding-bottom: 70px; display: block; }
+  .wb-pal, .wb-main { max-height: none; overflow: visible; }
+}
 .wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
 .wb-title { flex: 1 1 240px; min-width: 0; font-size: 20px; font-weight: 700; padding: 8px 12px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); }
 .wb-count { color: var(--e-muted); font-size: 14px; }
@@ -7,8 +16,7 @@
 .wb-msg.bad { color: var(--e-bad); font-weight: 600; }
 .wb-cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 760px) { .wb-cols { grid-template-columns: 1fr; } }
-.wb-pal { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; }
-@media (max-width: 760px) { .wb-pal { position: static; } }
+.wb-pal { display: flex; flex-direction: column; gap: 8px; }
 .wb-pal h3 { margin: 0 0 2px; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
 .wb-add { text-align: left; border: 1px dashed var(--e-line); background: var(--e-panel); border-radius: 10px; padding: 10px 12px; cursor: pointer; touch-action: manipulation; }
 .wb-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
@@ -44,8 +52,7 @@
 .wb-saveto select, .wb-saveto input { padding: 6px 8px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
 .wb-saveto input[hidden] { display: none; }
 .wb-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.wb-empty { border: 2px dashed var(--e-line); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--e-muted); display: flex; flex-direction: column; gap: 4px; }
-.wb-empty b { color: var(--e-text); font-size: 16px; }
+.wb-empty { border: 2px dashed var(--e-line); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--e-muted); }
 .wb-card { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; }
 .wb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .wb-tools { display: flex; gap: 4px; }
@@ -161,6 +168,4 @@
 .wb-draft.on .wb-draft-open { border-color: var(--e-accent); background: var(--e-soft); }
 .wb-draft-open b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-draft-open span { color: var(--e-muted); font-size: 12px; }
-.wb-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
-.wb-starters .ws-btn { font-size: 13px; padding: 6px 10px; color: var(--e-text); }
 .wb-anshint { margin-top: 8px; }

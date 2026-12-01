@@ -314,6 +314,7 @@ WS.builder = (() => {
       box.querySelectorAll('.ws-staff').forEach((el, k) => WS.draw(el, qs.filter(q => q.notation)[k].notation));
     }
 
+    let lastPal = '', lastState = null;   // what the menu and worksheet showed last time (render keeps their scroll only when it's the same)
     function render() {
       // The question sets, in folding groups by topic (Notes and keys, Rhythm, …) so the list stays short.
       const groups = {};
@@ -326,6 +327,12 @@ WS.builder = (() => {
       const due = state.dueAt || '';
       const ei = state.blocks.findIndex(b => b.id === editing && b.type === 'gen');
       if (ei < 0) editing = null;
+      // The menu and the worksheet scroll on their own, and redrawing would send both back to the top.
+      // The menu keeps its place only while it shows the same thing (Add menu, a set's settings, My worksheets).
+      // The worksheet keeps its place only while it's the same worksheet (not after opening another or starting over).
+      const palMode = panel ? 'drafts' : ei >= 0 ? 'set:' + editing : 'add:' + addTab;
+      const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState ? host.querySelector('.wb-main')?.scrollTop : 0 };
+      lastPal = palMode; lastState = state;
       host.innerHTML = `
         <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your worksheets in progress">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
           <span class="wb-count"></span>
@@ -336,8 +343,6 @@ WS.builder = (() => {
         <div class="wb-cols">
           <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML(own, kept, set)}</aside>
           <main class="wb-main">
-            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('') : `<div class="wb-empty"><b>Start by adding a question set</b><span>Pick one on the left. You can mix several topics and add your own questions.</span>
-              ${WS.starters ? '<span>Or open a ready-made worksheet:</span><div class="wb-starters">' + WS.starters.list().map(s => `<button type="button" class="ws-btn" data-a="starter" data-k="${esc(s.k)}" title="${esc(s.blurb)}">${esc(s.title)}</button>`).join('') + '</div>' : ''}</div>`}
             <section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b></div>
               <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
               <div class="wb-fields">
@@ -354,6 +359,8 @@ WS.builder = (() => {
               <div class="wb-anshint" data-anshint></div>
               <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
             </section>
+            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
+              : `<div class="wb-empty">Add questions or a starter worksheet from the menu on the left.</div>`}
           </main>
         </div>
         <div class="wb-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
@@ -366,6 +373,9 @@ WS.builder = (() => {
       host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
       WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
       summary(); paintHint();
+      const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main');
+      if (pal && keep.pal) pal.scrollTop = keep.pal;
+      if (main && keep.main) main.scrollTop = keep.main;
     }
 
     // The worksheet is ready only when every part is finished and there's a name.

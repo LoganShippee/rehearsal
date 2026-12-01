@@ -1558,4 +1558,10 @@
 }
 .hwt-ws-box .wb {
   padding-top: 8px;
+  /* fits inside the popup (its 20px margins, the box's padding and the "Assigning to…" line), so only the menu
+     and worksheet scroll */
+  height: calc(100dvh - 104px);
+}
+@media (max-width: 760px) {
+  .hwt-ws-box .wb { height: auto; }
 }
