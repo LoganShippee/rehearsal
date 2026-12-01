@@ -48,6 +48,7 @@ const jsFiles = [
   'web/ws-print.js',
   'web/ws-saved.js',
   'web/ws-symbols.js',
+  'web/ws-suggest.js',
   'web/ws-builder.js',
   'web/worksheet.js',
   'web/hw-worksheets-teacher.js',

@@ -26,6 +26,10 @@ ok(cleanSheet({ blocks: [{ id: 'a', type: 'text', prompt: 'Q', answer: 'x' }, { 
   ok(b && b.prompt === 'Name ', 'a symbol inside the question words is kept');
   ok(b && publicQuestion(b).symbols === b.symbols, 'students are sent the symbols');
   ok(!cleanSheet({ blocks: [{ id: 's', type: 'text', prompt: 'Q', answer: 'x', symbols: 42 }] }).sheet.blocks[0].symbols, 'non-text symbols dropped');
+  // A stacked time signature (12/8 here) is several characters but counts as one symbol.
+  const twelve8 = '', q = '';
+  const ts = cleanSheet({ blocks: [{ id: 's', type: 'text', prompt: 'Q', answer: 'x', symbols: q.repeat(7) + twelve8 + q }] }).sheet.blocks[0];
+  ok(ts.symbols === q.repeat(7) + twelve8, 'a time signature counts as one symbol and is kept whole');
 }
 
 // Music from the click-to-place staff keeps its note lengths and time signature; bad lengths become whole notes.

@@ -95,7 +95,9 @@ function cleanBlock(raw, i) {
   const notation = cleanNotation(raw.notation); if (notation) b.notation = notation;
   if (raw.explain) b.explain = cleanText(raw.explain, 300);
   // Big music symbols from the symbol bank (web/ws-symbols.js): only font symbol characters, up to 8.
-  const symbols = Array.from(typeof raw.symbols === 'string' ? raw.symbols : '').filter(c => { const n = c.codePointAt(0); return n >= 0xE000 && n <= 0xF8FF; }).slice(0, 8).join('');
+  // A stacked time signature (top mark, digits, bottom mark, digits) counts as one symbol, as in the builder.
+  const symParts = (typeof raw.symbols === 'string' ? raw.symbols.slice(0, 200) : '').match(/[-]+[-]+|[\s\S]/gu) || [];
+  const symbols = symParts.filter(c => { const n = c.codePointAt(0); return n >= 0xE000 && n <= 0xF8FF; }).slice(0, 8).join('');
   if (symbols) b.symbols = symbols;
   if (raw.type === 'choice') {
     const options = Array.isArray(raw.options) ? raw.options.slice(0, 6).map(o => cleanText(o, 100)).filter(Boolean) : [];

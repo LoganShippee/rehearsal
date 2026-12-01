@@ -28,12 +28,6 @@ var WS = globalThis.WS || (globalThis.WS = {});
     fine: ['Fine', { word: ['Fine', 'end', 'tempo'], end: true }], coda: ['Coda', { coda: true }], endings: ['1st and 2nd endings', { endings: true }],
   };
 
-  // How the builder's "Symbol picture" list is grouped.
-  WS.MARK_GROUPS = [['Dynamics', ['pp', 'p', 'mp', 'mf', 'f', 'ff', 'sfz', 'fp', 'cresc', 'decresc']],
-    ['Tempo', ['largo', 'adagio', 'andante', 'moderato', 'allegro', 'presto', 'rit', 'accel', 'atempo']],
-    ['Articulation', ['staccato', 'accent', 'tenuto', 'fermata', 'legato', 'tie']],
-    ['Repeats and road signs', ['repeat', 'dc', 'ds', 'fine', 'coda', 'endings']]];
-
   const n = (l, oct) => [{ l, acc: 0, oct }];
   // The bar each picture uses: four quarter notes, two tied half notes, or three short bars for the endings.
   WS.markPicture = key => {

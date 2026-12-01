@@ -89,8 +89,8 @@ WS.builder = (() => {
   // when it's open (sp = its search words and where a symbol goes).
   function symbolsHTML(b, i, sp) {
     if (!WS.symbols) return '';
-    const have = Array.from(WS.symbols.clean(b.symbols));
-    const row = have.length ? `<div class="wb-symrow"><span class="wb-hint">Big symbols:</span>${have.map((c, j) => `<button type="button" class="wb-symx" data-a="sym-del" data-i="${i}" data-j="${j}" title="Take this symbol off"><span class="ws-syms">${esc(c)}</span><small>✕</small></button>`).join('')}</div>` : '';
+    const have = WS.symbols.parts(WS.symbols.clean(b.symbols));
+    const row = have.length ? `<div class="wb-symrow"><span class="wb-hint">Big symbols:</span>${have.map((c, j) => `<button type="button" class="wb-symx" data-a="sym-del" data-i="${i}" data-j="${j}" title="Take this symbol off"><span class="ws-syms">${WS.symHTML(c)}</span><small>✕</small></button>`).join('')}</div>` : '';
     return row + (sp ? WS.symbols.pickerHTML(i, b, sp)
       : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="sym-open" data-i="${i}">+ Add a symbol</button><span class="wb-hint">Search music symbols by name: forte, fermata, coda…</span></div>`);
   }
@@ -106,11 +106,15 @@ WS.builder = (() => {
     }
     const kind = `<label class="wb-f">Answer type <select data-i="${i}" data-s="type"><option value="choice" ${b.type === 'choice' ? 'selected' : ''}>Pick one</option><option value="text" ${b.type === 'text' ? 'selected' : ''}>Type it</option><option value="noteName" ${b.type === 'noteName' ? 'selected' : ''}>Name a note</option></select></label>`;
     const mk = (b.notation && b.notation.mark) || '';
-    const sym = !WS.MARK_GROUPS ? '' : `<label class="wb-f">Symbol picture <select data-i="${i}" data-s="mark"><option value="">None</option>${WS.MARK_GROUPS.map(([g, keys]) => `<optgroup label="${esc(g)}">${keys.map(k => `<option value="${k}" ${k === mk ? 'selected' : ''}>${esc(WS.MARKS[k][0])}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+    // New markings come from the symbol bank. A question made from a Musical terms set still has its marking
+    // drawn on the staff, so say which and let the teacher take it off.
+    const sym = mk && WS.MARKS && WS.MARKS[mk] ? `<span class="wb-hint">Marking on the staff: <b>${esc(WS.MARKS[mk][0])}</b></span> <button type="button" class="wb-link danger" data-a="del-mark" data-i="${i}">Take it off</button>` : '';
     let body;
     if (b.type === 'choice') {
       body = '<div class="wb-opts">' + b.options.map((t, j) => `<div class="wb-opt"><input type="radio" name="ans${i}" data-i="${i}" data-s="answer" data-j="${j}" ${b.answer === j ? 'checked' : ''} aria-label="This one is right"><input type="text" value="${esc(t)}" placeholder="Choice ${j + 1}" data-i="${i}" data-s="option" data-j="${j}">${b.options.length > 2 ? `<button type="button" class="wb-ic" data-a="del-opt" data-i="${i}" data-j="${j}" aria-label="Remove choice">✕</button>` : ''}</div>`).join('') +
-        (b.options.length < 6 ? `<button type="button" class="ws-btn wb-plus" data-a="add-opt" data-i="${i}">+ Add a choice</button>` : '') + '<div class="wb-hint">Tick the round button next to the right answer.</div></div>';
+        '<div class="wb-add-row">' + (b.options.length < 6 ? `<button type="button" class="ws-btn wb-plus" data-a="add-opt" data-i="${i}">+ Add a choice</button>` : '') +
+        (WS.suggest ? `<button type="button" class="ws-btn wb-plus" data-a="suggest" data-i="${i}" title="Fill the other choices with wrong answers like the right one">Fill in wrong answers</button>` : '') +
+        '</div><div class="wb-hint">Type the right answer in a choice and tick the circle next to it. <b>Fill in wrong answers</b> puts answers of the same kind in the empty choices (right answer <i>forte</i> gets <i>piano</i>, <i>mezzo forte</i>…; <i>D major</i> gets nearby keys). When every choice is full, press it again for different ones.</div></div>';
     } else if (b.type === 'noteName') {
       body = `<div class="wb-fields"><label class="wb-f wide">Right note <input type="text" value="${esc(b.answer || '')}" placeholder="F#, Bb, C" data-i="${i}" data-s="answer"></label></div><div class="wb-hint">Students tap a letter and ♯ or ♭. Type the answer like F# or Bb.</div>`;
     } else {
@@ -118,22 +122,38 @@ WS.builder = (() => {
         <label class="wb-f wide">Also accept <small>(separate with commas)</small> <input type="text" value="${esc(b.accept || '')}" data-i="${i}" data-s="accept"></label></div><div class="wb-hint">Capital letters and extra spaces don't matter.</div>`;
     }
     const keep = !WS.saved ? '' : saving ? WS.saved.formHTML(i) : `<button type="button" class="wb-link" data-a="sv-open" data-i="${i}" title="Keep a copy to reuse on other worksheets">Save to a folder…</button>`;
-    return `<section class="wb-card" data-i="${i}"><div class="wb-head"><b>${i + 1}. Your own question</b>${saving ? '' : keep}${move}</div>${saving ? keep : ''}
+    const head = `<div class="wb-head"><b>${i + 1}. Your own question</b>${saving ? '' : keep}${move}</div>${saving ? keep : ''}`;
+    if (b.done) return `<section class="wb-card" data-i="${i}">${head}${ownViewHTML(b, i)}</section>`;
+    return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Question <textarea rows="2" data-i="${i}" data-s="prompt" placeholder="What does allegro mean?">${esc(b.prompt || '')}</textarea></label>
-      ${b.notation ? `<div class="wb-music"><div class="wb-sample-head"><span>Music</span><span><button type="button" class="wb-link" data-a="copy-img" data-i="${i}">Copy as image</button> <button type="button" class="wb-link danger" data-a="del-music" data-i="${i}">Remove music</button></span></div><div class="wb-se" data-se="${i}"></div></div>`
+      ${b.notation ? `<div class="wb-music"><div class="wb-sample-head"><span>Music</span><span><button type="button" class="wb-link" data-a="copy-img" data-i="${i}">Copy as image</button> <button type="button" class="wb-link danger" data-a="del-music" data-i="${i}">Remove music</button></span></div>${sym ? `<div class="wb-music-opts">${sym}</div>` : ''}<div class="wb-se" data-se="${i}"></div></div>`
         : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-music" data-i="${i}">+ Add music</button><span class="wb-hint">Click notes onto a staff.</span></div>`}
       ${symbolsHTML(b, i, sp)}
-      <div class="wb-fields">${kind}${sym}${pts}</div>${body}</section>`;
+      <div class="wb-fields">${kind}${pts}</div>${body}
+      <div class="wb-foot wb-own-foot"><span class="wb-hint">Done folds this question up so it looks like it will on the worksheet.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
-  // A symbol picture goes on the question's own notes when it has some; otherwise the question gets the
-  // standard bar for that symbol (ws-marks.js), which is swapped or taken away along with the symbol.
-  function setMark(b, key) {
+  // A finished own question, folded up: it reads as it will on the worksheet (right answer marked), with Edit
+  // to open it again. Anything still missing is said in plain words.
+  function ownViewHTML(b, i) {
+    const problem = (clean({ blocks: [b] }).errors[0] || '').replace(/^Part 1:?\s*/, '');
+    const music = b.notation && ((b.notation.notes || []).length || b.notation.keySig || b.notation.time || b.notation.mark);
+    const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
+    const ans = b.type === 'choice'
+      ? '<div class="wb-sample-opts">' + b.options.map((t, k) => String(t).trim() ? `<span class="${k === b.answer ? 'right' : ''}">${esc(WS.show(t))}</span>` : '').join('') + '</div>'
+      : `<div class="wb-mini-ans">Answer: <b>${esc(WS.show(b.answer || ''))}</b>${b.accept ? ` <span>(also ${esc(b.accept)})</span>` : ''}</div>`;
+    const p = Number(b.points) || 1;
+    return `<div class="wb-own-view"><div class="wb-own-q">${b.prompt ? esc(WS.show(b.prompt)) : '<i>No question yet</i>'}</div>
+      ${syms ? WS.symsHTML(syms) : ''}${music ? `<div class="ws-staff" data-own="${i}"></div>` : ''}${ans}
+      ${problem ? `<div class="wb-warn">${esc(problem[0].toUpperCase() + problem.slice(1))}</div>` : ''}</div>
+      <div class="wb-sumrow"><span class="wb-sum">${{ choice: 'Pick one', text: 'Type it', noteName: 'Name a note' }[b.type] || ''} · ${p} point${p === 1 ? '' : 's'}</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div>`;
+  }
+
+  // Taking a marking off (questions made from a Musical terms set have one): if the music is just the standard
+  // bar drawn for that marking (ws-marks.js), the music goes too; the teacher's own notes stay.
+  function removeMark(b) {
     const nt = b.notation, same = (x, y) => x && y && JSON.stringify([x.notes, x.durs, x.time || '']) === JSON.stringify([y.notes, y.durs, y.time || '']);
-    const stock = nt && nt.mark && same(nt, WS.markPicture(nt.mark));
-    if (!key) { if (stock) delete b.notation; else if (nt) delete nt.mark; return; }
-    if (!nt || stock || !(nt.notes || []).length) b.notation = WS.markPicture(key);
-    else nt.mark = key;
+    if (nt && nt.mark && same(nt, WS.markPicture(nt.mark))) delete b.notation; else if (nt) delete nt.mark;
   }
 
   function mount(host, o = {}) {
@@ -217,6 +237,7 @@ WS.builder = (() => {
       state.blocks.forEach((_, i) => drawSample(i));
       // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
       host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; save(); }); });
+      host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
       summary();
     }
 
@@ -273,7 +294,7 @@ WS.builder = (() => {
       const note = state.perStudent ? '\n\nEveryone will get these same questions instead of a new set each.' : '';
       if (!confirm(`To edit, these ${qs.length} questions become your own questions, and you can change any of them.${note}`)) return;
       const own = qs.map(q => {
-        const c = { id: 'b' + (++state.n), type: q.type, points: b.points, prompt: q.prompt };
+        const c = { id: 'b' + (++state.n), type: q.type, points: b.points, prompt: q.prompt, done: true };   // finished, so folded up
         if (q.notation) c.notation = JSON.parse(JSON.stringify(q.notation));
         if (q.type === 'choice') Object.assign(c, { options: q.options.slice(), answer: q.answer });
         else Object.assign(c, { answer: q.answer, accept: (q.accept || []).join(', ') });
@@ -295,7 +316,7 @@ WS.builder = (() => {
       if (/^opt/.test(to) && (b.type !== 'choice' || Number(to.slice(3)) >= b.options.length)) to = symOpen.to = 'big';   // that choice is gone
       if (to === 'big') {
         const s = WS.symbols.clean(b.symbols);
-        if (Array.from(s).length >= WS.symbols.MAX) { msg(`A question can have up to ${WS.symbols.MAX} big symbols.`, true); return; }
+        if (WS.symbols.parts(s).length >= WS.symbols.MAX) { msg(`A question can have up to ${WS.symbols.MAX} big symbols.`, true); return; }
         b.symbols = s + c;
       } else {
         const j = to === 'prompt' ? -1 : Number(to.slice(3)), key = b.id + ':' + to;
@@ -307,6 +328,34 @@ WS.builder = (() => {
       const list = host.querySelector(`[data-syml="${i}"]`), top = list ? list.scrollTop : 0;
       save(); render();
       const again = host.querySelector(`[data-syml="${i}"]`); if (again) again.scrollTop = top;
+    }
+
+    // Fill in wrong answers (ws-suggest.js): fills the empty choice boxes with wrong answers that fit the right one.
+    // When every box is full it swaps all the wrong ones for new ones, so pressing again gives others.
+    const tries = {};
+    function suggest(i) {
+      const b = state.blocks[i];
+      if (b.type !== 'choice') return;
+      tries[b.id] = (tries[b.id] || 0) + 1;
+      const r = WS.rng(b.id + ':' + tries[b.id] + ':' + Date.now());
+      const got = WS.suggest(b, r);
+      if (!got) { msg('There are no wrong answers ready for that one. Type them yourself.', true); return; }
+      if (got.need) { msg('Type the right answer in a choice and tick its circle (or add a symbol from the bank), then press Fill in wrong answers.', true); return; }
+      if (got.right) b.options[b.answer] = got.right;
+      // got.wrongs never holds the right answer or a repeat; only the teacher's typed choices need checking.
+      const empty = b.options.map((t, j) => j !== b.answer && !String(t).trim() ? j : -1).filter(j => j >= 0);
+      const wrongs = got.wrongs.filter(w => !b.options.some(t => got.same(t, w)));
+      if (empty.length && empty.length < b.options.length - 1) {   // some typed, some empty: only fill the gaps
+        empty.forEach((j, k) => { if (wrongs[k] !== undefined) b.options[j] = wrongs[k]; });
+      } else {
+        // All empty or all full: a fresh set of wrong answers, with the right one in a random place.
+        const fresh = got.wrongs.slice(0, Math.max(3, b.options.length - 1));
+        const at = r.int(0, fresh.length);
+        b.options = fresh.slice(0, at).concat(b.options[b.answer], fresh.slice(at));
+        b.answer = at;
+      }
+      save(); render();
+      msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
     function addBlock(b) { b.id = 'b' + (++state.n); state.blocks.push(b); save(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -335,8 +384,19 @@ WS.builder = (() => {
       else if (a === 'edit-q') editSet(i, j);
       else if (a === 'sym-open') { symOpen = { id: state.blocks[i].id, q: '', to: 'big' }; render(); host.querySelector(`[data-symq="${i}"]`)?.focus(); }
       else if (a === 'sym-close') { symOpen = null; render(); }
-      else if (a === 'sym-del') { const b = state.blocks[i], s = Array.from(WS.symbols.clean(b.symbols)); s.splice(j, 1); b.symbols = s.join(''); save(); render(); }
+      else if (a === 'sym-del') { const b = state.blocks[i], s = WS.symbols.parts(WS.symbols.clean(b.symbols)); s.splice(j, 1); b.symbols = s.join(''); save(); render(); }
       else if (a === 'sym-add') addSymbol(i, t.dataset.c);
+      else if (a === 'del-mark') { removeMark(state.blocks[i]); save(); render(); }
+      else if (a === 'suggest') suggest(i);
+      else if (a === 'own-done' || a === 'own-edit') {
+        const b = state.blocks[i];
+        b.done = a === 'own-done';
+        if (b.done && symOpen && symOpen.id === b.id) symOpen = null;
+        save(); render();
+        const card = host.querySelector(`.wb-card[data-i="${i}"]`);
+        card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (!b.done) card?.querySelector('textarea')?.focus({ preventScroll: true });
+      }
       else if (a === 'customize') { editing = state.blocks[i].id; render(); host.querySelector('.wb-pal')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       else if (a === 'cust-done') { editing = null; render(); }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); save(); render(); }
@@ -386,7 +446,6 @@ WS.builder = (() => {
         } else if (k === 'option') b.options[Number(el.dataset.j)] = el.value;
         else if (k === 'answer' && b.type === 'choice') b.answer = Number(el.dataset.j);
         else if (k === 'type') { if (e.type === 'change') { b.type = el.value; if (b.type !== 'choice') b.answer = ''; else { b.answer = 0; b.options = b.options && b.options.length ? b.options : ['', '', '', '']; } save(); render(); return; } }
-        else if (k === 'mark') { if (e.type === 'change') { setMark(b, el.value); save(); render(); } return; }
         else if (k === 'points') b.points = Math.max(1, Math.min(10, Math.floor(Number(el.value)) || 1));
         else b[k] = el.value;
       } else return;

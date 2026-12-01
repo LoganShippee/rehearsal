@@ -5,6 +5,13 @@
 var WS = typeof WS === 'undefined' ? {} : WS;
 
 WS.esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Big symbols from the symbol bank, one box each. A stacked time signature (top mark, digits, bottom mark,
+// digits) is several characters but one symbol. Bravura Text gives its digits no width (they are made to
+// sit over the staff), so the box gets the width of its widest number, or the next symbol would cover it.
+WS.symParts = s => String(s || '').match(/[-]+[-]+|[\s\S]/gu) || [];
+WS.symWidth = c => c.length > 1 && c[0] === '' ? Math.max(...c.slice(1).split('').map(x => x.length)) * 0.36 : 0;   // in em
+WS.symHTML = c => `<span${WS.symWidth(c) ? ` style="min-width:${WS.symWidth(c).toFixed(2)}em"` : ''}>${WS.esc(c)}</span>`;
+WS.symsHTML = (s, cls = 'ws-syms') => `<div class="${cls}">${WS.symParts(s).map(WS.symHTML).join('')}</div>`;
 
 // ---------- the staff. notation = { clef, keySig?, time?, notes?: [[note, ...], ...], durs? }
 // Each inner list of notes is one note or a stacked chord. durs (optional, same length) gives each one's length:
@@ -136,7 +143,7 @@ WS.mount = (host, o) => {
   }
   host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') + '<div class="ws-qs">' +
     blocks.map((b, i) => `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
-      (b.symbols ? `<div class="ws-syms">${WS.esc(b.symbols)}</div>` : '') +
+      (b.symbols ? WS.symsHTML(b.symbols) : '') +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
       '<div class="ws-fb" aria-live="polite"></div>' +
       (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') + '</div>' +

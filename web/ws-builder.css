@@ -105,7 +105,9 @@
 
 /* The symbol bank (ws-symbols.js): the big symbols on a card, and the search panel */
 .wb-symrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
-.wb-symrow .ws-syms { margin: 0; font-size: 40px; line-height: 1.2; letter-spacing: 0; }
+/* Tall symbols (notes, clefs) reach well above the letters, so the box leaves room above them. */
+.wb-symrow .ws-syms { margin: 0; font-size: 40px; line-height: 1.9; }
+.wb-symrow .ws-syms > span { margin-right: 0; }   /* one symbol per button, no gap after it */
 .wb-symx { border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 0 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .wb-symx small { color: var(--e-muted); font-size: 12px; }
 .wb-symp { border: 1px solid var(--e-accent); border-radius: 10px; padding: 8px; margin: 4px 0 10px; background: var(--e-bg); }
@@ -118,6 +120,17 @@
 .wb-sym:hover { border-color: var(--e-accent); }
 .wb-sym .ws-symfont { font-size: 30px; line-height: 1.5; }
 .wb-sym small { font-size: 11px; color: var(--e-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* An own question: Symbol picture beside "+ Add music", and the folded-up view after Done */
+.wb-add-row { flex-wrap: wrap; }
+.wb-add-row .wb-mark { flex-direction: row; align-items: center; gap: 6px; }
+.wb-music-opts { margin-bottom: 6px; }
+.wb-own-foot { margin-top: 12px; gap: 10px; }
+.wb-own-view { background: var(--e-bg); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.wb-own-q { font-size: 15px; margin-bottom: 4px; }
+.wb-own-view .ws-staff { margin-bottom: 4px; }
+.wb-mini-ans span { color: var(--e-muted); font-weight: 400; }
+.wb-warn { margin-top: 6px; color: var(--e-bad); font-size: 13px; font-weight: 600; }
 
 /* Click-to-place staff (ws-staff-edit.js) */
 .wb-music { margin: 4px 0 10px; }

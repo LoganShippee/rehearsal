@@ -92,6 +92,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
   }
 
   Object.assign(WS.GENS, { terms: genTerms, instruments: genInstruments, transposition: genTranspose });
+  WS.TERMS = TERMS;   // read (never changed) by the builder's Fill in wrong answers (ws-suggest.js)
   Object.assign(WS.GEN_INFO, {
     terms: { group: 'Terms and symbols', label: 'Musical terms', blurb: 'Dynamics, tempo, articulation and road-map signs.', opts: { count: 8, pics: true } },
     instruments: { group: 'Instruments', label: 'Instrument families and ranges', blurb: 'Families, which clef each reads, and high or low.', opts: { count: 6 } },
