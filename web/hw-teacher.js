@@ -662,8 +662,8 @@
       // Same secure hand-off in the app and on the web: Google's own sign-in opens in a browser tab,
       // then this window finishes signing in by itself.
       googleSection = `
-        <button type="button" class="btn primary" data-hwt="auth-google-handoff" ${a.busy || a.handoff?.active ? 'disabled' : ''}>Sign in with Google${nativeApp ? ' (Opens Browser)' : ''}</button>
-        <div class="small muted">Opens Google sign-in in ${nativeApp ? 'your browser' : 'a new tab'}. When you're done, come back here and your workspace loads by itself.</div>
+        <button type="button" class="btn primary hwt-auth-wide" data-hwt="auth-google-handoff" ${a.busy || a.handoff?.active ? 'disabled' : ''}>Sign in with Google</button>
+        <div class="small muted">Opens in ${nativeApp ? 'your browser' : 'a new tab'}. Come back here when you're done.</div>
       `;
     }
 
@@ -681,84 +681,81 @@
     let qsDemo = false;
     try { qsDemo = new URLSearchParams(location.search).get('demo') === '1'; } catch { }
 
+    const busyOff = a.busy ? 'disabled' : '';
+    const docLink = (file, label) =>
+      `<a href="${escHtml(api.getPublicDocUrl(file))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="${file}">${label}</a>`;
+
+    // Step 1 asks how to sign in; step 2 (after the email goes out) shows only the code box.
+    // The name is optional: the server can't say whether an email is new (that would leak who has
+    // an account), so it is sent with the code and only used when the account is created.
+    const step1 = `
+      ${googleSection ? `
+        <div class="hwt-auth-stack">${googleSection}</div>
+        ${handoffBox}
+        <div class="hwt-divider">or</div>
+      ` : handoffBox}
+      <div class="hwt-auth-stack">
+        <label class="fld">
+          <span>School email</span>
+          <input type="email" autocomplete="email" placeholder="teacher@school.edu" value="${escHtml(a.email)}" data-hwt-input="auth-email">
+        </label>
+        <label class="fld">
+          <span>Your name <span class="hwt-auth-opt">(optional, for new accounts)</span></span>
+          <input type="text" autocomplete="name" placeholder="Ms. Rivera" value="${escHtml(a.name)}" data-hwt-input="auth-name">
+        </label>
+        <button type="button" class="btn ${googleSection ? '' : 'primary'} hwt-auth-wide" data-hwt="auth-send-code" ${busyOff}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
+      </div>
+      <div class="hwt-auth-trial">Free for 30 days, no card needed. Then $5/month or $49/year.</div>
+    `;
+
+    const step2 = `
+      ${handoffBox}
+      <div class="hwt-auth-stack">
+        <label class="fld">
+          <span>6-digit code</span>
+          <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" value="${escHtml(a.code)}" data-hwt-input="auth-code" class="hwt-auth-code">
+        </label>
+        ${a.devCode ? `
+          <div class="hwt-devcode">
+            <span>Test server code: <b>${escHtml(a.devCode)}</b></span>
+            <button type="button" class="btn small" data-hwt="auth-use-devcode" ${busyOff}>Fill &amp; sign in</button>
+          </div>
+        ` : ''}
+        <button type="button" class="btn primary hwt-auth-wide" data-hwt="auth-verify" ${busyOff}>${a.busy ? 'Signing in…' : 'Sign in'}</button>
+        <div class="hwt-auth-links">
+          <button type="button" class="hwt-linkbtn" data-hwt="auth-resend" ${busyOff}>Send a new code</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="hwt-linkbtn" data-hwt="auth-reset-email" ${busyOff}>Use a different email</button>
+        </div>
+      </div>
+    `;
+
     return `
       <div class="hwt-auth-card">
         <div>
-          <h2>Online Homework — Teacher Sign-In</h2>
-          <p class="desc" style="margin-bottom:0">Create classes, print simple student sign-in codes, assign Sight Reading or Score Practice, and listen to student recordings. Your local classroom tools stay free forever on this device.</p>
+          <h2>${a.emailSent ? 'Check your email' : 'Sign in to Online Homework'}</h2>
+          <p class="hwt-auth-sub">${a.emailSent
+            ? `We sent a code to <b>${escHtml(a.email)}</b>. It may take a minute.`
+            : 'Assign practice and hear your students’ recordings.'}</p>
         </div>
 
-        <div class="hwt-trial-hero">
-          <div class="hwt-trial-head">
-            <strong>30-Day Free Trial — No Credit Card Required</strong>
-            <span class="hwt-pill ok">Up to 300 students</span>
-          </div>
-          <div class="hwt-trial-points">Try every homework feature right away: sign in with Google or your school email. After 30 days, continue for $5/mo or $49/yr (or a School Purchase Order).</div>
-        </div>
+        ${qsDemo ? `<div class="hwt-banner info"><div><b>Preview mode:</b> sample classes and students.</div></div>` : ''}
+        ${a.error ? `<div class="hwt-banner readonly" role="alert">${escHtml(a.error)}</div>` : ''}
+        ${a.notice && !a.emailSent ? `<div class="hwt-banner info">${escHtml(a.notice)}</div>` : ''}
 
-        ${qsDemo ? `<div class="hwt-banner info">
-          <div><b>Preview Mode Active</b> — Exploring sample classes and students from <code>?demo=1</code>.</div>
-        </div>` : ''}
+        ${a.emailSent ? step2 : step1}
 
-        ${a.error ? `<div class="hwt-banner readonly">${escHtml(a.error)}</div>` : ''}
-        ${a.notice ? `<div class="hwt-banner info">${escHtml(a.notice)}</div>` : ''}
-
-        ${googleSection && !a.emailSent ? `
-          <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">
-            ${googleSection}
-          </div>
-          ${handoffBox}
-          <div class="hwt-divider">or use an email code</div>
-        ` : handoffBox}
-
-        <div class="hwt-auth-grid">
-          <label class="fld">
-            <span>School Email</span>
-            <input type="email" placeholder="teacher@school.edu" value="${escHtml(a.email)}" data-hwt-input="auth-email" ${a.emailSent ? 'readonly' : ''}>
-          </label>
-          <label class="fld">
-            <span>Your Name (first time)</span>
-            <input type="text" placeholder="Ms. Rivera" value="${escHtml(a.name)}" data-hwt-input="auth-name">
-          </label>
-        </div>
-
-        ${a.emailSent ? `
-          <div style="display:flex;flex-direction:column;gap:10px">
-            <label class="fld">
-              <span>6-Digit Sign-In Code</span>
-              <input type="text" inputmode="numeric" maxlength="8" placeholder="123456" value="${escHtml(a.code)}" data-hwt-input="auth-code" style="font-size:18px;letter-spacing:0.18em;max-width:220px">
-            </label>
-            ${a.devCode ? `
-              <div class="hwt-devcode">
-                <span>Sign-in code: <b>${escHtml(a.devCode)}</b></span>
-                <button type="button" class="btn small primary" data-hwt="auth-use-devcode" ${a.busy ? 'disabled' : ''}>Fill &amp; Sign In (${escHtml(a.devCode)})</button>
-              </div>
-            ` : ''}
-            <div class="row">
-              <button type="button" class="btn primary" data-hwt="auth-verify" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Signing in…' : 'Verify & Sign In'}</button>
-              <button type="button" class="btn" data-hwt="auth-resend" ${a.busy ? 'disabled' : ''}>Resend Code</button>
-              <button type="button" class="btn ghost" data-hwt="auth-reset-email" ${a.busy ? 'disabled' : ''}>Change Email</button>
-            </div>
-          </div>
-        ` : `
-          <div class="row">
-            <button type="button" class="btn ${googleSection ? '' : 'primary'}" data-hwt="auth-send-code" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
-          </div>
-          <div class="small muted">New here? Signing in with Google or your school email starts your free 30-day trial. No password or credit card needed.</div>
-        `}
-
-        <label class="chk">
+        <label class="chk hwt-auth-shared">
           <input type="checkbox" data-hwt-change="auth-ephemeral" ${a.ephemeral ? 'checked' : ''}>
-          Shared / classroom computer (sign out automatically when browser closes)
+          Shared computer (sign me out when the browser closes)
         </label>
 
-        <div class="hwt-privacy-note">
-          <b>Privacy &amp; Data Note:</b> Student login codes are hashed for sign-in (and kept encrypted so you can show them in the roster), student audio recordings auto-delete after 90 days (or anytime you click Delete Audio Now), and your classes and rosters are stored securely on the Rehearsal homework server.
-          <div class="row" style="margin-top:6px;gap:12px">
-            <a href="${escHtml(api.getPublicDocUrl('privacy.html'))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="privacy.html">Privacy Policy</a>
-            <a href="${escHtml(api.getPublicDocUrl('privacy-sdpc.html'))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="privacy-sdpc.html">1-Page SDPC Summary</a>
-            <a href="${escHtml(api.getPublicDocUrl('it-whitelisting.html'))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="it-whitelisting.html">IT Admin Info</a>
-          </div>
+        <div class="hwt-auth-footer">
+          ${docLink('privacy.html', 'Privacy')}
+          <span aria-hidden="true">·</span>
+          ${docLink('privacy-sdpc.html', 'Data summary (SDPC)')}
+          <span aria-hidden="true">·</span>
+          ${docLink('it-whitelisting.html', 'For IT')}
         </div>
       </div>
     `;
@@ -2550,6 +2547,8 @@
         break;
       case 'auth-resend':
         await doEmailStart();
+        // Step 2 hides notices, so say it here that a fresh code went out.
+        if (S_STATE.auth.emailSent && !S_STATE.auth.error) showToast('New code sent.');
         break;
       case 'auth-use-devcode':
         S_STATE.auth.code = S_STATE.auth.devCode || '';

@@ -226,31 +226,6 @@
   border-color: var(--e-line);
 }
 
-.hwt-trial-hero {
-  background: var(--hwt-ok-bg);
-  border: 1px solid var(--hwt-ok-border);
-  color: var(--hwt-ok-fg);
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.hwt-trial-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.hwt-trial-points {
-  font-size: 12.5px;
-  line-height: 1.45;
-  opacity: 0.94;
-}
-
 .hwt-banner {
   border-radius: var(--radius);
   padding: 11px 15px;
@@ -291,13 +266,13 @@
 
 /* ---------- auth ---------- */
 .hwt-auth-card {
-  max-width: 560px;
+  max-width: 400px;
   width: 100%;
   margin: 8px auto;
   background: var(--e-panel);
   border: 1px solid var(--e-line);
   border-radius: var(--radius);
-  padding: 22px 24px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -308,10 +283,79 @@
   font-size: 19px;
 }
 
-.hwt-auth-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
+.hwt-auth-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--e-muted);
+}
+
+/* One column: fields and buttons stretch to the card width. */
+.hwt-auth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hwt-auth-wide {
+  width: 100%;
+  justify-content: center;
+}
+
+.hwt-auth-opt {
+  font-weight: normal;
+}
+
+.hwt-auth-code {
+  font-size: 20px;
+  letter-spacing: 0.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hwt-auth-trial,
+.hwt-auth-links,
+.hwt-auth-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--e-muted);
+  text-align: center;
+}
+
+.hwt-auth-footer {
+  border-top: 1px solid var(--e-line);
+  padding-top: 12px;
+  font-size: 11.5px;
+}
+
+.hwt-auth-footer a {
+  color: var(--e-muted);
+}
+
+.hwt-linkbtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--e-accent);
+  cursor: pointer;
+}
+
+.hwt-linkbtn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.hwt-linkbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chk.hwt-auth-shared {
+  font-size: 12px;
+  color: var(--e-muted);
+  align-self: center;
 }
 
 .hwt-divider {
