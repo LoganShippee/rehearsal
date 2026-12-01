@@ -123,7 +123,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--e-accent);
 .p-progress > div { height: 100%; background: var(--accent); width: 0; transition: width 1s linear; }
 .p-body { display: grid; grid-template-columns: minmax(15em, 22%) 1fr; gap: 1.2em; padding: 1.2em 1.6em 1.6em; min-height: 0; }
 .p-body.full { grid-template-columns: 1fr; }
-.p-side { display: flex; flex-direction: column; gap: 1em; min-height: 0; min-width: 0; overflow: auto; font-size: var(--side-fs, 1em); }
+.p-side { display: flex; flex-direction: column; gap: 1em; min-height: 0; min-width: 0; overflow: auto; font-size: calc(var(--side-fs, 1em) * var(--side-scale, 1)); }
 .p-side .p-card { background: var(--side-card, var(--card)); }
 .p-body:not(.full) { gap: 0; }
 .p-body.side-collapsed .p-side { visibility: hidden; }

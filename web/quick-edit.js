@@ -17,7 +17,7 @@ function ieSide(ctx, step, evs) {
   const todays = evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''} <span class="ev-where">${e.classes?.length ? '· this class' : '· all classes'}</span><button class="ag-x" data-action="ie-ev-del" data-id="${e.id}" title="Remove">${IC('ico:close')}</button></li>`).join('');
   return `
     <div class="p-card ie-card"><h4>${IC('ico:quickedit')} Editing ${esc(cls.name)} <button class="ie-done" data-action="edit-mode">Done</button></h4>
-      <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show warm-up tab</button>` : ''}</div>
+      <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show Text tab</button>` : ''}</div>
       <div class="ie-tip">Click any text to change it.</div></div>
     <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev">‹</button><button data-action="agenda-next">›</button></span></h4>${agenda}</div>
     <div class="p-card"><h4>Today</h4><ul class="ev-list">${todays || '<li style="opacity:.6">Nothing today.</li>'}</ul>
@@ -89,13 +89,12 @@ document.addEventListener('focusout', e => {
   const cls = c.cls, v = el.innerText.replace(/\u00a0/g, ' ').trim();
   if (el.dataset.ie === 'name') { if (v) cls.name = v; }
   else if (el.dataset.ie === 'subtitle') cls.subtitle = v;
-  else if (el.dataset.ie === 'warmup') cls.warmup = el.innerText.trim();
   else if (el.dataset.ie === 'agenda') { const a = cls.agenda[+el.dataset.i]; if (a) a.text = v || a.text; }
   save(); P.sideKey = P.stageKey = ''; $('#p-title') && ($('#p-title')._h = '');
 });
 document.addEventListener('keydown', e => {
   const el = e.target; if (!el.dataset?.ie) return;
-  if (e.key === 'Enter' && !(e.shiftKey && el.dataset.ie === 'warmup')) { e.preventDefault(); el.blur(); }
+  if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
   if (e.key === 'Escape') { e.preventDefault(); P.sideKey = P.stageKey = ''; $('#p-title')._h = ''; el.dataset.ie = ''; el.blur(); }
 });
 document.addEventListener('change', e => {
@@ -278,7 +277,7 @@ const clipClass = () => VIEW === 'present' ? ieClass()?.cls : selClass();
 // the things that can be copied, besides tabs; `list` ones can be added to the end or replace what's there
 const CLIP_KINDS = [
   { k: 'agenda', label: 'Agenda', ico: 'ico:agenda', list: true, has: c => c.agenda.length, n: c => c.agenda.length, unit: 'step' },
-  { k: 'warmup', label: 'Warm-up question', ico: 'ico:warmup', has: c => !!c.warmup },
+  { k: 'warmup', label: 'Text tab', ico: 'ico:warmup', has: c => !!c.warmup },
   { k: 'progress', label: 'Progress tracker', ico: 'ico:check', list: true, has: c => (c.progress || []).length, n: c => (c.progress || []).length, unit: 'piece' },
   { k: 'screenNotes', label: 'Notes on screen', ico: 'ico:notes', list: true, has: c => Object.values(c.screenNotes || {}).some(v => v && v.trim()), n: c => Object.values(c.screenNotes || {}).filter(v => v && v.trim()).length, unit: 'day' },
   { k: 'automations', label: 'Automations', ico: 'ico:auto', list: true, has: c => (c.automations || []).length, n: c => (c.automations || []).length, unit: 'automation' },
@@ -367,6 +366,7 @@ function clipCopy() {
     tabs, groups: (cls.groups || []).filter(g => gids.has(g.id)).map(clone),
     agenda: s.agenda && cls.agenda.length ? clone(cls.agenda) : null,
     warmup: s.warmup && cls.warmup ? cls.warmup : null,
+    board: s.warmup && cls.warmup && cls.board && cls.boardFor === cls.warmup ? clone({ board: cls.board, boardFor: cls.boardFor, boardSize: cls.boardSize, boardCols: cls.boardCols }) : null,
     progress: s.progress && (cls.progress || []).length ? { items: clone(cls.progress), labels: cls.progLabels ? clone(cls.progLabels) : null } : null,
     screenNotes: s.screenNotes && Object.keys(notes).length ? notes : null,
     automations: s.automations && (cls.automations || []).length ? clone(cls.automations) : null,
@@ -396,7 +396,7 @@ function clipPaste() {
     }
   }
   if (c.agenda) { const steps = clone(c.agenda).map(a => (a.id ? { ...a, id: uid() } : a)); cls.agenda = mode('agenda') === 'replace' ? steps : cls.agenda.concat(steps); }
-  if (c.warmup != null) cls.warmup = c.warmup;
+  if (c.warmup != null) { cls.warmup = c.warmup; if (c.board) Object.assign(cls, clone(c.board)); }   // the formatting comes too
   if (c.progress) {
     const items = clone(c.progress.items).map(it => ({ ...it, id: uid(), steps: (it.steps || []).map(st => ({ ...st, id: uid() })) }));
     cls.progress = mode('progress') === 'replace' ? items : (cls.progress || []).concat(items);
@@ -427,7 +427,7 @@ function renderIcons() {
   const ic = icoCfg(), cls = VIEW === 'present' ? ieClass()?.cls : selClass();
   const emojiHint = IS_MAC_OS ? '⌃⌘Space' : 'Win + .';
   const inp = (path, val, def) => `<input class="ic-in" data-ic="${path}" value="${esc(val ?? '')}" placeholder="${esc(ICL(def))}" maxlength="8" title="Type or pick an emoji (${emojiHint}). Leave empty for the default; type - for none.">`;
-  const KN = { slides: 'Google Slides', doc: 'Google Doc', sheet: 'Google Sheet', form: 'Google Form', drive: 'Drive file', youtube: 'YouTube', canva: 'Canva', web: 'Web page', pdf: 'PDF', image: 'Picture', video: 'Video', audio: 'Audio', file: 'Other file', sight: 'Sight reading', score: 'Score', warmup: 'Warm-up' };
+  const KN = { slides: 'Google Slides', doc: 'Google Doc', sheet: 'Google Sheet', form: 'Google Form', drive: 'Drive file', youtube: 'YouTube', canva: 'Canva', web: 'Web page', pdf: 'PDF', image: 'Picture', video: 'Video', audio: 'Audio', file: 'Other file', sight: 'Sight reading', score: 'Score', warmup: 'Text tab' };
   const sw = (k, l) => `<label><input type="checkbox" data-icshow="${k}" ${iconOn(k) ? 'checked' : ''}> ${l}</label>`;
   const p = document.createElement('div'); p.id = 'icons-panel'; p.className = 'look-panel icons-panel';
   p.innerHTML = `<div class="dc-head"><b>${IC('ico:icons')} Icons</b><span class="grow"></span><button data-action="icons-reset">Reset all</button><button class="iconbtn pop-x" data-action="icons-open" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
@@ -698,7 +698,7 @@ function renderWinMenu() {
     </div>
     ${IS_NATIVE ? appPickerHTML() : ''}
     ${many ? `<input class="wm-search" placeholder="Search tabs and files…" data-wm-search>` : ''}
-    ${cls ? sec('cls', esc(cls.name) + ' tabs', cls.resources.length + 1, `<button data-action="wm-warmup" data-q="warm-up">${icoSp('ico:warmup')}Warm-up question</button>${cls.resources.map(r => item('wm-res', r.id, resIcon(r), r.title || 'Resource')).join('')}`) : ''}
+    ${cls ? sec('cls', esc(cls.name) + ' tabs', cls.resources.length + 1, `<button data-action="wm-warmup" data-q="warm-up text">${icoSp('ico:warmup')}Text</button>${cls.resources.map(r => item('wm-res', r.id, resIcon(r), r.title || 'Resource')).join('')}`) : ''}
     ${lib.length ? sec('lib', 'Library', lib.length, lib.map(([id, f]) => item('wm-lib', id, KIND_ICON[resKind({ fileId: id })], f.name)).join('')) : ''}
     <div class="wm-none" hidden>Nothing matches.</div>
     ${list.length ? `<div class="wm-foot"><button data-action="win-tile">${IC('ico:tile')} Tile</button><button data-action="wm-closeall">${IC('ico:close')} Close all</button></div>` : ''}

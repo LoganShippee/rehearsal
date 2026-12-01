@@ -93,7 +93,7 @@ const BUILTIN_SOUNDS = { chime: 'Chime', bell: 'School bell', ding: 'Ding', fanf
 const ACTION_TYPES = {
   message: 'Show a message', timer: 'Start a timer', sound: 'Play a sound',
   musicStart: 'Start music', musicStop: 'Stop music', resource: 'Show a resource',
-  warmup: 'Show the warm-up', agenda: 'Go to agenda step', signal: 'Show a signal', clearSignal: 'Clear signal',
+  warmup: 'Show the Text tab', agenda: 'Go to agenda step', signal: 'Show a signal', clearSignal: 'Clear signal',
 };
 
 // Every new class starts with the same look: the Sky colours, the Waves background, 85% panels and 20% dimming.
@@ -1476,7 +1476,7 @@ function buildLayout(ctx) {
     body.innerHTML = `<aside class="p-side" id="p-side"></aside>
       <div class="p-split" id="p-split" title="Drag to resize · double-click to hide or show the side panel"><button class="p-split-btn" data-action="side-toggle" title="Hide/show side panel"></button></div>
       <main class="p-stage" id="p-stage"><div class="stage-tabs" id="stage-tabs"></div><div class="stage-webbar" id="stage-webbar" hidden></div><div class="stage-content" id="stage-content"></div></main>`;
-    applySide(ctx.cls);
+    applySide(ctx.cls); watchSide();
   } else {
     body.className = 'p-body full'; body.style.gridTemplateColumns = '';
     body.innerHTML = `<div class="p-stage" id="p-stage" style="background:transparent;border:none"><div class="center-screen" id="center" style="flex:1"></div></div>`;
@@ -1498,17 +1498,18 @@ function updateClassBody(ctx, t) {
   const sn = cls.screenNotes || {};
   const pubNote = (sn[dateKey(t)] || sn._sticky || '').trim();
   const progSide = cls.sideProgress ? [!!cls.sideProgOpen, (cls.progress || []).map(i => [i.title, i.status, (i.steps || []).map(x => [x.text, !!x.done])])] : null;
-  const sideKey = JSON.stringify([step, cls.agenda, evs.map(e => e.id), ctx.next?.id, S.settings.use24h, !!P.editMode, !!P.showPrivNotes, cls.name, pubNote, !!sn._sticky, progSide, cls.progLabels]);
+  const sideKey = JSON.stringify([step, cls.agenda, evs.map(e => e.id), ctx.next?.id, S.settings.use24h, !!P.editMode, !!P.showPrivNotes, cls.name, pubNote, !!sn._sticky, progSide, cls.progLabels, S.settings.sideZoom, S.settings.sideAuto]);
   if (sideKey !== P.sideKey && !ieFocused('#p-side') && !AGDRAG) {
     P.sideKey = sideKey;
     const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
     if (P.editMode) $('#p-side').innerHTML = ieSide(ctx, step, evs);
     else $('#p-side').innerHTML = `
-      <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev">‹</button><button data-action="agenda-next">›</button></span></h4>${agenda}</div>
+      <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev">‹</button><button data-action="agenda-next">›</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>
       ${evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
       ${pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : ''}
       ${progSide ? sideProgCard(cls) : ''}
-      ${ctx.next && !ctx.pinned ? `<div class="p-card"><h4>Up next</h4><div>${esc(ctx.next.cls.name)} · ${fmtHM(ctx.next.start)}</div></div>` : ''}`;
+      ${ctx.next && !ctx.pinned ? `<div class="p-card"><h4>Up next</h4><div>${esc(ctx.next.cls.name)} · ${fmtHM(ctx.next.start)}</div></div>` : ''}
+      ${sideSizeHTML()}`;
   }
   tickStepLeft(ctx, t, step);
   let sel = P.stageSel[ctx.key] || 'warmup';
@@ -1517,11 +1518,12 @@ function updateClassBody(ctx, t) {
   const activeExtApp = isAppTab ? findStageExternalApp(activeAppKey) : null;
   if (isAppTab && !activeExtApp) sel = 'warmup';
   // warm-up tab removed for this class: show the first tab instead
-  if (!activeExtApp && cls.hideWarmup && !cls.resources.some(r => r.id === sel)) sel = cls.resources[0]?.id || 'warmup';
+  if (sel === 'agenda' && !cls.agendaTab) sel = 'warmup';
+  if (!activeExtApp && cls.hideWarmup && sel !== 'agenda' && !cls.resources.some(r => r.id === sel)) sel = cls.resources[0]?.id || 'warmup';
   const res = activeExtApp ? null : cls.resources.find(r => r.id === sel);
   const pinnedSig = IS_NATIVE ? pinnedApps().map(p => [appKey(p), p.app, !!p.appIcon]) : [];
   const dockSig = activeExtApp ? [activeAppKey, P.dockedApp?.status || '', P.dockedApp?.title || '', isAppPinned(activeExtApp)] : null;
-  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, pinnedSig, dockSig]);
+  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, !!cls.agendaTab, pinnedSig, dockSig]);
   if (stageKey !== P.stageKey && !ieFocused('#stage-content')) {
     const prevStageId = P.lastStageId;
     P.lastStageId = sel;
@@ -1538,7 +1540,8 @@ function updateClassBody(ctx, t) {
     const isPresenting = isSlides && res.mode === 'present';
     $('#stage-tabs').innerHTML = `
       <div class="stage-tabs-scroll">
-        ${cls.hideWarmup ? '' : `<span class="tabwrap"><button class="${!res && !activeExtApp ? 'on' : ''}" data-action="stage" data-id="warmup">${iconOn('tabs') ? icoSp(icoCfg().kind?.warmup ?? 'ico:warmup') : ''}Warm-up</button><button class="tab-x" data-action="warmup-hide" title="Remove the warm-up tab from this class">${IC('ico:close')}</button></span>`}
+        ${cls.hideWarmup ? '' : `<span class="tabwrap"><button class="${!res && !activeExtApp && sel !== 'agenda' ? 'on' : ''}" data-action="stage" data-id="warmup">${iconOn('tabs') ? icoSp(icoCfg().kind?.warmup ?? 'ico:warmup') : ''}Text</button><button class="tab-x" data-action="warmup-hide" title="Remove the Text tab from this class">${IC('ico:close')}</button></span>`}
+        ${agendaTabHTML(cls, sel)}
         ${stageTabsHTML(cls, res)}
         ${IS_NATIVE ? stageExternalAppTabsHTML(activeAppKey) : ''}
       </div>
@@ -1563,8 +1566,10 @@ function updateClassBody(ctx, t) {
         sc.innerHTML = `<div class="mu-host stage-mu" data-mu-win="r-${res.id}" data-mu-res="${res.id}"></div>`; mountSightHosts(sc);
       } else if (res && res.score) {
         sc.innerHTML = `<div class="score-host stage-sp" data-score-res="${res.id}"></div>`;
+      } else if (sel === 'agenda') {
+        sc.innerHTML = agendaStageHTML();
       } else if (!res) {
-        sc.innerHTML = `<div class="warmup"><div class="lbl">Warm-up question</div><div class="q" ${P.editMode ? 'contenteditable="true" data-ie="warmup" data-ph="Type a warm-up question…"' : ''}>${esc(cls.warmup || (P.editMode ? '' : 'Welcome! Get ready to learn.'))}</div></div>`;
+        sc.innerHTML = boardStageHTML(cls); requestAnimationFrame(boardFitAll);
       } else if (res.fileId) {
         const k = resKind(res), src = fileDirectURL(res.fileId);
         if (k === 'image') sc.innerHTML = `<img class="res" src="${src}">`;
@@ -1592,6 +1597,8 @@ function updateClassBody(ctx, t) {
       if (activeExtApp) syncDockedApp(prevStageId !== sel);
     }, 20);
   }
+  if (sel === 'agenda') agendaStageTick(ctx, t, step);
+  boardTick(ctx);
   const wb = $('#stage-webbar');
   if (wb) {
     if (activeExtApp) {
@@ -1724,7 +1731,7 @@ function winTitle(w) {
   if (w.kind === 'solboard') return 'Solfege board';
   if (w.kind === 'prog') { const c = currentClass(); return 'Progress' + (c ? ' — ' + c.name : ''); }
   if (w.kind === 'app') return (w.appName || 'App') + (w.title ? ' — ' + w.title : '');
-  if (w.kind === 'warmup') return 'Warm-up';
+  if (w.kind === 'warmup') return 'Text';
   if (w.kind === 'files') return 'Files';
   if (w.kind === 'file') return S.files[w.fileId]?.name || 'File';
   if (w.kind === 'res') return winRes(w)?.title || 'Resource';
@@ -1844,7 +1851,7 @@ function winBodyHTML(w) {
   if (w.kind === 'res' && winRes(w)?.widget) return widgetHost(winRes(w).widget.kind, '', `data-wg-res="${w.resId}"`);
   if (w.kind === 'res' && winRes(w)?.music) return `<div class="mu-host" data-mu-win="r-${w.resId}-w${w.id}" data-mu-res="${w.resId}"></div>`;
   if (w.kind === 'res' && winRes(w)?.sight) return `<div class="sr-host" data-sr-res="${w.resId}"></div>`;
-  if (w.kind === 'warmup') { const cls = currentClass(); return `<div class="warmup"><div class="lbl">Warm-up question</div><div class="q">${esc(cls?.warmup || 'Welcome!')}</div></div>`; }
+  if (w.kind === 'warmup') return boardWinHTML(currentClass());
   if (w.kind === 'files') return `<div class="files-host" data-files-win="${w.id}"></div>`;
   if (w.kind === 'res' && winRes(w)?.filesBrowser) return `<div class="files-host" data-files-win="res-${w.resId}-w${w.id}"></div>`;
   if (w.kind === 'file' || (w.kind === 'res' && winRes(w)?.fileId)) {
@@ -1930,7 +1937,7 @@ function renderWins(ctx, force = false) {
   const key = winKeyOf(ctx), baseList = winList(key);
   const list = P.tourWin ? [...baseList, TOUR_SAMPLE_WIN] : baseList;
   // re-render only when the set of windows or their content changes (keeps iframes alive)
-  const sig = key + '|' + !!P.tourWin + '|' + JSON.stringify(S.bookmarks || []).length + '|' + JSON.stringify(list.map(w => [w.id, w.kind, winIsNative(w), winIsNative(w) ? '' : winURL(w), w.fileId, w.resId, w.kind === 'warmup' ? ctx.cls?.warmup : '', (winRes(w) || w).mode, winTitle(w)]));
+  const sig = key + '|' + !!P.tourWin + '|' + JSON.stringify(S.bookmarks || []).length + '|' + JSON.stringify(list.map(w => [w.id, w.kind, winIsNative(w), winIsNative(w) ? '' : winURL(w), w.fileId, w.resId, (winRes(w) || w).mode, winTitle(w)]));
   if (!force && sig === WIN.sig && key === WIN.key) return;
   // keep the URL box the teacher is typing in
   const typing = document.activeElement?.dataset?.wurl;
@@ -3329,7 +3336,7 @@ const A = {
     const c = context(now()), cls = c.cls; if (!cls) return;
     const prevSel = P.stageSel[c.key];
     cls.hideWarmup = true; if (prevSel === 'warmup') delete P.stageSel[c.key]; save(); P.stageKey = '';
-    undoToast(`Hid the warm-up tab from ${cls.name}.`, () => { cls.hideWarmup = false; if (prevSel === 'warmup') P.stageSel[c.key] = 'warmup'; save(); P.stageKey = ''; });
+    undoToast(`Hid the Text tab from ${cls.name}.`, () => { cls.hideWarmup = false; if (prevSel === 'warmup') P.stageSel[c.key] = 'warmup'; save(); P.stageKey = ''; });
   },
   'warmup-show': () => { const c = ieClass() || null, cls = c?.cls || selClass(); if (!cls) return; cls.hideWarmup = false; save(); P.stageKey = ''; if (VIEW !== 'present') renderEditor(); },
   'res-remove': el => {

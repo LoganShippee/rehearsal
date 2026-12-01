@@ -1,0 +1,78 @@
+/* Present screen extras (web/board.js): the Text tab, the Agenda tab, and the side panel's text size. */
+
+/* ---------- Text tab (code name: board): the warm-up as a text box, like one in Canva. Students see only the text.
+   Hovering shows a faint outline; clicking the text shows the box and the toolbar above it (Esc or a click outside
+   puts them away). */
+.board { padding: 1.4em 2.4em 2em; justify-content: flex-start; }
+/* A bar like Canva's or Word's ribbon: one row of controls in a rounded card, wrapping on narrow screens. */
+.board-bar { flex: none; align-self: center; max-width: 100%; margin-bottom: .9em; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 6px 22px rgb(0 0 0 / .14);
+  font-size: clamp(12px, 1vw, 15px); }
+.board:not(:focus-within) .board-bar { display: none; }
+.board-bar button { min-width: 2.2em; min-height: 2.2em; padding: 0 .5em; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
+  border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; }
+.board-bar button:hover { background: var(--line); }
+.board-bar button.on { background: var(--accent); color: var(--bg); }
+.board-bar .ico { width: 1.15em; height: 1.15em; }
+.board-bar select, .board-bar input { height: 2.2em; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+.board-bar select { padding: 0 .4em; max-width: 9.5em; }
+.board-size { display: inline-flex; align-items: center; gap: 2px; }
+.board-size input { width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.board-a { font-weight: 800; padding: 0 .1em; border-bottom: 3px solid currentColor; line-height: 1.1; }
+.board-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--line); }
+.board-popwrap { position: relative; display: inline-flex; }
+.board-pop { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 3; grid-template-columns: repeat(6, 1.9em); gap: 6px; padding: 8px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.board-pop.open { display: grid; }
+.board-bar .board-sw { min-width: 0; width: 1.9em; min-height: 0; height: 1.9em; padding: 0; border-radius: 50%; border: 1px solid var(--line); }
+.board-bar .board-sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.board-bar .board-sw.none { background: var(--bg); font-size: .8em; }
+/* The box hugs the text (so clicks on empty stage don't start typing) and is as tall as the stage at most. The
+   padding and matching negative margin give the outline room without moving the text. */
+.board .board-text { flex: 0 1 auto; min-height: 1.3em; max-height: 100%; overflow: auto; padding: .15em .3em; margin: -.15em -.3em; border-radius: 10px;
+  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; white-space: pre-wrap; overflow-wrap: break-word;
+  font-size: calc(2.6em * var(--board-size, 1) * var(--board-fit, 1)); column-count: var(--board-cols, 1); column-gap: 1.4em; column-fill: balance; }
+.board .board-text[contenteditable="true"] { cursor: text; }
+.board .board-text[contenteditable="true"]:hover { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
+.board .board-text[contenteditable="true"]:focus { outline: 2px solid var(--accent); }
+.board .board-text:empty::before { content: attr(data-ph-off); }   /* what students see */
+.board .board-text:focus:empty::before { content: attr(data-ph); opacity: .4; font-weight: 500; }
+.board .board-text h1 { font-size: 1.6em; line-height: 1.15; margin: 0 0 .2em; }
+.board .board-text h2 { font-size: 1.25em; line-height: 1.2; margin: 0 0 .2em; }
+.board .board-text ul, .board .board-text ol { margin: .2em 0; padding-left: 1.2em; white-space: normal; }
+.board .board-text li { break-inside: avoid; }
+.win-body .board { padding: 1em 1.4em; }
+.win-body .board .board-text { font-size: calc(2em * var(--board-size, 1)); }
+
+/* ---------- Agenda tab: the current step big, sized to the stage (container units), or the whole list */
+.ag-stage { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1.6em 2.4em 1.2em; container-type: size; }
+.ag-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: .3em; overflow: auto; }
+.ag-k { font-size: max(1em, min(3cqw, 5cqh)); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 800; }
+.ag-now { font-size: max(2em, min(9cqw, 18cqh)); font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+.ag-left { font-size: max(1.1em, min(3.6cqw, 7cqh)); opacity: .85; margin-top: .3em; font-variant-numeric: tabular-nums; }
+.ag-bar { height: max(6px, 1.4cqh); border-radius: 99px; background: var(--line); overflow: hidden; max-width: 60cqw; }
+.ag-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s linear; }
+.ag-next { font-size: max(1em, min(3cqw, 6cqh)); opacity: .7; margin-top: .6em; }
+.ag-all { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3em; font-size: max(1.1em, min(4cqw, 7cqh)); }
+.ag-all li { display: flex; align-items: center; gap: .6em; padding: .25em .5em; border-radius: .4em; }
+.ag-all li .n { width: 1.6em; height: 1.6em; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: .7em; font-weight: 700; background: var(--line); }
+.ag-all li .m { margin-left: auto; font-size: .6em; opacity: .7; }
+.ag-all li.done { opacity: .45; text-decoration: line-through; }
+.ag-all li.cur { background: var(--accent); color: var(--bg); font-weight: 700; }
+.ag-all li.cur .n { background: var(--bg); color: var(--accent); }
+.ag-ctl { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; padding-top: .6em; transition: opacity .2s; }
+.ag-stage:not(:hover) .ag-ctl { opacity: .25; }
+.ag-ctl button { display: inline-flex; align-items: center; gap: .4em; min-height: 2.4em; padding: 0 1em; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.ag-ctl button:hover { border-color: var(--accent); }
+.ag-ctl .ico { width: 1.1em; height: 1.1em; }
+
+.mini-btns [data-action="agenda-big"] .ico { width: 1em; height: 1em; }
+
+/* ---------- Side panel text size: a small bar at the bottom, faint until the pointer is over the panel */
+.side-size { display: flex; align-items: center; justify-content: center; gap: .35em; margin-top: auto; font-size: max(11px, .7em); opacity: .0; transition: opacity .2s; }
+.p-side:hover .side-size, .side-size:focus-within { opacity: .85; }
+@media (hover: none) { .side-size { opacity: .6; } }
+.side-size span { opacity: .7; text-transform: uppercase; letter-spacing: .08em; }
+.side-size b { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.side-size button { min-width: 2.4em; min-height: 2em; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.side-size button.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
