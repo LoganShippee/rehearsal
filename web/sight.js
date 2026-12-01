@@ -229,6 +229,8 @@ function rhythmSyllable(p, kind, rest, val = 1, cellId = null, ei = 0, sys = rhy
   if (kind === 'simple') {
     const b = Math.floor(r(p) + 1e-9), f = r(p - b);
     s = f === 0 ? String(b + 1) : f === .5 ? '&' : f === .25 ? 'e' : f === .75 ? 'a' : Math.abs(f - 1 / 3) < .01 ? 'trip' : Math.abs(f - 2 / 3) < .01 ? 'let' : '·';
+    // 16th triplets and sextuplets (drum rudiments): "1 la li & la li"
+    if (cellId && val < .2 && Math.abs(f * 6 - Math.round(f * 6)) < .02) s = [String(b + 1), 'la', 'li', '&', 'la', 'li'][Math.round(f * 6) % 6];
   } else {
     const e = r(p / .5), ei2 = Math.floor(e + 1e-9), beat = Math.floor(ei2 / 3) + 1, sub = ei2 % 3, half = r(e - ei2) > 0;
     s = half ? 'ta' : sub === 0 ? String(beat) : sub === 1 ? '&' : 'a';
@@ -565,19 +567,31 @@ function srHeadY(n, stave) {
   return stave.getYForLine(2);
 }
 // ---------- drum marks
-// A rhythm note can carry a 4th item: { h: 'R' | 'L', acc: 1, roll: 'z' } (percussion lessons, web/perc-lessons.js).
-// Accents go on as VexFlow articulations before the notes are placed; the hand letters and the buzz "z" are drawn
-// after, inside each note's own group, so they light up with the note during playback.
+// A rhythm note can carry a 4th item: { h: 'R' | 'L', g: 'l' | 'll', acc: 1, roll: 'z' } (percussion lessons,
+// web/perc-lessons.js); g = grace notes before it (one = flam, two = drag), played but not tapped.
+// Accents and grace notes go on as VexFlow modifiers before the notes are placed; the hand letters and the buzz "z"
+// are drawn after, inside each note's own group, so they light up with the note during playback.
 const SR_LEFTY = { R: 'L', L: 'R', r: 'l', l: 'r' };
 function srMarkNote(n, mk, list, stave) {
-  if (mk.acc && SR_VF.Articulation) {
-    try { n.addArticulation(0, new SR_VF.Articulation('a>').setPosition(SR_VF.Modifier.Position.ABOVE)); } catch { }
+  const VF = SR_VF, e = { n, mk, stave, graces: [] };
+  if (mk.acc && VF.Articulation) {
+    try { n.addArticulation(0, new VF.Articulation('a>').setPosition(VF.Modifier.Position.ABOVE)); } catch { }
   }
-  if (mk.h || mk.roll) list.push({ n, mk, stave });
+  if (mk.g && VF.GraceNote && VF.GraceNoteGroup) {
+    try {
+      const k = String(mk.g).length, flam = k === 1;
+      e.graces = Array.from({ length: k }, () => new VF.GraceNote({ keys: ['b/4'], duration: flam ? '8' : '16', slash: flam, clef: 'percussion', stem_direction: 1 }));
+      const grp = new VF.GraceNoteGroup(e.graces, false);
+      if (!flam) grp.beamNotes();
+      n.addModifier(0, grp);
+      e.grp = grp;
+    } catch { e.graces = []; e.grp = null; }
+  }
+  if (mk.h || mk.roll) list.push(e);
 }
-function srDrawStickMarks(list, lefty) {
+function srDrawStickMarks(list, lefty, tups = []) {
   const NS = 'http://www.w3.org/2000/svg';
-  // sticking sits on one even line per staff row, just above the highest note, beam or accent in that row
+  // sticking sits on one even line per staff row, just above the highest note, beam, accent or tuplet number in that row
   const rowY = new Map();
   for (const { n, stave } of list) {
     const top = stave.getYForLine(0);
@@ -587,7 +601,13 @@ function srDrawStickMarks(list, lefty) {
     try { const gb = n.attrs.el.getBBox(); if (gb && gb.height) y = Math.min(y, gb.y - 6); } catch { }
     rowY.set(top, y);
   }
-  for (const { n, mk, stave } of list) {
+  for (const tp of tups) {
+    try {
+      const top = tp.notes[0].getStave().getYForLine(0);
+      if (rowY.has(top) && tp.y_pos != null) rowY.set(top, Math.min(rowY.get(top), tp.y_pos - 20));
+    } catch { }
+  }
+  for (const { n, mk, stave, graces } of list) {
     const g = n.attrs && n.attrs.el; if (!g) continue;
     const x = srHeadX(n), top = stave.getYForLine(0);
     const text = (s, tx, ty, size, cls) => {
@@ -599,6 +619,12 @@ function srDrawStickMarks(list, lefty) {
     if (mk.h) {
       const h = String(mk.h).split('').map(c => lefty ? (SR_LEFTY[c] || c) : c).join('');
       text(h, x, rowY.get(top), 17, 'sr-stick');
+      // grace-note hands: small lowercase letters over each grace note
+      const gh = String(mk.g || '').split('').map(c => lefty ? (SR_LEFTY[c] || c) : c);
+      graces.forEach((gn, i) => {
+        let gx = null; try { gx = gn.getAbsoluteX() + 3; } catch { }     // middle of the small notehead
+        if (gx != null && gh[i]) text(gh[i], gx, rowY.get(top), 12, 'sr-stick sr-grace');
+      });
     }
     if (mk.roll === 'z') {
       let sx = x, sy = top - 6;                    // no stem (whole note): above the head
@@ -638,7 +664,9 @@ function srDraw(el, st) {
   const extraC = st.showCounts && mode !== 'rhythm' ? (showLbl ? 34 : 20) : 0;
   const extraB = showBlanks ? 26 : 0;
   const partH = (P > 1 ? (showLbl ? 140 : 100) : (showLbl ? 175 : 125)) + extraC + extraB;
-  const rowH = P * partH + (P > 1 ? 24 : 0) + (o.measureNums ? 6 : 0);
+  // drum sticking printed above the staff (percussion lessons) needs a little more room at the top of each row
+  const stickPad = mode === 'rhythm' && measures.some(m => (m || []).some(c => c.ev.some(e => e[3]))) ? 16 : 0;
+  const rowH = P * partH + (P > 1 ? 24 : 0) + (o.measureNums ? 6 : 0) + stickPad;
   // Try 1..6 measures per line and keep the layout that can be drawn biggest in the space we have (or use uniform worksheet layout).
   const CW = Math.max(280, (el.offsetWidth || el.clientWidth) - 24), CH = Math.max(140, (el.offsetHeight || el.clientHeight) - 30);
   let best = null;
@@ -678,7 +706,7 @@ function srDraw(el, st) {
     let mLen = 0;
     parts.forEach((part, p) => {
       const clef = mode === 'rhythm' ? 'percussion' : (part.clef || o.clef);
-      const stave = new VF.Stave(sx, row * rowH + 10 + p * partH, col === 0 ? rowFirstW + rowRestW : rowRestW);
+      const stave = new VF.Stave(sx, row * rowH + 10 + stickPad + p * partH, col === 0 ? rowFirstW + rowRestW : rowRestW);
       if (col === 0) {
         stave.addClef(clef);
         if (keySig) stave.addKeySignature(keySig);
@@ -721,7 +749,7 @@ function srDraw(el, st) {
             (rowBlanks[lk] ||= []).push({ n, stave, rest: !!rest });
           }
           notes.push(n); group.push({ n, dur, rest });
-          allNotes.push({ n, pos, val, dotted: dur.includes('d'), text: (showLbl && (!rest || mode === 'rhythm') ? label : '') || (st.showCounts && mode !== 'rhythm' ? srCount(pos, kind, rest, val, c.id, ei) : '') });
+          allNotes.push({ n, pos, val, dotted: dur.includes('d'), grace: !rest && mk?.g ? String(mk.g).length : 0, text: (showLbl && (!rest || mode === 'rhythm') ? label : '') || (st.showCounts && mode !== 'rhythm' ? srCount(pos, kind, rest, val, c.id, ei) : '') });
           const tev = { t: tt, len: val, rest: !!rest, midi: info ? info.midi : null, n, part: p, stave, mk: mk || null };
           if (tiedIn) { tev.tiedFrom = true; const h = tieOpen[p].head; h.sound = (h.sound || h.len) + val; tieList.push({ a: tieOpen[p].n, b: n, rowA: tieOpen[p].row, rowB: row }); }
           timeline.push(tev);
@@ -734,7 +762,8 @@ function srDraw(el, st) {
         const flush = () => { if (run.length >= 2) beamsAll.push(new VF.Beam(run, mode !== 'rhythm')); run = []; };
         for (const g of group) { if (!g.rest && /^(8|16)/.test(g.dur)) run.push(g.n); else flush(); }
         flush();
-        if (c.tup) tupsAll.push(new VF.Tuplet(group.map(g => g.n)));
+        // tupN: only the first notes of the cell are in the tuplet (16th triplet + eighth); tupOf: sextuplet = 6 in the time of 4
+        if (c.tup) tupsAll.push(new VF.Tuplet(group.slice(0, c.tupN || group.length).map(g => g.n), c.tupOf ? { num_notes: c.tup, notes_occupied: c.tupOf, ratioed: false } : undefined));
       }
       mLen = Math.max(mLen, pos);
       const voice = new VF.Voice({ num_beats: num, beat_value: den }).setMode(VF.Voice.Mode.SOFT);
@@ -750,7 +779,10 @@ function srDraw(el, st) {
       con(i === nM - 1 ? C.type.BOLD_DOUBLE_RIGHT : C.type.SINGLE_RIGHT);
     }
     // all parts formatted together, so notes at the same moment line up across the staves
-    new VF.Formatter().format(voices, stave0.getNoteEndX() - stave0.getNoteStartX() - 12);
+    // grace notes (flams, drags) are only placed when their voice is joined; other voices stay as they always were
+    const fmt = new VF.Formatter();
+    for (const v of voices) if (v.getTickables().some(n => (n.modifiers || []).some(m => m.getCategory && m.getCategory() === 'gracenotegroups'))) fmt.joinVoices([v]);
+    fmt.format(voices, stave0.getNoteEndX() - stave0.getNoteStartX() - 12);
     // Natural printed-quality optical spacing: every moment gets room for its label,
     // then remaining space is distributed with a gentle engraving curve (val^0.75).
     {
@@ -758,17 +790,24 @@ function srDraw(el, st) {
       const byPos = new Map();
       for (const it of allNotes) {
         const k = Math.round(it.pos * 1000);
-        const g = byPos.get(k) || { pos: it.pos, need: 0, tcs: new Set() };
+        const g = byPos.get(k) || { pos: it.pos, need: 0, pre: 0, tcs: new Set() };
         g.need = Math.max(g.need, Math.max(showLbl ? 30 : 24, it.text ? it.text.length * 9 + 14 : 0) + (it.dotted ? 8 : 0));
+        if (it.grace) g.pre = Math.max(g.pre, 8 + it.grace * 10);   // room just before the note for its grace notes
         const tc = it.n.getTickContext && it.n.getTickContext(); if (tc) g.tcs.add(tc);
         byPos.set(k, g);
       }
       const groups = [...byPos.values()].sort((a, b) => a.pos - b.pos);
-      groups.forEach((g, j) => g.val = Math.pow(Math.max(0.125, (groups[j + 1]?.pos ?? mLen) - g.pos), 0.75));
-      const totalNeed = groups.reduce((a, g) => a + g.need, 0), dsum = groups.reduce((a, g) => a + g.val, 0) || 1;
+      groups.forEach((g, j) => { g.val = Math.pow(Math.max(0.125, (groups[j + 1]?.pos ?? mLen) - g.pos), 0.75); g.need += groups[j + 1]?.pre || 0; });
+      const pre0 = groups[0]?.pre || 0;
+      const totalNeed = groups.reduce((a, g) => a + g.need, pre0), dsum = groups.reduce((a, g) => a + g.val, 0) || 1;
       const extra = Math.max(0, avail - totalNeed), squeeze = totalNeed > avail ? avail / totalNeed : 1;
-      let x = 8;
+      let x = 8 + pre0 * squeeze;
       for (const g of groups) { for (const tc of g.tcs) if (tc.setX) tc.setX(x); x += g.need * squeeze + extra * g.val / dsum; }
+    }
+    // VexFlow leaves a grace group a whole modifier-width left of its note; pull it in to sit just before the head
+    for (const sm of stickMarks) {
+      if (!sm.grp) continue;
+      try { const m = sm.n.getTickContext().getMetrics(); sm.grp.setSpacingFromNextModifier(m.modLeftPx + m.modRightPx - sm.grp.getWidth() - 1); } catch { }
     }
     voices.forEach((v, p) => v.draw(ctx, staves[p]));
     beamsAll.forEach(b => {
@@ -777,7 +816,7 @@ function srDraw(el, st) {
       srBeamHalves(b, [...root.childNodes].slice(before));
     });
     tupsAll.forEach(tp => tp.setContext(ctx).draw());
-    srDrawStickMarks(stickMarks.splice(0), !!o.lefty);
+    srDrawStickMarks(stickMarks.splice(0), !!o.lefty, tupsAll);
     t = mStart + mLen;
     // playhead knots: (time, x, top, bottom) at every moment, across all parts, plus the end of the measure
     const evs = timeline.slice(firstEv);
@@ -1172,8 +1211,11 @@ function srPlay(st, timeline, onEnd) {
       const at = Math.max(now, et);
       if (st.mode === 'rhythm') {
         if (oo.sound !== 'none') {
-          const v = hasAcc && !e.mk?.acc ? 0.5 : 1;
-          ({ clap, drum, woodblock: block }[oo.sound] || clap)(at, v);
+          const v = hasAcc && !e.mk?.acc ? 0.5 : 1, hit = { clap, drum, woodblock: block }[oo.sound] || clap;
+          // flam / drag: soft grace hits just before the main note (about 30 ms apart)
+          const ng = String(e.mk?.g || '').length;
+          for (let k = ng; k > 0; k--) hit(Math.max(now, at - 0.03 * k), 0.35);
+          hit(at, v);
           if (e.mk?.roll === 'z') noise(at + 0.02, Math.max(0.05, e.len * clock.q - 0.04), 'highpass', 2500, 0.7, 0.3 * v);   // buzz roll: a held press
         }
       } else tone(at, e.midi, e.len * clock.q);

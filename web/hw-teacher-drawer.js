@@ -1490,6 +1490,7 @@
             <option value="" ${!D.percLessonId ? 'selected' : ''}>Choose a ready-made drum lesson…</option>
             ${PERC_LESSONS.optionsHTML(esc, D.percLessonId || '')}
           </select>
+          ${D.percLessonId ? `<span class="small muted">${esc(PERC_LESSONS.hint(D.percLessonId))}</span>` : ''}
         </label>
       ` : ''}
       ${showPreviewBox ? `
