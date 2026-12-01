@@ -74,8 +74,9 @@ var WS = globalThis.WS || (globalThis.WS = {});
           { notation: staff(durs, time), explain: 'It has ' + beatWords(beats - gap) + ' of ' + beats + ' beats, so it needs ' + beatWords(gap) + ' more: a ' + right.toLowerCase() + '.' }));
       } else {
         const beats = r.int(2, 6), durs = measure(r, beats, o).flat(), right = String(beats);
-        out.push(K.choice(r, 'In 4/4 time, how many beats long is this rhythm?', right, [beats - 2, beats - 1, beats + 1, beats + 2].filter(x => x > 0).map(String),
-          { notation: staff(durs), explain: 'In 4/4 the quarter note gets one beat, and these add up to ' + beats + ' beats.' }));
+        // No time signature: the rhythm is any length (often not a full 4/4 measure), so the beat is named instead.
+        out.push(K.choice(r, 'How many beats long is this rhythm? (A quarter note gets one beat.)', right, [beats - 2, beats - 1, beats + 1, beats + 2].filter(x => x > 0).map(String),
+          { notation: staff(durs), explain: 'A quarter note gets one beat, and these add up to ' + beats + ' beats.' }));
       }
     }
     return out;

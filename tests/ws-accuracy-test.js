@@ -247,6 +247,8 @@ gold('voices', /closed score.*stems-down notes on the treble/, 'Alto', { kinds: 
 gold('voices', /between alto and baritone/, 'Tenor', { kinds: ['range'] });
 gold('voices', /What does A cappella mean/, 'Singing with no instruments', { kinds: ['terms'] });
 gold('scaleDegrees', /^In G major, which note is scale degree 5/, 'D', { kinds: ['note'], upTo: 5 });
+gold('scaleDegrees', /^In E minor, which note is scale degree 3 \(do\)/, 'G', { kinds: ['note'], minorOnly: true, minorSol: 'la' });
+gold('scaleDegrees', /^In A minor, which note is scale degree 6 \(fa\)/, 'F', { kinds: ['note'], minorOnly: true, minorSol: 'la', key: 'C' });
 gold('timeSigs', /bottom number of 6\/8/, 'Eighth note', { kinds: ['meaning'], compound: true });
 gold('timeSigs', /How many quarter notes fill one measure of 3\/4/, '3', { kinds: ['meaning'] });
 {

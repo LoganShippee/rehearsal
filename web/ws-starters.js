@@ -49,31 +49,20 @@ WS.starters = (() => {
       parts: [['noteNames', { count: 4, clef: 'mixed' }], ['keySigs', { count: 3 }], ['intervals', { count: 3 }], ['triads', { count: 3 }], ['terms', { count: 3 }]] },
     { k: 'review-rhythm', group: 'Reviews', title: 'Rhythm review', blurb: 'Note values, beats, counting and time signatures.',
       parts: [['noteValues', { count: 4 }], ['beats', { count: 4 }], ['counting', { count: 4 }], ['timeSigs', { count: 3 }]] },
-    // Choir, in teaching order: reading the score and solfège first, then rhythm, keys and intervals, then harmony
-    // (the order school choir programs and the Kodály sequence follow). Lessons are written for singers.
-    { k: 'choir-score', group: 'Choir', title: 'Reading a choir score', blurb: 'SATB staves, which clef each part reads, and note names.',
-      parts: [['voices', { count: 6, kinds: ['parts'] }], ['noteNames', { count: 8, clef: 'mixed' }]] },
-    { k: 'choir-solfege', group: 'Choir', title: 'Solfège in major keys', blurb: 'Movable do: do to sol first, then the whole scale.',
-      parts: [['scaleDegrees', { count: 6, kinds: ['solfege'], maxAccidentals: 2, upTo: 5 }], ['scaleDegrees', { count: 6, kinds: ['solfege'], maxAccidentals: 2 }]] },
-    { k: 'choir-scale', group: 'Choir', title: 'The major scale for singers', blurb: 'Half steps at mi–fa and ti–do, scale degrees and major scales.',
-      parts: [['scaleDegrees', { count: 6, kinds: ['note', 'solfege'], maxAccidentals: 4 }], ['scales', { count: 4, forms: ['major'] }]] },
-    { k: 'choir-find-do', group: 'Choir', title: 'Finding do', blurb: 'Last sharp is ti, last flat is fa: find do from the key signature.',
-      parts: [['keySigs', { count: 10, kinds: ['key'], maxAccidentals: 4 }]] },
-    { k: 'choir-rhythm', group: 'Choir', title: 'Counting rhythms for singers', blurb: 'Note values, rests and counting in 4/4.',
-      parts: [['noteValues', { count: 6, rests: true }], ['counting', { count: 6, time: '4/4', rests: true }]] },
-    { k: 'choir-intervals', group: 'Choir', title: 'Steps, skips and leaps', blurb: '2nds through 5ths and octaves, tied to solfège.',
-      parts: [['intervals', { count: 10, kinds: ['identify'], numbers: [2, 3, 4, 5, 8] }]] },
-    { k: 'choir-meters', group: 'Choir', title: 'Meters in choral music', blurb: '4/4, 3/4, 2/4 and 6/8, and counting them.',
-      parts: [['timeSigs', { count: 4, compound: true }], ['counting', { count: 6, time: 'mixed' }]] },
-    { k: 'choir-minor', group: 'Choir', title: 'Minor keys and la', blurb: 'Relative minor keys start on la.',
-      parts: [['keySigs', { count: 6, minor: true, kinds: ['key'], maxAccidentals: 4 }], ['relKeys', { count: 4, kinds: ['relative'], maxAccidentals: 4 }]] },
-    { k: 'choir-markings', group: 'Choir', title: 'Markings in choral music', blurb: 'Choir words, dynamics, tempo, articulation and road signs.',
-      parts: [['voices', { count: 6, kinds: ['terms'] }], ['terms', { count: 8, sing: true }]] },
-    { k: 'choir-harmony', group: 'Choir', title: 'Chords for singers', blurb: 'Triads, I–IV–V and cadences (advanced).',
-      parts: [['triads', { count: 4 }], ['roman', { count: 4 }], ['cadences', { count: 4 }]] },
-    { k: 'choir-review', group: 'Choir', title: 'Choir review', blurb: 'A mix: voice parts, note names, solfège, keys, intervals, counting and terms.',
-      parts: [['voices', { count: 3 }], ['noteNames', { count: 3, clef: 'mixed' }], ['scaleDegrees', { count: 3, kinds: ['solfege'], maxAccidentals: 2 }], ['keySigs', { count: 3, kinds: ['key'] }],
-        ['intervals', { count: 3, kinds: ['identify'], numbers: [2, 3, 4, 5, 8] }], ['counting', { count: 3 }], ['terms', { count: 3, sing: true }]] },
+    // Choir: only what is special to singers (voice parts, solfège, choir words). Rhythm, keys, intervals, chords
+    // and general terms are the same for every musician, so the starters above cover them.
+    { k: 'choir-score', group: 'Choir', title: 'Reading a choir score', blurb: 'SATB parts, which staff and clef each one reads, and stem directions.',
+      parts: [['voices', { count: 10, kinds: ['parts'] }]] },
+    { k: 'choir-solfege', group: 'Choir', title: 'Solfège in major keys', blurb: 'Movable do: do to sol, the whole scale, then finding do from the key signature.',
+      parts: [['scaleDegrees', { count: 6, kinds: ['solfege'], maxAccidentals: 2, upTo: 5 }], ['scaleDegrees', { count: 6, kinds: ['solfege'], maxAccidentals: 2 }],
+        ['keySigs', { count: 6, kinds: ['key'], maxAccidentals: 4 }]] },
+    { k: 'choir-minor', group: 'Choir', title: 'Minor keys and la', blurb: 'La-based minor: name each note of a minor key by its syllable.',
+      parts: [['scaleDegrees', { count: 10, kinds: ['solfege'], maxAccidentals: 2, minorOnly: true, minorSol: 'la' }]] },
+    { k: 'choir-words', group: 'Choir', title: 'Choir words', blurb: 'A cappella, unison, divisi, tutti, descant, staggered breathing and more.',
+      parts: [['voices', { count: 10, kinds: ['terms'] }]] },
+    { k: 'choir-review', group: 'Choir', title: 'Choir review', blurb: 'A mix: voice parts, solfège in major and minor, finding do and choir words.',
+      parts: [['voices', { count: 4 }], ['scaleDegrees', { count: 3, kinds: ['solfege'], maxAccidentals: 2 }],
+        ['scaleDegrees', { count: 3, kinds: ['solfege'], maxAccidentals: 2, minorOnly: true, minorSol: 'la' }], ['keySigs', { count: 2, kinds: ['key'], maxAccidentals: 4 }]] },
   ];
 
   // The lesson (ws-lessons.js) each part opens with, in the same order as its parts; null = none before that part.
@@ -84,9 +73,7 @@ WS.starters = (() => {
     intervals: ['intervals'], triads: ['triads', 'inversions'], harmony: ['roman'], sevenths: ['sevenths'],
     terms: ['dynamicsTempo'], articulation: ['articulation'], instruments: ['instruments'], transposing: ['transposing'],
     'review-pitch': ['reviewPitch'], 'review-rhythm': ['reviewRhythm'],
-    'choir-score': ['choirScore'], 'choir-solfege': ['solfege', null], 'choir-scale': ['halfSteps'], 'choir-find-do': ['findDo'],
-    'choir-rhythm': ['singRhythm'], 'choir-intervals': ['singIntervals'], 'choir-meters': ['choirMeters'], 'choir-minor': ['minorLa'],
-    'choir-markings': ['choirMarkings'], 'choir-harmony': ['choirHarmony', 'roman'], 'choir-review': ['choirReview'],
+    'choir-score': ['choirScore'], 'choir-solfege': ['solfege', null, 'findDo'], 'choir-minor': ['minorLa'], 'choir-words': ['choirWords'], 'choir-review': ['choirReview'],
   };
 
   const list = () => S.filter(s => s.parts.every(p => WS.GEN_INFO && WS.GEN_INFO[p[0]]));

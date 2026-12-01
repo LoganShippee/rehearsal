@@ -147,7 +147,8 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258,
     // The rhythm sets changed in wording and staff only (4/4 wording, one-line rhythm staff), and scale degrees, Roman
     // numerals and cadences gained a key signature on the staff; prompts, options and answers are unchanged.
-    noteValues: 1926631835, beats: 3848695492, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
+    // Beats "total" then dropped "In 4/4 time" (its rhythms are any length): wording only, same options and answers.
+    noteValues: 1926631835, beats: 2045148004, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
     relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
     roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 1599306306, transposition: 1763455214, voices: 1672155580 };
   for (const g of Object.keys(WS.GENS)) {
@@ -158,7 +159,7 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   // Again with every option turned on, so a change to how options are handled is caught too.
   const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8], pics: true };
   const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
-    noteValues: 1503810392, beats: 3320828904, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 4216979636, scales: 798317830,
+    noteValues: 1503810392, beats: 932558248, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 4216979636, scales: 798317830,
     relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
     roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794, voices: 909322957 };
   for (const g of Object.keys(WS.GENS)) {
@@ -177,6 +178,11 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
       if (/solfège/.test(q.prompt)) check(q.options.every(x => DO_SOL.includes(x)), `do–sol only: syllables stay do to sol (${q.options})`);
       else if (/which scale degree/.test(q.prompt)) check(+right >= 1 && +right <= 5 && q.options.every(x => +x <= 5), `do–sol only: degrees stay 1 to 5 (${q.options})`);
       else check(/degree [2-5] /.test(q.prompt), `do–sol only: asks for degrees 2 to 5 (${q.prompt})`);
+    }
+    // La-based minor: every key is minor, and the home note of the key is la.
+    for (const q of run('scaleDegrees', { count: 8, kinds: ['solfege', 'note'], minorOnly: true, minorSol: 'la' }, 'la' + s)) {
+      check(/minor/.test(q.prompt), `la-based minor: minor keys only (${q.prompt})`);
+      if (/solfège/.test(q.prompt)) check(q.options.every(x => ['La', 'Ti', 'Do', 'Re', 'Mi', 'Fa', 'Sol'].includes(x)), `la-based minor: syllables (${q.options})`);
     }
     for (const q of run('terms', { count: 12, sing: true }, 'sing' + s)) check(!/\bplay\b/i.test(J(q)), `singer wording never says play: ${q.prompt}`);
     const vs = run('voices', { count: 9 }, 'vo' + s);
