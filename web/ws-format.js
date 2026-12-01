@@ -52,6 +52,10 @@ WS.ivSemis = (num, q) => WS.IV_SEMIS[num - 1] + (q === 'm' ? -1 : 0);
 WS.ivName = (num, q) => q + num;                             // "M3", "P5", "m7"
 WS.ivWords = (num, q) => ({ P: 'Perfect', M: 'Major', m: 'Minor' }[q]) + ' ' + ['unison', '2nd', '3rd', '4th', '5th', '6th', '7th', 'octave'][num - 1];
 
+// ---------- note lengths: 'w' 'h' 'q' '8' '16', with 'd' for a dot and 'r' for a rest. Beats count a quarter as 1.
+WS.DUR_BEATS = { w: 4, h: 2, q: 1, 8: 0.5, 16: 0.25 };
+WS.durBeats = d => { const m = /^(w|h|q|8|16)(d?)/.exec(d || 'w') || ['', 'w', '']; return WS.DUR_BEATS[m[1]] * (m[2] ? 1.5 : 1); };
+
 // ---------- key signatures. fifths: -7 (7 flats) .. +7 (7 sharps)
 WS.MAJOR_KEYS = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
 WS.MINOR_KEYS = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
@@ -65,6 +69,27 @@ WS.norm = s => {
 };
 
 // ---------- worksheets
+// Worksheets made since gv: 2 never repeat a question within a set. Older ones keep their exact questions
+// (the server rebuilds them from the seed to grade, so changing them would change assigned homework).
+// It asks the generator for more until it has enough different questions; if the options allow fewer
+// different questions than asked for (say 15 notes from 9 possible), the rest repeat, never back to back.
+// Rhythm questions all sit on one pitch, so their note lengths and time signature count too (pitch-only
+// questions have neither, so their signatures are unchanged).
+const wsSig = q => [q.prompt, q.notation ? q.notation.clef + (q.notation.keySig || '') + (q.notation.notes || []).flat().map(n => WS.name(n) + n.oct).sort().join() : '', q.type === 'choice' ? q.options[q.answer] : q.answer]
+  .concat(q.notation && (q.notation.durs || q.notation.time) ? [(q.notation.durs || []).join() + (q.notation.time || '')] : []).join('|');
+WS.noRepeats = (gen, r, o) => {
+  const want = Math.max(1, Math.min(30, o.count || 6)), out = [], spare = [], seen = new Set();
+  for (let round = 0; round < 8 && out.length < want; round++) {
+    const got = gen(r, o);
+    if (!got.length) break;
+    got.forEach(q => { const s = wsSig(q); if (seen.has(s)) spare.push(q); else if (out.length < want) { seen.add(s); out.push(q); } });
+  }
+  for (const q of spare) {
+    if (out.length >= want) break;
+    if (wsSig(q) !== wsSig(out[out.length - 1])) out.push(q);
+  }
+  return out;
+};
 // Turn generator blocks into finished questions. The seed (e.g. class + student + assignment) decides
 // the questions, so the same student always sees the same sheet and the server can rebuild it.
 WS.expand = (sheet, seed) => {
@@ -74,7 +99,8 @@ WS.expand = (sheet, seed) => {
     const gen = WS.GENS && WS.GENS[b.gen];
     if (!gen) continue;
     const r = WS.rng(String(seed) + ':' + b.id);
-    gen(r, b.opts || {}).forEach((q, i) => out.push(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
+    const made = sheet.gv >= 2 ? WS.noRepeats(gen, r, b.opts || {}) : gen(r, b.opts || {});
+    made.forEach((q, i) => out.push(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
   }
   return out;
 };

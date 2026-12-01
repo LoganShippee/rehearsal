@@ -144,15 +144,21 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
 // with students changes under them, and their saved answers stop matching. So a changed fingerprint here
 // means: leave the old generator alone and add the change as a new option or a new generator instead.
 {
-  const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258 };
+  const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258,
+    noteValues: 2892885991, beats: 1378016762, counting: 3614703684, timeSigs: 3734822458, scaleDegrees: 1389385449, scales: 1603052108,
+    relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
+    roman: 2629824922, cadences: 1204758702, terms: 3439160929, instruments: 1599306306, transposition: 1763455214 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: { count: 12 } }] }, 'frozen-1')));
     check(FROZEN[g] !== undefined, `generator ${g} has a frozen fingerprint (add it to FROZEN)`);
     check(FROZEN[g] === undefined || got === FROZEN[g], `generator ${g} still makes the same questions from the same seed (got ${got})`);
   }
   // Again with every option turned on, so a change to how options are handled is caught too.
-  const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8] };
-  const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339 };
+  const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8], pics: true };
+  const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
+    noteValues: 403693374, beats: 3865236706, counting: 3736427825, timeSigs: 4198175918, scaleDegrees: 2336458632, scales: 798317830,
+    relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
+    roman: 1607390177, cadences: 2374150221, terms: 181768671, instruments: 2223130147, transposition: 901654794 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: ALL }] }, 'frozen-2')));
     check(FROZEN_ALL[g] === got, `generator ${g} with all options still makes the same questions (got ${got})`);
@@ -178,11 +184,12 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   r = C({ blocks: [{ id: 'b3', type: 'gen', gen: 'triads', points: 99, opts: { count: 4 } }, own({ id: 'b4' })] });
   check(r.blocks[0].points === 10, 'points are capped at 10');
   check(WS.validate({ v: 1, blocks: r.blocks }).length === 0, 'a builder worksheet passes the same check the server uses');
-  const o = { count: 6, qualities: ['major', 'minor'] }, f = WS.GEN_FIELDS.triads[1];
+  const field = (gen, k) => WS.GEN_FIELDS[gen].find(x => x.k === k);
+  const o = { count: 6, qualities: ['major', 'minor'] }, f = field('triads', 'qualities');
   check(WS.fieldGet(f, o) === false, 'diminished/augmented starts off');
   WS.fieldSet(f, o, true); check(WS.fieldGet(f, o) === true && o.qualities.length === 4, 'tick turns on all four triad kinds');
   WS.fieldSet(f, o, false); check(WS.fieldGet(f, o) === false && o.qualities.length === 2, 'untick goes back to major and minor');
-  const ka = {}; WS.fieldSet(WS.GEN_FIELDS.keySigs[1], ka, '7'); check(ka.maxAccidentals === 7, 'drop-down numbers are stored as numbers');
+  const ka = {}; WS.fieldSet(field('keySigs', 'maxAccidentals'), ka, '7'); check(ka.maxAccidentals === 7, 'drop-down numbers are stored as numbers');
 }
 
 print(`${passed} passed, ${failed} failed`);

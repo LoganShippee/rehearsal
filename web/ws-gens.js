@@ -66,7 +66,9 @@ function wsIntervalPool(o) {
 }
 function wsGenIntervals(r, o) {
   const out = [], n = wsCount(o, 6), pool = wsIntervalPool(o), kinds = o.kinds && o.kinds.length ? o.kinds : ['identify', 'build'];
-  if (pool.length < 2) return out;
+  if (!pool.length) return out;
+  // Only one interval ticked (say just 4ths): wrong answers come from all the intervals instead.
+  const names = pool.length > 1 ? pool : wsIntervalPool({ numbers: [2, 3, 4, 5, 6, 7, 8] });
   for (let tries = 0, i = 0; out.length < n && tries < n * 30; tries++) {
     const [num, q] = r.pick(pool), clef = wsClefFor(r, o), [lo] = WS.CLEF_RANGE[clef];
     const low = wsFromAbs(r.int(wsAbs(lo[0], lo[1]), wsAbs(lo[0], lo[1]) + 7));
@@ -76,7 +78,7 @@ function wsGenIntervals(r, o) {
     const kind = kinds[i % kinds.length], label = WS.ivWords(num, q);
     if (kind === 'identify') {
       const style = r() < 0.5 ? [[low, high]] : [[low], [high]];   // stacked or one after the other
-      out.push(wsChoice(r, 'Name this interval.', label, pool.map(p => WS.ivWords(p[0], p[1])),
+      out.push(wsChoice(r, 'Name this interval.', label, names.map(p => WS.ivWords(p[0], p[1])),
         { notation: { clef, notes: style }, explain: WS.name(low) + ' up to ' + WS.name(high) + ' is a ' + label + '.' }));
     } else {
       out.push({ type: 'noteName', accidentals: true, prompt: 'Write the note a ' + label + ' above ' + WS.name(low) + '.',
@@ -121,21 +123,45 @@ WS.GENS = { noteNames: wsGenNoteNames, keySigs: wsGenKeySigs, intervals: wsGenIn
 
 // What a teacher sees when picking a question set (also used for the practice screen).
 WS.GEN_INFO = {
-  noteNames: { label: 'Note names', blurb: 'Name notes on the staff.', opts: { count: 8, clef: 'treble', accidentals: false, ledger: false } },
-  keySigs: { label: 'Key signatures', blurb: 'Find the key, or count the sharps and flats.', opts: { count: 6, minor: false, maxAccidentals: 4 } },
-  intervals: { label: 'Intervals', blurb: 'Name an interval, or write the note above.', opts: { count: 6, clef: 'treble' } },
-  triads: { label: 'Triads', blurb: 'Name the kind of triad, or spell it.', opts: { count: 6, clef: 'treble', qualities: ['major', 'minor'] } },
+  noteNames: { group: 'Notes and keys', label: 'Note names', blurb: 'Name notes on the staff.', opts: { count: 8, clef: 'treble', accidentals: false, ledger: false } },
+  keySigs: { group: 'Notes and keys', label: 'Key signatures', blurb: 'Find the key, or count the sharps and flats.', opts: { count: 6, clef: 'mixed', minor: false, maxAccidentals: 4 } },
+  intervals: { group: 'Intervals and chords', label: 'Intervals', blurb: 'Name an interval, or write the note above.', opts: { count: 6, clef: 'treble' } },
+  triads: { group: 'Intervals and chords', label: 'Triads', blurb: 'Name the kind of triad, or spell it.', opts: { count: 6, clef: 'treble', qualities: ['major', 'minor'] } },
 };
 
 // The options each topic offers, as data so the practice page and the builder share one list.
 // choices = drop-down of [value, label]; no choices = tick box. A tick box with on/off swaps a whole list.
 const WS_CLEFS = [['treble', 'Treble'], ['bass', 'Bass'], ['alto', 'Alto'], ['tenor', 'Tenor'], ['mixed', 'Treble + bass']];
+// multi = several tick boxes that make one list (at least one stays ticked).
 WS.GEN_FIELDS = {
   noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }],
-  keySigs: [{ k: 'minor', label: 'Minor keys' }, { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] }],
-  intervals: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }],
-  triads: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'qualities', label: 'Include diminished and augmented', on: ['major', 'minor', 'diminished', 'augmented'], off: ['major', 'minor'] }],
+  keySigs: [{ k: 'kinds', label: 'Questions', multi: [['key', 'Name the key from the signature'], ['count', 'How many sharps or flats']] },
+    { k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'minor', label: 'Minor keys' },
+    { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] }],
+  intervals: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the interval'], ['build', 'Write the note above']] },
+    { k: 'numbers', label: 'Intervals', num: true, multi: [[2, '2nds'], [3, '3rds'], [4, '4ths'], [5, '5ths'], [6, '6ths'], [7, '7ths'], [8, 'Octaves']] },
+    { k: 'qualities', label: 'Kinds', multi: [['M', 'Major'], ['m', 'Minor'], ['P', 'Perfect']] },
+    { k: 'clef', label: 'Clef', choices: WS_CLEFS }],
+  triads: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the triad'], ['spell', 'Spell the triad']] },
+    { k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'qualities', label: 'Include diminished and augmented', on: ['major', 'minor', 'diminished', 'augmented'], off: ['major', 'minor'] }],
 };
-// Read and write one option on an opts object (handles the on/off lists and numbers).
-WS.fieldGet = (f, o) => f.on ? (o[f.k] || f.off).length > f.off.length : o[f.k];
-WS.fieldSet = (f, o, v) => { o[f.k] = f.on ? (v ? f.on.slice() : f.off.slice()) : f.num ? Number(v) : v; };
+// Helpers the other question files (ws-gens-*.js) share. On the homework server each file is its own module,
+// so they reach these through WS rather than as plain names.
+// The kinds of question a set was asked for, keeping only ones it knows (all of them when none are left).
+const wsKinds = (o, all) => { const k = (o.kinds || []).filter(x => all.includes(x)); return k.length ? k : all; };
+WS.genKit = { choice: wsChoice, abs: wsAbs, fromAbs: wsFromAbs, clefFor: wsClefFor, count: wsCount, cap: wsCap, kinds: wsKinds, CLEFS: WS_CLEFS };
+
+// Read and write one option on an opts object (handles the on/off lists, tick-box lists and numbers).
+// For a multi field, v is whether the box is ticked and val is its value; it answers false if that would
+// untick the last one (the caller ticks it again).
+WS.fieldGet = (f, o) => f.multi ? (o[f.k] && o[f.k].length ? o[f.k] : f.multi.map(c => c[0])) : f.on ? (o[f.k] || f.off).length > f.off.length : o[f.k];
+WS.fieldSet = (f, o, v, val) => {
+  if (f.multi) {
+    const x = f.num ? Number(val) : val, cur = WS.fieldGet(f, o).filter(y => y !== x);
+    if (!v && !cur.length) return false;
+    o[f.k] = f.multi.map(c => c[0]).filter(y => y === x ? v : cur.includes(y)); // keep the list's own order
+    return true;
+  }
+  o[f.k] = f.on ? (v ? f.on.slice() : f.off.slice()) : f.num ? Number(v) : v;
+  return true;
+};

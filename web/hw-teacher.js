@@ -2627,6 +2627,7 @@
           drawer.openPicker({
             classId: S_STATE.selectedClassId,
             onSaved: onAssignmentSaved,
+            onWorksheet: window.HWT_WS && S_STATE.selectedClassId && canWrite() ?() => runWorksheetAct('ws-build', btn) : null,
           });
         }
         break;
@@ -2983,11 +2984,7 @@
       case 'ws-archive':
       case 'ws-restore':
       case 'ws-delete':
-        // Theory worksheets live in hw-worksheets-teacher.js; it gets what it needs from here.
-        await window.HWT_WS?.act(act, btn, {
-          api, S_STATE, escHtml, formatDateTimeShort, showToast, writable: canWrite(), online: canDeleteOrExport(),
-          reload: async () => { await loadClassDetails(S_STATE.selectedClassId); renderAll(); },
-        });
+        await runWorksheetAct(act, btn);
         break;
       case 'rename-track': {
         const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
@@ -3129,6 +3126,15 @@
   }
 
   // ---------- Async Action Implementations
+  // Theory worksheets live in hw-worksheets-teacher.js; it gets what it needs from here.
+  function runWorksheetAct(act, btn) {
+    const api = API();
+    return window.HWT_WS?.act(act, btn, {
+      api, S_STATE, escHtml, formatDateTimeShort, showToast, writable: canWrite(), online: canDeleteOrExport(),
+      reload: async () => { await loadClassDetails(S_STATE.selectedClassId); renderAll(); },
+    });
+  }
+
   async function doEmailStart() {
     const api = API();
     const email = S_STATE.auth.email.trim();

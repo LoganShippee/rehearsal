@@ -4,6 +4,10 @@
 
 import '../../../web/ws-format.js';
 import '../../../web/ws-gens.js';
+import '../../../web/ws-gens-rhythm.js';
+import '../../../web/ws-gens-pitch.js';
+import '../../../web/ws-gens-words.js';
+import '../../../web/ws-marks.js';
 import '../../../web/ws-grade.js';
 
 export const WS = globalThis.WS;

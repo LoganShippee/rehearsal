@@ -19,8 +19,26 @@ const KINDS = ['identify', 'build', 'spell', 'key', 'count'];
 const intIn = (v, lo, hi, d) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const listOf = (v, allowed) => Array.isArray(v) ? [...new Set(v.filter(x => allowed.includes(x)))] : undefined;
 
-function cleanGenOpts(o) {
+// Each set's own options, checked against the same field list the page builds its settings from
+// (WS.GEN_FIELDS): tick-box lists keep only offered values, drop-downs only offered choices, tick boxes become
+// true/false. This runs after the older rules below, so newer sets' options survive without a list here.
+function cleanFieldOpts(o, gen, out) {
+  for (const f of (WS.GEN_FIELDS && WS.GEN_FIELDS[gen]) || []) {
+    const v = o[f.k];
+    if (v === undefined) continue;
+    if (f.multi) { const keep = listOf(v, f.multi.map(c => c[0])); if (keep && keep.length) out[f.k] = f.multi.map(c => c[0]).filter(x => keep.includes(x)); }
+    else if (f.choices) { const c = f.choices.find(c => String(c[0]) === String(v)); if (c) out[f.k] = c[0]; }
+    else if (f.on) { if (Array.isArray(v) && out[f.k] === undefined) out[f.k] = v.length > f.off.length ? f.on.slice() : f.off.slice(); }
+    else out[f.k] = !!v;
+  }
+  return out;
+}
+
+function cleanGenOpts(o, gen) {
   o = o && typeof o === 'object' ? o : {};
+  return cleanFieldOpts(o, gen, cleanOldOpts(o));
+}
+function cleanOldOpts(o) {
   const out = { count: intIn(o.count, 1, 30, 6) };
   if (CLEFS.includes(o.clef)) out.clef = o.clef;
   for (const k of ['accidentals', 'ledger', 'minor']) if (o[k] !== undefined) out[k] = !!o[k];
@@ -40,9 +58,20 @@ function cleanNotation(nt) {
   if (!nt || typeof nt !== 'object') return undefined;
   const out = { clef: ['treble', 'bass', 'alto', 'tenor'].includes(nt.clef) ? nt.clef : 'treble' };
   if (typeof nt.keySig === 'string' && WS.MAJOR_KEYS.includes(nt.keySig)) out.keySig = nt.keySig;
+  if (['2/4', '3/4', '4/4', '6/8', '2/2', '3/8', '9/8', '12/8'].includes(nt.time)) out.time = nt.time;   // the staff editor's and the time-signature questions'
+  if (typeof nt.mark === 'string' && WS.MARKS && Object.hasOwn(WS.MARKS, nt.mark)) out.mark = nt.mark;   // a symbol picture (ws-marks.js)
   if (Array.isArray(nt.notes)) {
-    const groups = nt.notes.slice(0, 8).map(g => (Array.isArray(g) ? g.slice(0, 6).map(cleanNote).filter(Boolean) : [])).filter(g => g.length);
-    if (groups.length) out.notes = groups;
+    // Up to 32 notes (the click-to-place staff's limit). Lengths stay paired with their notes, so a dropped
+    // empty group drops its length too.
+    const durs = Array.isArray(nt.durs) ? nt.durs : null, keptDurs = [];
+    const groups = [];
+    nt.notes.slice(0, 32).forEach((g, i) => {
+      const notes = Array.isArray(g) ? g.slice(0, 6).map(cleanNote).filter(Boolean) : [];
+      if (!notes.length) return;
+      groups.push(notes);
+      keptDurs.push(durs && /^(w|h|q|8|16)d?r?$/.test(durs[i]) ? durs[i] : 'w');
+    });
+    if (groups.length) { out.notes = groups; if (durs) out.durs = keptDurs; }
   }
   return out;
 }
@@ -56,7 +85,7 @@ function cleanBlock(raw, i) {
   const points = intIn(raw.points, 1, 10, 1);
   if (raw.type === 'gen') {
     if (typeof raw.gen !== 'string' || !Object.prototype.hasOwnProperty.call(WS.GENS, raw.gen)) return { error: `${at} uses an unknown question set.` };
-    return { block: { id, type: 'gen', gen: raw.gen, points, opts: cleanGenOpts(raw.opts) } };
+    return { block: { id, type: 'gen', gen: raw.gen, points, opts: cleanGenOpts(raw.opts, raw.gen) } };
   }
   if (!['choice', 'text', 'noteName'].includes(raw.type)) return { error: `${at} has an unknown type.` };
   const prompt = cleanText(raw.prompt, 300);
@@ -92,7 +121,8 @@ export function cleanSheet(raw) {
     if (seen.has(r.block.id)) return { error: `Question ${i + 1} repeats an id.` };
     seen.add(r.block.id); blocks.push(r.block);
   }
-  const sheet = { v: 1, blocks };
+  // gv 2 = no repeated questions within a set (see WS.noRepeats). Sheets saved before it stay as they were.
+  const sheet = raw.gv === 2 ? { v: 1, gv: 2, blocks } : { v: 1, blocks };
   const problems = WS.validate(sheet);
   if (problems.length) return { error: problems[0] };
   const made = WS.expand(sheet, 'check');

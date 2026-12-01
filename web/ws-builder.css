@@ -14,6 +14,30 @@
 .wb-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
 .wb-add b { display: block; font-size: 14px; }
 .wb-add span { color: var(--e-muted); font-size: 12px; }
+.wb-add.wb-own { border-style: solid; border-color: var(--e-accent); background: var(--e-soft); }
+.wb-pal h3 ~ h3 { margin-top: 6px; }
+/* Folding groups in the Add menu: topics of question sets, and the teacher's saved-question folders */
+.wb-group, .wb-folder { display: flex; flex-direction: column; gap: 6px; }
+.wb-group > summary, .wb-folder > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); font-size: 14px; font-weight: 600; touch-action: manipulation; }
+.wb-group > summary::-webkit-details-marker, .wb-folder > summary::-webkit-details-marker { display: none; }
+.wb-group > summary::before, .wb-folder > summary::before { content: '▸'; color: var(--e-muted); transition: transform .15s; }
+.wb-group[open] > summary::before, .wb-folder[open] > summary::before { transform: rotate(90deg); }
+.wb-group > summary span, .wb-folder > summary span { margin-left: auto; color: var(--e-muted); font-weight: 400; font-size: 12px; }
+.wb-group[open] { gap: 6px; }
+.wb-group[open] > .wb-add, .wb-group[open] > .wb-folder { margin-left: 10px; }
+.wb-group[open] > summary + * { margin-top: 0; }
+.wb-folder > summary { font-weight: 500; }
+.wb-folder[open] > .wb-sq, .wb-folder[open] > .wb-hint, .wb-folder[open] > .wb-folder-tools { margin-left: 10px; }
+.wb-sq { display: flex; align-items: center; gap: 4px; }
+.wb-sq-add { flex: 1; min-width: 0; text-align: left; border: 1px dashed var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 6px 8px; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-sq-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-sq .wb-ic { min-width: 30px; min-height: 30px; }
+.wb-folder-tools { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+/* "Save to a folder" on an own question's card */
+.wb-head .wb-link { margin-left: auto; }
+.wb-saveto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -2px 0 10px; padding: 8px 10px; border: 1px solid var(--e-accent); border-radius: 10px; background: var(--e-soft); font-size: 14px; }
+.wb-saveto select, .wb-saveto input { padding: 6px 8px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
+.wb-saveto input[hidden] { display: none; }
 .wb-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .wb-empty { border: 2px dashed var(--e-line); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--e-muted); display: flex; flex-direction: column; gap: 4px; }
 .wb-empty b { color: var(--e-text); font-size: 16px; }
@@ -30,9 +54,16 @@
 .wb-f input[type="number"], .wb-f input[type="text"], .wb-f input[type="datetime-local"], .wb-f select, .wb-f textarea, .wb-opt input[type="text"] {
   padding: 8px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
 .wb-f input[type="number"] { width: 80px; }
+/* A row of tick boxes that make one list (which intervals, which kinds of question). */
+.wb-multi { border: 0; margin: 0; padding: 0; flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+.wb-multi legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+.wb-multi label { display: flex; align-items: center; gap: 5px; color: var(--e-text); font-size: 14px; }
 .wb-f textarea { width: 100%; resize: vertical; }
 .wb-sample { margin-top: 10px; background: var(--e-bg); border-radius: 10px; padding: 8px 10px; }
 .wb-sample-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--e-muted); margin-bottom: 6px; }
+/* "+ Add a choice", "+ Add music": real buttons, so they read as something to click */
+.ws-btn.wb-plus { align-self: flex-start; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--e-text); background: var(--e-soft); border: 1px solid var(--e-accent); }
+.wb-add-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .wb-link { border: 0; background: none; color: var(--e-accent); cursor: pointer; font-size: 13px; padding: 4px 2px; }
 .wb-sample-q { font-size: 14px; margin-bottom: 6px; }
 .wb-sample-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -50,3 +81,38 @@
 .wb-modal { background: var(--e-bg); border-radius: 14px; width: 100%; max-width: 760px; padding: 14px 16px 20px; }
 .wb-modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .wb-modal-note { color: var(--e-muted); font-size: 13px; margin-bottom: 12px; }
+.wb-pv-pics { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.wb-pv-pics[hidden] { display: none; }
+/* A question set's settings in the left menu (Customize) */
+.wb-cust { display: flex; flex-direction: column; gap: 12px; background: var(--e-panel); border: 1px solid var(--e-accent); border-radius: 12px; padding: 12px; }
+.wb-cust h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--e-text); }
+.wb-cust .wb-f select { width: 100%; }
+.wb-cust .ws-btn { align-self: flex-end; }
+.wb-card.on { border-color: var(--e-accent); }
+.wb-sumrow { display: flex; align-items: center; gap: 10px; }
+.wb-sum { flex: 1; min-width: 0; color: var(--e-muted); font-size: 13px; }
+/* Every question a question set makes */
+.wb-qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.wb-mini { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 8px; padding: 6px 8px; min-width: 0; font-size: 13px; }
+.wb-mini.wide { grid-column: 1 / -1; }
+.wb-mini-head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+.wb-mini-head span { flex: 1; }
+.wb-mini-head .wb-link { font-size: 12px; padding: 0 2px; }
+.wb-mini .ws-staff { margin-bottom: 4px; }
+.wb-mini-ans { color: var(--e-muted); }
+.wb-mini-ans b, .wb-sample-opts span.right { color: var(--e-ok); }
+.wb-sample-opts span.right { border-color: var(--e-ok); font-weight: 600; }
+
+/* Click-to-place staff (ws-staff-edit.js) */
+.wb-music { margin: 4px 0 10px; }
+.se-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.se-bar select { padding: 6px 8px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 13px; }
+.se-grp { display: inline-flex; }
+.se-grp .se-b { border-radius: 0; margin-left: -1px; }
+.se-grp .se-b:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.se-grp .se-b:last-child { border-radius: 0 8px 8px 0; }
+.se-b { border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 6px 10px; min-height: 34px; font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.se-b.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.se-staff { cursor: crosshair; min-height: 140px; }
+.se-staff:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; }
+.se-hint { margin-top: 2px; }

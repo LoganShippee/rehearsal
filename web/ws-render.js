@@ -6,34 +6,99 @@ var WS = typeof WS === 'undefined' ? {} : WS;
 
 WS.esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// ---------- the staff. notation = { clef, keySig?, notes?: [[note, ...], ...] }; each inner list is one note or a stacked chord.
-WS.draw = (el, nt) => {
+// ---------- the staff. notation = { clef, keySig?, time?, notes?: [[note, ...], ...], durs? }
+// Each inner list of notes is one note or a stacked chord. durs (optional, same length) gives each one's length:
+// 'w' 'h' 'q' '8' '16', with 'd' for a dot and 'r' for a rest ('qd', '8r'). Without durs every note is a whole note
+// on one long staff, as the question sets have always drawn. With time ('3/4'), barlines go in and long music wraps.
+// (How many beats each length gets, WS.durBeats, is in ws-format.js: the rhythm questions use it on the server too.)
+
+// Split the notes into measures by the time signature (no time = one measure holding everything).
+function wsMeasures(nt) {
+  const n = (nt.notes || []).length, all = [...Array(n).keys()];
+  const m = /^(\d+)\/(\d+)$/.exec(nt.time || '');
+  if (!m || !nt.durs) return [all];
+  const cap = Number(m[1]) * 4 / Number(m[2]), out = [[]];
+  let used = 0;
+  all.forEach(i => {
+    if (used >= cap - 1e-6) { out.push([]); used = 0; }
+    out[out.length - 1].push(i); used += WS.durBeats(nt.durs[i]);
+  });
+  return out;
+}
+
+// Draws the staff and returns where things landed, so the click-to-place editor can tell what was clicked:
+// { staves: [{ x, w, top, gap }], notes: [{ x, staff }] } (top = y of the top line, gap = space between lines).
+WS.draw = (el, nt, o = {}) => {
   const VF = window.Vex && Vex.Flow;
   el.innerHTML = '';
-  if (!VF) { el.textContent = '(notation not loaded)'; return; }
-  const groups = nt.notes || [], clef = nt.clef || 'treble';
-  const W = 110 + (nt.keySig ? 100 : 0) + groups.length * 80, H = 140;
+  if (!VF) { el.textContent = '(notation not loaded)'; return null; }
+  const groups = nt.notes || [], clef = nt.clef || 'treble', durs = nt.durs;
+  const measures = wsMeasures(nt), head = 60 + (nt.keySig ? 14 * 7 : 0), timeW = nt.time ? 30 : 0;
+  // How wide each measure wants to be; old-style whole notes keep their roomy spacing.
+  const mw = ms => durs ? 40 + ms.reduce((s, i) => s + (WS.durBeats(durs[i]) >= 2 ? 50 : 36), 0) : 30 + ms.length * 80;
+  const maxW = o.width || 640;
+  const systems = [[]];
+  let rowW = head + timeW;
+  measures.forEach((ms, k) => {
+    const w = Math.max(mw(ms), 70);
+    if (k && systems[systems.length - 1].length && rowW + w > maxW && durs) { systems.push([]); rowW = head; }
+    systems[systems.length - 1].push({ ms, w }); rowW += w;
+  });
+  const sysW = s => s.reduce((a, m) => a + m.w, 0) + head + (s === systems[0] ? timeW : 0);
+  // A short staff stretches to minWidth (the editor wants room to click to the right of the last note).
+  const lastRow = systems[systems.length - 1], spare = (o.minWidth || 0) - sysW(lastRow);
+  if (spare > 0 && lastRow.length) { const m = lastRow[lastRow.length - 1]; m.fit = m.w; m.w += spare; }   // notes keep their spacing
+  const W = Math.max(o.minWidth || 0, ...systems.map(sysW)) + 6, rowH = 120, H = 20 + systems.length * rowH;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
   r.resize(W, H);
-  const ctx = r.getContext(), stave = new VF.Stave(2, 25, W - 6);
-  stave.addClef(clef);
-  if (nt.keySig) stave.addKeySignature(nt.keySig);
-  stave.setContext(ctx).draw();
-  if (!groups.length) return;
-  const notes = groups.map(g => {
-    const sn = new VF.StaveNote({ clef, keys: g.map(WS.vexKey), duration: 'w' });
-    g.forEach((n, i) => { if (n.acc) sn.addAccidental(i, new VF.Accidental(n.acc > 0 ? '#'.repeat(n.acc) : 'b'.repeat(-n.acc))); });
-    return sn;
+  el.querySelector('svg')?.setAttribute('viewBox', `0 0 ${W} ${H}`);   // so it shrinks to fit narrow screens and paper
+  const ctx = r.getContext(), layout = { staves: [], notes: [] };
+  systems.forEach((sys, si) => {
+    let x = 2;
+    sys.forEach((m, mi) => {
+      const first = mi === 0, w = m.w + (first ? head + (si === 0 ? timeW : 0) : 0);
+      const stave = new VF.Stave(x, 25 + si * rowH, w);
+      if (first) { stave.addClef(clef); if (nt.keySig) stave.addKeySignature(nt.keySig); }
+      if (first && si === 0 && nt.time) stave.addTimeSignature(nt.time);
+      // A symbol picture (ws-marks.js) adds its marking in three steps: the staff, the notes, then what joins them.
+      const mark = nt.mark && WS.drawMark ? (phase, more) => WS.drawMark(phase, nt.mark, Object.assign({ VF, ctx, stave, m: measures.indexOf(m.ms), bars: measures.length }, more)) : () => {};
+      mark('stave');
+      stave.setContext(ctx).draw();
+      layout.staves.push({ x, w, top: stave.getYForLine(0), gap: stave.getSpacingBetweenLines(), row: si });
+      const notes = m.ms.map(i => {
+        const g = groups[i], d = (durs && durs[i]) || 'w', rest = d.includes('r'), dot = d.includes('d');
+        const sn = new VF.StaveNote({ clef, keys: g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0 });
+        if (dot) sn.addDotToAll();
+        if (!rest) g.forEach((n, j) => { if (n.acc) sn.addAccidental(j, new VF.Accidental(n.acc > 0 ? '#'.repeat(n.acc) : 'b'.repeat(-n.acc))); });
+        if (o.selected === i) sn.setStyle({ fillStyle: '#3b6cf6', strokeStyle: '#3b6cf6' });
+        return sn;
+      });
+      if (notes.length) {
+        mark('notes', { notes });
+        const beats = durs ? Math.max(1, m.ms.reduce((s, i) => s + WS.durBeats(durs[i]), 0)) : 4 * notes.length;
+        const voice = new VF.Voice({ num_beats: beats * 4, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
+        const beams = durs ? VF.Beam.generateBeams(notes) : [];
+        new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
+        voice.draw(ctx, stave);
+        beams.forEach(b => b.setContext(ctx).draw());
+        mark('after', { notes });
+        notes.forEach((sn, k) => { layout.notes[m.ms[k]] = { x: sn.getAbsoluteX() + 6, staff: layout.staves.length - 1 }; });
+      }
+      x += w;
+    });
   });
-  const voice = new VF.Voice({ num_beats: 4 * notes.length, beat_value: 4 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
-  new VF.Formatter().joinVoices([voice]).format([voice], W - stave.getNoteStartX() - 24);
-  voice.draw(ctx, stave);
+  return layout;
 };
 
 // ---------- a worksheet on screen
 const WS_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+// Short questions (a few notes, a short prompt and short choices) sit two across on a wide screen;
+// the rest take the full row. A phone shows one column either way.
+const wsWide = b => (b.notation && (b.notation.notes || []).length > 4) || String(b.prompt).length > 70 ||
+  (b.options || []).some(o => String(o).length > 22);
 function wsInputHTML(b) {
-  if (b.type === 'choice') return '<div class="ws-choices">' + b.options.map((o, i) => `<button type="button" class="ws-choice" data-i="${i}">${WS.esc(WS.show(o))}</button>`).join('') + '</div>';
+  // Choices sit in a grid (2 or 4 across), wider cells when any choice is long.
+  if (b.type === 'choice') return `<div class="ws-choices${b.options.some(o => String(o).length > 12) ? ' long' : ''}">` + b.options.map((o, i) => `<button type="button" class="ws-choice" data-i="${i}">${WS.esc(WS.show(o))}</button>`).join('') + '</div>';
   if (b.type === 'noteName') {
     return '<div class="ws-notepad"><div class="ws-letters">' + WS_LETTERS.map(l => `<button type="button" class="ws-letter" data-l="${l}">${l}</button>`).join('') + '</div>' +
       (b.accidentals ? '<div class="ws-accs">' + [['b', '♭'], ['', '♮'], ['#', '♯']].map(a => `<button type="button" class="ws-acc" data-a="${a[0]}">${a[1]}</button>`).join('') + '</div>' : '') +
@@ -44,15 +109,23 @@ function wsInputHTML(b) {
 
 WS.mount = (host, o) => {
   const blocks = o.blocks, answers = {}, practice = o.practice !== false;
-  host.className = 'ws-sheet';
-  host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') +
-    blocks.map((b, i) => `<section class="ws-q" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
+  host.classList.add('ws-sheet');   // added, not replaced: the homework page's host carries the colors (ws-page ws-embed)
+  // A short question with no partner beside it (the next one is wide, or it's the last) takes the full row,
+  // so there's no empty gap next to it.
+  const wide = [];
+  for (let i = 0; i < blocks.length; i++) {
+    if (wsWide(blocks[i])) { wide[i] = true; continue; }
+    if (i + 1 < blocks.length && !wsWide(blocks[i + 1])) { i++; continue; }   // a pair
+    wide[i] = true;
+  }
+  host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') + '<div class="ws-qs">' +
+    blocks.map((b, i) => `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
       '<div class="ws-fb" aria-live="polite"></div>' +
-      (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') +
+      (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') + '</div>' +
     '<div class="ws-foot"><button type="button" class="ws-go">' + (practice ? 'Check all' : 'Turn in') + '</button><span class="ws-score" aria-live="polite"></span></div>';
   const card = id => host.querySelector(`.ws-q[data-id="${CSS.escape(id)}"]`);
-  blocks.forEach(b => { if (b.notation) WS.draw(card(b.id).querySelector('.ws-staff'), b.notation); });
+  blocks.forEach(b => { if (b.notation) { const el = card(b.id).querySelector('.ws-staff'); WS.draw(el, b.notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }); } });
 
   // Show what the student has picked so far on one question.
   const paint = b => {

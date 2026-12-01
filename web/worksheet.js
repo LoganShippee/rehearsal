@@ -13,6 +13,7 @@
     const cur = Object.assign({}, WS.GEN_INFO[cfg.set].opts, cfg.opts);
     const field = (f, i) => {
       const v = WS.fieldGet(f, cur);
+      if (f.multi) return `<fieldset class="ws-multi"><legend>${f.label}</legend>${f.multi.map(c => `<label><input type="checkbox" data-f="${i}" data-v="${c[0]}" ${v.includes(c[0]) ? 'checked' : ''}> ${c[1]}</label>`).join('')}</fieldset>`;
       if (!f.choices) return `<label><input type="checkbox" data-f="${i}" ${v ? 'checked' : ''}> ${f.label}</label>`;
       return `<label>${f.label} <select data-f="${i}">${f.choices.map(c => `<option value="${c[0]}" ${String(c[0]) === String(v) ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label>`;
     };
@@ -24,7 +25,7 @@
 
   function start() {
     const opts = Object.assign({}, WS.GEN_INFO[cfg.set].opts, cfg.opts, { count: cfg.count });
-    const sheet = { v: 1, title: WS.GEN_INFO[cfg.set].label, blocks: [{ id: 'q', type: 'gen', gen: cfg.set, opts }] };
+    const sheet = { v: 1, gv: 2, title: WS.GEN_INFO[cfg.set].label, blocks: [{ id: 'q', type: 'gen', gen: cfg.set, opts }] };
     const blocks = WS.expand(sheet, 'practice-' + Math.random());   // practice is always a fresh set
     app.innerHTML = '<div class="ws-top"><h1>' + WS.esc(sheet.title) + '</h1><button class="ws-btn" id="ws-new">New questions</button><button class="ws-btn" id="ws-back">Change topic</button></div><div id="ws-sheet"></div>';
     WS.mount(document.getElementById('ws-sheet'), { blocks, practice: true });
@@ -41,7 +42,7 @@
     const t = e.target;
     if (t.dataset.k === 'count') { cfg.count = Number(t.value); return; }
     if (t.dataset.f === undefined) return;
-    WS.fieldSet(WS.GEN_FIELDS[cfg.set][Number(t.dataset.f)], cfg.opts, t.type === 'checkbox' ? t.checked : t.value);
+    if (!WS.fieldSet(WS.GEN_FIELDS[cfg.set][Number(t.dataset.f)], cfg.opts, t.type === 'checkbox' ? t.checked : t.value, t.dataset.v)) t.checked = true; // keep one ticked
   });
 
   if (q.get('set')) start(); else picker();

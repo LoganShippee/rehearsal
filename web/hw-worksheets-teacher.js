@@ -5,7 +5,7 @@
    ctx = { api, S_STATE, escHtml, formatDateTimeShort, showToast, reload(), writable, online }.
    The builder (and the drawing code it needs) loads only when a teacher opens it. */
 (() => {
-  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-grade.js', 'ws-render.js', 'ws-builder.js'];
+  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js', 'ws-saved.js', 'ws-builder.js'];
   let loading = null;
 
   function loadAssets() {
@@ -17,7 +17,7 @@
       const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s);
     });
     // In order: each file uses the one before it.
-    loading = Promise.all([add('ws.css'), add('ws-builder.css')]).then(() => SCRIPTS.reduce((p, f) => p.then(() => script(f)), Promise.resolve()))
+    loading = Promise.all([add('ws.css'), add('ws-builder.css'), add('ws-print.css')]).then(() => SCRIPTS.reduce((p, f) => p.then(() => script(f)), Promise.resolve()))
       .catch(e => { loading = null; throw e; });
     return loading;
   }

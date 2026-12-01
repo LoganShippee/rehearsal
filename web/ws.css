@@ -22,27 +22,42 @@
 .ws-set.on { border-color: var(--e-accent); background: var(--e-soft); }
 .ws-opts { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 14px; }
 .ws-opts label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ws-multi { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; flex-basis: 100%; }
+.ws-multi legend { float: left; margin-right: 6px; font-size: 14px; font-weight: 600; }
 .ws-opts select { padding: 5px 8px; border: 1px solid var(--e-line); border-radius: 6px; background: var(--e-panel); }
 
 /* worksheet */
 .ws-title { font-size: 18px; margin: 0 0 12px; }
-.ws-q { background: var(--e-panel); border: 2px solid var(--e-line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
-.ws-q.right { border-color: var(--e-ok); }
-.ws-q.wrong { border-color: var(--e-bad); }
-.ws-qhead { display: flex; gap: 10px; align-items: baseline; font-size: 16px; margin-bottom: 8px; }
-.ws-num { font-weight: 700; color: var(--e-muted); min-width: 1.6em; }
-.ws-staff { background: #fff; border: 1px solid var(--e-line); border-radius: 8px; padding: 4px 6px; margin-bottom: 10px; overflow-x: auto; }
+/* Short questions sit two across when there's room (a laptop, an iPad held sideways); a phone shows one column.
+   Long ones (.wide: lots of notes, a long question or long choices) take the full row. */
+.ws-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(300px, calc((100% - 10px) / 2))), 1fr)); gap: 10px; }   /* never more than 2 across */
+.ws-q { min-width: 0; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 10px; padding: 10px 12px; }
+.ws-q.wide { grid-column: 1 / -1; }
+/* Right or wrong shows as a thicker colored edge, drawn inside so nothing shifts */
+.ws-q.right { border-color: var(--e-ok); box-shadow: inset 0 0 0 1px var(--e-ok); }
+.ws-q.wrong { border-color: var(--e-bad); box-shadow: inset 0 0 0 1px var(--e-bad); }
+.ws-qhead { display: flex; gap: 8px; align-items: baseline; font-size: 16px; margin-bottom: 6px; }
+.ws-num { font-weight: 700; color: var(--e-muted); min-width: 1.4em; }
+.ws-staff { background: #fff; border: 1px solid var(--e-line); border-radius: 8px; padding: 2px 6px; margin-bottom: 8px; overflow-x: auto; }
 .ws-staff svg { display: block; max-width: 100%; height: auto; }
-.ws-choices, .ws-letters, .ws-accs { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-accs { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The seven letters always fit on one row, even in a half-width card */
+.ws-letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.ws-letters .ws-letter { min-width: 0; padding: 10px 0; }
+/* Choices in a grid: short ones 2 to 4 across, long ones (.long) 1 or 2 across. Still big enough to tap. */
+.ws-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; }
+.ws-choices.long { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
 .ws-choice, .ws-letter, .ws-acc, .ws-check, .ws-go { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; touch-action: manipulation; }
+.ws-choice { padding: 8px 10px; }
 .ws-letter, .ws-acc { min-width: 44px; padding: 10px; font-weight: 600; }
 .ws-notepad { display: flex; flex-direction: column; gap: 8px; }
 .ws-choice.on, .ws-letter.on, .ws-acc.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
 .ws-yours { color: var(--e-muted); font-size: 14px; }
 .ws-yours b { color: var(--e-text); font-size: 16px; }
 .ws-text { width: 100%; max-width: 320px; padding: 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); }
-.ws-check { margin-top: 10px; padding: 6px 14px; min-height: 36px; font-size: 14px; }
-.ws-fb { min-height: 1.3em; margin-top: 8px; font-size: 14px; color: var(--e-muted); }
+.ws-check { margin-top: 8px; padding: 6px 14px; min-height: 36px; font-size: 14px; }
+.ws-fb { min-height: 1.3em; margin-top: 6px; font-size: 14px; color: var(--e-muted); }
+.ws-fb:empty { min-height: 0; margin-top: 0; }   /* no blank line until there's something to say */
 .ws-q.right .ws-fb { color: var(--e-ok); font-weight: 600; }
 .ws-q.wrong .ws-fb { color: var(--e-bad); }
 .ws-foot { display: flex; align-items: center; gap: 14px; margin-top: 16px; }

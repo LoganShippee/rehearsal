@@ -668,6 +668,13 @@
 
     if (act === 'pick-type') {
       const nextType = btn.dataset.type;
+      // Worksheets have their own builder (hw-worksheets-teacher.js): close this drawer and hand off.
+      if (nextType === 'worksheet' && typeof D.opts?.onWorksheet === 'function') {
+        const openBuilder = D.opts.onWorksheet;
+        close();
+        openBuilder();
+        return;
+      }
       if (nextType === 'sight' || nextType === 'score' || nextType === 'audio') {
         D.type = nextType;
         D.pickerMode = false;
@@ -1383,6 +1390,11 @@
           <strong>Audio-Only Recording</strong>
           <span class="small muted">Give students a singing or speaking prompt with optional 4-beat count-in and metronome.</span>
         </button>
+        ${typeof D.opts?.onWorksheet === 'function' ? `
+        <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="worksheet">
+          <strong>Theory Worksheet</strong>
+          <span class="small muted">Build a worksheet of note names, key signatures, intervals, triads or your own questions. Graded for you.</span>
+        </button>` : ''}
       </div>
     `;
   }
