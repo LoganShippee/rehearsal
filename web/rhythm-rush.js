@@ -65,7 +65,7 @@
       let currentTs = '4/4';
       let currentRhySys = 'numbers';
       let tiesEnabled = false;
-      const selectedSimple = new Set(['q', 'h', 'ee', 'qr', 'qde']);
+      const selectedSimple = new Set(['q', 'h', 'w', 'qr']);   // starts on World 1, Pulse City
       const selectedCompound = new Set(['dq', 'eee', 'qe', 'dqr', 'dh']);
       const srCellsFor = (ts) => SR_METERS[ts][1] === 'compound' ? SR_COMPOUND : SR_SIMPLE;
       const activeCellSet = () => SR_METERS[currentTs][1] === 'compound' ? selectedCompound : selectedSimple;
@@ -1027,7 +1027,7 @@
       let runPortals = 0;
       let score = 0;
       let readCombo = 0;
-      let activeWorldId = 'w2';
+      let activeWorldId = 'w1';
       let weeklyChallengeActive = false;
       let isBossPortal = false;
       let biomeIdx = 0;
