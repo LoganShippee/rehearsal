@@ -118,7 +118,7 @@ function sampleData() {
       { id: uid(), title: 'Score Practice', score: {} },
       { id: uid(), title: 'Files', filesBrowser: true },
     ],
-    screenNotes: { [today]: 'Click Quick edit to add your own notes here, or clear the text to hide this card.' },
+    screenNotes: { [today]: 'Double-click here (or click Edit class) to write your own notes, or clear the text to hide this card.' },
   });
   const p1 = music('Choir', 'Period 1', 7, 'Hum a comfortable note, then slide up and down an octave.\nWhat key signature has one sharp?');
   const p2 = music('Band', 'Period 2', 1, 'Assemble your instrument and play your concert B♭ scale.\nHow many beats does a dotted half note get in 4/4?');
@@ -151,7 +151,7 @@ function sampleData() {
     overrides: {}, calDays: {},
     routines: [],
     events: [
-      { id: uid(), kind: 'announcement', date: today, title: 'Click Quick edit to add announcements or remove this panel', time: '', yearly: false, classes: [] },
+      { id: uid(), kind: 'announcement', date: today, title: 'Click Edit class to add announcements or remove this panel', time: '', yearly: false, classes: [] },
     ],
     files: {},
   };
@@ -980,7 +980,7 @@ function renderPresent() {
   P.layoutKey = P.sideKey = P.stageKey = ''; WIN.key = null; WIN.sig = '';
   setupInk();
   renderTimers(); renderTools(); tick(); renderDock();
-  // The header's title and clock change width (Quick edit adds time fields, the class name changes…):
+  // The header's title and clock change width (Edit class adds time fields, the class name changes…):
   // re-fit the toolbar so ⋯ never gets pushed out of reach
   let fitQueued = false;
   const refit = new ResizeObserver(() => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitDock(); }); });
@@ -1048,8 +1048,8 @@ const DOCK_ITEMS = {
   tile: { icon: 'ico:tile', label: 'Tile', act: 'win-tile' },
   classpick: { icon: 'ico:pin', label: 'Class picker', special: 'classpick' },
   fullscreen: { icon: 'ico:fullscreen', label: 'Full screen', act: 'fullscreen' },
-  editmode: { icon: 'ico:quickedit', label: 'Quick edit', act: 'edit-mode', on: () => !!P.editMode },
-  edit: { icon: 'ico:edit', label: 'Setup', act: 'edit', locked: true },
+  editmode: { icon: 'ico:quickedit', label: 'Edit class', act: 'edit-mode', on: () => !!P.editMode },
+  edit: { icon: 'ico:edit', label: 'App settings', act: 'edit', locked: true },
   sep1: { sep: true, label: '— divider —' }, sep2: { sep: true, label: '— divider —' }, sep3: { sep: true, label: '— divider —' },
 };
 // Tools that ＋ Open always lists: on the bar or off, never repeated in ⋯ (unless they don't fit on the bar)
@@ -1114,7 +1114,7 @@ function fitDock() {
   };
   if (!over()) { if (P.tour != null) positionTour(); return; }
   // Setup goes last: only when nothing else is left, so the ⋯ button itself always stays reachable
-  // Buttons that are switched on (Quick edit, Annotate…) go after the others, so you can always switch them off
+  // Buttons that are switched on (Edit class, Annotate…) go after the others, so you can always switch them off
   const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit').reverse();
   const items = [...tuck.filter(k => !k.classList.contains('on')), ...tuck.filter(k => k.classList.contains('on')), ...kids.filter(k => k.dataset.dockId === 'edit')];
   for (const k of items) {
@@ -1406,7 +1406,7 @@ function tick() {
     title = ieTitle(ctx, tmplName, testChip);
     if (ctx.period) { left = `Ends in ${fmtDur(ctx.period.endAt - t)}`; frac = (t - ctx.period.startAt) / (ctx.period.endAt - ctx.period.startAt); }
   } else if (ctx.mode === 'class') {
-    title = `<div class="t1">${esc(ctx.cls.name)}</div><div class="t2">${ctx.cls.subtitle ? esc(ctx.cls.subtitle) : ''}${pinChip}${testChip}</div>`;
+    title = `<div class="t1" title="Double-click to rename">${esc(ctx.cls.name)}</div><div class="t2">${ctx.cls.subtitle ? `<span class="t2-sub">${esc(ctx.cls.subtitle)}</span>` : ''}${pinChip}${testChip}</div>`;
     if (ctx.period) {
       left = `Ends in ${fmtDur(ctx.period.endAt - t)}`;
       frac = (t - ctx.period.startAt) / (ctx.period.endAt - ctx.period.startAt);
@@ -1503,7 +1503,7 @@ function updateClassBody(ctx, t) {
     const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
     if (P.editMode) $('#p-side').innerHTML = ieSide(ctx, step, evs);
     else $('#p-side').innerHTML = `
-      <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev">‹</button><button data-action="agenda-next">›</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>
+      <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>
       ${evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
       ${pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : ''}
       ${progSide ? sideProgCard(cls) : ''}
@@ -1574,7 +1574,7 @@ function updateClassBody(ctx, t) {
         if (k === 'image') sc.innerHTML = `<img class="res" src="${src}">`;
         else if (k === 'video') sc.innerHTML = `<video src="${src}" controls style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`;
         else if (k === 'audio') sc.innerHTML = `<div class="aud-host" data-aud-file="${res.fileId}"></div>`;
-        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in Setup → Classes.</div>`;
+        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in App settings → Classes.</div>`;
         else if (k === 'pdf') sc.innerHTML = `<div class="pdf-host" data-pdf-res="${res.id}"></div>`;
         else sc.innerHTML = `<iframe src="${src}"></iframe>`;
       } else if (nat) {
@@ -2316,7 +2316,7 @@ function bmFind(id, list = S.bookmarks || []) {
 }
 function bmBarHTML(w) {
   const list = S.bookmarks || [];
-  if (!list.length) return `<div class="win-bm"><span class="bm-empty">No bookmarks yet. Click ${IC('ico:star')} to add this page, or import from Chrome in Setup → Settings.</span></div>`;
+  if (!list.length) return `<div class="win-bm"><span class="bm-empty">No bookmarks yet. Click ${IC('ico:star')} to add this page, or import from Chrome in App settings → Settings.</span></div>`;
   return `<div class="win-bm">${list.map(b => b.children
     ? `<button class="bm folder" data-action="bm-folder" data-win="${w.id}" data-id="${b.id}" title="${esc(b.title)}">${IC('ico:folder')} ${esc(b.title)} ▾</button>`
     : `<button class="bm" data-action="bm-open" data-win="${w.id}" data-id="${b.id}" title="${esc(b.url)}">${esc(b.title || b.url)}</button>`).join('')}</div>`;
@@ -2842,7 +2842,7 @@ function toolBody(name) {
       if (!cls) return '<div class="muted">Show a class to use its roster.</div>';
       if (!cls.roster.length) return `<div class="muted" style="margin-bottom:6px">No student names in ${esc(cls.name)} yet. Paste one name per line below:</div>
         <textarea id="rand-quick-ta" rows="4" placeholder="Alex\nBrianna\nCarlos…"></textarea>
-        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open Setup</button></div>`;
+        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open App settings</button></div>`;
       const rs = randState(cls);
       const left = cls.roster.filter(n => !rs.used.has(n)).length;
       return `<div class="rand-out" id="rand-out">${esc(rs.last || '—')}</div>
@@ -3766,11 +3766,11 @@ window.__companionState = on => { if (!on && P.companion) { P.companion = null; 
 // Apps menu in Companion HUD opens on deliberate click (no accidental 240 ms hover hijack)
 
 const TOUR_STEPS = [
-  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock', title: '1. Edit the Page (Quick Edit)', body: 'Click Quick edit to change the class name, warm-up, agenda, or class colors right on the Present screen.' },
+  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock', title: '1. Edit Class', body: 'Click Edit class to change the class name, warm-up, agenda, or class colors right on the Present screen. You can also double-click the class name, an agenda step or the notes to change just that.' },
   { sel: '[data-dock-id="window"]', fallback: '#p-dock', title: '2. Open Windows (＋ Open)', body: 'Click ＋ Open to launch Sight Reading, Score Practice, the Files browser, web pages, Piano, Tuner, Metronome, or switch to External Apps.' },
   { sel: '.win[data-win="__tour_win"] .win-bar', fallback: '.win[data-win="__tour_win"]', sampleWin: true, title: '3. Pin & Arrange Windows', body: 'Every floating window has a Pin button to save it as a tab for this class, plus Tile and Maximize buttons to arrange your screen.' },
   { sel: '#p-dock .dock-more', fallback: '#p-dock', title: '4. Customize the Toolbar (⋯)', body: 'Click ⋯ → Customize toolbar to add, hide, or drag toolbar buttons into your own order, change the toolbar color, or open Report a Bug.' },
-  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', title: '5. Setup, Settings & Tutorials', body: 'Click Setup to edit your classes, bell schedules, files, and settings. If you want to learn more, check out Setup → Tutorials anytime, or just close this and explore!' },
+  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', title: '5. App Settings & Tutorials', body: 'Click App settings to edit your classes, bell schedules, files, and settings. If you want to learn more, check out App settings → Tutorials anytime, or just close this and explore!' },
 ];
 function activeTourSteps() { return P.tourSteps || TOUR_STEPS; }
 function startTour(customSteps = null, force = false) {
@@ -4400,7 +4400,7 @@ const WHATS_NEW = {
     'Tuner, Metronome & Piano',
     'Voice Recorder & Solfege Board',
     'Annotate & Whiteboard',
-    'Quick Edit & custom toolbar',
+    'Edit class & custom toolbar',
     'Step-by-step Tutorials tab',
   ],
 };
@@ -4425,7 +4425,7 @@ function openWhatsNewModal(force = false) {
     <p class="wn-intro">${esc(isFirstRun ? (WHATS_NEW.welcomeIntro || WHATS_NEW.intro) : WHATS_NEW.intro)}</p>
     ${WHATS_NEW.featured?.length ? `<div class="wn-sec">${isFirstRun ? 'Start Here' : 'Featured Highlights'}</div><ul class="wn-list wn-featured">${WHATS_NEW.featured.map(rowHTML).join('')}</ul>` : ''}
     ${!isFirstRun && WHATS_NEW.more?.length ? `<div class="wn-sec">More Features</div><ul class="wn-compact">${WHATS_NEW.more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    ${isFirstRun ? '' : `<p class="wn-more">Want to learn more? You can explore on your own, or check out the step-by-step walkthroughs anytime in <b>Setup → Tutorials</b>.</p>
+    ${isFirstRun ? '' : `<p class="wn-more">Want to learn more? You can explore on your own, or check out the step-by-step walkthroughs anytime in <b>App settings → Tutorials</b>.</p>
     <div class="wn-bug">
       <span class="wn-ic">${IC('ico:warn')}</span>
       <div>
@@ -4610,7 +4610,7 @@ document.addEventListener('dblclick', e => {
     const w = findWin(bar.dataset.wdrag); if (w) { w.max = !w.max; save(); applyWinGeom(); }
     return;
   }
-  if (IS_NATIVE && e.target.closest('.p-head, .e-top') && !e.target.closest('button, a, input, select, textarea, label, [data-action], [role="button"], [contenteditable], .win, .win-menu, .dock-custom, .web-mode-menu, .snap-menu, .bm-menu')) {
+  if (IS_NATIVE && e.target.closest('.p-head, .e-top') && !e.target.closest('button, a, input, select, textarea, label, [data-action], [role="button"], [contenteditable], #p-title .t1, #p-title .t2-sub, .win, .win-menu, .dock-custom, .web-mode-menu, .snap-menu, .bm-menu')) {
     native('windowZoom');
   }
 });

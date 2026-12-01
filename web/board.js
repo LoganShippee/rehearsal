@@ -45,7 +45,7 @@ function boardClean(html) {
   walk(t.content);
   return t.innerHTML.slice(0, 20000);
 }
-// The formatted text counts only while it still matches the warm-up text. Setup, Quick edit's copy/paste and
+// The formatted text counts only while it still matches the warm-up text. Setup, Edit class's copy/paste and
 // automations change cls.warmup as plain text, and then the plain text is what shows.
 function boardHTML(cls) {
   if (!cls) return '';
@@ -288,7 +288,7 @@ function agendaStageTick(ctx, t, step) {
   const body = $('#ag-body'); if (!body) return;
   const items = ctx.cls.agenda, cur = items[step];
   let html;
-  if (!items.length) html = `<div class="ag-k">No agenda yet</div><div class="ag-next">Add steps with Quick edit or in Setup.</div>`;
+  if (!items.length) html = `<div class="ag-k">No agenda yet</div><div class="ag-next">Add steps with Edit class or in App settings.</div>`;
   else if (P.agAll) {
     html = `<ol class="ag-all">${items.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min} min</span>` : ''}</li>`).join('')}</ol>`;
   } else {
@@ -317,10 +317,12 @@ Object.assign(A, {
 // One size for every card in the side panel (agenda, today, notes, progress, up next), saved for this computer's
 // classes. Auto grows it as the panel is dragged wider (from 420px wide, up to twice the size).
 const SIDE_BASE_W = 420;   // about the panel's usual width on a 1920-wide projector, so it only grows when dragged wider
+const SIDE_FIT_W = 200;   // the panel width the cards need at 100%: bigger sizes are held back so nothing spills out of a narrow panel
 function sideScale() {
   const side = $('#p-side'); if (!side) return;
   const st = S.settings, auto = st.sideAuto !== false, w = side.offsetWidth;
-  const f = (st.sideZoom || 1) * (auto && w ? clamp(w / SIDE_BASE_W, 1, 2) : 1);
+  let f = (st.sideZoom || 1) * (auto && w ? clamp(w / SIDE_BASE_W, 1, 2) : 1);
+  if (w) f = Math.min(f, Math.max(0.6, w / SIDE_FIT_W));
   side.style.setProperty('--side-scale', f.toFixed(3));
 }
 let SIDE_RO = null;

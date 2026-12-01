@@ -1459,7 +1459,7 @@
     if (a?.isOffline?.()) {
       out.push('<div class="hwt-banner offline">Offline mode — reconnect to the internet to create or edit assignments.</div>');
     } else if (D.plan?.readOnly) {
-      out.push(`<div class="hwt-banner readonly">${esc(D.plan.reason || 'Your Online Homework plan is in read-only mode. Upgrade in Setup → Homework → Account & Plan to create or edit assignments.')}</div>`);
+      out.push(`<div class="hwt-banner readonly">${esc(D.plan.reason || 'Your Online Homework plan is in read-only mode. Upgrade in App settings → Homework → Account & Plan to create or edit assignments.')}</div>`);
     } else if (D.plan?.inGrace && D.plan.warning) {
       out.push(`<div class="hwt-banner warn">${esc(D.plan.warning)}</div>`);
     }

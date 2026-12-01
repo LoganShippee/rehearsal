@@ -66,7 +66,17 @@
 .ag-ctl button:hover { border-color: var(--accent); }
 .ag-ctl .ico { width: 1.1em; height: 1.1em; }
 
+/* Agenda card: ‹ › are what teachers reach for during class, so they're big and easy to hit;
+   the pin is used rarely, so it's a faint plain icon set apart from them until the pointer is on it */
+.mini-btns [data-action="agenda-prev"], .mini-btns [data-action="agenda-next"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; display: inline-grid; place-items: center; }
+.mini-btns [data-action="agenda-prev"] .ico, .mini-btns [data-action="agenda-next"] .ico { width: 1.25em; height: 1.25em; stroke-width: 2.5; }
+.mini-btns [data-action="agenda-prev"]:hover, .mini-btns [data-action="agenda-next"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+.mini-btns [data-action="agenda-big"] { background: transparent; opacity: .5; margin-left: .5em; }
+.mini-btns [data-action="agenda-big"]:hover { opacity: 1; background: var(--line); }
 .mini-btns [data-action="agenda-big"] .ico { width: 1em; height: 1em; }
+/* A narrow side panel with big text: the card's buttons drop under its title and long steps wrap, instead of spilling out */
+.p-side .p-card h4 { flex-wrap: wrap; gap: .4em; }
+.p-side .agenda li > span:not(.n):not(.m) { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Side panel text size: a small bar at the bottom, faint until the pointer is over the panel */
 .side-size { display: flex; align-items: center; justify-content: center; gap: .35em; margin-top: auto; font-size: max(11px, .7em); opacity: .0; transition: opacity .2s; }

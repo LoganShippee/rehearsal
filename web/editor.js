@@ -841,10 +841,11 @@ const FEATURE_GUIDES = [
     id: 'edit',
     cat: 'Classroom',
     icon: 'ico:edit',
-    title: 'Quick Edit & Agenda',
+    title: 'Edit Class & Agenda',
     summary: 'Edit the class title, warm-up, and agenda right on the Present screen, and drag agenda items to reorder them.',
     tips: [
-      'Click Quick edit in the toolbar to edit directly on screen without opening Setup.',
+      'Click Edit class in the toolbar to edit directly on screen without opening App settings.',
+      'Double-click the class name, subtitle, an agenda step or the notes to change just that one (Enter saves, Esc cancels).',
       'Use ‹ › on the Agenda card (or the Left/Right arrow keys) to move through steps.',
     ],
     steps: [
@@ -857,7 +858,7 @@ const FEATURE_GUIDES = [
         delay: 120,
         sel: '#p-side', fallback: '[data-dock-id="editmode"]',
         title: 'Editing the Agenda on Screen',
-        body: 'With Quick edit on, click agenda items to change the text or minutes, add or remove items, or drag them into a new order.',
+        body: 'With Edit class on, click agenda items to change the text or minutes, add or remove items, or drag them into a new order.',
       },
       {
         setup: () => {
@@ -868,7 +869,7 @@ const FEATURE_GUIDES = [
         delay: 80,
         sel: '#p-title', fallback: '.p-head',
         title: 'Editing the Class Header',
-        body: 'You can also edit the class name, subtitle, and warm-up right here. Click Quick edit again in the toolbar when you are done.',
+        body: 'You can also edit the class name, subtitle, and warm-up right here. Click Edit class again in the toolbar when you are done.',
       },
     ],
   },

@@ -19,7 +19,7 @@ function ieSide(ctx, step, evs) {
     <div class="p-card ie-card"><h4>${IC('ico:quickedit')} Editing ${esc(cls.name)} <button class="ie-done" data-action="edit-mode">Done</button></h4>
       <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show Text tab</button>` : ''}</div>
       <div class="ie-tip">Click any text to change it.</div></div>
-    <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev">‹</button><button data-action="agenda-next">›</button></span></h4>${agenda}</div>
+    <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></span></h4>${agenda}</div>
     <div class="p-card"><h4>Today</h4><ul class="ev-list">${todays || '<li style="opacity:.6">Nothing today.</li>'}</ul>
       <div class="ie-ev"><select data-ie-evkind><option value="announcement">Announcement</option><option value="birthday">Birthday</option><option value="event">Event</option></select>
         <input data-ie-evtext placeholder="Announcement or name…"><input type="time" data-ie-evtime title="Pop up at (optional)">
@@ -32,7 +32,7 @@ function ieSide(ctx, step, evs) {
     <div class="p-card"><h4>${IC('ico:notes')} Private teacher notes <span class="mini-btns"><button type="button" data-action="ie-priv-toggle">${P.showPrivNotes ? 'Hide' : 'Show'}</button></span></h4>
       ${P.showPrivNotes
         ? `<textarea class="ie-notes" data-ie-notes rows="5" placeholder="What you covered, reminders for next time…">${esc(cls.notes[today] || '')}</textarea>`
-        : `<div class="ie-tip" style="opacity:.75">Hidden so private notes don't appear on a projector. Click <b>Show</b> (or edit in Setup → Notes).</div>`}</div>`;
+        : `<div class="ie-tip" style="opacity:.75">Hidden so private notes don't appear on a projector. Click <b>Show</b> (or edit in App settings → Notes).</div>`}</div>`;
 }
 function ieTitle(ctx, tmplName, testChip) {
   const cls = ctx.cls, p = ctx.period;
@@ -58,28 +58,46 @@ document.addEventListener('change', e => {
   box.querySelector('[data-ev-all]').checked = !ev.classes.length;
   if (!ev.classes.length) box.querySelectorAll('[data-ev-cls]').forEach(x => x.checked = false);
 });
-// ---------- double-click an agenda step (any time) to change its text
+// ---------- double-click text on the Present screen (without Edit class) to change just that
+// Each entry finds the text to edit and says how to save it. Notes can be several lines, so Enter adds a line there
+// and clicking away saves; the others save on Enter.
+const DBL_EDIT = [
+  { sel: '#p-side ol.agenda:not(.editing) > li', span: li => li.querySelector('span:not(.n):not(.m)'),
+    get: (c, li) => c.cls.agenda[[...li.parentElement.children].indexOf(li)],
+    commit: (step, t) => { if (t) step.text = t; } },
+  { sel: '#p-title .t1', get: c => c.cls, commit: (cls, t) => { if (t) cls.name = t; } },
+  { sel: '#p-title .t2-sub', get: c => c.cls, commit: (cls, t) => { cls.subtitle = t; } },
+  { sel: '#p-side .pub-note', multi: true, get: c => c.cls,
+    commit: (cls, t) => { const n = (cls.screenNotes ||= {}), k = dateKey(now()); if (t) { n[k] = t; if (n._sticky != null) n._sticky = t; } else { delete n[k]; if (n._sticky != null) n._sticky = ''; } } },
+];
+let dblDone = null; // finishes the text being edited, so only one is ever open
 document.addEventListener('dblclick', e => {
   if (VIEW !== 'present' || P.editMode) return;
-  const li = e.target.closest('#p-side ol.agenda:not(.editing) > li'); if (!li) return;
+  let d, hit;
+  for (const x of DBL_EDIT) if ((hit = e.target.closest(x.sel))) { d = x; break; }
+  if (!d) return;
   const c = ieClass(); if (!c) return;
-  const i = [...li.parentElement.children].indexOf(li), step = c.cls.agenda[i]; if (!step) return;
-  const span = li.querySelector('span:not(.n):not(.m)'); if (!span) return;
-  const before = step.text;
-  span.contentEditable = 'true'; span.classList.add('ag-live'); span.focus();
+  const obj = d.get(c, hit); if (!obj) return;
+  const span = d.span ? d.span(hit) : hit; if (!span || span.isContentEditable) return;
+  dblDone?.(true);
+  const before = span.textContent;
+  span.contentEditable = d.multi ? 'plaintext-only' : 'true'; span.classList.add('ag-live'); span.focus();
   const r = document.createRange(); r.selectNodeContents(span); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   const done = keep => {
+    dblDone = null;
     span.removeEventListener('keydown', key); span.removeEventListener('blur', blur);
-    const t = span.textContent.trim();
-    if (keep && t && t !== before) { step.text = t; save(); }
-    span.contentEditable = 'false'; P.sideKey = '';
+    const t = span.innerText.replace(/ /g, ' ').trim();
+    if (keep && t !== before.trim()) { d.commit(obj, t); save(); }
+    span.contentEditable = 'false'; span.classList.remove('ag-live');
+    P.sideKey = P.stageKey = ''; const h = $('#p-title'); if (h) h._h = '';
   };
   const key = ev => {
     ev.stopPropagation();
-    if (ev.key === 'Enter') { ev.preventDefault(); done(true); span.blur(); }
+    if (ev.key === 'Enter' && !(d.multi && !ev.metaKey && !ev.ctrlKey)) { ev.preventDefault(); span.blur(); }
     if (ev.key === 'Escape') { ev.preventDefault(); span.textContent = before; done(false); span.blur(); }
   };
   const blur = () => done(true);
+  dblDone = done;
   span.addEventListener('keydown', key); span.addEventListener('blur', blur);
 });
 // ---------- commit edits
