@@ -207,7 +207,7 @@ for (const gen of Object.keys(WS.GENS)) {
   }
 }
 // The original four sets have their own checks in ws-test.js; the rest must all be checked here.
-Object.keys(WS.GENS).filter(g => !['noteNames', 'keySigs', 'intervals', 'triads', 'terms', 'instruments'].includes(g)).forEach(g => ok(seen[g] > 100, g + ': independent check ran (' + (seen[g] || 0) + ' questions)'));
+Object.keys(WS.GENS).filter(g => !['noteNames', 'keySigs', 'intervals', 'triads', 'terms', 'instruments', 'voices'].includes(g)).forEach(g => ok(seen[g] > 100, g + ': independent check ran (' + (seen[g] || 0) + ' questions)'));
 
 // ---------- golden answers: facts a music teacher knows by heart
 const find = (gen, re, opts, tries = 4000) => {
@@ -242,6 +242,11 @@ gold('instruments', /Which clef does the viola/, 'Alto', { kinds: ['clef'] });
 gold('instruments', /Which clef does the cello/, 'Bass', { kinds: ['clef'] });
 gold('instruments', /family is the saxophone|family is the alto saxophone/, 'Woodwind', { kinds: ['family'] });
 gold('instruments', /family is the French horn/, 'Brass', { kinds: ['family'] });
+gold('voices', /clef does the bass part/, 'Bass clef', { kinds: ['parts'] });
+gold('voices', /closed score.*stems-down notes on the treble/, 'Alto', { kinds: ['parts'] });
+gold('voices', /between alto and baritone/, 'Tenor', { kinds: ['range'] });
+gold('voices', /What does A cappella mean/, 'Singing with no instruments', { kinds: ['terms'] });
+gold('scaleDegrees', /^In G major, which note is scale degree 5/, 'D', { kinds: ['note'], upTo: 5 });
 gold('timeSigs', /bottom number of 6\/8/, 'Eighth note', { kinds: ['meaning'], compound: true });
 gold('timeSigs', /How many quarter notes fill one measure of 3\/4/, '3', { kinds: ['meaning'] });
 {

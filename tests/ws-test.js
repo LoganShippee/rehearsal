@@ -149,7 +149,7 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
     // numerals and cadences gained a key signature on the staff; prompts, options and answers are unchanged.
     noteValues: 1926631835, beats: 3848695492, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
     relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
-    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 1599306306, transposition: 1763455214 };
+    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 1599306306, transposition: 1763455214, voices: 1672155580 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: { count: 12 } }] }, 'frozen-1')));
     check(FROZEN[g] !== undefined, `generator ${g} has a frozen fingerprint (add it to FROZEN)`);
@@ -160,11 +160,41 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
     noteValues: 1503810392, beats: 3320828904, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 4216979636, scales: 798317830,
     relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
-    roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794 };
+    roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794, voices: 909322957 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: ALL }] }, 'frozen-2')));
     check(FROZEN_ALL[g] === got, `generator ${g} with all options still makes the same questions (got ${got})`);
   }
+}
+
+// ---- Choir options: do–sol only, singer wording, and the voices set's facts
+{
+  const run = (gen, opts, seed) => WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen, opts }] }, seed);
+  const DO_SOL = ['Do', 'Re', 'Mi', 'Fa', 'Sol'];
+  for (let s = 1; s <= 60; s++) {
+    for (const q of run('scaleDegrees', { count: 9, kinds: ['note', 'number', 'solfege'], upTo: 5 }, 'ds' + s)) {
+      const right = q.options[q.answer];
+      if (/solfège/.test(q.prompt)) check(q.options.every(x => DO_SOL.includes(x)), `do–sol only: syllables stay do to sol (${q.options})`);
+      else if (/which scale degree/.test(q.prompt)) check(+right >= 1 && +right <= 5 && q.options.every(x => +x <= 5), `do–sol only: degrees stay 1 to 5 (${q.options})`);
+      else check(/degree [2-5] /.test(q.prompt), `do–sol only: asks for degrees 2 to 5 (${q.prompt})`);
+    }
+    for (const q of run('terms', { count: 12, sing: true }, 'sing' + s)) check(!/\bplay\b/i.test(J(q)), `singer wording never says play: ${q.prompt}`);
+    const vs = run('voices', { count: 9 }, 'vo' + s);
+    check(new Set(vs.map(q => q.prompt + '|' + q.options[q.answer])).size === vs.length, 'voices: no question asked twice in a set');
+    const ts = run('voices', { count: 6, kinds: ['terms'] }, 'vt' + s);
+    check(new Set(ts.map(q => q.explain)).size === ts.length, 'voices: no choir word asked twice in a set, either way round');
+    for (const q of vs) {
+      const right = q.options[q.answer];
+      if (/sings (highest|lowest)/.test(q.prompt)) {
+        const V = ['Soprano', 'Mezzo-soprano', 'Alto', 'Tenor', 'Baritone', 'Bass'], ix = q.options.map(x => V.indexOf(x));
+        check(V.indexOf(right) === (/highest/.test(q.prompt) ? Math.min(...ix) : Math.max(...ix)), `voices: ${q.prompt} ${right} of ${q.options}`);
+      }
+    }
+  }
+  const tenor = run('voices', { count: 30, kinds: ['parts'] }, 'tenor').find(q => /clef does the tenor/.test(q.prompt));
+  check(!tenor || /8 below/.test(tenor.options[tenor.answer]), 'tenors read treble clef with an 8 in open score');
+  check(J(run('terms', { count: 12 }, 'same')).replace(/Play/g, 'Sing').replace(/\bplay\b/g, 'sing') === J(run('terms', { count: 12, sing: true }, 'same')),
+    'singer wording changes only the words, not which questions come up');
 }
 
 // ---- 9. Builder: what counts as a finished worksheet, and how answers are remapped

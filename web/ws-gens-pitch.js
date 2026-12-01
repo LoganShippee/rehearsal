@@ -36,12 +36,13 @@ var WS = globalThis.WS || (globalThis.WS = {});
       if (kind === 'solfege' && minor) kind = 'number';          // movable-do in minor varies by school, so minor keys get numbers
       const sc = scale(place(parse(tName), clef), minor ? NAT : MAJ), key = keyWords(f, minor);
       if (!sc) return null;
-      const d = r.int(kind === 'note' ? 1 : 0, 6), note = sc[d];
+      // "Do to sol only" (upTo 5) keeps beginners on the first five notes; the whole scale draws exactly as before.
+      const n = o.upTo === 5 ? 5 : 7, d = r.int(kind === 'note' ? 1 : 0, n - 1), note = sc[d];
       if (kind === 'note') {
-        return K.choice(r, 'In ' + key + ', which note is scale degree ' + (d + 1) + (minor ? '' : ' (' + SOLFEGE[d].toLowerCase() + ')') + '?', WS.name(note), sc.slice(0, 7).map(WS.name),
+        return K.choice(r, 'In ' + key + ', which note is scale degree ' + (d + 1) + (minor ? '' : ' (' + SOLFEGE[d].toLowerCase() + ')') + '?', WS.name(note), sc.slice(0, n).map(WS.name),
           { notation: { clef, keySig: WS.keyOf(f, false), notes: [] }, explain: 'The ' + key + ' scale is ' + names(sc.slice(0, 7)) + '; degree ' + (d + 1) + ' is ' + WS.name(note) + '.' });
       }
-      const right = kind === 'number' ? String(d + 1) : SOLFEGE[d], all = kind === 'number' ? ['1', '2', '3', '4', '5', '6', '7'] : SOLFEGE;
+      const right = kind === 'number' ? String(d + 1) : SOLFEGE[d], all = (kind === 'number' ? ['1', '2', '3', '4', '5', '6', '7'] : SOLFEGE).slice(0, n);
       return K.choice(r, 'In ' + key + ', which ' + (kind === 'number' ? 'scale degree' : 'solfège syllable') + ' is this note?', right, all,
         { notation: { clef, keySig: WS.keyOf(f, false), notes: [[note]] }, explain: WS.name(note) + ' is degree ' + (d + 1) + ' (' + SOLFEGE[d].toLowerCase() + ') in ' + key + '.' });
     });
@@ -232,7 +233,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const keyField = { k: 'key', label: 'Key', choices: [['', 'Any key']].concat(WS.MAJOR_KEYS.map((k, i) => [k, WS.show(k) + ' major / ' + WS.show(WS.MINOR_KEYS[i]) + ' minor (' + WS.sigWords(i - 7) + ')'])) };
   Object.assign(WS.GEN_FIELDS, {
     scaleDegrees: [{ k: 'kinds', label: 'Questions', multi: [['note', 'Which note is degree 5'], ['number', 'Which degree is this note'], ['solfege', 'Which solfège syllable']] },
-      { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, keyField, most],
+      { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, keyField, most,
+      { k: 'upTo', label: 'Notes', num: true, choices: [[7, 'Whole scale (do to ti)'], [5, 'Do to sol only']] }],
     scales: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the scale'], ['spell', 'Spell the scale']] },
       { k: 'forms', label: 'Scales', multi: [['major', 'Major'], ['natural', 'Natural minor'], ['harmonic', 'Harmonic minor'], ['melodic', 'Melodic minor']] },
       { k: 'clef', label: 'Clef', choices: C }, most],
