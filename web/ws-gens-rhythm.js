@@ -11,7 +11,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const lenName = d => { const m = /^(w|h|q|8|16)(d?)(r?)$/.exec(d); return (m[2] ? 'Dotted ' + VALUE[m[1]].toLowerCase() : VALUE[m[1]]) + (m[3] ? ' rest' : ' note'); };
   const FRAC = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
   const beatWords = b => { const w = Math.floor(b), f = FRAC[b - w] || ''; return (w ? String(w) : '') + f || '0'; };
-  const staff = (durs, time) => Object.assign({ clef: 'treble', notes: durs.map(() => [B4()]), durs: durs.slice() }, time ? { time } : {});
+  // rhythm: drawn on a one-line rhythm staff, since only the lengths matter (the notes stay on B4 underneath).
+  const staff = (durs, time) => Object.assign({ clef: 'treble', rhythm: true, notes: durs.map(() => [B4()]), durs: durs.slice() }, time ? { time } : {});
   const beatsOf = durs => durs.reduce((s, d) => s + WS.durBeats(d), 0);
 
   // One beat (a quarter note's worth) or two, as note lengths plus where each sounding note starts in the beat.
@@ -52,8 +53,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
         out.push(K.choice(r, 'What is this called?', lenName(d), all.filter(x => x !== d).map(lenName), { notation: staff([d]), explain: 'It is a ' + lenName(d).toLowerCase() + '.' }));
       } else {
         const right = beatWords(WS.durBeats(d)), wrongs = [4, 3, 2, 1.5, 1, 0.5, 0.25, 6, 0.75].map(beatWords);
-        out.push(K.choice(r, 'With a quarter note as one beat, how many beats does this get?', right, wrongs,
-          { notation: staff([d]), explain: 'A ' + lenName(d).toLowerCase() + ' gets ' + right + (WS.durBeats(d) === 1 ? ' beat.' : ' beats.') }));
+        out.push(K.choice(r, 'In 4/4 time, how many beats does this get?', right, wrongs,
+          { notation: staff([d], '4/4'), explain: 'In 4/4 the quarter note gets one beat, so a ' + lenName(d).toLowerCase() + ' gets ' + right + (WS.durBeats(d) === 1 ? ' beat.' : ' beats.') }));
       }
     }
     return out;
@@ -73,8 +74,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
           { notation: staff(durs, time), explain: 'It has ' + beatWords(beats - gap) + ' of ' + beats + ' beats, so it needs ' + beatWords(gap) + ' more: a ' + right.toLowerCase() + '.' }));
       } else {
         const beats = r.int(2, 6), durs = measure(r, beats, o).flat(), right = String(beats);
-        out.push(K.choice(r, 'With a quarter note as one beat, how many beats long is this music?', right, [beats - 2, beats - 1, beats + 1, beats + 2].filter(x => x > 0).map(String),
-          { notation: staff(durs), explain: 'The notes and rests add up to ' + beats + ' beats.' }));
+        out.push(K.choice(r, 'In 4/4 time, how many beats long is this rhythm?', right, [beats - 2, beats - 1, beats + 1, beats + 2].filter(x => x > 0).map(String),
+          { notation: staff(durs), explain: 'In 4/4 the quarter note gets one beat, and these add up to ' + beats + ' beats.' }));
       }
     }
     return out;
@@ -107,7 +108,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
     const sigs = ['2/4', '3/4', '4/4'].concat(o.compound ? ['2/2', '3/8', '6/8', '9/8', '12/8'] : []);
     for (let i = 0; i < n; i++) {
       if (kinds[i % kinds.length] === 'meaning') {
-        const time = r.pick(sigs), [top, bot] = time.split('/').map(Number), nt = { clef: 'treble', time, notes: [] };
+        const time = r.pick(sigs), [top, bot] = time.split('/').map(Number), nt = { clef: 'treble', rhythm: true, time, notes: [] };
         if (r() < 0.5) {
           out.push(K.choice(r, 'What does the bottom number of ' + time + ' stand for?', BOTTOM[bot], ['Whole note', 'Half note', 'Quarter note', 'Eighth note', 'Sixteenth note'],
             { notation: nt, explain: 'A bottom ' + bot + ' means the ' + BOTTOM[bot].toLowerCase() + ' is the counting unit.' }));

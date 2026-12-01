@@ -145,9 +145,11 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
 // means: leave the old generator alone and add the change as a new option or a new generator instead.
 {
   const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258,
-    noteValues: 2892885991, beats: 1378016762, counting: 3614703684, timeSigs: 3734822458, scaleDegrees: 1389385449, scales: 1603052108,
+    // The rhythm sets changed in wording and staff only (4/4 wording, one-line rhythm staff), and scale degrees, Roman
+    // numerals and cadences gained a key signature on the staff; prompts, options and answers are unchanged.
+    noteValues: 1926631835, beats: 3848695492, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
     relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
-    roman: 2629824922, cadences: 1204758702, terms: 3439160929, instruments: 1599306306, transposition: 1763455214 };
+    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 1599306306, transposition: 1763455214 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: { count: 12 } }] }, 'frozen-1')));
     check(FROZEN[g] !== undefined, `generator ${g} has a frozen fingerprint (add it to FROZEN)`);
@@ -156,9 +158,9 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   // Again with every option turned on, so a change to how options are handled is caught too.
   const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8], pics: true };
   const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
-    noteValues: 403693374, beats: 3865236706, counting: 3736427825, timeSigs: 4198175918, scaleDegrees: 2336458632, scales: 798317830,
+    noteValues: 1503810392, beats: 3320828904, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 4216979636, scales: 798317830,
     relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
-    roman: 1607390177, cadences: 2374150221, terms: 181768671, instruments: 2223130147, transposition: 901654794 };
+    roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: ALL }] }, 'frozen-2')));
     check(FROZEN_ALL[g] === got, `generator ${g} with all options still makes the same questions (got ${got})`);

@@ -16,11 +16,14 @@ WS.staffEdit = (() => {
   const KEYS = [['', 'No key signature'], ...WS.MAJOR_KEYS.map(k => [k, WS.show(k) + ' major'])];
   const TIMES = [['', 'No time signature'], ['2/4', '2/4'], ['3/4', '3/4'], ['4/4', '4/4'], ['6/8', '6/8'], ['2/2', '2/2']];
   const dia = n => n.oct * 7 + WS.LETTERS.indexOf(n.l);
-  const fromDia = d => ({ l: WS.LETTERS[((d % 7) + 7) % 7], acc: 0, oct: Math.floor(d / 7) });
+  const natural = d => ({ l: WS.LETTERS[((d % 7) + 7) % 7], acc: 0, oct: Math.floor(d / 7) });
   const opt = (list, v) => list.map(c => `<option value="${c[0]}" ${String(c[0]) === String(v || '') ? 'selected' : ''}>${WS.esc(c[1])}</option>`).join('');
 
   return (host, start, onChange) => {
     const nt = JSON.parse(JSON.stringify(start || {}));
+    delete nt.rhythm;   // a kept rhythm question goes back to five lines to edit, so notes can be placed by pitch
+    // A placed note follows the key signature (F in D major is F♯), so it draws with no extra sign.
+    const fromDia = d => { const n = natural(d); n.acc = WS.keyAcc(nt.keySig, n.l); return n; };
     nt.clef = nt.clef || 'treble'; nt.notes = nt.notes || []; nt.durs = nt.durs || nt.notes.map(() => 'w');
     let sel = nt.notes.length ? nt.notes.length - 1 : -1, len = 'q', layout = null;
     const undo = [];

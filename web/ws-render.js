@@ -32,7 +32,10 @@ WS.draw = (el, nt, o = {}) => {
   const VF = window.Vex && Vex.Flow;
   el.innerHTML = '';
   if (!VF) { el.textContent = '(notation not loaded)'; return null; }
-  const groups = nt.notes || [], clef = nt.clef || 'treble', durs = nt.durs;
+  const groups = nt.notes || [], durs = nt.durs;
+  // A rhythm staff (rhythm questions) is one line with a percussion clef: just the lengths, no pitches to misread.
+  const rhythm = !!nt.rhythm, clef = rhythm ? 'percussion' : nt.clef || 'treble';
+  const keyAcc = l => WS.keyAcc(nt.keySig, l);
   const measures = wsMeasures(nt), head = 60 + (nt.keySig ? 14 * 7 : 0), timeW = nt.time ? 30 : 0;
   // How wide each measure wants to be; old-style whole notes keep their roomy spacing.
   const mw = ms => durs ? 40 + ms.reduce((s, i) => s + (WS.durBeats(durs[i]) >= 2 ? 50 : 36), 0) : 30 + ms.length * 80;
@@ -48,7 +51,8 @@ WS.draw = (el, nt, o = {}) => {
   // A short staff stretches to minWidth (the editor wants room to click to the right of the last note).
   const lastRow = systems[systems.length - 1], spare = (o.minWidth || 0) - sysW(lastRow);
   if (spare > 0 && lastRow.length) { const m = lastRow[lastRow.length - 1]; m.fit = m.w; m.w += spare; }   // notes keep their spacing
-  const W = Math.max(o.minWidth || 0, ...systems.map(sysW)) + 6, rowH = 120, H = 20 + systems.length * rowH;
+  // One line needs less height: the row moves up so its line sits where the stems and beams have room.
+  const W = Math.max(o.minWidth || 0, ...systems.map(sysW)) + 6, rowH = rhythm ? 80 : 120, top = rhythm ? -15 : 25, H = (rhythm ? 0 : 20) + systems.length * rowH;
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
   r.resize(W, H);
   el.querySelector('svg')?.setAttribute('viewBox', `0 0 ${W} ${H}`);   // so it shrinks to fit narrow screens and paper
@@ -57,7 +61,8 @@ WS.draw = (el, nt, o = {}) => {
     let x = 2;
     sys.forEach((m, mi) => {
       const first = mi === 0, w = m.w + (first ? head + (si === 0 ? timeW : 0) : 0);
-      const stave = new VF.Stave(x, 25 + si * rowH, w);
+      const stave = new VF.Stave(x, top + si * rowH, w);
+      if (rhythm && stave.setConfigForLines) stave.setConfigForLines([0, 1, 2, 3, 4].map(i => ({ visible: i === 2 })));
       if (first) { stave.addClef(clef); if (nt.keySig) stave.addKeySignature(nt.keySig); }
       if (first && si === 0 && nt.time) stave.addTimeSignature(nt.time);
       // A symbol picture (ws-marks.js) adds its marking in three steps: the staff, the notes, then what joins them.
@@ -65,11 +70,22 @@ WS.draw = (el, nt, o = {}) => {
       mark('stave');
       stave.setContext(ctx).draw();
       layout.staves.push({ x, w, top: stave.getYForLine(0), gap: stave.getSpacingBetweenLines(), row: si });
+      // With a key signature, a note shows a sign only when it differs from the key (or from an earlier note
+      // on the same line or space in this measure), as in printed music: F♯ in D major needs none, F needs a natural.
+      // Without one, every sharp or flat is drawn, as before.
+      const inBar = {};
+      const accSign = n => {
+        const sign = a => a > 0 ? '#'.repeat(a) : a < 0 ? 'b'.repeat(-a) : 'n';
+        if (!nt.keySig) return n.acc ? sign(n.acc) : null;
+        const spot = n.l + n.oct, now = spot in inBar ? inBar[spot] : keyAcc(n.l);
+        inBar[spot] = n.acc;
+        return n.acc === now ? null : sign(n.acc);
+      };
       const notes = m.ms.map(i => {
         const g = groups[i], d = (durs && durs[i]) || 'w', rest = d.includes('r'), dot = d.includes('d');
-        const sn = new VF.StaveNote({ clef, keys: g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0 });
+        const sn = new VF.StaveNote({ clef, keys: g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0, ...(rhythm ? { stem_direction: 1 } : {}) });
         if (dot) sn.addDotToAll();
-        if (!rest) g.forEach((n, j) => { if (n.acc) sn.addAccidental(j, new VF.Accidental(n.acc > 0 ? '#'.repeat(n.acc) : 'b'.repeat(-n.acc))); });
+        if (!rest) g.forEach((n, j) => { const a = accSign(n); if (a) sn.addAccidental(j, new VF.Accidental(a)); });
         if (o.selected === i) sn.setStyle({ fillStyle: '#3b6cf6', strokeStyle: '#3b6cf6' });
         return sn;
       });
@@ -77,7 +93,7 @@ WS.draw = (el, nt, o = {}) => {
         mark('notes', { notes });
         const beats = durs ? Math.max(1, m.ms.reduce((s, i) => s + WS.durBeats(durs[i]), 0)) : 4 * notes.length;
         const voice = new VF.Voice({ num_beats: beats * 4, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
-        const beams = durs ? VF.Beam.generateBeams(notes) : [];
+        const beams = durs ? VF.Beam.generateBeams(notes, rhythm ? { stem_direction: 1 } : {}) : [];
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());

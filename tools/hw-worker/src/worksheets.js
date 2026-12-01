@@ -58,6 +58,7 @@ function cleanNotation(nt) {
   if (!nt || typeof nt !== 'object') return undefined;
   const out = { clef: ['treble', 'bass', 'alto', 'tenor'].includes(nt.clef) ? nt.clef : 'treble' };
   if (typeof nt.keySig === 'string' && WS.MAJOR_KEYS.includes(nt.keySig)) out.keySig = nt.keySig;
+  if (nt.rhythm === true) out.rhythm = true;   // drawn on a one-line rhythm staff (a kept rhythm question)
   if (['2/4', '3/4', '4/4', '6/8', '2/2', '3/8', '9/8', '12/8'].includes(nt.time)) out.time = nt.time;   // the staff editor's and the time-signature questions'
   if (typeof nt.mark === 'string' && WS.MARKS && Object.hasOwn(WS.MARKS, nt.mark)) out.mark = nt.mark;   // a symbol picture (ws-marks.js)
   if (Array.isArray(nt.notes)) {

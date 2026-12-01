@@ -60,6 +60,11 @@ WS.durBeats = d => { const m = /^(w|h|q|8|16)(d?)/.exec(d || 'w') || ['', 'w', '
 WS.MAJOR_KEYS = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
 WS.MINOR_KEYS = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
 WS.keyOf = (fifths, minor) => (minor ? WS.MINOR_KEYS : WS.MAJOR_KEYS)[fifths + 7];
+// What a major key signature does to a letter: +1 sharp, -1 flat, 0 nothing (an unknown key does nothing).
+WS.keyAcc = (keySig, l) => {
+  const f = WS.MAJOR_KEYS.includes(keySig) ? WS.MAJOR_KEYS.indexOf(keySig) - 7 : 0;
+  return f > 0 && 'FCGDAEB'.indexOf(l) < f ? 1 : f < 0 && 'BEADGCF'.indexOf(l) < -f ? -1 : 0;
+};
 WS.sigWords = f => f === 0 ? 'no sharps or flats' : Math.abs(f) + (f > 0 ? ' sharp' : ' flat') + (Math.abs(f) === 1 ? '' : 's');
 
 // ---------- answers. Students type "f#", "F♯", "bb", "B♭"; all become "F#", "Bb".

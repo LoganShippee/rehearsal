@@ -19,6 +19,9 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const names = ns => ns.map(WS.name).join(' ');
   const keyWords = (f, minor) => f >= -7 && f <= 7 ? WS.keyOf(f, minor) + (minor ? ' minor' : ' major') : null;
   const maxAcc = o => Math.max(1, Math.min(7, o.maxAccidentals || 4));
+  // The key signature for a question: the teacher's chosen key, or any key up to the most sharps or flats.
+  // (A set with no key chosen draws from the random numbers exactly as before, so its questions don't change.)
+  const keyFifths = (r, o, max) => WS.MAJOR_KEYS.includes(o.key) ? WS.MAJOR_KEYS.indexOf(o.key) - 7 : r.int(-max, max);
   const kindsOf = K.kinds;
   // Most sets loop until they have enough questions, skipping the rare pick that can't be spelled simply.
   const fill = (o, d, make) => { const out = [], n = K.count(o, d); for (let t = 0; out.length < n && t < n * 30; t++) { const q = make(out.length); if (q) out.push(q); } return out; };
@@ -28,7 +31,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
   function genDegrees(r, o) {
     const kinds = kindsOf(o, ['note', 'number', 'solfege']), max = maxAcc(o);
     return fill(o, 6, i => {
-      const f = r.int(-max, max), minor = !!o.minor && r() < 0.5, clef = K.clefFor(r, o), tName = WS.keyOf(f, minor);
+      const f = keyFifths(r, o, max), minor = !!o.minor && r() < 0.5, clef = K.clefFor(r, o), tName = WS.keyOf(f, minor);
       let kind = kinds[i % kinds.length];
       if (kind === 'solfege' && minor) kind = 'number';          // movable-do in minor varies by school, so minor keys get numbers
       const sc = scale(place(parse(tName), clef), minor ? NAT : MAJ), key = keyWords(f, minor);
@@ -40,7 +43,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
       }
       const right = kind === 'number' ? String(d + 1) : SOLFEGE[d], all = kind === 'number' ? ['1', '2', '3', '4', '5', '6', '7'] : SOLFEGE;
       return K.choice(r, 'In ' + key + ', which ' + (kind === 'number' ? 'scale degree' : 'solfège syllable') + ' is this note?', right, all,
-        { notation: { clef, notes: [[note]] }, explain: WS.name(note) + ' is degree ' + (d + 1) + ' (' + SOLFEGE[d].toLowerCase() + ') in ' + key + '.' });
+        { notation: { clef, keySig: WS.keyOf(f, false), notes: [[note]] }, explain: WS.name(note) + ' is degree ' + (d + 1) + ' (' + SOLFEGE[d].toLowerCase() + ') in ' + key + '.' });
     });
   }
 
@@ -181,12 +184,12 @@ var WS = globalThis.WS || (globalThis.WS = {});
   function genRoman(r, o) {
     const kinds = kindsOf(o, ['name', 'build']), max = maxAcc(o);
     return fill(o, 6, i => {
-      const f = r.int(-max, max), minor = !!o.minor && r() < 0.5, clef = K.clefFor(r, o), tName = WS.keyOf(f, minor), tonic = place(parse(tName), clef);
+      const f = keyFifths(r, o, max), minor = !!o.minor && r() < 0.5, clef = K.clefFor(r, o), tName = WS.keyOf(f, minor), tonic = place(parse(tName), clef);
       const key = keyWords(f, minor), rn = RN[minor ? 'minor' : 'major'], d = r.int(0, 6), raw = chordOn(tonic, minor, d);
       if (!raw.every(Boolean)) return null;
       const ch = fit(raw, clef);
       if (kinds[i % kinds.length] === 'name') {
-        return K.choice(r, 'In ' + key + ', what Roman numeral is this chord?', rn[d], rn, { notation: { clef, notes: [ch] }, explain: names(ch) + ' is built on degree ' + (d + 1) + ' of ' + key + ': ' + rn[d] + '.' });
+        return K.choice(r, 'In ' + key + ', what Roman numeral is this chord?', rn[d], rn, { notation: { clef, keySig: WS.keyOf(f, false), notes: [ch] }, explain: names(ch) + ' is built on degree ' + (d + 1) + ' of ' + key + ': ' + rn[d] + '.' });
       }
       const wrongs = [0, 1, 2, 3, 4, 5, 6].filter(x => x !== d).map(x => chordOn(tonic, minor, x)).filter(c => c.every(Boolean)).map(names);
       return K.choice(r, 'In ' + key + ', which notes make the ' + rn[d] + ' chord?', names(ch), wrongs, { explain: rn[d] + ' in ' + key + ' is ' + names(ch) + '.' });
@@ -205,7 +208,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
       const chords = c.slice(0, 2).map(x => chordOn(tonic, false, RN.major.indexOf(x)));
       if (!chords.every(ch => ch.every(Boolean))) return null;
       return K.choice(r, 'This phrase in ' + tName + ' major ends with these two chords. What kind of cadence is it?', c[2], CAD_NAMES,
-        { notation: { clef, notes: chords.map(ch => fit(ch, clef)) }, explain: names(chords[0]) + ' (' + c[0] + ') → ' + names(chords[1]) + ' (' + c[1] + '): ' + why });
+        { notation: { clef, keySig: tName, notes: chords.map(ch => fit(ch, clef)) }, explain: names(chords[0]) + ' (' + c[0] + ') → ' + names(chords[1]) + ' (' + c[1] + '): ' + why });
     });
   }
 
@@ -225,9 +228,11 @@ var WS = globalThis.WS || (globalThis.WS = {});
     cadences: { group: chords, label: 'Cadences', blurb: 'Authentic, plagal, half and deceptive.', opts: { count: 6, clef: 'treble', maxAccidentals: 4 } },
   });
   const C = K.CLEFS, most = { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] };
+  // One key for the whole set, named by its signature (minor keys, when on, use the same signature).
+  const keyField = { k: 'key', label: 'Key', choices: [['', 'Any key']].concat(WS.MAJOR_KEYS.map((k, i) => [k, WS.show(k) + ' major / ' + WS.show(WS.MINOR_KEYS[i]) + ' minor (' + WS.sigWords(i - 7) + ')'])) };
   Object.assign(WS.GEN_FIELDS, {
     scaleDegrees: [{ k: 'kinds', label: 'Questions', multi: [['note', 'Which note is degree 5'], ['number', 'Which degree is this note'], ['solfege', 'Which solfège syllable']] },
-      { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, most],
+      { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, keyField, most],
     scales: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the scale'], ['spell', 'Spell the scale']] },
       { k: 'forms', label: 'Scales', multi: [['major', 'Major'], ['natural', 'Natural minor'], ['harmonic', 'Harmonic minor'], ['melodic', 'Melodic minor']] },
       { k: 'clef', label: 'Clef', choices: C }, most],
@@ -241,7 +246,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
     sevenths: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the 7th chord'], ['spell', 'Spell the 7th chord']] },
       { k: 'sevenths', label: 'Chords', multi: [['maj7', 'Major 7th'], ['dom7', 'Dominant 7th'], ['min7', 'Minor 7th'], ['half', 'Half-diminished'], ['dim7', 'Diminished 7th']] },
       { k: 'clef', label: 'Clef', choices: C }],
-    roman: [{ k: 'kinds', label: 'Questions', multi: [['name', 'Name the chord'], ['build', 'Spell the chord']] }, { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, most],
+    roman: [{ k: 'kinds', label: 'Questions', multi: [['name', 'Name the chord'], ['build', 'Spell the chord']] }, { k: 'clef', label: 'Clef', choices: C }, { k: 'minor', label: 'Minor keys too' }, keyField, most],
     cadences: [{ k: 'kinds', label: 'Questions', multi: [['numerals', 'From Roman numerals'], ['chords', 'From chords on the staff']] }, { k: 'clef', label: 'Clef', choices: C }, most],
   });
 })();
