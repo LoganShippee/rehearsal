@@ -873,6 +873,27 @@
     render();
   }
 
+  // Percussion lessons (perc-lessons.js): a ready-made rhythm exercise with its tempo, strictness and instructions.
+  function applyPercLesson(id) {
+    const L = typeof PERC_LESSONS !== 'undefined' ? PERC_LESSONS.build(id) : null;
+    if (!D || !L) return;
+    const base = getSrDefaults();
+    D.selectedPresetId = '';
+    D.percLessonId = id;
+    D.srState = { ...base, mode: 'rhythm', show: false, solRhythm: false, rhythm: { ...base.rhythm, ...L.rhythm }, ex: {} };
+    regenSightExcerpt(D.srState);
+    D.showCounts = L.showCounts;
+    D.srState.showCounts = L.showCounts;
+    D.strictness.rhythm = L.strictness;
+    D.gradePolicy = 'best';
+    if (!D.titleTouched && !D.editId) D.title = L.title;
+    // fill the instructions unless the teacher wrote their own
+    const ins = String(D.instructions || '').trim();
+    if (!ins || ins === D.percInstructions) D.instructions = L.instructions;
+    D.percInstructions = L.instructions;
+    render();
+  }
+
   function handleChange(key, el) {
     if (!D) return;
     if (key === 'auth-ephemeral') {
@@ -894,6 +915,11 @@
     if (key === 'sr-preset') {
       stopPreviewAudio();
       applyPresetById(el.value);
+      return;
+    }
+    if (key === 'perc-lesson') {
+      stopPreviewAudio();
+      applyPercLesson(el.value);
       return;
     }
     if (key === 'sr-toggle-preview') {
@@ -1447,6 +1473,15 @@
     const showPreviewBox = isBuildMode || !!D.showPreview;
 
     return `
+      ${typeof PERC_LESSONS !== 'undefined' ? `
+        <label class="fld">
+          <span>Percussion lessons</span>
+          <select data-hwt-change="perc-lesson">
+            <option value="" ${!D.percLessonId ? 'selected' : ''}>Choose a ready-made drum lesson…</option>
+            ${PERC_LESSONS.optionsHTML(esc, D.percLessonId || '')}
+          </select>
+        </label>
+      ` : ''}
       ${showPreviewBox ? `
         <div class="hwt-sr-preview">
           <div class="hwt-sr-preview-head">
