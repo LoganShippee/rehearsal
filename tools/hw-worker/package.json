@@ -12,6 +12,6 @@
     "test:api": "node ../../tests/hw-api-test.mjs"
   },
   "devDependencies": {
-    "wrangler": "^3.99.0"
+    "wrangler": "^4.170.0"
   }
 }
