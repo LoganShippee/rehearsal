@@ -17,7 +17,7 @@ function ieSide(ctx, step, evs) {
   const todays = evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''} <span class="ev-where">${e.classes?.length ? '· this class' : '· all classes'}</span><button class="ag-x" data-action="ie-ev-del" data-id="${e.id}" title="Remove">${IC('ico:close')}</button></li>`).join('');
   return `
     <div class="p-card ie-card"><h4>${IC('ico:quickedit')} Editing ${esc(cls.name)} <button class="ie-done" data-action="edit-mode">Done</button></h4>
-      <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show Text tab</button>` : ''}</div>
+      <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button><button data-action="side-cfg">${IC('ico:agenda')} Side widgets</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show Text tab</button>` : ''}</div>
       <div class="ie-tip">Click any text to change it.</div></div>
     <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></span></h4>${agenda}</div>
     <div class="p-card"><h4>Today</h4><ul class="ev-list">${todays || '<li style="opacity:.6">Nothing today.</li>'}</ul>
@@ -322,7 +322,7 @@ const clipClass = () => VIEW === 'present' ? ieClass()?.cls : selClass();
 // the things that can be copied, besides tabs; `list` ones can be added to the end or replace what's there
 const CLIP_KINDS = [
   { k: 'agenda', label: 'Agenda', ico: 'ico:agenda', list: true, has: c => c.agenda.length, n: c => c.agenda.length, unit: 'step' },
-  { k: 'warmup', label: 'Text tab', ico: 'ico:warmup', has: c => !!c.warmup },
+  { k: 'warmup', label: 'Text tab', ico: 'ico:warmup', has: c => !!(c.warmup || c.boardImgs?.length) },
   { k: 'progress', label: 'Progress tracker', ico: 'ico:check', list: true, has: c => (c.progress || []).length, n: c => (c.progress || []).length, unit: 'piece' },
   { k: 'screenNotes', label: 'Notes on screen', ico: 'ico:notes', list: true, has: c => Object.values(c.screenNotes || {}).some(v => v && v.trim()), n: c => Object.values(c.screenNotes || {}).filter(v => v && v.trim()).length, unit: 'day' },
   { k: 'automations', label: 'Automations', ico: 'ico:auto', list: true, has: c => (c.automations || []).length, n: c => (c.automations || []).length, unit: 'automation' },
@@ -410,12 +410,12 @@ function clipCopy() {
     from: cls.name,
     tabs, groups: (cls.groups || []).filter(g => gids.has(g.id)).map(clone),
     agenda: s.agenda && cls.agenda.length ? clone(cls.agenda) : null,
-    warmup: s.warmup && cls.warmup ? cls.warmup : null,
-    board: s.warmup && cls.warmup && cls.board && cls.boardFor === cls.warmup ? clone({ board: cls.board, boardFor: cls.boardFor, boardSize: cls.boardSize, boardCols: cls.boardCols }) : null,
+    warmup: s.warmup && (cls.warmup || cls.boardImgs?.length) ? cls.warmup || '' : null,
+    board: s.warmup && (cls.warmup || cls.boardImgs?.length) ? clone({ ...(cls.board && cls.boardFor === cls.warmup ? { board: cls.board, boardFor: cls.boardFor } : {}), boardSize: cls.boardSize, boardCols: cls.boardCols, ...(cls.boardImgs?.length ? { boardImgs: cls.boardImgs } : {}) }) : null,
     progress: s.progress && (cls.progress || []).length ? { items: clone(cls.progress), labels: cls.progLabels ? clone(cls.progLabels) : null } : null,
     screenNotes: s.screenNotes && Object.keys(notes).length ? notes : null,
     automations: s.automations && (cls.automations || []).length ? clone(cls.automations) : null,
-    side: s.side ? { layout: cls.layout ? clone(cls.layout) : null, sideProgress: !!cls.sideProgress, sideProgOpen: !!cls.sideProgOpen } : null,
+    side: s.side ? { layout: cls.layout ? clone(cls.layout) : null, sideProgress: !!cls.sideProgress, sideProgOpen: !!cls.sideProgOpen, sideOrder: cls.sideOrder ? clone(cls.sideOrder) : null, sideHide: cls.sideHide ? clone(cls.sideHide) : null } : null,
     theme: s.look ? clone(cls.theme) : null,
   };
   if (!clipSummary(c)) return toast('Tick at least one thing to copy.');
@@ -441,7 +441,7 @@ function clipPaste() {
     }
   }
   if (c.agenda) { const steps = clone(c.agenda).map(a => (a.id ? { ...a, id: uid() } : a)); cls.agenda = mode('agenda') === 'replace' ? steps : cls.agenda.concat(steps); }
-  if (c.warmup != null) { cls.warmup = c.warmup; if (c.board) Object.assign(cls, clone(c.board)); }   // the formatting comes too
+  if (c.warmup != null) { cls.warmup = c.warmup; delete cls.board; delete cls.boardFor; delete cls.boardImgs; if (c.board) Object.assign(cls, clone(c.board)); }   // the formatting and pictures come too
   if (c.progress) {
     const items = clone(c.progress.items).map(it => ({ ...it, id: uid(), steps: (it.steps || []).map(st => ({ ...st, id: uid() })) }));
     cls.progress = mode('progress') === 'replace' ? items : (cls.progress || []).concat(items);
@@ -459,6 +459,8 @@ function clipPaste() {
   if (c.side) {
     if (c.side.layout) cls.layout = clone(c.side.layout); else delete cls.layout;
     cls.sideProgress = c.side.sideProgress; cls.sideProgOpen = c.side.sideProgOpen;
+    if (c.side.sideOrder) cls.sideOrder = clone(c.side.sideOrder); else delete cls.sideOrder;
+    if (c.side.sideHide) cls.sideHide = clone(c.side.sideHide); else delete cls.sideHide;
   }
   if (c.theme) cls.theme = clone(c.theme);
   save(); P.stageKey = P.sideKey = P.layoutKey = ''; WIN.sig = '';

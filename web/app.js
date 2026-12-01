@@ -957,7 +957,7 @@ function onClassSwitched() {
 }
 function go(view) {
   if (VIEW === 'present' && view !== 'present') { saveInk(); undockStageApp(false); stopAllPresentAudio({ keepReview: true }); }
-  VIEW = view; P.dockNear = Date.now(); P.winMenu = false; P.webModeMenu = null; $('#web-mode-menu')?.remove(); P.clipOpen = false; $('#clip-panel')?.remove(); P.iconsOpen = false; $('#icons-panel')?.remove();
+  VIEW = view; P.dockNear = Date.now(); P.winMenu = false; P.webModeMenu = null; $('#web-mode-menu')?.remove(); P.clipOpen = false; $('#clip-panel')?.remove(); P.iconsOpen = false; $('#icons-panel')?.remove(); P.sideCfgOpen = false; $('#side-cfg-panel')?.remove();
   if (view === 'present') { P.layoutKey = P.sideKey = P.stageKey = ''; } else { document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff'); }
   render();
 }
@@ -1448,9 +1448,10 @@ function tick() {
   renderWins(ctx);
   tickTimers(); tickOverlay(); tickNoise(); syncNative();
   if (P.clipOpen && (clipClass()?.id || null) !== P.clipFor) renderClip();   // class changed (schedule / picker)
+  if (P.sideCfgOpen && ((ctx.mode === 'class' ? ctx.cls?.id : null) || null) !== P.sideCfgFor) renderSideCfg();
   // auto-hide dock & cursor
   const hideAfter = S.settings.hideDockAfter ?? 0, since = Date.now() - P.lastMove;
-  const anyTool = Object.keys(P.tools).length || P.ink.on || P.winMenu || WIN.drag || P.dockCustom || P.dockMore || DOCKDRAG || P.editMode || P.iconsOpen || P.tour != null;
+  const anyTool = Object.keys(P.tools).length || P.ink.on || P.winMenu || WIN.drag || P.dockCustom || P.dockMore || DOCKDRAG || P.editMode || P.iconsOpen || P.sideCfgOpen || P.tour != null;
   $('#p-dock').classList.toggle('hidden', hideAfter > 0 && Date.now() - (P.dockNear || 0) > hideAfter * 1000 && !anyTool);
   root.classList.toggle('hide-cursor', since > 3000 && !anyTool);
   if (!!P.music !== !!$('#p-dock [data-action="music-stop"]') || !!FB_AUDIO !== !!$('#p-dock [data-action="fb-audio-stop"]')) renderDock();
@@ -1497,18 +1498,11 @@ function updateClassBody(ctx, t) {
   const sn = cls.screenNotes || {};
   const pubNote = (sn[dateKey(t)] || sn._sticky || '').trim();
   const progSide = cls.sideProgress ? [!!cls.sideProgOpen, (cls.progress || []).map(i => [i.title, i.status, (i.steps || []).map(x => [x.text, !!x.done])])] : null;
-  const sideKey = JSON.stringify([step, cls.agenda, evs.map(e => e.id), ctx.next?.id, S.settings.use24h, !!P.editMode, !!P.showPrivNotes, cls.name, pubNote, !!sn._sticky, progSide, cls.progLabels, S.settings.sideZoom, S.settings.sideAuto]);
+  const sideKey = JSON.stringify([step, cls.agenda, evs.map(e => e.id), ctx.next?.id, S.settings.use24h, !!P.editMode, !!P.showPrivNotes, cls.name, pubNote, !!sn._sticky, progSide, cls.progLabels, S.settings.sideZoom, S.settings.sideAuto, cls.sideOrder || null, cls.sideHide || null]);
   if (sideKey !== P.sideKey && !ieFocused('#p-side') && !AGDRAG) {
     P.sideKey = sideKey;
-    const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
     if (P.editMode) $('#p-side').innerHTML = ieSide(ctx, step, evs);
-    else $('#p-side').innerHTML = `
-      <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>
-      ${evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
-      ${pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : ''}
-      ${progSide ? sideProgCard(cls) : ''}
-      ${ctx.next && !ctx.pinned ? `<div class="p-card"><h4>Up next</h4><div>${esc(ctx.next.cls.name)} · ${fmtHM(ctx.next.start)}</div></div>` : ''}
-      ${sideSizeHTML()}`;
+    else $('#p-side').innerHTML = `${sideCardsHTML(ctx, step, evs, pubNote)}${sideSizeHTML()}`;
   }
   tickStepLeft(ctx, t, step);
   let sel = P.stageSel[ctx.key] || 'warmup';
@@ -3731,6 +3725,7 @@ document.addEventListener('keydown', e => {
     else if (P.dockMore) { P.dockMore = false; renderDockMore(); renderDock(); }
     else if (P.dockCustom) { P.dockCustom = false; renderDockCustom(); renderDock(); }
     else if (P.iconsOpen) { P.iconsOpen = false; renderIcons(); }
+    else if (P.sideCfgOpen) { P.sideCfgOpen = false; renderSideCfg(); }
     else if (P.clipOpen) { P.clipOpen = false; renderClip(); renderDock(); }
     else if (P.lookOpen) { P.lookOpen = false; renderLook(); }
     else if (P.autoDrawer) { P.autoDrawer = false; renderAutoDrawer(); }

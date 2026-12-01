@@ -74,34 +74,73 @@ function boardBarHTML(cls) {
     ${Object.entries(BOARD_ALIGN).map(([k, d]) => boardBtn('justify' + k[0].toUpperCase() + k.slice(1), boardAlignIco(d), 'Align ' + k)).join('')}
     ${boardBtn('insertUnorderedList', IC('ico:list'),'Bulleted list (or type - and a space)')}${boardBtn('insertOrderedList', '1.', 'Numbered list (or type 1. and a space)')}
     <button data-action="board-cols" title="Split into columns (good for word banks)">Columns: ${cls.boardCols || 1}</button>
+    <button data-action="board-img" title="Insert picture (drag to move, corner to resize)">${IC('ico:image')}</button>
     <span class="board-sep"></span>
     ${boardBtn('undo', IC('ico:undo'), 'Undo (⌘Z / Ctrl+Z)')}${boardBtn('redo', IC('ico:redo'), 'Redo')}${boardBtn('removeFormat', 'Clear', 'Clear formatting from the selected words')}
   </div>`;
 }
 function boardStyle(cls) { return `--board-size:${+cls.boardSize || 1};--board-cols:${+cls.boardCols || 1}`; }
+let boardSelImg = null;
+function boardImgsHTML(owner, editable = true) {
+  const list = owner?.boardImgs;
+  if (!list?.length) return '';
+  return list.map(im => {
+    const url = fileDirectURL(im.fileId); if (!url) return '';
+    return `<div class="board-img${boardSelImg === im.id ? ' sel' : ''}" data-bimg="${im.id}" style="left:${im.x * 100}%;top:${im.y * 100}%;width:${im.w * 100}%;z-index:${im.z || 1}"><img src="${esc(url)}" alt="" draggable="false">${editable ? `<button class="bimg-x" data-action="board-img-del" data-id="${im.id}" title="Remove picture">${IC('ico:close')}</button>${['nw', 'ne', 'sw', 'se'].map(c => `<div class="bimg-rs ${c}" data-bimg-rs="${c}" title="Drag to resize"></div>`).join('')}` : ''}</div>`;
+  }).join('');
+}
+function boardRenderImgs(board, editable = true) {
+  const layer = board?.querySelector('.board-imgs');
+  const owner = board?.closest('.wg-host[data-wg="note"]') ? noteState(board.closest('.wg-host[data-wg="note"]')) : boardClass();
+  if (layer) layer.innerHTML = boardImgsHTML(owner, editable);
+}
 // On the stage it can always be typed on; in a floating window it only shows.
 function boardStageHTML(cls) {
   return `<div class="warmup board" style="${boardStyle(cls)}">${boardBarHTML(cls)}
-    <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here: a warm-up question, a word bank, reminders…" data-ph-off="Welcome! Get ready to learn.">${boardHTML(cls)}</div></div>`;
+    <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here: a warm-up question, a word bank, reminders…" data-ph-off="Welcome! Get ready to learn.">${boardHTML(cls)}</div>
+    <div class="board-imgs">${boardImgsHTML(cls)}</div></div>`;
 }
 function boardWinHTML(cls) {
-  return `<div class="warmup board" style="${cls ? boardStyle(cls) : ''}"><div class="q board-text">${cls ? boardHTML(cls) || 'Welcome!' : 'Welcome!'}</div></div>`;
+  return `<div class="warmup board" style="${cls ? boardStyle(cls) : ''}"><div class="q board-text">${cls ? boardHTML(cls) || 'Welcome!' : 'Welcome!'}</div>
+    <div class="board-imgs">${boardImgsHTML(cls, false)}</div></div>`;
 }
 
 // ============================================================ Text tab: fitting and saving
 // Long text shrinks to fit the stage instead of running off the bottom; the size box sets the biggest it gets.
 // With columns, extra text runs off to the side instead of the bottom, so both directions are checked.
+const boardOverflows = el => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2;
 function boardFit(el) {
   if (!el || !el.isConnected) return;
-  let f = 1; el.style.setProperty('--board-fit', 1);
-  while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && f > 0.3) { f -= 0.06; el.style.setProperty('--board-fit', f.toFixed(2)); }
+  el.style.setProperty('--board-fit', 1);
+  if (!boardOverflows(el)) return;
+  let lo = 0.3, hi = 1;
+  for (let i = 0; i < 7; i++) {
+    const mid = (lo + hi) / 2;
+    el.style.setProperty('--board-fit', mid.toFixed(3));
+    if (boardOverflows(el)) hi = mid; else lo = mid;
+  }
+  el.style.setProperty('--board-fit', lo.toFixed(3));
 }
-function boardFitAll() { document.querySelectorAll('[data-board]').forEach(boardFit); }
+const boardWatched = new WeakSet();
+const BOARD_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+  for (const e of entries) {
+    const el = e.target.querySelector('[data-board]');
+    if (el) requestAnimationFrame(() => boardFit(el));
+  }
+}) : null;
+function boardFitAll() {
+  document.querySelectorAll('[data-board]').forEach(el => {
+    const b = el.closest('.board');
+    if (BOARD_RO && b && !boardWatched.has(b)) { boardWatched.add(b); BOARD_RO.observe(b); }
+    boardFit(el);
+  });
+}
 const boardClass = () => context(now()).cls;
 // Several text boxes can be open at once (the Text tab and Text windows), so the toolbar works on the one it sits in,
 // and the selection and size box follow the one typed in last.
 let boardCur = null;
 document.addEventListener('focusin', e => { const b = e.target.closest?.('[data-board]'); if (b) boardCur = b; });
+document.addEventListener('focusout', e => { const b = e.target.closest?.('[data-board]'); if (b) boardSave(b); });
 const boardBox = el => el?.closest?.('.board')?.querySelector('[data-board]') || (boardCur?.isConnected ? boardCur : document.querySelector('#stage-content [data-board]'));
 const boardNoteHost = box => box?.closest('.wg-host[data-wg="note"]');
 // A Text window keeps its own words, size and columns; the Text tab keeps them on the class.
@@ -131,9 +170,10 @@ function boardTick(ctx) {
   document.querySelectorAll('[data-board]').forEach(box => {
     if ((box.contentEditable === 'true') === inking) { box.contentEditable = inking ? 'false' : 'true'; if (inking && document.activeElement === box) box.blur(); }
   });
+  document.querySelectorAll('.board-imgs').forEach(el => el.classList.toggle('inking', inking));
   const wins = document.querySelectorAll('.win-body .board-text:not([data-board])');   // windows that show the class's Text tab
   const h = wins.length ? (ctx.cls && boardHTML(ctx.cls)) || 'Welcome!' : '';
-  wins.forEach(w => { if (w._h !== h) { w.innerHTML = h; w._h = h; } });
+  wins.forEach(w => { if (w._h !== h) { w.innerHTML = h; w._h = h; } const b = w.closest('.board'); if (b && ctx.cls) { const ih = boardImgsHTML(ctx.cls, false), l = b.querySelector('.board-imgs'); if (l && l._h !== ih) { l.innerHTML = ih; l._h = ih; } } });
   const fs = document.querySelector('.ag-ctl [data-action="stage-max"]'), lbl = P.stageMax ? 'Exit full screen' : 'Full screen';
   if (fs && fs.dataset.lbl !== lbl) { fs.dataset.lbl = lbl; fs.innerHTML = `${IC(P.stageMax ? 'ico:restore' : 'ico:maximize')} ${lbl}`; }
 }
@@ -194,11 +234,16 @@ function boardSizeTo(n, box = boardBox()) {
   boardSave(box); boardSync();
 }
 const boardQ = c => { try { return document.queryCommandState(c); } catch (e) { return false; } };
+function boardHasSel(box) {
+  const s = getSelection(), r = s.rangeCount ? s.getRangeAt(0) : null;
+  if (r && !r.collapsed && box.contains(r.commonAncestorContainer)) return true;
+  return !!(boardRange && !boardRange.collapsed && box.contains(boardRange.commonAncestorContainer));
+}
 function boardSync() {
   const box = boardBox(), bar = box && box.closest('.board').querySelector('.board-bar'); if (!bar) return;
   const el = boardSelEl(box), inside = !!el;
   bar.querySelectorAll('[data-action="board-cmd"]:not(.board-sw)').forEach(b => b.classList.toggle('on', inside && !/undo|redo|removeFormat/.test(b.dataset.cmd) && boardQ(b.dataset.cmd)));
-  const size = bar.querySelector('[data-board-size]'); if (size && document.activeElement !== size) size.value = boardSizeNow(box, el);
+  const size = bar.querySelector('[data-board-size]'); if (size && document.activeElement !== size) size.value = boardSizeNow(box, boardHasSel(box) ? el : null);
   const sty = bar.querySelector('[data-board-style]'), blk = el && el.closest('h1, h2');
   if (sty && document.activeElement !== sty) sty.value = blk && box.contains(blk) ? blk.tagName.toLowerCase() : 'div';
   const font = bar.querySelector('[data-board-font]');
@@ -217,10 +262,12 @@ document.addEventListener('selectionchange', () => {
   const r = s.getRangeAt(0); if (!box.contains(r.commonAncestorContainer)) return;
   boardRange = r.cloneRange(); boardSyncSoon();
 });
-// Paste as plain text: formatting from web pages and documents would not survive the cleaning anyway.
+// Paste as plain text, or paste an image straight onto the Text box.
 document.addEventListener('paste', e => {
   const el = e.target.closest?.('[data-board]'); if (!el) return;
+  const imgFiles = [...(e.clipboardData?.items || [])].filter(it => it.kind === 'file' && /^image\//.test(it.type)).map(it => it.getAsFile()).filter(Boolean);
   e.preventDefault();
+  if (imgFiles.length) { boardAddImageFiles(el.closest('.board'), imgFiles); return; }
   document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain'));
 });
 // "- " or "* " at the start of a line starts a bulleted list and "1. " a numbered one, as in Word.
@@ -287,12 +334,108 @@ Object.assign(A, {
   },
   'board-size': el => {
     const box = boardBox(el); if (!box) return;
-    const cur = boardSizeNow(box, boardSelEl(box) || (boardRange && !boardRange.collapsed && box.contains(boardRange.startContainer) ? boardRange.startContainer.parentElement : null));
+    const selEl = boardHasSel(box) ? (boardSelEl(box) || (boardRange && !boardRange.collapsed && box.contains(boardRange.startContainer) ? boardRange.startContainer.parentElement : null)) : null;
+    const cur = boardSizeNow(box, selEl);
     const next = +el.dataset.d > 0 ? BOARD_STEPS.find(v => v > cur) ?? cur + 12 : [...BOARD_STEPS].reverse().find(v => v < cur) ?? Math.max(8, cur - 2);
     boardSizeTo(next, box);
   },
   'board-cols': el => { const box = boardBox(el), c = boardOwner(box); if (c) boardSet('boardCols', (c.boardCols || 1) % 3 + 1, box); },
+  'board-img': async el => {
+    const board = el.closest('.board'); if (!board) return;
+    const files = await pickFile('image/*', true);
+    if (files?.length) await boardAddImageFiles(board, files);
+  },
+  'board-img-del': el => {
+    const board = el.closest('.board'), box = board?.querySelector('[data-board]'), owner = boardOwner(box);
+    const list = owner?.boardImgs; if (!list) return;
+    const idx = list.findIndex(x => x.id === el.dataset.id); if (idx < 0) return;
+    const [removed] = list.splice(idx, 1);
+    if (!list.length) delete owner.boardImgs;
+    save(); boardRenderImgs(board);
+    undoToast('Removed picture.', () => {
+      (owner.boardImgs ||= []).splice(Math.min(idx, owner.boardImgs.length), 0, removed);
+      save();
+      if (board.isConnected) boardRenderImgs(board);
+      else document.querySelectorAll('.board').forEach(b => { if (boardOwner(b.querySelector('[data-board]')) === owner) boardRenderImgs(b); });
+    });
+  },
   'wm-note': () => addWindow({ kind: 'note' }, { w: 0.5, h: 0.5 }),
+});
+
+// Insert, drag and resize pictures floating in front of the Text tab or a Text window.
+async function boardAddImageFiles(board, files, dropPt) {
+  const box = board?.querySelector('[data-board]'), owner = boardOwner(box);
+  const imgs = [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f.name || ''));
+  if (!board || !owner || !imgs.length) return;
+  const rect = board.getBoundingClientRect();
+  let topZ = Math.max(0, ...(owner.boardImgs || []).map(x => x.z || 0));
+  for (let i = 0; i < imgs.length; i++) {
+    const fileId = await storeFile(imgs[i]);
+    const list = (owner.boardImgs ||= []), n = list.length, w = 0.32;
+    let x = clamp(0.58 - (n % 4) * 0.04, 0.05, 0.7), y = clamp(0.14 + (n % 4) * 0.05, 0.05, 0.72);
+    if (dropPt && rect.width && rect.height) {
+      x = clamp((dropPt.x - rect.left) / rect.width - w / 2 + i * 0.03, 0.02, 0.92 - w);
+      y = clamp((dropPt.y - rect.top) / rect.height - 0.1 + i * 0.03, 0.02, 0.88);
+    }
+    list.push({ id: uid(), fileId, x: +x.toFixed(4), y: +y.toFixed(4), w, z: ++topZ });
+  }
+  save(); boardRenderImgs(board);
+}
+let BIMGD = null;
+document.addEventListener('pointerdown', e => {
+  const boxEl = e.target.closest?.('.board-img');
+  if (!boxEl) {
+    if (boardSelImg) { boardSelImg = null; document.querySelectorAll('.board-img.sel').forEach(x => x.classList.remove('sel')); }
+    return;
+  }
+  if (e.target.closest('button')) return;
+  const board = boxEl.closest('.board'), box = board?.querySelector('[data-board]');
+  const owner = box ? boardOwner(box) : null;
+  const im = owner?.boardImgs?.find(x => x.id === boxEl.dataset.bimg); if (!im) return;
+  e.preventDefault(); e.stopPropagation();
+  boardSelImg = im.id;
+  document.querySelectorAll('.board-img.sel').forEach(x => x !== boxEl && x.classList.remove('sel'));
+  boxEl.classList.add('sel');
+  const topZ = Math.max(0, ...owner.boardImgs.map(x => x.z || 0));
+  if ((im.z || 0) < topZ || !im.z) { im.z = topZ + 1; boxEl.style.zIndex = im.z; }
+  boxEl.classList.add('dragging');
+  const rs = e.target.closest('.bimg-rs');
+  const aspect = boxEl.offsetWidth ? boxEl.offsetHeight / boxEl.offsetWidth : 1;
+  BIMGD = { im, el: boxEl, corner: rs?.dataset.bimgRs || '', sx: e.clientX, sy: e.clientY, ox: im.x, oy: im.y, ow: im.w, aspect, rect: board.getBoundingClientRect() };
+});
+document.addEventListener('pointermove', e => {
+  if (!BIMGD) return;
+  const d = BIMGD;
+  if (!d.corner) {
+    d.im.x = +clamp(d.ox + (e.clientX - d.sx) / d.rect.width, -d.im.w * 0.5, 0.95).toFixed(4);
+    d.im.y = +clamp(d.oy + (e.clientY - d.sy) / d.rect.height, 0, 0.92).toFixed(4);
+    d.el.style.left = d.im.x * 100 + '%'; d.el.style.top = d.im.y * 100 + '%';
+  } else {
+    const dx = (e.clientX - d.sx) / d.rect.width;
+    const dwX = (d.corner.endsWith('e') ? 1 : -1) * dx;
+    const dwY = (d.corner.startsWith('s') ? 1 : -1) * (e.clientY - d.sy) / (d.aspect * d.rect.width);
+    const newW = clamp(d.ow + (Math.abs(dwX) >= Math.abs(dwY) ? dwX : dwY), 0.08, 0.95);
+    d.im.w = +newW.toFixed(4);
+    d.el.style.width = d.im.w * 100 + '%';
+    if (d.corner.endsWith('w')) { d.im.x = +clamp(d.ox + d.ow - newW, -newW * 0.5, 0.95).toFixed(4); d.el.style.left = d.im.x * 100 + '%'; }
+    if (d.corner.startsWith('n')) { d.im.y = +clamp(d.oy + (d.ow - newW) * d.aspect * (d.rect.width / d.rect.height), 0, 0.92).toFixed(4); d.el.style.top = d.im.y * 100 + '%'; }
+  }
+});
+document.addEventListener('pointerup', () => {
+  if (!BIMGD) return;
+  BIMGD.el.classList.remove('dragging');
+  BIMGD = null; save();
+});
+document.addEventListener('dragover', e => {
+  if (e.target.closest?.('.board') && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault();
+});
+document.addEventListener('drop', e => {
+  const board = e.target.closest?.('.board');
+  if (!board || !e.dataTransfer?.files?.length) return;
+  const imgs = [...e.dataTransfer.files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f.name || ''));
+  if (!imgs.length) return;
+  e.preventDefault();
+  boardAddImageFiles(board, imgs, { x: e.clientX, y: e.clientY });
 });
 
 // ============================================================ Text windows
@@ -307,7 +450,8 @@ function noteState(h) {
 WG_EXTRA.note = h => {
   const st = noteState(h);
   h.innerHTML = `<div class="warmup board" style="${boardStyle(st)}">${boardBarHTML(st)}
-    <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here…" data-ph-off="Click to type">${st.html ? boardClean(st.html) : ''}</div></div>`;
+    <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here…" data-ph-off="Click to type">${st.html ? boardClean(st.html) : ''}</div>
+    <div class="board-imgs">${boardImgsHTML(st)}</div></div>`;
   requestAnimationFrame(boardFitAll);
 };
 
@@ -341,6 +485,7 @@ Object.assign(A, {
     const c = context(now()); if (!c.cls) return;
     c.cls.agendaTab = true; P.stageSel[c.key] = 'agenda'; save(); P.stageKey = '';
     if (P.winMenu) { P.winMenu = false; renderWinMenu(); renderDock(); } // picked from ＋ Open
+    if (P.sideCfgOpen) renderSideCfg();
   },
   'agenda-tab-hide': () => {
     const c = context(now()); if (!c.cls) return;
@@ -368,12 +513,109 @@ function watchSide() {
   if (SIDE_RO) SIDE_RO.disconnect();
   if (typeof ResizeObserver === 'function') { SIDE_RO = new ResizeObserver(() => sideScale()); SIDE_RO.observe(side); }
   sideScale();
+  boardFitAll();
 }
 function sideSizeHTML() {
   const st = S.settings, auto = st.sideAuto !== false;
-  return `<div class="side-size" title="Text size for the side panel"><span>Size</span><button data-action="side-text" data-d="-1" title="Smaller">A−</button><b>${Math.round((st.sideZoom || 1) * 100)}%</b><button data-action="side-text" data-d="1" title="Bigger">A+</button><button class="${auto ? 'on' : ''}" data-action="side-text-auto" title="${auto ? 'Text grows as the side panel gets wider. Click to keep it one size.' : 'Make the text grow as the side panel gets wider'}">Auto</button></div>`;
+  return `<div class="side-size" title="Text size for the side panel"><span>Size</span><button data-action="side-text" data-d="-1" title="Smaller">A−</button><b>${Math.round((st.sideZoom || 1) * 100)}%</b><button data-action="side-text" data-d="1" title="Bigger">A+</button><button class="${auto ? 'on' : ''}" data-action="side-text-auto" title="${auto ? 'Text grows as the side panel gets wider. Click to keep it one size.' : 'Make the text grow as the side panel gets wider'}">Auto</button><button data-action="side-cfg" title="Reorder or hide side panel widgets">Widgets</button></div>`;
 }
 Object.assign(A, {
   'side-text': el => { const st = S.settings; st.sideZoom = clamp(Math.round(((st.sideZoom || 1) + 0.1 * +el.dataset.d) * 10) / 10, 0.6, 2.5); save(); sideScale(); P.sideKey = ''; },
   'side-text-auto': () => { const st = S.settings; st.sideAuto = st.sideAuto === false; save(); sideScale(); P.sideKey = ''; },
+  'side-cfg': () => { P.sideCfgOpen = !P.sideCfgOpen; renderSideCfg(); },
+  'side-cfg-reset': () => {
+    const c = context(now()), cls = c.mode === 'class' ? c.cls : null; if (!cls) return;
+    delete cls.sideOrder; delete cls.sideHide; cls.sideProgress = false;
+    save(); P.sideKey = ''; renderSideCfg();
+  },
+  'side-move': el => {
+    const c = context(now()), cls = c.mode === 'class' ? c.cls : null; if (!cls) return;
+    const i = +el.dataset.i, j = i + +el.dataset.d, ord = sideOrder(cls);
+    if (j < 0 || j >= ord.length) return;
+    [ord[i], ord[j]] = [ord[j], ord[i]];
+    cls.sideOrder = ord; save(); P.sideKey = ''; renderSideCfg();
+  },
+});
+
+// ============================================================ Side panel widgets: reorder & show/hide per class
+const SIDE_WIDGETS = [{ id: 'agenda', label: 'Agenda' }, { id: 'today', label: 'Today' }, { id: 'notes', label: 'Notes' }, { id: 'progress', label: 'Progress' }, { id: 'next', label: 'Up next' }];
+function sideOrder(cls) {
+  const ids = SIDE_WIDGETS.map(w => w.id), out = [];
+  for (const id of cls?.sideOrder || []) if (ids.includes(id) && !out.includes(id)) out.push(id);
+  for (const id of ids) if (!out.includes(id)) out.push(id);
+  return out;
+}
+const sideShown = (cls, id) => id === 'progress' ? !!cls?.sideProgress : !cls?.sideHide?.[id];
+function setSideShown(cls, id, on) {
+  if (!cls) return;
+  if (id === 'progress') { cls.sideProgress = !!on; return; }
+  if (on) { if (cls.sideHide) { delete cls.sideHide[id]; if (!Object.keys(cls.sideHide).length) delete cls.sideHide; } }
+  else (cls.sideHide ||= {})[id] = true;
+}
+function sideCardsHTML(ctx, step, evs, pubNote) {
+  const cls = ctx.cls;
+  const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
+  const card = {
+    agenda: () => `<div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>`,
+    today: () => evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : '',
+    notes: () => pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : '',
+    progress: () => sideProgCard(cls),
+    next: () => ctx.next && !ctx.pinned ? `<div class="p-card"><h4>Up next</h4><div>${esc(ctx.next.cls.name)} · ${fmtHM(ctx.next.start)}</div></div>` : '',
+  };
+  return sideOrder(cls).filter(id => sideShown(cls, id)).map(id => card[id]()).join('');
+}
+let SWDRAG = null;
+function renderSideCfg() {
+  $('#side-cfg-panel')?.remove();
+  if (!P.sideCfgOpen) return;
+  const c = context(now()), cls = c.mode === 'class' ? c.cls : null;
+  P.sideCfgFor = cls?.id || null;
+  const p = document.createElement('div'); p.id = 'side-cfg-panel'; p.className = 'look-panel side-cfg-panel';
+  if (!cls) {
+    p.innerHTML = `<div class="dc-head"><b>${IC('ico:agenda')} Side panel widgets</b><span class="grow"></span><button class="iconbtn pop-x" data-action="side-cfg" title="Close" aria-label="Close">${IC('ico:close')}</button></div><div class="dc-note">Show a class first to choose its side panel widgets.</div>`;
+    document.body.appendChild(p); return;
+  }
+  const order = sideOrder(cls);
+  p.innerHTML = `<div class="dc-head"><b>${IC('ico:agenda')} Side panel widgets — ${esc(cls.name)}</b><span class="grow"></span><button data-action="side-cfg-reset">Reset</button><button class="iconbtn pop-x" data-action="side-cfg" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
+    <div class="dc-note">Drag ≡ or use arrows to reorder. Untick to hide from the side panel — you can still open Agenda as a main tab from ＋ Open.</div>
+    <div class="sw-list">${order.map((id, i) => {
+      const w = SIDE_WIDGETS.find(x => x.id === id);
+      return `<div class="sw-row" data-sw-row="${i}">
+        <span class="sw-grip" data-sw-drag="${i}" title="Drag to reorder">≡</span>
+        <label class="sw-lbl"><input type="checkbox" data-sw-vis="${id}" ${sideShown(cls, id) ? 'checked' : ''}><span>${w.label}</span></label>
+        ${id === 'agenda' && !cls.agendaTab ? `<button class="sw-tab" data-action="agenda-big" title="Show Agenda as a tab on the main screen">Main tab</button>` : ''}
+        <span class="sw-mv"><button data-action="side-move" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button><button data-action="side-move" data-i="${i}" data-d="1" ${i === order.length - 1 ? 'disabled' : ''} title="Move down">▼</button></span>
+      </div>`;
+    }).join('')}</div>`;
+  document.body.appendChild(p);
+  p.addEventListener('change', e => {
+    const id = e.target.dataset?.swVis; if (!id) return;
+    setSideShown(cls, id, e.target.checked);
+    save(); P.sideKey = ''; renderSideCfg();
+  });
+}
+document.addEventListener('pointerdown', e => {
+  if (P.sideCfgOpen && !SWDRAG && !e.target.closest?.('#side-cfg-panel, [data-action="side-cfg"]')) { P.sideCfgOpen = false; renderSideCfg(); }
+  const h = e.target.closest?.('#side-cfg-panel [data-sw-drag]'); if (!h) return;
+  e.preventDefault();
+  SWDRAG = { from: +h.dataset.swDrag, to: +h.dataset.swDrag, row: h.closest('.sw-row') };
+  SWDRAG.row.classList.add('dragging');
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!SWDRAG) return;
+  const rows = [...document.querySelectorAll('#side-cfg-panel .sw-row')];
+  let to = rows.findIndex(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+  if (to < 0) to = rows.length - 1; else if (to > SWDRAG.from) to--;
+  SWDRAG.to = to;
+  rows.forEach((r, i) => {
+    r.classList.toggle('drop-before', i === (to >= SWDRAG.from ? to + 1 : to) && i !== SWDRAG.from);
+    r.classList.toggle('drop-after', to >= SWDRAG.from && to === rows.length - 1 && i === rows.length - 1 && i !== SWDRAG.from);
+  });
+});
+document.addEventListener('pointerup', () => {
+  if (!SWDRAG) return;
+  const { from, to } = SWDRAG; SWDRAG = null;
+  const c = context(now()), cls = c.mode === 'class' ? c.cls : null;
+  if (cls && from !== to) { const ord = sideOrder(cls); const [m] = ord.splice(from, 1); ord.splice(to, 0, m); cls.sideOrder = ord; save(); P.sideKey = ''; }
+  renderSideCfg();
 });

@@ -570,6 +570,7 @@ function tourClosePopovers() {
   if (P.tools.timer) { delete P.tools.timer; renderTools(); }
   if (P.dockMore) { P.dockMore = false; renderDock(); }
   if (P.lookOpen) { P.lookOpen = false; renderLook(); }
+  if (P.sideCfgOpen) { P.sideCfgOpen = false; renderSideCfg(); }
   document.querySelectorAll('.sp-grmenu').forEach(el => el.remove());
   $('#bug-modal[data-tour-demo="1"]')?.remove();
 }
