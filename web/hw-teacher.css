@@ -943,6 +943,18 @@
   line-height: 1.45;
 }
 
+/* Assign drawer: one check mark per class, so one assignment can go to several classes */
+.hwt-class-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--e-line);
+  border-radius: 8px;
+}
+
 .hwt-summary-box {
   background: var(--e-soft);
   border: 1px solid color-mix(in srgb, var(--e-accent) 25%, var(--e-line));

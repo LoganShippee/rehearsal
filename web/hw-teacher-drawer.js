@@ -155,6 +155,7 @@
       existingScoreFilename: null,
       type: 'sight', // 'sight' | 'score' | 'audio'
       classId: opts?.classId || '',
+      classIds: opts?.classId ? [opts.classId] : [],   // new assignments: every checked class gets its own copy
       classes: [],
       classesLoaded: false,
       plan: null,
@@ -385,6 +386,8 @@
             D.newClassName = activeLocal.subtitle ? `${activeLocal.name} — ${activeLocal.subtitle}` : activeLocal.name;
           }
         }
+        D.classIds = (D.classIds || []).filter(id => D.classes.some(c => c.id === id));
+        if (!D.classIds.length && D.classId) D.classIds = [D.classId];
         if (!D.classes.length && !D.editId) {
           D.newClassOpen = true;
         }
@@ -730,6 +733,7 @@
       if (created) {
         D.classes.unshift(created);
         D.classId = created.id;
+        D.classIds = [created.id, ...(D.classIds || []).filter(id => id !== created.id)];
       }
       D.newClassName = '';
       D.newClassOpen = false;
@@ -903,8 +907,13 @@
       D.auth.ephemeral = !!el.checked;
       return;
     }
-    if (key === 'classId') {
-      D.classId = el.value;
+    if (key === 'classPick' || key === 'classPickAll') {   // the class check marks (new assignments only)
+      const ids = key === 'classPickAll'
+        ? (el.checked ? D.classes.map(c => c.id) : [])
+        : el.checked ? [...new Set([...(D.classIds || []), el.value])] : (D.classIds || []).filter(id => id !== el.value);
+      D.classIds = D.classes.map(c => c.id).filter(id => ids.includes(id));   // keep the list order
+      D.classId = D.classIds[0] || '';
+      render();
       return;
     }
     if (key === 'gradePolicy') {
@@ -1237,6 +1246,51 @@
     return { title, instructions, type: 'audio', mode: 'practice', dueAt, maxAttempts, gradePolicy, published, config };
   }
 
+  // New assignment for several checked classes: each class gets its own copy (its own grades and student list).
+  // Classes that worked are unchecked, so fixing a problem and saving again never makes duplicates.
+  async function saveToClasses(a, payload) {
+    const nameOf = id => D.classes.find(c => c.id === id)?.name || 'Class';
+    const done = [], failed = [], noScore = [];
+    let first = null;
+    // keep this drawer's own state: if the teacher closes and reopens the drawer mid-save, stop touching it
+    const mine = D, file = D.type === 'score' && D.scoreFile?.blob ? D.scoreFile : null;
+    for (const cid of D.classIds.slice()) {
+      let res = await a.createAssignment(cid, payload);
+      let saved = res?.ok ? res.assignment : null;
+      if (saved && file) {
+        const up = await a.uploadAssignmentScore(saved.id, file.blob, file.filename);
+        if (!up?.ok) {
+          // the copy exists but has no score: remove it so a retry starts clean
+          let del = null;
+          try { del = await a.deleteAssignment?.(saved.id); } catch { }
+          if (del?.ok) { res = up; saved = null; }
+          // if that fails too, the copy stays: it counts as done (so a retry doesn't make a second copy) and the teacher uploads the score to it
+          else noScore.push(cid);
+        }
+      }
+      if (saved) { done.push(cid); first ||= saved; } else failed.push({ cid, error: res?.error });
+    }
+    if (D !== mine) return;
+    const names = ids => ids.map(nameOf).join(', ');
+    const noScoreNote = noScore.length ? ` ${names(noScore)} has no score file yet — open it there and upload the score.` : '';
+    if (failed.length) {
+      D.classIds = failed.map(f => f.cid);
+      D.classId = D.classIds[0];
+      D.submitting = false;
+      D.error = `${done.length ? `Assigned to ${names(done)}. ` : ''}Could not assign to ${names(D.classIds)}${failed[0].error ? ` (${failed[0].error})` : ''}. ${failed.length > 1 ? 'Those classes are' : 'That class is'} still checked — try again.${noScoreNote}`;
+      render();
+      if (first) try { window.HW_TEACHER?.onAssignmentSaved?.(first); } catch { }
+      return;
+    }
+    const onSaved = D.opts?.onSaved;
+    close();
+    try {
+      if (typeof onSaved === 'function') onSaved(first);
+      if (typeof window.HW_TEACHER?.onAssignmentSaved === 'function' && onSaved !== window.HW_TEACHER.onAssignmentSaved) window.HW_TEACHER.onAssignmentSaved(first);
+    } catch { }
+    notify(`Assignment created for ${done.length} classes.${noScoreNote}`);
+  }
+
   async function submitDrawer() {
     const a = api();
     if (!D || !a) return;
@@ -1254,8 +1308,8 @@
       render();
       return;
     }
-    if (!D.editId && !D.classId) {
-      D.error = 'Choose or create a class first.';
+    if (!D.editId && !(D.classIds || []).length) {
+      D.error = D.classes.length ? 'Check at least one class.' : 'Choose or create a class first.';
       render();
       return;
     }
@@ -1291,6 +1345,8 @@
     render();
 
     const payload = buildAssignmentPayload();
+    if (!D.editId && D.classIds.length > 1) return saveToClasses(a, payload);
+    if (!D.editId) D.classId = D.classIds[0];
     let res;
     if (D.editId) {
       res = await a.updateAssignment(D.editId, {
@@ -1823,13 +1879,18 @@
         ` : `
           <div class="fld" style="grid-column:1 / -1">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <span class="small muted">Class</span>
+              <span class="small muted">${D.classes.length > 1 ? 'Classes (check every class that gets this assignment)' : 'Class'}</span>
               <button type="button" class="btn small" data-hwt="toggle-new-class" ${blocked ? 'disabled' : ''}>${D.newClassOpen ? 'Cancel' : '+ New Class'}</button>
             </div>
             ${D.classes.length ? `
-              <select data-hwt-change="classId" style="width:100%">
-                ${D.classes.map(c => `<option value="${esc(c.id)}" ${c.id === D.classId ? 'selected' : ''}>${esc(c.name)} (${esc(c.joinCode || '')})</option>`).join('')}
-              </select>
+              <div class="hwt-class-picks">
+                ${D.classes.length > 2 ? `
+                  <label class="chk"><input type="checkbox" data-hwt-change="classPickAll" ${D.classIds.length === D.classes.length ? 'checked' : ''}><span><strong>All classes</strong></span></label>
+                ` : ''}
+                ${D.classes.map(c => `
+                  <label class="chk"><input type="checkbox" data-hwt-change="classPick" value="${esc(c.id)}" ${(D.classIds || []).includes(c.id) ? 'checked' : ''}><span>${esc(c.name)} <span class="muted">(${esc(c.joinCode || '')})</span></span></label>
+                `).join('')}
+              </div>
             ` : `
               <div class="small muted">${D.loadingMeta ? 'Loading classes…' : 'No classes yet — create your first class below.'}</div>
             `}
