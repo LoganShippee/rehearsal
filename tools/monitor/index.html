@@ -123,6 +123,8 @@
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   th { color: var(--muted); font-weight: 600; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { margin: -4px 0 6px; font-size: 13px; }
+  td.wrap { white-space: normal; min-width: 180px; overflow-wrap: anywhere; }
   .totals { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
   .totals strong { font-size: 20px; }
   @media (max-width: 480px) {
@@ -155,6 +157,17 @@
   <section class="card" id="card-beta">
     <h2>Beta codes</h2>
     <div class="body" id="beta"></div>
+  </section>
+
+  <section class="card wide" id="card-teachers">
+    <h2>Teacher accounts (live)</h2>
+    <p class="muted note">Only on this computer. Students are shown as counts, never names or codes.</p>
+    <div class="body" id="teachers"></div>
+  </section>
+
+  <section class="card wide" id="card-betacodes">
+    <h2>Beta codes by code</h2>
+    <div class="body" id="betacodes"></div>
   </section>
 
   <section class="card" id="card-downloads">
@@ -246,8 +259,10 @@
       ["Beta teachers", num(db.teachers_beta)],
       ["Classes", num(db.classes_total)],
       ["Students on rosters", num(db.students_total)],
+      ["Students active in last 24 hours", num(db.students_1d)],
       ["Students active in last 7 days", num(db.students_7d)],
       ["Students active in last 30 days", num(db.students_30d)],
+      ["Students who never signed in", num(db.students_never)],
       ["Homework turned in (all time)", num(db.submissions_total)],
       ["Homework turned in (last 30 days)", num(db.submissions_30d)],
       ["Last homework turned in", timeAgo(db.last_submission_at)],
@@ -336,6 +351,82 @@
     box.appendChild(el("p", "muted", pct + "% used"));
   }
 
+  function dateText(ms) {
+    return (typeof ms === "number" && isFinite(ms) && ms > 0) ? new Date(ms).toLocaleDateString() : "–";
+  }
+
+  // Builds a table from column specs: [heading, function(row) -> text, isNumber, wraps].
+  function dataTable(rows, cols) {
+    var wrap = el("div", "table-wrap");
+    var table = el("table", "");
+    var head = el("tr", "");
+    cols.forEach(function (c) { head.appendChild(el("th", c[2] ? "n" : "", c[0])); });
+    var thead = el("thead", ""); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el("tbody", "");
+    rows.forEach(function (r) {
+      var tr = el("tr", "");
+      cols.forEach(function (c) { tr.appendChild(el("td", c[2] ? "n" : (c[3] ? "wrap" : ""), c[1](r))); });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  var PLAN_NAMES = {
+    trialing: "Trial", active: "Paid", po_active: "Paid (PO)", past_due: "Past due",
+    canceled: "Canceled", expired: "Expired"
+  };
+
+  function planText(t) {
+    var name = PLAN_NAMES[t.plan_status] || t.plan_status || "–";
+    var ends = t.plan_status === "trialing" ? t.trial_ends_at : t.plan_ends_at;
+    if (t.plan_status === "trialing" && !ends) return "Not started";
+    return (typeof ends === "number" && ends > 0) ? name + " until " + dateText(ends) : name;
+  }
+
+  function renderTeachers(d) {
+    var box = $("teachers");
+    box.replaceChildren();
+    var t = d.teachers || {};
+    if (t.error) { errorLine(box, "Could not load teacher accounts", t.error); return; }
+    var rows = t.teachers || [];
+    if (!rows.length) { box.appendChild(el("p", "muted", "No teachers have signed up yet.")); return; }
+    box.appendChild(dataTable(rows, [
+      ["Email", function (r) { return r.email || "–"; }],
+      ["Name", function (r) { return r.name || "–"; }],
+      ["Last active", function (r) { return r.last_seen_at ? timeAgo(r.last_seen_at) : "Never"; }],
+      ["Signed up", function (r) { return dateText(r.created_at); }],
+      ["Plan", planText],
+      ["Beta code", function (r) { return r.beta_code ? (r.beta_label || "No label") + " (" + r.beta_code + ")" : "–"; }],
+      ["Device", function (r) { return r.platform || "–"; }],
+      ["Classes", function (r) { return num(r.classes); }, true],
+      ["Students", function (r) { return num(r.students); }, true],
+      ["Active students (7 days)", function (r) { return num(r.students_7d); }, true],
+      ["Homework", function (r) { return num(r.assignments); }, true],
+      ["Worksheets", function (r) { return num(r.worksheets); }, true],
+      ["Turned in (30 days)", function (r) { return num(r.turned_in_30d); }, true]
+    ]));
+  }
+
+  function renderBetaCodes(d) {
+    var box = $("betacodes");
+    box.replaceChildren();
+    var b = d.betaCodes || {};
+    if (b.error) { errorLine(box, "Could not load beta codes", b.error); return; }
+    var rows = b.codes || [];
+    if (!rows.length) { box.appendChild(el("p", "muted", "No beta codes have been made yet.")); return; }
+    box.appendChild(dataTable(rows, [
+      ["Label", function (r) { return r.label || "No label"; }],
+      ["Code ends in", function (r) { return r.code || "–"; }],
+      ["Used", function (r) { return num(r.uses) + " of " + num(r.max_uses); }, true],
+      ["Active (30 days)", function (r) { return num(r.active_30d); }, true],
+      ["Plan ends", function (r) { return dateText(r.plan_ends_at); }],
+      ["Made", function (r) { return dateText(r.created_at); }],
+      ["Teachers", function (r) { return r.teacher_emails || "Not used yet"; }, false, true]
+    ]));
+  }
+
   function renderDownloads(d) {
     var box = $("downloads");
     box.replaceChildren();
@@ -411,6 +502,8 @@
     renderStatus(d);
     renderUsage(d);
     renderBeta(d);
+    renderTeachers(d);
+    renderBetaCodes(d);
     renderDownloads(d);
     renderCloudflare(d);
     renderStaging(d);
@@ -450,7 +543,7 @@
   }
 
   // Starting message in every card until the first load finishes.
-  ["status", "usage", "beta", "downloads", "cloudflare", "staging"].forEach(function (id) {
+  ["status", "usage", "beta", "teachers", "betacodes", "downloads", "cloudflare", "staging"].forEach(function (id) {
     $(id).appendChild(el("p", "muted", "Loading…"));
   });
 
