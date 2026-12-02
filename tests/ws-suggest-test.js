@@ -32,6 +32,10 @@ ok(wrongs('IV').includes('V') && !wrongs('IV').includes('iv'), 'IV: Roman numera
 ok(wrongs('forte').every(x => x === x.toLowerCase()), 'forte: choices in lower case like the answer');
 // A key typed in lower case still works.
 ok(wrongs('a minor').some(x => /^e minor$/i.test(x)), 'a minor: nearby keys');
+// Note letter "F" returns nearby note names (not Forte dynamics), while lowercase "f" or dynamics context returns dynamics.
+ok(wrongs('F').every(x => /^[A-G][#b]?$/.test(x)) && !wrongs('F').some(x => /piano|forte/i.test(x)), 'F: suggests note names, not dynamics');
+ok(wrongs('f').some(x => /piano/i.test(x)), 'f: lowercase dynamic abbreviation suggests dynamics');
+{ const dynF = WS.suggest({ prompt: 'What dynamic is loud?', options: ['F', '', ''], answer: 0 }, r); ok(dynF && dynF.wrongs.some(x => /piano/i.test(x)), 'F in dynamics prompt: suggests dynamics'); }
 // No right answer yet: it names the symbol under the question.
 const ts = '', got = WS.suggest({ options: ['', '', ''], answer: 0, symbols: ts }, r);
 ok(got && got.right === '3/4 time' && got.wrongs.length && !got.wrongs.includes('3/4 time'), 'empty answer: names the 3/4 symbol');

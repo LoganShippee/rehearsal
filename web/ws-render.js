@@ -105,14 +105,16 @@ WS.draw = (el, nt, o = {}) => {
       const inBar = {};
       const accSign = n => {
         const sign = a => a > 0 ? '#'.repeat(a) : a < 0 ? 'b'.repeat(-a) : 'n';
-        if (!nt.keySig) return n.acc ? sign(n.acc) : null;
+        if (!nt.keySig && !nt.time) return n.acc ? sign(n.acc) : null;
         const spot = n.l + n.oct, now = spot in inBar ? inBar[spot] : keyAcc(n.l);
         inBar[spot] = n.acc;
         return n.acc === now ? null : sign(n.acc);
       };
+      const dia = n => n.oct * 7 + WS.LETTERS.indexOf(n.l);
       const notes = m.ms.map(i => {
-        const g = groups[i], d = (durs && durs[i]) || 'w', rest = d.includes('r'), dot = d.includes('d');
-        const sn = new VF.StaveNote({ clef, keys: g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0, ...(rhythm ? { stem_direction: 1 } : {}) });
+        const d = (durs && durs[i]) || 'w', rest = d.includes('r'), dot = d.includes('d');
+        const g = rest ? groups[i] : groups[i].slice().sort((a, b) => dia(a) - dia(b));
+        const sn = new VF.StaveNote({ clef, keys: rest && !rhythm ? ['r/4'] : g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0, ...(rhythm ? { stem_direction: 1 } : { auto_stem: true }) });
         if (dot) sn.addDotToAll();
         if (!rest) g.forEach((n, j) => { const a = accSign(n); if (a) sn.addAccidental(j, new VF.Accidental(a)); });
         if (o.selected === i) sn.setStyle({ fillStyle: '#3b6cf6', strokeStyle: '#3b6cf6' });
@@ -198,7 +200,8 @@ WS.mount = (host, o) => {
     if (i + 1 < blocks.length && !wsWide(blocks[i + 1]) && !blocks[i + 1].lead) { i++; continue; }   // a pair (a lesson starts a new row)
     wide[i] = true;
   }
-  host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') + '<div class="ws-qs">' +
+  host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') +
+    (o.instructions ? `<p class="ws-instr">${WS.esc(WS.show(o.instructions))}</p>` : '') + '<div class="ws-qs">' +
     blocks.map((b, i) => (b.lead ? WS.lessonHTML(b.lead, b.id, 'ws-lesson wide') : '') + `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
       (b.symbols ? WS.symsHTML(b.symbols) : '') +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
@@ -280,5 +283,20 @@ WS.mount = (host, o) => {
   host.oninput = e => {
     const c = e.target.closest('.ws-q'); if (c && e.target.classList.contains('ws-text')) { answers[c.dataset.id] = e.target.value; changed(); }
   };
-  return { answers, finish, showResults };
+  // Teacher Preview "Show answers" toggle: highlights the key without modifying the student's picked answers.
+  const setShowKey = on => {
+    host.querySelectorAll('.ws-key-right').forEach(el => el.classList.remove('ws-key-right'));
+    host.querySelectorAll('.ws-key-ans').forEach(el => el.remove());
+    if (!on) return;
+    blocks.forEach(b => {
+      const c = card(b.id); if (!c) return;
+      if (b.type === 'choice' && b.answer >= 0) c.querySelector(`.ws-choice[data-i="${b.answer}"]`)?.classList.add('ws-key-right');
+      const ansText = b.type === 'choice' ? (b.options[b.answer] || '') : (b.answer || '');
+      const div = document.createElement('div'); div.className = 'ws-key-ans';
+      div.textContent = 'Answer: ' + WS.show(ansText) + (b.explain ? ' — ' + WS.show(b.explain) : '');
+      c.appendChild(div);
+    });
+  };
+  if (o.showKey) setShowKey(true);
+  return { answers, finish, showResults, setShowKey };
 };

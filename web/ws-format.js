@@ -69,7 +69,7 @@ WS.sigWords = f => f === 0 ? 'no sharps or flats' : Math.abs(f) + (f > 0 ? ' sha
 
 // ---------- answers. Students type "f#", "F♯", "bb", "B♭"; all become "F#", "Bb".
 WS.norm = s => {
-  s = String(s == null ? '' : s).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/𝄪/g, '##').replace(/\s+/g, '');
+  s = String(s == null ? '' : s).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, '').replace(/𝄪/g, '##').replace(/𝄫/g, 'bb').replace(/\s+/g, '');
   return s ? s[0].toUpperCase() + s.slice(1).replace(/B/g, 'b') : '';
 };
 

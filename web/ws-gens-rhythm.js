@@ -31,13 +31,18 @@ var WS = globalThis.WS || (globalThis.WS = {});
     }
     return out;
   }
-  // The counts each sounding note starts on: "1 + 2 3 e + a 4".
+  // The counts each sounding note starts on: "1 + 2 3 e + a 4" (with whole beats of rests in parentheses: "1 (2) (3) + 4").
   const SUB = { 0: '', 0.25: 'e', 0.5: '+', 0.75: 'a' };
   function counts(pieces) {
     const words = []; let at = 0;
     pieces.flat().forEach(d => {
-      if (!d.includes('r')) { const beat = Math.floor(at + 1e-9), sub = SUB[Math.round((at - beat) * 4) / 4]; words.push(sub ? sub : String(beat + 1)); }
-      at += WS.durBeats(d);
+      const dur = WS.durBeats(d);
+      if (d.includes('r')) {
+        for (let b = Math.ceil(at - 1e-6); b < at + dur - 1e-6; b++) words.push('(' + (b + 1) + ')');
+      } else {
+        const beat = Math.floor(at + 1e-9), sub = SUB[Math.round((at - beat) * 4) / 4]; words.push(sub ? sub : String(beat + 1));
+      }
+      at += dur;
     });
     return words.join(' ');
   }
@@ -66,7 +71,9 @@ var WS = globalThis.WS || (globalThis.WS = {});
     const out = [], n = K.count(o, 6), kinds = K.kinds(o, ['finish', 'total']);
     for (let i = 0; i < n; i++) {
       if (kinds[i % kinds.length] === 'finish') {
-        const beats = r.pick([2, 3, 4]), gap = r.pick(Object.keys(FILL).map(Number).filter(g => g < beats));
+        const beats = o.time && /^(2|3|4)\/4$/.test(o.time) ? Number(o.time[0]) : r.pick([2, 3, 4]);
+        // Disallow off-beat dotted quarters and beat-2 dotted halves crossing 4/4's midpoint.
+        const gap = r.pick(Object.keys(FILL).map(Number).filter(g => g < beats && g !== 1.5 && !(beats === 4 && g === 3)));
         const have = beats - gap, durs = measure(r, Math.floor(have), o).flat().concat(have % 1 ? ['8'] : []);
         const right = lenName(FILL[gap]), time = beats + '/4';
         out.push(K.choice(r, 'This measure of ' + time + ' needs one more note at the end. Which note finishes it?', right,
@@ -88,13 +95,13 @@ var WS = globalThis.WS || (globalThis.WS = {});
     const ones = ONE.filter(p => o.rests || !p.some(d => d.includes('r'))).concat(o.sixteenths ? ONE_16 : []);
     for (let tries = 0; out.length < n && tries < n * 20; tries++) {
       const time = r.pick(times), beats = Number(time[0]), pieces = measure(r, beats, o), right = counts(pieces);
-      if (!right) continue;   // all rests: nothing to count
+      if (!pieces.flat().some(d => !d.includes('r')) || !right) continue;   // all rests: nothing to count
       // Wrong answers: the same measure with one beat changed, so they look close but count differently.
       const wrongs = [];
       for (let k = 0; k < 12; k++) {
         const at = r.int(0, pieces.length - 1), swap = pieces.slice();
         swap[at] = beatsOf(pieces[at]) === 2 ? r.pick(TWO.concat([['q', 'q'], ['8', '8', 'q']])) : r.pick(ones);
-        wrongs.push(counts(swap));
+        if (swap.flat().some(d => !d.includes('r'))) wrongs.push(counts(swap));
       }
       const q = K.choice(r, 'Which counts do the notes start on?', right, wrongs.filter(w => w), { notation: staff(pieces.flat(), time), explain: 'The notes start on ' + right + '.' });
       if (q.options.length === 4) out.push(q);
@@ -111,8 +118,11 @@ var WS = globalThis.WS || (globalThis.WS = {});
       if (kinds[i % kinds.length] === 'meaning') {
         const time = r.pick(sigs), [top, bot] = time.split('/').map(Number), nt = { clef: 'treble', rhythm: true, time, notes: [] };
         if (r() < 0.5) {
+          const compound = /^(6|9|12)\/8$/.test(time);
           out.push(K.choice(r, 'What does the bottom number of ' + time + ' stand for?', BOTTOM[bot], ['Whole note', 'Half note', 'Quarter note', 'Eighth note', 'Sixteenth note'],
-            { notation: nt, explain: 'A bottom ' + bot + ' means the ' + BOTTOM[bot].toLowerCase() + ' is the counting unit.' }));
+            { notation: nt, explain: compound
+              ? 'In ' + time + ', the bottom 8 stands for the eighth note (grouped in threes into ' + (top / 3) + ' dotted-quarter beats per measure).'
+              : 'A bottom ' + bot + ' means the ' + BOTTOM[bot].toLowerCase() + ' is the counting unit.' }));
         } else {
           const unit = BOTTOM[bot].toLowerCase() + 's';
           out.push(K.choice(r, 'How many ' + unit + ' fill one measure of ' + time + '?', String(top), [top - 1, top + 1, top + 2, top * 2, bot].filter(x => x > 0 && x !== top).map(String),
@@ -138,7 +148,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const rests = { k: 'rests', label: 'Include rests' }, sixteenths = { k: 'sixteenths', label: 'Sixteenth notes' };
   Object.assign(WS.GEN_FIELDS, {
     noteValues: [{ k: 'kinds', label: 'Questions', multi: [['name', 'Name the note or rest'], ['beats', 'How many beats']] }, rests, { k: 'dots', label: 'Dotted notes' }, sixteenths],
-    beats: [{ k: 'kinds', label: 'Questions', multi: [['finish', 'Which note finishes the measure'], ['total', 'How many beats in all']] }, rests, sixteenths],
+    beats: [{ k: 'kinds', label: 'Questions', multi: [['finish', 'Which note finishes the measure'], ['total', 'How many beats in all']] },
+      { k: 'time', label: 'Time signature', choices: [['', 'Mixed (2/4, 3/4, 4/4)'], ['2/4', '2/4'], ['3/4', '3/4'], ['4/4', '4/4']] }, rests, sixteenths],
     counting: [{ k: 'time', label: 'Time signature', choices: [['2/4', '2/4'], ['3/4', '3/4'], ['4/4', '4/4'], ['mixed', 'Mixed']] }, rests, sixteenths],
     timeSigs: [{ k: 'kinds', label: 'Questions', multi: [['meaning', 'What the numbers mean'], ['which', 'Which one fits the measure']] }, { k: 'compound', label: 'Include 2/2, 3/8, 6/8, 9/8, 12/8' }],
   });

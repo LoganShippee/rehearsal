@@ -66,18 +66,20 @@ WS.builder = (() => {
   // The blocks as the server and the student page want them, plus plain-words problems for any that aren't finished.
   function clean(state) {
     const blocks = [], errors = [];
+    let firstBadIndex = -1;
+    const fail = (idx, txt) => { if (firstBadIndex < 0) firstBadIndex = idx; errors.push(txt); };
     state.blocks.forEach((b, i) => {
       const at = 'Part ' + (i + 1);
       const points = Math.max(1, Math.min(10, Math.floor(Number(b.points) || 1)));
       if (b.type === 'gen') { blocks.push({ id: b.id, type: 'gen', gen: b.gen, points, opts: Object.assign({}, b.opts) }); return; }
       if (b.type === 'lesson') {
         const title = String(b.title || '').trim(), text = String(b.text || '').trim();
-        if (!title && !text) errors.push(at + ': type the lesson, or remove it.');
+        if (!title && !text) fail(i, at + ': type the lesson, or remove it.');
         else blocks.push({ id: b.id, type: 'lesson', title, text, examples: b.examples || [] });
         return;
       }
       const prompt = String(b.prompt || '').trim();
-      if (!prompt) { errors.push(at + ' needs its question text.'); return; }
+      if (!prompt) { fail(i, at + ' needs its question text.'); return; }
       // A staff with only a key or time signature counts as music too (those questions made editable).
       const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time) ? { notation: b.notation } : {};
       const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
@@ -85,12 +87,12 @@ WS.builder = (() => {
       if (b.type === 'choice') {
         const opts = b.options.map((t, j) => ({ t: String(t).trim(), j })).filter(o => o.t);
         const right = opts.findIndex(o => o.j === b.answer);
-        if (opts.length < 2) errors.push(at + ' needs at least 2 choices.');
-        else if (right < 0) errors.push(at + ': pick which choice is right.');
+        if (opts.length < 2) fail(i, at + ' needs at least 2 choices.');
+        else if (right < 0) fail(i, at + ': pick which choice is right.');
         else blocks.push(Object.assign({ id: b.id, type: 'choice', points, prompt, options: opts.map(o => o.t), answer: right }, music));
       } else {
         const answer = String(b.answer || '').trim();
-        if (!answer) { errors.push(at + ' needs an answer.'); return; }
+        if (!answer) { fail(i, at + ' needs an answer.'); return; }
         const accept = String(b.accept || '').split(',').map(s => s.trim()).filter(Boolean);
         // A note name keeps its letter and ♯/♭ buttons, and is graded so "F♯", "f#" and "F#" all count.
         if (b.type === 'noteName') blocks.push(Object.assign({ id: b.id, type: 'noteName', accidentals: true, points, prompt, answer: WS.norm(answer) }, music));
@@ -100,13 +102,15 @@ WS.builder = (() => {
     // A lesson shows above the question after it, so one at the very end would never be seen.
     let lastQ = -1;
     state.blocks.forEach((b, i) => { if (b.type !== 'lesson') lastQ = i; });
-    state.blocks.forEach((b, i) => { if (b.type === 'lesson' && i > lastQ) errors.push(`Part ${i + 1}: a lesson needs a question after it. Move it up, or add questions below it.`); });
-    return { blocks, errors };
+    state.blocks.forEach((b, i) => { if (b.type === 'lesson' && i > lastQ) fail(i, `Part ${i + 1}: a lesson needs a question after it. Move it up, or add questions below it.`); });
+    return { blocks, errors, firstBadIndex };
   }
 
-  function questionCount(state) {
+  function sheetStats(state) {
     const { blocks } = clean(state);
-    return blocks.length ? WS.expand({ v: 1, gv: 2, blocks }, 'count').length : 0;
+    if (!blocks.length) return { count: 0, points: 0 };
+    const qs = WS.expand({ v: 1, gv: 2, blocks }, 'count');
+    return { count: qs.length, points: qs.reduce((s, q) => s + (Number(q.points) || 1), 0) };
   }
 
   function fieldHTML(f, i, opts) {
@@ -149,15 +153,16 @@ WS.builder = (() => {
   }
 
   function cardHTML(b, i, last, editing, saving, sp) {
-    const move = `<span class="wb-tools"><button type="button" class="wb-ic" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="wb-ic" data-a="down" data-i="${i}" ${last ? 'disabled' : ''} aria-label="Move down">↓</button><button type="button" class="wb-ic danger" data-a="del" data-i="${i}" aria-label="Remove">✕</button></span>`;
+    const drag = `<span class="wb-drag" draggable="true" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>`;
+    const move = `<span class="wb-tools"><button type="button" class="wb-ic" data-a="dup" data-i="${i}" aria-label="Duplicate" title="Duplicate">⧉</button><button type="button" class="wb-ic" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="wb-ic" data-a="down" data-i="${i}" ${last ? 'disabled' : ''} aria-label="Move down">↓</button><button type="button" class="wb-ic danger" data-a="del" data-i="${i}" aria-label="Remove">✕</button></span>`;
     const pts = `<label class="wb-f">Points each <input type="number" min="1" max="10" value="${Number(b.points) || 1}" data-i="${i}" data-s="points"></label>`;
     if (b.type === 'gen') {
       const info = WS.GEN_INFO[b.gen];
-      return `<section class="wb-card${editing ? ' on' : ''}" data-i="${i}"><div class="wb-head"><b>${i + 1}. ${esc(info.label)}</b>${move}</div>
+      return `<section class="wb-card${editing ? ' on' : ''}" data-i="${i}"><div class="wb-head">${drag}<b>${i + 1}. ${esc(info.label)}</b>${move}</div>
         <div class="wb-sumrow"><span class="wb-sum" data-sum="${i}">${esc(genSummary(b))}</span><button type="button" class="ws-btn" data-a="customize" data-i="${i}">${editing ? 'Customizing…' : 'Customize'}</button></div>
         <div class="wb-sample"><div class="wb-sample-head"><span class="wb-sample-title" data-stitle="${i}">Example set</span><button type="button" class="wb-link" data-a="resample" data-i="${i}">Make a new set</button></div><div class="wb-sample-body" data-sample="${i}"></div></div></section>`;
     }
-    if (b.type === 'lesson') return lessonCardHTML(b, i, move);
+    if (b.type === 'lesson') return lessonCardHTML(b, i, drag, move);
     const kind = `<label class="wb-f">Answer type <select data-i="${i}" data-s="type"><option value="choice" ${b.type === 'choice' ? 'selected' : ''}>Pick one</option><option value="text" ${b.type === 'text' ? 'selected' : ''}>Type it</option><option value="noteName" ${b.type === 'noteName' ? 'selected' : ''}>Name a note</option></select></label>`;
     const mk = (b.notation && b.notation.mark) || '';
     // New markings come from the symbol bank. A question made from a Musical terms set still has its marking
@@ -176,7 +181,7 @@ WS.builder = (() => {
         <label class="wb-f wide">Also accept <small>(separate with commas)</small> <input type="text" value="${esc(b.accept || '')}" data-i="${i}" data-s="accept"></label></div><div class="wb-hint">Capital letters and extra spaces don't matter.</div>`;
     }
     const keep = !WS.saved ? '' : saving ? WS.saved.formHTML(i) : `<button type="button" class="wb-link" data-a="sv-open" data-i="${i}" title="Keep a copy to reuse on other worksheets">Save to a folder…</button>`;
-    const head = `<div class="wb-head"><b>${i + 1}. Your own question</b>${saving ? '' : keep}${move}</div>${saving ? keep : ''}`;
+    const head = `<div class="wb-head">${drag}<b>${i + 1}. Your own question</b>${saving ? '' : keep}${move}</div>${saving ? keep : ''}`;
     if (b.done) return `<section class="wb-card" data-i="${i}">${head}${ownViewHTML(b, i)}</section>`;
     return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Question <textarea rows="2" data-i="${i}" data-s="prompt" placeholder="What does allegro mean?">${esc(b.prompt || '')}</textarea></label>
@@ -188,17 +193,21 @@ WS.builder = (() => {
   }
 
   // A lesson: words that explain the idea before the questions (students see it above the next question).
-  // Folded up it reads as students will see it; its staff examples (from a starter) can be taken off.
-  function lessonCardHTML(b, i, move) {
-    const head = `<div class="wb-head"><b>${i + 1}. Lesson</b>${move}</div>`;
+  // Folded up it reads as students will see it; its staff examples can be edited or removed.
+  function lessonCardHTML(b, i, drag, move) {
+    const head = `<div class="wb-head">${drag}<b>${i + 1}. Lesson</b>${move}</div>`;
     const lead = [{ title: b.title, text: b.text, examples: b.examples || [] }];
     if (b.done) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}
       <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div></section>`;
-    const exs = (b.examples || []).map((x, j) => `<div class="wb-lx"><div class="ws-staff" data-lx="c${i}:0:${j}"></div><span class="wb-hint">${esc(WS.show(x.caption || ''))}</span> <button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove this example</button></div>`).join('');
+    const list = b.examples || [];
+    const exs = list.map((x, j) => `<div class="wb-music wb-lx"><div class="wb-sample-head"><span>Example ${j + 1}</span><button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove</button></div>
+      <div class="wb-se" data-ex-se="${i}:${j}"></div>
+      <label class="wb-f wide">Caption <input type="text" value="${esc(x.caption || '')}" maxlength="160" data-i="${i}" data-ex-cap="${j}" placeholder="Short caption under the staff"></label></div>`).join('');
+    const addEx = list.length < 3 ? `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-ex" data-i="${i}">+ Add staff example</button><span class="wb-hint">Show a musical example inside this lesson (optional).</span></div>` : '';
     return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Heading <input type="text" value="${esc(b.title || '')}" maxlength="100" data-i="${i}" data-s="title" placeholder="The treble clef"></label>
       <label class="wb-f wide">Explanation <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
-      <div class="wb-hint">Leave a blank line between paragraphs. Start a line with "- " to make a list.</div>${exs}
+      <div class="wb-hint">Leave a blank line between paragraphs. Start a line with "- " to make a list.</div>${exs}${addEx}
       <div class="wb-foot wb-own-foot"><span class="wb-hint">Students read this above the next question. It isn't graded.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
@@ -242,6 +251,10 @@ WS.builder = (() => {
     let editing = null; // id of the question set whose settings fill the left menu, or null for the Add list
     let savingId = null; // id of the own question showing its "Save to" row
     let symOpen = null;  // the symbol search that's open: { id, q, to }, or null
+    let settingsOpen = isEmpty(state);
+    let palQuery = '';
+    let lastDeleted = null;
+    let pvSeed = 0, pvShowKey = false, pvCtrl = null, assigning = false;
     const carets = {};   // where the cursor last was in a question's words or choices ("b3:prompt", "b3:opt1")
     // A fresh worksheet numbers its parts from b1 again, so nothing open or remembered may carry over.
     const forget = () => { symOpen = null; Object.keys(carets).forEach(k => delete carets[k]); };
@@ -254,7 +267,9 @@ WS.builder = (() => {
     // (If the device is out of space the draft just isn't kept, as before.)
     const save = () => { if (!isEmpty(state) || L.getDraft(draftId)) L.putDraft(draftId, state); };
     if (o.startWith) save();
-    const msg = (text, bad) => { const m = host.querySelector('.wb-msg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+    const msg = (text, bad, html) => { const m = host.querySelector('.wb-msg'); if (!m) return; if (html) m.innerHTML = text; else m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+    const libSig = () => JSON.stringify([L.drafts(), L.folders().map(f => [f.id, f.updated, f.qs.length])]);
+    let lastLibSig = libSig();
     const syncWords = () => {
       const s = L.state();
       if (!s.synced) return 'Saved on this device as you go.';
@@ -262,9 +277,8 @@ WS.builder = (() => {
         offline: 'Saved on this device. Your drafts go to your account next time you are online.',
         error: 'Saved on this device. Could not save to your account' + (s.problem ? ': ' + s.problem : '.') }[s.status] || 'Saved on this device as you go.';
     };
-    const unwatch = L.watch(() => { if (!host.isConnected) { unwatch(); return; } const el = host.querySelector('.wb-sync'); if (el) el.textContent = syncWords(); });
     // Switching worksheets: nothing open or remembered about the old one may carry over.
-    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; settingsOpen = isEmpty(state); lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state);
@@ -279,12 +293,34 @@ WS.builder = (() => {
         <button type="button" class="ws-btn primary" data-a="new-draft">+ New worksheet</button>
         ${rows || '<div class="wb-hint">No drafts yet.</div>'}</div>`;
     }
-    // The Add menu: two tabs, the questions to add and the ready-made starter worksheets.
-    function addHTML(own, kept, set) {
+    // Filtered palette body (reused on full render and live sidebar search).
+    function addListHTML() {
+      const qStr = palQuery.trim().toLowerCase();
+      if (addTab === 'st' && WS.starters) {
+        const list = WS.starters.listHTML(openGroups, palQuery);
+        return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Open one, change anything, then assign it.</div>`) +
+          (list || '<div class="wb-hint">No starter worksheets match.</div>');
+      }
+      const ownMatch = !qStr || 'your own question pick type name note'.includes(qStr);
+      const lessonMatch = !qStr || 'short lesson explain idea'.includes(qStr);
+      const own = (ownMatch ? `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` : '') +
+        (lessonMatch ? `<button type="button" class="wb-add wb-own" data-a="add-lesson"><b>+ A short lesson</b><span>Explain the idea before the questions.</span></button>` : '');
+      const kept = WS.saved ? WS.saved.paletteHTML(openGroups, palQuery) : '';
+      const groups = {};
+      Object.keys(WS.GEN_INFO).forEach(k => {
+        const g = WS.GEN_INFO[k];
+        if (!qStr || (g.label + ' ' + g.blurb + ' ' + g.group).toLowerCase().includes(qStr)) (groups[g.group] ||= []).push(k);
+      });
+      const set = Object.keys(groups).map(g => `<details class="wb-group" data-grp="${esc(g)}"${openGroups.has(g) || qStr ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
+        ${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</details>`).join('');
+      if (qStr && !own && !kept && !set) return '<div class="wb-hint">No sets or saved questions match.</div>';
+      return `${own || kept ? `<h3>Add to your worksheet</h3>${own}${kept}` : ''}${set ? `<h3>Question sets</h3>${set}` : ''}`;
+    }
+    // The Add menu: two tabs, sidebar search, and the filtered list.
+    function addHTML() {
       const tab = (k, label) => `<button type="button" role="tab" class="wb-tab${addTab === k ? ' on' : ''}" aria-selected="${addTab === k}" data-a="add-tab" data-t="${k}">${label}</button>`;
       const tabs = WS.starters ? `<div class="wb-tabs" role="tablist">${tab('q', 'Questions')}${tab('st', 'Starter worksheets')}</div>` : '';
-      if (addTab === 'st' && WS.starters) return tabs + `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Open one, change anything, then assign it.</div>${WS.starters.listHTML(openGroups)}`;
-      return tabs + `<h3>Add to your worksheet</h3>${own}${kept}<h3>Question sets</h3>${set}`;
+      return `${tabs}<input type="search" class="wb-pal-search" data-pal-q value="${esc(palQuery)}" placeholder="Search sets, starters, saved…" aria-label="Search sidebar"><div class="wb-pal-list">${addListHTML()}</div>`;
     }
     const roomForAnother = () => {
       if (L.drafts().filter(d => d.id !== draftId).length < L.MAX_LIVE - 1) return true;
@@ -292,8 +328,11 @@ WS.builder = (() => {
       return false;
     };
     const summary = () => {
-      const q = questionCount(state);
-      host.querySelector('.wb-count').textContent = state.blocks.length ? `${q} question${q === 1 ? '' : 's'} in ${state.blocks.length} part${state.blocks.length === 1 ? '' : 's'}` : 'Empty';
+      const st = sheetStats(state);
+      const el = host.querySelector('.wb-count');
+      if (!el) return;
+      el.textContent = st.count ? `${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`
+        : state.blocks.length ? `${state.blocks.length} unfinished part${state.blocks.length === 1 ? '' : 's'}` : 'Empty';
     };
 
     // Every question the set makes, with the right answer marked, so the teacher can check the whole set.
@@ -314,22 +353,38 @@ WS.builder = (() => {
       box.querySelectorAll('.ws-staff').forEach((el, k) => WS.draw(el, qs.filter(q => q.notation)[k].notation));
     }
 
+    const settingsSummary = s => {
+      const who = s.perStudent ? 'Own questions each' : 'Same questions';
+      const tries = s.maxAttempts === '' ? 'Unlimited tries' : s.maxAttempts + (Number(s.maxAttempts) === 1 ? ' try' : ' tries');
+      const due = s.dueAt ? 'Due ' + new Date(s.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'No due date';
+      const kept = (KEPT.find(x => x[0] === s.gradePolicy) || [])[1] || 'Best try';
+      return [who, tries, due, kept].join(' · ');
+    };
+    const settingsSectionHTML = due => !settingsOpen
+      ? `<section class="wb-card wb-settings wb-settings-min"><div class="wb-settings-bar"><b>Settings</b><span class="wb-sum">${esc(settingsSummary(state))}</span><span class="wb-hint wb-sync">${esc(syncWords())}</span><button type="button" class="ws-btn" data-a="toggle-settings">Edit settings</button></div></section>`
+      : `<section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b><button type="button" class="ws-btn" data-a="toggle-settings">Done</button></div>
+          <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
+          <div class="wb-fields">
+            <label class="wb-f">Tries <select data-s="maxAttempts">${TRIES.map(t => `<option value="${t[0]}" ${String(state.maxAttempts) === String(t[0]) ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>
+            <label class="wb-f">Due <input type="datetime-local" value="${esc(due)}" data-s="dueAt"></label>
+          </div>
+          <div class="wb-radios"><label><input type="radio" name="per" data-s="perStudent" value="1" ${state.perStudent ? 'checked' : ''}> Each student gets their own questions</label>
+            <label><input type="radio" name="per" data-s="perStudent" value="0" ${state.perStudent ? '' : 'checked'}> Everyone gets the same questions</label></div>
+          <div class="wb-fields">
+            <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+            <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+            <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+          </div>
+          <div class="wb-anshint" data-anshint></div>
+          <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
+        </section>`;
+
     let lastPal = '', lastState = null;   // what the menu and worksheet showed last time (render keeps their scroll only when it's the same)
     function render() {
-      // The question sets, in folding groups by topic (Notes and keys, Rhythm, …) so the list stays short.
-      const groups = {};
-      Object.keys(WS.GEN_INFO).forEach(k => (groups[WS.GEN_INFO[k].group] ||= []).push(k));
-      const set = Object.keys(groups).map(g => `<details class="wb-group" data-grp="${esc(g)}"${openGroups.has(g) ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
-        ${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</details>`).join('');
-      const own = `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` +
-        `<button type="button" class="wb-add wb-own" data-a="add-lesson"><b>+ A short lesson</b><span>Explain the idea before the questions.</span></button>`;
-      const kept = WS.saved ? WS.saved.paletteHTML(openGroups) : '';
       const due = state.dueAt || '';
       const ei = state.blocks.findIndex(b => b.id === editing && b.type === 'gen');
       if (ei < 0) editing = null;
       // The menu and the worksheet scroll on their own, and redrawing would send both back to the top.
-      // The menu keeps its place only while it shows the same thing (Add menu, a set's settings, My worksheets).
-      // The worksheet keeps its place only while it's the same worksheet (not after opening another or starting over).
       const palMode = panel ? 'drafts' : ei >= 0 ? 'set:' + editing : 'add:' + addTab;
       const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState ? host.querySelector('.wb-main')?.scrollTop : 0 };
       lastPal = palMode; lastState = state;
@@ -341,24 +396,9 @@ WS.builder = (() => {
           <button type="button" class="ws-btn primary" data-a="assign">Assign…</button></div>
         <div class="wb-msg" role="status"></div>
         <div class="wb-cols">
-          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML(own, kept, set)}</aside>
+          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML()}</aside>
           <main class="wb-main">
-            <section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b></div>
-              <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
-              <div class="wb-fields">
-                <label class="wb-f">Tries <select data-s="maxAttempts">${TRIES.map(t => `<option value="${t[0]}" ${String(state.maxAttempts) === String(t[0]) ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>
-                <label class="wb-f">Due <input type="datetime-local" value="${esc(due)}" data-s="dueAt"></label>
-              </div>
-              <div class="wb-radios"><label><input type="radio" name="per" data-s="perStudent" value="1" ${state.perStudent ? 'checked' : ''}> Each student gets their own questions</label>
-                <label><input type="radio" name="per" data-s="perStudent" value="0" ${state.perStudent ? '' : 'checked'}> Everyone gets the same questions</label></div>
-              <div class="wb-fields">
-                <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-                <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-                <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-              </div>
-              <div class="wb-anshint" data-anshint></div>
-              <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
-            </section>
+            ${settingsSectionHTML(due)}
             ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
               : `<div class="wb-empty">Add questions or a starter worksheet from the menu on the left.</div>`}
           </main>
@@ -366,10 +406,16 @@ WS.builder = (() => {
         <div class="wb-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
           <label class="wb-pv-pics" hidden><input type="checkbox" data-pv-pics> Symbol pictures</label>
+          <label class="wb-pv-key" hidden><input type="checkbox" data-pv-key> Show answers</label>
+          <button type="button" class="ws-btn" data-a="pv-reroll" hidden>New random set</button>
           <button type="button" class="ws-btn" data-a="close">Close</button></div><div class="wb-modal-note"></div><div class="wb-modal-body" data-pv-body></div></div></div>`;
       state.blocks.forEach((_, i) => drawSample(i));
       // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
       host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; save(); }); });
+      host.querySelectorAll('[data-ex-se]').forEach(el => {
+        const [bi, xi] = el.dataset.exSe.split(':').map(Number), b = state.blocks[bi], ex = b && b.examples && b.examples[xi];
+        if (ex) WS.staffEdit(el, ex.notation, nt => { ex.notation = nt; save(); });
+      });
       host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
       WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
       summary(); paintHint();
@@ -378,16 +424,47 @@ WS.builder = (() => {
       if (main && keep.main) main.scrollTop = keep.main;
     }
 
+    const unwatch = L.watch(() => {
+      if (!host.isConnected) { unwatch(); return; }
+      const el = host.querySelector('.wb-sync'); if (el) el.textContent = syncWords();
+      const nextSig = libSig();
+      if (L.state().status === 'synced' && nextSig !== lastLibSig) {
+        lastLibSig = nextSig;
+        const palEl = host.querySelector('.wb-pal');
+        if (palEl && !palEl.contains(document.activeElement)) {
+          if (panel) palEl.innerHTML = draftsHTML();
+          else if (editing === null) { const list = palEl.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); }
+        }
+      }
+    });
+
     // The worksheet is ready only when every part is finished and there's a name.
     function ready() {
       const c = clean(state);
-      if (!state.title.trim()) return { error: 'Give your worksheet a name first.' };
-      if (c.errors.length) return { error: c.errors[0] };
+      if (!state.title.trim()) return { error: 'Give your worksheet a name first.', badTitle: true };
+      if (c.errors.length) return { error: c.errors[0], badIndex: c.firstBadIndex };
       if (!c.blocks.length) return { error: 'Add at least one question first.' };
       const sheet = { v: 1, gv: 2, blocks: c.blocks }, bad = WS.validate(sheet);
       if (bad.length) return { error: bad[0] };
       if (!WS.expand(sheet, 'check').length) return { error: 'These settings make no questions. Try different options.' };
       return { sheet, c };
+    }
+    function revealError(r) {
+      if (r.badTitle) {
+        const el = host.querySelector('.wb-title');
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el?.classList.remove('wb-card-err'); void el?.offsetWidth; el?.classList.add('wb-card-err');
+        el?.focus({ preventScroll: true });
+        return;
+      }
+      if (r.badIndex >= 0 && state.blocks[r.badIndex]) {
+        if (state.blocks[r.badIndex].done) { state.blocks[r.badIndex].done = false; render(); }
+        const card = host.querySelector(`.wb-card[data-i="${r.badIndex}"]`);
+        card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        card?.classList.remove('wb-card-err'); void card?.offsetWidth; card?.classList.add('wb-card-err');
+        const empty = card && [...card.querySelectorAll('textarea, input[type="text"]')].find(x => !x.value.trim());
+        (empty || card?.querySelector('textarea, input[type="text"]'))?.focus({ preventScroll: true });
+      }
     }
 
     // One Preview window with two sides: Online (what a student sees and answers) and Paper (the printout).
@@ -416,11 +493,17 @@ WS.builder = (() => {
         state.blocks.forEach((b, i) => { if (picSets.includes(b)) drawSample(i); });
         const r = ready(); if (!r.error) showPreview(mode, r.sheet);
       };
+      const hasGen = sheet.blocks.some(b => b.type === 'gen');
+      const keyWrap = box.querySelector('.wb-pv-key'), keyBox = box.querySelector('[data-pv-key]'), reroll = box.querySelector('[data-a="pv-reroll"]');
+      keyWrap.hidden = mode !== 'online';
+      reroll.hidden = !(mode === 'online' && hasGen);
+      keyBox.checked = pvShowKey;
+      keyBox.onchange = () => { pvShowKey = keyBox.checked; pvCtrl?.setShowKey(pvShowKey); };
       const o = { title: state.title.trim(), instructions: state.instructions.trim() };
       body.onchange = body.onclick = body.oninput = null; // each side sets its own handlers
       // The printout's layout (order, widths, page breaks) is kept with the draft, on this device only.
-      if (mode === 'paper') WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; save(); } }));
-      else { WS.mount(body, { title: o.title, blocks: WS.expand(sheet, 'preview'), practice: true }); }
+      if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; save(); } })); }
+      else { pvCtrl = WS.mount(body, { title: o.title, instructions: o.instructions, blocks: WS.expand(sheet, 'preview-' + pvSeed), practice: true, showKey: pvShowKey }); }
     }
 
     // A made-up set can't have one question changed (it's remade from a number each time), so editing turns
@@ -430,8 +513,8 @@ WS.builder = (() => {
       if (!qs.length) return;
       const note = state.perStudent ? '\n\nEveryone will get these same questions instead of a new set each.' : '';
       if (!confirm(`To edit, these ${qs.length} questions become your own questions, and you can change any of them.${note}`)) return;
-      const own = qs.map(q => {
-        const c = { id: 'b' + (++state.n), type: q.type, points: b.points, prompt: q.prompt, done: true };   // finished, so folded up
+      const own = qs.map((q, k) => {
+        const c = { id: 'b' + (++state.n), type: q.type, points: b.points, prompt: q.prompt, done: k !== j };
         if (q.notation) c.notation = JSON.parse(JSON.stringify(q.notation));
         if (q.type === 'choice') Object.assign(c, { options: q.options.slice(), answer: q.answer });
         else Object.assign(c, { answer: q.answer, accept: (q.accept || []).join(', ') });
@@ -495,16 +578,52 @@ WS.builder = (() => {
       msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
-    function addBlock(b) { b.id = 'b' + (++state.n); state.blocks.push(b); save(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); save(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+
+    // Drag-to-reorder cards by their handle (.wb-drag).
+    let dragIdx = null;
+    const clearDrops = () => host.querySelectorAll('.wb-card.drop-top, .wb-card.drop-bottom').forEach(el => el.classList.remove('drop-top', 'drop-bottom'));
+    host.addEventListener('dragstart', e => {
+      const handle = e.target.closest?.('.wb-drag'), card = handle?.closest('.wb-card[data-i]');
+      if (!card || !e.target.closest('.wb-main')) return;
+      dragIdx = Number(card.dataset.i);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(dragIdx));
+      card.classList.add('wb-dragging');
+    });
+    host.addEventListener('dragover', e => {
+      const card = dragIdx !== null && e.target.closest?.('.wb-card[data-i]');
+      if (!card) return;
+      e.preventDefault();
+      const r = card.getBoundingClientRect(), cls = e.clientY > r.top + r.height / 2 ? 'drop-bottom' : 'drop-top';
+      if (Number(card.dataset.i) === dragIdx) { clearDrops(); return; }
+      if (!card.classList.contains(cls)) { clearDrops(); card.classList.add(cls); }
+    });
+    host.addEventListener('dragleave', e => { const main = host.querySelector('.wb-main'); if (main && !main.contains(e.relatedTarget)) clearDrops(); });
+    host.addEventListener('dragend', () => { dragIdx = null; clearDrops(); host.querySelectorAll('.wb-dragging').forEach(x => x.classList.remove('wb-dragging')); });
+    host.addEventListener('drop', e => {
+      const card = dragIdx !== null && e.target.closest?.('.wb-card[data-i]');
+      if (!card) return;
+      e.preventDefault();
+      const from = dragIdx, r = card.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      let to = Number(card.dataset.i) + (after ? 1 : 0);
+      dragIdx = null; clearDrops();
+      if (from === to || from + 1 === to) return;
+      const [moved] = state.blocks.splice(from, 1);
+      if (from < to) to--;
+      state.blocks.splice(to, 0, moved);
+      lastDeleted = null; save(); render();
+    });
 
     host.onclick = e => {
       const t = e.target.closest('[data-a]'); if (!t) return;
       const a = t.dataset.a, i = Number(t.dataset.i), j = Number(t.dataset.j);
-      msg('');
+      if (a !== 'undo-del') msg('');
+      if (a === 'toggle-settings') { settingsOpen = !settingsOpen; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
-        addAll: qs => { qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); save(); render(); },
+        addAll: qs => { lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); save(); render(); },
       })) return;
       if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); return; }
       if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; editing = null; render(); return; }
@@ -536,9 +655,29 @@ WS.builder = (() => {
       if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) });
       else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' });
       else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] });
+      else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); save(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
       else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); save(); render(); }
-      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; save(); render(); }
-      else if (a === 'del') { state.blocks.splice(i, 1); save(); render(); }
+      else if (a === 'dup') {
+        const copy = JSON.parse(JSON.stringify(state.blocks[i]));
+        copy.id = 'b' + (++state.n);
+        state.blocks.splice(i + 1, 0, copy);
+        lastDeleted = null; save(); render();
+        host.querySelector(`.wb-card[data-i="${i + 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        msg('Duplicated part.');
+      }
+      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; lastDeleted = null; save(); render(); }
+      else if (a === 'del') {
+        lastDeleted = { block: JSON.parse(JSON.stringify(state.blocks[i])), index: i };
+        state.blocks.splice(i, 1); save(); render();
+        msg('Part removed. <button type="button" class="wb-link" data-a="undo-del">Undo</button>', false, true);
+      }
+      else if (a === 'undo-del' && lastDeleted) {
+        const at = Math.min(lastDeleted.index, state.blocks.length);
+        state.blocks.splice(at, 0, lastDeleted.block);
+        lastDeleted = null; save(); render();
+        host.querySelector(`.wb-card[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        msg('Restored.');
+      }
       else if (a === 'resample') { const b = state.blocks[i]; seeds[b.id] = (seeds[b.id] || 0) + 1; drawSample(i); }
       else if (a === 'add-music') { state.blocks[i].notation = { clef: 'treble', notes: [], durs: [] }; save(); render(); host.querySelector(`[data-se="${i}"] .se-staff`)?.focus(); }
       else if (a === 'del-music') { delete state.blocks[i].notation; save(); render(); }
@@ -560,22 +699,24 @@ WS.builder = (() => {
         save(); render();
         const card = host.querySelector(`.wb-card[data-i="${i}"]`);
         card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        if (!b.done) card?.querySelector('textarea')?.focus({ preventScroll: true });
+        if (!b.done) card?.querySelector('textarea, input[type="text"]')?.focus({ preventScroll: true });
       }
       else if (a === 'customize') { editing = state.blocks[i].id; render(); host.querySelector('.wb-pal')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       else if (a === 'cust-done') { editing = null; render(); }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); save(); render(); }
       else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; save(); render(); }
       else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { L.removeDraft(draftId); switchTo(L.newId('d'), fresh()); render(); } }
+      else if (a === 'pv-reroll') { pvSeed++; const r = ready(); if (!r.error) showPreview('online', r.sheet); else { msg(r.error, true); revealError(r); } }
       else if (PREVIEW[a]) {
-        const r = ready(); if (r.error) { msg(r.error, true); return; }
+        const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
         showPreview(PREVIEW[a], r.sheet);
       } else if (a === 'close') {
-        host.querySelector('.wb-overlay').hidden = true;
+        host.querySelector('.wb-overlay').hidden = true; pvCtrl = null;
         if (picsChanged) { picsChanged = false; render(); }   // the cards' summaries and Customize follow the switch
       }
       else if (a === 'assign') {
-        const r = ready(); if (r.error) { msg(r.error, true); return; }
+        if (assigning) return;
+        const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
         if (!o.onAssign) { msg('Your worksheet is ready and saved on this device. Assigning it to a class from the Homework tab is the next step.'); return; }
         const sent = {
           title: state.title.trim(), instructions: state.instructions.trim(), perStudent: !!state.perStudent,
@@ -583,22 +724,30 @@ WS.builder = (() => {
           dueAt: state.dueAt ? new Date(state.dueAt).getTime() : null, sheet: r.sheet,
           showAnswers: showFor(state), latePolicy: state.latePolicy, gradePolicy: state.gradePolicy,
         };
-        // onAssign may answer { ok } or { error } (maybe later): show the error, or clear the draft once it is assigned.
-        msg('Assigning…');
-        Promise.resolve(o.onAssign(sent)).then(res => {
-          if (res && res.error) msg(res.error, true);
-          else if (res && res.ok) { L.removeDraft(draftId); switchTo(L.newId('d'), fresh()); render(); msg(res.message || 'Assigned.'); }
-          else msg('');
-        }).catch(() => msg('Could not assign this right now. Check your connection and try again.', true));
+        assigning = true; t.disabled = true; msg('Assigning…');
+        Promise.resolve(o.onAssign(sent)).then(async res => {
+          if (res && res.error) { msg(res.error, true); return; }
+          if (res && res.ok) {
+            L.removeDraft(draftId);
+            await L.flush();
+            if (host.isConnected) { switchTo(L.newId('d'), fresh()); render(); msg(res.message || 'Assigned.'); }
+            if (o.onAssigned) o.onAssigned(res);
+          } else msg('');
+        }).catch(() => msg('Could not assign this right now. Check your connection and try again.', true))
+          .finally(() => { assigning = false; if (host.isConnected) host.querySelector('[data-a="assign"]')?.removeAttribute('disabled'); });
       }
     };
 
     // Typing and choosing change the draft in place. Only things that change the layout redraw.
     const onEdit = e => {
       const el = e.target, i = Number(el.dataset.i), b = state.blocks[i];
+      if (el.dataset.palQ !== undefined) { palQuery = el.value; const list = host.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); return; }
       if (el.dataset.svf !== undefined) { if (e.type === 'change') WS.saved.onPick(el, host); return; }
       if (el.dataset.symq !== undefined) { if (symOpen) { symOpen.q = el.value; WS.symbols.search(host, el.dataset.symq, el.value); } return; }
       if (el.dataset.symto !== undefined) { if (symOpen) symOpen.to = el.value; return; }
+      if (el.dataset.exCap !== undefined && b && b.examples && b.examples[Number(el.dataset.exCap)]) {
+        b.examples[Number(el.dataset.exCap)].caption = el.value; save(); return;
+      }
       if (el.dataset.g !== undefined && b) {            // a question-set option
         if (el.dataset.g === 'count') b.opts.count = Math.max(1, Math.min(30, Math.floor(Number(el.value)) || 1));
         else if (!WS.fieldSet(WS.GEN_FIELDS[b.gen].find(f => f.k === el.dataset.g), b.opts, el.type === 'checkbox' ? el.checked : el.value, el.dataset.v)) {
@@ -612,7 +761,20 @@ WS.builder = (() => {
           paintHint();
         } else if (k === 'option') b.options[Number(el.dataset.j)] = el.value;
         else if (k === 'answer' && b.type === 'choice') b.answer = Number(el.dataset.j);
-        else if (k === 'type') { if (e.type === 'change') { b.type = el.value; if (b.type !== 'choice') b.answer = ''; else { b.answer = 0; b.options = b.options && b.options.length ? b.options : ['', '', '', '']; } save(); render(); return; } }
+        else if (k === 'type') {
+          if (e.type === 'change') {
+            const prev = b.type, prevAns = prev === 'choice' ? String((b.options || [])[b.answer] || '').trim() : String(b.answer || '').trim();
+            b.type = el.value;
+            if (b.type === 'choice') {
+              b.options = b.options && b.options.length ? b.options : ['', '', '', ''];
+              if (prev !== 'choice' && prevAns && !b.options.some(x => String(x).trim().toLowerCase() === prevAns.toLowerCase())) {
+                const emp = b.options.findIndex(x => !String(x).trim()), putAt = emp >= 0 ? emp : 0;
+                b.options[putAt] = prevAns; b.answer = putAt;
+              } else b.answer = Number.isInteger(b.answer) && b.answer >= 0 && b.answer < b.options.length ? b.answer : 0;
+            } else b.answer = prevAns;
+            save(); render(); return;
+          }
+        }
         else if (k === 'points') b.points = Math.max(1, Math.min(10, Math.floor(Number(el.value)) || 1));
         else b[k] = el.value;
       } else return;

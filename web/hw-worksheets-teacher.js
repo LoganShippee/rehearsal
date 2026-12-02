@@ -90,10 +90,11 @@
       onAssign: async payload => {
         const res = await c.api.createWorksheet(c.S_STATE.selectedClassId, payload);
         if (!res?.ok) return { error: res?.error || 'Could not assign this worksheet.' };
-        m.close(); c.showToast('Worksheet assigned. Students will see it in their homework.');
+        c.showToast('Worksheet assigned. Students will see it in their homework.');
         await c.reload();
         return { ok: true };
       },
+      onAssigned: () => m.close(),
     });
   }
 

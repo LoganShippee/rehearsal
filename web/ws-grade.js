@@ -5,12 +5,12 @@ var WS = globalThis.WS || (globalThis.WS = {});
 
 // One question: is the answer right? `ans` is what the student gave (choice: the option number; others: text).
 WS.gradeBlock = (b, ans) => {
-  if (ans == null || ans === '') return false;
-  if (b.type === 'choice') return Number(ans) === b.answer;
+  if (ans == null || String(ans).trim() === '') return false;
+  if (b.type === 'choice') { const n = Number(ans); return Number.isInteger(n) && n === b.answer; }
   if (b.type === 'noteName' || b.type === 'text') {
     const accepted = [b.answer].concat(b.accept || []);
-    // Note names keep their spelling (F# is not Gb); plain text ignores capitals and extra spaces.
-    const clean = b.type === 'text' ? s => String(s).trim().replace(/\s+/g, ' ').toLowerCase() : WS.norm;
+    // Note names keep their spelling (F# is not Gb); plain text normalizes accidental glyphs, case and spacing.
+    const clean = b.type === 'text' ? s => String(s).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, '').replace(/\s+/g, ' ').toLowerCase() : WS.norm;
     return accepted.some(a => clean(a) === clean(ans));
   }
   return false;

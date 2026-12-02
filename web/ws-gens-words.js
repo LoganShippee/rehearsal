@@ -104,8 +104,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
     return fill(o, 6, i => {
       const kind = kinds[i % kinds.length];
       if (kind === 'family') {
-        const [name, fam] = r.pick(INST);
-        return K.choice(r, 'Which instrument family is the ' + name + ' in?', fam, ['Woodwind', 'Brass', 'Strings', 'Percussion'], { explain: 'The ' + name + ' is ' + a(fam) + fam.toLowerCase() + ' instrument.' });
+        const [name, fam] = r.pick(INST), adj = fam === 'Strings' ? 'string' : fam.toLowerCase();
+        return K.choice(r, 'Which instrument family is the ' + name + ' in?', fam, ['Woodwind', 'Brass', 'Strings', 'Percussion'], { explain: 'The ' + name + ' is ' + a(adj) + adj + ' instrument.' });
       }
       if (kind === 'clef') {
         const [name, , clef] = r.pick(INST.filter(x => x[2]));

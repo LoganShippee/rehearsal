@@ -39,7 +39,7 @@ WS.symbols = (() => {
       ['Tie', 'E1FD', 'slur'], ['Slash notehead', 'E101', 'rhythm slash'], ['X notehead', 'E0A9', 'cross ghost percussion spoken'],
     ]],
     ['Rests', [
-      ['Whole rest', 'E4E3', 'semibreve'], ['Half rest', 'E4E4', 'minim'], ['Quarter rest', 'E4E5', 'crotchet'],
+      ['Whole rest', 'E4F4', 'semibreve'], ['Half rest', 'E4F5', 'minim'], ['Quarter rest', 'E4E5', 'crotchet'],
       ['Eighth rest', 'E4E6', 'quaver 8th'], ['Sixteenth rest', 'E4E7', 'semiquaver 16th'],
     ]],
     ['Sharps and flats', [

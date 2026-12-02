@@ -50,7 +50,15 @@ const CHECK = {
     const durs = q.notation.durs, top = Number(q.notation.time.split('/')[0]);
     ok(total16(durs) === top * 4, 'counting: measure is not full: ' + durs);
     const words = []; let at = 0;
-    durs.forEach(d => { if (!d.includes('r')) words.push(at % 4 ? ['', 'e', '+', 'a'][at % 4] : String(at / 4 + 1)); at += len16(d); });
+    durs.forEach(d => {
+      const len = len16(d);
+      if (d.includes('r')) {
+        for (let b = Math.ceil((at - 1e-6) / 4); b < (at + len - 1e-6) / 4; b++) words.push('(' + (b + 1) + ')');
+      } else {
+        words.push(at % 4 ? ['', 'e', '+', 'a'][at % 4] : String(at / 4 + 1));
+      }
+      at += len;
+    });
     onlyRight(q, s => s === words.join(' '), 'counting');
   },
   timeSigs(q) {

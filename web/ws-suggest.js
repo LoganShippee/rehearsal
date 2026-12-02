@@ -103,10 +103,16 @@ WS.suggest = (() => {
     return s ? S.group(s.group).filter(x => x !== s).map(x => x.name) : null;
   }
 
-  function wrongsFor(a) {
+  function wrongsFor(a, b) {
     const fam = FAMILIES.find(f => f.some(s => low(s) === low(a)));
     const iv = INTERVALS.includes(a.trim()) ? INTERVALS : null;   // unique() below takes out the answer itself (m3, not M3)
-    const got = fromSymbols(a) || fromTerms(a) || noteNames(a) || keys(a) || iv || numbers(a) || fam;
+    const hasDynSym = b && WS.symbols && WS.symbols.about && WS.symbols.parts(b.symbols || '').some(ch => WS.symbols.about(ch)?.group === 'Dynamics');
+    const dynCtx = b && (hasDynSym || /\b(dynamic|loud|soft|forte|piano|volume|term|symbol|mean|marking|italic)\b/i.test(b.prompt || ''));
+    const noteCtx = b && /\b(note|pitch|staff|clef|line|space|enharmonic|tonic|root)\b/i.test(b.prompt || '');
+    const isUpperNote = /^[A-G]([#b♯♭])?$/.test(a.trim());
+    const got = fromSymbols(a)
+      || ((isUpperNote || noteCtx) && !dynCtx ? noteNames(a) || fromTerms(a) : fromTerms(a) || noteNames(a))
+      || keys(a) || iv || numbers(a) || fam;
     const list = got ? unique(a, styleLike(a, got)) : [];
     return list.length ? list : null;
   }
@@ -119,7 +125,7 @@ WS.suggest = (() => {
       if (!c) return { need: 'answer' };
       right = filled = S.about(c).name;
     }
-    const wrongs = wrongsFor(right);
+    const wrongs = wrongsFor(right, b);
     if (!wrongs) return null;
     // same(x, y): whether two choices count as the same answer (m3 and M3 don't), for checking typed choices.
     const k = s => caseMatters(right) ? String(s).trim() : low(s);

@@ -11,12 +11,13 @@ WS.print = (() => {
   const LETTER = i => String.fromCharCode(65 + i);
   const answerOf = q => (q.type === 'choice' ? LETTER(q.answer) + '. ' + q.options[q.answer] : q.answer);
 
-  // Version B of a sheet with no question sets would be identical, so its choices are shuffled instead.
+  // Version B of a sheet shuffles choices on the teacher's own MCQ blocks, even when mixed with question sets.
   function version(sheet, v) {
     const qs = WS.expand(sheet, 'print-' + v);
-    if (v === 'A' || sheet.blocks.some(b => b.type === 'gen')) return qs;
+    if (v === 'A') return qs;
+    const genIds = new Set((sheet.blocks || []).filter(b => b.type === 'gen').map(b => b.id));
     return qs.map(q => {
-      if (q.type !== 'choice') return q;
+      if (q.type !== 'choice' || genIds.has(String(q.id).split('.')[0])) return q;
       const order = WS.rng('B:' + q.id).shuffle(q.options.map((_, i) => i));
       return Object.assign({}, q, { options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) });
     });
@@ -39,7 +40,8 @@ WS.print = (() => {
     const fs = {}; Object.keys(L.fs || {}).forEach(k => { if (ok(keyOf(k)) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
     return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
       size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
-      restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))] };
+      restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
+      ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false };
   }
   // Each question's printed number. Numbering starts again at 1 on any question the teacher marked
   // (a new section such as "Part B"), and the answer key uses the same numbers.
@@ -202,13 +204,13 @@ WS.print = (() => {
     const hasGen = o.sheet.blocks.some(b => b.type === 'gen'), n = WS.expand(o.sheet, 'print-A').length;
     let L = layoutFor(o.layout, n);
     box.innerHTML = `<div class="wsp-opts">
-      <label class="wb-f">Versions <select data-p="ab"><option value="">One version</option><option value="1">A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
+      <label class="wb-f">Versions <select data-p="ab"><option value="" ${!L.ab ? 'selected' : ''}>One version</option><option value="1" ${L.ab ? 'selected' : ''}>A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
       <label class="wb-f">Columns <select data-p="cols">${[1, 2, 3].map(c => `<option ${c === L.cols ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label class="wb-f">Question width <select data-p="fit">${Object.keys(FIT).map(s => `<option value="${s}" ${s === L.fit ? 'selected' : ''}>${FIT[s]}</option>`).join('')}</select></label>
       <label class="wb-f">Space to work <select data-p="space">${Object.keys(SPACE).map(s => `<option value="${s}" ${s === L.space ? 'selected' : ''}>${SPACE[s]}</option>`).join('')}</select></label>
       <label class="wb-f">Text size <select data-p="size">${Object.keys(SIZE).map(s => `<option value="${s}" ${s === L.size ? 'selected' : ''}>${SIZE[s][0]}</option>`).join('')}</select></label>
-      <label class="wb-f"><input type="checkbox" data-p="key" checked> Answer key page</label>
-      <label class="wb-f"><input type="checkbox" data-p="name" checked> Name and date lines</label>
+      <label class="wb-f"><input type="checkbox" data-p="key" ${L.key ? 'checked' : ''}> Answer key page</label>
+      <label class="wb-f"><input type="checkbox" data-p="name" ${L.nameLine ? 'checked' : ''}> Name and date lines</label>
       <button type="button" class="ws-btn" data-p="add-text">+ Add text</button>
       <button type="button" class="ws-btn primary" data-p="print">Print…</button></div>
       <p class="wb-hint">Drag a question to move it, or point at it for more choices. <button type="button" class="wb-link" data-p="reset">Undo all layout changes</button> · To make a PDF, choose “Save as PDF” in the print window.</p>
@@ -253,6 +255,9 @@ WS.print = (() => {
       if (p === 'cols') { L.cols = Number(e.target.value); keep(); }
       else if (p === 'space' || p === 'size') { L[p] = e.target.value; keep(); }
       else if (p === 'fit') { L.fit = e.target.value; L.width = {}; keep(); }   // one choice for every question
+      else if (p === 'ab') { L.ab = !!e.target.value; keep(); }
+      else if (p === 'key') { L.key = e.target.checked; keep(); }
+      else if (p === 'name') { L.nameLine = e.target.checked; keep(); }
       else if (p) show();
     };
     box.onclick = e => {
@@ -355,10 +360,23 @@ WS.print = (() => {
       try { WS.draw(box, q.notation, { width: W - 2 * pad }); staff = await svgImage(box.querySelector('svg')); } finally { box.remove(); }
     }
     const probe = document.createElement('canvas').getContext('2d'); probe.font = font;
-    const lines = wrap(probe, WS.show(q.prompt || ''), W - 2 * pad);
-    const choices = q.options && q.options.length ? q.options.map((t, i) => LETTER(i) + '. ' + WS.show(t)).join('     ') : '';
-    const sw = staff ? Math.min(W - 2 * pad, staff.width) : 0, sh = staff ? staff.height * sw / staff.width : 0;
-    const H = pad + lines.length * 28 + (syms ? 80 : 0) + (staff ? sh + 12 : 0) + (choices ? 36 : 0) + pad;
+    const maxLineW = W - 2 * pad;
+    const lines = wrap(probe, WS.show(q.prompt || ''), maxLineW);
+    const choiceLines = [];
+    if (q.options && q.options.length) {
+      let row = '';
+      q.options.forEach((t, i) => {
+        const item = LETTER(i) + '. ' + WS.show(t), joined = row ? row + '     ' + item : item;
+        if (probe.measureText(joined).width <= maxLineW) { row = joined; return; }
+        if (row) choiceLines.push(row);
+        const wrapped = wrap(probe, item, maxLineW);
+        choiceLines.push(...wrapped.slice(0, -1));
+        row = wrapped[wrapped.length - 1] || '';
+      });
+      if (row) choiceLines.push(row);
+    }
+    const sw = staff ? Math.min(maxLineW, staff.width) : 0, sh = staff ? staff.height * sw / staff.width : 0;
+    const H = pad + lines.length * 28 + (syms ? 80 : 0) + (staff ? sh + 12 : 0) + (choiceLines.length ? 8 + choiceLines.length * 28 : 0) + pad;
     const c = document.createElement('canvas'); c.width = W * scale; c.height = H * scale;
     const ctx = c.getContext('2d'); ctx.scale(scale, scale);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#111'; ctx.font = font; ctx.textBaseline = 'top';
@@ -371,7 +389,7 @@ WS.print = (() => {
       ctx.font = font; ctx.textBaseline = 'top'; y += 80;
     }
     if (staff) { ctx.drawImage(staff, pad, y + 4, sw, sh); y += sh + 12; }
-    if (choices) ctx.fillText(choices, pad, y + 6);
+    if (choiceLines.length) { y += 6; choiceLines.forEach(l => { ctx.fillText(l, pad, y); y += 28; }); }
     return new Promise(ok => c.toBlob(ok, 'image/png'));
   }
   function copyImage(q) {

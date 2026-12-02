@@ -9,6 +9,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
 WS.saved = (() => {
   const MAX_FOLDERS = 40, MAX_QS = 200, MAX_NAME = 60;
   const esc = s => WS.esc(s);
+  const TYPE_TAG = { choice: 'MCQ', noteName: 'Note', text: 'Text' };
+  let editAt = null, moveAt = null;   // { fId, j } for inline prompt edit or move-to-folder
   // Only the parts that make up the question, so the saved copy has nothing tied to one worksheet.
   const FIELDS = ['type', 'points', 'prompt', 'options', 'answer', 'accept', 'notation', 'symbols'];
 
@@ -18,15 +20,36 @@ WS.saved = (() => {
   const store = f => WS.library.putFolder(f);
   const copyOf = b => JSON.parse(JSON.stringify(FIELDS.reduce((o, k) => (b[k] !== undefined && (o[k] = b[k]), o), {})));
   const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, MAX_NAME);
+  const qBadge = q => (TYPE_TAG[q.type] || 'Q') + (q.notation || q.symbols ? ' ♪' : '');
+  const qMatches = (q, qStr) => ((q.prompt || '') + ' ' + (q.type === 'choice' ? (q.options || []).join(' ') : (q.answer || ''))).toLowerCase().includes(qStr);
 
   // The folders in the Add menu: each opens to its questions; a click adds one, "Add all" adds the folder.
-  function paletteHTML(open) {
-    const d = load();
+  function paletteHTML(open, query = '') {
+    const d = load(), qStr = String(query || '').trim().toLowerCase();
     if (!d.folders.length) return '';
-    return `<details class="wb-group wb-saved" data-grp="saved"${open.has('saved') ? ' open' : ''}><summary>My saved questions <span>${d.folders.length}</span></summary>
-      ${d.folders.map(f => `<details class="wb-folder" data-grp="f${f.id}"${open.has('f' + f.id) ? ' open' : ''}><summary>📁 ${esc(f.name)} <span>${f.qs.length}</span></summary>
-        ${f.qs.map((q, j) => `<div class="wb-sq"><button type="button" class="wb-sq-add" data-a="sv-add" data-f="${f.id}" data-j="${j}" title="Add this question">+ ${esc(WS.show(q.prompt))}</button><button type="button" class="wb-ic danger" data-a="sv-del" data-f="${f.id}" data-j="${j}" aria-label="Remove from folder" title="Remove from folder">✕</button></div>`).join('') || '<div class="wb-hint">Empty folder.</div>'}
-        <div class="wb-folder-tools">${f.qs.length > 1 ? `<button type="button" class="wb-link" data-a="sv-all" data-f="${f.id}">Add all ${f.qs.length}</button>` : ''}<button type="button" class="wb-link" data-a="sv-rename" data-f="${f.id}">Rename</button><button type="button" class="wb-link danger" data-a="sv-rmf" data-f="${f.id}">Delete folder</button></div>
+    const vis = d.folders.map(f => {
+      const fMatch = !qStr || f.name.toLowerCase().includes(qStr);
+      const items = f.qs.map((q, j) => ({ q, j })).filter(x => fMatch || qMatches(x.q, qStr));
+      return { f, items };
+    }).filter(x => !qStr || x.items.length || x.f.name.toLowerCase().includes(qStr));
+    if (!vis.length) return '';
+    const same = (a, f, j) => a && String(a.fId) === String(f.id) && a.j === j;
+    const rowHTML = (f, q, j) => {
+      const editing = same(editAt, f, j), moving = same(moveAt, f, j);
+      const btns = `<button type="button" class="wb-ic" data-a="sv-edit" data-f="${f.id}" data-j="${j}" aria-label="Edit saved question" title="Edit prompt">✎</button>` +
+        (d.folders.length > 1 ? `<button type="button" class="wb-ic" data-a="sv-move" data-f="${f.id}" data-j="${j}" aria-label="Move to folder" title="Move to folder">⇄</button>` : '') +
+        `<button type="button" class="wb-ic danger" data-a="sv-del" data-f="${f.id}" data-j="${j}" aria-label="Remove from folder" title="Remove from folder">✕</button>`;
+      const sub = editing
+        ? `<div class="wb-sq-inline"><input type="text" data-sved="prompt" value="${esc(q.prompt || '')}" placeholder="Question text"><div class="wb-sq-acts"><button type="button" class="ws-btn primary" data-a="sv-edit-save" data-f="${f.id}" data-j="${j}">Save</button><button type="button" class="wb-link" data-a="sv-inline-cancel">Cancel</button></div></div>`
+        : moving
+          ? `<div class="wb-sq-inline"><select data-svmv="${f.id}:${j}">${d.folders.filter(x => String(x.id) !== String(f.id)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div class="wb-sq-acts"><button type="button" class="ws-btn primary" data-a="sv-move-go" data-f="${f.id}" data-j="${j}">Move</button><button type="button" class="wb-link" data-a="sv-inline-cancel">Cancel</button></div></div>`
+          : '';
+      return `<div class="wb-sq"><button type="button" class="wb-sq-add" data-a="sv-add" data-f="${f.id}" data-j="${j}" title="${esc(WS.show(q.prompt))}">+ ${esc(WS.show(q.prompt))} <span class="wb-sq-tag">${esc(qBadge(q))}</span></button>${btns}</div>${sub}`;
+    };
+    return `<details class="wb-group wb-saved" data-grp="saved"${open.has('saved') || qStr ? ' open' : ''}><summary>My saved questions <span>${d.folders.length}</span></summary>
+      ${vis.map(({ f, items }) => `<details class="wb-folder" data-grp="f${f.id}"${open.has('f' + f.id) || qStr ? ' open' : ''}><summary>📁 ${esc(f.name)} <span>${f.qs.length}</span></summary>
+        ${items.map(({ q, j }) => rowHTML(f, q, j)).join('') || '<div class="wb-hint">Empty folder.</div>'}
+        <div class="wb-folder-tools">${f.qs.length > 1 && !qStr ? `<button type="button" class="wb-link" data-a="sv-all" data-f="${f.id}">Add all ${f.qs.length}</button>` : ''}<button type="button" class="wb-link" data-a="sv-rename" data-f="${f.id}">Rename</button><button type="button" class="wb-link danger" data-a="sv-rmf" data-f="${f.id}">Delete folder</button></div>
       </details>`).join('')}</details>`;
   }
 
@@ -69,10 +92,22 @@ WS.saved = (() => {
       if (!store(to)) { api.msg('Could not save here. This device may be out of space.', true); return true; }
       api.cancel(); api.render(); api.msg(`Saved to "${to.name}".`);
     } else if (a === 'sv-cancel') { api.cancel(); api.render(); }
+    else if (a === 'sv-inline-cancel') { editAt = moveAt = null; api.render(); }
     else if (!f) return true;                      // the folder is gone (deleted in another tab)
     else if (a === 'sv-add' && f.qs[j]) api.add(copyOf(f.qs[j]));
     else if (a === 'sv-all') { api.addAll(f.qs.map(copyOf)); api.msg(`Added ${f.qs.length} questions from "${f.name}".`); }
-    else if (a === 'sv-del' && f.qs[j]) { f.qs.splice(j, 1); store(f); api.render(); }
+    else if (a === 'sv-edit' && f.qs[j]) { editAt = { fId: f.id, j }; moveAt = null; api.render(); host.querySelector('[data-sved="prompt"]')?.focus(); }
+    else if (a === 'sv-edit-save' && f.qs[j]) {
+      const p = String(host.querySelector('[data-sved="prompt"]')?.value || '').trim();
+      if (!p) { api.msg('Type the question before saving it.', true); return true; }
+      f.qs[j].prompt = p; editAt = null; store(f); api.render(); api.msg('Updated saved question.');
+    } else if (a === 'sv-move' && f.qs[j]) { moveAt = { fId: f.id, j }; editAt = null; api.render(); }
+    else if (a === 'sv-move-go' && f.qs[j]) {
+      const sel = host.querySelector(`[data-svmv="${f.id}:${j}"]`), to = sel && folder(d, sel.value);
+      if (!to || String(to.id) === String(f.id)) { moveAt = null; api.render(); return true; }
+      if (to.qs.length >= MAX_QS) { api.msg(`A folder holds up to ${MAX_QS} questions.`, true); return true; }
+      to.qs.push(f.qs.splice(j, 1)[0]); moveAt = null; store(f); store(to); api.render(); api.msg(`Moved to "${to.name}".`);
+    } else if (a === 'sv-del' && f.qs[j]) { editAt = moveAt = null; f.qs.splice(j, 1); store(f); api.render(); }
     else if (a === 'sv-rename') {
       const name = cleanName(window.prompt('New name for this folder:', f.name));
       if (name) { f.name = name; store(f); api.render(); }

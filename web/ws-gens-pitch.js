@@ -47,7 +47,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
       }
       const right = kind === 'number' ? String(d + 1) : syl[d], all = (kind === 'number' ? ['1', '2', '3', '4', '5', '6', '7'] : syl).slice(0, n);
       return K.choice(r, 'In ' + key + ', which ' + (kind === 'number' ? 'scale degree' : 'solfège syllable') + ' is this note?', right, all,
-        { notation: { clef, keySig: WS.keyOf(f, false), notes: [[note]] }, explain: WS.name(note) + ' is degree ' + (d + 1) + ' (' + syl[d].toLowerCase() + ') in ' + key + (la ? ', where ' + WS.name(sc[0]) + ' is la' : '') + '.' });
+        { notation: { clef, keySig: WS.keyOf(f, false), notes: [[note]] }, explain: WS.name(note) + ' is degree ' + (d + 1) + (minor && !la ? '' : ' (' + syl[d].toLowerCase() + ')') + ' in ' + key + (la ? ', where ' + WS.name(sc[0]) + ' is la' : '') + '.' });
     });
   }
 

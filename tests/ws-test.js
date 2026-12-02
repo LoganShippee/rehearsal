@@ -133,6 +133,9 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
     { id: 'c', type: 'text', answer: 'Allegro', accept: ['allegro'] },
   ];
   check(WS.gradeBlock(blocks[0], 2) && WS.gradeBlock(blocks[0], '2') && !WS.gradeBlock(blocks[0], 1) && !WS.gradeBlock(blocks[0], null), 'choice grading');
+  check(!WS.gradeBlock({ type: 'choice', options: ['a', 'b'], answer: 0 }, '   '), 'blank whitespace does not grade as choice 0');
+  check(WS.norm('F♮') === 'F' && WS.norm('B𝄫') === 'Bbb', 'WS.norm handles natural and double-flat glyphs');
+  check(WS.gradeBlock({ type: 'text', answer: 'F♯ major' }, 'F# major'), 'text grading normalizes sharp/flat glyphs');
   check(WS.gradeBlock(blocks[1], 'f#') && WS.gradeBlock(blocks[1], 'F♯') && !WS.gradeBlock(blocks[1], 'Gb') && !WS.gradeBlock(blocks[1], 'F'), 'spelling matters: F# is not Gb');
   const g = WS.gradeSheet(blocks, { a: 2, b: 'Gb', c: 'ALLEGRO' });
   check(g.earned === 3 && g.possible === 4 && g.pct === 75, 'sheet score uses points: ' + J(g));
@@ -147,10 +150,10 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258,
     // The rhythm sets changed in wording and staff only (4/4 wording, one-line rhythm staff), and scale degrees, Roman
     // numerals and cadences gained a key signature on the staff; prompts, options and answers are unchanged.
-    // Beats "total" then dropped "In 4/4 time" (its rhythms are any length): wording only, same options and answers.
-    noteValues: 1926631835, beats: 2045148004, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
+    // Beats "total" then dropped "In 4/4 time"; next, beats excluded off-beat qd/mid-bar hd fills, and instruments fixed "a string instrument".
+    noteValues: 1926631835, beats: 4270860794, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
     relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
-    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 1599306306, transposition: 1763455214, voices: 1672155580 };
+    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 2030131176, transposition: 1763455214, voices: 1672155580 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: { count: 12 } }] }, 'frozen-1')));
     check(FROZEN[g] !== undefined, `generator ${g} has a frozen fingerprint (add it to FROZEN)`);
@@ -158,8 +161,9 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   }
   // Again with every option turned on, so a change to how options are handled is caught too.
   const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8], pics: true };
+  // scaleDegrees updated its minor-key explanation to omit major-mode solfege syllables when la-based minor is off.
   const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
-    noteValues: 1503810392, beats: 932558248, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 4216979636, scales: 798317830,
+    noteValues: 1503810392, beats: 2709565072, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 2904835596, scales: 798317830,
     relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
     roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794, voices: 909322957 };
   for (const g of Object.keys(WS.GENS)) {

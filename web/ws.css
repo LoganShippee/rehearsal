@@ -35,7 +35,8 @@
 .ws-opts select { padding: 5px 8px; border: 1px solid var(--e-line); border-radius: 6px; background: var(--e-panel); }
 
 /* worksheet */
-.ws-title { font-size: 18px; margin: 0 0 12px; }
+.ws-title { font-size: 18px; margin: 0 0 8px; }
+.ws-instr { margin: 0 0 12px; color: var(--e-muted); font-size: 14px; font-style: italic; }
 /* Short questions sit two across when there's room (a laptop, an iPad held sideways); a phone shows one column.
    Long ones (.wide: lots of notes, a long question or long choices) take the full row. */
 .ws-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(300px, calc((100% - 10px) / 2))), 1fr)); gap: 10px; }   /* never more than 2 across */
@@ -72,6 +73,8 @@
 .ws-letter, .ws-acc { min-width: 44px; padding: 10px; font-weight: 600; }
 .ws-notepad { display: flex; flex-direction: column; gap: 8px; }
 .ws-choice.on, .ws-letter.on, .ws-acc.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.ws-choice.ws-key-right { border-color: var(--e-ok); box-shadow: inset 0 0 0 1px var(--e-ok); font-weight: 600; }
+.ws-key-ans { margin-top: 6px; padding: 5px 8px; border-radius: 6px; background: var(--e-soft); color: var(--e-ok); font-size: 13px; }
 .ws-yours { color: var(--e-muted); font-size: 14px; }
 .ws-yours b { color: var(--e-text); font-size: 16px; }
 .ws-text { width: 100%; max-width: 320px; padding: 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); }

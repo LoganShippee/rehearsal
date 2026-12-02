@@ -90,7 +90,7 @@ WS.staffEdit = (() => {
       for (let s = TOP[nt.clef] - 10; s >= d; s -= 2) { const ly = st.top + (TOP[nt.clef] - s) * st.gap / 2; el('line', { x1: x - 10, x2: x + 10, y1: ly, y2: ly, stroke: '#3b6cf6', 'stroke-width': 1.2, opacity: 0.6 }); }
       el('ellipse', { cx: x, cy: y, rx: 6, ry: 4.3, transform: `rotate(-20 ${x} ${y})`, fill: '#3b6cf6', opacity: 0.45 });
       const n = fromDia(d), label = el('text', { x: x + 11, y: y + 4, 'font-size': 11, 'font-family': 'sans-serif', fill: '#3b6cf6' });
-      label.textContent = n.l + n.oct;
+      label.textContent = WS.show(WS.name(n)) + n.oct;
       h.svg.appendChild(g);
     });
     staff.addEventListener('pointerleave', ghostOff);
@@ -101,7 +101,7 @@ WS.staffEdit = (() => {
       keep();
       if (h.near >= 0 && e.shiftKey && !nt.durs[h.near].includes('r')) {            // shift-click: stack a chord note
         const g = nt.notes[h.near];
-        if (g.length < 6 && !g.some(n => dia(n) === h.d)) g.push(fromDia(h.d));
+        if (g.length < 6 && !g.some(n => dia(n) === h.d)) { g.push(fromDia(h.d)); g.sort((a, b) => dia(a) - dia(b)); }
         sel = h.near;
       } else if (h.near >= 0 && h.near !== sel) { undo.pop(); sel = h.near; draw(); return; }
       else if (h.near >= 0) { nt.notes[sel] = [fromDia(h.d)]; nt.durs[sel] = nt.durs[sel].replace('r', ''); }
@@ -134,7 +134,12 @@ WS.staffEdit = (() => {
     };
     const move = step => {
       if (sel < 0 || nt.durs[sel].includes('r')) return; keep();
-      nt.notes[sel] = nt.notes[sel].map(n => Object.assign(fromDia(Math.max(LOW, Math.min(HIGH, dia(n) + step))), { acc: n.acc }));
+      nt.notes[sel] = nt.notes[sel].map(n => {
+        const custom = n.acc !== WS.keyAcc(nt.keySig, n.l);
+        const next = fromDia(Math.max(LOW, Math.min(HIGH, dia(n) + step)));
+        if (custom) next.acc = n.acc;
+        return next;
+      });
       changed();
     };
     const del = () => {

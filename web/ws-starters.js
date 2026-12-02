@@ -18,13 +18,13 @@ WS.starters = (() => {
     { k: 'note-values', group: 'Rhythm', title: 'Note and rest values', blurb: 'Name notes and rests and how many beats they get.',
       parts: [['noteValues', { count: 8, rests: true }], ['beats', { count: 4, kinds: ['total'] }]] },
     { k: 'counting-44', group: 'Rhythm', title: 'Counting in 4/4', blurb: 'Match rhythms to their counts, then finish measures.',
-      parts: [['counting', { count: 6, time: '4/4' }], ['beats', { count: 4, kinds: ['finish'] }]] },
+      parts: [['counting', { count: 6, time: '4/4' }], ['beats', { count: 4, kinds: ['finish'], time: '4/4' }]] },
     { k: 'time-sigs', group: 'Rhythm', title: 'Time signatures', blurb: 'What the numbers mean and which one fits.',
       parts: [['timeSigs', { count: 6 }], ['counting', { count: 4, time: 'mixed' }]] },
     { k: 'major-keys', group: 'Keys and scales', title: 'Major key signatures', blurb: 'Every major key, by name and by number of sharps or flats.',
       parts: [['keySigs', { count: 10, maxAccidentals: 7 }], ['circle', { count: 4, kinds: ['order'] }]] },
     { k: 'minor-keys', group: 'Keys and scales', title: 'Minor keys and relative keys', blurb: 'Minor key signatures with their relative majors.',
-      parts: [['keySigs', { count: 6, minor: true, kinds: ['key'] }], ['relKeys', { count: 6 }]] },
+      parts: [['keySigs', { count: 6, minor: true, kinds: ['key'] }], ['relKeys', { count: 6, kinds: ['relative'] }]] },
     { k: 'major-scales', group: 'Keys and scales', title: 'Major scales', blurb: 'Name and spell major scales, plus scale degrees.',
       parts: [['scales', { count: 6, forms: ['major'] }], ['scaleDegrees', { count: 6, kinds: ['note', 'number'] }]] },
     { k: 'circle', group: 'Keys and scales', title: 'Circle of fifths', blurb: 'Next key around the circle and the order of sharps and flats.',
@@ -97,10 +97,11 @@ WS.starters = (() => {
   }
 
   // open = the builder's set of open groups, so a redraw keeps them open.
-  function listHTML(open) {
-    const esc = WS.esc, groups = {};
-    list().forEach(s => (groups[s.group] ||= []).push(s));
-    return Object.keys(groups).map(g => `<details class="wb-group" data-grp="st-${esc(g)}"${open && open.has('st-' + g) ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
+  function listHTML(open, query = '') {
+    const esc = WS.esc, groups = {}, qStr = String(query || '').trim().toLowerCase();
+    const match = s => !qStr || (s.title + ' ' + s.blurb + ' ' + s.group).toLowerCase().includes(qStr);
+    list().filter(match).forEach(s => (groups[s.group] ||= []).push(s));
+    return Object.keys(groups).map(g => `<details class="wb-group" data-grp="st-${esc(g)}"${(open && open.has('st-' + g)) || qStr ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
       ${groups[g].map(s => `<button type="button" class="wb-add" data-a="starter" data-k="${esc(s.k)}"><b>${esc(s.title)}</b><span>${esc(s.blurb)}</span></button>`).join('')}</details>`).join('');
   }
 
