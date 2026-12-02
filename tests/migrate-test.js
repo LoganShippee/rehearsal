@@ -15,9 +15,9 @@ if (a < 0 || b < 0) throw new Error('migrate-test: could not find the data secti
 const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 const pad = n => String(n).padStart(2, '0');
 const dateKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-// the real toolbar order, read from app.js so it can't drift
-const dockLine = src.match(/^const DOCK_DEFAULT = (\[[^\]]*\]);/m);
-if (!dockLine) throw new Error('migrate-test: could not find DOCK_DEFAULT in app.js');
+// the real toolbar order, read from dock.js (next to app.js) so it can't drift
+const dockLine = readFile(APP.replace(/app\.js$/, 'dock.js')).match(/^const DOCK_DEFAULT = (\[[^\]]*\]);/m);
+if (!dockLine) throw new Error('migrate-test: could not find DOCK_DEFAULT in dock.js');
 const DOCK_DEFAULT = JSON.parse(dockLine[1].replace(/'/g, '"'));
 const { migrate, sampleData } = new Function('uid', 'pad', 'dateKey', 'DOCK_DEFAULT',
   src.slice(a, b) + '\nreturn { migrate, sampleData };')(uid, pad, dateKey, DOCK_DEFAULT);
