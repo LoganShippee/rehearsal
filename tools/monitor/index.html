@@ -262,7 +262,7 @@
       ["Students active in last 24 hours", num(db.students_1d)],
       ["Students active in last 7 days", num(db.students_7d)],
       ["Students active in last 30 days", num(db.students_30d)],
-      ["Students who never signed in", num(db.students_never)],
+      ["Students not signed in for 5+ weeks (or never)", num(db.students_idle)],
       ["Homework turned in (all time)", num(db.submissions_total)],
       ["Homework turned in (last 30 days)", num(db.submissions_30d)],
       ["Last homework turned in", timeAgo(db.last_submission_at)],
@@ -395,11 +395,13 @@
     box.appendChild(dataTable(rows, [
       ["Email", function (r) { return r.email || "–"; }],
       ["Name", function (r) { return r.name || "–"; }],
-      ["Last active", function (r) { return r.last_seen_at ? timeAgo(r.last_seen_at) : "Never"; }],
+      // Signing up always makes a session, and old sessions are deleted about 5 weeks after
+      // the last visit, so a teacher with no session was last here over 5 weeks ago.
+      ["Last active", function (r) { return r.last_seen_at ? timeAgo(r.last_seen_at) : "Over 5 weeks ago"; }],
       ["Signed up", function (r) { return dateText(r.created_at); }],
       ["Plan", planText],
       ["Beta code", function (r) { return r.beta_code ? (r.beta_label || "No label") + " (" + r.beta_code + ")" : "–"; }],
-      ["Device", function (r) { return r.platform || "–"; }],
+      ["Device", function (r) { return (r.platform && r.platform !== "Unknown") ? r.platform : "–"; }],
       ["Classes", function (r) { return num(r.classes); }, true],
       ["Students", function (r) { return num(r.students); }, true],
       ["Active students (7 days)", function (r) { return num(r.students_7d); }, true],
@@ -498,15 +500,23 @@
     box.appendChild(statTiles(usageItems(db)));
   }
 
+  // Each card draws on its own, so a mistake in one card can't blank the rest.
+  var CARDS = [
+    ["status", renderStatus], ["usage", renderUsage], ["beta", renderBeta],
+    ["teachers", renderTeachers], ["betacodes", renderBetaCodes], ["downloads", renderDownloads],
+    ["cloudflare", renderCloudflare], ["staging", renderStaging]
+  ];
+
   function renderAll(d) {
-    renderStatus(d);
-    renderUsage(d);
-    renderBeta(d);
-    renderTeachers(d);
-    renderBetaCodes(d);
-    renderDownloads(d);
-    renderCloudflare(d);
-    renderStaging(d);
+    CARDS.forEach(function (card) {
+      try {
+        card[1](d);
+      } catch (err) {
+        var box = $(card[0]);
+        box.replaceChildren();
+        errorLine(box, "Couldn't show this card", err && err.message ? err.message : "unknown problem");
+      }
+    });
   }
 
   function setUpdated(text) { $("updated").textContent = text; }

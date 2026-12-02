@@ -6,7 +6,16 @@ To run it, use `tools/monitor/run.sh` (first time only: `chmod +x tools/monitor/
 
 It is read-only. It checks the health and version pages, asks the database for counts with SELECT queries, and reads GitHub download counts and Cloudflare request numbers. It never writes to any database or server.
 
-Everything stays on this computer. The server only listens on 127.0.0.1, and it refuses requests with any other host name. The page shows counts and totals only, never student or teacher names, emails or codes.
+Everything stays on this computer. The server only listens on 127.0.0.1, and it refuses requests with any other host name.
+
+What it shows about people:
+- **Teachers:** a "Teacher accounts" table with each teacher's email, name, last active date, plan, beta code label, device type, and counts of their classes, students, homework and work turned in. A "Beta codes by code" table lists which teachers used each code. This is for running the service (support, beta follow-up), so don't screenshot or share it.
+- **Students:** counts only, never names, emails or codes.
+- **Beta codes:** label plus the last 4 characters, never the full code.
+
+Device type comes from the browser's user agent. The Mac app reports itself as Safari and the Windows app as Edge, so it shows Mac or Windows, not app vs browser. iPads usually show as Mac too, because iPad Safari sends a Mac user agent.
+
+Teacher and student sessions are deleted about 5 weeks after the last visit, so "Last active: Over 5 weeks ago" and "Students not signed in for 5+ weeks (or never)" can't be more exact than that.
 
 Optional: copy `config.json` next to `server.py` with `stagingApi` and `stagingSite` set to your staging addresses (both start with https://). Without it, the staging sections say they are not set up.
 

@@ -32,7 +32,7 @@ tests/check-diff.sh        # audit every touched file/section and fail if a Prot
 
 ### Staging and monitoring (Online Homework)
 - `tools/staging.sh all|api|web|seed|reset|status`: a private test copy of the homework server and website with its **own** D1 (`rehearsal-hw-staging`) and R2 bucket, fake data only, pinned to `tools/hw-worker/wrangler.staging.toml` (never `wrangler.toml`). Server: `https://rehearsal-hw-staging.logan-shippee.workers.dev`; site: `https://rehearsal-staging.pages.dev` (shows a STAGING banner; DEV_MODE is on so teacher sign-in shows the 6-digit code). Try migrations and homework features there before the real deploy.
-- `tools/monitor/run.sh`: read-only local dashboard (http://127.0.0.1:8790) for live and staging health, usage counts, database size, downloads. It prints counts only, never names, emails or codes.
+- `tools/monitor/run.sh`: read-only local dashboard (http://127.0.0.1:8790) for live and staging health, usage counts, database size, downloads. Students are counts only. Teachers appear by email and name in a per-teacher table (with their beta code label and activity counts); beta codes show only their last 4 characters.
 - `tools/metrics.sh` and the local `usage-metrics` skill answer usage questions with counts only.
 
 ### Guarding against accidental regressions & unrelated edits (mandatory)

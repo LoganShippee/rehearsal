@@ -3,7 +3,8 @@
 
 Binds to 127.0.0.1:8790 only. It only reads: HTTP health checks, public
 version files, GitHub download counts, Cloudflare analytics, and SELECT
-counts from the D1 databases through wrangler. It never writes anywhere.
+queries on the D1 databases through wrangler (counts, plus a per-teacher
+table; students stay counts only). It never writes anywhere.
 Standard library only.
 """
 
@@ -173,6 +174,9 @@ def site_for(base):
 
 
 def usage_sql(now_ms):
+    # students_idle: sessions are deleted about 37 days after a student's last visit (cron.js),
+    # so "no session" means "not in about 5 weeks, or never", not just "never".
+    d1 = now_ms - DAY_MS
     d7 = now_ms - 7 * DAY_MS
     d30 = now_ms - 30 * DAY_MS
     return f"""SELECT
@@ -182,8 +186,10 @@ def usage_sql(now_ms):
  (SELECT COUNT(*) FROM teachers WHERE beta_code IS NOT NULL) AS teachers_beta,
  (SELECT COUNT(*) FROM classes) AS classes_total,
  (SELECT COUNT(*) FROM students WHERE is_test = 0 AND archived_at IS NULL) AS students_total,
+ (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id WHERE st.is_test = 0 AND ss.last_seen_at >= {d1}) AS students_1d,
  (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id WHERE st.is_test = 0 AND ss.last_seen_at >= {d7}) AS students_7d,
  (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id WHERE st.is_test = 0 AND ss.last_seen_at >= {d30}) AS students_30d,
+ (SELECT COUNT(*) FROM students st WHERE st.is_test = 0 AND st.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM student_sessions ss WHERE ss.student_id = st.id)) AS students_idle,
  (SELECT COUNT(*) FROM submissions) AS submissions_total,
  (SELECT COUNT(*) FROM submissions WHERE submitted_at >= {d30}) AS submissions_30d,
  (SELECT MAX(submitted_at) FROM submissions) AS last_submission_at,
@@ -215,6 +221,91 @@ def db_section(db_name, extra):
     except Exception:
         stats["dbSizeBytes"] = None
     return stats
+
+
+def teachers_sql(now_ms):
+    """One row per teacher account. Students appear only as counts, never names or codes."""
+    d7 = now_ms - 7 * DAY_MS
+    d30 = now_ms - 30 * DAY_MS
+    return f"""SELECT t.email, t.name, t.plan_status, t.trial_ends_at, t.plan_ends_at, t.created_at,
+ t.beta_code, b.label AS beta_label,
+ (SELECT MAX(s.last_seen_at) FROM teacher_sessions s WHERE s.teacher_id = t.id) AS last_seen_at,
+ (SELECT s.user_agent FROM teacher_sessions s WHERE s.teacher_id = t.id ORDER BY s.last_seen_at DESC LIMIT 1) AS last_user_agent,
+ (SELECT COUNT(*) FROM classes c WHERE c.teacher_id = t.id AND c.archived_at IS NULL) AS classes,
+ (SELECT COUNT(*) FROM students st JOIN classes c ON c.id = st.class_id
+   WHERE c.teacher_id = t.id AND c.archived_at IS NULL AND st.is_test = 0 AND st.archived_at IS NULL) AS students,
+ (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id
+   JOIN classes c ON c.id = ss.class_id
+   WHERE c.teacher_id = t.id AND c.archived_at IS NULL AND st.is_test = 0 AND ss.last_seen_at >= {d7}) AS students_7d,
+ (SELECT COUNT(*) FROM assignments a JOIN classes c ON c.id = a.class_id
+   WHERE a.teacher_id = t.id AND a.archived_at IS NULL AND c.archived_at IS NULL) AS assignments,
+ (SELECT COUNT(*) FROM worksheet_assignments w JOIN classes c ON c.id = w.class_id
+   WHERE w.teacher_id = t.id AND w.archived_at IS NULL AND c.archived_at IS NULL) AS worksheets,
+ (SELECT COUNT(*) FROM submissions su JOIN students st ON st.id = su.student_id JOIN classes c ON c.id = su.class_id
+   WHERE c.teacher_id = t.id AND st.is_test = 0 AND su.submitted_at >= {d30})
+ + (SELECT COUNT(*) FROM worksheet_submissions ws JOIN students st ON st.id = ws.student_id JOIN classes c ON c.id = ws.class_id
+   WHERE c.teacher_id = t.id AND st.is_test = 0 AND ws.submitted_at >= {d30}) AS turned_in_30d
+FROM teachers t LEFT JOIN beta_codes b ON b.code = t.beta_code
+ORDER BY last_seen_at IS NULL, last_seen_at DESC, t.created_at DESC
+LIMIT 1000"""
+
+
+def beta_codes_sql(now_ms):
+    d30 = now_ms - 30 * DAY_MS
+    return f"""SELECT b.code, b.label, b.uses, b.max_uses, b.plan_ends_at, b.created_at,
+ (SELECT COUNT(*) FROM beta_redemptions r WHERE r.code = b.code
+   AND EXISTS (SELECT 1 FROM teacher_sessions s WHERE s.teacher_id = r.teacher_id AND s.last_seen_at >= {d30})) AS active_30d,
+ (SELECT GROUP_CONCAT(t.email, ', ') FROM beta_redemptions r JOIN teachers t ON t.id = r.teacher_id
+   WHERE r.code = b.code) AS teacher_emails
+FROM beta_codes b
+ORDER BY b.created_at DESC
+LIMIT 500"""
+
+
+def platform_of(user_agent):
+    """Device type from the latest session's user agent. The Mac app sends a Safari
+    user agent and the Windows app an Edge one, so app vs browser can't be told apart."""
+    ua = (user_agent or "").lower()
+    if not ua:
+        return "Unknown"
+    for needle, label in (("ipad", "iPad"), ("iphone", "iPhone"), ("cros", "Chromebook"),
+                          ("android", "Android"), ("windows", "Windows"),
+                          ("macintosh", "Mac"), ("mac os", "Mac"), ("linux", "Linux")):
+        if needle in ua:
+            return label
+    return "Other"
+
+
+def mask_code(code):
+    """Show only the end of a beta code, so the page never displays a usable code."""
+    code = str(code or "")
+    return ("…" + code[-4:]) if len(code) > 4 else "…"
+
+
+def run_query(db_name, sql, extra):
+    out = run_cmd(["npx", "wrangler", "d1", "execute", db_name, "--remote", "--json",
+                   "--command", sql] + extra, HW_DIR)
+    payload = parse_json_output(out)
+    if not isinstance(payload, list) or not payload or not payload[0].get("success", True):
+        raise RuntimeError("The database did not answer the query")
+    return payload[0].get("results") or []
+
+
+def teachers_section(db_name, extra):
+    now_ms = int(time.time() * 1000)
+    rows = run_query(db_name, teachers_sql(now_ms), extra)
+    for row in rows:
+        row["platform"] = platform_of(row.pop("last_user_agent", ""))
+        row["beta_code"] = mask_code(row["beta_code"]) if row.get("beta_code") else None
+    return {"teachers": rows}
+
+
+def beta_codes_section(db_name, extra):
+    now_ms = int(time.time() * 1000)
+    rows = run_query(db_name, beta_codes_sql(now_ms), extra)
+    for row in rows:
+        row["code"] = mask_code(row.get("code"))
+    return {"codes": rows}
 
 
 def read_repo():
@@ -333,6 +424,8 @@ def gather():
         "health.live": (safe, health_for, LIVE_API),
         "sites.live": (safe, site_for, LIVE_SITE),
         "db.live": (safe, db_section, LIVE_DB, []),
+        "teachers.live": (safe, teachers_section, LIVE_DB, []),
+        "betacodes.live": (safe, beta_codes_section, LIVE_DB, []),
         "downloads": (safe, downloads_section),
         "cloudflare": (safe, cloudflare_section, bool(staging_api)),
     }
@@ -352,6 +445,8 @@ def gather():
         "health": {"live": res["health.live"], "staging": res.get("health.staging", not_set)},
         "sites": {"live": res["sites.live"], "staging": res.get("sites.staging", not_set)},
         "db": {"live": res["db.live"], "staging": res.get("db.staging", not_set)},
+        "teachers": res["teachers.live"],
+        "betaCodes": res["betacodes.live"],
         "downloads": res["downloads"],
         "cloudflare": res["cloudflare"],
     }
