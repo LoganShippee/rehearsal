@@ -1196,12 +1196,14 @@ function webCloudSyncHTML() {
   if (IS_NATIVE) return '';
   const st = window.HWSYNC?.state || 'signedout';
   const signedIn = st === 'ready';
+  const hasUndo = !!window.HWSYNC?.hasPreRestore?.();
   return `<div class="setup-set-sub">
     <h3>Cloud sync &amp; account backup</h3>
     <p class="desc">Sign in with Google or an email code to automatically back up your classes, schedules and settings to your account across browsers. Library files (music, PDFs, pictures) stay on this device.</p>
     <div class="row">
       <span class="small">${signedIn ? '<b>Signed in</b> — backing up to your account.' : 'Not signed in yet — your classes are saved in this browser only.'}</span>
       <span class="grow"></span>
+      ${hasUndo ? '<button class="btn small" data-action="web-sync-undo">Undo last restore</button>' : ''}
       ${signedIn ? '<button class="btn small" data-action="web-sync-now">Back up now</button>' : ''}
       <button class="btn small ${signedIn ? '' : 'primary'}" data-action="web-sync-menu">${signedIn ? 'Account…' : 'Sign in to back up'}</button>
     </div>
@@ -1373,6 +1375,7 @@ Object.assign(A, {
   'ev-filter': el => { EV_FILTER = el.dataset.f || 'all'; renderEditor(); },
   'lib-filter': el => { LIB_FILTER = el.dataset.f || 'all'; renderEditor(); },
   'web-sync-now': () => { window.HWSYNC?.push?.(); toast('Backing up to your account…'); },
+  'web-sync-undo': () => { window.HWSYNC?.undoLastRestore?.(); },
   'web-sync-menu': () => {
     const chip = document.querySelector('.hws-chip');
     if (chip) chip.click();

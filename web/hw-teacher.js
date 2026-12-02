@@ -117,8 +117,19 @@
       showSolfege: null,
       showCounts: null,
       busy: false,
+      queueMode: false,
+      queueItems: [],
     },
   };
+
+  const QUICK_FEEDBACK_CHIPS = [
+    'Great steady beat!',
+    'Nice pitch accuracy!',
+    'Watch steady tempo',
+    'Check key signature / accidentals',
+    'More breath support',
+    'Count rests carefully',
+  ];
 
   let escListenerInstalled = false;
 
@@ -487,17 +498,21 @@
   function closeSubModal() {
     revokeModalAudio();
     S_STATE.subModal.open = false;
+    S_STATE.subModal.queueMode = false;
+    S_STATE.subModal.queueItems = [];
     const el = document.getElementById('hw-sub-modal');
     if (el) el.remove();
   }
 
-  async function openSubmissionModal(studentId, assignmentId) {
+  async function openSubmissionModal(studentId, assignmentId, opts = {}) {
     const api = API();
     if (!api) return;
 
     revokeModalAudio();
     const gbStu = S_STATE.gradebook?.students?.find(s => s.id === studentId);
     const stuObj = gbStu || S_STATE.students.find(s => s.id === studentId);
+    const queueMode = !!opts.queueMode;
+    const queueItems = queueMode ? (Array.isArray(opts.queueItems) ? opts.queueItems : getReviewQueueItems()) : [];
 
     S_STATE.subModal = {
       open: true,
@@ -521,6 +536,8 @@
       showSolfege: null,
       showCounts: null,
       busy: false,
+      queueMode,
+      queueItems,
     };
     renderSubModal();
 
@@ -602,12 +619,71 @@
     }
   }
 
+  function cellNeedsReview(cell) {
+    if (!cell || cell.status === 'missing' || !cell.attempts || cell.worksheet) return false;
+    const ungradedAudio = cell.status === 'submitted' && cell.score == null;
+    const flaggedUnreviewed = !!cell.hasFlags && !cell.overridden && !cell.hasComment;
+    return ungradedAudio || flaggedUnreviewed;
+  }
+
   function getNavigableStudentsForAssignment(assignmentId) {
     const students = getFilteredGradebookStudents();
     return students.filter(st => {
       const cell = st.cells?.[assignmentId];
       return cell && cell.status !== 'missing' && cell.attempts > 0;
     });
+  }
+
+  function getReviewQueueItems() {
+    const gb = S_STATE.gradebook;
+    if (!gb) return [];
+    const students = getFilteredGradebookStudents({ ignoreStatus: true });
+    const focusedId = S_STATE.gbFilter.assignmentId;
+    const asgns = (focusedId ? (gb.assignments || []).filter(a => a.id === focusedId) : (gb.assignments || []))
+      .filter(a => a.type !== 'worksheet');
+    const items = [];
+    for (const asgn of asgns) {
+      for (const st of students) {
+        if (cellNeedsReview(st.cells?.[asgn.id])) {
+          items.push({
+            studentId: st.id,
+            assignmentId: asgn.id,
+            studentName: st.displayName || 'Student',
+            assignmentTitle: asgn.title || 'Assignment',
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  function getSubModalNavInfo() {
+    const sm = S_STATE.subModal;
+    if (sm.queueMode) {
+      const list = Array.isArray(sm.queueItems) ? sm.queueItems : [];
+      const idx = list.findIndex(x => x.studentId === sm.studentId && x.assignmentId === sm.assignmentId);
+      return {
+        list,
+        idx,
+        hasPrev: idx > 0,
+        hasNext: idx >= 0 && idx < list.length - 1,
+        prevItem: idx > 0 ? list[idx - 1] : null,
+        nextItem: idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null,
+        label: idx >= 0 ? `Review ${idx + 1} of ${list.length}` : `${list.length} to review`,
+      };
+    }
+    const list = getNavigableStudentsForAssignment(sm.assignmentId)
+      .map(s => ({ studentId: s.id, assignmentId: sm.assignmentId }));
+    const idx = list.findIndex(x => x.studentId === sm.studentId);
+    return {
+      list,
+      idx,
+      hasPrev: idx > 0,
+      hasNext: idx >= 0 && idx < list.length - 1,
+      prevItem: idx > 0 ? list[idx - 1] : null,
+      nextItem: idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null,
+      label: idx >= 0 ? `${idx + 1} / ${list.length}` : '',
+    };
   }
 
   // ---------- Rendering: Main Tab & Sign-In
@@ -1401,12 +1477,12 @@
   }
 
   // ---------- Sub-tab 3: Gradebook
-  function getFilteredGradebookStudents() {
+  function getFilteredGradebookStudents(opts = {}) {
     const gb = S_STATE.gradebook;
     if (!gb || !Array.isArray(gb.students)) return [];
     const q = S_STATE.gbFilter.search.trim().toLowerCase();
     const part = S_STATE.gbFilter.part;
-    const status = S_STATE.gbFilter.status;
+    const status = opts.ignoreStatus ? 'all' : S_STATE.gbFilter.status;
     const focusedAsgnId = S_STATE.gbFilter.assignmentId;
     const asgns = focusedAsgnId
       ? (gb.assignments || []).filter(a => a.id === focusedAsgnId)
@@ -1423,6 +1499,9 @@
       if (status === 'missing') {
         return asgns.some(a => !st.cells?.[a.id] || st.cells[a.id].status === 'missing');
       }
+      if (status === 'review') {
+        return asgns.some(a => cellNeedsReview(st.cells?.[a.id]));
+      }
       return true;
     });
   }
@@ -1438,6 +1517,7 @@
     const focusedAsgn = S_STATE.gbFilter.assignmentId
       ? (gb.assignments || []).find(a => a.id === S_STATE.gbFilter.assignmentId)
       : null;
+    const reviewQueue = getReviewQueueItems();
 
     return `
       <div class="hwt-gb-controls">
@@ -1452,6 +1532,7 @@
           </select>
           <select data-hwt-change="gb-status" title="Filter by status">
             <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>All Students</option>
+            <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs Review</option>
             <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Flagged Only</option>
             <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Has Missing</option>
           </select>
@@ -1461,6 +1542,7 @@
           ` : ''}
         </div>
         <div class="row">
+          ${reviewQueue.length ? `<button type="button" class="btn small hwt-review-btn" data-hwt="gb-start-review">Review Queue (${reviewQueue.length})</button>` : ''}
           ${focusedAsgn ? `<button type="button" class="btn small" data-hwt="export-asgn-csv">Export Assignment CSV</button>` : ''}
           <button type="button" class="btn small primary" data-hwt="export-class-csv">Export Class CSV</button>
         </div>
@@ -1694,23 +1776,22 @@
     bindModalEvents(el);
     installEscListener();
 
-    const navStudents = getNavigableStudentsForAssignment(sm.assignmentId);
-    const navIdx = navStudents.findIndex(s => s.id === sm.studentId);
-    const hasPrev = navIdx > 0;
-    const hasNext = navIdx >= 0 && navIdx < navStudents.length - 1;
+    const nav = getSubModalNavInfo();
     const prevScroll = el.querySelector('.hwt-modal-body')?.scrollTop || 0;
+    const saveNextKey = /Mac|iPhone|iPad/i.test(navigator.platform || '') ? '⌘Enter' : 'Ctrl+Enter';
 
     el.innerHTML = `
       <div class="hwt-modal-backdrop" data-hwt="sub-backdrop">
         <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Submission Review">
           <div class="hwt-modal-head">
             <div style="min-width:0">
-              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}</h3>
+              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}${sm.queueMode ? ` <span class="hwt-pill warn">Review Queue</span>` : ''}</h3>
               <div class="small muted">${escHtml(sm.assignment?.title || 'Submission Review')}</div>
             </div>
             <div class="row">
-              <button type="button" class="btn small" data-hwt="sub-prev-stu" ${hasPrev ? '' : 'disabled'}>◀ Prev Student</button>
-              <button type="button" class="btn small" data-hwt="sub-next-stu" ${hasNext ? '' : 'disabled'}>Next Student ▶</button>
+              ${nav.label ? `<span class="hwt-nav-pos">${escHtml(nav.label)}</span>` : ''}
+              <button type="button" class="btn small" data-hwt="sub-prev-stu" ${nav.hasPrev ? '' : 'disabled'}>◀ Prev Student</button>
+              <button type="button" class="btn small" data-hwt="sub-next-stu" ${nav.hasNext ? '' : 'disabled'}>Next Student ▶</button>
               <button type="button" class="iconbtn" data-hwt="sub-close" title="Close" aria-label="Close">✕</button>
             </div>
           </div>
@@ -1718,11 +1799,11 @@
           <div class="hwt-modal-body">
             ${sm.loading ? `<div class="empty">Loading submission details…</div>` :
               sm.error ? `<div class="hwt-banner readonly">${escHtml(sm.error)}</div>` :
-              renderSubModalBodyHTML()}
+              renderSubModalBodyHTML(nav)}
           </div>
 
           <div class="hwt-modal-foot">
-            <span class="small muted">Esc to close</span>
+            <span class="small muted">Esc to close · ${saveNextKey} Save &amp; Next · Alt+←/→ Prev/Next</span>
             <button type="button" class="btn" data-hwt="sub-close">Done</button>
           </div>
         </div>
@@ -1743,7 +1824,7 @@
     }
   }
 
-  function renderSubModalBodyHTML() {
+  function renderSubModalBodyHTML(nav = getSubModalNavInfo()) {
     const sm = S_STATE.subModal;
     const sub = sm.attempts[sm.activeIdx];
     if (!sub) return `<div class="empty">No attempts found for this student.</div>`;
@@ -1753,6 +1834,7 @@
     const effective = sub.effectivePct != null ? sub.effectivePct : sub.overallPct;
     const writable = canWrite();
     const online = canDeleteOrExport();
+    const hasNext = !!nav?.hasNext;
 
     return `
       <div class="row" style="justify-content:space-between">
@@ -1812,10 +1894,14 @@
         </div>
         <label class="fld">
           <span>Teacher Comment</span>
+          <div class="hwt-chip-row">
+            ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
+          </div>
           <textarea rows="2" placeholder="Optional feedback for student…" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
         </label>
         <div class="row">
-          <button type="button" class="btn primary small" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save Grade & Comment'}</button>
+          <button type="button" class="btn ${hasNext ? '' : 'primary'} small" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save Grade & Comment'}</button>
+          <button type="button" class="btn primary small" data-hwt="sub-save-next" ${writable && !sm.busy && hasNext ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save & Next ▶'}</button>
           <button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy && sub.teacherOverridePct != null ? '' : 'disabled'}>Clear Override</button>
           <span class="grow"></span>
           <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete Submission</button>
@@ -2296,6 +2382,27 @@
   }
 
   function handleModalKeydown(e) {
+    if (e.type !== 'keydown') {
+      if (e.key !== 'Escape') e.stopPropagation();
+      return;
+    }
+    const sm = S_STATE.subModal;
+    if (sm.open && (e.metaKey || e.ctrlKey) && e.key === 'Enter' && canWrite() && !sm.busy) {
+      e.preventDefault();
+      e.stopPropagation();
+      doSaveSubmissionGrade(false, { advanceNext: getSubModalNavInfo().hasNext });
+      return;
+    }
+    if (sm.open && e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !sm.busy) {
+      const nav = getSubModalNavInfo();
+      const target = e.key === 'ArrowRight' ? nav.nextItem : nav.prevItem;
+      if (target) {
+        e.preventDefault();
+        e.stopPropagation();
+        openSubmissionModal(target.studentId, target.assignmentId, { queueMode: sm.queueMode, queueItems: sm.queueItems });
+        return;
+      }
+    }
     if (e.key !== 'Escape') e.stopPropagation();
   }
 
@@ -3028,6 +3135,12 @@
         S_STATE.gbFilter.assignmentId = '';
         renderMain();
         break;
+      case 'gb-start-review': {
+        const items = getReviewQueueItems();
+        if (!items.length) { showToast('Nothing left to review.'); break; }
+        await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
+        break;
+      }
       case 'export-class-csv': {
         const r = await api.downloadGradebookCsv(S_STATE.selectedClassId);
         showToast(r?.ok ? 'Gradebook CSV exported.' : (r?.error || 'Could not export Gradebook CSV.'));
@@ -3052,11 +3165,26 @@
       case 'sub-prev-stu':
       case 'sub-next-stu': {
         const sm = S_STATE.subModal;
-        const list = getNavigableStudentsForAssignment(sm.assignmentId);
-        const idx = list.findIndex(s => s.id === sm.studentId);
-        const nextIdx = act === 'sub-prev-stu' ? idx - 1 : idx + 1;
-        if (nextIdx >= 0 && nextIdx < list.length) {
-          await openSubmissionModal(list[nextIdx].id, sm.assignmentId);
+        const nav = getSubModalNavInfo();
+        const target = act === 'sub-prev-stu' ? nav.prevItem : nav.nextItem;
+        if (target) {
+          await openSubmissionModal(target.studentId, target.assignmentId, { queueMode: sm.queueMode, queueItems: sm.queueItems });
+        }
+        break;
+      }
+      case 'sub-chip': {
+        const txt = String(btn.dataset.text || '').trim();
+        if (!txt || !canWrite()) break;
+        const cur = S_STATE.subModal.commentInput || '';
+        if (!cur.toLowerCase().includes(txt.toLowerCase())) {
+          const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+          S_STATE.subModal.commentInput = cur + sep + txt;
+        }
+        const ta = document.querySelector('#hw-sub-modal [data-hwt-input="sub-comment"]');
+        if (ta) {
+          ta.value = S_STATE.subModal.commentInput;
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
         }
         break;
       }
@@ -3072,6 +3200,9 @@
       }
       case 'sub-save-grade':
         await doSaveSubmissionGrade(false);
+        break;
+      case 'sub-save-next':
+        await doSaveSubmissionGrade(false, { advanceNext: true });
         break;
       case 'sub-clear-override':
         await doSaveSubmissionGrade(true);
@@ -3521,7 +3652,7 @@
     showToast(`Imported ${toAdd.length} student${toAdd.length === 1 ? '' : 's'} from ${lc.name}.`);
   }
 
-  async function doSaveSubmissionGrade(clearOverride) {
+  async function doSaveSubmissionGrade(clearOverride, opts = {}) {
     const sm = S_STATE.subModal;
     const sub = sm.attempts[sm.activeIdx];
     if (!sub) return;
@@ -3538,6 +3669,10 @@
         teacherOverridePct = num;
       }
     }
+
+    const wasQueue = !!sm.queueMode;
+    const preNav = getSubModalNavInfo();
+    const nextTarget = opts.advanceNext ? preNav.nextItem : null;
 
     sm.busy = true;
     renderSubModal();
@@ -3561,6 +3696,36 @@
     sm.overrideInput = sub.teacherOverridePct != null ? String(sub.teacherOverridePct) : '';
 
     await loadClassDetails(S_STATE.selectedClassId);
+    if (opts.advanceNext) {
+      if (wasQueue) {
+        const remaining = getReviewQueueItems();
+        const stillSame = (item) => remaining.some(r => r.studentId === item.studentId && r.assignmentId === item.assignmentId);
+        let pick = nextTarget && stillSame(nextTarget) ? nextTarget : null;
+        if (!pick && preNav.idx >= 0) {
+          pick = preNav.list.slice(preNav.idx + 1).find(stillSame) || null;
+        }
+        if (!pick) pick = remaining[0] || null;
+        if (!pick) {
+          closeSubModal();
+          renderAll();
+          showToast('Grade saved — review queue finished!');
+          return;
+        }
+        renderMain();
+        renderSettingsCardContent();
+        showToast('Grade & comment saved.');
+        await openSubmissionModal(pick.studentId, pick.assignmentId, { queueMode: true, queueItems: remaining });
+        return;
+      }
+      if (nextTarget) {
+        renderMain();
+        renderSettingsCardContent();
+        showToast('Grade & comment saved.');
+        await openSubmissionModal(nextTarget.studentId, nextTarget.assignmentId);
+        return;
+      }
+    }
+
     renderAll();
     showToast(clearOverride ? 'Override cleared.' : 'Grade & comment saved.');
   }

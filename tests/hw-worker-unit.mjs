@@ -746,7 +746,10 @@ async function main() {
       assert(!store.data.includes('zzz') && !store.data.includes('AAAA'), 'teacher data strips blob-like content');
       const r2 = await put({ data: { classes: [] }, baseRev: 0 });
       assertEq(r2.status, 409, 'teacher data stale baseRev -> 409');
-      assertEq((await r2.json()).rev, 1, 'teacher data conflict returns current rev');
+      const c409 = await r2.json();
+      assertEq(c409.rev, 1, 'teacher data conflict returns current rev');
+      assertEq(typeof c409.updatedAt, 'number', 'teacher data conflict returns numeric updatedAt');
+      assert(c409.updatedAt > 0, 'teacher data conflict returns positive updatedAt');
       const r3 = await put({ data: { classes: [] }, baseRev: 1 });
       assertEq((await r3.json()).rev, 2, 'teacher data matching baseRev -> rev 2');
       assertEq((await put({ data: { nope: 1 }, baseRev: 2 })).status, 400, 'teacher data rejects non-Rehearsal data');

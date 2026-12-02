@@ -69,10 +69,12 @@ export async function handlePutTeacherData(request, env, auth) {
     changed = r?.meta?.changes || 0;
   }
   if (!changed) {
-    const cur = await env.DB.prepare('SELECT data, rev FROM teacher_data WHERE teacher_id = ?').bind(id).first();
+    const cur = await env.DB.prepare('SELECT data, rev, updated_at FROM teacher_data WHERE teacher_id = ?').bind(id).first();
     return jsonResponse({
       ok: false, error: 'conflict', code: 'CONFLICT',
-      rev: Number(cur?.rev || 0), data: safeJsonParse(cur?.data, null),
+      rev: Number(cur?.rev || 0),
+      updatedAt: Number(cur?.updated_at || 0),
+      data: safeJsonParse(cur?.data, null),
     }, 409, request, env);
   }
   const row = await env.DB.prepare('SELECT rev, updated_at FROM teacher_data WHERE teacher_id = ?').bind(id).first();

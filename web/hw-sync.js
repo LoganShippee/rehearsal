@@ -22,9 +22,11 @@
   if (!gateOn && !optional) return;
 
   const META_KEY = 'rehearsal-hw-sync';
+  const PRE_RESTORE_KEY = 'rehearsal-pre-restore';
   const DEMO_SERVER_KEY = 'rehearsal-hw-sync-demo-server';   // stands in for the server when no worker is reachable (?hwApi=demo)
   const MAX_BYTES = 1400000;
   const PUSH_DELAY = 4000;
+  const BLOB_KEY = /^(blob|blobs|filedata|dataurl|base64|audio|pdfdata)$/i;
 
   let state = 'checking';       // checking | signedout | ready   (optional mode: off | signedout (sign-in expired) | ready)
   let chipState = 'idle';       // idle | saving | saved | offline | error | toolarge
@@ -37,22 +39,38 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---------- what gets backed up
+  function stripBlobs(v, depth = 0) {
+    if (depth > 40) return undefined;
+    if (typeof v === 'string') return /^data:[^,]{0,80};base64,/i.test(v) && v.length > 2048 ? undefined : v;
+    if (Array.isArray(v)) return v.map(x => stripBlobs(x, depth + 1)).filter(x => x !== undefined);
+    if (v !== null && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v)) {
+        if (BLOB_KEY.test(k)) continue;
+        const r = stripBlobs(v[k], depth + 1);
+        if (r !== undefined) out[k] = r;
+      }
+      return out;
+    }
+    return v;
+  }
+
   function snapshot() {
     if (typeof S === 'undefined' || !S) return null;
     const copy = JSON.parse(JSON.stringify(S));
     delete copy.files;                                  // library file info stays on this device
-    return copy;
+    return stripBlobs(copy);
   }
 
   // ---------- server calls (real worker, or a local stand-in in preview mode)
   async function remote(method, body) {
     if (api.isDemoMode()) {
       let srv = {}; try { srv = JSON.parse(localStorage.getItem(DEMO_SERVER_KEY) || '{}') || {}; } catch { }
-      if (method === 'GET') return { ok: true, status: 200, data: srv.data || null, rev: srv.rev || 0 };
-      if ((srv.rev || 0) !== (body.baseRev || 0)) return { ok: false, status: 409, rev: srv.rev, data: srv.data };
-      const next = { data: body.data, rev: (srv.rev || 0) + 1 };
+      if (method === 'GET') return { ok: true, status: 200, data: srv.data || null, rev: srv.rev || 0, updatedAt: srv.updatedAt || 0 };
+      if ((srv.rev || 0) !== (body.baseRev || 0)) return { ok: false, status: 409, rev: srv.rev, updatedAt: srv.updatedAt || 0, data: srv.data };
+      const next = { data: body.data, rev: (srv.rev || 0) + 1, updatedAt: Date.now() };
       try { localStorage.setItem(DEMO_SERVER_KEY, JSON.stringify(next)); } catch { }
-      return { ok: true, status: 200, rev: next.rev };
+      return { ok: true, status: 200, rev: next.rev, updatedAt: next.updatedAt };
     }
     return api.liveFetch('/api/teacher/data', { method, json: body });
   }
@@ -81,7 +99,7 @@
       dirty = false; setChip('saved');
       if (JSON.stringify(snapshot()) !== json) changed();   // edited while we were saving
     } else if (r.status === 409) {
-      await offerRestore(r.data, r.rev, true);
+      await offerRestore(r.data, r.rev, true, r.updatedAt);
     } else if (r.status === 401) {
       signedOut('Your sign-in expired. Please sign in again.');
     } else {
@@ -100,16 +118,111 @@
     if (JSON.stringify(r.data) === mine) { meta.rev = r.rev; meta.hash = mine; saveMeta(); return setChip('saved'); }
     // Desktop backup is opt-in, so "fresh install" never forces a restore there.
     const fresh = !optional && typeof IS_FRESH_INSTALL !== 'undefined' && IS_FRESH_INSTALL;
-    if (fresh || (r.rev || 0) > (meta.rev || 0)) return offerRestore(r.data, r.rev, false);
+    if (fresh || (r.rev || 0) > (meta.rev || 0)) return offerRestore(r.data, r.rev, false, r.updatedAt);
     return push();
   }
 
-  function offerRestore(serverData, rev, conflict) {
+  function summarizeComparison(localData, remoteData, updatedAt) {
+    const lines = [];
+    if (updatedAt > 0) {
+      try {
+        const when = new Date(updatedAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        lines.push(`Account copy saved ${when}`);
+      } catch { }
+    }
+    const locCls = Array.isArray(localData?.classes) ? localData.classes : [];
+    const remCls = Array.isArray(remoteData?.classes) ? remoteData.classes : [];
+    lines.push(`Account: ${remCls.length} class${remCls.length === 1 ? '' : 'es'} · This device: ${locCls.length} class${locCls.length === 1 ? '' : 'es'}`);
+
+    const locById = new Map(locCls.map((c, i) => [c?.id || `loc_${i}`, c]));
+    const remById = new Map(remCls.map((c, i) => [c?.id || `rem_${i}`, c]));
+    const diffs = [];
+    for (const [id, rc] of remById) {
+      const lc = locById.get(id);
+      const name = rc?.name || 'Untitled class';
+      if (!lc) diffs.push(`Only in account: ${name}`);
+      else if (JSON.stringify(lc) !== JSON.stringify(rc)) diffs.push(`Changed: ${name} (agenda, tabs, or look)`);
+    }
+    for (const [id, lc] of locById) {
+      if (!remById.has(id)) diffs.push(`Only on this device: ${lc?.name || 'Untitled class'}`);
+    }
+    for (const d of diffs.slice(0, 3)) lines.push(d);
+    if (diffs.length > 3) lines.push(`Plus ${diffs.length - 3} more class difference${diffs.length - 3 === 1 ? '' : 's'}`);
+
+    const locT = Array.isArray(localData?.templates) ? localData.templates.length : 0;
+    const remT = Array.isArray(remoteData?.templates) ? remoteData.templates.length : 0;
+    const locE = Array.isArray(localData?.events) ? localData.events.length : 0;
+    const remE = Array.isArray(remoteData?.events) ? remoteData.events.length : 0;
+    if (locT !== remT) lines.push(`Bell schedules: ${remT} in account vs. ${locT} on this device`);
+    if (locE !== remE) lines.push(`Events: ${remE} in account vs. ${locE} on this device`);
+    return lines;
+  }
+
+  function hasPreRestore() {
+    try {
+      const raw = localStorage.getItem(PRE_RESTORE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      return !!(d && typeof d === 'object' && !Array.isArray(d) && (d.classes || d.settings));
+    } catch {
+      return false;
+    }
+  }
+
+  async function undoLastRestore() {
+    let raw = null, d = null;
+    try {
+      raw = localStorage.getItem(PRE_RESTORE_KEY);
+      if (!raw) return false;
+      d = JSON.parse(raw);
+    } catch { }
+    if (!d || typeof d !== 'object' || Array.isArray(d) || (!d.classes && !d.settings)) {
+      try { localStorage.removeItem(PRE_RESTORE_KEY); } catch { }
+      return false;
+    }
+    if (!confirm('Switch back to the classes, schedules and settings from right before your last account restore?')) return false;
+
+    if (optional && typeof HAS_SERVER !== 'undefined' && HAS_SERVER) {
+      try { await fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }); } catch { }
+      window.__noSave = true;
+      try { if (typeof saveTimer !== 'undefined') clearTimeout(saveTimer); } catch { }
+      try {
+        const w = await fetch('/api/data', { method: 'POST', headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
+        if (!w.ok) throw new Error('save failed');
+      } catch {
+        window.__noSave = false;
+        alert('Could not undo the restore. Nothing on this computer was changed.');
+        return false;
+      }
+      try { localStorage.removeItem('rehearsal'); } catch { }
+    } else {
+      try {
+        localStorage.setItem('rehearsal', raw);
+      } catch {
+        alert('Could not undo the restore because browser storage is full.');
+        return false;
+      }
+    }
+    try { localStorage.removeItem(PRE_RESTORE_KEY); } catch { }
+    meta.hash = ''; saveMeta();
+    window.__noSave = true;
+    location.reload();
+    return true;
+  }
+
+  function offerRestore(serverData, rev, conflict, updatedAt = 0) {
     if (restorePending) return restorePending;          // one question at a time
     // A copy that is not a real saved document must never replace what is on this device.
     const valid = serverData && typeof serverData === 'object' && !Array.isArray(serverData) && (serverData.classes || serverData.settings);
     if (!valid) { meta.rev = rev || 0; saveMeta(); return push(); }
     const fresh = !optional && typeof IS_FRESH_INSTALL !== 'undefined' && IS_FRESH_INSTALL;
+    const summary = fresh ? [] : summarizeComparison(snapshot(), serverData, updatedAt);
+    if (fresh && updatedAt > 0) {
+      try {
+        const when = new Date(updatedAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        summary.push(`Account copy saved ${when}`);
+      } catch { }
+    }
     css();                                              // desktop never drew the overlay first, so make sure the styles exist
     restorePending = new Promise(resolve => {
       const m = document.createElement('div');
@@ -118,6 +231,7 @@
       m.innerHTML = `<div class="hws-card" role="dialog" aria-modal="true" aria-labelledby="hws-rt">
         <h2 id="hws-rt">Restore from your account?</h2>
         <p>${conflict ? 'Your account has a newer saved copy than this device.' : 'Your account has saved classes and schedules.'} Restoring replaces the classes, schedules and settings on this device. Your library files stay as they are.</p>
+        ${summary.length ? `<ul class="hws-diff">${summary.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
         <div class="hws-row"><button class="hws-btn hws-primary" data-a="restore">Restore from my account</button>
         ${fresh ? '' : '<button class="hws-btn" data-a="keep">Keep this device instead</button>'}</div></div>`;
       document.body.appendChild(m);
@@ -126,7 +240,12 @@
         if (a === 'keep' && !confirm('Replace the copy saved in your account with what is on this device? The saved copy in your account will be lost.')) return;
         m.remove();
         if (a === 'restore') {
-          try { const cur = localStorage.getItem('rehearsal'); if (cur) localStorage.setItem('rehearsal-pre-restore', cur); } catch { }   // so a restore can be undone
+          try {
+            const cur = (optional && typeof HAS_SERVER !== 'undefined' && HAS_SERVER)
+              ? (typeof S !== 'undefined' && S ? JSON.stringify(S) : localStorage.getItem('rehearsal'))
+              : localStorage.getItem('rehearsal');
+            if (cur) localStorage.setItem(PRE_RESTORE_KEY, cur);
+          } catch { }   // so a restore can be undone
           const d = JSON.parse(JSON.stringify(serverData));
           d.files = (typeof S !== 'undefined' && S && S.files) || {};
           if (optional && typeof HAS_SERVER !== 'undefined' && HAS_SERVER) {
@@ -142,7 +261,7 @@
           } else {
             try { localStorage.setItem('rehearsal', JSON.stringify(d)); } catch { }
           }
-          meta.rev = rev; meta.hash = JSON.stringify(serverData); saveMeta();
+          meta.rev = rev; meta.hash = JSON.stringify(stripBlobs(serverData)); saveMeta();
           window.__noSave = true;                       // don't overwrite the restored copy while reloading
           location.reload();
         } else {
@@ -170,6 +289,9 @@
     .hws-gate{background:var(--hws-bg)}
     .hws-modal{background:rgba(0,0,0,.5);z-index:2147483100}
     .hws-card{background:var(--hws-card);border:1px solid var(--hws-line);border-radius:16px;padding:28px;width:100%;max-width:400px;box-shadow:0 10px 40px rgba(0,0,0,.15)}
+    .hws-modal .hws-card{max-width:460px}
+    .hws-diff{margin:0 0 16px;padding:10px 12px 10px 26px;background:var(--hws-bg);border:1px solid var(--hws-line);border-radius:10px;font-size:13.5px;color:var(--hws-ink)}
+    .hws-diff li{margin:3px 0}
     .hws-card h1,.hws-card h2{margin:0 0 6px;font-size:22px}
     .hws-card p{margin:0 0 16px;color:var(--hws-mut)}
     .hws-card input{width:100%;box-sizing:border-box;padding:11px 12px;font:inherit;border:1px solid var(--hws-line);border-radius:10px;background:transparent;color:inherit;margin-bottom:10px}
@@ -319,22 +441,26 @@
     const el = document.getElementById(CARD_ID); if (!el) return;
     const signedInHere = !!api.getToken();
     let status, buttons;
+    const undoBtn = hasPreRestore() ? `<button class="btn" data-hws="undo-restore">Undo last restore</button>` : '';
+    const largeHint = state === 'ready' && chipState === 'toolarge'
+      ? `<p class="small muted">Too large to back up — try removing large pasted images or export a backup file instead.</p>`
+      : '';
     if (state === 'ready') {
       status = `Backing up to <b>${esc(me?.email || meta.email || 'your account')}</b>. ${esc(CHIP[chipState] || CHIP.saved)}.`;
-      buttons = `<button class="btn" data-hws="now">Back up now</button><button class="btn" data-hws="off">Stop backing up</button>`;
+      buttons = `<button class="btn" data-hws="now">Back up now</button><button class="btn" data-hws="off">Stop backing up</button>${undoBtn}`;
     } else if (meta.enabled && !signedInHere) {
       status = 'Your sign-in expired, so backing up is paused.';
-      buttons = `<button class="btn primary" data-hws="signin">Sign in again</button><button class="btn" data-hws="off">Stop backing up</button>`;
+      buttons = `<button class="btn primary" data-hws="signin">Sign in again</button><button class="btn" data-hws="off">Stop backing up</button>${undoBtn}`;
     } else if (signedInHere) {
       status = `You're signed in to Online Homework${me?.email ? ` as <b>${esc(me.email)}</b>` : ''}. Backup is off.`;
-      buttons = `<button class="btn primary" data-hws="on">Turn on backup</button>`;
+      buttons = `<button class="btn primary" data-hws="on">Turn on backup</button>${undoBtn}`;
     } else {
       status = 'Backup is off.';
-      buttons = `<button class="btn primary" data-hws="signin">Sign in to back up</button>`;
+      buttons = `<button class="btn primary" data-hws="signin">Sign in to back up</button>${undoBtn}`;
     }
     el.innerHTML = `<h2>Back up to my account <span class="small muted">(optional)</span></h2>
       <p class="desc">Sign in with Google or an email code and Rehearsal saves your classes, schedules and settings to your account, so you can restore them on a new computer. Library files (scores, PDFs, pictures) are not uploaded. You don't need an account to use Rehearsal, and the daily backups on this ${esc(typeof DEVICE !== 'undefined' ? DEVICE : 'computer')} keep running either way. Signing in here does not start the Online Homework trial.</p>
-      <p class="small">${status}</p>
+      <p class="small">${status}</p>${largeHint}
       <div class="row">${buttons}</div>`;
   }
   async function turnOn() {
@@ -348,6 +474,7 @@
     if (a === 'signin') { ui = { step: 'start', email: '', code: '', busy: false, error: '', notice: '', handoff: null, open: true }; return render(); }
     if (a === 'on') return turnOn();
     if (a === 'now') { clearTimeout(pushTimer); return push(); }
+    if (a === 'undo-restore') return undoLastRestore();
     if (a === 'off') {
       if (!confirm('Stop backing up to your account? The copy already saved there stays. Your Online Homework sign-in is not affected.')) return;
       clearTimeout(pushTimer); meta.enabled = false; saveMeta(); state = 'off'; paintCard();
@@ -375,11 +502,16 @@
     if (old) return old.remove();
     if (state !== 'ready') { render(); return; }
     const m = document.createElement('div'); m.className = 'hws-menu';
-    m.innerHTML = `<div>Signed in${me?.email ? ` as<br><strong>${esc(me.email)}</strong>` : ''}</div><button class="hws-btn" data-a="now">Back up now</button><button class="hws-btn" data-a="out">Sign out</button>`;
+    const undoBtn = hasPreRestore() ? '<button class="hws-btn" data-a="undo-restore">Undo last restore</button>' : '';
+    const largeHint = chipState === 'toolarge'
+      ? '<div class="hws-note" style="margin:6px 0 0;font-size:12px">Too large to back up — try removing large pasted images or export a backup file instead.</div>'
+      : '';
+    m.innerHTML = `<div>Signed in${me?.email ? ` as<br><strong>${esc(me.email)}</strong>` : ''}</div>${largeHint}<button class="hws-btn" data-a="now">Back up now</button>${undoBtn}<button class="hws-btn" data-a="out">Sign out</button>`;
     m.addEventListener('click', async e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       m.remove();
       if (a === 'now') { clearTimeout(pushTimer); await push(); }
+      if (a === 'undo-restore') { await undoLastRestore(); }
       if (a === 'out') { clearTimeout(pushTimer); if (dirty) await push(); state = 'signedout'; await api.logout(); me = null; meta = {}; saveMeta(); stashLocalData(); window.__noSave = true; location.reload(); }
     });
     document.body.appendChild(m);
@@ -414,6 +546,6 @@
     else { state = 'ready'; render(); setChip('offline'); }   // offline or a server hiccup: keep the sign-in and work from the copy on this device
   }
 
-  window.HWSYNC = { changed, push, renderCard, active: true, get state() { return state; } };
+  window.HWSYNC = { changed, push, renderCard, hasPreRestore, undoLastRestore, active: true, get state() { return state; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
