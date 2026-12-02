@@ -181,7 +181,7 @@
 .se-chip.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
 .se-staff { cursor: crosshair; min-height: 140px; }
 .se-staff:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; }
-.se-hint { margin-top: 2px; }
+.se-hint { margin: 0 0 6px; }
 
 /* "My worksheets": named drafts and starter worksheets (ws-library.js, ws-starters.js). */
 .ws-btn.on { border-color: var(--e-accent); background: var(--e-soft); }

@@ -33,6 +33,7 @@ WS.staffEdit = (() => {
 
     host.classList.add('se');
     host.innerHTML = `
+      <div class="wb-hint se-hint">Click to add or pick a note; Shift-click stacks chord notes; click a note inside a chord (or press Tab) to edit its accidental or pitch alone. Keys: 3–7 length, A–G add note, ↑ ↓ move, . dot, R rest, Delete remove.</div>
       <div class="se-bar">
         <select data-k="clef" aria-label="Clef">${opt([['treble', 'Treble clef'], ['bass', 'Bass clef'], ['alto', 'Alto clef'], ['tenor', 'Tenor clef'], ['rhythm', 'Rhythm (1-line)']], nt.rhythm ? 'rhythm' : nt.clef)}</select>
         <select data-k="keySig" aria-label="Key signature">${opt(KEYS, nt.keySig)}</select>
@@ -48,8 +49,7 @@ WS.staffEdit = (() => {
         <span class="se-grp" role="group" aria-label="Edit actions"><button type="button" class="se-b" data-do="del" title="Delete (Delete key)">⌫</button><button type="button" class="se-b" data-do="undo" title="Undo (⌘Z)">↶</button></span>
       </div>
       <div class="se-chord" data-chord hidden></div>
-      <div class="se-staff ws-staff" tabindex="0" aria-label="Staff. Click a line or space to add a note."></div>
-      <div class="wb-hint se-hint">Click to add or pick a note; Shift-click stacks chord notes; click a note inside a chord (or press Tab) to edit its accidental or pitch alone. Keys: 3–7 length, A–G add note, ↑ ↓ move, . dot, R rest, Delete remove.</div>`;
+      <div class="se-staff ws-staff" tabindex="0" aria-label="Staff. Click a line or space to add a note."></div>`;
     const staff = host.querySelector('.se-staff');
 
     const isRest = i => i < 0 || !nt.durs[i] || nt.durs[i].includes('r');
