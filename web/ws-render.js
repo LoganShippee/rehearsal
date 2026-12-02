@@ -85,7 +85,7 @@ WS.draw = (el, nt, o = {}) => {
   const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
   r.resize(W, H);
   el.querySelector('svg')?.setAttribute('viewBox', `0 0 ${W} ${H}`);   // so it shrinks to fit narrow screens and paper
-  const ctx = r.getContext(), layout = { staves: [], notes: [] };
+  const ctx = r.getContext(), layout = { staves: [], notes: [] }, rendered = [];
   systems.forEach((sys, si) => {
     let x = 2;
     sys.forEach((m, mi) => {
@@ -111,13 +111,20 @@ WS.draw = (el, nt, o = {}) => {
         return n.acc === now ? null : sign(n.acc);
       };
       const dia = n => n.oct * 7 + WS.LETTERS.indexOf(n.l);
+      const arts = Array.isArray(nt.arts) ? nt.arts : null;
       const notes = m.ms.map(i => {
         const d = (durs && durs[i]) || 'w', rest = d.includes('r'), dot = d.includes('d');
         const g = rest ? groups[i] : groups[i].slice().sort((a, b) => dia(a) - dia(b));
         const sn = new VF.StaveNote({ clef, keys: rest && !rhythm ? ['r/4'] : g.map(WS.vexKey), duration: d.replace(/[dr]/g, '') + (rest ? 'r' : ''), dots: dot ? 1 : 0, ...(rhythm ? { stem_direction: 1 } : { auto_stem: true }) });
         if (dot) sn.addDotToAll();
         if (!rest) g.forEach((n, j) => { const a = accSign(n); if (a) sn.addAccidental(j, new VF.Accidental(a)); });
-        if (o.selected === i) sn.setStyle({ fillStyle: '#3b6cf6', strokeStyle: '#3b6cf6' });
+        if (o.selected === i) {
+          if (g.length > 1 && Number.isInteger(o.selectedNote) && o.selectedNote >= 0 && o.selectedNote < g.length) {
+            sn.setStyle({ fillStyle: '#7da0fa', strokeStyle: '#7da0fa' });
+            sn.setKeyStyle(o.selectedNote, { fillStyle: '#1d4ed8', strokeStyle: '#1d4ed8' });
+          } else sn.setStyle({ fillStyle: '#3b6cf6', strokeStyle: '#3b6cf6' });
+        }
+        rendered[i] = { sn, g, rest, sys: si, art: !rest && arts ? arts[i] : '' };
         return sn;
       });
       if (notes.length) {
@@ -127,6 +134,13 @@ WS.draw = (el, nt, o = {}) => {
         // In 3/8, 6/8, 9/8 and 12/8 the beat is a dotted quarter, so eighths beam in threes, not pairs (VexFlow's default).
         const compound = /^(3|6|9|12)\/8$/.test(nt.time || '');
         const beams = durs ? VF.Beam.generateBeams(notes, Object.assign(rhythm ? { stem_direction: 1 } : {}, compound ? { groups: [new VF.Fraction(3, 8)] } : {})) : [];
+        // Attach per-note articulations after beaming so stem direction (beamed or unbeamed) is final.
+        m.ms.forEach((idx, k) => {
+          const info = rendered[idx];
+          if (!info || !info.art) return;
+          const P = VF.Modifier.Position, down = info.sn.getStemDirection() === VF.Stem.DOWN;
+          info.sn.addArticulation(0, new VF.Articulation(info.art).setPosition(info.art === 'a@a' || down ? P.ABOVE : P.BELOW));
+        });
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());
@@ -137,6 +151,36 @@ WS.draw = (el, nt, o = {}) => {
       x += w;
     });
   });
+  // Ties and slurs drawn after all staves so ties/slurs work smoothly across barlines and systems.
+  if (Array.isArray(nt.ties)) {
+    [...new Set(nt.ties.filter(i => Number.isInteger(i) && i >= 0 && i < rendered.length - 1))].forEach(i => {
+      const a = rendered[i], b = rendered[i + 1];
+      if (!a || !b || a.rest || b.rest) return;
+      const fi = [], li = [];
+      a.g.forEach((n, ai) => { const bi = b.g.findIndex(m => m.l === n.l && m.oct === n.oct); if (bi >= 0) { fi.push(ai); li.push(bi); } });
+      if (!fi.length) { fi.push(0); li.push(0); }
+      if (a.sys === b.sys) new VF.StaveTie({ first_note: a.sn, last_note: b.sn, first_indices: fi, last_indices: li }).setContext(ctx).draw();
+      else {
+        new VF.StaveTie({ first_note: a.sn, last_note: null, first_indices: fi, last_indices: fi }).setContext(ctx).draw();
+        new VF.StaveTie({ first_note: null, last_note: b.sn, first_indices: li, last_indices: li }).setContext(ctx).draw();
+      }
+    });
+  }
+  if (Array.isArray(nt.slurs)) {
+    const starts = [...new Set(nt.slurs.filter(i => Number.isInteger(i) && i >= 0 && i < rendered.length - 1))].sort((a, b) => a - b);
+    const spans = [];
+    starts.forEach(i => { const last = spans[spans.length - 1]; if (last && i === last[1]) last[1] = i + 1; else spans.push([i, i + 1]); });
+    spans.forEach(([s, e]) => {
+      for (let i = s; i <= e;) {
+        const sys = rendered[i] && rendered[i].sys;
+        let end = i;
+        while (end < e && rendered[end + 1] && rendered[end + 1].sys === sys) end++;
+        const pts = rendered.slice(i, end + 1).filter(x => x && !x.rest);
+        if (pts.length >= 2) new VF.Curve(pts[0].sn, pts[pts.length - 1].sn, { cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }] }).setContext(ctx).draw();
+        i = end + 1;
+      }
+    });
+  }
   return layout;
 };
 

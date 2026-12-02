@@ -58,26 +58,39 @@ function cleanNote(n) {
   if (!n || !WS.LETTERS.includes(n.l)) return null;
   return { l: n.l, acc: intIn(n.acc, -2, 2, 0), oct: intIn(n.oct, 0, 8, 4) };
 }
+const ARTS = ['a.', 'a>', 'a-', 'a@a'];
 function cleanNotation(nt) {
   if (!nt || typeof nt !== 'object') return undefined;
   const out = { clef: ['treble', 'bass', 'alto', 'tenor'].includes(nt.clef) ? nt.clef : 'treble' };
   if (typeof nt.keySig === 'string' && WS.MAJOR_KEYS.includes(nt.keySig)) out.keySig = nt.keySig;
   if (nt.rhythm === true) out.rhythm = true;   // drawn on a one-line rhythm staff (a kept rhythm question)
   if (nt.each === true) out.each = true;   // one note per bar (a lesson's chart of note values)
-  if (['2/4', '3/4', '4/4', '6/8', '2/2', '3/8', '9/8', '12/8'].includes(nt.time)) out.time = nt.time;   // the staff editor's and the time-signature questions'
+  if (['2/4', '3/4', '4/4', '5/4', '6/8', '2/2', '3/8', '9/8', '12/8'].includes(nt.time)) out.time = nt.time;   // the staff editor's and the time-signature questions'
   if (typeof nt.mark === 'string' && WS.MARKS && Object.hasOwn(WS.MARKS, nt.mark)) out.mark = nt.mark;   // a symbol picture (ws-marks.js)
   if (Array.isArray(nt.notes)) {
-    // Up to 32 notes (the click-to-place staff's limit). Lengths stay paired with their notes, so a dropped
-    // empty group drops its length too.
+    // Up to 32 notes (the click-to-place staff's limit). Lengths, articulations, ties & slurs follow kept notes.
     const durs = Array.isArray(nt.durs) ? nt.durs : null, keptDurs = [];
-    const groups = [];
+    const rawArts = Array.isArray(nt.arts) ? nt.arts : null, keptArts = [];
+    const groups = [], remap = {};
     nt.notes.slice(0, 32).forEach((g, i) => {
       const notes = Array.isArray(g) ? g.slice(0, 6).map(cleanNote).filter(Boolean) : [];
       if (!notes.length) return;
+      remap[i] = groups.length;
       groups.push(notes);
       keptDurs.push(durs && /^(w|h|q|8|16)d?r?$/.test(durs[i]) ? durs[i] : 'w');
+      keptArts.push(rawArts && ARTS.includes(rawArts[i]) ? rawArts[i] : '');
     });
-    if (groups.length) { out.notes = groups; if (durs) out.durs = keptDurs; }
+    if (groups.length) {
+      out.notes = groups;
+      if (durs) out.durs = keptDurs;
+      if (rawArts && keptArts.some(Boolean)) out.arts = keptArts;
+      ['ties', 'slurs'].forEach(k => {
+        if (!Array.isArray(nt[k])) return;
+        const clean = [...new Set(nt[k].filter(x => Number.isInteger(x) && (x in remap) && ((x + 1) in remap)).map(x => remap[x]))]
+          .filter(i => i >= 0 && i < groups.length - 1).sort((a, b) => a - b);
+        if (clean.length) out[k] = clean;
+      });
+    }
   }
   return out;
 }
