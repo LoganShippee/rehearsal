@@ -28,6 +28,21 @@ function toast(msg, ms = 2600) {
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
   return t;
 }
+// Big parts few teachers open (PDF.js, Scan & fix) load the first time they're needed instead of at
+// every start, which keeps opening Rehearsal quick on school laptops. They're still in sw.js, so they
+// work offline. Files load in the order given (later ones may use earlier ones' globals).
+const LAZY_LOADS = {};
+function loadOnce(src) {
+  return LAZY_LOADS[src] ||= new Promise((res, rej) => {
+    const css = /\.css(\?|$)/.test(src);
+    const node = document.createElement(css ? 'link' : 'script');
+    if (css) { node.rel = 'stylesheet'; node.href = src; } else { node.src = src; node.async = false; }
+    node.onload = () => res();
+    node.onerror = () => { delete LAZY_LOADS[src]; node.remove(); rej(new Error(`Couldn't load ${src}`)); };
+    document.head.appendChild(node);
+  });
+}
+async function loadInOrder(srcs) { for (const s of srcs) await loadOnce(s); }
 function undoToast(msg, onUndo, ms = 4500) {
   const el = toast(msg, ms);
   const b = document.createElement('button');
@@ -213,13 +228,22 @@ async function loadData() {
   IS_FRESH_INSTALL = !d;
   S = migrate(d || sampleData());
 }
-let saveTimer = null, savePending = false;
+let saveTimer = null, savePending = false, saveFailWarned = false;
 function save() { clearTimeout(saveTimer); savePending = true; saveTimer = setTimeout(saveNow, 350); }
+// Browser version: this copy is what opens next time, so a failed save must not be silent.
+// Warn once until a save works again, so typing doesn't bring up a message on every keystroke.
+function warnBrowserSaveFailed() {
+  if (HAS_SERVER || saveFailWarned) return;
+  saveFailWarned = true;
+  const backedUp = window.HWSYNC?.state === 'ready';
+  toast('Rehearsal couldn’t save your latest changes in this browser (its storage may be full). '
+    + (backedUp ? 'They’re still being backed up to your account.' : 'Sign in to back them up to your account.'), 9000);
+}
 async function saveNow() {
   clearTimeout(saveTimer); savePending = false;
   if (window.__noSave) return;
   const body = JSON.stringify(S);
-  try { localStorage.setItem('rehearsal', body); } catch { }
+  try { localStorage.setItem('rehearsal', body); saveFailWarned = false; } catch { warnBrowserSaveFailed(); }
   window.HWSYNC?.changed();   // browser version: back up to the teacher's account (hw-sync.js)
   if (HAS_SERVER) {
     try { await fetch('/api/data', { method: 'POST', keepalive: body.length < 60000, headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body }); }
@@ -1677,14 +1701,30 @@ const topZ = list => list.reduce((m, w) => Math.max(m, w.z || 0), 0);
 function winRes(w) { if (w.kind !== 'res') return null; for (const c of S.classes) { const r = c.resources.find(x => x.id === w.resId); if (r) return r; } return null; }
 function winURL(w) { if (w.kind === 'web') return w.url || ''; const r = winRes(w); return r?.url || ''; }
 function findRes(id) { if (P.tourSampleCls) { const r = (P.tourSampleCls.resources || []).find(x => x.id === id); if (r) return r; } for (const c of S.classes) { const r = c.resources.find(x => x.id === id); if (r) return r; } return null; }
+// Scan & fix loads the first time a Scan window is on screen (see loadOnce), and never while it's
+// turned off (SHOW_SCAN_FIX), so its files aren't downloaded at all until it's re-enabled.
+// PDF.js comes first: Scan & fix previews PDFs and expects it to be there already.
+const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-ui.js'];
+function mountScanHosts(root) {
+  if (!SHOW_SCAN_FIX) return;
+  const hosts = [...root.querySelectorAll('[data-scan-win]')];
+  if (!hosts.length) return;
+  const mount = () => {
+    for (const h of hosts) {
+      if (!h.isConnected) continue;   // the window closed while Scan & fix was loading
+      const w = findWin(h.dataset.scanWin);
+      if (w) mountScanFix(h, (w.scan ||= {}), () => save());   // mountScanFix skips hosts it already set up
+    }
+  };
+  if (typeof mountScanFix === 'function') return mount();
+  loadInOrder(SCAN_FIX_FILES).then(mount).catch(() => toast('Couldn’t load Scan & fix. Check your connection and try again.'));
+}
 function mountSightHosts(root = document) {
   if (typeof mountScore === 'function') {
     for (const h of root.querySelectorAll('[data-score-win]')) { const w = findWin(h.dataset.scoreWin); if (w?.score) mountScore(h, w.score, () => save(), 'w' + w.id); }
     for (const h of root.querySelectorAll('[data-score-res]')) { const r = findRes(h.dataset.scoreRes); if (r?.score) mountScore(h, r.score, () => save(), 'r' + r.id + (h.closest('#stage-content') ? 's' : 'w')); }
   }
-  if (typeof mountScanFix === 'function') {
-    for (const h of root.querySelectorAll('[data-scan-win]')) { const w = findWin(h.dataset.scanWin); if (w) mountScanFix(h, (w.scan ||= {}), () => save()); }
-  }
+  mountScanHosts(root);
   if (typeof mountSight !== 'function') return;
   for (const h of root.querySelectorAll('[data-sr-win]')) { const w = findWin(h.dataset.srWin); if (w) { w.sr ||= srDefaults(); mountSight(h, w.sr, () => save()); } }
   for (const h of root.querySelectorAll('[data-sr-res]')) { const r = findRes(h.dataset.srRes); if (r?.sight) mountSight(h, r.sight, () => save()); }

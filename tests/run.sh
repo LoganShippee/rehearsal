@@ -2,7 +2,7 @@
 # Runs all automated checks (zero external dependencies):
 #   1. App-wide syntax, offline cache, zoom/scroll, stacking, and ID invariants
 #   2. Pre-edit permission gate self-tests (Antigravity + Claude Code hooks)
-#   3. Grader & tap-test suites, Sight Reading generator (seeded)
+#   3. Grader & tap-test suites, saved-data upgrades (migrate), Sight Reading generator (seeded)
 #   4. Online Homework server: worker unit tests, D1 schema checks, 90-day audio delete
 #      (tests/hw-api-test.mjs needs a running local server, so it stays manual)
 # Usage: tests/run.sh
@@ -14,6 +14,7 @@ for t in grader-test grader-test2 tap-test; do
   echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
 done
 echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web/grade.js grader-takes-test || exit 1
+echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1
 echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
 echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1
 echo "== ws-test"; "$J" tests/ws-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-marks.js web/ws-grade.js web/ws-builder.js ws-test || exit 1

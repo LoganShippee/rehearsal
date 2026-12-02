@@ -21,7 +21,6 @@
 <link rel="stylesheet" href="setup-ui.css">
 <link rel="stylesheet" href="web-polish.css">
 <link rel="stylesheet" href="hw-teacher.css">
-<link rel="stylesheet" href="scan.css">
 <script>/* iPad / browser: a dark page behind everything from the first frame (no white flash or white strip at the top,
    no white when the page is pulled past its edge). The Mac app keeps it see-through for its native layers. */
 if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.native)) document.documentElement.classList.add('web');</script>
@@ -35,8 +34,7 @@ if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHan
 <script src="sight.js"></script>
 <script src="music.js"></script>
 <script src="grade.js"></script>
-<script src="vendor/pdf.min.js"></script>
-<script src="pdfview.js?v=2"></script>
+<script src="pdfview.js?v=3"></script>
 <script src="app.js"></script>
 <script src="widgets.js"></script>
 <script src="classtools.js"></script>
@@ -46,12 +44,7 @@ if (!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHan
 <script src="looks.js"></script>
 <script src="settings.js"></script>
 <script src="score.js"></script>
-<script src="scan-model.js"></script>
-<script src="scan-wordlist.js"></script>
-<script src="scan-consensus.js"></script>
-<script src="scan-flags.js"></script>
-<script src="scan-client.js"></script>
-<script src="scan-ui.js"></script>
+<!-- PDF.js and Scan & fix (scan.css, scan-*.js) load on first use: see loadOnce in app.js. -->
 <script src="tools.js"></script>
 <script src="notation-fs.js"></script>
 <script src="hw-teacher-demo.js"></script>

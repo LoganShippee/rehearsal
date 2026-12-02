@@ -226,6 +226,16 @@ check('Narrow window: side panel stacks above the stage',
     const src = read('web/' + raw);
     if (src !== null) sources.push(`// --- ${raw} ---\n` + src.replace(/^\s*'use strict';\s*/gm, ''));
   }
+  // Files app.js loads later (SCAN_FIX_FILES) join the same shared scope, so a clash with them must fail here too.
+  const lazy = (appJs.match(/^const SCAN_FIX_FILES = \[([^\]]*)\]/m) || [, ''])[1].match(/'[^']+\.js'/g) || [];
+  check('app.js lists its lazy-loaded Scan & fix scripts (SCAN_FIX_FILES)', lazy.length > 0);
+  for (const q of lazy) {
+    const raw = q.slice(1, -1);
+    if (raw.startsWith('vendor/')) continue;
+    const src = read('web/' + raw);
+    check(`lazy-loaded ${raw} exists`, src !== null);
+    if (src !== null) sources.push(`// --- ${raw} (lazy) ---\n` + src.replace(/^\s*'use strict';\s*/gm, ''));
+  }
   let scopeOk = false, scopeErr = '';
   try {
     new Function(sources.join('\n;\n'));

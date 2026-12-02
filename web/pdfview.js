@@ -3,17 +3,26 @@
    and pinch-zoom that stays sharp (pages are re-drawn at the zoomed resolution). Its own controls
    sit outside the zoomed area, so they never move when you zoom. ✏️ Annotate draws on the pages
    (pen, highlighter, eraser); the marks are kept with the file until erased or cleared. */
-const PDFJS = window.pdfjsLib;
-if (PDFJS) PDFJS.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+// PDF.js loads the first time a PDF is shown (loadOnce in app.js), not when Rehearsal starts.
+function pdfjsReady() {
+  const ready = () => {
+    const lib = window.pdfjsLib;
+    if (!lib) throw new Error('PDF viewer missing');
+    lib.GlobalWorkerOptions.workerSrc ||= 'vendor/pdf.worker.min.js';
+    return lib;
+  };
+  return window.pdfjsLib ? Promise.resolve().then(ready) : loadOnce('vendor/pdf.min.js').then(ready);
+}
 const PDF_DOCS = {};
-const pdfDoc = src => (PDF_DOCS[src] ||= PDFJS.getDocument({ url: src }).promise);
+// A failed open is forgotten, so the next try (say, back online) can work.
+const pdfDoc = src => (PDF_DOCS[src] ||= pdfjsReady().then(lib => lib.getDocument({ url: src }).promise)
+  .catch(err => { delete PDF_DOCS[src]; throw err; }));
 let PDF_ACTIVE = null;          // the viewer page-turn keys act on
 const PDF_PEN = { tool: 'pen', color: '#e5484d', size: 1 };   // shared by every PDF viewer
 
 // opts (optional): key (the file, so every viewer of it shares marks), ink() → { page: [strokes] },
 // saveInk(), saveCopy(blob) to store an annotated copy, name (for the copy)
 function mountPdf(host, src, st, onChange, opts = {}) {
-  if (!PDFJS) { host.innerHTML = '<div class="res-fallback">PDF viewer missing.</div>'; return; }
   st.page ||= 1; st.mode ||= 'page'; st.fit ||= 'page'; st.zoom = Math.max(0.5, Math.min(3, Number(st.zoom) || 1));
   const canInk = !!opts.ink;
   host.innerHTML = `<div class="pdfv"><div class="pdfv-view"><div class="pdfv-pages"></div></div>
