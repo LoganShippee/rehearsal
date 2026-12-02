@@ -87,7 +87,7 @@ function mountPdf(host, src, st, onChange, opts = {}) {
       <button data-pdfa="clearpage" title="Erase every mark on this page" ${hasCurInk() ? '' : 'disabled'}>Clear page</button>
       <button data-pdfa="clearall" title="Erase the marks on every page" ${has ? '' : 'disabled'}>Clear all</button>
       ${opts.saveCopy ? `<button data-pdfa="copy" title="Save a flattened copy to your Library with marks burned in" ${has ? '' : 'disabled'}>${IC('ico:save')} Save copy</button>` : ''}
-      <button data-pdfa="download" title="Download a flattened PDF with your marks to this computer" ${has ? '' : 'disabled'}>${IC('ico:download')} Download</button>
+      <button data-pdfa="download" title="Download a flattened PDF with your marks ${(typeof IS_NATIVE !== 'undefined' && IS_NATIVE) ? 'to this computer' : 'to this device'}" ${has ? '' : 'disabled'}>${IC('ico:download')} Download</button>
       <button data-pdfa="done" title="Stop annotating">Done</button>`;
   };
   // draw the saved marks of one page into its overlay

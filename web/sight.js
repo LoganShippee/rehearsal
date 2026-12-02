@@ -252,7 +252,7 @@ function srSpell(key, scale, d, clef) {
   const acc = key.slice(1) === 'b' ? -1 : key.slice(1) === '#' ? 1 : 0;
   const tonicPc = (SR_LETTER_PC[tonicLetter] + acc + 12) % 12;
   const letters = 'cdefgab', Lt = letters.indexOf(tonicLetter);
-  const baseOct = clef === 'bass' ? (Lt <= 2 ? 3 : 2) : (Lt <= 4 ? 4 : 3);
+  const baseOct = clef === 'bass' ? (Lt <= 2 ? 3 : 2) : clef === 'alto' ? (Lt <= 1 ? 4 : 3) : (Lt <= 4 ? 4 : 3);
   const deg = ((d % 7) + 7) % 7;
   const li = Lt + d, letter = letters[((li % 7) + 7) % 7], oct = baseOct + Math.floor(li / 7);
   const pcTarget = (tonicPc + SR_STEPS[scale][deg]) % 12;
@@ -382,11 +382,13 @@ function srPartClef(o, p) {
   if (p === 0) return o.clef;
   return p === 2 || o.clef === 'bass' ? 'bass' : 'treble';
 }
-// how far (in scale steps) a bass-clef degree sits below the same treble-clef degree, for this key
+// how far (in scale steps) a bass- or alto-clef degree sits below the same treble-clef degree, for this key
 function srAbsOff(clef, key = 'C') {
-  if (clef !== 'bass') return 0;
+  if (clef !== 'bass' && clef !== 'alto') return 0;
   const Lt = 'cdefgab'.indexOf(key[0].toLowerCase());
-  return ((Lt <= 2 ? 3 : 2) - (Lt <= 4 ? 4 : 3)) * 7;
+  const trebleOct = Lt <= 4 ? 4 : 3;
+  const targetOct = clef === 'bass' ? (Lt <= 2 ? 3 : 2) : (Lt <= 1 ? 4 : 3);
+  return (targetOct - trebleOct) * 7;
 }
 function srGenParts(o) {
   const P = Math.max(1, Math.min(3, Number(o.parts) || 1));
@@ -733,7 +735,7 @@ function srDraw(el, st) {
           const tiedIn = !rest && tieOpen[p];                  // the held-over half of a tied note
           if (mode === 'rhythm') keys = ['b/4'];
           else if (!rest) { info = srSpell(o.key, o.scale, part.pitches[pIdx[p]++], clef); if (tiedIn) info = tieOpen[p].info; keys = [info.key]; label = info.syl; }
-          else keys = [clef === 'bass' ? 'd/3' : 'b/4'];
+          else keys = [clef === 'bass' ? 'd/3' : clef === 'alto' ? 'c/4' : 'b/4'];
           if (tiedIn) label = mode === 'rhythm' ? `(${srCount(pos, kind, false, val, c.id, ei)})` : '';
           const n = new VF.StaveNote({ keys, duration: dur.replace('d', '') + (rest ? 'r' : ''), clef, dots: dur.includes('d') ? 1 : 0, auto_stem: mode !== 'rhythm' });
           if (dur.includes('d')) { if (VF.Dot && VF.Dot.buildAndAttach) VF.Dot.buildAndAttach([n], { all: true }); else n.addDotToAll(); }
@@ -1434,12 +1436,16 @@ function srSettingsHTML(st, host = null) {
         ${!presets.length && !savingPreset ? `<span class="sr-pre-empty">Save your favorite key, meter &amp; rhythm combinations to switch in one click.</span>` : ''}
       </div>
     </div>`;
+  const accOpen = k => !!(host?.__accOpen && host.__accOpen[k]);
+  const soundLbl = m === 'solfege' ? (SR_INSTRUMENTS.find(([v]) => v === (o.instrument || 'soft'))?.[1] || 'Soft tone') : ({ clap: 'Clap', drum: 'Drum', woodblock: 'Woodblock', none: 'No sound' }[o.sound || 'clap'] || 'Clap');
+  const ciLbl = (o.countIn ?? 1) === 0 ? 'No count-in' : (o.countIn ?? 1) === 1 ? '1 bar' : '2 bars';
+  const drawerHd = `<div class="sr-drawer-hd"><span>Settings</span><button type="button" class="sr-drawer-x" data-sr="settings" title="Close settings" aria-label="Close settings">${IC('ico:close')}</button></div>`;
   const pitchCard = m === 'solfege' ? `<div class="sr-scard">
       <div class="sr-scard-hd">Pitch &amp; Melody</div>
       <div class="sr-scard-bd">
         <label>Key <select data-k="key">${SR_KEYS.map(k => opt(k, o.key, k.replace('b', '♭'))).join('')}</select></label>
         <label>Mode <select data-k="scale">${opt('major', o.scale, 'Major')}${opt('minor', o.scale, 'Minor (do-based)')}</select></label>
-        <label>Clef <select data-k="clef">${opt('treble', o.clef, 'Treble')}${opt('bass', o.clef, 'Bass')}</select></label>
+        <label>Clef <select data-k="clef">${opt('treble', o.clef, 'Treble')}${opt('alto', o.clef, 'Alto')}${opt('bass', o.clef, 'Bass')}</select></label>
         <label>Range <select data-k="range">${Object.entries(SR_RANGES).map(([k, v]) => opt(k, o.range, v[0])).join('')}</select></label>
         <label title="Sequences: a short idea repeated a step higher or lower, then a cadence. Mixed: some phrases use a sequence, others are written freely. Free: no sequences.">Melody <select data-k="melodyStyle">${opt('patterns', o.melodyStyle || 'mixed', 'Sequences')}${opt('mixed', o.melodyStyle || 'mixed', 'Mixed')}${opt('free', o.melodyStyle || 'mixed', 'Free')}</select></label>
         <label>Motion <select data-k="leap">${Object.entries(SR_LEAPS).map(([k, v]) => opt(k, o.leap, v)).join('')}</select></label>
@@ -1449,7 +1455,7 @@ function srSettingsHTML(st, host = null) {
           ${(o.texture || 'harmony') === 'canon' ? `<label>Next part enters after <select data-k="canonDelay">${opt(1, o.canonDelay || 1, '1 measure')}${opt(2, o.canonDelay || 1, '2 measures')}</select></label>`
             : `<label>Rhythm <select data-k="partRhythm">${opt('same', o.partRhythm || 'same', 'Same in every part')}${opt('different', o.partRhythm || 'same', 'Different per part')}</select></label>
                <label>Unison <select data-k="unison">${opt('lots', o.unison || 'lots', 'Lots')}${opt('some', o.unison || 'lots', 'Some')}${opt('none', o.unison || 'lots', 'None')}</select></label>`}
-          ${[2, 3].filter(n => n <= o.parts).map(n => `<label>Part ${n} clef <select data-k="clef${n}">${opt('treble', srPartClef(o, n - 1), 'Treble')}${opt('bass', srPartClef(o, n - 1), 'Bass')}</select></label>`).join('')}` : ''}
+          ${[2, 3].filter(n => n <= o.parts).map(n => `<label>Part ${n} clef <select data-k="clef${n}">${opt('treble', srPartClef(o, n - 1), 'Treble')}${opt('alto', srPartClef(o, n - 1), 'Alto')}${opt('bass', srPartClef(o, n - 1), 'Bass')}</select></label>`).join('')}` : ''}
       </div>
     </div>` : '';
   const meterCard = `<div class="sr-scard">
@@ -1469,22 +1475,27 @@ function srSettingsHTML(st, host = null) {
         }).join('')}
       </div>
     </div>`;
-  const playCard = `<div class="sr-scard">
-      <div class="sr-scard-hd">Playback &amp; Grading</div>
+  const audioAcc = `<details class="sr-scard sr-acc" data-acc="audio" ${accOpen('audio') ? 'open' : ''}>
+      <summary class="sr-acc-sum"><span>Playback &amp; Audio</span><small>${esc(soundLbl)} · ${esc(ciLbl)}</small></summary>
       <div class="sr-scard-bd">
         ${m === 'solfege' ? `<label>Sound <select data-k="instrument">${SR_INSTRUMENTS.map(([v, l]) => opt(v, o.instrument || 'soft', l)).join('')}</select></label>
           <label title="Full: each note lasts its whole value. Detached: notes are shorter, with a little space between them.">Note length <select data-k="artic">${opt('full', o.artic || 'full', 'Full')}${opt('detached', o.artic || 'full', 'Detached')}</select></label>`
           : `<label>Sound <select data-k="sound">${opt('clap', o.sound || 'clap', 'Clap')}${opt('drum', o.sound, 'Drum')}${opt('woodblock', o.sound, 'Woodblock')}${opt('none', o.sound, 'Playhead only (no sound)')}</select></label>`}
         <label>Count-in <select data-k="countIn">${[[0, 'None'], [1, '1 bar'], [2, '2 bars']].map(([v, l]) => opt(v, o.countIn ?? 1, l)).join('')}</select></label>
-        ${m === 'solfege' ? `<label>Count-in pitch <select data-k="countPitch">${[['none', 'Clicks only'], ['do', 'do'], ['start', 'Starting note'], ['chord', 'do–mi–sol']].map(([v, l]) => opt(v, o.countPitch ?? 'do', l)).join('')}</select></label>
-          <label title="Treble clef only: the starting pitch and the note names on the report are moved to this octave (bass clef is already at a bass's pitch)">Voice / octave for grading <select data-k="gradeVoice">${GR_VOICES.map(([v, l]) => opt(v, o.gradeVoice ?? 'written', l)).join('')}</select></label>` : ''}
+        ${m === 'solfege' ? `<label>Count-in pitch <select data-k="countPitch">${[['none', 'Clicks only'], ['do', 'do'], ['start', 'Starting note'], ['chord', 'do–mi–sol']].map(([v, l]) => opt(v, o.countPitch ?? 'do', l)).join('')}</select></label>` : ''}
         ${metVolSlider()}
+      </div>
+    </details>`;
+  const gradeAcc = `<details class="sr-scard sr-acc" data-acc="grading" ${accOpen('grading') ? 'open' : ''}>
+      <summary class="sr-acc-sum"><span>Grading &amp; Sync</span><small>${avDelayMs()} ms</small></summary>
+      <div class="sr-scard-bd">
+        ${m === 'solfege' ? `<label title="Treble clef only (bass and alto clefs already match their written register)">Voice / octave for grading <select data-k="gradeVoice">${GR_VOICES.map(([v, l]) => opt(v, o.gradeVoice ?? 'written', l)).join('')}</select></label>` : ''}
         ${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(o.tempo) : ''}
         <div class="sr-sync" title="If the playhead is ahead of or behind the sound on this device, slide this, or press Calibrate and tap along with 8 clicks.">Playhead sync <span><input type="range" min="-200" max="600" step="10" value="${avDelayMs()}" data-action-input="av-delay"><b class="av-v">${avDelayMs()} ms</b><button type="button" data-action="av-cal">Calibrate…</button></span></div>
       </div>
-    </div>`;
+    </details>`;
   // the Rhythms choices live inside the Meter & Counting card (they depend on the time signature)
-  return `${presetsCard}<div class="sr-scards ${m === 'rhythm' ? 'is-two' : ''}">${pitchCard}${meterCard}${playCard}</div>`;
+  return `${drawerHd}${presetsCard}<div class="sr-scards ${m === 'rhythm' ? 'is-two' : ''}">${pitchCard}${meterCard}${audioAcc}${gradeAcc}</div>`;
 }
 
 // ---------- a rhythm block drawn as music (for buttons and choices), cached
@@ -1685,35 +1696,42 @@ function srBuildPanelHTML(st) {
     <div class="sb-hint">${b.items.length ? (sol ? 'Click a note to select it · a syllable or ↑ ↓ changes it · ← → move · Delete removes · click empty space in a measure to play from there' : 'Click a note to select it; new blocks are added after it. Delete removes its block.') : 'Click a note or rest to start.'}</div>
   </div>`;
 }
-function srBuildSettingsHTML(st) {
+function srBuildSettingsHTML(st, host = null) {
   const b = st.build, opt = (v, cur, label = v) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${label}</option>`;
   const meters = Object.keys(SR_METERS);
-  return `<div class="sr-scards is-two">
+  const accOpen = k => !!(host?.__accOpen && host.__accOpen[k]);
+  return `<div class="sr-drawer-hd"><span>Settings</span><button type="button" class="sr-drawer-x" data-sr="settings" title="Close settings" aria-label="Close settings">${IC('ico:close')}</button></div>
+    <div class="sr-scards is-two">
     <div class="sr-scard">
       <div class="sr-scard-hd">Music &amp; Counting</div>
       <div class="sr-scard-bd">
         <label>Time <select data-k="ts">${meters.map(v => opt(v, b.ts)).join('')}</select></label>
         <label>Key <select data-k="key">${SR_KEYS.map(k => opt(k, b.key, k.replace('b', '♭'))).join('')}</select></label>
         <label>Mode <select data-k="scale">${opt('major', b.scale, 'Major')}${opt('minor', b.scale, 'Minor (do-based)')}</select></label>
-        <label>Clef <select data-k="clef">${opt('treble', b.clef, 'Treble')}${opt('bass', b.clef, 'Bass')}</select></label>
+        <label>Clef <select data-k="clef">${opt('treble', b.clef, 'Treble')}${opt('alto', b.clef, 'Alto')}${opt('bass', b.clef, 'Bass')}</select></label>
         <label title="Syllables used for rhythm counting across Sight Reading, Score Practice, and Warm-ups">Rhythm counts <select data-k="rhythmSystem">${RHYTHM_SYSTEMS.map(([v, l]) => opt(v, rhythmSys(), l)).join('')}</select></label>
         <label class="srchk" title="Show measure numbers above the staff"><input type="checkbox" data-k="measureNums" ${b.measureNums ? 'checked' : ''}> Measure #</label>
       </div>
     </div>
-    <div class="sr-scard">
-      <div class="sr-scard-hd">Playback &amp; Grading</div>
+    <details class="sr-scard sr-acc" data-acc="audio" ${accOpen('audio') ? 'open' : ''}>
+      <summary class="sr-acc-sum"><span>Playback &amp; Audio</span><small>${(b.countIn ?? 1) === 0 ? 'No count-in' : (b.countIn ?? 1) + ' bar'}</small></summary>
       <div class="sr-scard-bd">
         <label title="Sound for notes with pitch">Sound <select data-k="instrument">${SR_INSTRUMENTS.map(([v, l]) => opt(v, b.instrument || 'soft', l)).join('')}</select></label>
         <label title="Full: each note lasts its whole value. Detached: notes are shorter, with a little space between them.">Note length <select data-k="artic">${opt('full', b.artic || 'full', 'Full')}${opt('detached', b.artic || 'full', 'Detached')}</select></label>
         <label title="Sound when viewing Rhythm only">Rhythm sound <select data-k="sound">${opt('clap', b.sound || 'clap', 'Clap')}${opt('drum', b.sound, 'Drum')}${opt('woodblock', b.sound, 'Woodblock')}${opt('none', b.sound, 'Playhead only (no sound)')}</select></label>
         <label>Count-in <select data-k="countIn">${[[0, 'None'], [1, '1 bar'], [2, '2 bars']].map(([v, l]) => opt(v, b.countIn ?? 1, l)).join('')}</select></label>
         <label>Count-in pitch <select data-k="countPitch">${[['none', 'Clicks only'], ['do', 'do'], ['start', 'Starting note'], ['chord', 'do–mi–sol']].map(([v, l]) => opt(v, b.countPitch ?? 'do', l)).join('')}</select></label>
-        <label title="Treble clef only: the starting pitch and the note names on the report are moved to this octave (bass clef is already at a bass's pitch)">Voice / octave for grading <select data-k="gradeVoice">${GR_VOICES.map(([v, l]) => opt(v, b.gradeVoice ?? 'written', l)).join('')}</select></label>
         ${metVolSlider()}
+      </div>
+    </details>
+    <details class="sr-scard sr-acc" data-acc="grading" ${accOpen('grading') ? 'open' : ''}>
+      <summary class="sr-acc-sum"><span>Grading &amp; Sync</span><small>${avDelayMs()} ms</small></summary>
+      <div class="sr-scard-bd">
+        <label title="Treble clef only (bass and alto clefs already match their written register)">Voice / octave for grading <select data-k="gradeVoice">${GR_VOICES.map(([v, l]) => opt(v, b.gradeVoice ?? 'written', l)).join('')}</select></label>
         ${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(b.tempo) : ''}
         <div class="sr-sync" title="If the playhead is ahead of or behind the sound on this device, slide this, or press Calibrate and tap along with 8 clicks.">Playhead sync <span><input type="range" min="-200" max="600" step="10" value="${avDelayMs()}" data-action-input="av-delay"><b class="av-v">${avDelayMs()} ms</b><button type="button" data-action="av-cal">Calibrate…</button></span></div>
       </div>
-    </div>
+    </details>
   </div>`;
 }
 
@@ -2092,71 +2110,161 @@ function mountSight(host, st, onChange) {
     return { ...st, showCounts: sc, playhead: st.playhead ?? 'beat' };
   };
   const isBuild = () => st.mode === 'build';
+  const clefLbl = c => c === 'bass' ? 'Bass' : c === 'alto' ? 'Alto' : 'Treble';
   const summaryChip = () => {
     if (isBuild()) {
       const b = st.build;
-      return b.kind === 'rhythm' ? `${b.ts} · Rhythm` : `${b.key.replace('b', '♭')} ${b.scale} · ${b.clef === 'bass' ? 'Bass' : 'Treble'} · ${b.ts}`;
+      return b.kind === 'rhythm' ? `${b.ts} · Rhythm` : `${b.key.replace('b', '♭')} ${b.scale} · ${clefLbl(b.clef)} · ${b.ts}`;
     }
     const o = st[st.mode];
     if (st.mode === 'rhythm') return `${o.ts} · ${o.measures}m`;
     const rng = SR_RANGES[o.range]?.[0] || o.range;
-    return `${o.key.replace('b', '♭')} ${o.scale === 'minor' ? 'minor' : 'major'} · ${o.clef === 'bass' ? 'Bass' : 'Treble'} · ${o.ts} · ${rng}`;
+    return `${o.key.replace('b', '♭')} ${o.scale === 'minor' ? 'minor' : 'major'} · ${clefLbl(o.clef)} · ${o.ts} · ${rng}`;
   };
-  const render = () => {
-    if (isBuild()) st.build ||= srBuildDefaults();
-    if (st.playhead == null) st.playhead = 'beat';
-    const kindNow = isBuild() ? st.build.kind : st.mode === 'solfege' && st.solRhythm ? 'rhythm' : st.mode;
+  // Create outer .sr shell once on mount so setting changes never wipe .sr-settings scroll or .sr-staff scroll
+  host.innerHTML = `<div class="sr">
+    <div class="sr-top"></div>
+    <div class="sr-sub"></div>
+    <div class="sr-body-wrap">
+      <div class="sr-main-col">
+        <div class="sr-build-wrap" hidden></div>
+        <div class="sr-staff" title="Click any measure to start playback from there"></div>
+      </div>
+      <div class="sr-settings" hidden></div>
+    </div>
+  </div>`;
+  const srRoot = host.querySelector('.sr');
+  const topEl = host.querySelector('.sr-top');
+  const subEl = host.querySelector('.sr-sub');
+  const buildWrap = host.querySelector('.sr-build-wrap');
+  const staffEl = host.querySelector('.sr-staff');
+  const settingsEl = host.querySelector('.sr-settings');
+  host.__accOpen ||= {};
+  const renderTop = () => {
     const multiPart = st.mode === 'solfege' && !st.solRhythm && (st.solfege?.parts || 1) > 1;
-    const zoomPct = Math.round((st.zoom || 1) * 100);
     const gradingHere = typeof GR !== 'undefined' && (GR.on || GR.starting) && GR.host === host;
-    host.innerHTML = `<div class="sr">
-      <div class="sr-top">
-        <div class="sr-tabs"><button data-sr="mode" data-v="rhythm" class="${st.mode === 'rhythm' ? 'on' : ''}">${IC('ico:hand')} Rhythm</button><button data-sr="mode" data-v="solfege" class="${st.mode === 'solfege' ? 'on' : ''}">${IC('ico:music')} Solfege</button><button data-sr="mode" data-v="build" class="${isBuild() ? 'on' : ''}" title="Build your own example by clicking">${IC('ico:annotate')} Build</button></div>
-        <button data-sr="new" ${isBuild() ? 'disabled title="Not used when building"' : ''}>${IC('ico:random')} New</button>
-        ${!isBuild() && host.__prevEx ? `<button data-sr="undo-ex" title="Return to previous example">${IC('ico:undo')}</button>` : ''}
-        <span class="tb-div" aria-hidden="true"></span>
-        <button data-sr="play" class="sr-primary">${SR_PLAY.master && SR_PLAY.host === host ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play'}</button>
-        <span class="sr-step sr-tempo" title="Tempo (beats per minute): type a number or use − / +"><button type="button" data-sr="step" data-f="tempo" data-d="-5" title="Slower" aria-label="Slower">${IC('ico:minus')}</button><label><input type="number" min="30" max="200" data-k="tempo" value="${st[st.mode].tempo}"><small>BPM</small></label><button type="button" data-sr="step" data-f="tempo" data-d="5" title="Faster" aria-label="Faster">${IC('ico:plus')}</button></span>
-        <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>
-        <button data-sr="grade" class="${gradingHere ? 'on' : ''}" ${!gradingHere && multiPart ? 'disabled title="Grading works on 1-line examples — switch Parts to 1 line in Settings"' : 'title="Grade a performance of this example: sing into the microphone, or tap the rhythm (Space / touch)"'}>${gradingHere && typeof grBtnHTML === 'function' ? grBtnHTML(GR.input) : IC('ico:mic') + ' Grade ▾'}</button>
-        ${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sr="grrecent" title="View recent grading attempts">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}
-        <span class="sr-sp"></span>
-        ${typeof currentClass === 'function' ? `<button data-sr="save" title="Save this example to the current class as a tab">${IC('ico:save')} Save</button>` : ''}
-        ${typeof window.HW_TEACHER?.openAssignFromSight === 'function' ? `<button data-sr="assign" title="Assign this exercise as Online Homework">${IC('ico:fileUp')} Assign</button>` : ''}
-        <button data-sr="print" title="Print this example or make a worksheet with an answer key">${IC('ico:print')} Worksheet</button>
-        <button data-sr="settings" class="${st.settingsOpen ? 'on' : ''}" title="Show or hide the settings${st.mode === 'build' ? ' and building tools' : ''}">${IC('ico:sliders')} Settings</button>
-      </div>
-      <div class="sr-sub">
-        <button type="button" class="sr-sumchip" data-sr="settings" title="Current settings — click to open Settings">${esc(summaryChip())}</button>
-        <span class="tb-div" aria-hidden="true"></span>
-        <span class="tb-lbl">Show</span>
-        ${st.mode === 'rhythm' ? '' : `<button data-sr="show" class="${st.show && kindNow !== 'rhythm' ? 'on' : ''}" ${kindNow === 'rhythm' ? 'disabled title="Turn off Rhythm only to show solfege syllables"' : 'title="Write the solfege syllables under the notes"'}>${IC('ico:music')} Syllables</button>`}
-        <button data-sr="counts" class="${curShowCounts() ? 'on' : ''}" title="Write the rhythm counts under the notes">${IC('ico:list')} Counts</button>
-        ${st.mode === 'rhythm' ? '' : `<button data-sr="rhyonly" class="${kindNow === 'rhythm' ? 'on' : ''}" title="Show and play just the rhythm (one line)">${IC('ico:hand')} Rhythm only</button>`}
-        <span class="tb-div" aria-hidden="true"></span>
-        <span class="tb-lbl">Playhead</span>
-        <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, jumps from note to note, or is off. Click to switch.">${srTog([`${IC('ico:playhead')} <b>Beat</b>`, `${IC('ico:playhead')} <b>Note</b>`, `${IC('ico:playhead')} <b>Off</b>`], ({ beat: 0, notes: 1 })[st.playhead] ?? 2)}</button>
-        <span class="sr-zoom-grp"><span class="tb-lbl">Zoom</span><span class="sr-zoom" title="Make the music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button data-sr="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.5 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sr="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button data-sr="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.5 ? 'disabled' : ''}>${IC('ico:plus')}</button></span></span>
-      </div>
-      ${st.settingsOpen ? `<div class="sr-settings">${isBuild() ? srBuildSettingsHTML(st) : srSettingsHTML(st, host)}</div>` : ''}
-      ${isBuild() && st.settingsOpen ? srBuildPanelHTML(st) : ''}
-      <div class="sr-staff" title="Click any measure to start playback from there"></div></div>`;
+    const prevAct = document.activeElement && topEl.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    topEl.innerHTML = `<div class="sr-tabs"><button data-sr="mode" data-v="rhythm" class="${st.mode === 'rhythm' ? 'on' : ''}">${IC('ico:hand')} Rhythm</button><button data-sr="mode" data-v="solfege" class="${st.mode === 'solfege' ? 'on' : ''}">${IC('ico:music')} Solfege</button><button data-sr="mode" data-v="build" class="${isBuild() ? 'on' : ''}" title="Build your own example by clicking">${IC('ico:annotate')} Build</button></div>
+      <button data-sr="new" ${isBuild() ? 'disabled title="Not used when building"' : ''}>${IC('ico:random')} New</button>
+      ${!isBuild() && host.__prevEx ? `<button data-sr="undo-ex" title="Return to previous example">${IC('ico:undo')}</button>` : ''}
+      <span class="tb-div" aria-hidden="true"></span>
+      <button data-sr="play" class="sr-primary">${SR_PLAY.master && SR_PLAY.host === host ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play'}</button>
+      <span class="sr-step sr-tempo" title="Tempo (beats per minute): type a number or use − / +"><button type="button" data-sr="step" data-f="tempo" data-d="-5" title="Slower" aria-label="Slower">${IC('ico:minus')}</button><label><input type="number" min="30" max="200" data-k="tempo" value="${st[st.mode].tempo}"><small>BPM</small></label><button type="button" data-sr="step" data-f="tempo" data-d="5" title="Faster" aria-label="Faster">${IC('ico:plus')}</button></span>
+      <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>
+      <button data-sr="grade" class="${gradingHere ? 'on' : ''}" ${!gradingHere && multiPart ? 'disabled title="Grading works on 1-line examples — switch Parts to 1 line in Settings"' : 'title="Grade a performance of this example: sing into the microphone, or tap the rhythm (Space / touch)"'}>${gradingHere && typeof grBtnHTML === 'function' ? grBtnHTML(GR.input) : IC('ico:mic') + ' Grade ▾'}</button>
+      ${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sr="grrecent" title="View recent grading attempts">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}
+      <span class="sr-sp"></span>
+      ${typeof currentClass === 'function' ? `<button data-sr="save" title="Save this example to the current class as a tab">${IC('ico:save')} Save</button>` : ''}
+      ${typeof window.HW_TEACHER?.openAssignFromSight === 'function' ? `<button data-sr="assign" title="Assign this exercise as Online Homework">${IC('ico:fileUp')} Assign</button>` : ''}
+      <button data-sr="print" title="Print this example or make a worksheet with an answer key">${IC('ico:print')} Worksheet</button>
+      <button data-sr="settings" class="${st.settingsOpen ? 'on' : ''}" title="Show or hide the settings${st.mode === 'build' ? ' and building tools' : ''}">${IC('ico:sliders')} Settings</button>`;
+    if (prevAct) topEl.querySelector(`[data-k="${prevAct}"]`)?.focus({ preventScroll: true });
+  };
+  const renderSub = () => {
+    const kindNow = isBuild() ? st.build.kind : st.mode === 'solfege' && st.solRhythm ? 'rhythm' : st.mode;
+    const zoomPct = Math.round((st.zoom || 1) * 100);
+    subEl.innerHTML = `<button type="button" class="sr-sumchip" data-sr="settings" title="Current settings — click to open Settings">${esc(summaryChip())}</button>
+      <span class="tb-div" aria-hidden="true"></span>
+      <span class="tb-lbl">Show</span>
+      ${st.mode === 'rhythm' ? '' : `<button data-sr="show" class="${st.show && kindNow !== 'rhythm' ? 'on' : ''}" ${kindNow === 'rhythm' ? 'disabled title="Turn off Rhythm only to show solfege syllables"' : 'title="Write the solfege syllables under the notes"'}>${IC('ico:music')} Syllables</button>`}
+      <button data-sr="counts" class="${curShowCounts() ? 'on' : ''}" title="Write the rhythm counts under the notes">${IC('ico:list')} Counts</button>
+      ${st.mode === 'rhythm' ? '' : `<button data-sr="rhyonly" class="${kindNow === 'rhythm' ? 'on' : ''}" title="Show and play just the rhythm (one line)">${IC('ico:hand')} Rhythm only</button>`}
+      <span class="tb-div" aria-hidden="true"></span>
+      <span class="tb-lbl">Playhead</span>
+      <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, jumps from note to note, or is off. Click to switch.">${srTog([`${IC('ico:playhead')} <b>Beat</b>`, `${IC('ico:playhead')} <b>Note</b>`, `${IC('ico:playhead')} <b>Off</b>`], ({ beat: 0, notes: 1 })[st.playhead] ?? 2)}</button>
+      <span class="sr-zoom-grp"><span class="tb-lbl">Zoom</span><span class="sr-zoom" title="Make the music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button data-sr="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.5 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sr="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button data-sr="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.5 ? 'disabled' : ''}>${IC('ico:plus')}</button></span><button type="button" class="sr-fs-btn" data-sr="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button></span>`;
+  };
+  const syncSettingsInPlace = () => {
+    const o = st[st.mode];
+    if (!o || settingsEl.hidden) return;
+    settingsEl.querySelectorAll('.sr-rhy-pill input[data-cell]').forEach(cb => {
+      const on = Array.isArray(o.cells) && o.cells.includes(cb.dataset.cell);
+      cb.checked = on;
+      cb.closest('.sr-rhy-pill')?.classList.toggle('on', on);
+    });
+    const mInp = settingsEl.querySelector('input[data-k="measures"]');
+    if (mInp && document.activeElement !== mInp && o.measures != null) mInp.value = o.measures;
+    const rSel = settingsEl.querySelector('select[data-k="rhythmSystem"]');
+    if (rSel && document.activeElement !== rSel) rSel.value = rhythmSys();
+    if (!isBuild()) {
+      const presets = srSavedPresets().filter(p => p.mode === st.mode);
+      settingsEl.querySelectorAll('.sr-pre-pill').forEach(pill => {
+        const pid = pill.querySelector('[data-pid]')?.dataset.pid;
+        const p = presets.find(x => x.id === pid);
+        pill.classList.toggle('on', !!(p && srPresetMatches(o, p)));
+      });
+    }
+  };
+  const renderSettings = (force = false) => {
+    srRoot.classList.toggle('has-settings', !!st.settingsOpen);
+    if (!st.settingsOpen) {
+      settingsEl.hidden = true;
+      return;
+    }
+    const o = st[st.mode];
+    const presetsSig = isBuild() ? '' : srSavedPresets().filter(p => p.mode === st.mode).map(p => p.id + ':' + p.name).join(',');
+    const structKey = [st.mode, SR_METERS[o.ts]?.[1] || '', o.parts || 1, o.texture || 'harmony', !!host.__savingPreset, presetsSig].join('|');
+    if (!force && !settingsEl.hidden && settingsEl.dataset.skey === structKey) {
+      syncSettingsInPlace();
+      return;
+    }
+    // Preserve scroll, accordion open state, and keyboard focus across structural rebuilds
+    const prevScroll = settingsEl.scrollTop;
+    settingsEl.querySelectorAll('details[data-acc]').forEach(d => { host.__accOpen[d.dataset.acc] = d.open; });
+    const act = document.activeElement;
+    const actSel = act && settingsEl.contains(act)
+      ? (act.dataset.k ? `[data-k="${act.dataset.k}"]` : act.dataset.cell ? `[data-cell="${act.dataset.cell}"]` : act.dataset.sr ? `[data-sr="${act.dataset.sr}"]${act.dataset.f ? `[data-f="${act.dataset.f}"]` : ''}${act.dataset.d ? `[data-d="${act.dataset.d}"]` : ''}` : null)
+      : null;
+    settingsEl.innerHTML = isBuild() ? srBuildSettingsHTML(st, host) : srSettingsHTML(st, host);
+    settingsEl.dataset.skey = structKey;
+    settingsEl.hidden = false;
+    settingsEl.querySelectorAll('details[data-acc]').forEach(d => {
+      d.addEventListener('toggle', () => { host.__accOpen[d.dataset.acc] = d.open; });
+    });
+    settingsEl.scrollTop = prevScroll;
     if (host.__savingPreset) {
-      const inp = host.querySelector('.sr-pre-inp');
+      const inp = settingsEl.querySelector('.sr-pre-inp');
       if (inp) {
-        inp.focus();
+        inp.focus({ preventScroll: true });
         inp.onkeydown = ev => {
           ev.stopPropagation();
-          if (ev.key === 'Enter') { ev.preventDefault(); host.querySelector('[data-sr="preset-save-ok"]')?.click(); }
-          if (ev.key === 'Escape') { ev.preventDefault(); host.__savingPreset = false; render(); }
+          if (ev.key === 'Enter') { ev.preventDefault(); settingsEl.querySelector('[data-sr="preset-save-ok"]')?.click(); }
+          if (ev.key === 'Escape') { ev.preventDefault(); host.__savingPreset = false; render(true); }
         };
       }
+    } else if (actSel) {
+      settingsEl.querySelector(actSel)?.focus({ preventScroll: true });
     }
-    const staffEl = host.querySelector('.sr-staff');
-    if (staffEl) staffEl.style.zoom = '';
-    if (isBuild() && !st.build.items.length) { staffEl.innerHTML = `<div class="sr-msg">${st.settingsOpen ? 'Your example will appear here. Click a note or rest above.' : 'Nothing built yet — press Settings to show the building tools.'}</div>`; timeline = []; host.__timeline = timeline; return; }
+  };
+  const renderBuild = () => {
+    const showB = isBuild() && !!st.settingsOpen;
+    buildWrap.hidden = !showB;
+    if (showB) buildWrap.innerHTML = srBuildPanelHTML(st);
+  };
+  const redrawStaff = () => {
+    const prevSL = staffEl.scrollLeft, prevST = staffEl.scrollTop;
+    staffEl.style.zoom = '';
+    if (isBuild() && !st.build.items.length) {
+      staffEl.innerHTML = `<div class="sr-msg">${st.settingsOpen ? 'Your example will appear here. Click a note or rest above.' : 'Nothing built yet — press Settings to show the building tools.'}</div>`;
+      timeline = []; host.__timeline = timeline;
+      return;
+    }
     staffEl.__zoom = st.zoom || 1;
-    timeline = srDraw(staffEl, V()); host.__timeline = timeline; drawFrom(); markSel(); host.__grRedraw();
+    timeline = srDraw(staffEl, V()); host.__timeline = timeline;
+    staffEl.scrollLeft = prevSL; staffEl.scrollTop = prevST;
+    drawFrom(); markSel(); host.__grRedraw();
+  };
+  host.__srRedraw = () => { renderSub(); syncSettingsInPlace(); redrawStaff(); };
+  host.__srState = () => ({ st, V, playing: !!(SR_PLAY.master && SR_PLAY.host === host), zoom: st.zoom || 1 });
+  const render = (forceSettings = false) => {
+    if (isBuild()) st.build ||= srBuildDefaults();
+    if (st.playhead == null) st.playhead = 'beat';
+    const gradingHere = typeof GR !== 'undefined' && (GR.on || GR.starting) && GR.host === host;
+    renderTop();
+    renderSub();
+    renderSettings(forceSettings);
+    renderBuild();
+    redrawStaff();
     if (gradingHere) {
       GR.btn = host.querySelector('[data-sr="grade"]');
       if (GR.on && GR.input === 'tap' && typeof grMountTapPad === 'function') grMountTapPad(host);
@@ -2406,6 +2514,7 @@ function mountSight(host, st, onChange) {
         const o = st[st.mode];
         for (const [pk, pv] of Object.entries(p.data)) o[pk] = Array.isArray(pv) ? [...pv] : pv;
         regen();
+        onChange && onChange(st); render(true); return;
       }
     }
     else if (k === 'preset-del') {
@@ -2449,6 +2558,7 @@ function mountSight(host, st, onChange) {
     }
     else if (k === 'gradecal') { closeGradeMenu(); if (typeof openAvCal === 'function') openAvCal(); return; }
     else if (k === 'settings') st.settingsOpen = !st.settingsOpen;
+    else if (k === 'fullscreen') { window.toggleNotationFS?.(host, 'sr'); return; }
     else if (k === 'play') {
       if (SR_PLAY.master) { const same = SR_PLAY.host === host; if (!same && SR_PLAY.host) srHidePlayhead(SR_PLAY.host); srStop(); if (same) return; }   // Play here while another view plays: switch to this one
       if (!timeline.length) return;

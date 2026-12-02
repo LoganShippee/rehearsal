@@ -1,0 +1,189 @@
+/* Setup Menus & Combined Settings Reorganization (web/editor.js, web/settings.js).
+   Uses :root tokens from web/styles.css so light and dark modes stay consistent. */
+
+/* ---------- Header (? Help pill beside Present) ---------- */
+.setup-top-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.setup-help-pill {
+  border: 1px solid var(--e-line);
+  background: var(--e-panel);
+  color: var(--e-muted);
+  padding: 5px 11px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.setup-help-pill:hover { background: var(--e-soft); color: var(--e-text); border-color: color-mix(in srgb, var(--e-accent) 40%, var(--e-line)); }
+.setup-help-pill.on { background: var(--e-soft); color: var(--e-accent); border-color: var(--e-accent); font-weight: 600; }
+
+/* ---------- Shared badges, filter pills & search ---------- */
+.setup-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 99px;
+  background: var(--e-soft); color: var(--e-accent);
+  margin-left: 6px;
+}
+.setup-badge.muted { background: color-mix(in srgb, var(--e-line) 55%, transparent); color: var(--e-muted); }
+
+.setup-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.setup-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-muted);
+  padding: 4px 11px; border-radius: 99px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.setup-pill:hover { background: var(--e-soft); color: var(--e-text); }
+.setup-pill.on { background: var(--e-accent); border-color: var(--e-accent); color: var(--e-accent-ink); }
+.setup-pill-n { font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
+
+.setup-lib-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.setup-lib-tools .setup-filter-bar { margin-bottom: 0; }
+.setup-search { flex: 1; min-width: 200px; max-width: 340px; }
+
+.setup-type-badge {
+  display: inline-block; font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 99px;
+  background: var(--e-soft); color: var(--e-text);
+}
+
+/* ---------- Classes: sticky sidebar, compact header, 4 sub-tabs ---------- */
+.setup-cls-sidebar {
+  position: sticky; top: 0;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto; scrollbar-width: thin;
+}
+.setup-cls-item { align-items: flex-start; }
+.setup-cls-item .swatch { margin-top: 3px; }
+.setup-cls-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-cls-info b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-meta-pill {
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--e-muted);
+  background: color-mix(in srgb, var(--e-line) 55%, transparent);
+  padding: 1px 7px;
+  border-radius: 99px;
+}
+.list-item.on .setup-meta-pill {
+  background: color-mix(in srgb, var(--e-accent) 14%, transparent);
+  color: var(--e-accent);
+}
+
+.setup-cls-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.setup-cls-head { padding: 14px 16px; }
+.setup-cls-head-top { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.setup-cls-dot { width: 24px; height: 24px; border-radius: 8px; align-self: center; flex: none; }
+.setup-cls-fields { gap: 10px; min-width: 240px; }
+.setup-cls-acts { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; }
+.setup-cls-tabs { margin-bottom: 0; }
+
+/* Overflow menu (⋯) */
+.setup-overflow { position: relative; }
+.setup-overflow > summary { list-style: none; }
+.setup-overflow > summary::-webkit-details-marker { display: none; }
+.setup-overflow-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30;
+  min-width: 170px; padding: 5px;
+  background: var(--e-panel); border: 1px solid var(--e-line); border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .16);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.setup-overflow-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  border: none; background: transparent; color: var(--e-text);
+  padding: 7px 10px; border-radius: 7px; font-size: 13px; cursor: pointer;
+}
+.setup-overflow-menu button:hover { background: var(--e-soft); }
+.setup-overflow-menu button.danger { color: var(--e-danger); }
+
+/* Look & Display disclosure & sliders */
+.setup-disclosure {
+  margin-top: 14px;
+  border: 1px solid var(--e-line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--e-bg) 55%, var(--e-panel));
+}
+.setup-disclosure > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; cursor: pointer;
+  font-size: 13px; font-weight: 600; color: var(--e-text);
+  user-select: none;
+}
+.setup-disclosure-body { padding: 12px; border-top: 1px solid var(--e-line); }
+.setup-sliders { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--e-line); }
+.setup-slider-row { display: grid; grid-template-columns: 150px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; }
+.setup-slider-row b { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+
+/* ---------- Planning: 2-column summary, collapsible schedules, inline routine toggle ---------- */
+.setup-plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 920px) { .setup-plan-grid { grid-template-columns: 1fr; } }
+
+.setup-tpl-list { display: flex; flex-direction: column; gap: 10px; }
+.setup-tpl-card { padding: 0; overflow: hidden; }
+.setup-tpl-sum {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 16px; cursor: pointer; list-style: none; user-select: none;
+}
+.setup-tpl-sum::-webkit-details-marker { display: none; }
+.setup-tpl-sum::before {
+  content: '▸'; font-size: 12px; color: var(--e-muted); transition: transform .15s ease;
+}
+.setup-tpl-card[open] > .setup-tpl-sum::before { transform: rotate(90deg); }
+.setup-tpl-name { font-weight: 700; font-size: 14.5px; }
+.setup-tpl-card[open] .setup-tpl-hint { display: none; }
+.setup-tpl-body { padding: 12px 16px 16px; border-top: 1px solid var(--e-line); }
+
+.setup-routine-schooldays { margin-top: 4px; color: var(--e-muted); }
+
+/* ---------- Settings: Status strip & 4 combined cards ---------- */
+.setup-settings { display: flex; flex-direction: column; gap: 16px; }
+.setup-status-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  background: var(--e-panel); border: 1px solid var(--e-line); border-radius: var(--radius);
+  padding: 12px 16px;
+}
+@media (max-width: 720px) { .setup-status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.setup-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-stat-k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--e-muted); }
+.setup-stat b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.setup-stat-ok { color: var(--e-accent); }
+.setup-stat-warn { color: var(--e-danger); }
+.setup-stat-muted { color: var(--e-muted); }
+
+.setup-set-card { padding: 0; overflow: hidden; }
+.setup-set-title {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 14px 18px 12px;
+  background: color-mix(in srgb, var(--e-soft) 55%, var(--e-panel));
+  border-bottom: 1px solid var(--e-line);
+}
+.setup-set-title h2 { margin: 0; font-size: 15.5px; }
+
+.setup-set-sec { padding: 14px 18px; border-top: 1px solid var(--e-line); }
+.setup-set-title + .setup-set-sec { border-top: none; }
+.setup-set-sub h3 { margin: 0 0 6px; font-size: 14px; }
+
+/* Flatten nested .card wrappers inside combined Settings cards so #hw-settings-card, #hws-card, #upd-card blend seamlessly */
+.setup-set-embed > .card {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.setup-set-embed > .card h2 { font-size: 14px; margin-bottom: 4px; }
+.setup-set-embed > .card.coffee { padding-top: 2px; }
+
+.setup-danger-zone {
+  border: 1px solid color-mix(in srgb, var(--e-danger) 35%, var(--e-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--e-danger) 4%, var(--e-panel));
+}
+.setup-danger-zone > summary {
+  padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--e-danger);
+  user-select: none;
+}
+.setup-danger-body { padding: 0 12px 12px; }

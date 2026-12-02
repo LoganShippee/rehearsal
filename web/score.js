@@ -1315,7 +1315,7 @@ function mountScore(host, st, onChange0, key) {
     file: () => `<span class="sp-grp" data-ctl="file"><select class="sp-file" data-spk="file" title="Switch score"></select><button data-sp="addscore" title="Add a score file (MusicXML / MuseScore)" aria-label="Add a score file">${IC('ico:plus')}</button><button data-sp="remscore" title="Remove this score from the list" aria-label="Remove this score from the list" hidden>${IC('ico:trash')}</button></span>`,
     play: () => `<button data-sp="play" data-ctl="play" class="sp-primary">${IC('ico:play')} Play</button>`,
     tempo: () => `<span class="sp-step" data-ctl="tempo" title="Tempo (BPM &amp; percent of original score tempo)"><button data-sp="tempo-step" data-d="-5" title="Slower (-5%)" aria-label="Slower">${IC('ico:minus')}</button><output class="sp-bpm" data-sp="tempo-edit" title="Click to type a BPM"></output><button data-sp="tempo-step" data-d="5" title="Faster (+5%)" aria-label="Faster">${IC('ico:plus')}</button><button class="sp-treset" data-sp="tempo-reset" title="Reset to 100% original score tempo" aria-label="Reset tempo to 100%" hidden>${IC('ico:reload')}</button></span>`,
-    metronome: () => `<span class="sp-grp sp-metgrp" data-ctl="metronome"><button data-sp="metro" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>${metVolSlider('')}</span>`,
+    metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>`,
     loop: () => `<button data-sp="loop" data-ctl="loop" title="Loop the selected measures (click or drag on the music to choose them)">${IC('ico:repeat')} <span class="sp-looplbl">Loop</span></button>`,
     range: () => `<span class="sp-range" data-ctl="range">m. <input type="number" min="1" data-spk="from" title="First measure"> – <input type="number" min="1" data-spk="to" title="Last measure"></span>`,
     spots: () => `<button data-sp="spots" data-ctl="spots" title="Rehearsal list: saved spots to step through">${IC('ico:agenda')} Spots</button>`,
@@ -1341,7 +1341,7 @@ function mountScore(host, st, onChange0, key) {
       <span class="tb-div" data-subgrp="playhead" aria-hidden="true"></span>
       <span class="tb-lbl" data-subgrp="playhead">Playhead</span>${BAR.playhead()}
       <span class="sr-sp"></span>
-      <span class="tb-lbl" data-subgrp="zoom">Zoom</span>${BAR.zoom()}
+      <span class="tb-lbl" data-subgrp="zoom">Zoom</span>${BAR.zoom()}<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>
     </div>`;
   root.innerHTML = `${spBarHTML()}
     <div class="sp-custom" hidden></div>
@@ -1349,12 +1349,15 @@ function mountScore(host, st, onChange0, key) {
     <div class="sp-spots" hidden></div>
     <div class="sp-voices" hidden></div>
     <div class="sp-choir" hidden></div>
-    <div class="sp-settings" hidden></div>
     <div class="sp-hint"></div>
-    <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>`;
+    <div class="sp-body-wrap">
+      <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>
+      <div class="sp-settings" hidden></div>
+    </div>`;
   host.innerHTML = ''; host.appendChild(root);
   const $q = s => root.querySelector(s);
-  const ctl = { st, host, root, sc: null, osmd: null, playing: false, marks: [], startAt: 0, iter: 0, pick: null, vocalRecs: {}, vocalNodes: [], onChange };
+  const ctl = { st, host, root, sc: null, osmd: null, playing: false, marks: [], startAt: 0, iter: 0, pick: null, vocalRecs: {}, vocalNodes: [], onChange, __accOpen: { play: true } };
+  root.__spCtl = ctl;
   SP_CACHE[ck] = ctl;
   host.__grRedraw = () => ctl.drawGradeMarks?.();
   host.__listen = (tempo, opts) => spListenGrade(ctl, tempo, opts);
@@ -1531,18 +1534,32 @@ function mountScore(host, st, onChange0, key) {
       <span class="sp-vbar-sep" aria-hidden="true"></span>
       <div class="sp-parts">${ctl.partMixerHTML(true)}</div>
       <span class="sp-vbar-end">
-        <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>${metVolSlider('')}
+        <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>
         <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : spSvg('mic') + ' Record vocals ▾'}</button>
         <label data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts !== false ? 'checked' : ''}> Colour</label>
         <select data-spk="view" data-ctl="show" title="Choose which staves are visible">${opt('all', 'All staves')}${opt('voices', 'Voices only')}${opt('focus', 'Focus only')}</select>
       </span>`;
     ctl.applyCtl?.();
   };
+  const renderSettingsKeep = () => {
+    const s = $q('.sp-settings');
+    if (!s || s.hidden) return;
+    const prevScroll = s.scrollTop;
+    s.querySelectorAll('details[data-acc]').forEach(d => { ctl.__accOpen[d.dataset.acc] = d.open; });
+    const act = document.activeElement;
+    const actSel = act && s.contains(act) && act.dataset.spk ? `[data-spk="${act.dataset.spk}"]` : null;
+    s.innerHTML = settingsHTML();
+    s.querySelectorAll('details[data-acc]').forEach(d => {
+      d.addEventListener('toggle', () => { ctl.__accOpen[d.dataset.acc] = d.open; });
+    });
+    ctl.applyCtl?.();
+    s.scrollTop = prevScroll;
+    if (actSel) s.querySelector(actSel)?.focus({ preventScroll: true });
+  };
   ctl.refreshVoicesUI = () => {
     ctl.drawVoices();
     ctl.drawChoir();
-    const s = $q('.sp-settings');
-    if (s && !s.hidden) s.innerHTML = settingsHTML();
+    renderSettingsKeep();
     ctl.updateBar();
     ctl.paint();
   };
@@ -1968,7 +1985,7 @@ function mountScore(host, st, onChange0, key) {
       mBtn.innerHTML = `${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}`;
       mBtn.title = anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing';
     });
-    const open = !!st.settingsOpen; root.classList.toggle('sp-closed', !open); $q('[data-sp="settings"]').classList.toggle('on', open);
+    const open = !!st.settingsOpen; root.classList.toggle('sp-closed', !open); root.classList.toggle('has-settings', open); $q('[data-sp="settings"]').classList.toggle('on', open);
     const la = Math.min(st.loop.a, st.loop.b), lb = Math.max(st.loop.a, st.loop.b);
     $q('.sp-looplbl').textContent = st.loop.on ? (la === lb ? `Loop m. ${mNum(la)}` : `Loop m. ${mNum(la)}–${mNum(lb)}`) : 'Loop';
     ctl.applyCtl?.();
@@ -1988,21 +2005,36 @@ function mountScore(host, st, onChange0, key) {
   };
   const settingsHTML = () => {
     const opt = (v, cur, l) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
-    return `<div class="sp-form">
-      <label data-ctl="countin">Count-in <select data-spk="countIn">${opt(0, st.countIn, 'None')}${opt(1, st.countIn, '1 bar')}${opt(2, st.countIn, '2 bars')}</select></label>
-      <label class="srchk" data-ctl="countevery"><input type="checkbox" data-spk="countEvery" ${st.countEvery ? 'checked' : ''}> Count in before every repeat</label>
-      <label data-ctl="solminor" title="How minor keys are sung">Minor <select data-spk="solMinor">${opt('do', S.settings.solMinor || 'do', 'do-based (do = tonic)')}${opt('la', S.settings.solMinor || 'do', 'la-based (la = tonic)')}</select></label>
-      <label data-ctl="rhysys" title="Syllables used when Counts is turned on">Counts <select data-spk="rhythmSystem">${(typeof RHYTHM_SYSTEMS !== 'undefined' ? RHYTHM_SYSTEMS : [['numbers', 'Numbers (1 e & a)']]).map(([v, l]) => opt(v, S.settings.rhythmSystem || 'numbers', l)).join('')}</select></label>
-      <label data-ctl="startpitch">Starting pitches <select data-spk="pitches">${opt('none', st.pitches, 'None')}${opt('mine', st.pitches, 'Parts that are playing')}${opt('all', st.pitches, 'All parts (chord)')}</select></label>
-      <span class="sp-grp" data-ctl="speedup"><label class="srchk"><input type="checkbox" data-spk="speedOn" ${st.speed.on ? 'checked' : ''}> Speed up each repeat (requires Loop)</label>
-      <label>start at <input type="number" min="30" max="100" step="5" data-spk="speedStart" value="${st.speed.start}">%</label>
-      <label>+<input type="number" min="1" max="25" data-spk="speedStep" value="${st.speed.step}">% per loop</label></span>
-    </div>
-    <div data-ctl="mixer">${metVolSlider()}</div>
-    <div data-ctl="strictness">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(st.tempo || 80) : ''}</div>
-    <div class="sr-sync sp-sync" data-ctl="sync" title="If the playhead is ahead of or behind the sound on this device, slide this, or press Calibrate and tap along with 8 clicks.">Playhead sync <span><input type="range" min="-200" max="600" step="10" value="${avDelayMs()}" data-action-input="av-delay"><b class="av-v">${avDelayMs()} ms</b><button type="button" data-action="av-cal">Calibrate…</button></span></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button data-sp="custom">${IC('ico:eye')} Buttons to show…</button><button data-sp="editscore" title="Open this score in Scan &amp; Fix to edit notes, rhythms, lyrics, or markings">${IC('ico:quickedit')} Edit score…</button></div>
-    <div class="sp-note" data-ctl="help">Speed-up starts at that percentage of the tempo slider and adds the step each time the loop repeats, until it reaches the full tempo. Repeat signs and 1st / 2nd endings are followed (D.C. / D.S. / Coda are not yet).</div>`;
+    const acc = k => !!(ctl.__accOpen && ctl.__accOpen[k]);
+    return `<div class="sp-drawer-hd"><span>Settings</span><button type="button" class="sp-drawer-x" data-sp="settings" title="Close settings" aria-label="Close settings">${IC('ico:close')}</button></div>
+    <details class="sp-acc" data-acc="play" ${acc('play') ? 'open' : ''}>
+      <summary class="sp-acc-sum"><span>Playback &amp; Loop</span><small>${st.countIn ? st.countIn + ' bar' : 'No count-in'}</small></summary>
+      <div class="sp-form">
+        <label data-ctl="countin">Count-in <select data-spk="countIn">${opt(0, st.countIn, 'None')}${opt(1, st.countIn, '1 bar')}${opt(2, st.countIn, '2 bars')}</select></label>
+        <label class="srchk" data-ctl="countevery"><input type="checkbox" data-spk="countEvery" ${st.countEvery ? 'checked' : ''}> Count in before every repeat</label>
+        <label data-ctl="startpitch">Starting pitches <select data-spk="pitches">${opt('none', st.pitches, 'None')}${opt('mine', st.pitches, 'Parts that are playing')}${opt('all', st.pitches, 'All parts (chord)')}</select></label>
+        <span class="sp-grp" data-ctl="speedup"><label class="srchk"><input type="checkbox" data-spk="speedOn" ${st.speed.on ? 'checked' : ''}> Speed up each repeat (requires Loop)</label>
+        <label>start at <input type="number" min="30" max="100" step="5" data-spk="speedStart" value="${st.speed.start}">%</label>
+        <label>+<input type="number" min="1" max="25" data-spk="speedStep" value="${st.speed.step}">% per loop</label></span>
+      </div>
+    </details>
+    <details class="sp-acc" data-acc="labels" ${acc('labels') ? 'open' : ''}>
+      <summary class="sp-acc-sum"><span>Labels &amp; Buttons</span><small>${(S.settings.solMinor || 'do') === 'la' ? 'la-minor' : 'do-minor'}</small></summary>
+      <div class="sp-form">
+        <label data-ctl="solminor" title="How minor keys are sung">Minor <select data-spk="solMinor">${opt('do', S.settings.solMinor || 'do', 'do-based (do = tonic)')}${opt('la', S.settings.solMinor || 'do', 'la-based (la = tonic)')}</select></label>
+        <label data-ctl="rhysys" title="Syllables used when Counts is turned on">Counts <select data-spk="rhythmSystem">${(typeof RHYTHM_SYSTEMS !== 'undefined' ? RHYTHM_SYSTEMS : [['numbers', 'Numbers (1 e & a)']]).map(([v, l]) => opt(v, S.settings.rhythmSystem || 'numbers', l)).join('')}</select></label>
+        <div class="sp-acc-acts"><button data-sp="custom">${IC('ico:eye')} Buttons to show…</button>${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? `<button data-sp="editscore" title="Open this score in Scan &amp; Fix to edit notes, rhythms, lyrics, or markings">${IC('ico:quickedit')} Edit score…</button>` : ''}</div>
+        <div class="sp-note" data-ctl="help">Speed-up starts at that percentage of the tempo slider and adds the step each time the loop repeats, until it reaches the full tempo. Repeat signs and 1st / 2nd endings are followed (D.C. / D.S. / Coda are not yet).</div>
+      </div>
+    </details>
+    <details class="sp-acc" data-acc="grading" ${acc('grading') ? 'open' : ''}>
+      <summary class="sp-acc-sum"><span>Grading &amp; Sync</span><small>${avDelayMs()} ms</small></summary>
+      <div class="sp-form">
+        <div data-ctl="mixer">${metVolSlider()}</div>
+        <div data-ctl="strictness">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(st.tempo || 80) : ''}</div>
+        <div class="sr-sync sp-sync" data-ctl="sync" title="If the playhead is ahead of or behind the sound on this device, slide this, or press Calibrate and tap along with 8 clicks.">Playhead sync <span><input type="range" min="-200" max="600" step="10" value="${avDelayMs()}" data-action-input="av-delay"><b class="av-v">${avDelayMs()} ms</b><button type="button" data-action="av-cal">Calibrate…</button></span></div>
+      </div>
+    </details>`;
   };
   // ----- geometry from the drawn score
   const U = () => 10 * (ctl.osmd?.zoom || 1);
@@ -2490,6 +2522,7 @@ function mountScore(host, st, onChange0, key) {
       if (k === 'spot-save') { const x = st.spots.find(y => y.id === b.dataset.id); if (x) { Object.assign(x, { a: Math.min(st.loop.a, st.loop.b), b: Math.max(st.loop.a, st.loop.b), focus: spFoc(st).length ? [...spFoc(st)] : null, tempo: st.tempo }); onChange(); ctl.drawSpots(); toast('Spot updated'); } }
       if (k === 'assign') { if (typeof window.HW_TEACHER?.openAssignFromScore === 'function') window.HW_TEACHER.openAssignFromScore(ctl); return; }
       if (k === 'editscore') {
+        if (typeof SHOW_SCAN_FIX === 'undefined' || !SHOW_SCAN_FIX) return;
         if (st.fileId && typeof addWindow === 'function') {
           const title = (st.name || S.files[st.fileId]?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
           addWindow({ kind: 'scan', scan: { sourceFileId: st.fileId, title } }, { w: 0.86, h: 0.86 });
@@ -2498,7 +2531,8 @@ function mountScore(host, st, onChange0, key) {
         }
         return;
       }
-      if (k === 'settings') { const s = $q('.sp-settings'); s.hidden = !s.hidden; st.settingsOpen = !s.hidden; onChange(); if (!s.hidden) s.innerHTML = settingsHTML(); else $q('.sp-custom').hidden = true; ctl.applyCtl(); ctl.updateBar(); }
+      if (k === 'fullscreen') { window.toggleNotationFS?.(root, 'sp', ctl); return; }
+      if (k === 'settings') { const s = $q('.sp-settings'); s.hidden = !s.hidden; st.settingsOpen = !s.hidden; onChange(); if (!s.hidden) renderSettingsKeep(); else $q('.sp-custom').hidden = true; ctl.applyCtl(); ctl.updateBar(); }
       return;
     }
     // clicking the music: choose where to play from / the loop's first and last measure

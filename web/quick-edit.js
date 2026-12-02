@@ -478,7 +478,7 @@ function renderIcons() {
   const sw = (k, l) => `<label><input type="checkbox" data-icshow="${k}" ${iconOn(k) ? 'checked' : ''}> ${l}</label>`;
   const p = document.createElement('div'); p.id = 'icons-panel'; p.className = 'look-panel icons-panel';
   p.innerHTML = `<div class="dc-head"><b>${IC('ico:icons')} Icons</b><span class="grow"></span><button data-action="icons-reset">Reset all</button><button class="iconbtn pop-x" data-action="icons-open" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
-    <div class="ic-sw"><b>Show emojis on</b> ${sw('tabs', 'Tabs')} ${sw('dock', 'Toolbar')} ${sw('win', 'Window titles')} ${sw('events', 'Announcements')}</div>
+    <div class="ic-sw"><b>Show icons on</b> ${sw('tabs', 'Tabs')} ${sw('dock', 'Toolbar')} ${sw('win', 'Window titles')} ${sw('events', 'Announcements')}</div>
     <div class="dc-note">Click a box and type or pick an emoji (${emojiHint}). Empty = the default shown in grey; type <b>-</b> for no icon.</div>
     <div class="ic-grid">
       ${cls && cls.resources.length ? `<div><h5>${esc(cls.name)}'s tabs</h5>${cls.resources.map(r => `<label>${inp('res.' + r.id, r.icon, kindIcon(resKind(r)))} ${esc(r.title || 'Tab')}</label>`).join('')}</div>` : ''}
@@ -716,7 +716,7 @@ function renderWinMenu() {
       ${IS_NATIVE ? '' /* the games run better in a browser, so the Mac/Windows apps leave them to the web version */ : `${tile('wm-rush', 'ico:sight', 'Rhythm Rush', 'title="Sight-reading rhythm game (touch & keyboard)"')}
       ${tile('wm-rocket', 'ico:sight', 'Solfege Rocket', 'title="Solfege singing space game (microphone & keyboard)"')}`}
       ${tile('wm-score', 'ico:score', 'Score practice', 'title="MusicXML / MuseScore"')}
-      ${tile('wm-scan', 'ico:scan', 'Scan & fix', 'title="Scan a PDF or photo into MusicXML and fix mistakes"')}
+      ${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? tile('wm-scan', 'ico:scan', 'Scan & fix', 'title="Scan a PDF or photo into MusicXML and fix mistakes"') : ''}
       ${tile('wm-piano', 'ico:piano', 'Piano')}
       ${tile('wm-solboard', 'ico:ladder', 'Solfege board')}
       ${tile('open-music', 'ico:tuner', 'Tuner', 'data-kind="tuner"')}
@@ -741,7 +741,7 @@ function renderWinMenu() {
     </div>` : ''}
     <div class="wm-head">Open</div>
     <div class="wm-grid">
-      ${tile('wm-web', 'ico:web', 'Web page')}
+      ${IS_NATIVE ? tile('wm-web', 'ico:web', 'Web page') : ''}
       ${tile('wm-files', 'ico:folder', 'Files', 'title="Search and open any audio, PDF, score, image, or video — pin individual files anytime"')}
       ${tile('wm-file', 'ico:file', 'Import…', `title="Pick a new PDF, audio, score, picture or video from this ${DEVICE}"`)}
       ${IS_NATIVE ? tile('wm-apps', 'ico:app', 'External Apps', 'title="Switch to another app with Rehearsal floating on top"') : ''}

@@ -43,6 +43,35 @@
 .db-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: #e2e5eb; }
 .db-bar select { height: 2.2em; border-radius: 8px; border: 1px solid #d8dce4; background: #fff; color: #1d2330; font: inherit; padding: 0 .4em; }
 .db-bar .grow { flex: 1; }
-.db-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.db-zoom { display: inline-flex; align-items: center; gap: 2px; background: #eceef3; padding: 2px; border-radius: 9px; }
+.wg-host .db-bar .db-zoom button { height: 1.9em; min-width: 1.9em; border-radius: 7px; }
+.wg-host .db-bar .db-zpct { min-width: 3.4em; padding: 0 .4em; font-size: .86em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wg-host .db-bar .db-zfit { min-width: 0; padding: 0 .5em; font-size: .84em; font-weight: 500; }
+.db-view { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; background: #e8ebf0; }
+.db-view::-webkit-scrollbar { width: 7px; height: 7px; }
+.db-view::-webkit-scrollbar-thumb { background: rgba(29, 35, 48, .25); border-radius: 99px; }
+.db-stage { position: relative; flex: none; margin: 0 auto; background: #ffffff; box-shadow: 0 1px 6px rgba(0, 0, 0, .08); }
 .db-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .db-ink { display: block; touch-action: none; cursor: crosshair; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.db.is-pan .db-view, .db.is-pan .db-ink { cursor: grab; }
+.db.is-panning .db-view, .db.is-panning .db-ink { cursor: grabbing; user-select: none; }
+.db.is-erase .db-ink { cursor: none; }
+.db-eraser-ring {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1.5px dashed rgba(29, 35, 48, .8);
+  background: rgba(255, 255, 255, .45);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .75);
+}
+.db-eraser-ring.is-erasing {
+  border-style: solid;
+  border-color: #e63946;
+  background: rgba(230, 57, 70, .14);
+}
+.db-more-wrap { display: flex; justify-content: center; padding: 12px 0 18px; }
+.wg-host .db-more { display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px; border-radius: 99px; border: 1px solid #d4d8e1; background: #ffffff; color: #475063; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.wg-host .db-more:hover { background: #f3f5f9; color: #1d2330; border-color: #b8bfce; }
+.wg-host .db-more .ico { width: 13px; height: 13px; }

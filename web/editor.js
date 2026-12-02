@@ -1,10 +1,17 @@
 'use strict';
 // Setup editor tabs, automation timeline, notes/print, events, library, tutorials, settings & updates (loaded after app.js).
 // ============================================================ EDITOR
-const TABS = [['classes', 'Classes'], ['homework', 'Homework'], ['planning', 'Planning'], ['library', 'Library'], ['tutorials', 'Tutorials'], ['settings', 'Settings']];
+const TABS = [['classes', 'Classes'], ['planning', 'Planning'], ['homework', 'Homework'], ['library', 'Library'], ['settings', 'Settings']];
 // "Planning" holds what used to be four tabs. The one you used last is remembered on this device.
 const PLAN_SUBS = [['schedule', 'Bell schedule'], ['routines', 'Daily routines'], ['notes', 'Notes & print'], ['events', 'Events']];
 let PLAN_SUB = (() => { try { const v = localStorage.getItem('rehearsal-plan-tab'); return PLAN_SUBS.some(s => s[0] === v) ? v : 'schedule'; } catch { return 'schedule'; } })();
+const CLASS_SUBS = [['content', 'Content'], ['look', 'Look & Display'], ['auto', 'Automations'], ['roster', 'Roster']];
+let CLASS_SUB = (() => { try { const v = localStorage.getItem('rehearsal-class-tab'); return CLASS_SUBS.some(s => s[0] === v) ? v : 'content'; } catch { return 'content'; } })();
+const OPEN_TPLS = new Set();
+let EV_FILTER = 'all';
+let LIB_FILTER = 'all';
+let LIB_SEARCH = '';
+
 function planningTab() {
   const bar = `<div class="set-tabs" role="tablist">${PLAN_SUBS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${PLAN_SUB === k ? 'on' : ''}" aria-selected="${PLAN_SUB === k}" data-action="plan-sub" data-sub="${k}">${v}</button>`).join('')}</div>`;
   return bar + ({ schedule: scheduleTab, routines: routinesTab, notes: notesTab, events: eventsTab }[PLAN_SUB])();
@@ -23,7 +30,10 @@ function renderEditor() {
   app().innerHTML = `<div class="editor">
     <header class="e-top"><button class="brand" data-action="tab" data-tab="settings" title="Rehearsal ${esc(WEB_VERSION)} — click for updates and Settings"><img class="brand-ico" src="icon-192.png" alt="" width="26" height="26"> Rehearsal <span class="ver">${esc(WEB_VERSION)}</span></button>
       <nav class="tabs">${TABS.map(([k, v]) => `<button class="tab ${TAB === k ? 'on' : ''}" data-action="tab" data-tab="${k}">${v}</button>`).join('')}</nav>
-      <button class="btn primary" data-action="present">${IC('ico:play')} Present</button></header>
+      <div class="setup-top-actions">
+        <button class="setup-help-pill ${TAB === 'tutorials' ? 'on' : ''}" data-action="tab" data-tab="tutorials" title="Tutorials, guided tours & bug reports">? Help</button>
+        <button class="btn primary" data-action="present">${IC('ico:play')} Present</button>
+      </div></header>
     <div class="e-main" id="e-main"><div class="e-wrap">${tabHTML()}</div></div></div>`;
   $('#e-main').scrollTop = scroll;
   if (TAB === 'homework' && typeof window.HW_TEACHER?.mount === 'function') window.HW_TEACHER.mount($('#hw-teacher-root'));
@@ -43,47 +53,14 @@ function tabHTML() {
 window.__openHomeworkTab = () => { TAB = 'homework'; VIEW === 'edit' ? renderEditor() : go('edit'); };
 
 // ---------- classes
-function classesTab() {
-  if (!SEL_CLASS || !S.classes.find(c => c.id === SEL_CLASS)) SEL_CLASS = S.classes[0]?.id || null;
-  const cls = S.classes.find(c => c.id === SEL_CLASS);
-  const list = `<div class="card"><div class="card-head"><h3>Classes</h3><span class="grow"></span><button class="btn small ic-btn" data-action="class-add">${IC('ico:plus')} Add</button></div>
-    <div class="list">${S.classes.map(c => `<div class="list-item ${c.id === SEL_CLASS ? 'on' : ''}" data-action="class-sel" data-id="${c.id}"><span class="swatch" style="background:${c.theme.bg}"></span><span class="grow">${esc(c.name)}<br><span class="small muted">${esc(c.subtitle)}</span></span><span class="look-tag" title="Change this class's colours and background (Look, below)">✎ Change look</span></div>`).join('') || '<div class="empty">No classes yet.</div>'}</div></div>`;
-  if (!cls) return `<div class="split">${list}<div class="card"><div class="empty">Add a class to get started.</div></div></div>`;
-  const i = S.classes.indexOf(cls), base = `classes.${i}`;
-  const th = cls.theme;
-  const detail = `<div style="display:flex;flex-direction:column;gap:16px">
-    <div class="card">
-      <div class="card-head"><h2>Class details</h2><span class="grow"></span><button class="btn small" data-action="class-preview">${IC('ico:play')} Preview on screen</button><button class="btn small" data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button class="btn small" data-action="icons-open">${IC('ico:icons')} Icons</button><button class="btn small" data-action="class-dup">Duplicate</button><button class="btn small danger" data-action="class-del">Delete</button></div>
-      <div class="row"><label class="fld grow"><span>Name</span><input data-bind="${base}.name" data-rerender-blur value="${esc(cls.name)}"></label>
-      <label class="fld grow"><span>Subtitle (period, room…)</span><input data-bind="${base}.subtitle" value="${esc(cls.subtitle)}"></label></div>
-    </div>
-    <div class="card"><h2>Look</h2><p class="desc">Each class gets its own colors so students instantly know which class they're in.</p>
-      <div class="themes">${THEMES.map((t, k) => `<span class="theme-chip ${t.bg === th.bg && t.accent === th.accent ? 'on' : ''}" style="background:${t.bg};color:${t.text}" data-action="theme" data-k="${k}">${t.name} <span style="color:${t.accent}">●</span></span>`).join('')}</div>
-      ${window.LOOKS?.rowHTML(cls) || ''}
-      <div class="row" style="margin-top:12px">
-        <label class="fld"><span>Background</span><input type="color" data-bind="${base}.theme.bg" data-rerender value="${th.bg}"></label>
-        <label class="fld"><span>Accent</span><input type="color" data-bind="${base}.theme.accent" data-rerender value="${th.accent}"></label>
-        <label class="fld"><span>Text</span><input type="color" data-bind="${base}.theme.text" data-rerender value="${th.text || '#ffffff'}"></label>
-        <label class="fld"><span>Class title</span><input type="color" data-bind="${base}.theme.titleText" data-rerender value="${th.titleText || th.text || '#ffffff'}"></label>
-        <label class="fld"><span>Clock</span><input type="color" data-bind="${base}.theme.clockText" data-rerender value="${th.clockText || th.text || '#ffffff'}"></label>
-        ${th.titleText || th.clockText ? `<button class="btn small" data-action="theme-text-reset" style="align-self:flex-end">Match text</button>` : ''}
-        <label class="fld grow"><span>Background image URL (optional)</span><input data-bind="${base}.theme.image" data-rerender value="${esc(th.image && !th.image.startsWith('file:') && !th.image.startsWith('bg:') ? th.image : '')}" placeholder="https://…"></label>
-        <button class="btn small" data-action="theme-image" style="align-self:flex-end">Use a picture…</button>
-        ${th.image ? `<button class="btn small" data-action="theme-image-clear" style="align-self:flex-end">Remove picture</button>` : ''}
-      </div>
-      <div class="lp-bgs" style="margin-top:8px"><span class="lp-lbl">Rehearsal backgrounds</span>${BACKGROUNDS.map(([k, n]) => `<button type="button" class="lp-bg ${th.image === 'bg:' + k ? 'on' : ''}" data-action="theme-bg" data-bg="${k}" title="${n}" aria-label="${n}" style="background-image:url(backgrounds/${k}.svg)"></button>`).join('')}</div>
-      <div class="preview-strip" style="margin-top:12px;background-color:${th.bg};color:${th.text};${th.image ? `background-image:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)),url('${esc(themeImgURL(th.image))}')` : ''}"><b style="font-size:20px;color:${th.titleText || th.text || '#fff'}">${esc(cls.name)}</b><span style="background:${th.accent};color:${th.bg};padding:3px 10px;border-radius:99px;font-weight:700;font-size:12px">Current step</span><b style="font-size:16px;color:${th.clockText || th.text || '#fff'}">10:15 AM</b></div>
-    </div>
-    <div class="card"><div class="card-head"><h2>Agenda</h2><span class="grow"></span><button class="btn small ic-btn" data-action="agenda-add">${IC('ico:plus')} Step</button></div>
+function classSubContentHTML(cls, base) {
+  const totalMin = cls.agenda.reduce((s, a) => s + (Number(a.min) || 0), 0);
+  return `
+    <div class="card"><div class="card-head"><h2>Agenda</h2>${totalMin ? `<span class="setup-badge">${totalMin} min</span>` : ''}<span class="grow"></span><button class="btn small ic-btn" data-action="agenda-add">${IC('ico:plus')} Step</button></div>
       <p class="desc">Steps show on the side of the screen. Add minutes and the agenda moves forward on its own during class. Leave minutes blank to move it yourself (or with an automation).</p>
       ${cls.agenda.map((a, k) => `<div class="agenda-row"><span class="muted">${k + 1}.</span><input data-bind="${base}.agenda.${k}.text" value="${esc(a.text)}" placeholder="Step"><input type="number" min="0" data-type="num" data-bind="${base}.agenda.${k}.min" value="${a.min || ''}" placeholder="—"><span class="muted small">min</span><button class="iconbtn" data-action="agenda-del" data-k="${k}">${IC('ico:close')}</button></div>`).join('') || '<div class="empty">No steps yet.</div>'}
-      ${cls.agenda.some(a => a.min) ? `<div class="small muted">Total: ${cls.agenda.reduce((s, a) => s + (Number(a.min) || 0), 0)} min</div>` : ''}
     </div>
-    <div class="card"><h2>Text tab (warm-up)</h2><p class="desc">Shown big on the screen when no resource is selected. Type and format it right on the Present screen; typing here replaces it as plain text.</p>
-      <label class="chk" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" data-bind="${base}.hideWarmup" ${cls.hideWarmup ? 'checked' : ''}> Hide the Text tab for this class</label>
-      <label class="chk" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" data-bind="${base}.sideProgress" ${cls.sideProgress ? 'checked' : ''}> Show the Progress tracker in the side panel</label>
-      <textarea rows="3" data-bind="${base}.warmup" placeholder="What do you notice? What do you wonder?">${esc(cls.warmup)}</textarea></div>
-    <div class="card"><div class="card-head"><h2>Resources</h2><span class="grow"></span>
+    <div class="card"><div class="card-head"><h2>Tabs &amp; Resources</h2><span class="grow"></span>
         ${IS_NATIVE ? '<button class="btn small primary" data-action="drive-browse">Browse Google Drive…</button>' : ''}
         <button class="btn small ic-btn" data-action="res-add-url">${IC('ico:plus')} Link</button><button class="btn small ic-btn" data-action="res-add-file">${IC('ico:plus')} File (PDF, image, video, audio)</button></div>
       <p class="desc">Google Slides, Docs, Sheets, Forms, Drive files, YouTube, Canva or any web page, plus PDFs and images from your ${DEVICE}. They appear as tabs on the Present screen.</p>
@@ -93,9 +70,94 @@ function classesTab() {
         ${resKind(r) === 'slides' || resKind(r) === 'doc' ? `<select data-bind="${base}.resources.${k}.mode" title="How it appears"><option value="embed" ${r.mode !== 'edit' ? 'selected' : ''}>Presenter view</option><option value="edit" ${r.mode === 'edit' ? 'selected' : ''}>Editor view</option></select>` : ''}</div>
         <span class="row" style="gap:2px"><button class="iconbtn" data-action="res-move" data-k="${k}" data-d="-1">${IC('ico:up')}</button><button class="iconbtn" data-action="res-move" data-k="${k}" data-d="1">${IC('ico:down')}</button><button class="iconbtn" data-action="res-del" data-k="${k}">${IC('ico:close')}</button></span></div>`).join('') || '<div class="empty">No resources yet.</div>'}
     </div>
-    ${timelineCard(cls, i)}
-    <div class="card"><h2>Roster</h2><p class="desc">One name per line. Used by the randomizer and group maker.</p>
-      <textarea rows="6" data-type="lines" data-bind="${base}.roster" placeholder="Avery&#10;Jordan&#10;…">${esc(cls.roster.join('\n'))}</textarea></div>
+    <div class="card"><h2>Text tab (warm-up)</h2><p class="desc">Shown big on the screen when no resource is selected. Type and format it right on the Present screen; typing here replaces it as plain text.</p>
+      <label class="chk" style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" data-bind="${base}.hideWarmup" ${cls.hideWarmup ? 'checked' : ''}> Hide the Text tab for this class</label>
+      <textarea rows="3" data-bind="${base}.warmup" placeholder="What do you notice? What do you wonder?">${esc(cls.warmup)}</textarea></div>
+    <div class="card"><h2>Side panel</h2><p class="desc">Controls what shows beside your main stage on the Present screen. You can also toggle Agenda, Today, Notes and widgets from Edit class → Side widgets.</p>
+      <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="${base}.sideProgress" ${cls.sideProgress ? 'checked' : ''}> Show the Progress tracker in the side panel</label></div>`;
+}
+function classSubLookHTML(cls, base) {
+  const th = cls.theme;
+  const dim = th.dim ?? 0.25, panel = th.panel ?? 0.1, sideFont = th.sideFont ?? 1, sidePanel = th.sidePanel ?? panel;
+  const imgBg = th.image ? `background-image:linear-gradient(rgba(0,0,0,${dim}),rgba(0,0,0,${dim})),url('${esc(themeImgURL(th.image))}')` : '';
+  return `<div class="card"><h2>Look &amp; Display</h2><p class="desc">Each class gets its own colors and background so students instantly know which class they're in.</p>
+      <div class="preview-strip setup-look-preview" style="margin-bottom:14px;background-color:${th.bg};color:${th.text};${imgBg}"><b style="font-size:20px;color:${th.titleText || th.text || '#fff'}">${esc(cls.name)}</b><span style="background:${th.accent};color:${th.bg};padding:3px 10px;border-radius:99px;font-weight:700;font-size:12px">Current step</span><b style="font-size:16px;color:${th.clockText || th.text || '#fff'}">10:15 AM</b></div>
+      <div class="themes">${THEMES.map((t, k) => `<span class="theme-chip ${t.bg === th.bg && t.accent === th.accent ? 'on' : ''}" style="background:${t.bg};color:${t.text}" data-action="theme" data-k="${k}">${t.name} <span style="color:${t.accent}">●</span></span>`).join('')}</div>
+      ${window.LOOKS?.rowHTML(cls) || ''}
+      <div class="lp-bgs" style="margin-top:10px"><span class="lp-lbl">Rehearsal backgrounds</span>${BACKGROUNDS.map(([k, n]) => `<button type="button" class="lp-bg ${th.image === 'bg:' + k ? 'on' : ''}" data-action="theme-bg" data-bg="${k}" title="${n}" aria-label="${n}" style="background-image:url(backgrounds/${k}.svg)"></button>`).join('')}</div>
+      <details class="setup-disclosure">
+        <summary>${IC('ico:sliders')} Fine-tune colors, picture &amp; panel opacity</summary>
+        <div class="setup-disclosure-body">
+          <div class="row">
+            <label class="fld"><span>Background</span><input type="color" data-bind="${base}.theme.bg" data-rerender value="${th.bg}"></label>
+            <label class="fld"><span>Accent</span><input type="color" data-bind="${base}.theme.accent" data-rerender value="${th.accent}"></label>
+            <label class="fld"><span>Text</span><input type="color" data-bind="${base}.theme.text" data-rerender value="${th.text || '#ffffff'}"></label>
+            <label class="fld"><span>Class title</span><input type="color" data-bind="${base}.theme.titleText" data-rerender value="${th.titleText || th.text || '#ffffff'}"></label>
+            <label class="fld"><span>Clock</span><input type="color" data-bind="${base}.theme.clockText" data-rerender value="${th.clockText || th.text || '#ffffff'}"></label>
+            ${th.titleText || th.clockText ? `<button class="btn small" data-action="theme-text-reset" style="align-self:flex-end">Match text</button>` : ''}
+          </div>
+          <div class="row" style="margin-top:10px">
+            <label class="fld grow"><span>Background image URL (optional)</span><input data-bind="${base}.theme.image" data-rerender value="${esc(th.image && !th.image.startsWith('file:') && !th.image.startsWith('bg:') ? th.image : '')}" placeholder="https://…"></label>
+            <button class="btn small" data-action="theme-image" style="align-self:flex-end">Use a picture…</button>
+            ${th.image ? `<button class="btn small" data-action="theme-image-clear" style="align-self:flex-end">Remove picture</button>` : ''}
+          </div>
+          <div class="setup-sliders">
+            <label class="setup-slider-row"><span>Dim background</span><input type="range" min="0" max="0.85" step="0.05" data-action-input="ed-theme-num" data-k="dim" value="${dim}"><b>${Math.round(dim * 100)}%</b></label>
+            <label class="setup-slider-row"><span>Panel background</span><input type="range" min="0" max="1" step="0.05" data-action-input="ed-theme-num" data-k="panel" value="${panel}"><b>${Math.round(panel * 100)}%</b></label>
+            <label class="chk" style="margin-top:4px"><input type="checkbox" data-action-change="ed-side-link" ${th.sideLinked !== false ? 'checked' : ''}> Side panel matches the other panels</label>
+            ${th.sideLinked === false ? `
+              <label class="setup-slider-row"><span>Side panel text size</span><input type="range" min="0.6" max="2" step="0.05" data-action-input="ed-theme-num" data-k="sideFont" value="${sideFont}"><b>${Math.round(sideFont * 100)}%</b></label>
+              <label class="setup-slider-row"><span>Side panel background</span><input type="range" min="0" max="1" step="0.05" data-action-input="ed-theme-num" data-k="sidePanel" value="${sidePanel}"><b>${Math.round(sidePanel * 100)}%</b></label>
+            ` : ''}
+            <div class="small muted">Dimming darkens the picture; a more solid panel background makes the agenda, Today panel and tabs easier to read.</div>
+          </div>
+        </div>
+      </details>
+    </div>`;
+}
+function classesTab() {
+  if (!SEL_CLASS || !S.classes.find(c => c.id === SEL_CLASS)) SEL_CLASS = S.classes[0]?.id || null;
+  const cls = S.classes.find(c => c.id === SEL_CLASS);
+  const list = `<div class="card setup-cls-sidebar"><div class="card-head"><h3>Classes</h3><span class="grow"></span><button class="btn small ic-btn" data-action="class-add">${IC('ico:plus')} Add</button></div>
+    <div class="list">${S.classes.map(c => `<div class="list-item setup-cls-item ${c.id === SEL_CLASS ? 'on' : ''}" data-action="class-sel" data-id="${c.id}"><span class="swatch" style="background:${c.theme.bg}"></span><span class="grow setup-cls-info"><b>${esc(c.name)}</b>${c.subtitle ? `<span class="small muted">${esc(c.subtitle)}</span>` : ''}<span class="setup-meta-pill">${c.resources.length} ${c.resources.length === 1 ? 'tab' : 'tabs'} · ${c.agenda.length} ${c.agenda.length === 1 ? 'step' : 'steps'}</span></span></div>`).join('') || '<div class="empty">No classes yet.</div>'}</div></div>`;
+  if (!cls) return `<div class="split">${list}<div class="card"><div class="empty">Add a class to get started.</div></div></div>`;
+  const i = S.classes.indexOf(cls), base = `classes.${i}`;
+  const th = cls.theme;
+  const activeAutos = cls.automations.filter(a => a.enabled !== false).length;
+  const autoBadge = cls.automations.length ? (activeAutos ? `<span class="setup-badge">${activeAutos} active</span>` : `<span class="setup-badge muted">Off</span>`) : '';
+  const rosterBadge = cls.roster.length ? `<span class="setup-badge">${cls.roster.length}</span>` : '';
+  const subBar = `<div class="set-tabs setup-cls-tabs" role="tablist">${CLASS_SUBS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${CLASS_SUB === k ? 'on' : ''}" aria-selected="${CLASS_SUB === k}" data-action="class-sub" data-sub="${k}">${v}${k === 'auto' ? autoBadge : k === 'roster' ? rosterBadge : ''}</button>`).join('')}</div>`;
+  let body = '';
+  if (CLASS_SUB === 'content') body = classSubContentHTML(cls, base);
+  else if (CLASS_SUB === 'look') body = classSubLookHTML(cls, base);
+  else if (CLASS_SUB === 'auto') body = timelineCard(cls, i);
+  else if (CLASS_SUB === 'roster') body = `<div class="card"><div class="card-head"><h2>Roster</h2>${rosterBadge}<span class="grow"></span><button class="btn small" data-action="tab" data-tab="homework">${IC('ico:users')} Homework roster</button></div>
+    <p class="desc">One name per line. Used by the randomizer and group maker.</p>
+    <textarea rows="8" data-type="lines" data-bind="${base}.roster" placeholder="Avery&#10;Jordan&#10;…">${esc(cls.roster.join('\n'))}</textarea></div>`;
+  const detail = `<div class="setup-cls-detail">
+    <div class="card setup-cls-head">
+      <div class="setup-cls-head-top">
+        <span class="swatch setup-cls-dot" style="background:${th.bg};box-shadow:0 0 0 2px ${th.accent}"></span>
+        <div class="row grow setup-cls-fields">
+          <label class="fld grow"><span>Class name</span><input data-bind="${base}.name" data-rerender-blur value="${esc(cls.name)}"></label>
+          <label class="fld grow"><span>Subtitle (period, room…)</span><input data-bind="${base}.subtitle" value="${esc(cls.subtitle)}"></label>
+        </div>
+        <div class="setup-cls-acts">
+          <button class="btn small" data-action="class-preview">${IC('ico:play')} Preview on screen</button>
+          <details class="setup-overflow">
+            <summary class="btn small" title="More class actions" aria-label="More class actions">⋯</summary>
+            <div class="setup-overflow-menu">
+              <button type="button" data-action="clip-open">${IC('ico:clip')} Copy / paste</button>
+              <button type="button" data-action="icons-open">${IC('ico:icons')} Icons</button>
+              <button type="button" data-action="class-dup">Duplicate class</button>
+              <button type="button" class="danger" data-action="class-del">${IC('ico:trash')} Delete class</button>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+    ${subBar}
+    ${body}
   </div>`;
   return `<div class="split">${list}${detail}</div>`;
 }
@@ -105,7 +167,8 @@ function autoRow(a, path, cls, k, kind) {
     ? `<input type="number" min="0" step="0.5" data-type="num" data-bind="${path}.offset" value="${a.offset ?? 0}"> min
        <select data-bind="${path}.anchor"><option value="start" ${a.anchor !== 'end' ? 'selected' : ''}>after start</option><option value="end" ${a.anchor === 'end' ? 'selected' : ''}>before end</option></select>`
     : `<input type="time" data-bind="${path}.time" value="${a.time || ''}">
-       <div class="row" style="gap:3px">${DAYS_SHORT.map((d, di) => `<button class="btn small ${(a.days || []).includes(di) ? 'primary' : ''}" data-action="routine-day" data-k="${k}" data-d="${di}" style="padding:2px 6px">${d[0]}</button>`).join('')}</div>`;
+       <div class="row" style="gap:3px">${DAYS_SHORT.map((d, di) => `<button class="btn small ${(a.days || []).includes(di) ? 'primary' : ''}" data-action="routine-day" data-k="${k}" data-d="${di}" style="padding:2px 6px">${d[0]}</button>`).join('')}</div>
+       <label class="chk small setup-routine-schooldays" title="Only run on days that have a bell schedule"><input type="checkbox" data-bind="${path}.schoolDaysOnly" ${a.schoolDaysOnly ? 'checked' : ''}> School days only</label>`;
   return `<div class="auto-row">
     <input type="checkbox" ${a.enabled !== false ? 'checked' : ''} data-bind="${path}.enabled" title="On/off">
     <div class="auto-when">${when}</div>
@@ -136,41 +199,58 @@ function actionFields(a, base, cls) {
 }
 
 // ---------- schedule
+function tplSummaryMeta(t) {
+  const n = t.periods.length;
+  const starts = t.periods.map(p => p.start).filter(Boolean).sort();
+  const ends = t.periods.map(p => p.end).filter(Boolean).sort();
+  const span = starts.length && ends.length ? `${fmtHM(starts[0])}–${fmtHM(ends[ends.length - 1])}` : '';
+  const hasBad = t.periods.some(p => p.start && p.end && p.start >= p.end);
+  return `${n} ${n === 1 ? 'period' : 'periods'}${span ? ' · ' + span : ''}${hasBad ? ' · ⚠ check times' : ''}`;
+}
 function scheduleTab() {
   const opts = (sel, extra = '') => `${extra}${S.templates.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}`;
   const today = new Date();
   const days = [...Array(14)].map((_, i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; });
   const ovs = Object.entries(S.overrides).sort(([a], [b]) => a.localeCompare(b));
   return `
-  <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
-    <div class="week">${DAYS_SHORT.map((d, i) => `<label class="fld"><span>${d}</span><select data-bind="weekdays.${i}" data-rerender>${opts(S.weekdays[i], `<option value="">No school</option>`)}</select></label>`).join('')}</div></div>
+  <div class="setup-plan-grid">
+    <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
+      <div class="week">${DAYS_SHORT.map((d, i) => `<label class="fld"><span>${d}</span><select data-bind="weekdays.${i}" data-rerender>${opts(S.weekdays[i], `<option value="">No school</option>`)}</select></label>`).join('')}</div></div>
+    <div class="card"><h2>Next 2 weeks</h2><p class="desc">Preview of upcoming school days with special days applied.</p>
+      <div class="days14">${days.map(d => { const t = templateFor(d); return `<div class="day-cell ${dateKey(d) === dateKey(today) ? 'today' : ''}"><b>${DAYS_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</b>${t ? esc(t.name) : '<span class="muted">—</span>'}</div>`; }).join('')}</div></div>
+  </div>
   <div class="card"><div class="card-head"><h2>Special days</h2><span class="grow"></span><button class="btn small" data-action="ov-add">+ Add date</button></div>
     <p class="desc">Early release, assemblies, holidays — swap in a different bell schedule (or no school) for one date.</p>
     ${ovs.length ? `<table class="tbl"><tr><th>Date</th><th>Schedule</th><th></th></tr>${ovs.map(([k, v]) => `<tr><td><input type="date" value="${esc(k)}" data-action-change="ov-date" data-old="${esc(k)}"> <span class="small muted">${longDate(parseKey(k))}</span></td><td><select data-bind="overrides.${k}" data-rerender>${opts(v, `<option value="none" ${v === 'none' ? 'selected' : ''}>No school</option>`)}</select></td><td style="width:30px"><button class="iconbtn" data-action="ov-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`).join('')}</table>` : '<div class="empty">No special days.</div>'}
   </div>
-  <div class="card"><h2>Next two weeks</h2>
-    <div class="days14">${days.map(d => { const t = templateFor(d); return `<div class="day-cell ${dateKey(d) === dateKey(today) ? 'today' : ''}"><b>${DAYS_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</b>${t ? esc(t.name) : '<span class="muted">—</span>'}</div>`; }).join('')}</div></div>
-  ${S.templates.map((t, ti) => `<div class="card">
-    <div class="card-head"><input data-bind="templates.${ti}.name" value="${esc(t.name)}" style="font-weight:700;font-size:15px"><span class="grow"></span>
-      <button class="btn small" data-action="tpl-dup" data-k="${ti}">Duplicate</button><button class="btn small danger" data-action="tpl-del" data-k="${ti}">Delete</button></div>
-    <table class="tbl"><tr><th>Class</th><th style="width:150px">Starts</th><th style="width:150px">Ends</th><th style="width:30px"></th></tr>
-    ${t.periods.map((p, pi) => {
-      const bad = p.start && p.end && p.start >= p.end;
-      return `<tr class="${bad ? 'per-bad' : ''}"><td><select data-bind="templates.${ti}.periods.${pi}.classId">${S.classes.map(c => `<option value="${c.id}" ${p.classId === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>${bad ? '<div class="per-err">End time must be after start time (check AM/PM)</div>' : ''}</td>
-      <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" data-rerender value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" data-rerender value="${p.end}"></td>
-      <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
-    }).join('')}</table>
-    <button class="btn small" style="margin-top:8px" data-action="per-add" data-k="${ti}">+ Period</button></div>`).join('')}
-  <button class="btn" data-action="tpl-add" style="align-self:flex-start">+ New bell schedule</button>`;
+  <div class="setup-tpl-list">
+    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
+    ${S.templates.map((t, ti) => {
+      const open = OPEN_TPLS.has(t.id) || (S.templates.length === 1 && !OPEN_TPLS.size);
+      return `<details class="card setup-tpl-card" data-tpl-id="${esc(t.id)}" ${open ? 'open' : ''}>
+        <summary class="setup-tpl-sum"><span class="setup-tpl-name">${esc(t.name || 'Untitled schedule')}</span><span class="small muted">${esc(tplSummaryMeta(t))}</span><span class="grow"></span><span class="setup-tpl-hint small muted">Edit</span></summary>
+        <div class="setup-tpl-body">
+          <div class="card-head"><input data-bind="templates.${ti}.name" value="${esc(t.name)}" style="font-weight:700;font-size:15px"><span class="grow"></span>
+            <button class="btn small" data-action="tpl-dup" data-k="${ti}">Duplicate</button><button class="btn small danger" data-action="tpl-del" data-k="${ti}">Delete</button></div>
+          <table class="tbl"><tr><th>Class</th><th style="width:150px">Starts</th><th style="width:150px">Ends</th><th style="width:30px"></th></tr>
+          ${t.periods.map((p, pi) => {
+            const bad = p.start && p.end && p.start >= p.end;
+            return `<tr class="${bad ? 'per-bad' : ''}"><td><select data-bind="templates.${ti}.periods.${pi}.classId">${S.classes.map(c => `<option value="${c.id}" ${p.classId === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>${bad ? '<div class="per-err">End time must be after start time (check AM/PM)</div>' : ''}</td>
+            <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" data-rerender value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" data-rerender value="${p.end}"></td>
+            <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
+          }).join('')}</table>
+          <button class="btn small" style="margin-top:8px" data-action="per-add" data-k="${ti}">+ Period</button>
+        </div>
+      </details>`;
+    }).join('')}
+  </div>`;
 }
 
 // ---------- routines
 function routinesTab() {
   return `<div class="card"><div class="card-head"><h2>Daily routines</h2><span class="grow"></span><button class="btn small" data-action="routine-add">+ Add routine</button></div>
-    <p class="desc">Things that happen at a set clock time, whatever class is on — morning music, lunch reminders, end-of-day announcements.</p>
+    <p class="desc">Things that happen at a set clock time, whatever class is on — morning music, lunch reminders, end-of-day announcements. Tick “School days only” on a routine to skip weekends and no-school days.</p>
     ${S.routines.map((r, k) => autoRow(r, `routines.${k}`, null, k, 'routine')).join('') || '<div class="empty">No routines yet.</div>'}
-    <label class="chk" style="margin-top:10px"><span class="small muted">Routines only run on days that have a bell schedule if you tick “school days only” here:</span></label>
-    ${S.routines.map((r, k) => `<label class="chk small" style="margin-right:12px"><input type="checkbox" data-bind="routines.${k}.schoolDaysOnly" ${r.schoolDaysOnly ? 'checked' : ''}> #${k + 1} school days only</label>`).join('')}
   </div>`;
 }
 
@@ -481,18 +561,32 @@ function printSub(k) {
 
 // ---------- events
 function eventsTab() {
-  const list = [...S.events].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  return `<div class="card"><div class="card-head"><h2>Events & birthdays</h2><span class="grow"></span>
+  const todayK = dateKey(new Date());
+  const all = [...S.events].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const isPast = e => !evRepeat(e) && e.date && e.date < todayK;
+  const counts = {
+    all: all.length,
+    upcoming: all.filter(e => !isPast(e)).length,
+    past: all.filter(isPast).length,
+    birthday: all.filter(e => e.kind === 'birthday').length,
+  };
+  const list = EV_FILTER === 'upcoming' ? all.filter(e => !isPast(e))
+    : EV_FILTER === 'past' ? all.filter(isPast)
+    : EV_FILTER === 'birthday' ? all.filter(e => e.kind === 'birthday')
+    : all;
+  const filters = [['all', 'All'], ['upcoming', 'Upcoming'], ['past', 'Past'], ['birthday', 'Birthdays']];
+  return `<div class="card"><div class="card-head"><h2>Events &amp; birthdays</h2><span class="grow"></span>
       <button class="btn small ic-btn" data-action="ev-add" data-kind="birthday">${IC('ico:plus')} Birthday</button><button class="btn small ic-btn" data-action="ev-add" data-kind="announcement">${IC('ico:plus')} Announcement</button><button class="btn small ic-btn" data-action="ev-add" data-kind="event">${IC('ico:plus')} Event</button>
       <button class="btn small" data-action="ev-ics">Import calendar (.ics)…</button></div>
-    <p class="desc">Today's events show on the Present screen — for all classes, or only the classes you tick under "Show in". Add a time to pop it up full-screen at that moment (birthdays get confetti). Tip: in Google Calendar, use Settings → Import & export → Export to get an .ics file.</p>
+    <p class="desc">Today's events show on the Present screen — for all classes, or only the classes you tick under "Show in". Add a time to pop it up full-screen at that moment (birthdays get confetti). Tip: in Google Calendar, use Settings → Import &amp; export → Export to get an .ics file.</p>
+    ${all.length ? `<div class="setup-filter-bar">${filters.map(([k, l]) => `<button type="button" class="setup-pill ${EV_FILTER === k ? 'on' : ''}" data-action="ev-filter" data-f="${k}">${l} <span class="setup-pill-n">${counts[k]}</span></button>`).join('')}</div>` : ''}
     ${list.length ? `<div class="tbl-wrap"><table class="tbl"><tr><th style="width:130px">Type</th><th style="width:150px">Date</th><th>Title / name</th><th style="width:120px">Pop-up time</th><th style="width:170px">Repeats</th><th style="width:170px">Show in</th><th style="width:30px"></th></tr>
     ${list.map(e => { const k = S.events.indexOf(e); return `<tr><td><select data-bind="events.${k}.kind"><option value="birthday" ${e.kind === 'birthday' ? 'selected' : ''}>Birthday</option><option value="announcement" ${e.kind === 'announcement' ? 'selected' : ''}>Announcement</option><option value="event" ${e.kind === 'event' ? 'selected' : ''}>Event</option></select></td>
       <td><input type="date" data-bind="events.${k}.date" value="${e.date || ''}"></td><td><input data-ev-id="${e.id}" data-bind="events.${k}.title" value="${esc(e.title)}"></td>
       <td><input type="time" data-bind="events.${k}.time" value="${e.time || ''}"></td><td>${repeatSel(e, `data-ev-repeat="${e.id}"`)}${evRepeat(e) && evRepeat(e) !== 'yearly' ? `<div class="small muted" style="margin-top:3px">until <input type="date" data-bind="events.${k}.until" value="${e.until || ''}" title="Last day (empty = forever)"></div>` : ''}</td>
       <td><details class="ev-cls"><summary>${esc(evWhere(e))}</summary><label><input type="checkbox" data-ev-all="${e.id}" ${!e.classes?.length ? 'checked' : ''}> All classes</label>
         ${S.classes.map(c => `<label><input type="checkbox" data-ev-cls="${e.id}" data-c="${c.id}" ${e.classes?.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</details></td>
-      <td><button class="iconbtn" data-action="ev-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`; }).join('')}</table></div>` : '<div class="empty">No events yet.</div>'}
+      <td><button class="iconbtn" data-action="ev-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`; }).join('')}</table></div>` : `<div class="empty">${all.length ? 'No matching events in this filter.' : 'No events yet.'}</div>`}
     ${S.events.length > 1 ? '<button class="btn small danger" style="margin-top:10px" data-action="ev-clear-past">Remove past one-time events</button>' : ''}
   </div>`;
 }
@@ -517,14 +611,39 @@ function parseICS(text) {
 }
 
 // ---------- library
+function libKind(f) {
+  const m = (f.mime || '').toLowerCase(), n = (f.name || '').toLowerCase();
+  if (m.startsWith('audio/')) return { k: 'audio', label: 'Audio', ico: 'ico:audio' };
+  if (m === 'application/pdf' || n.endsWith('.pdf')) return { k: 'pdf', label: 'PDF', ico: 'ico:file' };
+  if (/\.(mxl|musicxml|xml|mscz|mscx)$/.test(n) || m.includes('musicxml') || m.includes('musescore')) return { k: 'scores', label: 'Score', ico: 'ico:score' };
+  if (m.startsWith('image/')) return { k: 'images', label: 'Image', ico: 'ico:image' };
+  if (m.startsWith('video/')) return { k: 'video', label: 'Video', ico: 'ico:video' };
+  return { k: 'other', label: 'File', ico: 'ico:attach' };
+}
 function libraryTab() {
-  const files = Object.entries(S.files).sort((a, b) => (b[1].added || 0) - (a[1].added || 0));
-  const usedBy = id => S.classes.filter(c => c.resources.some(r => r.fileId === id) || c.theme.image === 'file:' + id || c.automations.some(a => a.fileId === id || a.sound === 'file:' + id)).map(c => c.name).concat((S.savedLooks || []).filter(l => l.theme.image === 'file:' + id).map(l => 'Look: ' + l.name));
-  return `<div class="card"><div class="card-head"><h2>Library</h2><span class="grow"></span><button class="btn small primary" data-action="lib-add">+ Add files…</button></div>
-    <p class="desc">Music for transitions, sound effects, PDFs and pictures, stored on this ${DEVICE}. Music files can be used by “Start music” automations and as timer sounds.</p>
-    ${files.length ? `<table class="tbl"><tr><th></th><th>Name</th><th>Type</th><th>Size</th><th>Used by</th><th></th></tr>${files.map(([id, f]) => `<tr><td style="width:30px">${f.mime.startsWith('audio/') ? IC('ico:audio') : f.mime === 'application/pdf' ? IC('ico:file') : f.mime.startsWith('image/') ? IC('ico:image') : f.mime.startsWith('video/') ? IC('ico:video') : IC('ico:attach')}</td>
-      <td>${esc(f.name)}</td><td class="muted">${esc(f.mime)}</td><td class="muted">${(f.size / 1048576).toFixed(1)} MB</td><td class="muted small">${esc(usedBy(id).join(', ') || '—')}</td>
-      <td style="width:110px">${f.mime.startsWith('audio/') ? `<button class="iconbtn" data-action="test-sound" data-s="file:${id}">${IC('ico:play')}</button><button class="iconbtn" data-action="music-stop-ed">${IC('ico:stop')}</button>` : ''}<button class="iconbtn" data-action="lib-del" data-id="${id}">${IC('ico:trash')}</button></td></tr>`).join('')}</table>` : '<div class="empty">Nothing here yet.</div>'}
+  const all = Object.entries(S.files).filter(([, f]) => f && !f.hiddenScore).sort((a, b) => (b[1].added || 0) - (a[1].added || 0));
+  const totalMB = (all.reduce((s, [, f]) => s + (f.size || 0), 0) / 1048576).toFixed(1);
+  const q = LIB_SEARCH.trim().toLowerCase();
+  const files = all.filter(([, f]) => {
+    const info = libKind(f);
+    if (LIB_FILTER !== 'all' && info.k !== LIB_FILTER) return false;
+    if (q && !(f.name || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const usedBy = id => S.classes.filter(c => c.resources.some(r => r.fileId === id || r.score?.fileId === id) || c.theme.image === 'file:' + id || c.automations.some(a => a.fileId === id || a.sound === 'file:' + id)).map(c => c.name).concat((S.savedLooks || []).filter(l => l.theme.image === 'file:' + id).map(l => 'Look: ' + l.name));
+  const filters = [['all', 'All'], ['audio', 'Audio'], ['pdf', 'PDF'], ['scores', 'Scores'], ['images', 'Images'], ['video', 'Video']];
+  return `<div class="card"><div class="card-head"><h2>Library</h2>${all.length ? `<span class="setup-badge">${all.length} ${all.length === 1 ? 'file' : 'files'} · ${totalMB} MB</span>` : ''}<span class="grow"></span><button class="btn small primary" data-action="lib-add">+ Add files…</button></div>
+    <p class="desc">Music for transitions, sound effects, scores, PDFs and pictures, stored on this ${DEVICE}. Music files can be used by “Start music” automations and as timer sounds.</p>
+    ${all.length ? `<div class="setup-lib-tools">
+      <input class="setup-search" data-lib-search placeholder="Search files by name…" value="${esc(LIB_SEARCH)}">
+      <div class="setup-filter-bar">${filters.map(([k, l]) => `<button type="button" class="setup-pill ${LIB_FILTER === k ? 'on' : ''}" data-action="lib-filter" data-f="${k}">${l}</button>`).join('')}</div>
+    </div>` : ''}
+    ${files.length ? `<table class="tbl" id="setup-lib-tbl"><tr><th></th><th>Name</th><th>Type</th><th>Size</th><th>Used by</th><th></th></tr>${files.map(([id, f]) => {
+      const info = libKind(f);
+      return `<tr data-lib-name="${esc((f.name || '').toLowerCase())}"><td style="width:30px">${IC(info.ico)}</td>
+      <td>${esc(f.name)}</td><td><span class="setup-type-badge kind-${info.k}">${info.label}</span></td><td class="muted">${(f.size / 1048576).toFixed(1)} MB</td><td class="muted small">${esc(usedBy(id).join(', ') || '—')}</td>
+      <td style="width:110px">${info.k === 'audio' ? `<button class="iconbtn" data-action="test-sound" data-s="file:${id}">${IC('ico:play')}</button><button class="iconbtn" data-action="music-stop-ed">${IC('ico:stop')}</button>` : ''}<button class="iconbtn" data-action="lib-del" data-id="${id}">${IC('ico:trash')}</button></td></tr>`;
+    }).join('')}</table>` : `<div class="empty">${all.length ? 'No matching files found.' : 'Nothing here yet.'}</div>`}
   </div>`;
 }
 
@@ -971,11 +1090,17 @@ const FEATURE_GUIDES = [
   {
     id: 'games',
     cat: 'Music',
-    icon: 'ico:scan',
-    title: 'Scan & Fix and Games',
-    // Scan & fix is everywhere; the Mac/Windows apps leave the two games to the web version.
-    get summary() { return 'Scan & fix turns a PDF or photo of sheet music into a score you can play.' + (IS_NATIVE ? ' The reading games Rhythm Rush and Solfege Rocket are in the web version.' : ' Rhythm Rush and Solfege Rocket are reading games for students.'); },
+    get icon() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'ico:scan' : 'ico:sight'; },
+    get title() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'Scan & Fix and Games' : 'Classroom Games'; },
+    // Scan & fix is controlled by SHOW_SCAN_FIX; the Mac/Windows apps leave the two games to the web version.
+    get summary() {
+      const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
+      if (!scanOn) return 'Rhythm Rush and Solfege Rocket are reading games for students.';
+      return 'Scan & fix turns a PDF or photo of sheet music into a score you can play.' + (IS_NATIVE ? ' The reading games Rhythm Rush and Solfege Rocket are in the web version.' : ' Rhythm Rush and Solfege Rocket are reading games for students.');
+    },
     get tips() {
+      const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
+      if (!scanOn) return ['Open ＋ Open and pick Rhythm Rush or Solfege Rocket. Each opens in its own window.'];
       return [
         IS_NATIVE ? 'Open ＋ Open and pick Scan & fix. For Rhythm Rush and Solfege Rocket, use the web version of Rehearsal.' : 'Open ＋ Open and pick Scan & fix, Rhythm Rush or Solfege Rocket.',
         'Scan & fix marks measures that look wrong, so you can check and fix them before saving the score.',
@@ -985,9 +1110,14 @@ const FEATURE_GUIDES = [
       {
         setup: () => { tourClosePopovers(); P.winMenu = true; renderWinMenu(); renderDock(); },
         delay: 140,
-        sel: '[data-action="wm-scan"]', fallback: '.win-menu',
-        title: 'Scan & Fix and Games',
-        get body() { return IS_NATIVE ? 'Scan & fix is in the ＋ Open menu and opens in its own window.' : 'Scan & fix, Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.'; },
+        get sel() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? '[data-action="wm-scan"]' : '[data-action="wm-rush"]'; },
+        fallback: '.win-menu',
+        get title() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'Scan & Fix and Games' : 'Classroom Games'; },
+        get body() {
+          const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
+          if (!scanOn) return 'Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.';
+          return IS_NATIVE ? 'Scan & fix is in the ＋ Open menu and opens in its own window.' : 'Scan & fix, Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.';
+        },
       },
     ],
   },
@@ -1031,7 +1161,8 @@ const FEATURE_GUIDES = [
 ];
 function helpTutorialsCard() {
   const q = (P.helpSearch || '').trim().toLowerCase();
-  const list = FEATURE_GUIDES.filter(g => !(g.nativeOnly && !IS_NATIVE) && !(g.webOnly && IS_NATIVE)).filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
+  const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
+  const list = FEATURE_GUIDES.filter(g => !(g.nativeOnly && !IS_NATIVE) && !(g.webOnly && IS_NATIVE) && !(g.id === 'games' && IS_NATIVE && !scanOn)).filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
   return `<div class="card help-card" id="settings-help">
     <div class="card-head">
       <h2>Tutorials</h2>
@@ -1061,14 +1192,32 @@ function helpTutorialsCard() {
 }
 
 // ---------- settings
+function webCloudSyncHTML() {
+  if (IS_NATIVE) return '';
+  const st = window.HWSYNC?.state || 'signedout';
+  const signedIn = st === 'ready';
+  return `<div class="setup-set-sub">
+    <h3>Cloud sync &amp; account backup</h3>
+    <p class="desc">Sign in with Google or an email code to automatically back up your classes, schedules and settings to your account across browsers. Library files (music, PDFs, pictures) stay on this device.</p>
+    <div class="row">
+      <span class="small">${signedIn ? '<b>Signed in</b> — backing up to your account.' : 'Not signed in yet — your classes are saved in this browser only.'}</span>
+      <span class="grow"></span>
+      ${signedIn ? '<button class="btn small" data-action="web-sync-now">Back up now</button>' : ''}
+      <button class="btn small ${signedIn ? '' : 'primary'}" data-action="web-sync-menu">${signedIn ? 'Account…' : 'Sign in to back up'}</button>
+    </div>
+  </div>`;
+}
 function settingsTab() {
   const sim = S.settings.sim;
-  // Each card is built here as before; web/settings.js (SETTINGS_UI) arranges them into the Features and Setup & backup tabs.
+  const backupCopy = IS_NATIVE
+    ? `Your classes and settings are saved on this ${DEVICE} automatically. Export a backup file to move them to another computer or the web version in any browser (Import backup there). Library files (music, PDFs, pictures) aren't in the backup file, so add them again on the other device.`
+    : `Your classes and settings are saved in this browser automatically. Export a backup file to keep a copy or move them to another computer or browser (Import backup there). Library files (music, PDFs, pictures) aren't in the backup file, so add them again on the other device.`;
   const cards = {
   coffee: `${COFFEE_URL ? `<div class="card coffee"><h2>Support Rehearsal</h2><p class="desc">Rehearsal is free. If it saves you time in class, you can buy me a coffee. Thank you!</p>
     <button class="btn coffee-btn" data-action="open-external" data-url="${COFFEE_URL}">${IC('ico:coffee')} Buy me a coffee</button></div>` : ''}`,
   updates: updatesCard(),
   cloud: typeof window.HWSYNC?.renderCard === 'function' ? window.HWSYNC.renderCard() : '',
+  webCloud: webCloudSyncHTML(),
   homework: typeof window.HW_TEACHER?.renderSettingsCard === 'function' ? window.HW_TEACHER.renderSettingsCard() : '',
   present: `<div class="card"><h2>Present screen</h2>
     <label class="fld"><span>Before-school welcome message</span><textarea rows="2" data-bind="settings.welcome">${esc(S.settings.welcome)}</textarea></label>
@@ -1095,12 +1244,13 @@ function settingsTab() {
     <div class="row" style="margin-top:8px"><span style="width:9em">Music volume</span><input type="range" min="0.5" max="3" step="0.1" value="${musicVol()}" data-action-input="music-vol" style="flex:1;max-width:320px"><b>${Math.round(musicVol() * 100)}%</b><button class="btn" data-action="vol-test">Test</button><button class="btn" data-action="audio-reset" title="Restart the sound engine without reopening Rehearsal (useful if audio glitches after switching speakers or sleeping)">Reset sound</button></div>
     <div class="row" style="margin-top:8px"><span style="width:9em">Metronome volume</span><input type="range" min="0" max="2" step="0.05" value="${metVol()}" data-metvol style="flex:1;max-width:320px"><b class="mv-v">${Math.round(metVol() * 100)}%</b></div></div>`,
   rhythm: `<div class="row" style="margin-top:8px"><span style="width:9em">Rhythm counts</span><select data-action-change="rhythm-sys">${(typeof RHYTHM_SYSTEMS !== 'undefined' ? RHYTHM_SYSTEMS : [['numbers', 'Numbers (1 e & a)']]).map(([v, l]) => `<option value="${v}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Used in Sight Reading, Score Practice, and Warm-up notation.</span></div>`,
-  backup: `<div class="card"><h2>Backup</h2><p class="desc">Your classes and settings are saved on this ${DEVICE} automatically. Export a backup file to move them to another Mac or the web version in any browser (Import backup there). Library files (music, PDFs, pictures) aren't in the backup file, so add them again on the other device.</p>
-    <div class="row"><button class="btn" data-action="export">Export backup…</button><button class="btn" data-action="import">Import backup…</button><span class="grow"></span><button class="btn danger" data-action="reset">Start over with the template</button></div></div>`,
+  backup: `<div class="card"><h2>Export &amp; import backup</h2><p class="desc">${backupCopy}</p>
+    <div class="row"><button class="btn" data-action="export">Export backup…</button><button class="btn" data-action="import">Import backup…</button></div></div>`,
+  danger: `<details class="setup-danger-zone"><summary>Danger zone</summary><div class="setup-danger-body"><p class="desc">Replace all classes, schedules and settings with the default starter template. A recovery copy is kept briefly in case you undo.</p><button class="btn danger" data-action="reset">Start over with the template</button></div></details>`,
   };
-  // without settings.js, show every card in one column, in the original order
+  // without settings.js, show every card in one column
   if (window.SETTINGS_UI) return window.SETTINGS_UI.render(cards);
-  const { rhythm, sound, ...rest } = cards;
+  const { rhythm, sound, webCloud, ...rest } = cards;
   return Object.values(rest).join('\n') + sound.replace(/<\/div>$/, rhythm + '</div>');
 }
 // your Buy Me a Coffee page (shown in Settings when set)
@@ -1210,5 +1360,65 @@ async function loadBackups() {
     const list = await (await fetch('/api/backups', { headers: { 'X-Token': TOKEN } })).json();
     box.innerHTML = list.length ? list.map(b => `<div class="backup-row"><span>${esc(backupLabel(b.name))}</span><span class="small muted">${Math.max(1, Math.round(b.size / 1024))} KB</span><button class="btn small" data-action="backup-restore" data-name="${esc(b.name)}">Restore</button></div>`).join('')
       : '<div class="small muted">No backups yet — the first one is made the next time you change something (or press Back up now).</div>';
-  } catch { box.innerHTML = '<div class="small muted">Backups are only available in the Mac app.</div>'; }
+  } catch { box.innerHTML = '<div class="small muted">Backups are only available in the desktop app.</div>'; }
 }
+
+// ---------- Setup UI interactions (sub-tabs, filters, Look sliders, collapsible schedules)
+Object.assign(A, {
+  'class-sub': el => {
+    CLASS_SUB = el.dataset.sub || 'content';
+    try { localStorage.setItem('rehearsal-class-tab', CLASS_SUB); } catch { }
+    renderEditor();
+  },
+  'ev-filter': el => { EV_FILTER = el.dataset.f || 'all'; renderEditor(); },
+  'lib-filter': el => { LIB_FILTER = el.dataset.f || 'all'; renderEditor(); },
+  'web-sync-now': () => { window.HWSYNC?.push?.(); toast('Backing up to your account…'); },
+  'web-sync-menu': () => {
+    const chip = document.querySelector('.hws-chip');
+    if (chip) chip.click();
+    else toast('Cloud sync is ready once connected.');
+  },
+});
+Object.assign(INPUT, {
+  'ed-theme-num': el => {
+    const cls = S.classes.find(c => c.id === SEL_CLASS); if (!cls) return;
+    const k = el.dataset.k, v = Number(el.value);
+    if (!k || !Number.isFinite(v)) return;
+    cls.theme[k] = v;
+    const out = el.nextElementSibling; if (out) out.textContent = Math.round(v * 100) + '%';
+    if (k === 'dim' && cls.theme.image) {
+      const prev = document.querySelector('.setup-look-preview');
+      if (prev) prev.style.backgroundImage = `linear-gradient(rgba(0,0,0,${v}),rgba(0,0,0,${v})),url('${themeImgURL(cls.theme.image)}')`;
+    }
+    save();
+  },
+});
+Object.assign(CHANGE, {
+  'ed-side-link': el => {
+    const cls = S.classes.find(c => c.id === SEL_CLASS); if (!cls) return;
+    const th = cls.theme;
+    if (el.checked) delete th.sideLinked;
+    else { th.sideLinked = false; th.sideFont ??= 1; th.sidePanel ??= th.panel ?? 0.1; }
+    save(); renderEditor();
+  },
+});
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d || d.tagName !== 'DETAILS' || !d.dataset.tplId) return;
+  if (d.open) OPEN_TPLS.add(d.dataset.tplId); else OPEN_TPLS.delete(d.dataset.tplId);
+}, true);
+document.addEventListener('input', e => {
+  if (!e.target.matches('[data-lib-search]')) return;
+  LIB_SEARCH = e.target.value;
+  const q = LIB_SEARCH.trim().toLowerCase();
+  const tbl = document.getElementById('setup-lib-tbl');
+  if (!tbl) { renderEditor(); return; }
+  for (const tr of tbl.querySelectorAll('tr[data-lib-name]')) {
+    tr.hidden = !!q && !tr.dataset.libName.includes(q);
+  }
+});
+document.addEventListener('click', e => {
+  for (const d of document.querySelectorAll('.setup-overflow[open]')) {
+    if (!d.contains(e.target) || e.target.closest('button')) d.removeAttribute('open');
+  }
+});

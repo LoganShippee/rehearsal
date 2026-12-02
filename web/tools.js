@@ -209,7 +209,7 @@ function pianoDrawWarmupStaff(host, st, root) {
   const pat = PIANO_PATTERNS[st.pattern] || PIANO_PATTERNS.scale5;
   const rootPc = ((root % 12) + 12) % 12;
   const vfKey = TOOL_VF_KEYS[rootPc];
-  const clef = st.clef === 'bass' ? 'bass' : 'treble';
+  const clef = st.clef === 'bass' ? 'bass' : st.clef === 'alto' ? 'alto' : 'treble';
   const showCounts = !!st.showCounts;
   const nNotes = pat.steps.length;
   const totalBeats = pat.steps.reduce((a, s) => a + s[1], 0);
@@ -551,10 +551,10 @@ function renderPiano(h) {
       return `<div class="pn-seq">
       <div class="pq-banner">
         <div class="pq-meta"><b class="pq-key">${TOOL_KEY_LABELS[((activeRoot % 12) + 12) % 12]} Major</b><span class="pq-route" title="Warm-up key progression">${pianoRoutePreview(st)}</span><span class="pq-cnt">${PIANO_SEQ.playing ? `Key ${PIANO_SEQ.stepIdx + 1} of ${PIANO_SEQ.roots.length}` : (pat.tip || pat.name)}</span></div>
-        <div class="pq-syls">${pat.syl.map(s => `<span class="pq-syl">${s}</span>`).join('')}</div>
         <span class="grow"></span>
         <span class="tb-lbl">Zoom</span>
         <span class="sr-zoom pq-zoom" title="Make the warm-up music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button type="button" data-pn="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.6 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-pn="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button type="button" data-pn="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.2 ? 'disabled' : ''}>${IC('ico:plus')}</button></span>
+        <button type="button" class="pq-fs-btn" data-pn="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>
       </div>
       <div class="pq-staff-wrap" style="height:${boxH}px">
         <div class="pq-staff" aria-label="Warm-up music notation"></div>
@@ -567,12 +567,17 @@ function renderPiano(h) {
         <label>Pattern <select data-pn-k="pattern">${Object.entries(PIANO_PATTERNS).map(([k, p]) => `<option value="${k}" ${st.pattern === k ? 'selected' : ''}>${p.name}</option>`).join('')}</select></label>
         <label>Start <select data-pn-k="startMidi">${keyRangeOpts.map(m => `<option value="${m}" ${st.startMidi === m ? 'selected' : ''}>${toolMidiName(m)}</option>`).join('')}</select></label>
         <label title="Highest (or turnaround/lowest) key the warm-up reaches before turning back"><span class="pq-peak-lbl">${st.dir === 'down' ? 'Low' : st.peakMidi < st.startMidi ? 'Turnaround' : 'Peak'}</span> <select data-pn-k="peakMidi">${keyRangeOpts.map(m => `<option value="${m}" ${st.peakMidi === m ? 'selected' : ''}>${toolMidiName(m)}</option>`).join('')}</select></label>
-        <label>Move <select data-pn-k="dir">${[['updown', 'Up & down'], ['up', 'Up only'], ['down', 'Down only']].map(([v, l]) => `<option value="${v}" ${st.dir === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>Clef <select data-pn-k="clef">${[['treble', 'Treble'], ['bass', 'Bass']].map(([v, l]) => `<option value="${v}" ${st.clef === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Clef <select data-pn-k="clef">${[['treble', 'Treble'], ['alto', 'Alto'], ['bass', 'Bass']].map(([v, l]) => `<option value="${v}" ${st.clef === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>BPM <input type="number" min="50" max="200" step="4" data-pn-k="tempo" value="${st.tempo}"></label>
-        <label class="pn-chk" title="Play V7 → I modulation chord into each new key"><input type="checkbox" data-pn-k="chordBetween" ${st.chordBetween ? 'checked' : ''}> Modulate chord</label>
-        <label class="pn-chk" title="Automatically advance to the next key after each pattern"><input type="checkbox" data-pn-k="autoStep" ${st.autoStep ? 'checked' : ''}> Auto-advance keys</label>
-        <label class="pn-chk" title="Show rhythm counting syllables under the warm-up staff"><input type="checkbox" data-pn-k="showCounts" ${st.showCounts ? 'checked' : ''}> Counts</label>
+        <details class="pq-more">
+          <summary title="More warm-up options">${IC('ico:sliders')} Options</summary>
+          <div class="pq-more-pop">
+            <label>Move <select data-pn-k="dir">${[['updown', 'Up & down'], ['up', 'Up only'], ['down', 'Down only']].map(([v, l]) => `<option value="${v}" ${st.dir === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <label class="pn-chk" title="Play V7 → I modulation chord into each new key"><input type="checkbox" data-pn-k="chordBetween" ${st.chordBetween ? 'checked' : ''}> Modulate chord</label>
+            <label class="pn-chk" title="Automatically advance to the next key after each pattern"><input type="checkbox" data-pn-k="autoStep" ${st.autoStep ? 'checked' : ''}> Auto-advance keys</label>
+            <label class="pn-chk" title="Show rhythm counting syllables under the warm-up staff"><input type="checkbox" data-pn-k="showCounts" ${st.showCounts ? 'checked' : ''}> Counts</label>
+          </div>
+        </details>
       </div>
     </div>` : ''}
   </div>`;
@@ -702,7 +707,13 @@ function renderPiano(h) {
       pianoPlayStep(h, st, 0);
     } else if (act === 'seq-next') {
       if (PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoPlayStep(h, st, PIANO_SEQ.stepIdx + 1);
+    } else if (act === 'fullscreen') {
+      window.toggleNotationFS?.(h, 'piano');
     }
+  };
+  h.__pianoState = () => {
+    const ar = PIANO_SEQ.playing && PIANO_SEQ.roots[PIANO_SEQ.stepIdx] != null ? PIANO_SEQ.roots[PIANO_SEQ.stepIdx] : st.startMidi;
+    return { st, playing: !!(PIANO_SEQ.playing && PIANO_SEQ.host === h), activeRoot: ar, keyLabel: `${TOOL_KEY_LABELS[((ar % 12) + 12) % 12]} Maj`, zoom: Number(st.zoom) || 1 };
   };
   h.onpointerdown = () => { window.__spaceTarget = 'piano'; window.__pianoActiveHost = h; };
   h.onchange = e => {
@@ -719,10 +730,15 @@ function renderPiano(h) {
     } else if (k === 'startMidi') {
       st.keyPc = ((st.startMidi % 12) + 12) % 12;
     } else if (k === 'clef') {
-      // Shift warm-up range into a comfortable register when toggling Treble <-> Bass
+      // Shift warm-up range into a comfortable register when toggling Treble / Alto / Bass
       if (st.clef === 'bass' && st.startMidi >= 58) {
         st.startMidi = clamp(st.startMidi - 12, 43, 79);
         st.peakMidi = clamp(st.peakMidi - 12, 43, 79);
+        st.baseOct = clamp(Math.floor(st.startMidi / 12) - 1, 2, 5);
+      } else if (st.clef === 'alto' && (st.startMidi > 62 || st.startMidi < 53)) {
+        const shift = st.startMidi > 62 ? -12 : 12;
+        st.startMidi = clamp(st.startMidi + shift, 53, 62);
+        st.peakMidi = clamp(st.peakMidi + shift, 43, 79);
         st.baseOct = clamp(Math.floor(st.startMidi / 12) - 1, 2, 5);
       } else if (st.clef === 'treble' && st.startMidi < 55) {
         st.startMidi = clamp(st.startMidi + 12, 43, 79);
@@ -1313,7 +1329,7 @@ function renderSolBoard(h) {
       </div>
     </div>
 
-    <div class="sb-echo">
+    <div class="sb-echo ${!mys && !trail.length ? 'is-slim' : ''}">
       <div class="sb-echo-bar">
         ${mys ? `
           <span class="sb-elbl">Mystery echo</span>
@@ -1366,6 +1382,7 @@ function renderSolBoard(h) {
     if (btn) { btn.classList.add('lit'); setTimeout(() => btn.classList.remove('lit'), 320); }
     if (!h.__mystery) {
       trail.push(s); if (trail.length > 12) trail.shift();
+      h.querySelector('.sb-echo')?.classList.remove('is-slim');
       const list = h.querySelector('.sb-elist');
       if (list) list.innerHTML = trail.map((n, i) => `<button type="button" class="sb-echo-item rev" data-sb="trail-rm" data-ei="${i}" title="Click to remove" ${tileStyle(n)}>${esc(n.syl)}</button>`).join('');
       const cnt = h.querySelector('.sb-ecnt'); if (cnt) cnt.textContent = `${trail.length}/12`;

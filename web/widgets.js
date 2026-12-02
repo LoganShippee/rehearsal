@@ -16,8 +16,8 @@ function refreshRhythmCounts() {
       const sel = h.querySelector('select[data-k="rhythmSystem"]'); if (sel) sel.value = S.settings.rhythmSystem || 'numbers';
     }
     // re-render open sight-reading hosts cleanly
-    for (const h of document.querySelectorAll('[data-sr-win]')) { const w = findWin(h.dataset.srWin); if (w?.sr) mountSight(h, w.sr, () => save()); }
-    for (const h of document.querySelectorAll('[data-sr-res]')) { const r = findRes(h.dataset.srRes); if (r?.sight) mountSight(h, r.sight, () => save()); }
+    for (const h of document.querySelectorAll('[data-sr-win]')) { if (h.__srRedraw) h.__srRedraw(); else { const w = findWin(h.dataset.srWin); if (w?.sr) mountSight(h, w.sr, () => save()); } }
+    for (const h of document.querySelectorAll('[data-sr-res]')) { if (h.__srRedraw) h.__srRedraw(); else { const r = findRes(h.dataset.srRes); if (r?.sight) mountSight(h, r.sight, () => save()); } }
   }
 }
 function keepScroll(h, fn) {
@@ -265,7 +265,7 @@ function ytStep(h, dir) {
 function renderYt(h) {
   const d = ytData();
   if (!h.querySelector('.yt')) {
-    h.innerHTML = `<div class="yt"><form class="yt-bar"><input data-yt-url placeholder="Search YouTube, or paste a link…" enterkeyhint="search"><button>${IC('ico:play')} Go</button><button type="button" data-yt="side" title="Search results, recent and playlists">${IC('ico:scroll')}</button></form>
+    h.innerHTML = `<div class="yt"><form class="yt-bar"><input data-yt-url placeholder="${HAS_SERVER ? 'Search YouTube, or paste a link…' : 'Paste a YouTube link (or search on YouTube)…'}" enterkeyhint="search"><button>${IC('ico:play')} Go</button><button type="button" data-yt="side" title="Search results, recent and playlists">${IC('ico:scroll')}</button></form>
       <div class="yt-main"><div class="yt-player"></div><div class="yt-side"></div></div></div>`;
     h.querySelector('form').onsubmit = e => {
       e.preventDefault(); const inp = h.querySelector('[data-yt-url]'), raw = inp.value.trim(); if (!raw) return;
@@ -281,7 +281,7 @@ function renderYt(h) {
     };
     h.onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.yt === 'newname') { e.preventDefault(); h.querySelector('[data-yt="pnew"]')?.click(); } };
     if (d.last && !h.__cur) { h.__cur = { ...d.last }; const box = h.querySelector('.yt-player'); box.innerHTML = `<button class="yt-resume" data-yt="resume">${d.last.id ? `<img src="${ytThumb(d.last)}" alt="">` : ''}<span>${IC('ico:play')} ${esc(d.last.title || 'Play the last video')}</span></button>`; }
-    else if (!d.last) h.querySelector('.yt-player').innerHTML = `<div class="yt-empty">${IC('ico:youtube')}<div>Search or paste a YouTube link above.<br><small>Videos you play are kept under Recent. Make playlists to switch between them in class.</small></div></div>`;
+    else if (!d.last) h.querySelector('.yt-player').innerHTML = `<div class="yt-empty">${IC('ico:youtube')}<div>${HAS_SERVER ? 'Search or paste a YouTube link above.' : 'Paste a YouTube link (or search on YouTube) above.'}<br><small>Videos you play are kept under Recent. Make playlists to switch between them in class.</small></div></div>`;
   }
   h.querySelector('.yt').classList.toggle('side-off', !!h.__sideOff);
   renderYtSide(h);
