@@ -518,7 +518,7 @@
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
           }
           const ab = await file.arrayBuffer();
-          state.pdfDoc = await window.pdfjsLib.getDocument({ data: ab }).promise;
+          state.pdfDoc = await window.pdfjsLib.getDocument({ data: ab, isEvalSupported: false }).promise;
           state.pdfPage = 1;
           state.pdfTotalPages = state.pdfDoc.numPages || 1;
         } catch {
@@ -3618,7 +3618,7 @@
           const resp = await fetch(client.originalUrl(job.jobId));
           if (resp.ok) {
             const ab = await resp.arrayBuffer();
-            state.pdfDoc = await window.pdfjsLib.getDocument({ data: ab }).promise;
+            state.pdfDoc = await window.pdfjsLib.getDocument({ data: ab, isEvalSupported: false }).promise;
             state.pdfPage = 1;
             state.pdfTotalPages = state.pdfDoc.numPages || 1;
           }

@@ -14,8 +14,11 @@ function pdfjsReady() {
   return window.pdfjsLib ? Promise.resolve().then(ready) : loadOnce('vendor/pdf.min.js').then(ready);
 }
 const PDF_DOCS = {};
+// isEvalSupported: false stops a booby-trapped PDF from running its own code (CVE-2024-4367 in
+// PDF.js before 4.2.67). Keep it on every getDocument call, including Scan & fix's.
+const PDF_SAFE_OPTS = { isEvalSupported: false };
 // A failed open is forgotten, so the next try (say, back online) can work.
-const pdfDoc = src => (PDF_DOCS[src] ||= pdfjsReady().then(lib => lib.getDocument({ url: src }).promise)
+const pdfDoc = src => (PDF_DOCS[src] ||= pdfjsReady().then(lib => lib.getDocument({ url: src, ...PDF_SAFE_OPTS }).promise)
   .catch(err => { delete PDF_DOCS[src]; throw err; }));
 let PDF_ACTIVE = null;          // the viewer page-turn keys act on
 const PDF_PEN = { tool: 'pen', color: '#e5484d', size: 1 };   // shared by every PDF viewer
