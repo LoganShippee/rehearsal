@@ -774,6 +774,17 @@
       return res;
     },
 
+    // Permanently deletes the teacher's whole Online Homework account (server checks the typed word).
+    async deleteAccount(confirmWord) {
+      if (isDemoMode()) return demo.logout();
+      const res = await liveFetch('/api/teacher/account', { method: 'DELETE', json: { confirm: confirmWord } });
+      if (res.ok) {
+        clearSession();
+        clearCache();
+      }
+      return res;
+    },
+
     // Billing
     async billingCheckout(interval) {
       if (isDemoMode()) return demo.billingCheckout();

@@ -1733,6 +1733,119 @@ async function main() {
     assertEq(gh.publicGameHours('not json'), null, 'Broken stored hours fall back to any time');
   }
 
+  // --- Delete My Account and the yearly purge (the SQL itself runs on real SQLite in hw-account-test.py)
+  {
+    const acct = await import('../tools/hw-worker/src/account.js');
+    const DAY = 24 * 60 * 60 * 1000;
+    const NOW = 1_800_000_000_000;
+    const makeAcctEnv = ({ teachers = [], listed = {}, failBatch = false } = {}) => {
+      const log = { sql: [], deletedKeys: [], batches: 0 };
+      const rowsBy = {
+        'SELECT id FROM classes WHERE teacher_id = ?': [{ id: 'cls_1' }],
+        'SELECT score_r2_key AS k FROM assignments': [{ k: 'scores/tch_1/a1/s.mxl' }],
+        'SELECT p.score_r2_key AS k FROM practice_tracks': [{ k: 'practice/cls_1/p1.xml' }],
+        'SELECT s.audio_r2_key AS k FROM submissions': [{ k: 'audio/cls_1/a1/stu/sub1.webm' }],
+      };
+      const DB = {
+        prepare(sql) {
+          const q = sql.replace(/\s+/g, ' ').trim();
+          let p = [];
+          const stmt = {
+            bind(...a) { p = a; return stmt; },
+            async first() { return teachers.find(t => t.id === p[0]) || null; },
+            async all() {
+              if (q.startsWith('SELECT * FROM teachers WHERE plan_status IN')) return { results: teachers };
+              const hit = Object.keys(rowsBy).find(k => q.startsWith(k));
+              return { results: hit ? rowsBy[hit] : [] };
+            },
+            async run() { log.sql.push({ q, p }); return { meta: { changes: 1 } }; },
+          };
+          return stmt;
+        },
+      };
+      const BUCKET = {
+        async list({ prefix }) { return { objects: (listed[prefix] || []).map(key => ({ key })), truncated: false }; },
+        async delete(k) {
+          if (Array.isArray(k)) { log.batches++; if (failBatch) throw new Error('batch down'); log.deletedKeys.push(...k); }
+          else log.deletedKeys.push(k);
+        },
+      };
+      return { env: { DB, BUCKET, APP_ORIGINS: '*', __now: () => NOW }, log };
+    };
+    const del = (env, teacherId, body) => acct.handleDeleteTeacherAccount(
+      new Request('https://hw.example.com/api/teacher/account', { method: 'DELETE', body: JSON.stringify(body) }),
+      env, { teacher: { id: teacherId } });
+    const teacher = { id: 'tch_1', email: 't@school.edu', plan_status: 'trialing', trial_ends_at: NOW + DAY, updated_at: NOW };
+
+    // Confirmation is required, and nothing is deleted without it.
+    {
+      const { env, log } = makeAcctEnv({ teachers: [teacher] });
+      const r = await del(env, 'tch_1', { confirm: 'yes' });
+      assertEq(r.status, 400, 'Account delete without the typed word is refused');
+      assertEq((await r.json()).code, 'CONFIRM_REQUIRED', 'It says confirmation is needed');
+      assertEq(log.sql.length + log.deletedKeys.length, 0, 'Nothing is deleted without confirmation');
+    }
+    // Confirmed: every file (from D1 and from folder listings, without repeats) and then the teacher row.
+    {
+      const { env, log } = makeAcctEnv({
+        teachers: [teacher],
+        listed: { 'audio/cls_1/': ['audio/cls_1/a1/stu/sub1.webm', 'audio/cls_1/orphan.webm'], 'scores/tch_1/': ['scores/tch_1/old.mxl'] },
+      });
+      const r = await del(env, 'tch_1', { confirm: 'DELETE' });
+      assertEq(r.status, 200, 'Confirmed account delete succeeds');
+      const body = await r.json();
+      assertEq(body.deletedR2Objects, 5, 'All five files are reported deleted');
+      assertEq(JSON.stringify([...log.deletedKeys].sort()), JSON.stringify([
+        'audio/cls_1/a1/stu/sub1.webm', 'audio/cls_1/orphan.webm', 'practice/cls_1/p1.xml', 'scores/tch_1/a1/s.mxl', 'scores/tch_1/old.mxl',
+      ]), 'Deletes D1-listed files and leftover files in the teacher’s folders, each once');
+      assertEq(log.batches, 1, 'Files go in one batch call');
+      const deletes = log.sql.map(s => s.q);
+      assert(deletes[deletes.length - 1].startsWith('DELETE FROM teachers WHERE id = ?'), 'The teacher row is deleted last');
+      assert(deletes.some(q => q.startsWith('DELETE FROM auth_codes WHERE email = ?')), 'Pending sign-in codes are removed');
+      assert(deletes.some(q => q.startsWith('DELETE FROM beta_redemptions')), 'Beta code links are removed');
+    }
+    // If the batch call fails, files are retried one by one.
+    {
+      const { env, log } = makeAcctEnv({ teachers: [teacher], failBatch: true });
+      const n = await acct.deleteR2KeysBatched(env, ['a', 'b']);
+      assertEq(n, 2, 'A failed batch falls back to single deletes');
+      assertEq(JSON.stringify(log.deletedKeys), '["a","b"]', 'Each file is still deleted');
+    }
+    // A paid subscription that can't be cancelled blocks the delete, and nothing is removed.
+    {
+      const paid = { ...teacher, plan_status: 'active', stripe_subscription_id: 'sub_123' };
+      const { env, log } = makeAcctEnv({ teachers: [paid] });
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async () => ({ ok: false, status: 500 });
+      env.STRIPE_SECRET_KEY = 'sk_test_x';
+      const r = await del(env, 'tch_1', { confirm: 'DELETE' });
+      assertEq(r.status, 409, 'An active subscription Stripe won’t cancel blocks deletion');
+      assertEq(log.sql.length + log.deletedKeys.length, 0, 'Nothing is deleted while billing is still on');
+      let called = '';
+      globalThis.fetch = async (url, opts) => { called = `${opts.method} ${url}`; return { ok: true, status: 200 }; };
+      const ok = await del(env, 'tch_1', { confirm: 'DELETE' });
+      assertEq(ok.status, 200, 'A cancellable subscription is cancelled and the account deleted');
+      assertEq(called, 'DELETE https://api.stripe.com/v1/subscriptions/sub_123', 'Stripe is asked to cancel the subscription');
+      globalThis.fetch = prevFetch;
+    }
+    // Yearly purge: the code double-checks whatever the SELECT returns.
+    {
+      const old = NOW - 366 * DAY;
+      const rows = [
+        { id: 't_old', email: 'o@s.edu', plan_status: 'expired', trial_ends_at: old, updated_at: old },
+        { id: 't_recent', email: 'r@s.edu', plan_status: 'expired', trial_ends_at: NOW - 100 * DAY, updated_at: old },
+        { id: 't_live_po', email: 'p@s.edu', plan_status: 'po_active', trial_ends_at: old, plan_ends_at: NOW + DAY, updated_at: old },
+        { id: 't_touched', email: 't@s.edu', plan_status: 'expired', trial_ends_at: old, updated_at: NOW - DAY },
+      ];
+      const { env, log } = makeAcctEnv({ teachers: rows });
+      const res = await acct.purgeLapsedTeachers(env, NOW);
+      assertEq(res.teachersDeleted, 1, 'Only the teacher whose plan ended over a year ago is deleted');
+      const gone = log.sql.filter(s => s.q.startsWith('DELETE FROM teachers')).map(s => s.p[0]);
+      assertEq(JSON.stringify(gone), '["t_old"]', 'The purge deletes exactly that teacher');
+      assertEq(acct.planEndedAt({ trial_ends_at: 5, plan_ends_at: 9, grace_ends_at: null }), 9, 'Plan end is the latest of trial, plan and grace');
+    }
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

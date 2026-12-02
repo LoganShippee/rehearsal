@@ -13,6 +13,9 @@ function check(cond, msg) {
   passed++;
 }
 
+// cron.js now pulls in billing/crypto (for the yearly account purge), and crypto.js makes a
+// TextEncoder when it loads. JavaScriptCore has none; this test never encodes text, so a stand-in will do.
+globalThis.TextEncoder ||= class { encode(s = '') { return Uint8Array.from(String(s), ch => ch.charCodeAt(0) & 0xff); } };
 const cron = await import('../tools/hw-worker/src/cron.js');
 const util = await import('../tools/hw-worker/src/util.js');
 

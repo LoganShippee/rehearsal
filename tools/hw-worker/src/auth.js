@@ -175,7 +175,7 @@ export async function requireTeacherOrStudent(request, env) {
 // ---------- Teacher 6-digit Email-Code Auth (Resend or DEV_MODE)
 async function sendTeacherCodeEmail(env, email, code) {
   if (isDevMode(env)) {
-    console.log(`[DEV_MODE] Teacher login code for ${email}: ${code}`);
+    // The code is shown on screen in DEV_MODE; never write it (or the email) to the server logs.
     return { ok: true, devCode: code };
   }
   const apiKey = String(env?.RESEND_API_KEY || '').trim();

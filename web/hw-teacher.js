@@ -1715,6 +1715,14 @@
       </div>
 
       <div class="card">
+        <h3>Delete My Account</h3>
+        <p class="desc">Permanently deletes your Online Homework account: classes, students, assignments, grades, comments, recordings, uploaded scores and your settings backup. This can't be undone. Export your gradebook first if you need it.</p>
+        <div class="row">
+          <button type="button" class="btn small danger" data-hwt="delete-account" ${offline ? 'disabled' : ''}>Delete My Account…</button>
+        </div>
+      </div>
+
+      <div class="card">
         <h3>How It Works, Privacy &amp; School Resources</h3>
         <p class="desc">Preview what students see or share these plain-language documents with parents, administrators, or district IT teams.</p>
         <div class="row">
@@ -2760,6 +2768,20 @@
         S_STATE.me = null;
         renderAll();
         showToast('Signed out on all devices.');
+        break;
+      }
+      case 'delete-account': {
+        const typed = prompt('This permanently deletes your Online Homework account and everything in it (classes, students, grades, recordings). It can’t be undone.\n\nType DELETE to confirm.');
+        if (typed == null) break;
+        if (typed.trim() !== 'DELETE') { showToast('Not deleted: type DELETE exactly to confirm.'); break; }
+        const r = await api.deleteAccount('DELETE');
+        if (!r?.ok) {
+          showToast(r?.error || 'Could not delete your account.');
+          break;
+        }
+        S_STATE.me = null;
+        renderAll();
+        showToast('Your account and all its data were deleted.');
         break;
       }
       case 'dismiss-error':

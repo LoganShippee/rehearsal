@@ -96,6 +96,7 @@ import {
 import { runDailyCleanup } from './cron.js';
 import { handleGuestJoin, handleGuestMe, isGuestToken, requireGuest } from './guest.js';
 import { handleGetTeacherData, handlePutTeacherData, handleStartTrial } from './teacherdata.js';
+import { handleDeleteTeacherAccount } from './account.js';
 
 function decodeSeg(seg) {
   try { return decodeURIComponent(seg); } catch { return seg; }
@@ -183,6 +184,9 @@ async function route(request, env) {
   if (path === '/api/teacher/data') {
     if (method === 'GET') return withTeacher(request, env, auth => handleGetTeacherData(request, env, auth));
     if (method === 'PUT') return withTeacher(request, env, auth => handlePutTeacherData(request, env, auth));
+  }
+  if (method === 'DELETE' && path === '/api/teacher/account') {
+    return withTeacher(request, env, auth => handleDeleteTeacherAccount(request, env, auth));
   }
   if (method === 'POST' && path === '/api/teacher/start-trial') {
     return withTeacher(request, env, auth => handleStartTrial(request, env, auth));

@@ -42,6 +42,15 @@ migrations_dir = "migrations"
 binding = "BUCKET"
 bucket_name = "rehearsal-hw-media"
 
+# Workers Logs: keeps the server's own console.error lines (crashes, failed cleanups) for a few days
+# in the Cloudflare dashboard. Per-request logs stay off: they would record request headers and
+# URLs, and those carry sign-in tokens. The code never logs names, emails or student codes.
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
+
 [triggers]
 # Daily at 07:00 UTC: purge expired 90-day student audio objects & stale auth tokens
 crons = ["0 7 * * *"]

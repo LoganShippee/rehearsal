@@ -4,6 +4,7 @@
 //   - Marks lapsed trials and past-due grace windows as 'expired' (Read-Only Mode)
 
 import { DAY_MS, nowMs } from './util.js';
+import { purgeLapsedTeachers } from './account.js';
 
 const AUDIO_BATCH_SIZE = 200;
 const AUDIO_MAX_BATCHES = 10;
@@ -102,7 +103,12 @@ export async function runDailyCleanup(env) {
   ).bind(now - 7 * DAY_MS).run();
   testSubmissionsPurged += Number(wsTestRes?.meta?.changes || 0);
 
+  // 8. Delete teachers whose trial or plan ended over a year ago (a few per day, with their files)
+  const { teachersDeleted, r2ObjectsDeleted: lapsedR2Deleted } = await purgeLapsedTeachers(env, now);
+
   return {
+    teachersDeleted,
+    lapsedR2Deleted,
     audioScrubbed,
     testSubmissionsPurged,
     authCodesPurged,

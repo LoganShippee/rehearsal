@@ -26,5 +26,12 @@ migrations_dir = "migrations"
 binding = "BUCKET"
 bucket_name = "rehearsal-hw-media-staging"
 
+# Same logging as the real server (see wrangler.toml).
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
+
 [triggers]
 crons = ["0 7 * * *"]
