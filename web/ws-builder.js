@@ -251,7 +251,6 @@ WS.builder = (() => {
     let editing = null; // id of the question set whose settings fill the left menu, or null for the Add list
     let savingId = null; // id of the own question showing its "Save to" row
     let symOpen = null;  // the symbol search that's open: { id, q, to }, or null
-    let settingsOpen = isEmpty(state);
     let palQuery = '';
     let lastDeleted = null;
     let pvSeed = 0, pvShowKey = false, pvCtrl = null, assigning = false;
@@ -278,7 +277,7 @@ WS.builder = (() => {
         error: 'Saved on this device. Could not save to your account' + (s.problem ? ': ' + s.problem : '.') }[s.status] || 'Saved on this device as you go.';
     };
     // Switching worksheets: nothing open or remembered about the old one may carry over.
-    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; settingsOpen = isEmpty(state); lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state);
@@ -353,31 +352,20 @@ WS.builder = (() => {
       box.querySelectorAll('.ws-staff').forEach((el, k) => WS.draw(el, qs.filter(q => q.notation)[k].notation));
     }
 
-    const settingsSummary = s => {
-      const who = s.perStudent ? 'Own questions each' : 'Same questions';
-      const tries = s.maxAttempts === '' ? 'Unlimited tries' : s.maxAttempts + (Number(s.maxAttempts) === 1 ? ' try' : ' tries');
-      const due = s.dueAt ? 'Due ' + new Date(s.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'No due date';
-      const kept = (KEPT.find(x => x[0] === s.gradePolicy) || [])[1] || 'Best try';
-      return [who, tries, due, kept].join(' · ');
-    };
-    const settingsSectionHTML = due => !settingsOpen
-      ? `<section class="wb-card wb-settings wb-settings-min"><div class="wb-settings-bar"><b>Settings</b><span class="wb-sum">${esc(settingsSummary(state))}</span><span class="wb-hint wb-sync">${esc(syncWords())}</span><button type="button" class="ws-btn" data-a="toggle-settings">Edit settings</button></div></section>`
-      : `<section class="wb-card wb-settings"><div class="wb-head"><b>Settings</b><button type="button" class="ws-btn" data-a="toggle-settings">Done</button></div>
-          <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
-          <div class="wb-fields">
-            <label class="wb-f">Tries <select data-s="maxAttempts">${TRIES.map(t => `<option value="${t[0]}" ${String(state.maxAttempts) === String(t[0]) ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>
-            <label class="wb-f">Due <input type="datetime-local" value="${esc(due)}" data-s="dueAt"></label>
-          </div>
-          <div class="wb-radios"><label><input type="radio" name="per" data-s="perStudent" value="1" ${state.perStudent ? 'checked' : ''}> Each student gets their own questions</label>
-            <label><input type="radio" name="per" data-s="perStudent" value="0" ${state.perStudent ? '' : 'checked'}> Everyone gets the same questions</label></div>
-          <div class="wb-fields">
-            <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-            <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-            <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-          </div>
-          <div class="wb-anshint" data-anshint></div>
-          <div class="wb-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
-        </section>`;
+    const assignFieldsHTML = due => `
+      <label class="wb-f wide">Instructions for students <small>(optional)</small><textarea rows="2" data-s="instructions" maxlength="1000">${esc(state.instructions)}</textarea></label>
+      <div class="wb-fields">
+        <label class="wb-f">Tries <select data-s="maxAttempts">${TRIES.map(t => `<option value="${t[0]}" ${String(state.maxAttempts) === String(t[0]) ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>
+        <label class="wb-f">Due <input type="datetime-local" value="${esc(due)}" data-s="dueAt"></label>
+      </div>
+      <div class="wb-radios"><label><input type="radio" name="per" data-s="perStudent" value="1" ${state.perStudent ? 'checked' : ''}> Each student gets their own questions</label>
+        <label><input type="radio" name="per" data-s="perStudent" value="0" ${state.perStudent ? '' : 'checked'}> Everyone gets the same questions</label></div>
+      <div class="wb-fields">
+        <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+        <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+        <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+      </div>
+      <div class="wb-anshint" data-anshint></div>`;
 
     let lastPal = '', lastState = null;   // what the menu and worksheet showed last time (render keeps their scroll only when it's the same)
     function render() {
@@ -398,17 +386,24 @@ WS.builder = (() => {
         <div class="wb-cols">
           <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML()}</aside>
           <main class="wb-main">
-            ${settingsSectionHTML(due)}
             ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
               : `<div class="wb-empty">Add questions or a starter worksheet from the menu on the left.</div>`}
+            <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
           </main>
         </div>
-        <div class="wb-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
+        <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
           <label class="wb-pv-pics" hidden><input type="checkbox" data-pv-pics> Symbol pictures</label>
           <label class="wb-pv-key" hidden><input type="checkbox" data-pv-key> Show answers</label>
           <button type="button" class="ws-btn" data-a="pv-reroll" hidden>New random set</button>
-          <button type="button" class="ws-btn" data-a="close">Close</button></div><div class="wb-modal-note"></div><div class="wb-modal-body" data-pv-body></div></div></div>`;
+          <button type="button" class="ws-btn" data-a="close">Close</button></div><div class="wb-modal-note"></div><div class="wb-modal-body" data-pv-body></div></div></div>
+        <div class="wb-overlay wb-assign-overlay" hidden><div class="wb-modal wb-assign-modal"><div class="wb-modal-head"><b>Assign settings</b>
+          <button type="button" class="ws-btn" data-a="assign-close">Cancel</button></div>
+          <div class="wb-modal-note" data-assign-sub></div>
+          <div class="wb-assign-body">${assignFieldsHTML(due)}</div>
+          <div class="wb-msg wb-assign-msg" role="status"></div>
+          <div class="wb-assign-foot"><button type="button" class="ws-btn" data-a="assign-close">Cancel</button>
+            <button type="button" class="ws-btn primary" data-a="assign-confirm">${o.onAssign ? 'Assign worksheet' : 'Save settings'}</button></div></div></div>`;
       state.blocks.forEach((_, i) => drawSample(i));
       // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
       host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; save(); }); });
@@ -474,7 +469,7 @@ WS.builder = (() => {
     const PV_NOTE = { online: 'How a student sees it. You can answer and check. Each student gets their own questions when "own questions" is on.',
       paper: 'Exactly what prints. Change the options and the pages update.' };
     function showPreview(mode, sheet) {
-      const box = host.querySelector('.wb-overlay'), body = box.querySelector('[data-pv-body]');
+      const box = host.querySelector('.wb-pv-overlay'), body = box.querySelector('[data-pv-body]');
       box.hidden = false;
       body.className = 'wb-modal-body'; // the Online side renames it
       box.querySelector('.wb-modal').classList.toggle('paper', mode === 'paper');
@@ -616,10 +611,10 @@ WS.builder = (() => {
     });
 
     host.onclick = e => {
+      if (e.target.classList?.contains('wb-assign-overlay') && !assigning) { e.target.hidden = true; return; }
       const t = e.target.closest('[data-a]'); if (!t) return;
       const a = t.dataset.a, i = Number(t.dataset.i), j = Number(t.dataset.j);
       if (a !== 'undo-del') msg('');
-      if (a === 'toggle-settings') { settingsOpen = !settingsOpen; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
@@ -711,30 +706,44 @@ WS.builder = (() => {
         const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
         showPreview(PREVIEW[a], r.sheet);
       } else if (a === 'close') {
-        host.querySelector('.wb-overlay').hidden = true; pvCtrl = null;
+        host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null;
         if (picsChanged) { picsChanged = false; render(); }   // the cards' summaries and Customize follow the switch
-      }
-      else if (a === 'assign') {
-        if (assigning) return;
+      } else if (a === 'assign-close') {
+        if (!assigning) host.querySelector('.wb-assign-overlay').hidden = true;
+      } else if (a === 'assign') {
         const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
-        if (!o.onAssign) { msg('Your worksheet is ready and saved on this device. Assigning it to a class from the Homework tab is the next step.'); return; }
+        const ov = host.querySelector('.wb-assign-overlay'), st = sheetStats(state), am = ov.querySelector('.wb-assign-msg');
+        ov.querySelector('[data-assign-sub]').textContent = `${state.title.trim()} · ${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`;
+        if (am) { am.textContent = ''; am.classList.remove('bad'); }
+        paintHint();
+        ov.hidden = false;
+        ov.querySelector('[data-s="instructions"]')?.focus();
+      } else if (a === 'assign-confirm') {
+        if (assigning) return;
+        const r = ready(); if (r.error) { host.querySelector('.wb-assign-overlay').hidden = true; msg(r.error, true); revealError(r); return; }
+        if (!o.onAssign) {
+          host.querySelector('.wb-assign-overlay').hidden = true;
+          msg('Settings saved with your draft. Assign it to a class from the Homework tab when ready.');
+          return;
+        }
         const sent = {
           title: state.title.trim(), instructions: state.instructions.trim(), perStudent: !!state.perStudent,
           maxAttempts: state.maxAttempts === '' ? null : Number(state.maxAttempts),
           dueAt: state.dueAt ? new Date(state.dueAt).getTime() : null, sheet: r.sheet,
           showAnswers: showFor(state), latePolicy: state.latePolicy, gradePolicy: state.gradePolicy,
         };
-        assigning = true; t.disabled = true; msg('Assigning…');
+        const am = host.querySelector('.wb-assign-msg'), sayA = (txt, bad) => { if (!am) return; am.textContent = txt || ''; am.classList.toggle('bad', !!bad); };
+        assigning = true; t.disabled = true; sayA('Assigning…');
         Promise.resolve(o.onAssign(sent)).then(async res => {
-          if (res && res.error) { msg(res.error, true); return; }
+          if (res && res.error) { sayA(res.error, true); return; }
           if (res && res.ok) {
             L.removeDraft(draftId);
             await L.flush();
-            if (host.isConnected) { switchTo(L.newId('d'), fresh()); render(); msg(res.message || 'Assigned.'); }
+            if (host.isConnected) { host.querySelector('.wb-assign-overlay').hidden = true; switchTo(L.newId('d'), fresh()); render(); msg(res.message || 'Assigned.'); }
             if (o.onAssigned) o.onAssigned(res);
-          } else msg('');
-        }).catch(() => msg('Could not assign this right now. Check your connection and try again.', true))
-          .finally(() => { assigning = false; if (host.isConnected) host.querySelector('[data-a="assign"]')?.removeAttribute('disabled'); });
+          } else sayA('');
+        }).catch(() => sayA('Could not assign this right now. Check your connection and try again.', true))
+          .finally(() => { assigning = false; if (host.isConnected) host.querySelector('[data-a="assign-confirm"]')?.removeAttribute('disabled'); });
       }
     };
 

@@ -69,8 +69,9 @@
 .wb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .wb-drag { cursor: grab; color: var(--e-muted); font-size: 14px; letter-spacing: -1px; padding: 4px 2px; user-select: none; touch-action: none; }
 .wb-drag:active { cursor: grabbing; }
-.wb-settings-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.wb-settings-bar .wb-sum { flex: 1 1 200px; }
+.wb-main-foot { margin-top: 4px; padding: 4px 2px; }
+.wb-assign-modal { max-width: 560px; }
+.wb-assign-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .wb-tools { display: flex; gap: 4px; }
 .wb-ic { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; min-width: 36px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
 .wb-ic:disabled { opacity: .35; cursor: default; }
