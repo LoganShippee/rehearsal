@@ -5,6 +5,8 @@
 #   ./release.sh --minor "What changed"    1.0.3 → 1.1.0
 #   ./release.sh --major "What changed"    1.0.3 → 2.0.0
 #   ./release.sh --dry-run                 run tests, build, zip & sign locally without pushing
+#   ./release.sh --pending                 list what's waiting to ship and when the last release was
+#   ./release.sh --hotfix "why" "Notes"    release within 20h of the last one (only for something broken now)
 #   ./release.sh --rollback                put the previous release back on the web and make it "Latest"
 #
 # What it does: refuses to start with uncommitted changes, runs the tests, raises the version, commits
@@ -15,6 +17,26 @@
 set -e
 cd "$(dirname "$0")"
 die() { print -u2 "release: $1"; exit 1; }
+
+# Releases go out in batches, at most about once a day (see "Release cadence" in CLAUDE.md): every
+# release makes teachers' apps update and every browser re-download its offline copy.
+MIN_HOURS=20
+
+# What's waiting since the last release, and how long ago that was.
+pending_report() {
+  local last=$(cat release/VERSION)
+  git rev-parse -q --verify "refs/tags/v$last" >/dev/null || { echo "No release tagged yet."; return; }
+  local age=$(( ($(date +%s) - $(git log -1 --format=%ct "v$last")) / 3600 ))
+  echo "Last release: v$last, ${age}h ago ($(git log -1 --format=%cd --date=format:'%a %b %-d, %-I:%M %p' "v$last"))."
+  local list=$(git log --format='  - %s' "v$last"..HEAD | grep -v '^  - Release v' || true)
+  if [[ -z "$list" ]]; then echo "Nothing waiting."; return; fi
+  local n=$(print -r -- "$list" | wc -l | tr -d ' ')
+  echo "Waiting to ship ($n commit$( (( n == 1 )) || echo s)):"; print -r -- "$list"
+  git diff --quiet "v$last" -- native build.sh icon/AppIcon.icns || echo "  (Mac app changed: Mac teachers will be asked to install and reopen)"
+  git diff --quiet "v$last" -- windows web/favicon.ico || echo "  (Windows app changed: Windows teachers will be asked to install and reopen)"
+  [[ -z "$(git status --porcelain)" ]] || echo "Also uncommitted changes in the working folder (not counted above)."
+}
+if [[ "$1" == "--pending" ]]; then pending_report; exit 0; fi
 export PATH="$HOME/.local/bin:$PATH"            # where the GitHub CLI and node (for wrangler) are installed
 WRANGLER=tools/hw-worker/node_modules/wrangler/bin/wrangler.js
 LIVE_WEB=https://app.rehearsalmusic.com
@@ -174,9 +196,12 @@ fi
 
 dry_run=0
 bump=patch
+hotfix=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
+    --hotfix) [[ -n "$2" && "$2" != --* ]] || die '--hotfix needs a reason, e.g. --hotfix "Text windows lose their words"'
+      hotfix="$2"; shift 2 ;;
     --minor) bump=minor; shift ;;
     --major) bump=major; shift ;;
     *) break ;;
@@ -205,6 +230,21 @@ fi
 # (yours or another assistant's) would otherwise go out to every teacher.
 [[ -z "$(git status --porcelain)" ]] || die "there are uncommitted changes (commit or set them aside first):
 $(git status --short)"
+
+# Batch releases: refuse a second one within MIN_HOURS unless it's a hotfix. A release that stopped
+# partway (HEAD already carries the latest tag) is finishing, not new, so it's never held back.
+LAST=$(cat release/VERSION)
+if [[ "$(git describe --exact-match --tags HEAD 2>/dev/null || true)" == "v$LAST" ]]; then
+  # Nothing new since the last tag: only finishing an unpublished release makes sense here.
+  ! gh release view "v$LAST" --repo "$REPO" >/dev/null 2>&1 || die "nothing new since v$LAST (it's already published)"
+elif git rev-parse -q --verify "refs/tags/v$LAST" >/dev/null; then
+  AGE_H=$(( ($(date +%s) - $(git log -1 --format=%ct "v$LAST")) / 3600 ))
+  if (( AGE_H < MIN_HOURS )); then
+    [[ -n "$hotfix" ]] || { pending_report; die "the last release was ${AGE_H}h ago; releases are batched (at most one per ${MIN_HOURS}h).
+Wait, or if teachers are blocked right now: ./release.sh --hotfix \"what's broken\" \"notes\""; }
+    echo "Hotfix release ${AGE_H}h after v$LAST: $hotfix"
+  fi
+fi
 
 tests/run.sh >/dev/null || die "the grader tests failed (run tests/run.sh to see why)"
 run_ui_smoke

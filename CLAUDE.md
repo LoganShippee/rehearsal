@@ -31,6 +31,8 @@ npm --prefix tools/ui-tests test   # headless WebKit UI smoke tests (boot, Text 
 ./release.sh --dry-run     # run tests, check-diff, build, zip & sign manifest locally without pushing
 ./release.sh "Notes"       # publish to everyone (auto-resumes unfinished tags, verifies live release); --minor / --major
 ./release.sh --rollback    # put the previous release back on the web and make it Latest (no build)
+./release.sh --pending     # what's waiting to ship and how long since the last release
+./release.sh --hotfix "why" "Notes"   # release within 20h of the last one (only for something broken now)
 ```
 
 ### Staging and monitoring (Online Homework)
@@ -105,6 +107,8 @@ Classic `<script>` files loaded in order by `index.html` (icons → vexflow → 
 
 ### Releases and updates
 `release.sh` refuses to start if `git status` shows any uncommitted or untracked file (commit your own work first; never sweep in another assistant's), checks that node and wrangler are there, runs the tests, bumps `release/VERSION`, commits only the version files, tags, pushes immediately so `.github/workflows/build-windows.yml` builds Windows (`Rehearsal-Windows.zip` and `Rehearsal-Setup.exe`) in parallel while `./build.sh` builds Mac locally, downloads the Windows artifacts, zips the Mac app and `web/`, writes and signs `latest.json` (with `native`/`app`, `nativeWin`/`appWin`, and `web`, signed using `~/.rehearsal/release-key`; public key in `release/public-key.txt`), publishes `web/` to the `gh-pages` branch and Cloudflare Pages (`rehearsal-app`, app.rehearsalmusic.com, retried once), waits until `https://app.rehearsalmusic.com/version.json` reports the new version, and creates the GitHub release. If any web step fails it prints a loud banner and exits non-zero at the end. It bumps `release/NATIVE` when `native/`, `build.sh`, or `icon/AppIcon.icns` changed, and bumps `release/NATIVE_WIN` when `windows/` or `web/favicon.ico` changed. Installed apps download web-only releases quietly; a platform's NATIVE bump makes that platform prompt "Install and reopen". So anything that must be inside the .app bundle needs that path added to the diff check in `release.sh`.
+
+**Release cadence (both assistants):** never run `./release.sh` on your own after a fix. Commit finished work, then when a few changes or one notable fix are waiting, show the user `./release.sh --pending` and ask whether to release. Releases go out at most about once a day, ideally after school hours (after 4pm on weekdays) so no teacher gets an update prompt mid-class, after `./release.sh --dry-run` and a quick check in the built `build/Rehearsal.app`. `release.sh` enforces this: it refuses a new release within 20 hours of the last one unless given `--hotfix "what's broken"`, which is only for something that is broken for teachers right now. Re-running it to finish a release that stopped partway (no new commits since its tag) is never held back.
 
 **Rollback:** `./release.sh --rollback` (add `--yes` to skip the prompt) builds nothing. It takes the release before the current "Latest", checks that release's signed `latest.json` and its `web.zip` checksum, publishes that web folder again to gh-pages and Cloudflare Pages, and marks that release "Latest" on GitHub, so new downloads and apps that haven't updated yet get it. Apps that already installed the bad version never move to a lower version, so ship a fixed release to reach them. The bad release stays on GitHub (not deleted).
 
