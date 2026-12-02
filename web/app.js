@@ -1706,7 +1706,7 @@ function ensureRushKeyForwarder() {
   window.addEventListener('keydown', e => fwd('down', e), true);
   window.addEventListener('keyup', e => fwd('up', e), true);
 }
-function renderWins(ctx, force = false) {
+function renderWins(ctx, force = false, reloadId = '') {
   const host = $('#p-wins'); if (!host) return;
   const key = winKeyOf(ctx), baseList = winList(key);
   const rawList = P.tourWin ? [...baseList, TOUR_SAMPLE_WIN] : baseList;
@@ -1714,16 +1714,44 @@ function renderWins(ctx, force = false) {
   // re-render only when the set of windows or their content changes (keeps iframes alive)
   const sig = key + '|' + !!P.tourWin + '|' + JSON.stringify(S.bookmarks || []).length + '|' + JSON.stringify(list.map(w => [w.id, w.kind, winIsNative(w), winIsNative(w) ? '' : winURL(w), w.fileId, w.resId, (winRes(w) || w).mode, winTitle(w)]));
   if (!force && sig === WIN.sig && key === WIN.key) return;
-  // keep the URL box the teacher is typing in
-  const typing = document.activeElement?.dataset?.wurl;
-  if (typing && !force && key === WIN.key) return;
-  WIN.sig = sig; WIN.key = key;
-  if (typeof boardSave === 'function') host.querySelectorAll('[data-board]').forEach(boardSave);
-  host.innerHTML = list.map(winHTML).join('');
+  const keyChanged = key !== WIN.key;
+  if (keyChanged) {
+    if (typeof boardSave === 'function') host.querySelectorAll('[data-board]').forEach(boardSave);
+    host.innerHTML = '';
+  }
+  const typingWinId = !force && !keyChanged ? (document.activeElement?.dataset?.wurl || '') : '';
+  const wantedIds = new Set(list.map(w => w.id));
+  const existing = new Map([...host.querySelectorAll(':scope > .win[data-win]')].map(el => [el.dataset.win, el]));
+  for (const [id, el] of existing) {
+    if (wantedIds.has(id)) continue;
+    if (typeof boardSave === 'function') el.querySelectorAll('[data-board]').forEach(boardSave);
+    el.remove();
+    existing.delete(id);
+  }
+  const mounted = [];
+  let skipped = false;
+  for (const w of list) {
+    const html = winHTML(w), cur = existing.get(w.id);
+    if (cur) {
+      if (cur._winHTML === html && reloadId !== w.id) continue;
+      if (typingWinId === w.id && reloadId !== w.id) { skipped = true; continue; }
+      if (typeof boardSave === 'function') cur.querySelectorAll('[data-board]').forEach(boardSave);
+      const t = document.createElement('template'); t.innerHTML = html.trim();
+      const next = t.content.firstElementChild;
+      if (next) { next._winHTML = html; cur.replaceWith(next); mounted.push([next, w]); }
+    } else {
+      const t = document.createElement('template'); t.innerHTML = html.trim();
+      const next = t.content.firstElementChild;
+      if (next) { next._winHTML = html; host.appendChild(next); mounted.push([next, w]); }
+    }
+  }
+  if (!skipped) WIN.sig = sig; WIN.key = key;
   applyWinGeom();
-  mountSightHosts(host);
-  if (host.querySelector('.rush-frame')) ensureRushKeyForwarder();
-  for (const w of list) if ((w.zoom || 1) !== 1) applyZoom(w);
+  for (const [el, w] of mounted) {
+    mountSightHosts(el);
+    if (el.querySelector('.rush-frame')) ensureRushKeyForwarder();
+    if ((w.zoom || 1) !== 1) applyZoom(w);
+  }
 }
 function applyWinGeom() {
   const baseList = winList(), list = P.tourWin ? [...baseList, TOUR_SAMPLE_WIN] : baseList, top = topZ(list);
@@ -3184,7 +3212,7 @@ const A = {
   'win-snap': el => { P.snapFor = P.snapFor === el.dataset.id ? null : el.dataset.id; renderSnapMenu(); },
   'win-snap-to': el => { const w = findWin(P.snapFor); P.snapFor = null; renderSnapMenu(); if (w) snapWindow(w, +el.dataset.i); },
   'win-max': el => { const w = findWin(el.dataset.id); if (!w) return; w.max = !w.max; bringToFront(w); save(); applyWinGeom(); },
-  'win-reload': el => { const w = findWin(el.dataset.id); if (!w) return; if (w.native) native('webCmd', { id: w.id, action: 'reload' }); else renderWins(context(now()), true); },
+  'win-reload': el => { const w = findWin(el.dataset.id); if (!w) return; if (w.native) native('webCmd', { id: w.id, action: 'reload' }); else renderWins(context(now()), true, w.id); },
   'win-back': el => native('webCmd', { id: el.dataset.id, action: 'back' }),
   'win-fwd': el => native('webCmd', { id: el.dataset.id, action: 'forward' }),
   'win-slideshow': el => {
@@ -4032,6 +4060,21 @@ function mountFilesBrowser(host) {
 const BUG_REPORT_EMAIL = 'RehearsalApp@pm.me';
 const BUG_REPORT_ENDPOINT = 'https://rehearsal-bugs.logan-shippee.workers.dev';
 let BUG_STATE = null;
+const APP_ERRORS = [];
+let APP_LAST_ERR = '', APP_LAST_ERR_N = 0;
+function recordAppError(msg) {
+  const body = String(msg || '').slice(0, 300), ts = new Date().toISOString().slice(11, 19);
+  if (body === APP_LAST_ERR && APP_ERRORS.length) {
+    APP_LAST_ERR_N++;
+    APP_ERRORS[APP_ERRORS.length - 1] = `[${ts}] (×${APP_LAST_ERR_N}) ${body}`;
+    return;
+  }
+  APP_LAST_ERR = body; APP_LAST_ERR_N = 1;
+  APP_ERRORS.push(`[${ts}] ${body}`);
+  if (APP_ERRORS.length > 20) APP_ERRORS.shift();
+}
+window.addEventListener('error', e => recordAppError(e.error?.stack || `${e.message} (${e.filename}:${e.lineno})`));
+window.addEventListener('unhandledrejection', e => recordAppError('Unhandled promise: ' + (e.reason?.stack || e.reason)));
 function triggerBugReport() {
   if (IS_NATIVE) {
     native('captureBugReport');
@@ -4073,7 +4116,7 @@ window.__bugReportOpen = data => {
     cat: 'Bug',
     os: data?.os || navigator.platform || 'Unknown OS',
     version: data?.version || WEB_VERSION || 'local',
-    logTail: data?.logTail || '',
+    logTail: [data?.logTail || '', APP_ERRORS.length ? 'Recent JS errors:\n' + APP_ERRORS.join('\n') : ''].filter(Boolean).join('\n\n'),
     view: VIEW,
     tourDemo: !!data?.tourDemo,
   };
@@ -4365,7 +4408,7 @@ async function boot() {
     else if (!S.settings.tourDone) setTimeout(startTour, 600);
   }
   // tick 4× a second, and right after each of the clock's whole seconds, so the clock and timers change together
-  const loop = () => { tick(); const o = clockOff(), toNext = 1000 - ((Date.now() + o) % 1000 + 1000) % 1000; setTimeout(loop, Math.min(250, toNext + 8)); };
+  const loop = () => { try { tick(); } catch (e) { recordAppError('tick: ' + (e?.stack || e)); } const o = clockOff(), toNext = 1000 - ((Date.now() + o) % 1000 + 1000) % 1000; setTimeout(loop, Math.min(250, toNext + 8)); };
   loop();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

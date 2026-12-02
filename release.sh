@@ -4,6 +4,7 @@
 #   ./release.sh "What changed"            1.0.3 → 1.0.4
 #   ./release.sh --minor "What changed"    1.0.3 → 1.1.0
 #   ./release.sh --major "What changed"    1.0.3 → 2.0.0
+#   ./release.sh --dry-run                 run tests, build, zip & sign locally without pushing
 #   ./release.sh --rollback                put the previous release back on the web and make it "Latest"
 #
 # What it does: refuses to start with uncommitted changes, runs the tests, raises the version, commits
@@ -73,6 +74,75 @@ report_web_problems() {
   exit 1
 }
 
+# Build and verify latest.json + latest.json.sig for a directory holding Rehearsal.zip, web.zip,
+# and (unless dry-run) Rehearsal-Windows.zip.
+write_and_sign_manifest() {
+  local dir=$1 ver=$2 native=$3 native_win=$4 notes=$5 url=$6 dry=${7:-0}
+  local appsha websha winsha=""
+  appsha=$(shasum -a 256 "$dir/Rehearsal.zip" | cut -d' ' -f1)
+  websha=$(shasum -a 256 "$dir/web.zip" | cut -d' ' -f1)
+  [[ "$dry" == "1" ]] || winsha=$(shasum -a 256 "$dir/Rehearsal-Windows.zip" | cut -d' ' -f1)
+  VERSION="$ver" NATIVE="$native" NATIVE_WIN="$native_win" NOTES="$notes" URL="$url" APPSHA="$appsha" WINSHA="$winsha" WEBSHA="$websha" /usr/bin/python3 -c '
+import json, os, datetime
+e = os.environ
+d = {"version": e["VERSION"], "native": int(e["NATIVE"]), "nativeWin": int(e["NATIVE_WIN"]), "notes": e["NOTES"],
+  "date": datetime.date.today().isoformat(),
+  "app": {"url": e["URL"] + "/Rehearsal.zip", "sha256": e["APPSHA"]},
+  "web": {"url": e["URL"] + "/web.zip", "sha256": e["WEBSHA"]}}
+if e["WINSHA"]:
+  d["appWin"] = {"url": e["URL"] + "/Rehearsal-Windows.zip", "sha256": e["WINSHA"]}
+print(json.dumps(d, indent=1))' > "$dir/latest.json"
+  build/rehearsal-sign sign "$KEY" "$dir/latest.json" > "$dir/latest.json.sig"
+  build/rehearsal-sign verify "$(cat release/public-key.txt)" "$dir/latest.json" "$dir/latest.json.sig" || die "signature check failed"
+}
+
+# Fetch the live manifest, signature and web.zip back from GitHub Releases at the tag-pinned URL
+# (before updating the web version) and verify them the same way native/updater.swift does.
+# Also check /releases/latest/download/ softly so CDN redirect lag warns instead of triggering a rollback.
+verify_live_release() {
+  local want_ver=$1 vdir=build/verify-live
+  rm -rf "$vdir"; mkdir -p "$vdir"
+  local tag_base="https://github.com/$REPO/releases/download/v$want_ver"
+  echo "Verifying live GitHub release ($tag_base)…"
+  local ok=""
+  for _ in {1..6}; do
+    if curl -fsSL "$tag_base/latest.json?t=$RANDOM$RANDOM" -o "$vdir/latest.json" \
+      && curl -fsSL "$tag_base/latest.json.sig?t=$RANDOM$RANDOM" -o "$vdir/latest.json.sig" \
+      && curl -fsSL "$tag_base/web.zip?t=$RANDOM$RANDOM" -o "$vdir/web.zip"; then
+      local live_ver
+      live_ver=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$vdir/latest.json" 2>/dev/null || true)
+      if [[ "$live_ver" == "$want_ver" ]]; then ok=1; break; fi
+    fi
+    sleep 2
+  done
+  if [[ -z "$ok" ]] \
+    || ! build/rehearsal-sign verify "$(cat release/public-key.txt)" "$vdir/latest.json" "$vdir/latest.json.sig" \
+    || ! /usr/bin/python3 -c 'import hashlib,json,sys; m=json.load(open(sys.argv[1])); want=m["web"]["sha256"].lower(); got=hashlib.sha256(open(sys.argv[2],"rb").read()).hexdigest(); assert len(want)==64 and want==got, (want, got)' "$vdir/latest.json" "$vdir/web.zip"; then
+    rm -rf "$vdir"
+    print -u2 ""; print -u2 "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    print -u2 "!! Live GitHub release v$want_ver failed updater verification!"
+    print -u2 "!! Fix and re-upload v$want_ver (web was NOT published yet). If v$want_ver is already Latest, run ./release.sh --rollback."
+    print -u2 "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    exit 1
+  fi
+  local latest_ver=""
+  for _ in {1..4}; do
+    latest_ver=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/latest.json?t=$RANDOM$RANDOM" 2>/dev/null | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)
+    [[ "$latest_ver" == "$want_ver" ]] && break
+    sleep 3
+  done
+  if [[ "$latest_ver" != "$want_ver" ]]; then
+    print -u2 "Note: releases/latest redirect hasn't caught up to v$want_ver yet (reports '${latest_ver:-unreachable}'); v$want_ver assets verified OK."
+  fi
+  rm -rf "$vdir"
+  echo "Live release v$want_ver verified (signature + web.zip checksum OK)."
+}
+
+run_ui_smoke() {
+  [[ -d tools/ui-tests/node_modules/playwright ]] || die "UI smoke tests aren't installed (run: npm --prefix tools/ui-tests ci && npx --prefix tools/ui-tests playwright install webkit)"
+  npm --prefix tools/ui-tests test >/dev/null || die "the WebKit UI smoke tests failed (run: npm --prefix tools/ui-tests test)"
+}
+
 # --rollback: no build. Takes the release before the current "Latest" one, checks its signed
 # latest.json and web.zip, publishes that web folder again and marks that release "Latest" so new
 # downloads and not-yet-updated apps get it. Apps that already installed the bad version stay on it
@@ -102,19 +172,52 @@ if [[ "$1" == "--rollback" ]]; then
   exit 0
 fi
 
+dry_run=0
+bump=patch
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry_run=1; shift ;;
+    --minor) bump=minor; shift ;;
+    --major) bump=major; shift ;;
+    *) break ;;
+  esac
+done
+NOTES="$1"
+
+if (( dry_run )); then
+  [[ -z "$(git status --porcelain)" ]] || echo "Dry run: uncommitted changes present (leaving git untouched)."
+  tests/run.sh >/dev/null || die "the grader tests failed (run tests/run.sh to see why)"
+  run_ui_smoke
+  tests/check-diff.sh >/dev/null || die "protected-zone diff check failed (run tests/check-diff.sh to see why)"
+  OLD=$(cat release/VERSION); NATIVE=$(cat release/NATIVE); NATIVE_WIN=$(cat release/NATIVE_WIN 2>/dev/null || echo 1)
+  ./build.sh
+  DRY=build/dry-run; rm -rf "$DRY"; mkdir -p "$DRY"
+  ditto -c -k --keepParent "build/Rehearsal.app" "$DRY/Rehearsal.zip"
+  ditto -c -k --keepParent "build/Rehearsal.app/Contents/Resources/web" "$DRY/web.zip"
+  grep -q "CACHE_VER = '$OLD'" "build/Rehearsal.app/Contents/Resources/web/sw.js" || die "sw.js cache version was not stamped during build"
+  write_and_sign_manifest "$DRY" "$OLD" "$NATIVE" "$NATIVE_WIN" "${NOTES:-Dry run $OLD}" "https://github.com/$REPO/releases/download/v$OLD" 1
+  rm -rf "$DRY"
+  echo "Dry run OK: tests, ui-smoke, check-diff, build.sh, sw.js stamp, zips and manifest signing succeeded for $OLD."
+  exit 0
+fi
+
 # Everything in the release commit must be something you meant to ship: a half-finished file
 # (yours or another assistant's) would otherwise go out to every teacher.
 [[ -z "$(git status --porcelain)" ]] || die "there are uncommitted changes (commit or set them aside first):
 $(git status --short)"
 
-bump=patch
-case "$1" in --minor) bump=minor; shift;; --major) bump=major; shift;; esac
-NOTES="$1"
-
 tests/run.sh >/dev/null || die "the grader tests failed (run tests/run.sh to see why)"
+run_ui_smoke
 
 OLD=$(cat release/VERSION); NATIVE=$(cat release/NATIVE); NATIVE_WIN=$(cat release/NATIVE_WIN 2>/dev/null || echo 1)
-if git rev-parse -q --verify "refs/tags/v$OLD" >/dev/null; then
+HEAD_TAG=$(git describe --exact-match --tags HEAD 2>/dev/null || true)
+RESUMING=0
+if [[ "$HEAD_TAG" == "v$OLD" ]] && ! gh release view "v$OLD" --repo "$REPO" >/dev/null 2>&1; then
+  RESUMING=1
+  NEW="$OLD"
+  [[ -n "$NOTES" ]] || NOTES=$(git log -1 --format=%b HEAD | sed '/^[[:space:]]*$/d' || true)
+  echo "Resuming unfinished release v$NEW (native $NATIVE, win $NATIVE_WIN) on $REPO"
+elif git rev-parse -q --verify "refs/tags/v$OLD" >/dev/null; then
   IFS=. read -r MA MI PA <<< "$OLD"
   case $bump in major) NEW="$((MA + 1)).0.0";; minor) NEW="$MA.$((MI + 1)).0";; *) NEW="$MA.$MI.$((PA + 1))";; esac
   # the app shell changed since the last release → users need the whole app, not just web files
@@ -126,57 +229,75 @@ else
   NEW="$OLD"                                     # the very first release
 fi
 [[ -n "$NOTES" ]] || NOTES="Rehearsal $NEW"
-echo "Releasing Rehearsal $NEW (native $NATIVE, win $NATIVE_WIN) to $REPO"
 
-echo "$NEW" > release/VERSION; echo "$NATIVE" > release/NATIVE; echo "$NATIVE_WIN" > release/NATIVE_WIN
-git add release/VERSION release/NATIVE release/NATIVE_WIN
-git commit -q -m "Release v$NEW" -m "$NOTES" || true
-git tag "v$NEW"
+if (( ! RESUMING )); then
+  echo "Releasing Rehearsal $NEW (native $NATIVE, win $NATIVE_WIN) to $REPO"
+  echo "$NEW" > release/VERSION; echo "$NATIVE" > release/NATIVE; echo "$NATIVE_WIN" > release/NATIVE_WIN
+  git add release/VERSION release/NATIVE release/NATIVE_WIN
+  git commit -q -m "Release v$NEW" -m "$NOTES" || true
+  git tag "v$NEW"
+fi
 git push -q origin HEAD --tags
 
-./build.sh
-OUT=build/release; rm -rf "$OUT"; mkdir -p "$OUT"
-ditto -c -k --keepParent "build/Rehearsal.app" "$OUT/Rehearsal.zip"
-ditto -c -k --keepParent "build/Rehearsal.app/Contents/Resources/web" "$OUT/web.zip"
+OUT=build/release
+(( RESUMING )) || rm -rf "$OUT"
+mkdir -p "$OUT"
+BUILT_VER=""
+if [[ -f "build/Rehearsal.app/Contents/Resources/web/version.json" ]]; then
+  BUILT_VER=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "build/Rehearsal.app/Contents/Resources/web/version.json" 2>/dev/null || true)
+fi
+if (( RESUMING )) && [[ "$BUILT_VER" == "$NEW" && -f "$OUT/Rehearsal.zip" && -f "$OUT/web.zip" ]]; then
+  echo "Reusing existing Mac build for $NEW."
+else
+  ./build.sh
+  ditto -c -k --keepParent "build/Rehearsal.app" "$OUT/Rehearsal.zip"
+  ditto -c -k --keepParent "build/Rehearsal.app/Contents/Resources/web" "$OUT/web.zip"
+fi
 
-HEAD_SHA=$(git rev-parse HEAD)
-RUN_ID=""
-echo "Waiting for Windows build (commit ${HEAD_SHA:0:7})…"
-for _ in {1..30}; do
-  RUN_ID=$(gh run list --repo "$REPO" --workflow build-windows.yml --commit "$HEAD_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
-  [[ -n "$RUN_ID" ]] && break
-  sleep 2
-done
-[[ -n "$RUN_ID" ]] || die "Windows build workflow run not found for commit $HEAD_SHA"
-gh run watch "$RUN_ID" --repo "$REPO" --exit-status || die "Windows build failed (see GitHub Actions)"
-rm -rf "$OUT/win"
-gh run download "$RUN_ID" --repo "$REPO" -n "Rehearsal-Windows-$NEW" -D "$OUT/win"
-mv "$OUT/win/Rehearsal-Windows.zip" "$OUT/Rehearsal-Windows.zip"
-mv "$OUT/win/Rehearsal-Setup.exe" "$OUT/Rehearsal-Setup.exe"
-rm -rf "$OUT/win"
+if (( RESUMING )) && [[ "$(cat "$OUT/.win-version" 2>/dev/null)" == "$NEW" && -f "$OUT/Rehearsal-Windows.zip" && -f "$OUT/Rehearsal-Setup.exe" ]]; then
+  echo "Reusing already-downloaded Windows artifacts for $NEW."
+else
+  HEAD_SHA=$(git rev-parse HEAD)
+  RUN_ID=""
+  echo "Waiting for Windows build (commit ${HEAD_SHA:0:7})…"
+  for i in {1..90}; do
+    RUN_ID=$(gh run list --repo "$REPO" --workflow build-windows.yml --commit "$HEAD_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
+    [[ -n "$RUN_ID" ]] && break
+    (( i % 10 == 0 )) && echo "  still waiting for Windows workflow run to appear (${i}×3s)…"
+    sleep 3
+  done
+  [[ -n "$RUN_ID" ]] || die "Windows build workflow run not found for commit $HEAD_SHA"
+  gh run watch "$RUN_ID" --repo "$REPO" --exit-status || die "Windows build failed (see GitHub Actions)"
+  rm -rf "$OUT/win"
+  gh run download "$RUN_ID" --repo "$REPO" -n "Rehearsal-Windows-$NEW" -D "$OUT/win"
+  mv "$OUT/win/Rehearsal-Windows.zip" "$OUT/Rehearsal-Windows.zip"
+  mv "$OUT/win/Rehearsal-Setup.exe" "$OUT/Rehearsal-Setup.exe"
+  rm -rf "$OUT/win"
+  echo "$NEW" > "$OUT/.win-version"
+fi
 
 URL="https://github.com/$REPO/releases/download/v$NEW"
-APPSHA=$(shasum -a 256 "$OUT/Rehearsal.zip" | cut -d' ' -f1)
-WINSHA=$(shasum -a 256 "$OUT/Rehearsal-Windows.zip" | cut -d' ' -f1)
-WEBSHA=$(shasum -a 256 "$OUT/web.zip" | cut -d' ' -f1)
-VERSION="$NEW" NATIVE="$NATIVE" NATIVE_WIN="$NATIVE_WIN" NOTES="$NOTES" URL="$URL" APPSHA="$APPSHA" WINSHA="$WINSHA" WEBSHA="$WEBSHA" /usr/bin/python3 -c '
-import json, os, datetime
-e = os.environ
-print(json.dumps({"version": e["VERSION"], "native": int(e["NATIVE"]), "nativeWin": int(e["NATIVE_WIN"]), "notes": e["NOTES"],
-  "date": datetime.date.today().isoformat(),
-  "app": {"url": e["URL"] + "/Rehearsal.zip", "sha256": e["APPSHA"]},
-  "appWin": {"url": e["URL"] + "/Rehearsal-Windows.zip", "sha256": e["WINSHA"]},
-  "web": {"url": e["URL"] + "/web.zip", "sha256": e["WEBSHA"]}}, indent=1))' > "$OUT/latest.json"
+write_and_sign_manifest "$OUT" "$NEW" "$NATIVE" "$NATIVE_WIN" "$NOTES" "$URL" 0
 
-build/rehearsal-sign sign "$KEY" "$OUT/latest.json" > "$OUT/latest.json.sig"
-build/rehearsal-sign verify "$(cat release/public-key.txt)" "$OUT/latest.json" "$OUT/latest.json.sig" || die "signature check failed"
+# Publish and verify the GitHub release BEFORE the web version so installed apps never miss latest.json
+# and a bad release upload is caught before the website moves forward.
+if gh release view "v$NEW" --repo "$REPO" >/dev/null 2>&1; then
+  gh release upload "v$NEW" "$OUT/Rehearsal.zip" "$OUT/Rehearsal-Windows.zip" "$OUT/Rehearsal-Setup.exe" "$OUT/web.zip" "$OUT/latest.json" "$OUT/latest.json.sig" \
+    --repo "$REPO" --clobber
+  gh release edit "v$NEW" --repo "$REPO" --title "Rehearsal $NEW" --notes "$NOTES" --latest >/dev/null
+else
+  gh release create "v$NEW" "$OUT/Rehearsal.zip" "$OUT/Rehearsal-Windows.zip" "$OUT/Rehearsal-Setup.exe" "$OUT/web.zip" "$OUT/latest.json" "$OUT/latest.json.sig" \
+    --repo "$REPO" --title "Rehearsal $NEW" --notes "$NOTES" --latest
+fi
+verify_live_release "$NEW"
 
-# The web version (any browser): the same web folder, published on GitHub Pages (branch gh-pages).
-PAGES=build/pages; rm -rf "$PAGES"; mkdir -p "$PAGES"
-cp -R "build/Rehearsal.app/Contents/Resources/web/." "$PAGES/"
-publish_web "$PAGES" "$NEW"
-gh release create "v$NEW" "$OUT/Rehearsal.zip" "$OUT/Rehearsal-Windows.zip" "$OUT/Rehearsal-Setup.exe" "$OUT/web.zip" "$OUT/latest.json" "$OUT/latest.json.sig" \
-  --repo "$REPO" --title "Rehearsal $NEW" --notes "$NOTES" --latest
+# The web version (any browser): unpacked from the signed web.zip so it always matches the release
+# (even if --dry-run ran between a paused release and --resume).
+PAGES=build/pages; rm -rf "$PAGES"; mkdir -p "$PAGES/site"
+ditto -x -k "$OUT/web.zip" "$PAGES/unzipped"
+cp -R "$PAGES/unzipped/web/." "$PAGES/site/"
+publish_web "$PAGES/site" "$NEW"
+
 echo "Published: https://github.com/$REPO/releases/tag/v$NEW"
 echo "New users download: https://github.com/$REPO/releases/latest/download/Rehearsal.zip"
 echo "Windows download: https://github.com/$REPO/releases/latest/download/Rehearsal-Setup.exe"

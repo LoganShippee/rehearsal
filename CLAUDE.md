@@ -23,11 +23,13 @@ Production Online Homework data lives in Cloudflare D1 (`rehearsal-hw`, `databas
 There is no package manager, bundler or Node: the web code is plain browser JavaScript, and macOS's built-in JavaScriptCore runs the tests.
 
 ```bash
-./build.sh                 # build build/Rehearsal.app (universal: compiles native/*.swift with swiftc, copies web/)
+./build.sh                 # build build/Rehearsal.app (universal: compiles native/*.swift with swiftc, copies web/, stamps sw.js)
 ./build.sh --install       # build and copy into /Applications
 tests/run.sh               # invariants (JS syntax, SW cache, zoom/scroll, stacking, IDs) + grader tests
 tests/check-diff.sh        # audit every touched file/section and fail if a Protected Zone changed unapproved
-./release.sh "Notes"       # publish to everyone (see Releases); --minor / --major for bigger bumps
+npm --prefix tools/ui-tests test   # headless WebKit UI smoke tests (boot, Text editor, window isolation)
+./release.sh --dry-run     # run tests, check-diff, build, zip & sign manifest locally without pushing
+./release.sh "Notes"       # publish to everyone (auto-resumes unfinished tags, verifies live release); --minor / --major
 ./release.sh --rollback    # put the previous release back on the web and make it Latest (no build)
 ```
 

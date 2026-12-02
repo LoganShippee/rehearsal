@@ -321,6 +321,25 @@ check('Narrow window: side panel stacks above the stage',
     appJs.includes('const keepBoard =') && appJs.includes('if (!keepSight && !keepBoard)'));
 }
 
+// 14. Window isolation, tick error guard, and service worker cache versioning.
+{
+  check('renderWins: reconciles per window via _winHTML and keeps WIN.sig dirty when a typing window is skipped',
+    appJs.includes('cur._winHTML === html') &&
+    appJs.includes('cur.replaceWith(next)') &&
+    appJs.includes('if (!skipped) WIN.sig = sig;') &&
+    appJs.includes('mountSightHosts(el)'));
+  check('Runtime errors: tick() is guarded and APP_ERRORS deduplicates consecutive errors',
+    appJs.includes('const APP_ERRORS = []') &&
+    appJs.includes('APP_LAST_ERR') &&
+    appJs.includes('function recordAppError(') &&
+    appJs.includes('try { tick(); } catch (e) { recordAppError('));
+  check('Service worker: CACHE_VER stamped at build time, offline fallbacks preserved, old caches pruned',
+    swJs.includes("const CACHE_VER = 'dev'") &&
+    swJs.includes("const CACHE = 'rehearsal-app-' + CACHE_VER") &&
+    swJs.includes('caches.match(f, { ignoreSearch: true })') &&
+    swJs.includes("caches.keys().then"));
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);
