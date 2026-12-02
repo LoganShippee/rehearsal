@@ -113,8 +113,21 @@ def main():
     add_teacher(c, "t_sync_only", "trialing", trial=0, updated=old)             # never started a trial: keep
     add_teacher(c, "t_touched", "expired", trial=old, updated=recent)           # account changed this year: keep
     add_teacher(c, "t_grace", "past_due", trial=old, plan=old, grace=recent, updated=old)  # grace ran later: keep
+    add_teacher(c, "t_po_open", "po_active", trial=old, plan=None, updated=old)  # license with no end date: keep
+    add_teacher(c, "t_signed_in", "expired", trial=old, updated=old)            # signed in this year: keep
+    c.execute("INSERT INTO teacher_sessions (id, teacher_id, token_hash, user_agent, expires_at, created_at, last_seen_at) VALUES ('ts_si', 't_signed_in', 'h_si', '', ?, ?, ?)",
+              (NOW, old, recent))
+    add_teacher(c, "t_backed_up", "expired", trial=old, updated=old)            # settings backup this year: keep
+    c.execute("INSERT INTO teacher_data (teacher_id, data, rev, updated_at) VALUES ('t_backed_up', '{}', 1, ?)", (recent,))
+    add_teacher(c, "t_old_activity", "expired", trial=old, updated=old)         # last activity over a year ago: purge
+    c.execute("INSERT INTO teacher_sessions (id, teacher_id, token_hash, user_agent, expires_at, created_at, last_seen_at) VALUES ('ts_oa', 't_old_activity', 'h_oa', '', ?, ?, ?)",
+              (old, old, old))
+    c.execute("INSERT INTO teacher_data (teacher_id, data, rev, updated_at) VALUES ('t_old_activity', '{}', 1, ?)", (old,))
 
-    picked = {r[0] for r in c.execute(purge_sql.replace("SELECT *", "SELECT id"), (CUTOFF, CUTOFF, 50))}
+    picked = {r[0] for r in c.execute(purge_sql.replace("SELECT *", "SELECT id"), (CUTOFF, CUTOFF, CUTOFF, CUTOFF, 50))}
+    check(picked == {"t_trial_old", "t_beta_old", "t_old_activity"}, f"purge picks only plans that ended over a year ago with no sign-in or backup since (got {sorted(picked)})")
+    c.execute("DELETE FROM teachers WHERE id IN ('t_po_open', 't_signed_in', 't_backed_up', 't_old_activity')")
+    picked = {r[0] for r in c.execute(purge_sql.replace("SELECT *", "SELECT id"), (CUTOFF, CUTOFF, CUTOFF, CUTOFF, 50))}
     check(picked == {"t_trial_old", "t_beta_old"}, f"purge picks only plans that ended over a year ago (got {sorted(picked)})")
 
     # Whole-account delete: everything for one teacher goes, the other teacher keeps everything.

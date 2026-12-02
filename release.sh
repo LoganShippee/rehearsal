@@ -80,7 +80,9 @@ report_web_problems() {
 if [[ "$1" == "--rollback" ]]; then
   CUR=$(gh release list --repo "$REPO" --limit 20 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
   PREV=$(gh release list --repo "$REPO" --limit 20 --json tagName,isLatest,isDraft,isPrerelease \
-    --jq '[.[] | select((.isDraft or .isPrerelease) | not)] | map(.tagName) | .[]' | grep -v -x "$CUR" | head -1)
+    --jq '[.[] | select((.isDraft or .isPrerelease) | not)] | map(.tagName) | .[]' | awk -v cur="$CUR" 'seen { print; exit } $0 == cur { seen = 1 }')
+  # (the newest release older than the current Latest, so a second rollback steps back again instead of
+  # picking the bad release that is now just "newer")
   [[ -n "$CUR" && -n "$PREV" ]] || die "couldn't find the current and previous releases"
   if [[ "$2" != "--yes" ]]; then
     read -q "?Roll back from $CUR to $PREV? [y/N] " || { echo; die "cancelled"; }; echo

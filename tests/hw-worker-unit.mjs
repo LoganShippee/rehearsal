@@ -1843,6 +1843,11 @@ async function main() {
       const gone = log.sql.filter(s => s.q.startsWith('DELETE FROM teachers')).map(s => s.p[0]);
       assertEq(JSON.stringify(gone), '["t_old"]', 'The purge deletes exactly that teacher');
       assertEq(acct.planEndedAt({ trial_ends_at: 5, plan_ends_at: 9, grace_ends_at: null }), 9, 'Plan end is the latest of trial, plan and grace');
+      // Skipped rows don't use up the run: rows are fetched beyond the delete cap, but at most 5 go per day.
+      const many = Array.from({ length: 7 }, (_, i) => ({ id: `t_m${i}`, email: `m${i}@s.edu`, plan_status: 'expired', trial_ends_at: old, updated_at: old }));
+      const m = makeAcctEnv({ teachers: [rows[1], rows[2], ...many] });
+      const capped = await acct.purgeLapsedTeachers(m.env, NOW);
+      assertEq(capped.teachersDeleted, 5, 'At most 5 accounts are deleted per day, even past skipped rows');
     }
   }
 

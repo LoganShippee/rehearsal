@@ -133,20 +133,27 @@ export function planEndedAt(t) {
 
 // Daily cron step: delete teachers whose trial or plan ended more than a year ago and who haven't
 // renewed. Double-checked in code with the same plan rules the app uses, so a paying or active
-// teacher can never be picked, and an account touched within the year is left alone.
+// teacher can never be picked, and an account touched within the year is left alone. "Touched"
+// includes signing in and the settings backup, which don't change teachers.updated_at.
+// More rows are looked at than are deleted, so accounts the code skips can't block the rest.
+const PURGE_CANDIDATES_PER_RUN = 50;
 export async function purgeLapsedTeachers(env, now = nowMs(env)) {
   const cutoff = now - ACCOUNT_RETENTION_DAYS * DAY_MS;
   const res = await env.DB.prepare(
     `SELECT * FROM teachers
      WHERE plan_status IN ('trialing', 'po_active', 'past_due', 'canceled', 'expired')
+       AND NOT (plan_status = 'po_active' AND plan_ends_at IS NULL)
        AND MAX(trial_ends_at, COALESCE(plan_ends_at, 0), COALESCE(grace_ends_at, 0)) BETWEEN 1 AND ?
        AND updated_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM teacher_sessions s WHERE s.teacher_id = teachers.id AND s.last_seen_at > ?)
+       AND NOT EXISTS (SELECT 1 FROM teacher_data d WHERE d.teacher_id = teachers.id AND d.updated_at > ?)
      ORDER BY updated_at
      LIMIT ?`
-  ).bind(cutoff, cutoff, CRON_TEACHERS_PER_RUN).all();
+  ).bind(cutoff, cutoff, cutoff, cutoff, PURGE_CANDIDATES_PER_RUN).all();
   let teachersDeleted = 0;
   let r2ObjectsDeleted = 0;
   for (const t of res?.results || []) {
+    if (teachersDeleted >= CRON_TEACHERS_PER_RUN) break;
     const ended = planEndedAt(t);
     if (!ended || ended > cutoff || Number(t.updated_at || 0) > cutoff) continue;
     if (!computePlanState(t, now).readOnly) continue;

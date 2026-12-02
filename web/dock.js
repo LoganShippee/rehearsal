@@ -1,3 +1,4 @@
+'use strict';   // same as app.js, where this code used to live
 // ============================================================ toolbar (dock): customizable + movable
 // Moved out of app.js unchanged (loaded right after it). Everything here runs at click/render time,
 // after boot, so app.js can call these functions; tick() in app.js reads DOCKDRAG.

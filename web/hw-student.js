@@ -2825,7 +2825,7 @@ function hwRenderTakes() {
 
 // ---------- Tab switch & Boot
 function hwSwitchTab(tab) {
-  if (tab !== 'audio' && typeof srDefaults !== 'function') {   // notation still loading (or failed): try again once it's here
+  if (tab !== 'audio' && (typeof srDefaults !== 'function' || typeof mountScore !== 'function')) {   // notation still loading (or failed): try again once it's here
     hwNeedNotation().then(ok => { if (ok) hwSwitchTab(tab); });
     return;
   }
