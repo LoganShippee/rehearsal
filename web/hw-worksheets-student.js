@@ -70,7 +70,8 @@ async function hwWsOpen(id) {
   hwSetView('worksheet');   // hides the list; the sheet's own screen is shown below
   host.hidden = false;
   host.innerHTML = '<div class="hw-empty">Loading your worksheet…</div>';
-  const res = await HW_API.getWorksheet(id);
+  // Staffs are drawn with VexFlow, which the student page loads on first use (hw-notation.js).
+  const [res] = await Promise.all([HW_API.getWorksheet(id), typeof hwVexReady === 'function' ? hwVexReady() : null]);
   if (!res.ok) {
     host.innerHTML = `<div class="hw-auth-err">${esc(res.error || 'Could not open this worksheet.')}</div><button type="button" class="hw-btn" id="hw-ws-back">← All assignments</button>`;
     $('#hw-ws-back').onclick = hwWsBack;

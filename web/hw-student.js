@@ -534,7 +534,10 @@ function hwInstallEngineHooks(onTakeSaved) {
     };
   }
 
-  if (typeof spGradeStart === 'function') {
+  // score.js loads later (hw-notation.js), so this hook is also run again once it arrives.
+  window.hwInstallScoreHook = () => {
+    if (window.__hwScoreHookInstalled || typeof spGradeStart !== 'function') return;
+    window.__hwScoreHookInstalled = true;
     const origSpGradeStart = window.spGradeStart;
     window.spGradeStart = async function (ctl, btn, inputOverride = null) {
       const wasRunning = typeof GR !== 'undefined' && (GR.on || GR.starting);
@@ -558,7 +561,8 @@ function hwInstallEngineHooks(onTakeSaved) {
       } else if (!wasRunning && typeof GR !== 'undefined' && !GR.on && !GR.starting) hwMicCloseSoon(0);   // cancelled while the mic was starting: don't leave it open
       return res;
     };
-  }
+  };
+  hwInstallScoreHook();
 
   if (typeof grShowCard === 'function') {
     const origGrShowCard = window.grShowCard;
@@ -1577,9 +1581,17 @@ async function hwOpenPracticeTracks() {
 }
 
 // Opens one shared track in the normal score player. Just practice: nothing is graded or saved.
+// Music notation loads on first use (hw-notation.js). False (with a message) if it can't load, e.g. offline.
+async function hwNeedNotation() {
+  if (await hwNotationReady()) return true;
+  toast('Couldn’t load the music notation. Check your connection and try again.');
+  return false;
+}
+
 async function hwOpenPracticeTrack(trackId) {
   const t = (HW_STATE.practiceTracks || []).find(x => x.id === trackId);
   if (!t) return;
+  if (!(await hwNeedNotation())) return;
   const key = 'track:' + trackId;
   let fid = HW_STATE.scoreFileIds.get(key);
   if (!fid) {
@@ -1616,6 +1628,7 @@ async function hwOpenPracticeTrack(trackId) {
 const HW_FREE_SR_KEY = 'rehearsal-hw-practice-sr';
 
 async function hwOpenFreePractice(kind) {
+  if (!(await hwNeedNotation())) return;
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
   HW_STATE.activeSubmissions = [];
@@ -1746,6 +1759,8 @@ function hwFixSrEx(ex) {
 }
 
 async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) {
+  // Every homework view can show Sight Reading or Score Practice (tabs, teacher options), so load it first.
+  if (!(await hwNeedNotation())) return;
   HW_STATE.freePractice = false;
   HW_STATE.activeAssignment = a;
   HW_STATE.activeSubmissions = Array.isArray(submissions) ? submissions : [];
@@ -2810,6 +2825,10 @@ function hwRenderTakes() {
 
 // ---------- Tab switch & Boot
 function hwSwitchTab(tab) {
+  if (tab !== 'audio' && typeof srDefaults !== 'function') {   // notation still loading (or failed): try again once it's here
+    hwNeedNotation().then(ok => { if (ok) hwSwitchTab(tab); });
+    return;
+  }
   if (HW_STATE.aud.recording) hwCleanupAudioOnly();
   if (typeof GR !== 'undefined' && GR.on) try { grStop(false); } catch { }
   HW_STATE.tab = tab;

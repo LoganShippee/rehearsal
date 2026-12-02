@@ -279,6 +279,19 @@ check('Narrow window: side panel stacks above the stage',
   check('PDF_SAFE_OPTS turns eval off', /PDF_SAFE_OPTS = \{ isEvalSupported: false \}/.test(pdfJs));
 }
 
+// 12. The student page (hw.html) loads the 1.1 MB notation engine only when a student opens something
+// that draws music (hw-notation.js). A plain <script> tag for it would undo that on every sign-in.
+{
+  const hwHtml = read('web/hw.html') || '';
+  for (const f of ['vendor/vexflow.js', 'sight.js', 'score.js']) {
+    check(`hw.html doesn't load ${f} up front`, !new RegExp(`<script[^>]+src="${f.replace(/[.\/]/g, '\\$&')}`).test(hwHtml),
+      'let hw-notation.js load it (hwNotationReady / hwVexReady)');
+  }
+  const lazy = read('web/hw-notation.js') || '';
+  check('hw-notation.js loads vexflow, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'sight\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
+  check('hw.html loads hw-notation.js before hw-student.js', hwHtml.indexOf('hw-notation.js') > 0 && hwHtml.indexOf('hw-notation.js') < hwHtml.indexOf('hw-student.js'));
+}
+
 // 11. The privacy pages exist twice: in the app (web/) and on the marketing site (site/), which adds its
 // own header and links. The policy text in <main> must say the same thing in both places, apart from
 // the few lines that point to the other copy's addresses.
