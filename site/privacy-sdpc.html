@@ -152,7 +152,7 @@
       <div class="box">
         <h2>Service Scope &amp; Purpose</h2>
         <p><strong>Product:</strong> Rehearsal Online Homework (sight-reading, music score practice, and vocal/instrumental recording assignments for K–12 music classrooms).</p>
-        <p><strong>Legal Role:</strong> Operates as a designated <em>School Official</em> under FERPA (34 CFR § 99.31(a)(1)) strictly under the control of the teacher/district. Never collects data in the free local app.</p>
+        <p><strong>Legal Role:</strong> Operates as a designated <em>School Official</em> under FERPA (34 CFR § 99.31(a)(1)) strictly under the control of the teacher/district. The free local app sends nothing unless the teacher chooses to back up settings or send a bug report.</p>
       </div>
       <div class="box">
         <h2>No-Email Classroom Mode</h2>
@@ -181,7 +181,12 @@
         <tr>
           <td><strong>Grades &amp; Feedback</strong></td>
           <td>Attempt scores, rhythm/pitch percentages, per-note timing/pitch breakdown, teacher comments &amp; overrides.</td>
-          <td>Gradebook CSV export anytime; a student's full JSON record is available on request; cascades on deletion.</td>
+          <td>Kept while the teacher's account is active. Gradebook CSV export anytime; a student's full JSON record is available on request; cascades on deletion.</td>
+        </tr>
+        <tr>
+          <td><strong>Teacher Account</strong></td>
+          <td>Name, school email, plan status, classes, and the teacher's settings backup.</td>
+          <td><em>Delete My Account</em> removes everything (including recordings) immediately. <strong>Auto-deleted 365 days</strong> after a trial or plan ends unrenewed.</td>
         </tr>
         <tr>
           <td><strong>Audio Recordings</strong></td>
@@ -210,6 +215,7 @@
           <li><strong>Cloudflare (Workers/D1/R2):</strong> Core API, database, 90-day audio storage.</li>
           <li><strong>Resend &amp; Stripe:</strong> Teacher login emails &amp; teacher billing only (zero student data).</li>
           <li><strong>Google LLC:</strong> Optional Sign-In identity check only.</li>
+          <li><strong>GitHub:</strong> Private inbox for bug reports a teacher chooses to send (screenshot optional; teachers are asked to leave it out if student names show).</li>
           <li><strong>Breach Notice:</strong> Affected schools notified within <strong>72 hours</strong> of confirmation.</li>
         </ul>
       </div>

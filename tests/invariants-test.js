@@ -256,6 +256,42 @@ check('Narrow window: side panel stacks above the stage',
     'Extract new styles into dedicated web/<feature>.css files instead of growing web/styles.css');
 }
 
+// 10. PDF safety: every PDF.js open turns off eval, so a booby-trapped PDF can't run its own code
+// (CVE-2024-4367, PDF.js before 4.2.67). Covers the always-loaded scripts and the lazy Scan & fix ones.
+{
+  const lazyJs = ((appJs.match(/^const SCAN_FIX_FILES = \[([^\]]*)\]/m) || [, ''])[1].match(/'[^']+\.js'/g) || [])
+    .map(q => q.slice(1, -1)).filter(f => !f.startsWith('vendor/')).map(f => 'web/' + f);
+  let calls = 0;
+  for (const f of [...new Set([...jsFiles, ...lazyJs])]) {
+    const src = read(f);
+    if (!src) continue;
+    const re = /getDocument\(\s*\{([^}]*)\}/g;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      calls++;
+      const line = src.slice(0, m.index).split('\n').length;
+      check(`PDF opened safely (isEvalSupported) at ${f}:${line}`, /isEvalSupported|PDF_SAFE_OPTS/.test(m[1]),
+        'pass isEvalSupported: false (or ...PDF_SAFE_OPTS) to getDocument');
+    }
+    check(`no bare getDocument() call in ${f}`, !/getDocument\(\s*[^{\s]/.test(src), 'pass an options object with isEvalSupported: false');
+  }
+  check('found the PDF.js getDocument calls to check', calls >= 3, `found ${calls}`);
+  check('PDF_SAFE_OPTS turns eval off', /PDF_SAFE_OPTS = \{ isEvalSupported: false \}/.test(pdfJs));
+}
+
+// 11. The privacy pages exist twice: in the app (web/) and on the marketing site (site/), which adds its
+// own header and links. The policy text in <main> must say the same thing in both places, apart from
+// the few lines that point to the other copy's addresses.
+{
+  const policy = src => ((src || '').match(/<main[\s\S]*<\/main>/) || [''])[0].split('\n')
+    .filter(l => !/Full Policy:|SDPC National Data Privacy Agreement \(NDPA\) requests/.test(l)).join('\n');
+  for (const f of ['privacy.html', 'privacy-sdpc.html']) {
+    const a = policy(read('web/' + f)), b = policy(read('site/' + f));
+    check(`web/${f} and site/${f} say the same policy`, a.length > 1000 && a === b,
+      'make the same text change in both copies');
+  }
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);

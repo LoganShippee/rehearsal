@@ -192,11 +192,11 @@
 
   <main class="wrap">
     <section class="card">
-      <span class="pill">Effective Date: November 22, 2026</span>
+      <span class="pill">Effective Date: November 22, 2026 · Updated December 2, 2026</span>
       <h1 style="margin-top:8px">Rehearsal Privacy &amp; Student Data Policy</h1>
       <p class="muted">Written in plain language for music educators, families, school administrators, and district Data Protection Agreements (FERPA / COPPA / SOPIPA / NY Ed Law 2-d).</p>
       <div class="callout" style="margin-top:12px">
-        <strong>Summary:</strong> Rehearsal's local classroom app stays 100% free, offline-first, and collects zero cloud data. Only teachers who opt into the optional <strong>Online Homework</strong> add-on send class assignments and student recordings to Rehearsal's homework service, and all student audio is automatically purged after <strong>90 days</strong>.
+        <strong>Summary:</strong> Rehearsal's local classroom app stays 100% free and offline-first, and sends nothing to the cloud unless the teacher chooses to: signing in to back up settings, using the optional <strong>Online Homework</strong> add-on, or sending a bug report. Online Homework stores class assignments and student recordings on Rehearsal's homework service, all student audio is automatically purged after <strong>90 days</strong>, and a teacher can delete their whole account at any time.
       </div>
     </section>
 
@@ -206,6 +206,7 @@
         <li><strong>Local Rehearsal App (Mac, Windows):</strong> Runs completely locally on the teacher's device with no account. Classes, schedules, rosters, MusicXML scores, PDFs, and classroom recordings stay in the teacher's local app folder.</li>
         <li><strong>Web version (browser):</strong> Teachers sign in with Google or an email code. Settings, classes, schedules and events are backed up to the teacher's account; library files (scores, PDFs, recordings) stay in the browser. Student names entered in a class roster are part of that backup only if the teacher types them there. Zero student telemetry, zero crash-beacon tracking, zero ads.</li>
         <li><strong>Optional Online Homework Add-On:</strong> Used only when a teacher signs in to create an Online Homework class, publish assignments, and review student homework takes in a Gradebook. Students access assignments via a web link — no ads, no social features, and no cross-site tracking.</li>
+        <li><strong>Optional Bug Reports:</strong> Only when a teacher clicks <em>Report a bug</em> and presses Send. The report holds what the teacher typed, an optional reply email, the app version, operating system and current screen name, an optional screenshot (Mac and Windows apps), and a short recent app log (Mac app). The screenshot box says &ldquo;uncheck if student names are visible&rdquo;, and the teacher sees the screenshot before sending. Reports go through Rehearsal's own Cloudflare Worker into a private GitHub repository that only the developer can see, and are used only to fix the problem.</li>
       </ul>
     </section>
 
@@ -252,8 +253,10 @@
       <h2>3. 90-Day Audio Auto-Deletion &amp; Early Deletion</h2>
       <ul>
         <li><strong>Automatic 90-Day Expiration:</strong> Every student submission audio file in Cloudflare R2 (<code>audio/</code> prefix) has a strict 90-day lifetime enforced in two places: a Cloudflare R2 Object Lifecycle Rule and a daily 07:00 UTC scheduled cleanup job.</li>
-        <li><strong>Grades Preserved:</strong> After 90 days (or early deletion), the audio recording and its storage key are permanently removed while the numeric gradebook score and teacher comments remain for the school term.</li>
+        <li><strong>Grades Preserved:</strong> After 90 days (or early deletion), the audio recording and its storage key are permanently removed while the numeric gradebook score and teacher comments remain while the teacher's account is active, until the teacher deletes them (or the student, class or account).</li>
         <li><strong>Teacher Delete Audio Now:</strong> Inside any submission review window, teachers can click <em>Delete Audio Now</em> to erase the student's recording immediately while keeping the score.</li>
+        <li><strong>Delete My Account:</strong> A teacher can delete their whole Online Homework account from the homework settings. This permanently removes their account, classes, students, assignments, grades, comments, uploaded scores and recordings, and their settings backup, right away.</li>
+        <li><strong>Automatic Deletion After a Plan Ends:</strong> If a teacher's trial or plan ends and isn't renewed, everything in their account is deleted automatically <strong>365 days</strong> after it ended, so a teacher returning after a school year still finds their classes.</li>
       </ul>
     </section>
 
@@ -263,7 +266,7 @@
         <li><strong>School Official Role (FERPA 34 CFR § 99.31(a)(1)):</strong> Rehearsal acts solely under the direction and control of the subscribing teacher or school district as an outsourced educational service provider. The school retains full ownership and control of all student education records.</li>
         <li><strong>COPPA Direct Authorization:</strong> For students under 13, schools act as the consenting educational agent exclusively for school-directed music instruction. Personal 6-character codes require zero student emails, usernames, or Google accounts.</li>
         <li><strong>No Secondary Commercial Use (SOPIPA / State Laws):</strong> Student data is never used for targeted advertising, behavioral profiling, or product marketing.</li>
-        <li><strong>Right to Access &amp; Deletion (Always Available, Even in Read-Only Mode):</strong> Teachers can export the Gradebook CSV, and a student's complete JSON record is available on request, or teachers can permanently delete a submission, a student, or an entire class (cascading through D1 and R2) at any time — even if a trial or subscription has ended.</li>
+        <li><strong>Right to Access &amp; Deletion (Always Available, Even in Read-Only Mode):</strong> Teachers can export the Gradebook CSV, and a student's complete JSON record is available on request, or teachers can permanently delete a submission, a student, an entire class, or their whole account (cascading through D1 and R2) at any time — even if a trial or subscription has ended.</li>
       </ul>
     </section>
 
@@ -305,6 +308,11 @@
             <td><strong>Google LLC</strong> (Optional OAuth)</td>
             <td>Verifies optional Sign in with Google tokens</td>
             <td>Optional. Requests <code>openid</code>, <code>email</code>, and <code>profile</code> scopes only when Google Sign-In is chosen.</td>
+          </tr>
+          <tr>
+            <td><strong>GitHub, Inc.</strong> (Optional bug reports)</td>
+            <td>Stores bug reports a teacher chooses to send, in a private repository</td>
+            <td><strong>None by design.</strong> Holds only what the teacher sends; the screenshot is optional and the form asks teachers to leave it out if student names are visible.</td>
           </tr>
         </tbody>
       </table>
