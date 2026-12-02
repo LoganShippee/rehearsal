@@ -3,7 +3,7 @@
 /* ---------- Text tab (code name: board): the warm-up as a text box, like one in Canva. Students see only the text.
    Hovering shows a faint outline; clicking the text shows the box and a floating toolbar at the bottom without moving
    the text (Esc or a click outside puts them away). */
-.board { padding: 1.4em 2.4em 2em; justify-content: flex-start; }
+.board { padding: 1.25em 2.1em 1.85em; justify-content: flex-start; }
 /* A bar like Canva's or Word's ribbon: floats at the bottom so popping it up never shifts the text. */
 .board-bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px;
   border-radius: 12px; border: 1px solid var(--line); background: var(--surface, color-mix(in srgb, var(--bg) 90%, var(--text))); color: var(--text); box-shadow: 0 6px 22px rgb(0 0 0 / .14);
@@ -27,11 +27,12 @@
 .board-bar .board-sw { min-width: 0; width: 1.9em; min-height: 0; height: 1.9em; padding: 0; border-radius: 50%; border: 1px solid var(--line); }
 .board-bar .board-sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .board-bar .board-sw.none { background: var(--bg); font-size: .8em; }
-/* The box hugs the text (so clicks on empty stage don't start typing) and is as tall as the stage at most. The
-   padding and matching negative margin give the outline room without moving the text. */
-.board .board-text { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 1.3em; max-height: 100%; overflow: auto; padding: .15em .3em; margin: -.15em -.3em; border-radius: 10px;
+/* The box hugs the text (so clicks on empty stage don't start typing) and is as tall as the stage at most. */
+.board .board-text { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 1.3em; max-height: 100%; overflow: auto; padding: .15em .3em; margin: 0; box-sizing: border-box; border-radius: 10px;
   outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; white-space: pre-wrap; overflow-wrap: break-word;
-  font-size: calc(2.6em * var(--board-size, 1) * var(--board-fit, 1)); column-count: var(--board-cols, 1); column-gap: 1.4em; column-fill: balance; }
+  font-size: calc(2.6em * var(--board-size, 1) * var(--board-fit, 1)); column-count: auto; }
+.board[data-cols="2"] .board-text, .board[data-cols="3"] .board-text { width: 100%; column-count: var(--board-cols); column-gap: 1.4em; column-fill: balance; }
+.board .board-text b, .board .board-text strong { font-weight: 700; }
 .board .board-text[contenteditable="true"] { cursor: text; }
 .board .board-text[contenteditable="true"]:hover { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
 .board .board-text[contenteditable="true"]:focus { outline: 2px solid var(--accent); }
@@ -41,7 +42,7 @@
 .board .board-text h2 { font-size: 1.25em; line-height: 1.2; margin: 0 0 .2em; }
 .board .board-text ul, .board .board-text ol { margin: .2em 0; padding-left: 1.2em; white-space: normal; }
 .board .board-text li { break-inside: avoid; }
-.win-body .board { padding: 1em 1.4em; }
+.win-body .board { padding: .85em 1.1em; }
 .win-body .board .board-text { font-size: calc(2em * var(--board-size, 1) * var(--board-fit, 1)); }
 
 /* ---------- Pictures floating in front of the Text tab / Text windows */

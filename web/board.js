@@ -23,11 +23,17 @@ const boardColor = v => /^(rgba?\([\d.,\s%]+\)|#[0-9a-f]{3,8})$/i.test(v || '');
 function boardStyleOf(n) {
   const s = n.style; if (!s) return '';
   const out = [], fs = /^(\d*\.?\d+)em$/.exec(s.fontSize || '');
+  const fw = String(s.fontWeight || '').trim().toLowerCase();
+  if (/^(normal|bold|bolder|lighter)$/.test(fw) || (/^\d{3}$/.test(fw) && +fw >= 100 && +fw <= 900)) out.push('font-weight:' + fw);
+  if (/^(normal|italic|oblique)$/.test(s.fontStyle)) out.push('font-style:' + s.fontStyle);
+  const td = String(s.textDecorationLine || s.textDecoration || '').trim().toLowerCase().split(/\s+/).filter(v => /^(none|underline|line-through)$/.test(v));
+  if (td.length) out.push('text-decoration:' + [...new Set(td)].join(' '));
   if (boardColor(s.color)) out.push('color:' + s.color);
   if (boardColor(s.backgroundColor)) out.push('background-color:' + s.backgroundColor);
   if (fs && +fs[1] >= 0.2 && +fs[1] <= 8) out.push('font-size:' + s.fontSize);
   if (s.fontFamily && boardFontOK(s.fontFamily)) out.push('font-family:' + s.fontFamily);
-  if (/^(left|center|right|justify)$/.test(s.textAlign)) out.push('text-align:' + s.textAlign);
+  const ta = String(s.textAlign || n.getAttribute('align') || '').trim().replace(/^-webkit-/, '').toLowerCase();
+  if (/^(left|center|right|justify)$/.test(ta)) out.push('text-align:' + ta);
   return out.join(';');
 }
 function boardClean(html) {
@@ -79,7 +85,7 @@ function boardBarHTML(cls) {
     ${boardBtn('undo', IC('ico:undo'), 'Undo (⌘Z / Ctrl+Z)')}${boardBtn('redo', IC('ico:redo'), 'Redo')}${boardBtn('removeFormat', 'Clear', 'Clear formatting from the selected words')}
   </div>`;
 }
-function boardStyle(cls) { return `--board-size:${+cls.boardSize || 1};--board-cols:${+cls.boardCols || 1}`; }
+function boardStyle(cls) { const cols = +cls?.boardCols || 1; return `--board-size:${+cls?.boardSize || 1}${cols > 1 ? `;--board-cols:${cols}` : ''}`; }
 let boardSelImg = null;
 function boardImgsHTML(owner, editable = true) {
   const list = owner?.boardImgs;
@@ -91,17 +97,18 @@ function boardImgsHTML(owner, editable = true) {
 }
 function boardRenderImgs(board, editable = true) {
   const layer = board?.querySelector('.board-imgs');
-  const owner = board?.closest('.wg-host[data-wg="note"]') ? noteState(board.closest('.wg-host[data-wg="note"]')) : boardClass();
+  const box = board?.querySelector('[data-board]');
+  const owner = board?.closest('.wg-host[data-wg="note"]') ? noteState(board.closest('.wg-host[data-wg="note"]')) : boardClassOf(box);
   if (layer) layer.innerHTML = boardImgsHTML(owner, editable);
 }
 // On the stage it can always be typed on; in a floating window it only shows.
 function boardStageHTML(cls) {
-  return `<div class="warmup board" style="${boardStyle(cls)}">${boardBarHTML(cls)}
+  return `<div class="warmup board" data-board-cls="${esc(cls.id)}" data-cols="${+cls.boardCols || 1}" style="${boardStyle(cls)}">${boardBarHTML(cls)}
     <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here: a warm-up question, a word bank, reminders…" data-ph-off="Welcome! Get ready to learn.">${boardHTML(cls)}</div>
     <div class="board-imgs">${boardImgsHTML(cls)}</div></div>`;
 }
 function boardWinHTML(cls) {
-  return `<div class="warmup board" style="${cls ? boardStyle(cls) : ''}"><div class="q board-text">${cls ? boardHTML(cls) || 'Welcome!' : 'Welcome!'}</div>
+  return `<div class="warmup board" data-cols="${+cls?.boardCols || 1}" style="${cls ? boardStyle(cls) : ''}"><div class="q board-text">${cls ? boardHTML(cls) || 'Welcome!' : 'Welcome!'}</div>
     <div class="board-imgs">${boardImgsHTML(cls, false)}</div></div>`;
 }
 
@@ -110,9 +117,10 @@ function boardWinHTML(cls) {
 // With columns, extra text runs off to the side instead of the bottom, so both directions are checked.
 const boardOverflows = el => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2;
 function boardFit(el) {
-  if (!el || !el.isConnected) return;
+  if (!el || !el.isConnected || el.clientWidth < 10 || el.clientHeight < 10) return;
+  const prevTop = el.scrollTop, prevLeft = el.scrollLeft;
   el.style.setProperty('--board-fit', 1);
-  if (!boardOverflows(el)) return;
+  if (!boardOverflows(el)) { el.scrollTop = 0; el.scrollLeft = 0; return; }
   let lo = 0.3, hi = 1;
   for (let i = 0; i < 7; i++) {
     const mid = (lo + hi) / 2;
@@ -120,22 +128,28 @@ function boardFit(el) {
     if (boardOverflows(el)) hi = mid; else lo = mid;
   }
   el.style.setProperty('--board-fit', lo.toFixed(3));
+  if (!boardOverflows(el)) { el.scrollTop = 0; el.scrollLeft = 0; }
+  else { el.scrollTop = prevTop; el.scrollLeft = prevLeft; }
 }
 const boardWatched = new WeakSet();
 const BOARD_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
   for (const e of entries) {
-    const el = e.target.querySelector('[data-board]');
+    const el = e.target.querySelector('.board-text');
     if (el) requestAnimationFrame(() => boardFit(el));
   }
 }) : null;
 function boardFitAll() {
-  document.querySelectorAll('[data-board]').forEach(el => {
+  document.querySelectorAll('.board .board-text').forEach(el => {
     const b = el.closest('.board');
     if (BOARD_RO && b && !boardWatched.has(b)) { boardWatched.add(b); BOARD_RO.observe(b); }
     boardFit(el);
   });
 }
 const boardClass = () => context(now()).cls;
+function boardClassOf(box) {
+  const cid = box?.closest?.('.board')?.dataset.boardCls;
+  return (cid && S?.classes?.find(c => c.id === cid)) || boardClass();
+}
 // Several text boxes can be open at once (the Text tab and Text windows), so the toolbar works on the one it sits in,
 // and the selection and size box follow the one typed in last.
 let boardCur = null;
@@ -144,23 +158,25 @@ document.addEventListener('focusout', e => { const b = e.target.closest?.('[data
 const boardBox = el => el?.closest?.('.board')?.querySelector('[data-board]') || (boardCur?.isConnected ? boardCur : document.querySelector('#stage-content [data-board]'));
 const boardNoteHost = box => box?.closest('.wg-host[data-wg="note"]');
 // A Text window keeps its own words, size and columns; the Text tab keeps them on the class.
-const boardOwner = box => { const h = boardNoteHost(box); return h ? noteState(h) : boardClass(); };
+const boardOwner = box => { const h = boardNoteHost(box); return h ? noteState(h) : boardClassOf(box); };
+const boardSig = cls => (cls?.warmup || '') + '\0' + (cls?.board || '');
 // The text is read right away (a class switch could remove the editor any moment); only the saving waits.
 // Formatting too long to keep is dropped, and the plain text stays.
-let boardTimer = 0;
 function boardSave(el) {
+  if (!el || !el.isConnected) return;
   const nh = boardNoteHost(el);
   if (nh) {
     const st = noteState(nh), text = el.innerText.trim(), html = text ? boardClean(el.innerHTML) : '';
     st.html = html.length < 20000 ? html : esc(text).replace(/\n/g, '<br>');
-    clearTimeout(boardTimer); boardTimer = setTimeout(save, 300);
+    save();
     boardFit(el); return;
   }
-  const cls = boardClass(); if (!cls) return;
+  const cls = boardClassOf(el); if (!cls) return;
   const text = el.innerText.replace(/ /g, ' ').trim(), html = text ? boardClean(el.innerHTML) : '';
   cls.warmup = text;
   if (html && html.length < 20000) { cls.board = html; cls.boardFor = text; } else { delete cls.board; delete cls.boardFor; }
-  clearTimeout(boardTimer); boardTimer = setTimeout(save, 300);
+  el._boardSig = boardSig(cls);
+  save();
   boardFit(el);
 }
 // Each tick: the text steps aside while Annotate is drawing (so the pen works over it), and copies of it in floating
@@ -173,7 +189,18 @@ function boardTick(ctx) {
   document.querySelectorAll('.board-imgs').forEach(el => el.classList.toggle('inking', inking));
   const wins = document.querySelectorAll('.win-body .board-text:not([data-board])');   // windows that show the class's Text tab
   const h = wins.length ? (ctx.cls && boardHTML(ctx.cls)) || 'Welcome!' : '';
-  wins.forEach(w => { if (w._h !== h) { w.innerHTML = h; w._h = h; } const b = w.closest('.board'); if (b && ctx.cls) { const ih = boardImgsHTML(ctx.cls, false), l = b.querySelector('.board-imgs'); if (l && l._h !== ih) { l.innerHTML = ih; l._h = ih; } } });
+  wins.forEach(w => {
+    if (w._h !== h) { w.innerHTML = h; w._h = h; boardFit(w); }
+    const b = w.closest('.board');
+    if (b && ctx.cls) {
+      const cols = String(+ctx.cls.boardCols || 1);
+      if (b.dataset.cols !== cols) b.dataset.cols = cols;
+      const st = boardStyle(ctx.cls);
+      if (b.getAttribute('style') !== st) b.setAttribute('style', st);
+      const ih = boardImgsHTML(ctx.cls, false), l = b.querySelector('.board-imgs');
+      if (l && l._h !== ih) { l.innerHTML = ih; l._h = ih; }
+    }
+  });
   const fs = document.querySelector('.ag-ctl [data-action="stage-max"]'), lbl = P.stageMax ? 'Exit full screen' : 'Full screen';
   if (fs && fs.dataset.lbl !== lbl) { fs.dataset.lbl = lbl; fs.innerHTML = `${IC(P.stageMax ? 'ico:restore' : 'ico:maximize')} ${lbl}`; }
 }
@@ -182,6 +209,7 @@ function boardSet(k, v, box = boardBox()) {
   cls[k] = v; save();
   const boards = boardNoteHost(box) ? [box.closest('.board')] : [...document.querySelectorAll('.board')].filter(b => !boardNoteHost(b));
   boards.forEach(b => {
+    b.dataset.cols = String(+cls.boardCols || 1);
     b.setAttribute('style', boardStyle(cls));
     const n = b.querySelector('[data-action="board-cols"]'); if (n) n.textContent = 'Columns: ' + (cls.boardCols || 1);
   });
@@ -256,7 +284,7 @@ function boardSyncSoon() { if (!boardSyncQ) boardSyncQ = requestAnimationFrame((
 const boardClosePops = () => document.querySelectorAll('.board-pop.open').forEach(p => p.classList.remove('open'));
 
 // ============================================================ Text tab: typing like a word processor
-document.addEventListener('input', e => { const el = e.target.closest?.('[data-board]'); if (el) boardSave(el); });
+document.addEventListener('input', e => { const el = e.target.closest?.('[data-board]'); if (el) { boardSave(el); boardSyncSoon(); } });
 document.addEventListener('selectionchange', () => {
   const box = boardBox(), s = getSelection(); if (!box || !s.rangeCount) return;
   const r = s.getRangeAt(0); if (!box.contains(r.commonAncestorContainer)) return;
@@ -319,7 +347,7 @@ Object.assign(A, {
     const box = boardBox(el); if (!box) return;
     boardRestore(box);
     const cmd = el.dataset.cmd;
-    document.execCommand('styleWithCSS', false, /Color$/.test(cmd));
+    document.execCommand('styleWithCSS', false, /Color$|^justify/.test(cmd));
     document.execCommand(cmd, false, el.dataset.val ?? null);
     document.execCommand('styleWithCSS', false, false);
     boardClosePops(); boardSave(box); boardSync();
@@ -452,7 +480,7 @@ function noteState(h) {
 }
 WG_EXTRA.note = h => {
   const st = noteState(h);
-  h.innerHTML = `<div class="warmup board" style="${boardStyle(st)}">${boardBarHTML(st)}
+  h.innerHTML = `<div class="warmup board" data-cols="${+st.boardCols || 1}" style="${boardStyle(st)}">${boardBarHTML(st)}
     <div class="q board-text" contenteditable="true" data-board spellcheck="true" data-ph="Type here…" data-ph-off="Click to type">${st.html ? boardClean(st.html) : ''}</div>
     <div class="board-imgs">${boardImgsHTML(st)}</div></div>`;
   requestAnimationFrame(boardFitAll);

@@ -1276,7 +1276,7 @@ function updateClassBody(ctx, t) {
   const res = activeExtApp ? null : cls.resources.find(r => r.id === sel);
   const pinnedSig = IS_NATIVE ? pinnedApps().map(p => [appKey(p), p.app, !!p.appIcon]) : [];
   const dockSig = activeExtApp ? [activeAppKey, P.dockedApp?.status || '', P.dockedApp?.title || '', isAppPinned(activeExtApp)] : null;
-  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, !!cls.agendaTab, cls.tabPlace || null, pinnedSig, dockSig]);
+  const stageKey = JSON.stringify([sel, res && [res.id, res.url, res.fileId, res.mode, !!res.sight, !!res.music, !!res.widget, !!res.filesBrowser, res.native, !!res.markupMode], cls.warmup, cls.board || '', cls.resources.map(r => [r.id, r.title, r.group || '', r.icon || '']), (cls.groups || []).map(g => [g.id, g.name]), !!P.editMode, !!P.stageMax, !!cls.hideWarmup, !!cls.agendaTab, cls.tabPlace || null, pinnedSig, dockSig]);
   if (stageKey !== P.stageKey && !ieFocused('#stage-content')) {
     const prevStageId = P.lastStageId;
     P.lastStageId = sel;
@@ -1303,7 +1303,11 @@ function updateClassBody(ctx, t) {
       </div>`;
     const sc = $('#stage-content');
     const keepSight = prevStageId === sel && res && res.sight && sc.querySelector('.stage-sr');
-    if (!keepSight) {
+    const liveBoard = sc.querySelector('.board[data-board-cls] [data-board]');
+    const keepBoard = prevStageId === sel && !res && !activeExtApp && sel !== 'agenda' && liveBoard
+      && liveBoard.closest('.board')?.dataset.boardCls === cls.id
+      && liveBoard._boardSig === (cls.warmup || '') + '\0' + (cls.board || '');
+    if (!keepSight && !keepBoard) {
       if (sc.querySelector('.sr-host, .score-host')) stopMusicHosts();
       if (activeExtApp) {
         sc.innerHTML = dockedStageHTML(activeExtApp);
@@ -1320,7 +1324,9 @@ function updateClassBody(ctx, t) {
       } else if (sel === 'agenda') {
         sc.innerHTML = agendaStageHTML();
       } else if (!res) {
-        sc.innerHTML = boardStageHTML(cls); requestAnimationFrame(boardFitAll);
+        sc.innerHTML = boardStageHTML(cls);
+        const nb = sc.querySelector('[data-board]'); if (nb) nb._boardSig = (cls.warmup || '') + '\0' + (cls.board || '');
+        requestAnimationFrame(boardFitAll);
       } else if (res.fileId) {
         const k = resKind(res), src = fileDirectURL(res.fileId);
         if (k === 'image') sc.innerHTML = `<img class="res" src="${src}">`;
@@ -1712,6 +1718,7 @@ function renderWins(ctx, force = false) {
   const typing = document.activeElement?.dataset?.wurl;
   if (typing && !force && key === WIN.key) return;
   WIN.sig = sig; WIN.key = key;
+  if (typeof boardSave === 'function') host.querySelectorAll('[data-board]').forEach(boardSave);
   host.innerHTML = list.map(winHTML).join('');
   applyWinGeom();
   mountSightHosts(host);

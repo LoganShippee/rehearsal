@@ -305,6 +305,22 @@ check('Narrow window: side panel stacks above the stage',
   }
 }
 
+// 13. Text editor (board.js / board.css / app.js): preserve boldness/italic/underline styles, keep single-column
+// text out of CSS multi-column layout, and keep the live Text tab editor mounted across blur/window focus changes.
+{
+  const boardJs = read('web/board.js') || '', boardCss = read('web/board.css') || '';
+  check('Text editor: boardStyleOf preserves font-weight, font-style, and text-decoration',
+    boardJs.includes("out.push('font-weight:' + fw)") &&
+    boardJs.includes("out.push('font-style:' + s.fontStyle)") &&
+    boardJs.includes("out.push('text-decoration:'"));
+  check('Text editor: board.css uses column-count: auto by default and scopes multi-column to data-cols=2/3',
+    /\.board\s+\.board-text\s*\{[^}]*column-count:\s*auto\s*;/.test(boardCss) &&
+    boardCss.includes('.board[data-cols="2"] .board-text, .board[data-cols="3"] .board-text') &&
+    /column-count:\s*var\(--board-cols\)/.test(boardCss));
+  check('Text editor: app.js keeps live board DOM mounted across blur when board signature matches',
+    appJs.includes('const keepBoard =') && appJs.includes('if (!keepSight && !keepBoard)'));
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);
