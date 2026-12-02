@@ -32,6 +32,14 @@
 
 .sr-build-wrap {
   flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 14px 12px;
+}
+.sr-build-wrap[hidden] {
+  display: none;
+}
+.sr-main-col:has(> .sr-build-wrap:not([hidden])) > .sr-staff {
+  margin-bottom: 8px;
 }
 
 /* Fix dashed summary chip styling inside .sr-sub */
@@ -595,4 +603,247 @@ body.notation-fs-active .is-nfs-host .pq-staff-wrap {
 .tool.noise-tool .meter-bar {
   height: 36px;
   border-radius: 10px;
+}
+
+/* ---------- 4. Sight Reading Compact Bottom Build Dock ---------- */
+.sr-build.is-dock {
+  margin: 0;
+  padding: 8px 10px;
+  gap: 6px;
+  overflow: visible;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 -2px 12px rgba(15, 23, 42, .06);
+}
+.sr-build.is-dock.is-collapsed {
+  padding: 6px 10px;
+}
+.sr-build.is-dock .sb-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sr-build.is-dock .sb-bar .sb-lbl {
+  min-width: 0;
+  margin-right: 2px;
+}
+.sr-build.is-dock .sb-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: #eef1f6;
+  border: 1px solid #dde2ec;
+}
+.sr-build.is-dock .sb-seg button {
+  border: none;
+  background: transparent;
+  color: #3d4658;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+}
+.sr-build.is-dock .sb-seg button:hover:not(.on) {
+  background: rgba(29, 35, 48, .06);
+}
+.sr-build.is-dock .sb-seg button.on {
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 700;
+}
+.sr-build.is-dock .sb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.sr-build.is-dock .sb-bar button:not(.sb-seg button),
+.sr-build.is-dock .sb-acts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+.sr-build.is-dock .sb-bar .ico {
+  width: 13px;
+  height: 13px;
+}
+.sr-build.is-dock button.sb-rest-tog.on {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: transparent;
+}
+.sr-build.is-dock button.on:hover:not(:disabled),
+.sr-build.is-dock .sb-seg button.on:hover:not(:disabled) {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: transparent;
+}
+.sr-build.is-dock button.sb-icon-btn {
+  min-width: 28px;
+  padding: 0 7px;
+  justify-content: center;
+  font-weight: 700;
+}
+.sr-build.is-dock .sb-left {
+  font-size: 12px;
+  font-weight: 700;
+  color: #166534;
+  background: #dcfce7;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+  white-space: nowrap;
+}
+.sr-build.is-dock .sb-clear-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.sr-build.is-dock .sb-clear-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 142px;
+  background: #ffffff;
+  border: 1px solid #d3d9e6;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sr-build.is-dock .sb-clear-pop button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  text-align: left;
+}
+.sr-build.is-dock .sb-clear-pop button:hover:not(:disabled) {
+  background: #eef4ff;
+}
+.sr-build.is-dock .sb-clear-pop button.is-danger {
+  color: #c62828;
+}
+.sr-build.is-dock .sb-clear-pop button.is-danger:hover {
+  background: #fee2e2;
+}
+.sr-build.is-dock .sb-cells {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding: 2px 2px 3px;
+}
+.sr-build.is-dock .sb-cells.is-rest-mode {
+  background: #f4f7fc;
+  border-radius: 8px;
+  padding: 3px 5px;
+}
+.sr-build.is-dock button.sb-note {
+  flex: 0 0 auto;
+  height: 38px;
+  min-width: 42px;
+  padding: 2px 6px;
+  opacity: 1;
+  font-size: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.sr-build.is-dock button.sb-note:disabled {
+  opacity: .38;
+}
+.sr-build.is-dock .sr-icon {
+  height: 30px;
+  max-height: 30px;
+  width: auto;
+  display: block;
+  flex: none;
+}
+.sr-build.is-dock .sb-syl {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 0 2px;
+}
+.sr-build.is-dock .sb-syl button {
+  flex: 0 0 auto;
+  height: 28px;
+  min-width: 30px;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sr-build.is-dock .sb-oct {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #6b7385;
+  padding: 0 3px;
+  flex: none;
+  user-select: none;
+}
+.sr-build.is-dock .sb-oct-div {
+  width: 1px;
+  height: 18px;
+  background: #dde2ec;
+  margin: 0 3px;
+  flex: none;
+}
+.sr-build.is-dock .sb-hint {
+  font-size: 11.5px;
+  color: #6b7385;
+  line-height: 1.35;
+  padding-top: 1px;
+}
+@media (pointer: coarse) {
+  .sr-build.is-dock .sb-bar button:not(.sb-seg button),
+  .sr-build.is-dock .sb-acts button {
+    height: 34px;
+  }
+  .sr-build.is-dock .sb-seg button {
+    height: 30px;
+  }
+  .sr-build.is-dock button.sb-note {
+    height: 44px;
+    min-width: 46px;
+  }
+  .sr-build.is-dock .sb-syl button {
+    height: 36px;
+    min-width: 38px;
+  }
 }

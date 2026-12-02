@@ -1667,33 +1667,73 @@ function srBuildInsert(b, ids, degs) {
   b.pick = false;
   return true;
 }
-function srBuildPanelHTML(st) {
+function srBuildPanelHTML(st, host = null) {
   const b = st.build, table = srBuildTable(b), sol = b.kind === 'solfege', lf = srBuildLeft(b);
+  const meter = SR_METERS[b.ts][1];
+  const tab = host?.__buildTab === 'groups' ? 'groups' : 'notes';
+  const restMode = !!host?.__buildRest && tab === 'notes';
+  const collapsed = !!host?.__buildCollapsed;
+  const clearOpen = !!host?.__buildClearOpen && !!b.items.length;
+  const showHelp = !!host?.__buildHelp;
+  const unit = meter === 'compound' ? 'dotted-q' : 'beats';
+  const leftTxt = lf.left >= lf.beats - 1e-6 ? `M${lf.measure} · empty` : `M${lf.measure} · ${+(lf.left).toFixed(2)} / ${lf.beats} ${unit} left`;
+  if (collapsed) {
+    return `<div class="sr-build is-dock is-collapsed">
+      <div class="sb-bar">
+        <span class="sb-lbl">Build</span>
+        <span class="sb-left">${leftTxt}</span>
+        <span class="sr-sp"></span>
+        ${b.hist.length ? `<button type="button" data-sr="bundo" title="Undo">${IC('ico:undo')} Undo</button>` : ''}
+        <button type="button" class="sb-tog-dock" data-sr="bcollapse" title="Show build tools">Show builder</button>
+      </div>
+    </div>`;
+  }
   const btn = id => {
     const c = table[id]; if (!c) return '';
     const fitsNow = c.len <= lf.left + 1e-6, splits = c.ev.length === 1 && srBuildSingle(b, lf.left, !!c.ev[0][2]) && srBuildSingle(b, c.len - lf.left, !!c.ev[0][2]);
     const ok = (b.pick && b.sel != null) || fitsNow || splits;
     const tip = c.label + (ok ? (!fitsNow && !(b.pick && b.sel != null) ? ' — will be tied over the bar line' : '') : ' — too long for what is left of this measure');
-    return `<button data-sr="badd" class="sb-note ${c.ev.every(e => e[2]) ? 'is-rest' : ''} ${srBuildRhythm(b) === id ? 'current' : ''}" data-id="${id}" title="${esc(tip)}" ${ok ? '' : 'disabled'}>${srCellIcon(id, table) || esc(c.label)}</button>`;
+    return `<button type="button" data-sr="badd" class="sb-note ${c.ev.every(e => e[2]) ? 'is-rest' : ''} ${srBuildRhythm(b) === id ? 'current' : ''}" data-id="${id}" title="${esc(tip)}" ${ok ? '' : 'disabled'}>${srCellIcon(id, table) || esc(c.label)}</button>`;
   };
-  const syl = d => { const s = SR_SYL[b.scale][((d % 7) + 7) % 7]; return d < 0 ? 'low ' + s : d > 6 ? 'high ' + s : s; };
-  const simple = SR_METERS[b.ts][1] === 'simple';
-  return `<div class="sr-build">
-    <div class="sb-row"><span class="sb-lbl">Edit</span>
+  const sylBtn = d => {
+    const s = SR_SYL[b.scale][((d % 7) + 7) % 7];
+    const full = d < 0 ? 'low ' + s : d > 6 ? 'high ' + s : s;
+    const cls = [d === 0 || d === 7 ? 'do' : '', d < 0 ? 'sb-syl-low' : d > 6 ? 'sb-syl-high' : ''].filter(Boolean).join(' ');
+    return `<button type="button" data-sr="bsyl" data-d="${d}" class="${cls}" title="${esc(full)}">${esc(s)}</button>`;
+  };
+  const lowDegs = SR_BUILD_DEG.filter(d => d < 0);
+  const midDegs = SR_BUILD_DEG.filter(d => d >= 0 && d <= 6);
+  const highDegs = SR_BUILD_DEG.filter(d => d > 6);
+  const cellsHTML = tab === 'groups'
+    ? SR_BUILD_COMBOS[meter].filter(id => table[id]).map(btn).join('')
+    : SR_BUILD_PAIRS[meter].map(pair => btn(restMode ? pair[1] : pair[0])).join('');
+  const hintTxt = b.items.length
+    ? (sol ? 'Click a note to select · syllable or ↑ ↓ changes pitch · ← → move · R toggles rests · Delete removes · click empty measure to play from there' : 'Click a note to select · new blocks insert after it · R toggles rests · Delete removes')
+    : 'Click a note or rest to start (R toggles rests).';
+  return `<div class="sr-build is-dock">
+    <div class="sb-bar">
+      <div class="sb-seg" role="tablist" aria-label="Rhythm palette">
+        <button type="button" role="tab" aria-selected="${tab === 'notes'}" data-sr="btab" data-v="notes" class="${tab === 'notes' ? 'on' : ''}">Notes</button>
+        <button type="button" role="tab" aria-selected="${tab === 'groups'}" data-sr="btab" data-v="groups" class="${tab === 'groups' ? 'on' : ''}">Groups</button>
+      </div>
+      <button type="button" data-sr="brest" class="sb-rest-tog ${restMode ? 'on' : ''}" aria-pressed="${restMode}" title="Switch notes to rests (R)">Rest</button>
+      <span class="sb-left">${leftTxt}</span>
       <span class="sr-sp"></span>
-      <button data-sr="bundo" ${b.hist.length ? '' : 'disabled'} title="Undo">${IC('ico:undo')} Undo</button>
-      <button data-sr="btie" ${b.sel != null ? '' : 'disabled'} title="Tie the selected note to the next note (or remove its tie)">${IC('ico:tie')} Tie</button>
-      <button data-sr="bdel" ${b.sel != null ? '' : 'disabled'} title="Delete the selected note's block (Delete key)">${IC('ico:erase')} Delete</button>
-      <button data-sr="bclearm" ${b.items.length ? '' : 'disabled'} title="Clear the selected (or last) measure">Clear measure</button>
-      <button data-sr="bclear" ${b.items.length ? '' : 'disabled'}>Clear all</button>
-      <span class="sb-left">Measure ${lf.measure}: ${lf.left >= lf.beats - 1e-6 ? 'empty' : `${+(lf.left).toFixed(2)} of ${lf.beats} ${SR_METERS[b.ts][1] === 'compound' ? 'dotted-quarter beats' : 'beats'} left`}</span>
+      <div class="sb-acts">
+        <button type="button" data-sr="bundo" ${b.hist.length ? '' : 'disabled'} title="Undo">${IC('ico:undo')} Undo</button>
+        <button type="button" data-sr="btie" ${b.sel != null ? '' : 'disabled'} title="Tie the selected note to the next note (or remove its tie)">${IC('ico:tie')} Tie</button>
+        <button type="button" data-sr="bdel" ${b.sel != null ? '' : 'disabled'} title="Delete the selected note's block (Delete key)">${IC('ico:erase')} Delete</button>
+        <span class="sb-clear-wrap">
+          <button type="button" data-sr="bclear-menu" class="${clearOpen ? 'on' : ''}" ${b.items.length ? '' : 'disabled'} title="Clear measure or all" aria-expanded="${clearOpen}">Clear ▾</button>
+          ${clearOpen ? `<div class="sb-clear-pop"><button type="button" data-sr="bclearm">Clear measure</button><button type="button" data-sr="bclear" class="is-danger">Clear all</button></div>` : ''}
+        </span>
+        <button type="button" data-sr="bhelp" class="sb-icon-btn ${showHelp ? 'on' : ''}" aria-pressed="${showHelp}" title="Tips &amp; keyboard shortcuts">?</button>
+        <button type="button" data-sr="bcollapse" class="sb-tog-dock" title="Hide build tools">Hide</button>
+      </div>
     </div>
-    <div class="sb-row sb-cells"><span class="sb-lbl">Notes</span>${SR_BUILD_PAIRS[SR_METERS[b.ts][1]].map(pair => btn(pair[0])).join('')}
-      <span class="sb-lbl sb-lbl2">Rests</span>${SR_BUILD_PAIRS[SR_METERS[b.ts][1]].map(pair => btn(pair[1])).join('')}</div>
-    <div class="sb-row sb-cells"><span class="sb-lbl">Groups</span>${SR_BUILD_COMBOS[SR_METERS[b.ts][1]].filter(id => table[id]).map(btn).join('')}</div>
-    ${sol ? `<div class="sb-row sb-syl"><span class="sb-lbl">Solfege</span>${SR_BUILD_DEG.map(d => `<button data-sr="bsyl" data-d="${d}" class="${d === 0 || d === 7 ? 'do' : ''}">${syl(d)}</button>`).join('')}</div>
-` : ''}
-    <div class="sb-hint">${b.items.length ? (sol ? 'Click a note to select it · a syllable or ↑ ↓ changes it · ← → move · Delete removes · click empty space in a measure to play from there' : 'Click a note to select it; new blocks are added after it. Delete removes its block.') : 'Click a note or rest to start.'}</div>
+    <div class="sb-row sb-cells ${restMode ? 'is-rest-mode' : ''}">${cellsHTML}</div>
+    ${sol ? `<div class="sb-row sb-syl"><span class="sb-oct">Low</span>${lowDegs.map(sylBtn).join('')}<span class="sb-oct-div" aria-hidden="true"></span>${midDegs.map(sylBtn).join('')}<span class="sb-oct-div" aria-hidden="true"></span><span class="sb-oct">High</span>${highDegs.map(sylBtn).join('')}</div>` : ''}
+    ${showHelp ? `<div class="sb-hint">${hintTxt}</div>` : ''}
   </div>`;
 }
 function srBuildSettingsHTML(st, host = null) {
@@ -2127,8 +2167,8 @@ function mountSight(host, st, onChange) {
     <div class="sr-sub"></div>
     <div class="sr-body-wrap">
       <div class="sr-main-col">
-        <div class="sr-build-wrap" hidden></div>
         <div class="sr-staff" title="Click any measure to start playback from there"></div>
+        <div class="sr-build-wrap" hidden></div>
       </div>
       <div class="sr-settings" hidden></div>
     </div>
@@ -2157,7 +2197,7 @@ function mountSight(host, st, onChange) {
       ${typeof currentClass === 'function' ? `<button data-sr="save" title="Save this example to the current class as a tab">${IC('ico:save')} Save</button>` : ''}
       ${typeof window.HW_TEACHER?.openAssignFromSight === 'function' ? `<button data-sr="assign" title="Assign this exercise as Online Homework">${IC('ico:fileUp')} Assign</button>` : ''}
       <button data-sr="print" title="Print this example or make a worksheet with an answer key">${IC('ico:print')} Worksheet</button>
-      <button data-sr="settings" class="${st.settingsOpen ? 'on' : ''}" title="Show or hide the settings${st.mode === 'build' ? ' and building tools' : ''}">${IC('ico:sliders')} Settings</button>`;
+      <button data-sr="settings" class="${st.settingsOpen ? 'on' : ''}" title="Show or hide settings">${IC('ico:sliders')} Settings</button>`;
     if (prevAct) topEl.querySelector(`[data-k="${prevAct}"]`)?.focus({ preventScroll: true });
   };
   const renderSub = () => {
@@ -2237,15 +2277,16 @@ function mountSight(host, st, onChange) {
     }
   };
   const renderBuild = () => {
-    const showB = isBuild() && !!st.settingsOpen;
+    const showB = isBuild();
     buildWrap.hidden = !showB;
-    if (showB) buildWrap.innerHTML = srBuildPanelHTML(st);
+    if (showB) buildWrap.innerHTML = srBuildPanelHTML(st, host);
+    else if (host.__bClearAway || host.__buildClearOpen) closeBuildClear();
   };
   const redrawStaff = () => {
     const prevSL = staffEl.scrollLeft, prevST = staffEl.scrollTop;
     staffEl.style.zoom = '';
     if (isBuild() && !st.build.items.length) {
-      staffEl.innerHTML = `<div class="sr-msg">${st.settingsOpen ? 'Your example will appear here. Click a note or rest above.' : 'Nothing built yet — press Settings to show the building tools.'}</div>`;
+      staffEl.innerHTML = `<div class="sr-msg">${host.__buildCollapsed ? 'Your example will appear here — press Show builder below to add notes.' : 'Your example will appear here. Click a note or rest below to start.'}</div>`;
       timeline = []; host.__timeline = timeline;
       return;
     }
@@ -2387,13 +2428,32 @@ function mountSight(host, st, onChange) {
     B.items.splice(it, 1, ...(rests || []));
     B.sel = Math.min(B.sel, srBuildEvents(B).length - 1); if (B.sel < 0) B.sel = null;
   };
+  const closeBuildClear = () => {
+    if (host.__bClearAway) { document.removeEventListener('pointerdown', host.__bClearAway, true); host.__bClearAway = null; }
+    if (!host.__buildClearOpen) return false;
+    host.__buildClearOpen = false;
+    buildWrap.querySelector('.sb-clear-pop')?.remove();
+    const cm = buildWrap.querySelector('[data-sr="bclear-menu"]');
+    if (cm) { cm.classList.remove('on'); cm.setAttribute('aria-expanded', 'false'); }
+    return true;
+  };
   host.__buildKey = e => {
     if (!isBuild()) return false;
     const B = st.build, evs = srBuildEvents(B);
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { if (!evs.length) return true; B.sel = B.sel == null ? 0 : Math.max(0, Math.min(evs.length - 1, B.sel + (e.key === 'ArrowRight' ? 1 : -1))); }
     else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && B.sel != null && evs[B.sel] && !evs[B.sel].rest) { srBuildPush(B); const p = evs[B.sel].p; B.pitches[p] = Math.max(-3, Math.min(9, B.pitches[p] + (e.key === 'ArrowUp' ? 1 : -1))); }
     else if (e.key === 'Delete' || e.key === 'Backspace') delSel();
-    else if (e.key === 'Escape') B.sel = null;
+    else if (e.key === 'Escape') {
+      if (closeBuildClear()) return true;
+      if (B.sel == null) return false;
+      B.sel = null;
+    }
+    else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'r' || e.key === 'R')) {
+      if (buildWrap.hidden || host.__buildCollapsed) return false;
+      closeBuildClear();
+      host.__buildTab = 'notes'; host.__buildRest = !host.__buildRest;
+      renderBuild(); return true;
+    }
     else if ((e.metaKey || e.ctrlKey) && e.key === 'z') { const h = B.hist.pop(); if (h) Object.assign(B, JSON.parse(h)); }
     else return false;
     onChange && onChange(st); render(); return true;
@@ -2420,6 +2480,7 @@ function mountSight(host, st, onChange) {
     document.addEventListener('pointerdown', host.__grMenuAway, true);
   };
   host.onclick = e => {
+    if (host.__buildClearOpen && !e.target.closest('.sb-clear-wrap')) closeBuildClear();
     const b = e.target.closest('[data-sr]');
     if (!b) {                                                     // clicked the music: start from that measure
       if (!e.target.closest('.sr-staff')) return;
@@ -2446,8 +2507,23 @@ function mountSight(host, st, onChange) {
     const k = b.dataset.sr;
     if (k !== 'grade' && k !== 'gradego' && k !== 'playhead' && typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
     const B = st.build;
-    if (k === 'mode') { srStop(); st.mode = b.dataset.v; st.startM = null; }
+    if (k !== 'bclear-menu') closeBuildClear();
+    if (k === 'mode') { srStop(); st.mode = b.dataset.v; st.startM = null; if (st.mode === 'build') { host.__buildCollapsed = false; } }
     else if (k === 'bkind') { srStop(); B.kind = b.dataset.v; }
+    else if (k === 'btab') { host.__buildTab = b.dataset.v === 'groups' ? 'groups' : 'notes'; if (host.__buildTab === 'groups') host.__buildRest = false; renderBuild(); return; }
+    else if (k === 'brest') { host.__buildTab = 'notes'; host.__buildRest = !host.__buildRest; renderBuild(); return; }
+    else if (k === 'bclear-menu') {
+      if (host.__buildClearOpen) closeBuildClear();
+      else {
+        host.__buildClearOpen = true;
+        renderBuild();
+        host.__bClearAway = ev => { if (!buildWrap.querySelector('.sb-clear-wrap')?.contains(ev.target)) closeBuildClear(); };
+        document.addEventListener('pointerdown', host.__bClearAway, true);
+      }
+      return;
+    }
+    else if (k === 'bhelp') { host.__buildHelp = !host.__buildHelp; renderBuild(); return; }
+    else if (k === 'bcollapse') { host.__buildCollapsed = !host.__buildCollapsed; renderBuild(); redrawStaff(); return; }
 
     else if (k === 'badd') { srStop(); B.lastRhythm = b.dataset.id; srBuildPush(B); if (!srBuildInsert(B, [b.dataset.id])) { B.hist.pop(); toast(B.pick ? 'That doesn’t fit there without moving the bar lines — try at the end, or delete a note first.' : 'That’s longer than what’s left of this measure.'); } }
     else if (k === 'bpat') {
@@ -2628,6 +2704,7 @@ function mountSight(host, st, onChange) {
   const ro = new ResizeObserver(() => scheduleResizeRedraw(120));
   const cleanupResize = () => {
     clearTimeout(rt);
+    closeBuildClear();
     ro.disconnect();
     window.removeEventListener('resize', onWinResize);
     window.removeEventListener('rehearsal-resize', onNativeResize);
@@ -2647,6 +2724,9 @@ let SR_ACTIVE = null;
 // (caught first, so they don't also move the agenda)
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' || !SR_ACTIVE || !SR_ACTIVE.isConnected || !SR_ACTIVE.__buildKey || (window.__spaceTarget && window.__spaceTarget !== 'sr')) return;
+  if (document.body.classList.contains('notation-fs-active')) return;
+  if (SR_ACTIVE.closest?.('.hw-student-view') || e.target.closest?.('.sb')) return;
+  if (document.querySelector('.sr-grmenu, #bug-modal, #wn-modal, #av-cal, #sr-ws-modal, #gr-card, .modal:not([hidden])')) return;
   if (e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
   if (SR_ACTIVE.__buildKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
