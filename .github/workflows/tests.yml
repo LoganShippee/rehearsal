@@ -1,0 +1,25 @@
+name: Tests
+
+# Runs the same checks as tests/run.sh on every push and pull request, so a break shows up on GitHub
+# even when a change skipped the local run. macOS, because the tests use its built-in JavaScriptCore.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests/run.sh
+        run: tests/run.sh
