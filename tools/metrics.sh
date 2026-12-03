@@ -54,4 +54,33 @@ print(f"  Students:  {r['students_total']} on rosters, {r['students_7d']} active
 print(f"  Homework turned in (last 30 days): {r['submissions_30d']}")
 PY
 echo
-echo "Not measured: use of the web version (app.rehearsalmusic.com), because Rehearsal doesn't track visitors."
+echo "== Website visits (rehearsalmusic.com, counted on the server; no tracking script) =="
+DAY30=$(date -u -v-29d +%Y-%m-%d); DAY7=$(date -u -v-6d +%Y-%m-%d)
+VSQL="SELECT page, src, SUM(CASE WHEN day >= '$DAY7' THEN n ELSE 0 END) AS d7, SUM(n) AS d30
+ FROM visit_counts WHERE day >= '$DAY30' GROUP BY page, src"
+if V=$(cd tools/hw-worker && npx wrangler d1 execute rehearsal-hw --remote --json --command "$VSQL" 2>/dev/null); then
+V="$V" python3 - <<'PY'
+import os, json
+from collections import defaultdict
+rows = json.loads(os.environ["V"])[0]["results"]
+if not rows:
+    print("  No visits counted yet.")
+else:
+    tot7 = sum(r["d7"] for r in rows); tot30 = sum(r["d30"] for r in rows)
+    print(f"  All pages: {tot7} in 7 days, {tot30} in 30 days")
+    srcs, pages = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
+    for r in rows:
+        if r["src"]: srcs[r["src"]][0] += r["d7"]; srcs[r["src"]][1] += r["d30"]
+        pages[r["page"]][0] += r["d7"]; pages[r["page"]][1] += r["d30"]
+    print("  From video links (7 days / 30 days):" if srcs else "  From video links: none yet (share rehearsalmusic.com/yt, /tiktok, /ig, /fb, /reddit)")
+    for s, (a, b) in sorted(srcs.items(), key=lambda x: -x[1][1]):
+        print(f"    {s:<10} {a:>5} {b:>6}")
+    print("  Top pages (7 days / 30 days):")
+    for p, (a, b) in sorted(pages.items(), key=lambda x: -x[1][1])[:8]:
+        print(f"    {p:<20} {a:>5} {b:>6}")
+PY
+else
+  echo "  Couldn't read visit counts (not set up yet, or wrangler couldn't reach the database)."
+fi
+echo
+echo "Not measured: use of the web app itself (app.rehearsalmusic.com); only rehearsalmusic.com visits are counted."

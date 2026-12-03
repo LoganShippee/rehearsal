@@ -26,6 +26,38 @@ const REDIRECTS = {
   '/it': '/it-whitelisting',
 };
 
+// Short links for promo videos: rehearsalmusic.com/yt lands on the homepage and counts as "yt".
+const PROMO_LINKS = {
+  '/yt': 'yt', '/youtube': 'yt', '/tt': 'tiktok', '/tiktok': 'tiktok',
+  '/ig': 'ig', '/insta': 'ig', '/fb': 'fb', '/reddit': 'reddit',
+};
+const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
+// Only the site's real pages are counted by name; any other path counts as "/other", so made-up
+// addresses can't add rows.
+const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
+  '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting']);
+const BOT_RE =/bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse|facebookexternalhit|embedly/i;
+
+// Visit counting happens here on the server, never in the page, so the site still runs no tracking
+// script and sets no cookie. Only the page, the link source and the day are sent (to
+// api.rehearsalmusic.com/api/visit, which needs the shared VISIT_KEY); nothing about the visitor.
+function countVisit(request, env, ctx, url, res) {
+  if (!env.VISIT_KEY || !ctx || url.hostname !== 'rehearsalmusic.com') return;
+  if (request.method !== 'GET' || !res.ok || !(res.headers.get('Content-Type') || '').includes('text/html')) return;
+  if (BOT_RE.test(request.headers.get('User-Agent') || '')) return;
+  if (/prefetch|prerender/i.test(request.headers.get('Sec-Purpose') || request.headers.get('Purpose') || '')) return;
+  let page = url.pathname.toLowerCase().replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/+$/, '$1');
+  if (!COUNTED_PAGES.has(page)) page = '/other';
+  let src = (url.searchParams.get('src') || '').toLowerCase();
+  if (!PROMO_SOURCES.has(src)) src = '';
+  const api = env.VISIT_API || 'https://api.rehearsalmusic.com';
+  ctx.waitUntil(fetch(`${api}/api/visit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Visit-Key': env.VISIT_KEY },
+    body: JSON.stringify({ page, src }),
+  }).catch(() => { }));
+}
+
 function jsonResponse(obj, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(obj), {
     status,
@@ -164,9 +196,12 @@ async function handleInquiry(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    const promo = PROMO_LINKS[path.replace(/\/+$/, '').toLowerCase()];
+    if (promo) return Response.redirect(`${url.origin}/?src=${promo}`, 302);
 
     if (url.hostname === 'www.rehearsalmusic.com') {
       return Response.redirect(`https://rehearsalmusic.com${path}${url.search}`, 301);
@@ -194,6 +229,7 @@ export default {
     }
 
     const res = await env.ASSETS.fetch(request);
+    countVisit(request, env, ctx, url, res);
     return addSecurityHeaders(res);
   },
 };

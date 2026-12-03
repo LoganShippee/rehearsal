@@ -86,7 +86,7 @@ def rows_for(c, tid):
     """How many rows each table still holds for this teacher (by id naming)."""
     counts = {}
     for (table,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
-        if table in ("rate_limits", "beta_codes"):
+        if table in ("rate_limits", "beta_codes", "visit_counts"):   # hold nothing about any teacher
             continue
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({table})")]
         where = " OR ".join(f"CAST({col} AS TEXT) LIKE ?" for col in cols)

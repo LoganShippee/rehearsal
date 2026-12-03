@@ -28,6 +28,7 @@ import {
   handleStripeWebhook,
   handleRedeemBeta,
 } from './billing.js';
+import { handleVisit } from './visits.js';
 import {
   handleAddStudents,
   handleCreateClass,
@@ -138,6 +139,9 @@ async function route(request, env) {
       billingEnabled,
     }, 200, request, env);
   }
+
+  // ---------- Visit counts from rehearsalmusic.com's own server (see visits.js)
+  if (method === 'POST' && path === '/api/visit') return handleVisit(request, env);
 
   if (method === 'GET' && path === '/privacy') {
     const target = String(env?.PRIVACY_URL || 'https://loganshippee.github.io/rehearsal/privacy.html').trim();

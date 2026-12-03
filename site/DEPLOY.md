@@ -31,6 +31,9 @@ In Cloudflare Pages → `rehearsal-site` → **Settings → Environment variable
 - `FROM_EMAIL` *(Text, optional)* — Defaults to `Rehearsal <noreply@rehearsalmusic.com>`
 - `INQUIRY_TO_EMAIL` *(Text, optional)* — Defaults to `privacy@rehearsalmusic.com`
 
+### Visit counts (`VISIT_KEY`)
+- `VISIT_KEY` *(Secret)*: the same random value set on the homework server (`wrangler secret put VISIT_KEY` in `tools/hw-worker`). With it, the site's server counts page visits (page, promo link source, day; nothing about the visitor) in the homework database's `visit_counts` table. Without it, nothing is counted. No script or cookie is added to any page.
+
 ### Optional R2 Mirror for Installers (`RELEASES_BUCKET`)
 By default, `/dl/<file>` edge-caches and proxies `Rehearsal.zip`, `Rehearsal-Setup.exe`, `Rehearsal-Windows.zip`, `latest.json`, and `latest.json.sig` from GitHub Releases directly from `rehearsalmusic.com` so school networks blocking `github.com` can still download installers. You can optionally bind an R2 bucket named `RELEASES_BUCKET` with objects under `latest/<file>`.
 

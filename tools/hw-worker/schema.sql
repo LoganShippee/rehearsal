@@ -323,3 +323,12 @@ CREATE TABLE IF NOT EXISTS guest_devices (
 );
 
 CREATE INDEX IF NOT EXISTS idx_guest_devices_seen ON guest_devices(class_id, last_seen_at);
+
+-- 0011: daily visit counts for rehearsalmusic.com (day, page, link source). Nothing about the visitor.
+CREATE TABLE IF NOT EXISTS visit_counts (
+  day TEXT NOT NULL,
+  page TEXT NOT NULL,
+  src TEXT NOT NULL DEFAULT '',
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, page, src)
+);
