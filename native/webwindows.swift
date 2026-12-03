@@ -241,6 +241,13 @@ final class WebWindows: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    func refreshForDisplayChange() {
+        for v in views.values {
+            v.needsLayout = true
+            v.needsDisplay = true
+        }
+    }
+
     func removeAll() {
         for v in views.values { (v as? AppMirrorView)?.stop(); v.removeFromSuperview() }
         views.removeAll(); observations.removeAll()

@@ -354,6 +354,25 @@ check('Narrow window: side panel stacks above the stage',
     !/\.hw-free-stage\s*\{\s*height:\s*auto\b/.test(hwCss));
 }
 
+// 16. HDMI / external display sync & immediate Present updates:
+// Mac app disables App Nap, refreshes windows on display/scale changes, and Present actions call tick() right away.
+{
+  const mainSwift = read('native/main.swift') || '';
+  check('web/app.js exposes window.__displayRefresh', /window\.__displayRefresh\s*=/.test(appJs));
+  check('web/app.js calls tick() immediately on class pin, stage tab, agenda step, and signal actions',
+    /^\s*pin:\s*el\s*=>[^\n]*tick\(\)/m.test(appJs) &&
+    /^\s*stage:\s*el\s*=>[^\n]*tick\(\)/m.test(appJs) &&
+    /^\s*'agenda-prev':\s*\(\)\s*=>[^\n]*tick\(\)/m.test(appJs) &&
+    /^\s*'agenda-next':\s*\(\)\s*=>[^\n]*tick\(\)/m.test(appJs) &&
+    /^\s*signal:\s*el\s*=>[^\n]*tick\(\)/m.test(appJs));
+  check('native/main.swift handles App Nap, display/scale changes, and WebContent process resets',
+    mainSwift.includes('beginActivity') &&
+    mainSwift.includes('didChangeScreenParametersNotification') &&
+    mainSwift.includes('windowDidChangeScreen') &&
+    mainSwift.includes('windowDidChangeBackingProperties') &&
+    mainSwift.includes('webViewWebContentProcessDidTerminate'));
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);

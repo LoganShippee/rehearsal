@@ -250,7 +250,10 @@ async function saveNow() {
     catch (e) { toast('Could not save — is the app still running?'); }
   }
 }
-window.__externalUpdate = async client => { if (client === CLIENT) return; await loadData(); render(); };
+function syncPinnedFromSettings() {
+  P.pinned = (S.settings.lastPinned && S.classes.some(c => c.id === S.settings.lastPinned)) ? S.settings.lastPinned : null;
+}
+window.__externalUpdate = async client => { if (client === CLIENT) return; await loadData(); syncPinnedFromSettings(); render(); };
 // Closing or switching away within 350 ms of an edit would lose it, so save right away.
 function flushSave() { if (savePending) saveNow(); }
 window.addEventListener('pagehide', flushSave);
@@ -262,6 +265,7 @@ window.addEventListener('storage', e => {
     const hadPending = savePending;
     clearTimeout(saveTimer); savePending = false;
     S = migrate(JSON.parse(e.newValue));
+    syncPinnedFromSettings();
     render();
     if (hadPending) toast('Updated from another window.');
   } catch { }
@@ -2778,7 +2782,7 @@ const A = {
     renderTimers();
   },
   'timer-x': el => { P.timers = P.timers.filter(t => t.id !== el.dataset.id); renderTimers(); },
-  'overlay-dismiss': () => { if (P.overlay) P.overlay.until = 0; },
+  'overlay-dismiss': () => { if (P.overlay) P.overlay.until = 0; tick(); },
   'music-stop': () => { stopMusic(); renderDock(); },
   'music-stop-ed': () => stopMusic(true),
   pt: el => { const c = currentClass(); if (!c) return; c.points[el.dataset.i].score += Number(el.dataset.d); save(); rerenderTool('points'); },
@@ -2816,12 +2820,12 @@ const A = {
     rs.groups = [...Array(n)].map(() => []); names.forEach((x, i) => rs.groups[i % n].push(x)); rerenderTool('random');
   },
   'sig-col': el => { SIG_COLOR = el.dataset.c || '#3b6cf6'; rerenderTool('signal'); },
-  signal: el => { P.signal = { ...SIGNALS[el.dataset.i] }; rerenderTool('signal'); },
-  'signal-custom': () => { const v = $('#sig-custom')?.value.trim(); if (v) { P.signal = { text: v, color: SIG_COLOR }; rerenderTool('signal'); } },
-  'signal-clear': () => { P.signal = null; rerenderTool('signal'); if (P.companion) tick(); },
-  'agenda-prev': () => { const t = now(), c = context(t); if (c.cls) P.agendaOverride[c.key] = Math.max(0, agendaStep(c, t) - 1); },
-  'agenda-next': () => { const t = now(), c = context(t); if (c.cls) P.agendaOverride[c.key] = Math.min(c.cls.agenda.length - 1, agendaStep(c, t) + 1); },
-  stage: el => { const c = context(now()); if (c.cls) { if ((P.stageSel[c.key] || 'warmup') !== el.dataset.id) stopMusicHosts(); P.stageSel[c.key] = el.dataset.id; } P.stageKey = ''; if (P.groupMenu) { P.groupMenu = null; renderGroupMenu(); } },
+  signal: el => { P.signal = { ...SIGNALS[el.dataset.i] }; rerenderTool('signal'); tick(); },
+  'signal-custom': () => { const v = $('#sig-custom')?.value.trim(); if (v) { P.signal = { text: v, color: SIG_COLOR }; rerenderTool('signal'); tick(); } },
+  'signal-clear': () => { P.signal = null; rerenderTool('signal'); tick(); },
+  'agenda-prev': () => { const t = now(), c = context(t); if (c.cls) P.agendaOverride[c.key] = Math.max(0, agendaStep(c, t) - 1); tick(); },
+  'agenda-next': () => { const t = now(), c = context(t); if (c.cls) P.agendaOverride[c.key] = Math.min(c.cls.agenda.length - 1, agendaStep(c, t) + 1); tick(); },
+  stage: el => { const c = context(now()); if (c.cls) { if ((P.stageSel[c.key] || 'warmup') !== el.dataset.id) stopMusicHosts(); P.stageSel[c.key] = el.dataset.id; } P.stageKey = ''; if (P.groupMenu) { P.groupMenu = null; renderGroupMenu(); } tick(); },
   'stage-back': () => { const r = stageNativeRes(true); if (r) native('webCmd', { id: 'stage-' + r.id, action: 'back' }); },
   'stage-fwd': () => { const r = stageNativeRes(true); if (r) native('webCmd', { id: 'stage-' + r.id, action: 'forward' }); },
   'stage-reload': () => { const r = stageNativeRes(); if (r) native('webCmd', { id: 'stage-' + r.id, action: 'reload' }); P.stageKey = ''; tick(); },
@@ -3423,7 +3427,7 @@ function calibrateSync() {
   timer = setTimeout(() => done(false), (t0 - c.currentTime + (lead + n) * beat + 0.6) * 1000);
 }
 const CHANGE = {
-  pin: el => { P.pinned = el.value || null; S.settings.lastPinned = P.pinned || ''; save(); P.layoutKey = ''; onClassSwitched(); renderDock(); },
+  pin: el => { P.pinned = el.value || null; S.settings.lastPinned = P.pinned || ''; save(); P.layoutKey = ''; onClassSwitched(); renderDock(); tick(); },
   'ink-size': el => { P.ink.size = Number(el.value); },
   'noise-beep': el => { NOISE.beep = el.checked; S.settings.noiseBeep = el.checked; save(); },
   'noise-dyn': el => { S.settings.noiseDyn = el.checked; save(); rerenderTool('noise'); },
@@ -4391,9 +4395,41 @@ document.addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerup', () => { TM_DRAG = null; });
 
+let LOOP_TIMER = 0, LAST_LOOP_AT = 0;
+function runTickLoop() {
+  clearTimeout(LOOP_TIMER);
+  LAST_LOOP_AT = Date.now();
+  try { tick(); } catch (e) { recordAppError('tick: ' + (e?.stack || e)); }
+  const o = clockOff(), toNext = 1000 - ((Date.now() + o) % 1000 + 1000) % 1000;
+  LOOP_TIMER = setTimeout(runTickLoop, Math.min(250, toNext + 8));
+}
+window.__displayRefresh = (resetAudio = true) => {
+  if (resetAudio) AC_NEEDS_RESET = true;
+  if (!S) return;
+  WIN.lastSync = '';
+  WIN.cutSig = '';
+  if (VIEW === 'present' && $('#present')) {
+    runTickLoop();
+    renderDock();
+    fitDock();
+    requestAnimationFrame(() => {
+      if (VIEW === 'present' && S && $('#present')) {
+        syncNative();
+        runTickLoop();
+      }
+    });
+  }
+};
+for (const ev of ['focus', 'resize']) {
+  window.addEventListener(ev, () => { if (S && Date.now() - LAST_LOOP_AT > 500) runTickLoop(); });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S && Date.now() - LAST_LOOP_AT > 500) runTickLoop();
+});
+
 async function boot() {
   await loadData();
-  if (S.settings.lastPinned && S.classes.some(c => c.id === S.settings.lastPinned)) P.pinned = S.settings.lastPinned;
+  syncPinnedFromSettings();
   await loadBrowserFiles();
   // in a browser (iPad): an offline copy of the app, refreshed from the web whenever there's a connection
   if (!IS_NATIVE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
@@ -4408,8 +4444,7 @@ async function boot() {
     else if (!S.settings.tourDone) setTimeout(startTour, 600);
   }
   // tick 4× a second, and right after each of the clock's whole seconds, so the clock and timers change together
-  const loop = () => { try { tick(); } catch (e) { recordAppError('tick: ' + (e?.stack || e)); } const o = clockOff(), toNext = 1000 - ((Date.now() + o) % 1000 + 1000) % 1000; setTimeout(loop, Math.min(250, toNext + 8)); };
-  loop();
+  runTickLoop();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();

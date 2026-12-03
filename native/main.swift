@@ -332,6 +332,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var webViews: [WKWebView] = []
     var webWindows: [ObjectIdentifier: WebWindows] = [:]
     lazy var drive = DriveBrowser()
+    private var displayActivity: NSObjectProtocol?
+    private var screenRefreshWork: DispatchWorkItem?
 
     static func main() {
         let app = NSApplication.shared
@@ -345,6 +347,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         buildMenu()
         relaxThirdPartyCookies()
         watchPresentationOptions()
+        // Keep timers/display updates running reliably while presenting on an external HDMI screen.
+        displayActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Live classroom display, clock, and timers"
+        )
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.refreshAllWindowsForDisplayChange()
+            self.screenRefreshWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.refreshAllWindowsForDisplayChange() }
+            self.screenRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        }
         let web = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
         let up = Updater.shared
         server = LocalServer(webRoot: up.activeWebRoot(bundled: web), dataDir: up.supportDir)
@@ -439,6 +454,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let wv = webViews.remove(at: i)
         webWindows.removeValue(forKey: ObjectIdentifier(wv))?.removeAll()
         wv.configuration.userContentController.removeScriptMessageHandler(forName: "native")
+    }
+
+    func refreshAllWindowsForDisplayChange() {
+        for win in windows { refreshWindowForDisplayChange(win, forceLayoutKick: true) }
+    }
+
+    func refreshWindowForDisplayChange(_ win: NSWindow, forceLayoutKick: Bool = true) {
+        (win as? RehearsalWindow)?.refreshForDisplayChange(forceLayoutKick: forceLayoutKick)
+        if let wv = win.contentView?.subviews.first(where: { $0 is HoleWebView }) as? HoleWebView {
+            webWindows[ObjectIdentifier(wv)]?.refreshForDisplayChange()
+        }
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        refreshWindowForDisplayChange(win, forceLayoutKick: true)
+    }
+
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        refreshWindowForDisplayChange(win, forceLayoutKick: true)
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win.occlusionState.contains(.visible) else { return }
+        refreshWindowForDisplayChange(win, forceLayoutKick: false)
     }
 
     // MARK: JS bridge
@@ -779,6 +820,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             return decisionHandler(.cancel)
         }
         decisionHandler(.allow)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
     }
 
     // MARK: Menu

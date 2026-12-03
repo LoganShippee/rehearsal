@@ -135,6 +135,30 @@ final class RehearsalWindow: NSWindow {
         setSafeTop(top)
     }
 
+    /// Re-fit and repaint when moved to an HDMI display or when screen parameters/scaling change.
+    func refreshForDisplayChange(forceLayoutKick: Bool = true) {
+        if isCovering, let s = self.screen ?? NSScreen.main {
+            if frame != s.frame { setFrame(s.frame, display: true, animate: false) }
+            refreshSafeTop()
+        } else if isCompanion, let s = self.screen ?? NSScreen.main {
+            let vf = s.visibleFrame
+            var nf = frame
+            nf.origin.x = min(max(nf.origin.x, vf.minX), max(vf.minX, vf.maxX - nf.width))
+            nf.origin.y = min(max(nf.origin.y, vf.minY), max(vf.minY, vf.maxY - nf.height))
+            if nf != frame { setFrame(nf, display: true, animate: false) }
+        }
+        guard let wv = contentView?.subviews.first(where: { $0 is HoleWebView }) as? HoleWebView else { return }
+        if forceLayoutKick, let b = contentView?.bounds, b.width > 2, b.height > 2 {
+            // Nudge WebKit's layer tree so a Retina -> 1080p HDMI display switch commits a fresh backing store.
+            wv.frame = NSRect(x: 0, y: 0, width: b.width, height: b.height - 1)
+            wv.frame = b
+            wv.needsLayout = true
+            wv.layoutSubtreeIfNeeded()
+        }
+        wv.needsDisplay = true
+        wv.evaluateJavaScript("window.__displayRefresh && window.__displayRefresh(\(forceLayoutKick ? "true" : "false"))")
+    }
+
     /// Tells the page how much space to leave at the top.
     private func setSafeTop(_ px: CGFloat) {
         let wv = contentView?.subviews.first(where: { $0 is HoleWebView }) as? WKWebView
