@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   tests:
-    runs-on: macos-latest
+    # Intel Mac: GitHub's Apple-chip Macs (macos-latest) are short on capacity and left this job
+    # queued until it timed out ("not acquired by Runner"). JavaScriptCore is the same on both.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
