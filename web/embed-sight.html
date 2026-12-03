@@ -16,7 +16,7 @@
   html, body { margin: 0; height: 100%; background: #ffffff; color: #1d2330; overflow: hidden; }
   #demo { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #ffffff; }
   #demo-host { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #ffffff; }
-  #demo-host .sr-host { position: absolute; inset: 0; background: #ffffff; --surface: #ffffff; --card: #ffffff; --text: #1d2330; }
+  #demo-host .sr-host { position: absolute; inset: 0; background: #ffffff; --surface: #ffffff; --card: #ffffff; --text: #1d2330; --line: #e3e6ec; }
   #demo-host .sr { height: 100%; }
   /* The staff scrolls inside its own box when the iframe is short. */
   #demo-host .sr-staff { overflow: auto; }
@@ -31,15 +31,13 @@
   /* The whole interface is shown, as in the free app. Controls that need the free app are greyed out and can't be used
      (the engine is untouched; this page only dims them and switches them off). */
   .sr .demo-grey { opacity: .42 !important; filter: grayscale(1); pointer-events: none !important; cursor: not-allowed; user-select: none; }
-  /* Download call to action laid over the settings panel */
-  .sr .sr-settings { position: relative; }
-  .sr .demo-cta { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; width: min(700px, 94%); display: flex; align-items: center; gap: 14px;
-    background: #ffffff; border: 1px solid #c6d4ea; border-radius: 14px; padding: 10px 14px 10px 18px; box-shadow: 0 8px 24px rgba(20, 33, 61, .22); pointer-events: auto; }
-  .sr .demo-cta .t { flex: 1; min-width: 0; }
-  .sr .demo-cta b { display: block; font-size: 15px; color: #14213d; }
-  .sr .demo-cta span { display: block; font-size: 13px; color: #46546b; line-height: 1.3; margin-top: 2px; }
-  @media (max-width: 560px) { .sr .demo-cta { flex-direction: column; text-align: center; } }
-  .sr .demo-cta a { display: inline-block; flex: none; background: #1565c0; color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 9px 18px; border-radius: 999px; white-space: nowrap; }
+  /* Download call to action inside the right settings drawer */
+  .sr .demo-cta { position: sticky; bottom: 0; z-index: 5; width: auto; margin-top: auto; display: flex; flex-direction: column; text-align: center; align-items: center; gap: 8px;
+    background: #ffffff; border: 1px solid #c6d4ea; border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(20, 33, 61, .22); pointer-events: auto; }
+  .sr .demo-cta .t { min-width: 0; }
+  .sr .demo-cta b { display: block; font-size: 14px; color: #14213d; }
+  .sr .demo-cta span { display: block; font-size: 12.5px; color: #46546b; line-height: 1.35; margin-top: 2px; }
+  .sr .demo-cta a { display: inline-block; flex: none; background: #1565c0; color: #fff; text-decoration: none; font-weight: 700; font-size: 13.5px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; }
   .sr .demo-cta a:hover { background: #0f4f99; }
 </style>
 </head>

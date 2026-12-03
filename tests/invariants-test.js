@@ -340,6 +340,20 @@ check('Narrow window: side panel stacks above the stage',
     swJs.includes("caches.keys().then"));
 }
 
+// 15. Notation UI layout contracts across hw.html, embed-sight.html, and embed-score.html:
+// all three must load notation-ui.css (so .sr-body-wrap / .sp-body-wrap fill their stage), and
+// .hw-free-stage must never fall back to height: auto (which collapses .sr-body-wrap to 0px).
+{
+  const hwCss = read('web/hw.css') || '';
+  for (const page of ['web/hw.html', 'web/embed-sight.html', 'web/embed-score.html']) {
+    const html = read(page) || '';
+    check(`${page} loads notation-ui.css`, /<link[^>]+href="notation-ui\.css"/.test(html));
+  }
+  check('web/hw.css keeps .hw-free-stage sized (not height: auto)',
+    /\.hw-stage\.hw-free-stage\s*\{[^}]*height:\s*clamp\(/.test(hwCss) &&
+    !/\.hw-free-stage\s*\{\s*height:\s*auto\b/.test(hwCss));
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);

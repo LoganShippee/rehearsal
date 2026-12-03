@@ -6,10 +6,16 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Rehearsal Score Playback Demo</title>
 <link rel="stylesheet" href="styles.css?v=12">
-<link rel="stylesheet" href="hw.css?v=16">
+<link rel="stylesheet" href="notation-ui.css">
+<link rel="stylesheet" href="hw.css?v=17">
 <style>
-  html, body { height: 100%; margin: 0; }
-  body.hw-page { height: 100%; min-height: 0; overflow: hidden; background: #fff; color: #182235; display: flex; flex-direction: column; }
+  /* Always light: this page sits inside a light marketing site. */
+  html, body { height: 100%; margin: 0; color-scheme: light; }
+  html body.hw-page {
+    height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+    --bg: #fff; --surface: #fff; --card: #fff; --text: #182235; --muted: #5a6578; --line: #dce2ec; --accent: #2563eb;
+    background: #fff; color: #182235;
+  }
   .emb-opts { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 14px; border-bottom: 1px solid #dce2ec; background: #f7f9fc; font-size: 14px; }
   .emb-opts label { display: inline-flex; align-items: center; gap: 6px; }
   .emb-opts select { font: inherit; }

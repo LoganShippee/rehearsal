@@ -1078,12 +1078,9 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
 .hw-free [data-sr="print"],
 .hw-free [data-sr="grrecent"],
 .hw-free .gr-strict-wrap { display: none !important; }   /* students always grade at Standard */
-/* Settings opens full height above the music (no small scrolling box); the music keeps a steady size */
-.hw-free-stage { height: auto; min-height: 0; }
-.hw-free-stage .sr-host { position: static; inset: auto; }
-.hw-free .sr { height: auto; max-height: none; overflow: visible; }
-.hw-free .sr-settings { max-height: none; overflow: visible; }
-.hw-free .sr-staff { flex: none; height: max(340px, 52vh); }
+/* Free Sight Reading practice: give the stage a steady viewport height (like Score Practice)
+   so .sr-body-wrap fills it cleanly and the right Settings drawer scrolls without squishing the music. */
+.hw-stage.hw-free-stage { height: clamp(480px, calc(100vh - 180px), 780px); min-height: 440px; }
 
 .hw-empty-card {
   grid-column: 1 / -1;

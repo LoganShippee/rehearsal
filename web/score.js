@@ -1341,7 +1341,7 @@ function mountScore(host, st, onChange0, key) {
       <span class="tb-div" data-subgrp="playhead" aria-hidden="true"></span>
       <span class="tb-lbl" data-subgrp="playhead">Playhead</span>${BAR.playhead()}
       <span class="sr-sp"></span>
-      <span class="tb-lbl" data-subgrp="zoom">Zoom</span>${BAR.zoom()}<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>
+      <span class="tb-lbl" data-subgrp="zoom">Zoom</span>${BAR.zoom()}${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}
     </div>`;
   root.innerHTML = `${spBarHTML()}
     <div class="sp-custom" hidden></div>

@@ -320,12 +320,112 @@ async function runFlow3WindowIsolation(browser, baseUrl) {
   console.log('  PASS Flow 3');
 }
 
+async function runFlow4HomeworkAndEmbeds(browser, baseUrl) {
+  console.log('Flow 4: Homework Free Sight Reading, assignments, and embed notation layouts…');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });
+
+  const boxInfo = sel => page.evaluate(s => {
+    const el = document.querySelector(s);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), svgs: el.querySelectorAll('svg').length, hidden: el.hidden };
+  }, sel);
+
+  // 1. Free Sight Reading Practice (desktop + narrow viewport)
+  await page.goto(`${baseUrl}/hw.html?demo=1&auto=1`, { waitUntil: 'networkidle' });
+  await page.locator('#hw-practice-sr').click();
+  await page.waitForSelector('.sr-staff svg', { timeout: 10000 });
+  await page.waitForTimeout(250);
+
+  const freeWrap = await boxInfo('.sr-body-wrap');
+  const freeStaff = await boxInfo('.sr-staff');
+  assert.ok(freeWrap && freeWrap.h >= 250, `Free SR .sr-body-wrap collapsed: ${JSON.stringify(freeWrap)}`);
+  assert.ok(freeStaff && freeStaff.h >= 250 && freeStaff.svgs >= 1, `Free SR .sr-staff missing notation: ${JSON.stringify(freeStaff)}`);
+  assert.equal(await page.locator('.sr-fs-btn').count(), 0, 'Fullscreen button should be hidden when notation-fs.js is absent');
+  const overflowDesktop = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  assert.equal(overflowDesktop, false, 'Free SR desktop has horizontal overflow');
+
+  await page.locator('.sr-top [data-sr="settings"]').click();
+  await page.waitForTimeout(200);
+  const freeSettings = await boxInfo('.sr-settings');
+  const freeStaffWithSettings = await boxInfo('.sr-staff');
+  assert.ok(freeSettings && !freeSettings.hidden && freeSettings.h >= 200, `Free SR .sr-settings collapsed: ${JSON.stringify(freeSettings)}`);
+  assert.ok(freeStaffWithSettings && freeStaffWithSettings.h >= 200, `Free SR .sr-staff squished with Settings open: ${JSON.stringify(freeStaffWithSettings)}`);
+
+  await page.setViewportSize({ width: 760, height: 700 });
+  await page.waitForTimeout(200);
+  const narrowStaff = await boxInfo('.sr-staff');
+  const narrowSettings = await boxInfo('.sr-settings');
+  assert.ok(narrowStaff && narrowStaff.h >= 200, `Free SR narrow .sr-staff collapsed: ${JSON.stringify(narrowStaff)}`);
+  assert.ok(narrowSettings && !narrowSettings.hidden && narrowSettings.h >= 200, `Free SR narrow .sr-settings collapsed: ${JSON.stringify(narrowSettings)}`);
+  const overflowNarrow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  assert.equal(overflowNarrow, false, 'Free SR narrow viewport has horizontal overflow');
+
+  // 2. Sample class Sight Reading & Score Practice assignments
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('#hw-back-list').click();
+  await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
+  const cardCount = await page.locator('.hw-asgn-card [data-open-asgn]').count();
+  let sawSightAsgn = false, sawScoreAsgn = false;
+  for (let i = 0; i < cardCount && (!sawSightAsgn || !sawScoreAsgn); i++) {
+    await page.locator('.hw-asgn-card [data-open-asgn]').nth(i).click();
+    await page.waitForSelector('#hw-runner-wrap:not([hidden])', { timeout: 5000 });
+    await page.waitForTimeout(700);
+    const sr = await boxInfo('.sr-staff');
+    const sp = await boxInfo('.sp-score');
+    const cover = await boxInfo('#hw-study-cover');
+    if (cover) {
+      assert.ok(cover.h >= 200, `True Sight-Read cover collapsed: ${JSON.stringify(cover)}`);
+    } else if (sr && sr.svgs >= 1) {
+      assert.ok(sr.h >= 200, `Sight assignment .sr-staff collapsed: ${JSON.stringify(sr)}`);
+      sawSightAsgn = true;
+    } else if (sp && sp.svgs >= 1) {
+      assert.ok(sp.h >= 200, `Score assignment .sp-score collapsed: ${JSON.stringify(sp)}`);
+      sawScoreAsgn = true;
+    }
+    await page.locator('#hw-back-list').click();
+    await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
+  }
+  assert.equal(sawSightAsgn, true, 'Expected at least one Sight Reading assignment in sample class');
+  assert.equal(sawScoreAsgn, true, 'Expected at least one Score Practice assignment in sample class');
+
+  // 3. embed-sight.html and embed-score.html
+  await page.goto(`${baseUrl}/embed-sight.html`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.sr-staff svg', { timeout: 10000 });
+  const embSight = await boxInfo('.sr-staff');
+  assert.ok(embSight && embSight.h >= 200 && embSight.svgs >= 1, `embed-sight .sr-staff broken: ${JSON.stringify(embSight)}`);
+  assert.equal(await page.locator('.sr-fs-btn').count(), 0, 'embed-sight should not render .sr-fs-btn');
+  await page.locator('.sr-top [data-sr="settings"]').click();
+  await page.waitForTimeout(200);
+  const embSightSettings = await boxInfo('.sr-settings');
+  assert.ok(embSightSettings && !embSightSettings.hidden && embSightSettings.h >= 200, `embed-sight .sr-settings broken: ${JSON.stringify(embSightSettings)}`);
+
+  await page.goto(`${baseUrl}/embed-score.html`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.sp-score svg', { timeout: 10000 });
+  const embScore = await boxInfo('.sp-score');
+  assert.ok(embScore && embScore.h >= 200 && embScore.svgs >= 1, `embed-score .sp-score broken: ${JSON.stringify(embScore)}`);
+  assert.equal(await page.locator('.sp-fs-btn').count(), 0, 'embed-score should not render .sp-fs-btn');
+  await page.locator('[data-sp="settings"]').click();
+  await page.waitForTimeout(200);
+  const embScoreSettings = await boxInfo('.sp-settings');
+  assert.ok(embScoreSettings && !embScoreSettings.hidden && embScoreSettings.h >= 200, `embed-score .sp-settings broken: ${JSON.stringify(embScoreSettings)}`);
+
+  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 4: ${errors.join(' | ')}`);
+  await ctx.close();
+  console.log('  PASS Flow 4');
+}
+
 const { server, url } = await startServer();
 const browser = await webkit.launch();
 try {
   await runFlow1CleanBoot(browser, url);
   await runFlow2TextEditor(browser, url);
   await runFlow3WindowIsolation(browser, url);
+  await runFlow4HomeworkAndEmbeds(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
