@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rehearsal — Schools and privacy note</title>
-<meta name="description" content="What Rehearsal collects, what Online Homework stores, where it lives and for how long. A plain privacy note for district reviewers.">
+<meta name="description" content="What Rehearsal collects, what Online Homework stores, where it lives and for how long. A plain privacy note for schools.">
 <link rel="icon" href="img/favicon.ico" sizes="any">
 <link rel="canonical" href="https://rehearsalmusic.com/schools">
 <meta property="og:type" content="website">
@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://rehearsalmusic.com/schools">
 <meta property="og:image" content="https://rehearsalmusic.com/img/screens/layout.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
   <header class="site-header">
@@ -21,15 +21,15 @@
       <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
       <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
       <nav class="nav-links" id="site-nav" aria-label="Main navigation">
-        <a href="index.html#minutes">Tools</a>
+        <a href="index.html#features">Features</a>
+        <a href="index.html#try">Try it</a>
         <a href="homework.html">Homework</a>
         <a href="pricing.html">Pricing</a>
-        <a href="schools.html">Schools &amp; Privacy</a>
         <a href="faq.html">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <a class="btn primary sm" href="download.html">Download</a>
-        <a class="btn sm" href="https://app.rehearsalmusic.com/">Open web version</a>
+        <a class="btn sm" href="download.html">Mac &amp; Windows</a>
+        <a class="btn primary sm" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
       </div>
     </div>
   </header>
@@ -38,8 +38,8 @@
     <section class="page-hero">
       <div class="wrap">
         <h1>Schools and privacy note</h1>
-        <p class="hero-sub">Written for district reviewers. It says what Rehearsal collects, where it is kept and how to delete it. If you need a form signed or a purchase order set up, <a href="#contact">use the contact card below</a>.</p>
-        <p class="muted">Also: the <a href="privacy.html">full privacy policy</a>, a <a href="privacy-sdpc.html">one-page student data summary</a> and an <a href="it-whitelisting.html">IT setup sheet</a>.</p>
+        <p class="hero-sub">A plain summary you can hand to your school if anyone asks what Rehearsal stores, where it lives, or how to set up a purchase order. <a href="#contact">Use the form below</a> if you need a signature or quote.</p>
+        <p class="muted">Also available: <a href="privacy.html">full privacy policy</a>, <a href="privacy-sdpc.html">one-page student data summary</a>, and <a href="it-whitelisting.html">IT setup sheet</a>.</p>
       </div>
     </section>
 
@@ -49,16 +49,16 @@
           <h2>What the classroom app collects: nothing</h2>
         </div>
         <ul class="check-list">
-          <li>No account or login to teach in the Mac and Windows apps. Your classes, schedules and files stay on your device. The web version asks teachers to sign in (Google or an email code) and backs up settings, classes, schedules and events to their teacher account; library files (scores, PDFs, recordings) stay in the browser. It keeps working offline from a saved copy.</li>
+          <li>No account or login to teach in the Mac and Windows apps. Your classes, schedules and files stay on your device. The web version asks teachers to sign in (Google or an email code) and backs up settings, classes, schedules and events to their teacher account; library files (scores, PDFs, recordings) stay in the browser.</li>
           <li>No ads, no analytics or tracking scripts, and no sale of data.</li>
-          <li>It works offline: display, tuner, metronome, sight reading, score practice and grading.</li>
+          <li>The Mac and Windows apps work offline for display, tuner, metronome, sight reading, worksheets, score practice and grading.</li>
           <li>It needs the internet only for Online Homework, YouTube, Google Drive and update checks.</li>
           <li>There is no automatic crash reporting. If a teacher chooses to send a bug report, they see the screenshot first and approve it before it is sent.</li>
         </ul>
       </div>
     </section>
 
-    <section class="section" id="stores" style="background:var(--sky-soft)">
+    <section class="section sky" id="stores">
       <div class="wrap">
         <div class="section-head">
           <h2>What Online Homework stores</h2>
@@ -101,7 +101,7 @@
       </div>
     </section>
 
-    <section class="section" id="third-parties" style="background:var(--sky-soft)">
+    <section class="section sky" id="third-parties">
       <div class="wrap">
         <div class="section-head">
           <h2>Third-party services</h2>
@@ -145,7 +145,7 @@
       </div>
     </section>
 
-    <section class="section" id="contact" style="background:var(--sky-soft)">
+    <section class="section sky" id="contact">
       <div class="wrap">
         <div class="section-head">
           <h2>Purchase orders, W-9 and data agreements</h2>
@@ -153,52 +153,52 @@
         </div>
         <div class="card">
           <form id="inquiry-form" novalidate>
-              <div class="form-grid">
-                <div class="fld">
-                  <label for="inq-name">Name *</label>
-                  <input id="inq-name" name="name" type="text" required placeholder="Ms. Rivera">
-                </div>
-                <div class="fld">
-                  <label for="inq-email">School Email *</label>
-                  <input id="inq-email" name="email" type="email" required placeholder="rivera@district.edu">
-                </div>
-                <div class="fld">
-                  <label for="inq-school">School / District</label>
-                  <input id="inq-school" name="school" type="text" placeholder="Lincoln High School">
-                </div>
-                <div class="fld">
-                  <label for="inq-kind">Topic</label>
-                  <select id="inq-kind" name="kind">
-                    <option value="po">School Purchase Order Quote</option>
-                    <option value="dpa">District Privacy / SDPC / IT Review</option>
-                    <option value="question">General Question</option>
-                  </select>
-                </div>
-                <div class="fld full">
-                  <label for="inq-msg">Details</label>
-                  <textarea id="inq-msg" name="message" rows="2" placeholder="Number of teachers, PO timeline, or IT questions..."></textarea>
-                </div>
-                <div class="hp-field" aria-hidden="true">
-                  <input name="website" type="text" tabindex="-1" autocomplete="off">
-                </div>
+            <div class="form-grid">
+              <div class="fld">
+                <label for="inq-name">Name *</label>
+                <input id="inq-name" name="name" type="text" required placeholder="Ms. Rivera">
               </div>
-              <div style="margin-top:12px">
-                <button type="submit" class="btn primary" id="inquiry-submit">Send Request</button>
+              <div class="fld">
+                <label for="inq-email">School Email *</label>
+                <input id="inq-email" name="email" type="email" required placeholder="rivera@district.edu">
               </div>
-              <div class="form-status" id="inquiry-status" role="status" aria-live="polite"></div>
-            </form>
+              <div class="fld">
+                <label for="inq-school">School / District</label>
+                <input id="inq-school" name="school" type="text" placeholder="Lincoln High School">
+              </div>
+              <div class="fld">
+                <label for="inq-kind">Topic</label>
+                <select id="inq-kind" name="kind">
+                  <option value="po">School Purchase Order Quote</option>
+                  <option value="dpa">District Privacy / SDPC / IT Review</option>
+                  <option value="question">General Question</option>
+                </select>
+              </div>
+              <div class="fld full">
+                <label for="inq-msg">Details</label>
+                <textarea id="inq-msg" name="message" rows="2" placeholder="Number of teachers, PO timeline, or questions..."></textarea>
+              </div>
+              <div class="hp-field" aria-hidden="true">
+                <input name="website" type="text" tabindex="-1" autocomplete="off">
+              </div>
+            </div>
+            <div style="margin-top:12px">
+              <button type="submit" class="btn primary" id="inquiry-submit">Send Request</button>
+            </div>
+            <div class="form-status" id="inquiry-status" role="status" aria-live="polite"></div>
+          </form>
         </div>
       </div>
     </section>
-
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-row">
       <span>© 2026 Rehearsal · rehearsalmusic.com</span>
       <nav class="footer-links" aria-label="Footer navigation">
-        <a href="download.html">Download</a>
-        <a href="https://app.rehearsalmusic.com/">Open web version</a>
+        <a href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+        <a href="index.html#try">Try the demos</a>
+        <a href="download.html">Mac &amp; Windows</a>
         <a href="homework.html">Online Homework</a>
         <a href="pricing.html">Pricing</a>
         <a href="devices.html">Supported devices</a>
@@ -209,7 +209,7 @@
       </nav>
     </div>
   </footer>
-  
-  <script src="site.js?v=7"></script>
+
+  <script src="site.js?v=8"></script>
 </body>
 </html>

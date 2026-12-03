@@ -99,9 +99,73 @@
     });
   }
 
+  function setupLightbox() {
+    const imgs = document.querySelectorAll('img[data-zoom]');
+    if (!imgs.length) return;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'lightbox-backdrop';
+    backdrop.hidden = true;
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-label', 'Enlarged screenshot');
+    backdrop.innerHTML =
+      '<div class="lightbox-dialog">' +
+        '<div class="lightbox-head">' +
+          '<span class="lightbox-caption"></span>' +
+          '<button type="button" class="lightbox-close" aria-label="Close enlarged image">✕ Close</button>' +
+        '</div>' +
+        '<img class="lightbox-img" src="" alt="">' +
+      '</div>';
+    document.body.appendChild(backdrop);
+
+    const modalImg = backdrop.querySelector('.lightbox-img');
+    const modalCap = backdrop.querySelector('.lightbox-caption');
+    const closeBtn = backdrop.querySelector('.lightbox-close');
+    let lastFocus = null;
+
+    function open(img) {
+      lastFocus = document.activeElement;
+      modalImg.src = img.currentSrc || img.src;
+      modalImg.alt = img.alt || '';
+      modalCap.textContent = img.getAttribute('data-zoom-caption') || img.alt || '';
+      backdrop.hidden = false;
+      closeBtn.focus();
+    }
+
+    function close() {
+      if (backdrop.hidden) return;
+      backdrop.hidden = true;
+      modalImg.src = '';
+      if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+    }
+
+    imgs.forEach(img => {
+      img.setAttribute('tabindex', '0');
+      img.setAttribute('role', 'button');
+      img.setAttribute('title', 'Click to enlarge');
+      img.addEventListener('click', () => open(img));
+      img.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open(img);
+        }
+      });
+    });
+
+    closeBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', e => {
+      if (e.target === backdrop) close();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !backdrop.hidden) close();
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     setupMobileNav();
     applyDownloadUrls();
     setupInquiryForm();
+    setupLightbox();
   });
 })();
