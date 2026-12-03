@@ -1,0 +1,411 @@
+'use strict';
+/* Worksheets on paper. WS.print.paper(box, { title, instructions, sheet }) shows the print options (one or two
+   versions, answer key, name line) above a preview of the pages, and Print… opens the print window,
+   where "Save as PDF" makes a PDF.
+   WS.print.copyImage(question) puts one question (words, staff and choices) on the clipboard as a picture,
+   for pasting into Google Docs, Slides or Word. It answers with a message to show the teacher. */
+var WS = globalThis.WS || (globalThis.WS = {});
+
+WS.print = (() => {
+  const esc = s => WS.esc(s);
+  const LETTER = i => String.fromCharCode(65 + i);
+  const answerOf = q => (q.type === 'choice' ? LETTER(q.answer) + '. ' + q.options[q.answer] : q.answer);
+
+  // Version B of a sheet shuffles choices on the teacher's own MCQ blocks, even when mixed with question sets.
+  function version(sheet, v) {
+    const qs = WS.expand(sheet, 'print-' + v);
+    if (v === 'A') return qs;
+    const genIds = new Set((sheet.blocks || []).filter(b => b.type === 'gen').map(b => b.id));
+    return qs.map(q => {
+      if (q.type !== 'choice' || genIds.has(String(q.id).split('.')[0])) return q;
+      const order = WS.rng('B:' + q.id).shuffle(q.options.map((_, i) => i));
+      return Object.assign({}, q, { options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) });
+    });
+  }
+
+  // ---------- the teacher's layout: { cols, space, size, fit, order: [question number from 0, or a text box's
+  // key 't1'], width: { n: 'wide'|'half' }, brk: [n], fs: { n: size step }, texts: { t1: 'words' }, restart: [n] }
+  // Question numbers are positions in the sheet, so one layout fits both versions and survives a new set.
+  // Anything that no longer fits (a question removed) is dropped, and new questions go at the end.
+  // Text boxes (directions, a section heading) are the teacher's own words placed among the questions.
+  const isText = k => typeof k === 'string' && /^t\d+$/.test(k);
+  const keyOf = s => isText(s) ? s : Number(s);   // a data-k attribute back to an order entry
+  function layoutFor(L, n) {
+    L = L || {};
+    const texts = {}; Object.keys(L.texts || {}).filter(isText).slice(0, 30).forEach(k => { texts[k] = String(L.texts[k]).slice(0, 1000); });
+    const ok = k => (Number.isInteger(k) && k >= 0 && k < n) || (isText(k) && texts[k] !== undefined);
+    const order = [...new Set((L.order || []).filter(ok))];
+    for (let k = 0; k < n; k++) if (!order.includes(k)) order.push(k);
+    const width = {}; Object.keys(L.width || {}).forEach(k => { if (ok(keyOf(k))) width[k] = L.width[k]; });
+    const fs = {}; Object.keys(L.fs || {}).forEach(k => { if (ok(keyOf(k)) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
+    return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
+      size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
+      restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
+      ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false };
+  }
+  // Each question's printed number. Numbering starts again at 1 on any question the teacher marked
+  // (a new section such as "Part B"), and the answer key uses the same numbers.
+  function numbering(L, qs) {
+    const num = {}; let n = 0;
+    L.order.forEach(k => { if (!isText(k) && qs[k]) num[k] = L.restart.includes(k) ? (n = 1) : ++n; });
+    return num;
+  }
+  const SPACE = { none: 'Little', some: 'Some', lots: 'Lots' };
+  // How wide questions are unless one is set on its own: picked by length, all in a column, or all across.
+  const FIT = { auto: 'Automatic', half: 'All in columns', wide: 'All full width' };
+  // Text size for the whole sheet, and one question's size next to it (as a step, so it follows the sheet's size).
+  const SIZE = { small: ['Small', '10pt'], normal: ['Normal', '12pt'], large: ['Large', '14pt'], huge: ['Extra large', '17pt'] };
+  const STEP = { '-2': '75%', '-1': '87%', 1: '115%', 2: '135%', 3: '160%' };
+  // Short questions (a few notes, short answers) sit side by side unless the teacher says otherwise.
+  const autoWide = q => (q.notation && (q.notation.notes || []).length > 3) || String(q.prompt).length > 60 || (q.options || []).join('').length > 24;
+  const isWide = (q, k, L) => L.cols === 1 || (L.width[k] ? L.width[k] === 'wide' : L.fit === 'auto' ? autoWide(q) : L.fit === 'wide');
+
+  // The buttons a question or text box shows when pointed at: the quick ones in a row, the rest in a ⋯ menu
+  // so the row stays short. at = its place among everything on the sheet.
+  function toolsHTML(k, at, count, L, wide) {
+    const step = Number(L.fs[k] || 0), b = (l, label, on = true, aria = '') => `<button type="button" data-l="${l}" ${on ? '' : 'disabled'}${aria ? ` aria-label="${aria}" title="${aria}"` : ''}>${label}</button>`;
+    const more = (L.cols > 1 ? b('width', wide ? 'Make half width' : 'Make full width') : '') +
+      (at ? b('brk', L.brk.includes(k) ? 'No new page here' : 'Start a new page here') : '') +
+      (at && !isText(k) ? b('restart', L.restart.includes(k) ? 'Keep counting from before' : 'Restart numbers at 1 here') : '') +
+      (isText(k) ? b('del-text', 'Remove this text') : b('add-text', 'Add text above'));
+    return '<span class="wsp-tools">' + b('up', '↑', at > 0, 'Move earlier') + b('down', '↓', at < count - 1, 'Move later') +
+      b('smaller', 'A−', !!STEP[step - 1] || step === 1, 'Smaller text') + b('bigger', 'A+', !!STEP[step + 1] || step === -1, 'Bigger text') +
+      b('more', '⋯', true, 'More choices') + `<span class="wsp-more" hidden>${more}</span></span>`;
+  }
+  const sizeStyle = (L, k) => L.fs[k] ? ` style="font-size: ${STEP[L.fs[k]]}"` : '';
+  // num = the question's printed number (text boxes don't take one).
+  function questionHTML(q, num, k, v, L, edit, at, count) {
+    let ans;
+    if (q.type === 'choice') ans = '<div class="wsp-choices">' + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
+    else ans = '<div class="wsp-line">Answer: <span></span></div>';
+    const wide = isWide(q, k, L);
+    // A lesson prints full width above the question it opens (it moves with that question).
+    // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
+    const lesson = q.lead ? `<li class="wsp-lesson">${WS.lessonHTML(q.lead, v + '-' + k, 'ws-lesson')}</li>` : '';
+    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
+  }
+  // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
+  // On the preview it's typed into right on the page.
+  function textHTML(k, L, edit, at, count) {
+    const wide = L.cols === 1 || (L.width[k] ? L.width[k] === 'wide' : L.fit !== 'half');
+    return `<li class="wsp-q wsp-text${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-tb"${edit ? ` contenteditable="plaintext-only" data-tb="${k}" data-ph="Type here: directions, a heading, a word bank…"` : ''}>${esc(L.texts[k])}</div></li>`;
+  }
+
+  // One version's pages: the questions in the teacher's order, starting a new page wherever they asked.
+  function sheetHTML(o, qs, label, v, L) {
+    // An empty text box isn't printed, but a "new page" mark it carries still starts the page at what follows.
+    const items = [], brk = new Set();
+    let carry = false;
+    L.order.forEach(k => {
+      const shown = isText(k) ? o.edit || L.texts[k].trim() : qs[k];
+      if (!shown) { carry = carry || L.brk.includes(k); return; }
+      if (carry || L.brk.includes(k)) brk.add(k);
+      carry = false; items.push(k);
+    });
+    const pages = [[]];
+    const num = numbering(L, qs);
+    items.forEach((k, at) => { if (at && brk.has(k)) pages.push([]); pages[pages.length - 1].push([k, at, isText(k) ? 0 : num[k]]); });
+    const one = ([k, at, n]) => isText(k) ? textHTML(k, L, o.edit, at, items.length) : questionHTML(qs[k], n, k, v, L, o.edit, at, items.length);
+    const list = items => `<ol class="wsp-qs wsp-space-${L.space}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${items.map(one).join('')}</ol>`;
+    return pages.map((items, p) => `<section class="wsp-page">${p ? '' : `
+      <header class="wsp-head"><h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
+        ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
+        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}</header>`}${list(items)}</section>`).join('');
+  }
+  // The key is numbered like the sheet; where numbering starts again, a gap marks the new section.
+  function keyHTML(o, qs, label, L) {
+    const num = numbering(L, qs);
+    return `<section class="wsp-page wsp-key"><h1>${esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
+    <ol>${L.order.filter(k => !isText(k) && qs[k]).map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(answerOf(qs[k])))}</li>`).join('')}</ol></section>`;
+  }
+
+  // The printed pages, built into `area` (the print area, or the paper preview).
+  function build(area, o) {
+    const versions = o.ab ? ['A', 'B'] : ['A'], sets = versions.map(v => version(o.sheet, v));
+    const L = layoutFor(o.layout, sets[0].length);
+    area.innerHTML = sets.map((qs, v) => sheetHTML(o, qs, o.ab ? versions[v] : '', v, L)).join('') +
+      (o.key ? sets.map((qs, v) => keyHTML(o, qs, o.ab ? versions[v] : '', L)).join('') : '');
+    // Staves are drawn after the page is in place, as wide as their column. Then each is trimmed to what's
+    // drawn, so every staff prints at the same size.
+    area.querySelectorAll('.wsp-staff').forEach(el => {
+      WS.draw(el, sets[el.dataset.v][el.dataset.k].notation, { width: el.closest('.wide') ? 620 : L.cols === 2 ? 400 : 300 });
+      trim(el.querySelector('svg'));
+    });
+    WS.drawLessons(area, key => { const [v, k] = key.split('-'); return sets[v] && sets[v][k] && sets[v][k].lead; }, 620);
+    area.querySelectorAll('.wsp-lesson svg').forEach(trim);
+    paginate(area);
+  }
+  // The pages are split here rather than by the print window, so the preview shows exactly what prints:
+  // whatever runs past the bottom of a sheet moves onto a new one right after it.
+  const PAGE_H = 10 * 96;   // letter paper less the half-inch margins, in CSS pixels
+  function paginate(area) {
+    area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => { let p = page; while (p) p = overflow(p); });
+  }
+  function overflow(page) {
+    const ol = page.querySelector('.wsp-qs'), lis = ol ? [...ol.children] : [];
+    const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
+    let cut = lis.findIndex((li, i) => i && li.getBoundingClientRect().bottom - top > PAGE_H);
+    if (cut < 1) return null;   // fits (or one question taller than a sheet, which can't be helped)
+    while (cut > 1 && lis[cut - 1].classList.contains('wsp-lesson')) cut--;   // a lesson goes to the next page with its question
+    const next = document.createElement('section'), rest = ol.cloneNode(false);
+    next.className = 'wsp-page'; next.appendChild(rest);
+    lis.slice(cut).forEach(li => rest.appendChild(li));
+    page.after(next);
+    return next;
+  }
+  // VexFlow leaves room above and below the staff for ledger lines; on paper that's just a gap.
+  const STAFF_SCALE = 0.75;
+  function trim(svg) {
+    let b;
+    try { b = svg && svg.getBBox(); } catch (e) { return; }   // not on screen: leave it as drawn
+    if (!b || !b.width) return;
+    const pad = 4, w = b.width + 2 * pad, h = b.height + 2 * pad;
+    svg.setAttribute('viewBox', `${b.x - pad} ${b.y - pad} ${w} ${h}`);
+    svg.removeAttribute('width'); svg.removeAttribute('height');
+    // In em (12pt text is 16px), so a staff grows and shrinks with its question's text size.
+    svg.style.width = (w * STAFF_SCALE / 16) + 'em'; svg.style.height = 'auto';
+  }
+
+  function printNow(o) {
+    if (document.body.classList.contains('ws-printing')) return;   // already printing: a second click would clear the first job
+    let area = document.getElementById('ws-print');
+    if (!area) { area = document.createElement('div'); area.id = 'ws-print'; area.className = 'wsp-doc'; document.body.appendChild(area); }
+    build(area, o);
+    // The main app's print area may still hold an earlier printout (notes, code slips), and its print rule
+    // shows it no matter what, so empty it so it can't end up in front of the worksheet.
+    const old = document.getElementById('print-area'); if (old) old.innerHTML = '';
+    // Half-inch margins to match the pages split above. Only while printing, so the app's other printouts keep theirs.
+    const margins = document.createElement('style'); margins.textContent = '@page { size: letter; margin: 0.5in; }';
+    document.head.appendChild(margins);
+    document.body.classList.add('ws-printing');
+    // Put the page back after printing. The Mac and Windows apps' print windows may not send "afterprint",
+    // so the teacher's next click on the page does it too (the print window blocks clicks while it's open).
+    const done = () => {
+      document.body.classList.remove('ws-printing'); area.innerHTML = ''; margins.remove();
+      window.removeEventListener('afterprint', done); document.removeEventListener('pointerdown', done, true);
+    };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => document.addEventListener('pointerdown', done, true), 500);
+    if (!(typeof native === 'function' && native('print'))) window.print();
+  }
+
+  // Whether a mouse button or finger is down (see the text boxes' focusout below).
+  let pressed = false;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', () => { pressed = true; }, true);
+    document.addEventListener('pointerup', () => { pressed = false; }, true);
+    document.addEventListener('pointercancel', () => { pressed = false; }, true);   // a drag ends the press this way
+  }
+
+  // The "Paper" side of the Preview window: print options on top, then the pages as they'll print. The teacher
+  // can drag questions (or use each one's buttons) to rearrange them; o.onLayout(layout) keeps the result.
+  // Changing anything redraws the pages; Print… prints what's shown.
+  function paper(box, o) {
+    const hasGen = o.sheet.blocks.some(b => b.type === 'gen'), n = WS.expand(o.sheet, 'print-A').length;
+    let L = layoutFor(o.layout, n);
+    box.innerHTML = `<div class="wsp-opts">
+      <label class="wb-f">Versions <select data-p="ab"><option value="" ${!L.ab ? 'selected' : ''}>One version</option><option value="1" ${L.ab ? 'selected' : ''}>A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
+      <label class="wb-f">Columns <select data-p="cols">${[1, 2, 3].map(c => `<option ${c === L.cols ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="wb-f">Question width <select data-p="fit">${Object.keys(FIT).map(s => `<option value="${s}" ${s === L.fit ? 'selected' : ''}>${FIT[s]}</option>`).join('')}</select></label>
+      <label class="wb-f">Space to work <select data-p="space">${Object.keys(SPACE).map(s => `<option value="${s}" ${s === L.space ? 'selected' : ''}>${SPACE[s]}</option>`).join('')}</select></label>
+      <label class="wb-f">Text size <select data-p="size">${Object.keys(SIZE).map(s => `<option value="${s}" ${s === L.size ? 'selected' : ''}>${SIZE[s][0]}</option>`).join('')}</select></label>
+      <label class="wb-f"><input type="checkbox" data-p="key" ${L.key ? 'checked' : ''}> Answer key page</label>
+      <label class="wb-f"><input type="checkbox" data-p="name" ${L.nameLine ? 'checked' : ''}> Name and date lines</label>
+      <button type="button" class="ws-btn" data-p="add-text">+ Add text</button>
+      <button type="button" class="ws-btn primary" data-p="print">Print…</button></div>
+      <p class="wb-hint">Drag a question to move it, or point at it for more choices. <button type="button" class="wb-link" data-p="reset">Undo all layout changes</button> · To make a PDF, choose “Save as PDF” in the print window.</p>
+      <div class="wsp-paper wsp-doc"></div>`;
+    const pick = k => box.querySelector(`[data-p="${k}"]`), paperEl = box.querySelector('.wsp-paper');
+    const now = edit => Object.assign({}, o, { ab: !!pick('ab').value, key: pick('key').checked, nameLine: pick('name').checked, layout: L, edit });
+    let typed = false;   // a text box changed since the pages were last split
+    let flash = null;    // the item that was just moved: it lights up once on the redrawn pages so it can be found
+    const show = () => {
+      typed = false; const y = box.closest('.wb-overlay')?.scrollTop; build(paperEl, now(true)); if (y !== undefined) box.closest('.wb-overlay').scrollTop = y;
+      if (flash !== null) { const li = paperEl.querySelector(`.wsp-q[data-k="${flash}"]`); flash = null; li?.classList.add('moved'); li?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    };
+    const keep = () => { if (o.onLayout) o.onLayout(L); show(); };
+    // A question that started a page hands that "new page" mark to the one after it, so the page stays put.
+    const lift = k => {
+      const i = L.order.indexOf(k), next = L.order[i + 1];
+      if (L.brk.includes(k)) L.brk = L.brk.filter(x => x !== k).concat(next !== undefined && !L.brk.includes(next) ? [next] : []);
+      L.order.splice(i, 1);
+    };
+    const move = (k, to) => { lift(k); L.order.splice(Math.max(0, Math.min(L.order.length, to)), 0, k); flash = k; keep(); };
+    // Dropped just before or just after another item.
+    const moveBy = (k, other, after) => { if (k === other) return; lift(k); L.order.splice(L.order.indexOf(other) + (after ? 1 : 0), 0, k); flash = k; keep(); };
+    // Dropped on a page's empty space: goes after that page's last question.
+    const toPageEnd = (k, page) => {
+      const qsOn = page.querySelectorAll('.wsp-q'), lastK = qsOn.length ? keyOf(qsOn[qsOn.length - 1].dataset.k) : null;
+      if (lastK === null || lastK === k) return;
+      lift(k); L.order.splice(L.order.indexOf(lastK) + 1, 0, k); flash = k; keep();
+    };
+    // A new text box goes at `at` in the order (the end if not given) and is ready to type into.
+    // Above a question that starts a page, the box takes over the "new page" mark so both stay on that page.
+    const addText = at => {
+      if (Object.keys(L.texts).length >= 30) return;   // the most a layout keeps (layoutFor)
+      const k = 't' + (Math.max(0, ...Object.keys(L.texts).map(t => Number(t.slice(1)))) + 1);
+      L.texts[k] = '';
+      if (at === undefined) L.order.push(k);
+      else { const below = L.order[at]; L.order.splice(at, 0, k); if (L.brk.includes(below)) L.brk = L.brk.filter(x => x !== below).concat(k); }
+      keep();
+      paperEl.querySelector(`[data-tb="${k}"]`)?.focus();
+    };
+    box.onchange = e => {
+      const p = e.target.dataset.p;
+      if (p === 'cols') { L.cols = Number(e.target.value); keep(); }
+      else if (p === 'space' || p === 'size') { L[p] = e.target.value; keep(); }
+      else if (p === 'fit') { L.fit = e.target.value; L.width = {}; keep(); }   // one choice for every question
+      else if (p === 'ab') { L.ab = !!e.target.value; keep(); }
+      else if (p === 'key') { L.key = e.target.checked; keep(); }
+      else if (p === 'name') { L.nameLine = e.target.checked; keep(); }
+      else if (p) show();
+    };
+    box.onclick = e => {
+      if (e.target.closest('[data-p="print"]')) { printNow(now(false)); return; }
+      if (e.target.closest('[data-p="add-text"]')) { addText(); return; }
+      // Undo keeps the teacher's text boxes (their own words), moved to the top.
+      if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); keep(); return; }
+      const b = e.target.closest('[data-l]'); if (!b) return;
+      if (b.dataset.l === 'more') {   // open or close this one's menu; nothing is redrawn
+        const m = b.nextElementSibling, open = m.hidden;
+        paperEl.querySelectorAll('.wsp-more').forEach(x => { x.hidden = true; });
+        m.hidden = !open;
+        if (open) b.closest('.wsp-q').addEventListener('mouseleave', () => { m.hidden = true; }, { once: true });   // closes when the pointer moves on
+        return;
+      }
+      const k = keyOf(b.closest('.wsp-q').dataset.k), pos = L.order.indexOf(k), what = b.dataset.l;
+      if (what === 'add-text') { addText(pos); return; }
+      if (what === 'del-text') { lift(k); delete L.texts[k]; delete L.fs[k]; keep(); return; }
+      // The pages are redrawn after each click, so the same question's buttons are put back for the next click.
+      setTimeout(() => {
+        const li = paperEl.querySelector(`.wsp-q[data-k="${k}"]`); if (!li) return;
+        li.classList.add('tools-on'); li.addEventListener('mouseleave', () => li.classList.remove('tools-on'), { once: true });
+      });
+      if (what === 'up' || what === 'down') move(k, pos + (what === 'up' ? -1 : 1));
+      else if (what === 'width') { L.width[k] = b.closest('.wsp-q').classList.contains('wide') ? 'half' : 'wide'; keep(); }
+      else if (what === 'smaller' || what === 'bigger') {
+        const s = Number(L.fs[k] || 0) + (what === 'bigger' ? 1 : -1);
+        if (s) L.fs[k] = s; else delete L.fs[k];
+        keep();
+      }
+      else if (what === 'brk') { L.brk = L.brk.includes(k) ? L.brk.filter(x => x !== k) : L.brk.concat(k); keep(); }
+      else if (what === 'restart') { L.restart = L.restart.includes(k) ? L.restart.filter(x => x !== k) : L.restart.concat(k); flash = k; keep(); }
+    };
+    // Drag and drop: a blue line shows where the item will land, before or after the one under the pointer
+    // (above/below for a full-width item, left/right for one in a column), or at the end of a page when
+    // dropped on the page's empty space (so a short page can be filled up).
+    let dragK = null;
+    const DROPS = ['drop', 'drop-top', 'drop-bottom', 'drop-left', 'drop-right'];
+    const clearMarks = () => paperEl.querySelectorAll(DROPS.map(c => '.' + c).join(', ')).forEach(x => x.classList.remove(...DROPS));
+    const target = e => e.target.closest('.wsp-q') || e.target.closest('.wsp-page:not(.wsp-key)');
+    // Where on the item the pointer is: which side it would land on.
+    const side = (li, e) => {
+      const r = li.getBoundingClientRect();
+      if (!li.classList.contains('wide') && L.cols > 1) return e.clientX > r.left + r.width / 2 ? 'right' : 'left';
+      return e.clientY > r.top + r.height / 2 ? 'bottom' : 'top';
+    };
+    paperEl.ondragstart = e => { const li = e.target.closest?.('.wsp-q'); if (!li) return; dragK = keyOf(li.dataset.k); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragK)); li.classList.add('dragging'); };
+    paperEl.ondragover = e => {
+      const t = target(e); if (dragK === null || !t) return;
+      e.preventDefault();
+      const mark = t.classList.contains('wsp-page') ? 'drop' : keyOf(t.dataset.k) === dragK ? '' : 'drop-' + side(t, e);
+      if (mark && t.classList.contains(mark)) return;
+      clearMarks(); if (mark) t.classList.add(mark);
+    };
+    paperEl.ondragleave = e => { if (!paperEl.contains(e.relatedTarget)) clearMarks(); };
+    paperEl.ondragend = () => { dragK = null; clearMarks(); paperEl.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging')); };
+    paperEl.ondrop = e => {
+      const t = target(e); if (dragK === null || !t) return;
+      e.preventDefault();
+      const k = dragK; dragK = null; clearMarks();
+      if (t.classList.contains('wsp-page')) { toPageEnd(k, t); return; }
+      const s = side(t, e);
+      moveBy(k, keyOf(t.dataset.k), s === 'bottom' || s === 'right');
+    };
+    // Typing in a text box: kept as it's typed, and the pages are re-split when the teacher clicks away
+    // (re-splitting mid-word would move the cursor). Selecting words in a box mustn't start a drag.
+    paperEl.oninput = e => { const tb = e.target.closest('[data-tb]'); if (!tb) return; typed = true; L.texts[tb.dataset.tb] = tb.innerText.replace(/\n$/, '').slice(0, 1000); if (o.onLayout) o.onLayout(L); };
+    // If the teacher clicked a button to leave the box, wait for that click to finish (it may redraw anyway).
+    paperEl.addEventListener('focusout', e => {
+      if (!e.target.closest('[data-tb]') || !typed) return;
+      const later = () => setTimeout(() => { if (typed && !document.activeElement?.closest?.('[data-tb]')) show(); });
+      if (pressed) document.addEventListener('pointerup', later, { once: true, capture: true }); else later();
+    });
+    paperEl.onpointerdown = e => { const li = e.target.closest('.wsp-text'); if (li) li.draggable = !e.target.closest('[data-tb]'); };
+    show();
+  }
+
+  // ---------- one question as a picture
+  const svgImage = svg => new Promise((ok, no) => {
+    if (!svg.getAttribute('xmlns')) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    const img = new Image();
+    img.onload = () => ok(img); img.onerror = no;
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  });
+  function wrap(ctx, text, w) {
+    const lines = []; let line = '';
+    String(text).split(/\s+/).forEach(word => { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > w && line) { lines.push(line); line = word; } else line = t; });
+    if (line) lines.push(line);
+    return lines;
+  }
+  async function picture(q) {
+    const W = 680, pad = 24, scale = 2, font = '20px "Rehearsal Symbols", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+    const symFont = '60px "Rehearsal Symbols", serif', syms = q.symbols ? WS.symParts(q.symbols) : null;
+    // A canvas only draws with a font that's already loaded, so wait for the symbol font first.
+    if (document.fonts && (syms || /[-]/.test((q.prompt || '') + (q.options || []).join('')))) await document.fonts.load(symFont, '').catch(() => {});
+    let staff = null;
+    if (q.notation) {
+      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-10000px;top:0';
+      document.body.appendChild(box);
+      try { WS.draw(box, q.notation, { width: W - 2 * pad }); staff = await svgImage(box.querySelector('svg')); } finally { box.remove(); }
+    }
+    const probe = document.createElement('canvas').getContext('2d'); probe.font = font;
+    const maxLineW = W - 2 * pad;
+    const lines = wrap(probe, WS.show(q.prompt || ''), maxLineW);
+    const choiceLines = [];
+    if (q.options && q.options.length) {
+      let row = '';
+      q.options.forEach((t, i) => {
+        const item = LETTER(i) + '. ' + WS.show(t), joined = row ? row + '     ' + item : item;
+        if (probe.measureText(joined).width <= maxLineW) { row = joined; return; }
+        if (row) choiceLines.push(row);
+        const wrapped = wrap(probe, item, maxLineW);
+        choiceLines.push(...wrapped.slice(0, -1));
+        row = wrapped[wrapped.length - 1] || '';
+      });
+      if (row) choiceLines.push(row);
+    }
+    const sw = staff ? Math.min(maxLineW, staff.width) : 0, sh = staff ? staff.height * sw / staff.width : 0;
+    const H = pad + lines.length * 28 + (syms ? 80 : 0) + (staff ? sh + 12 : 0) + (choiceLines.length ? 8 + choiceLines.length * 28 : 0) + pad;
+    const c = document.createElement('canvas'); c.width = W * scale; c.height = H * scale;
+    const ctx = c.getContext('2d'); ctx.scale(scale, scale);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#111'; ctx.font = font; ctx.textBaseline = 'top';
+    let y = pad;
+    lines.forEach(l => { ctx.fillText(l, pad, y); y += 28; });
+    if (syms) {   // one at a time, so a time signature (no width of its own) gets its room
+      ctx.font = symFont; ctx.textBaseline = 'alphabetic';
+      let x = pad;
+      syms.forEach(s => { ctx.fillText(s, x, y + 56); x += Math.max(ctx.measureText(s).width, WS.symWidth(s) * 60) + 15; });
+      ctx.font = font; ctx.textBaseline = 'top'; y += 80;
+    }
+    if (staff) { ctx.drawImage(staff, pad, y + 4, sw, sh); y += sh + 12; }
+    if (choiceLines.length) { y += 6; choiceLines.forEach(l => { ctx.fillText(l, pad, y); y += 28; }); }
+    return new Promise(ok => c.toBlob(ok, 'image/png'));
+  }
+  function copyImage(q) {
+    const blob = picture(q);
+    if (navigator.clipboard && window.ClipboardItem) {
+      // The clipboard item is made right away (Safari needs that), and the picture fills it when it's drawn.
+      return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        .then(() => 'Copied. Paste it into your document (⌘V or Ctrl+V).', () => save(blob));
+    }
+    return save(blob);
+  }
+  const save = blob => blob.then(b => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'question.png'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return 'Saved the picture as question.png.';
+  });
+
+  return { paper, copyImage };
+})();

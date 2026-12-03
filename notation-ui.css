@@ -1,0 +1,849 @@
+/* ============================================================================
+   Notation UI: Right Slide-Over Settings Drawer, Classroom Fullscreen Notation,
+   and Classroom Tool Polish (Piano Warm-up, Recorder, Solfege Board, Noise Meter)
+   ============================================================================ */
+
+/* ---------- 1. Sight Reading & Score Practice Right Slide-Over Drawer ---------- */
+/* Always keep the Settings button pinned to the right edge of the top bar (even when wrapped or narrow) */
+.sr-top:not(.sr-free) > button[data-sr="settings"],
+.sp-top > button[data-sp="settings"] {
+  margin-left: auto;
+}
+
+.sr-body-wrap,
+.sp-body-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.sr-main-col {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sr-build-wrap {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 14px 12px;
+}
+.sr-build-wrap[hidden] {
+  display: none;
+}
+.sr-main-col:has(> .sr-build-wrap:not([hidden])) > .sr-staff {
+  margin-bottom: 8px;
+}
+
+/* Fix dashed summary chip styling inside .sr-sub */
+.sr-sub button.sr-sumchip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  border: 1px dashed color-mix(in srgb, var(--text) 30%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  white-space: nowrap;
+}
+.sr-sub button.sr-sumchip:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Right slide-over settings drawer for Sight Reading */
+.sr-body-wrap > .sr-settings {
+  flex: 0 0 min(360px, 85%);
+  width: min(360px, 85%);
+  max-height: none;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-bottom: none;
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface, var(--bg)) 96%, var(--text) 4%);
+  padding: 10px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, .14);
+  z-index: 6;
+}
+.sr-body-wrap > .sr-settings[hidden] {
+  display: none;
+}
+
+/* Stack cards cleanly in 1 column inside the 360px drawer */
+.sr-body-wrap > .sr-settings .sr-scards,
+.sr-body-wrap > .sr-settings .sr-scards.is-two {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+/* Overlay drawer on narrower viewports so the notation canvas never squishes */
+@container (max-width: 780px) {
+  .sr-body-wrap > .sr-settings,
+  .sp-body-wrap > .sp-settings {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 88%);
+    z-index: 12;
+  }
+}
+@media (max-width: 900px) {
+  .sr-body-wrap > .sr-settings,
+  .sp-body-wrap > .sp-settings {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 88%);
+    z-index: 12;
+  }
+}
+
+/* Right slide-over settings drawer for Score Practice */
+.sp-body-wrap > .sp-settings {
+  flex: 0 0 min(360px, 85%);
+  width: min(360px, 85%);
+  max-height: none;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-bottom: none;
+  border-left: 1px solid #d8e1ee;
+  background: #f7f9fc;
+  color: #1d2330;
+  padding: 10px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+  box-shadow: -8px 0 24px rgba(15, 23, 42, .12);
+  z-index: 6;
+}
+.sp-body-wrap > .sp-settings[hidden] {
+  display: none;
+}
+.sp-body-wrap > .sp-settings .sp-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 8px;
+}
+.sp-body-wrap > .sp-settings .sp-form > label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.sp-body-wrap > .sp-settings .sp-form > label.srchk {
+  justify-content: flex-start;
+}
+.sp-body-wrap > .sp-settings .sp-acc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* Drawer headers */
+.sr-drawer-hd,
+.sp-drawer-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.sr-drawer-x,
+.sp-drawer-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.sr-drawer-x:hover,
+.sp-drawer-x:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+/* Collapsible <details> accordions inside settings drawers */
+.sr-acc,
+.sp-acc {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  background: color-mix(in srgb, currentColor 3.5%, transparent);
+  padding: 8px 10px;
+}
+.sp-acc {
+  background: #ffffff;
+  border-color: #dde4ef;
+}
+.sr-acc-sum,
+.sp-acc-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  user-select: none;
+}
+.sr-acc-sum::-webkit-details-marker,
+.sp-acc-sum::-webkit-details-marker {
+  display: none;
+}
+.sr-acc-sum::before,
+.sp-acc-sum::before {
+  content: '▸';
+  font-size: 11px;
+  opacity: .7;
+  transition: transform .15s ease;
+  margin-right: 4px;
+}
+.sr-acc[open] > .sr-acc-sum::before,
+.sp-acc[open] > .sp-acc-sum::before {
+  transform: rotate(90deg);
+}
+.sr-acc-sum > span,
+.sp-acc-sum > span {
+  flex: 1;
+}
+.sr-acc-sum small,
+.sp-acc-sum small {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: .68;
+}
+.sr-acc[open] > .sr-scard-bd {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+/* Visually dim secondary strip while Settings drawer is open so preview feels clean */
+.sr.has-settings .sr-sub,
+.sp-root.has-settings .sp-sub {
+  opacity: .48;
+  transition: opacity .15s ease;
+}
+.sr.has-settings .sr-sub:hover,
+.sr.has-settings .sr-sub:focus-within,
+.sp-root.has-settings .sp-sub:hover,
+.sp-root.has-settings .sp-sub:focus-within {
+  opacity: 1;
+}
+
+.sr-fs-btn,
+.sp-fs-btn,
+.pq-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+}
+
+/* ---------- 2. Classroom Fullscreen Notation Mode ---------- */
+body.notation-fs-active .p-head,
+body.notation-fs-active .p-dock,
+body.notation-fs-active .p-side,
+body.notation-fs-active .p-split,
+body.notation-fs-active .stage-tabs,
+body.notation-fs-active .stage-webbar,
+body.notation-fs-active .win:not(.is-nfs),
+body.notation-fs-active .win.is-nfs > .win-bar,
+body.notation-fs-active .win.is-nfs > .win-rs {
+  display: none !important;
+}
+
+body.notation-fs-active .p-body {
+  padding: 0 !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+  gap: 0 !important;
+}
+
+body.notation-fs-active .p-wins {
+  margin: 0 !important;
+  inset: 0 !important;
+}
+
+body.notation-fs-active .p-stage.is-nfs,
+body.notation-fs-active .win.is-nfs {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+body.notation-fs-active .win.is-nfs > .win-body {
+  inset: 0 !important;
+  height: 100% !important;
+}
+
+/* Hide tool chrome inside the active Fullscreen Notation host */
+body.notation-fs-active .is-nfs-host .sr-top,
+body.notation-fs-active .is-nfs-host .sr-sub,
+body.notation-fs-active .is-nfs-host .sr-settings,
+body.notation-fs-active .is-nfs-host .sr-build-wrap,
+body.notation-fs-active .is-nfs-host .sp-top,
+body.notation-fs-active .is-nfs-host .sp-sub,
+body.notation-fs-active .is-nfs-host .sp-voices,
+body.notation-fs-active .is-nfs-host .sp-spots,
+body.notation-fs-active .is-nfs-host .sp-settings,
+body.notation-fs-active .is-nfs-host .sp-custom,
+body.notation-fs-active .is-nfs-host .sp-choir,
+body.notation-fs-active .is-nfs-host .sp-hint,
+body.notation-fs-active .is-nfs-host .pn-bar,
+body.notation-fs-active .is-nfs-host .pn-chords,
+body.notation-fs-active .is-nfs-host .pn-keys,
+body.notation-fs-active .is-nfs-host .pq-row,
+body.notation-fs-active .is-nfs-host .pq-resize {
+  display: none !important;
+}
+
+body.notation-fs-active .is-nfs-host .sr-staff {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 28px 86px !important;
+}
+
+body.notation-fs-active .is-nfs-host .sp-score {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: 86px !important;
+}
+
+body.notation-fs-active .is-nfs-host .pn {
+  height: 100%;
+  background: #ffffff;
+}
+body.notation-fs-active .is-nfs-host .pn-seq {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 20px 84px;
+  background: #ffffff;
+}
+body.notation-fs-active .is-nfs-host .pq-banner {
+  border-bottom: 1px solid #e3e6ec;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+body.notation-fs-active .is-nfs-host .pq-staff-wrap {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  max-height: none !important;
+}
+
+/* Floating frosted playback pill (z-index: 25 = above .ink at 20, below .gr-tappad at 230) */
+.nfs-pill {
+  position: fixed;
+  bottom: max(16px, env(safe-area-inset-bottom, 16px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(20, 22, 28, .9);
+  color: #f4f6fa;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .34);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: opacity .28s ease;
+}
+.nfs-pill.is-idle {
+  opacity: .22;
+}
+.nfs-pill:hover,
+.nfs-pill:focus-within {
+  opacity: 1;
+}
+.nfs-pill button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .09);
+  color: #f4f6fa;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nfs-pill button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .18);
+}
+.nfs-pill button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+.nfs-pill button.nfs-primary,
+.nfs-pill button.on {
+  background: #3b6cf6;
+  border-color: transparent;
+  color: #ffffff;
+}
+.nfs-pill button.nfs-exit {
+  background: rgba(214, 69, 69, .22);
+  border-color: rgba(214, 69, 69, .42);
+}
+.nfs-pill button.nfs-exit:hover {
+  background: rgba(214, 69, 69, .38);
+}
+.nfs-pill .nfs-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+}
+.nfs-pill .nfs-grp button {
+  border: none;
+  background: transparent;
+  padding: 0 8px;
+  height: 32px;
+}
+.nfs-pill .nfs-val,
+.nfs-pill .nfs-badge {
+  padding: 0 6px;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.nfs-pill .nfs-badge {
+  background: rgba(255, 209, 102, .2);
+  color: #ffd166;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.nfs-pill .nfs-sep {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, .18);
+  flex: 0 0 auto;
+}
+@media (pointer: coarse) {
+  .nfs-pill {
+    height: 52px;
+  }
+  .nfs-pill button {
+    height: 40px;
+  }
+  .nfs-pill.is-idle {
+    opacity: .88;
+  }
+}
+
+/* ---------- 3. Classroom Tool Polish (Piano, Recorder, Solfege Board, Noise Meter) ---------- */
+
+/* Piano Warm-up: compact spacing so 720p fits with zero vertical scroll */
+.pn-bar {
+  padding: 6px 10px;
+  gap: 6px;
+}
+.pn-chords {
+  padding: 4px 10px;
+  gap: 5px;
+}
+.pq-banner {
+  padding: 4px 8px;
+  gap: 6px;
+}
+.pq-row {
+  padding: 6px 8px;
+  gap: 6px 8px;
+}
+.pq-more {
+  position: relative;
+  display: inline-block;
+}
+.pq-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.pq-more > summary::-webkit-details-marker {
+  display: none;
+}
+.pq-more-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 220px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--e-panel, #ffffff);
+  color: var(--e-text, #1d2330);
+  border: 1px solid var(--e-line, #d8dde6);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pq-more-pop label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pq-more-pop label.pn-chk {
+  justify-content: flex-start;
+}
+
+/* Solfege Board: slim Echo bar by default so Curwen hand signs get generous height */
+.sb-echo.is-slim {
+  padding: 4px 10px;
+  gap: 0;
+}
+.sb-echo.is-slim .sb-elist,
+.sb-echo.is-slim [data-sb="trail-play"],
+.sb-echo.is-slim [data-sb="echo-spd"],
+.sb-echo.is-slim [data-sb="trail-undo"],
+.sb-echo.is-slim [data-sb="trail-clear"],
+.sb-echo.is-slim .sb-esep {
+  display: none;
+}
+
+/* Recorder: keep saved recordings list and options visible at 720p */
+@container (max-height: 440px) {
+  .rec-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px 12px;
+    gap: 8px 12px;
+  }
+  .rec-btn {
+    width: 52px;
+    height: 52px;
+  }
+  .rec-list {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 96px;
+    overflow: auto;
+  }
+  .rec-opts {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+}
+
+/* Noise Meter: scalable, projector-legible meter display */
+.tool.noise-tool {
+  min-width: min(340px, 90vw);
+}
+.tool.noise-tool .meter-bar {
+  height: 36px;
+  border-radius: 10px;
+}
+
+/* ---------- 4. Sight Reading Compact Bottom Build Dock ---------- */
+.sr-build.is-dock {
+  margin: 0;
+  padding: 8px 10px;
+  gap: 6px;
+  overflow: visible;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 -2px 12px rgba(15, 23, 42, .06);
+}
+.sr-build.is-dock.is-collapsed {
+  padding: 6px 10px;
+}
+.sr-build.is-dock .sb-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sr-build.is-dock .sb-bar .sb-lbl {
+  min-width: 0;
+  margin-right: 2px;
+}
+.sr-build.is-dock .sb-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: #eef1f6;
+  border: 1px solid #dde2ec;
+}
+.sr-build.is-dock .sb-seg button {
+  border: none;
+  background: transparent;
+  color: #3d4658;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+}
+.sr-build.is-dock .sb-seg button:hover:not(.on) {
+  background: rgba(29, 35, 48, .06);
+}
+.sr-build.is-dock .sb-seg button.on {
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 700;
+}
+.sr-build.is-dock .sb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.sr-build.is-dock .sb-bar button:not(.sb-seg button),
+.sr-build.is-dock .sb-acts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+.sr-build.is-dock .sb-bar .ico {
+  width: 13px;
+  height: 13px;
+}
+.sr-build.is-dock button.sb-rest-tog.on {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: transparent;
+}
+.sr-build.is-dock button.on:hover:not(:disabled),
+.sr-build.is-dock .sb-seg button.on:hover:not(:disabled) {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: transparent;
+}
+.sr-build.is-dock button.sb-icon-btn {
+  min-width: 28px;
+  padding: 0 7px;
+  justify-content: center;
+  font-weight: 700;
+}
+.sr-build.is-dock .sb-left {
+  font-size: 12px;
+  font-weight: 700;
+  color: #166534;
+  background: #dcfce7;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+  white-space: nowrap;
+}
+.sr-build.is-dock .sb-clear-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.sr-build.is-dock .sb-clear-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 142px;
+  background: #ffffff;
+  border: 1px solid #d3d9e6;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sr-build.is-dock .sb-clear-pop button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  text-align: left;
+}
+.sr-build.is-dock .sb-clear-pop button:hover:not(:disabled) {
+  background: #eef4ff;
+}
+.sr-build.is-dock .sb-clear-pop button.is-danger {
+  color: #c62828;
+}
+.sr-build.is-dock .sb-clear-pop button.is-danger:hover {
+  background: #fee2e2;
+}
+.sr-build.is-dock .sb-cells {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding: 2px 2px 3px;
+}
+.sr-build.is-dock .sb-cells.is-rest-mode {
+  background: #f4f7fc;
+  border-radius: 8px;
+  padding: 3px 5px;
+}
+.sr-build.is-dock button.sb-note {
+  flex: 0 0 auto;
+  height: 38px;
+  min-width: 42px;
+  padding: 2px 6px;
+  opacity: 1;
+  font-size: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.sr-build.is-dock button.sb-note:disabled {
+  opacity: .38;
+}
+.sr-build.is-dock .sr-icon {
+  height: 30px;
+  max-height: 30px;
+  width: auto;
+  display: block;
+  flex: none;
+}
+.sr-build.is-dock .sb-syl {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 0 2px;
+}
+.sr-build.is-dock .sb-syl button {
+  flex: 0 0 auto;
+  height: 28px;
+  min-width: 30px;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sr-build.is-dock .sb-oct {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #6b7385;
+  padding: 0 3px;
+  flex: none;
+  user-select: none;
+}
+.sr-build.is-dock .sb-oct-div {
+  width: 1px;
+  height: 18px;
+  background: #dde2ec;
+  margin: 0 3px;
+  flex: none;
+}
+.sr-build.is-dock .sb-hint {
+  font-size: 11.5px;
+  color: #6b7385;
+  line-height: 1.35;
+  padding-top: 1px;
+}
+@media (pointer: coarse) {
+  .sr-build.is-dock .sb-bar button:not(.sb-seg button),
+  .sr-build.is-dock .sb-acts button {
+    height: 34px;
+  }
+  .sr-build.is-dock .sb-seg button {
+    height: 30px;
+  }
+  .sr-build.is-dock button.sb-note {
+    height: 44px;
+    min-width: 46px;
+  }
+  .sr-build.is-dock .sb-syl button {
+    height: 36px;
+    min-width: 38px;
+  }
+}

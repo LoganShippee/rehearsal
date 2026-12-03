@@ -1,0 +1,197 @@
+/* Worksheet builder (teacher). Reuses the colors and the white staff from ws.css. */
+/* The builder fills the window: the bar stays put, and the menu (left) and the worksheet (right) each scroll on
+   their own. On a narrow screen the two stack and the page scrolls as usual. */
+.wb { max-width: 1080px; margin: 0 auto; padding: 16px 16px 12px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.wb-cols { flex: 1; min-height: 0; }
+.wb-pal, .wb-main { min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.wb-main { padding-right: 4px; }
+@media (max-width: 760px) {
+  .wb { height: auto; padding-bottom: 70px; display: block; }
+  .wb-pal, .wb-main { max-height: none; overflow: visible; }
+}
+.wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.wb-title { flex: 1 1 240px; min-width: 0; font-size: 20px; font-weight: 700; padding: 8px 12px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); }
+.wb-count { color: var(--e-muted); font-size: 14px; }
+.wb-msg { min-height: 1.4em; margin-bottom: 8px; font-size: 14px; color: var(--e-muted); }
+.wb-msg.bad { color: var(--e-bad); font-weight: 600; }
+.wb-cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .wb-cols { grid-template-columns: 1fr; } }
+.wb-pal { display: flex; flex-direction: column; gap: 8px; }
+.wb-pal-list { display: flex; flex-direction: column; gap: 8px; }
+.wb-pal-search { width: 100%; padding: 7px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 13px; }
+.wb-pal h3 { margin: 0 0 2px; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
+.wb-add { text-align: left; border: 1px dashed var(--e-line); background: var(--e-panel); border-radius: 10px; padding: 10px 12px; cursor: pointer; touch-action: manipulation; }
+.wb-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-add b { display: block; font-size: 14px; }
+.wb-add span { color: var(--e-muted); font-size: 12px; }
+.wb-add.wb-own { border-style: solid; border-color: var(--e-accent); background: var(--e-soft); }
+.wb-pal h3 ~ h3 { margin-top: 6px; }
+/* The Add menu's two tabs: Questions, and Starter worksheets */
+.wb-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--e-line); margin-bottom: 4px; }
+.wb-tab { flex: 1; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--e-muted); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 6px; cursor: pointer; }
+.wb-tab:hover { color: var(--e-text); }
+.wb-tab.on { color: var(--e-accent); border-bottom-color: var(--e-accent); }
+/* Folding groups in the Add menu: topics of question sets, and the teacher's saved-question folders */
+.wb-group, .wb-folder { display: flex; flex-direction: column; gap: 6px; }
+.wb-group > summary, .wb-folder > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); font-size: 14px; font-weight: 600; touch-action: manipulation; }
+.wb-group > summary::-webkit-details-marker, .wb-folder > summary::-webkit-details-marker { display: none; }
+.wb-group > summary::before, .wb-folder > summary::before { content: '▸'; color: var(--e-muted); transition: transform .15s; }
+.wb-group[open] > summary::before, .wb-folder[open] > summary::before { transform: rotate(90deg); }
+.wb-group > summary span, .wb-folder > summary span { margin-left: auto; color: var(--e-muted); font-weight: 400; font-size: 12px; }
+.wb-group[open] { gap: 6px; }
+.wb-group[open] > .wb-add, .wb-group[open] > .wb-folder { margin-left: 10px; }
+.wb-group[open] > summary + * { margin-top: 0; }
+.wb-folder > summary { font-weight: 500; }
+.wb-folder[open] > .wb-sq, .wb-folder[open] > .wb-hint, .wb-folder[open] > .wb-folder-tools { margin-left: 10px; }
+.wb-sq { display: flex; align-items: center; gap: 4px; }
+.wb-sq-add { flex: 1; min-width: 0; text-align: left; border: 1px dashed var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 6px 8px; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-sq-add:hover { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-sq-tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: var(--e-soft); color: var(--e-muted); font-size: 11px; vertical-align: middle; }
+.wb-sq-inline { margin: 0 0 4px 10px; padding: 6px 8px; border: 1px solid var(--e-accent); border-radius: 8px; background: var(--e-panel); display: flex; flex-direction: column; gap: 6px; }
+.wb-sq-inline input, .wb-sq-inline select { width: 100%; padding: 5px 7px; border: 1px solid var(--e-line); border-radius: 6px; background: var(--e-bg); color: var(--e-text); font-size: 13px; }
+.wb-sq-acts { display: flex; align-items: center; gap: 8px; }
+.wb-sq .wb-ic { min-width: 28px; min-height: 28px; }
+.wb-folder-tools { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+/* "Save to a folder" on an own question's card */
+.wb-head .wb-link { margin-left: auto; }
+.wb-saveto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -2px 0 10px; padding: 8px 10px; border: 1px solid var(--e-accent); border-radius: 10px; background: var(--e-soft); font-size: 14px; }
+.wb-saveto select, .wb-saveto input { padding: 6px 8px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
+.wb-saveto input[hidden] { display: none; }
+.wb-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wb-empty { border: 2px dashed var(--e-line); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--e-muted); }
+.wb-card { position: relative; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; }
+.wb-card.wb-dragging { opacity: .45; }
+.wb-card.drop-top::before, .wb-card.drop-bottom::after { content: ''; position: absolute; left: 6px; right: 6px; height: 4px; background: var(--e-accent); border-radius: 2px; pointer-events: none; }
+.wb-card.drop-top::before { top: -8px; }
+.wb-card.drop-bottom::after { bottom: -8px; }
+@keyframes wb-err-pulse { 0%, 40% { border-color: var(--e-bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--e-bad) 25%, transparent); } 100% { border-color: var(--e-line); box-shadow: none; } }
+.wb-card-err, .wb-title.wb-card-err { animation: wb-err-pulse 1.8s ease-out; }
+.wb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.wb-drag { cursor: grab; color: var(--e-muted); font-size: 14px; letter-spacing: -1px; padding: 4px 2px; user-select: none; touch-action: none; }
+.wb-drag:active { cursor: grabbing; }
+.wb-main-foot { margin-top: 4px; padding: 4px 2px; }
+.wb-assign-modal { max-width: 560px; }
+.wb-assign-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.wb-tools { display: flex; gap: 4px; }
+.wb-ic { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; min-width: 36px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
+.wb-ic:disabled { opacity: .35; cursor: default; }
+.wb-ic.danger, .wb-link.danger { color: var(--e-bad); }
+.wb-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.wb-f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--e-muted); }
+.wb-f:has(input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 6px; color: var(--e-text); font-size: 14px; }
+.wb-f.wide { width: 100%; margin-bottom: 8px; }
+.wb-f input[type="number"], .wb-f input[type="text"], .wb-f input[type="datetime-local"], .wb-f select, .wb-f textarea, .wb-opt input[type="text"] {
+  padding: 8px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
+.wb-f input[type="number"] { width: 80px; }
+/* A row of tick boxes that make one list (which intervals, which kinds of question). */
+.wb-multi { border: 0; margin: 0; padding: 0; flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+.wb-multi legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+.wb-multi label { display: flex; align-items: center; gap: 5px; color: var(--e-text); font-size: 14px; }
+.wb-f textarea { width: 100%; resize: vertical; }
+.wb-sample { margin-top: 10px; background: var(--e-bg); border-radius: 10px; padding: 8px 10px; }
+.wb-sample-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--e-muted); margin-bottom: 6px; }
+/* "+ Add a choice", "+ Add music": real buttons, so they read as something to click */
+.ws-btn.wb-plus { align-self: flex-start; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--e-text); background: var(--e-soft); border: 1px solid var(--e-accent); }
+.wb-add-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.wb-link { border: 0; background: none; color: var(--e-accent); cursor: pointer; font-size: 13px; padding: 4px 2px; }
+.wb-sample-q { font-size: 14px; margin-bottom: 6px; }
+.wb-sample-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wb-sample-opts span { border: 1px solid var(--e-line); border-radius: 6px; padding: 3px 9px; font-size: 13px; background: var(--e-panel); }
+.wb-sample .ws-staff { margin-bottom: 0; }
+.wb-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.wb-opt { display: flex; align-items: center; gap: 8px; }
+.wb-opt input[type="text"] { flex: 1; min-width: 0; }
+.wb-opt input[type="radio"] { width: 20px; height: 20px; }
+.wb-hint { color: var(--e-muted); font-size: 12px; }
+.wb-radios { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
+.wb-foot { display: flex; justify-content: space-between; align-items: center; }
+.wb-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; justify-content: center; align-items: flex-start; padding: 24px 12px; overflow-y: auto; z-index: 10; }
+.wb-overlay[hidden] { display: none; }
+.wb-modal { background: var(--e-bg); border-radius: 14px; width: 100%; max-width: 760px; padding: 14px 16px 20px; }
+.wb-modal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.wb-modal-note { color: var(--e-muted); font-size: 13px; margin-bottom: 12px; }
+.wb-pv-pics, .wb-pv-key { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.wb-pv-pics[hidden], .wb-pv-key[hidden], [data-a="pv-reroll"][hidden] { display: none; }
+/* A question set's settings in the left menu (Customize) */
+.wb-cust { display: flex; flex-direction: column; gap: 12px; background: var(--e-panel); border: 1px solid var(--e-accent); border-radius: 12px; padding: 12px; }
+.wb-cust h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--e-text); }
+.wb-cust .wb-f select { width: 100%; }
+.wb-cust .ws-btn { align-self: flex-end; }
+.wb-card.on { border-color: var(--e-accent); }
+.wb-sumrow { display: flex; align-items: center; gap: 10px; }
+.wb-sum { flex: 1; min-width: 0; color: var(--e-muted); font-size: 13px; }
+/* Every question a question set makes */
+.wb-qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.wb-mini { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 8px; padding: 6px 8px; min-width: 0; font-size: 13px; }
+.wb-mini.wide { grid-column: 1 / -1; }
+.wb-mini-head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+.wb-mini-head span { flex: 1; }
+.wb-mini-head .wb-link { font-size: 12px; padding: 0 2px; }
+.wb-mini .ws-staff { margin-bottom: 4px; }
+.wb-mini-ans { color: var(--e-muted); }
+.wb-mini-ans b, .wb-sample-opts span.right { color: var(--e-ok); }
+.wb-sample-opts span.right { border-color: var(--e-ok); font-weight: 600; }
+
+/* The symbol bank (ws-symbols.js): the big symbols on a card, and the search panel */
+.wb-symrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
+/* Tall symbols (notes, clefs) reach well above the letters, so the box leaves room above them. */
+.wb-symrow .ws-syms { margin: 0; font-size: 40px; line-height: 1.9; }
+.wb-symrow .ws-syms > span { margin-right: 0; }   /* one symbol per button, no gap after it */
+.wb-symx { border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 0 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.wb-symx small { color: var(--e-muted); font-size: 12px; }
+.wb-symp { border: 1px solid var(--e-accent); border-radius: 10px; padding: 8px; margin: 4px 0 10px; background: var(--e-bg); }
+.wb-symp-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 6px; }
+.wb-symp-q { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 14px; }
+.wb-symp-list { max-height: 260px; overflow-y: auto; }
+.wb-symg b { display: block; font-size: 12px; color: var(--e-muted); margin: 6px 0 3px; }
+.wb-symg > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
+.wb-sym { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 2px 4px 4px; cursor: pointer; min-width: 0; }
+.wb-sym:hover { border-color: var(--e-accent); }
+.wb-sym .ws-symfont { font-size: 30px; line-height: 1.5; }
+.wb-sym small { font-size: 11px; color: var(--e-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* An own question: Symbol picture beside "+ Add music", and the folded-up view after Done */
+.wb-add-row { flex-wrap: wrap; }
+.wb-add-row .wb-mark { flex-direction: row; align-items: center; gap: 6px; }
+.wb-music-opts { margin-bottom: 6px; }
+.wb-own-foot { margin-top: 12px; gap: 10px; }
+.wb-own-view { background: var(--e-bg); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.wb-own-q { font-size: 15px; margin-bottom: 4px; }
+.wb-own-view .ws-staff { margin-bottom: 4px; }
+.wb-mini-ans span { color: var(--e-muted); font-weight: 400; }
+.wb-warn { margin-top: 6px; color: var(--e-bad); font-size: 13px; font-weight: 600; }
+
+/* Click-to-place staff (ws-staff-edit.js) */
+.wb-music { margin: 4px 0 10px; }
+.se-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.se-bar select, .se-mark { padding: 5px 8px; min-height: 32px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 13px; }
+.se-bar select[hidden], .se-grp[hidden], .se-chord[hidden], .se-meter[hidden] { display: none; }
+.se-grp { display: inline-flex; }
+.se-grp .se-b { border-radius: 0; margin-left: -1px; }
+.se-grp .se-b:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.se-grp .se-b:last-child { border-radius: 0 8px 8px 0; }
+.se-b { border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 8px; padding: 5px 9px; min-height: 32px; font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.se-b:disabled { opacity: .38; cursor: default; }
+.se-b.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.se-meter { margin-left: auto; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--e-line); background: var(--e-bg); color: var(--e-muted); white-space: nowrap; }
+.se-meter.ok { color: var(--e-ok); border-color: var(--e-ok); background: color-mix(in srgb, var(--e-ok) 10%, var(--e-panel)); }
+.se-meter.warn { color: var(--e-accent); border-color: var(--e-accent); background: var(--e-soft); }
+.se-meter.over { color: var(--e-bad); border-color: var(--e-bad); background: color-mix(in srgb, var(--e-bad) 10%, var(--e-panel)); }
+.se-chord { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 6px; padding: 5px 8px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-bg); font-size: 12px; color: var(--e-muted); }
+.se-chip { border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 6px; padding: 3px 8px; min-height: 26px; font-size: 12px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.se-chip.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.se-staff { cursor: crosshair; min-height: 140px; }
+.se-staff:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; }
+.se-hint { margin: 0 0 6px; }
+
+/* "My worksheets": named drafts and starter worksheets (ws-library.js, ws-starters.js). */
+.ws-btn.on { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-drafts { display: flex; flex-direction: column; gap: 8px; }
+.wb-drafts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wb-draft { display: flex; align-items: center; gap: 4px; }
+.wb-draft-open { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); border-radius: 10px; padding: 8px 10px; cursor: pointer; touch-action: manipulation; }
+.wb-draft-open:hover { border-color: var(--e-accent); }
+.wb-draft.on .wb-draft-open { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-draft-open b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-draft-open span { color: var(--e-muted); font-size: 12px; }
+.wb-anshint { margin-top: 8px; }
