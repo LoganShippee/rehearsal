@@ -39,7 +39,7 @@ final class MonitorAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessage
             return
         }
         repoRoot = root
-        port = pickPort(preferred: 8790)
+        port = findFreeLoopbackPort() ?? 18790
         setupWindow()
         startServer()
         waitForServerAndLoad(attemptsLeft: 60)
@@ -115,31 +115,6 @@ final class MonitorAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessage
             if fm.fileExists(atPath: server) { return c }
         }
         return nil
-    }
-
-    private func pickPort(preferred: UInt16) -> UInt16 {
-        if canBindLoopback(port: preferred) { return preferred }
-        if let free = findFreeLoopbackPort() { return free }
-        return preferred
-    }
-
-    private func canBindLoopback(port: UInt16) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var yes: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let res = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        return res == 0
     }
 
     private func findFreeLoopbackPort() -> UInt16? {
