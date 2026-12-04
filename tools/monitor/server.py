@@ -8,9 +8,11 @@ table; students stay counts only). It never writes anywhere.
 Standard library only.
 """
 
+import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -24,11 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8790
-ALLOWED_HOSTS = {"127.0.0.1:8790", "localhost:8790"}
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 HW_DIR = os.path.join(REPO_ROOT, "tools", "hw-worker")
+WRANGLER_JS = os.path.join(HW_DIR, "node_modules", "wrangler", "bin", "wrangler.js")
+MONITOR_ENV_PATH = os.path.join(os.path.expanduser("~"), ".rehearsal", "monitor.env")
 RELEASE_CONFIG = os.path.join(REPO_ROOT, "release", "config")
 CONFIG_PATH = os.path.join(HERE, "config.json")
 INDEX_PATH = os.path.join(HERE, "index.html")
@@ -95,18 +99,71 @@ def http_get(url, timeout=HTTP_TIMEOUT, headers=None, body=None, method="GET"):
     return status, data, ms
 
 
+def load_monitor_env(env):
+    """Load optional KEY=VALUE pairs (e.g. CLOUDFLARE_API_TOKEN) from ~/.rehearsal/monitor.env."""
+    try:
+        with open(MONITOR_ENV_PATH, encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k:
+                    env.setdefault(k, v)
+    except OSError:
+        pass
+
+
+def wrangler_cmd(*args):
+    if os.path.isfile(WRANGLER_JS):
+        return ["node", WRANGLER_JS, *args]
+    return ["npx", "wrangler", *args]
+
+
+def extract_cmd_error(proc):
+    stdout = (proc.stdout or "").strip()
+    stderr = (proc.stderr or "").strip()
+    if stdout:
+        try:
+            parsed = parse_json_output(stdout)
+            if isinstance(parsed, dict):
+                err = parsed.get("error")
+                if isinstance(err, dict) and err.get("text"):
+                    return str(err["text"]).strip()
+                if isinstance(err, str) and err.strip():
+                    return err.strip()
+        except Exception:
+            pass
+    for block in (stderr, stdout):
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if lines:
+            return lines[-1]
+    return "no details"
+
+
 def run_cmd(args, cwd):
     env = os.environ.copy()
-    env["PATH"] = os.path.join(os.path.expanduser("~"), ".local", "bin") + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    load_monitor_env(env)
+    home_bin = os.path.join(os.path.expanduser("~"), ".local", "bin")
+    extra_bins = [home_bin, "/opt/homebrew/bin", "/usr/local/bin"]
+    cur_path = env.get("PATH", "/usr/bin:/bin")
+    env["PATH"] = os.pathsep.join(extra_bins) + os.pathsep + cur_path
     env["CI"] = "1"
     proc = subprocess.run(
         args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
         capture_output=True, text=True, timeout=CMD_TIMEOUT,
     )
     if proc.returncode != 0:
-        tail = (proc.stderr or "").strip().splitlines()
-        detail = tail[-1][:200] if tail else "no details"
-        raise RuntimeError("Command failed: " + detail)
+        detail = extract_cmd_error(proc)
+        low = detail.lower()
+        if any(s in low for s in (
+            "cloudflare_api_token", "non-interactive", "not logged in",
+            "authentication error", "invalid access token", "oauth",
+        )):
+            raise RuntimeError("Cloudflare sign-in expired — sign in to Cloudflare to load database stats")
+        raise RuntimeError("Command failed: " + detail[:200])
     return proc.stdout
 
 
@@ -202,8 +259,7 @@ def usage_sql(now_ms):
 def db_section(db_name, extra):
     now_ms = int(time.time() * 1000)
     out = run_cmd(
-        ["npx", "wrangler", "d1", "execute", db_name, "--remote", "--json",
-         "--command", usage_sql(now_ms)] + extra,
+        wrangler_cmd("d1", "execute", db_name, "--remote", "--json", "--command", usage_sql(now_ms), *extra),
         HW_DIR,
     )
     payload = parse_json_output(out)
@@ -216,7 +272,7 @@ def db_section(db_name, extra):
 
     # Database size is optional; a failure here should not hide the counts.
     try:
-        info_out = run_cmd(["npx", "wrangler", "d1", "info", db_name, "--json"] + extra, HW_DIR)
+        info_out = run_cmd(wrangler_cmd("d1", "info", db_name, "--json", *extra), HW_DIR)
         stats["dbSizeBytes"] = find_number(parse_json_output(info_out), ("database_size", "file_size", "size"))
     except Exception:
         stats["dbSizeBytes"] = None
@@ -283,8 +339,7 @@ def mask_code(code):
 
 
 def run_query(db_name, sql, extra):
-    out = run_cmd(["npx", "wrangler", "d1", "execute", db_name, "--remote", "--json",
-                   "--command", sql] + extra, HW_DIR)
+    out = run_cmd(wrangler_cmd("d1", "execute", db_name, "--remote", "--json", "--command", sql, *extra), HW_DIR)
     payload = parse_json_output(out)
     if not isinstance(payload, list) or not payload or not payload[0].get("success", True):
         raise RuntimeError("The database did not answer the query")
@@ -342,8 +397,10 @@ def downloads_section():
 
 
 def cloudflare_section(staging_configured):
-    token = os.environ.get("CLOUDFLARE_API_TOKEN")
-    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    env_cf = os.environ.copy()
+    load_monitor_env(env_cf)
+    token = env_cf.get("CLOUDFLARE_API_TOKEN")
+    account = env_cf.get("CLOUDFLARE_ACCOUNT_ID")
     if not token or not account:
         return {"configured": False,
                 "hint": "Set CLOUDFLARE_API_TOKEN (Analytics: Read) and CLOUDFLARE_ACCOUNT_ID to see request and error counts."}
@@ -440,8 +497,13 @@ def gather():
         res = {key: fut.result() for key, fut in futures.items()}
 
     not_set = {"configured": False}
+    wrangler_needs_login = any(
+        "Cloudflare sign-in" in str((res.get(k) or {}).get("error", ""))
+        for k in ("db.live", "teachers.live", "betacodes.live", "db.staging")
+    )
     return {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "wranglerNeedsLogin": wrangler_needs_login,
         "health": {"live": res["health.live"], "staging": res.get("health.staging", not_set)},
         "sites": {"live": res["sites.live"], "staging": res.get("sites.staging", not_set)},
         "db": {"live": res["db.live"], "staging": res.get("db.staging", not_set)},
@@ -499,8 +561,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"Not found", "text/plain; charset=utf-8")
 
 
+class MonitorHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 def main():
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    global PORT, ALLOWED_HOSTS
+    parser = argparse.ArgumentParser(description="Rehearsal Monitor local server")
+    parser.add_argument("--port", type=int, default=8790)
+    args = parser.parse_args()
+    PORT = args.port
+    ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+    server = MonitorHTTPServer((HOST, PORT), Handler)
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     print(f"Rehearsal Monitor running at http://127.0.0.1:{PORT}  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()

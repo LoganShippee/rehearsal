@@ -79,10 +79,14 @@
   }
   button:disabled { opacity: 0.6; cursor: default; }
   .banner {
-    max-width: 1100px; margin: 0 auto 8px; padding: 10px 16px; border-radius: 10px;
+    max-width: 1100px; margin: 0 auto 12px; padding: 10px 16px; border-radius: 10px;
     background: var(--err-bg); color: var(--err-text);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
   }
   .banner[hidden] { display: none; }
+  .banner button {
+    border-color: var(--err-text); color: var(--err-text); background: var(--card); font-weight: 600;
+  }
   main {
     display: grid; gap: 14px; max-width: 1100px; margin: 0 auto;
     padding: 0 16px 28px;
@@ -521,10 +525,27 @@
 
   function setUpdated(text) { $("updated").textContent = text; }
 
-  function showBanner(message) {
+  function nativeMonitor() {
+    return window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.monitor;
+  }
+
+  function showBanner(message, withLoginBtn) {
     var b = $("banner");
-    b.textContent = message || "";
+    b.replaceChildren();
     b.hidden = !message;
+    if (!message) return;
+    b.appendChild(el("span", "", message));
+    if (withLoginBtn && nativeMonitor()) {
+      var btn = el("button", "", "Sign in to Cloudflare");
+      btn.type = "button";
+      btn.id = "cf-login-btn";
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        btn.textContent = "Opening Cloudflare…";
+        nativeMonitor().postMessage({ cmd: "wranglerLogin" });
+      });
+      b.appendChild(btn);
+    }
   }
 
   async function load(refresh) {
@@ -541,9 +562,16 @@
       renderAll(data);
       var when = new Date(data.generatedAt);
       setUpdated("Updated " + (isNaN(when.getTime()) ? "just now" : when.toLocaleTimeString()));
-      showBanner("");
+      if (data.wranglerNeedsLogin) {
+        var msg = nativeMonitor()
+          ? "Cloudflare sign-in expired. Sign in once to load live database stats."
+          : "Cloudflare sign-in expired. Run: cd tools/hw-worker && npx wrangler login — then click Refresh.";
+        showBanner(msg, true);
+      } else {
+        showBanner("", false);
+      }
     } catch (err) {
-      showBanner("Couldn't load the monitor data: " + (err && err.message ? err.message : "unknown problem"));
+      showBanner("Couldn't load the monitor data: " + (err && err.message ? err.message : "unknown problem"), false);
       setUpdated("Not updated");
     } finally {
       busy = false;
@@ -551,6 +579,18 @@
       btn.textContent = "Refresh";
     }
   }
+
+  window.__monitorRefresh = function () { load(true); };
+  window.__monitorLoginDone = function (ok, msg) {
+    var btn = $("cf-login-btn");
+    if (btn) { btn.disabled = false; btn.textContent = "Sign in to Cloudflare"; }
+    if (ok) {
+      showBanner("", false);
+      load(true);
+    } else {
+      showBanner(msg || "Cloudflare sign-in was cancelled or failed. Try again.", true);
+    }
+  };
 
   // Starting message in every card until the first load finishes.
   ["status", "usage", "beta", "teachers", "betacodes", "downloads", "cloudflare", "staging"].forEach(function (id) {

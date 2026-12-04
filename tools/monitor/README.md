@@ -2,7 +2,12 @@
 
 A local dashboard showing whether the homework server is healthy and how it is being used, for the live site and an optional staging copy.
 
-To run it, use `tools/monitor/run.sh` (first time only: `chmod +x tools/monitor/run.sh`). It starts on http://127.0.0.1:8790 and opens in your browser. Press Ctrl+C in the terminal to stop it.
+To open it as a Mac app (no Terminal window, stops automatically when you quit):
+- Build and install once: `tools/monitor/build-app.sh --install`
+- Open **Rehearsal Monitor** from `/Applications` (or Spotlight).
+- If Cloudflare asks you to sign in again, click **Sign in to Cloudflare** in the top banner (or **Account → Sign in to Cloudflare…**) and finish in your browser.
+
+Or run it in the terminal with `tools/monitor/run.sh` (first time only: `chmod +x tools/monitor/run.sh`). It starts on http://127.0.0.1:8790 and opens in your browser. Press Ctrl+C in the terminal to stop it.
 
 It is read-only. It checks the health and version pages, asks the database for counts with SELECT queries, and reads GitHub download counts and Cloudflare request numbers. It never writes to any database or server.
 
