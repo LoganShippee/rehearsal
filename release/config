@@ -1,2 +1,9 @@
 # GitHub repository that hosts Rehearsal's releases (owner/name). The app checks it for updates.
 REPO="LoganShippee/rehearsal"
+
+# Mac signing. Set MAC_SIGNED=1 once the Apple "Developer ID Application" certificate is in this
+# Mac's Keychain and notarytool has a saved profile (xcrun notarytool store-credentials rehearsal-notary).
+# From then on release.sh refuses to ship a Mac app that isn't signed and notarized, so a release from
+# a Mac without the certificate can't quietly go back to warnings (and reset teachers' permissions).
+MAC_SIGNED=0
+NOTARY_PROFILE="rehearsal-notary"

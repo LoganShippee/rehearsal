@@ -58,6 +58,34 @@ git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
 command -v node >/dev/null || die "node isn't on PATH (expected in ~/.local/bin)"
 mkdir -p build
 [[ -x build/rehearsal-sign && build/rehearsal-sign -nt tools/rehearsal-sign.swift ]] || swiftc -O tools/rehearsal-sign.swift -o build/rehearsal-sign 2>/dev/null
+# Check before anything is tagged or pushed. build.sh signs with the Developer ID whenever the
+# certificate is here, and such a build must then be notarized, so check notarytool in that case too.
+if security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
+  xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
+    || die "notarytool can't sign in with profile \"$NOTARY_PROFILE\" (xcrun notarytool store-credentials $NOTARY_PROFILE)"
+fi
+
+# Send a Developer ID-signed build/Rehearsal.app to Apple to be checked, then staple the result
+# to the app so Macs open it without a warning even offline. An ad-hoc build is left alone
+# (and refused when MAC_SIGNED=1).
+notarize_app() {
+  local app=build/Rehearsal.app zip=build/notarize.zip result
+  if ! codesign -dvv "$app" 2>&1 | grep -q "Authority=Developer ID Application"; then
+    [[ "$MAC_SIGNED" == "1" ]] && die "the Mac app isn't signed with the Developer ID certificate"
+    echo "Mac app is ad-hoc signed: skipping notarization."
+    return 0
+  fi
+  echo "Notarizing the Mac app with Apple (a few minutes)…"
+  rm -f "$zip"; ditto -c -k --keepParent "$app" "$zip"
+  result=$(xcrun notarytool submit "$zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json) \
+    || die "notarization didn't finish: $result"
+  rm -f "$zip"
+  /usr/bin/python3 -c 'import json,sys; sys.exit(json.loads(sys.argv[1]).get("status") != "Accepted")' "$result" \
+    || die "Apple rejected the Mac app: $result (see: xcrun notarytool log <id> --keychain-profile $NOTARY_PROFILE)"
+  xcrun stapler staple "$app" >/dev/null || die "couldn't staple the notarization ticket"
+  spctl -a -t exec "$app" 2>/dev/null || die "Gatekeeper still doesn't accept the notarized app"
+  echo "Mac app notarized."
+}
 
 # Publish a folder as the web version: GitHub Pages (branch gh-pages) and Cloudflare Pages
 # (app.rehearsalmusic.com). Then wait until the live site really reports that version.
@@ -216,6 +244,7 @@ if (( dry_run )); then
   tests/check-diff.sh >/dev/null || die "protected-zone diff check failed (run tests/check-diff.sh to see why)"
   OLD=$(cat release/VERSION); NATIVE=$(cat release/NATIVE); NATIVE_WIN=$(cat release/NATIVE_WIN 2>/dev/null || echo 1)
   ./build.sh
+  notarize_app
   DRY=build/dry-run; rm -rf "$DRY"; mkdir -p "$DRY"
   ditto -c -k --keepParent "build/Rehearsal.app" "$DRY/Rehearsal.zip"
   ditto -c -k --keepParent "build/Rehearsal.app/Contents/Resources/web" "$DRY/web.zip"
@@ -290,6 +319,7 @@ if (( RESUMING )) && [[ "$BUILT_VER" == "$NEW" && -f "$OUT/Rehearsal.zip" && -f 
   echo "Reusing existing Mac build for $NEW."
 else
   ./build.sh
+  notarize_app
   ditto -c -k --keepParent "build/Rehearsal.app" "$OUT/Rehearsal.zip"
   ditto -c -k --keepParent "build/Rehearsal.app/Contents/Resources/web" "$OUT/web.zip"
 fi

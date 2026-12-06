@@ -22,6 +22,12 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      # Code signing (Azure Artifact Signing) runs only once these secrets are set, so the build
+      # keeps working unsigned until then. Secrets: AZURE_TENANT_ID, AZURE_CLIENT_ID,
+      # AZURE_CLIENT_SECRET. Variables: ARTIFACT_SIGNING_ENDPOINT, ARTIFACT_SIGNING_ACCOUNT,
+      # ARTIFACT_SIGNING_PROFILE.
+      WIN_SIGN: ${{ secrets.AZURE_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -66,6 +72,23 @@ jobs:
           } | ConvertTo-Json -Compress
           Set-Content -Path dist/Rehearsal/web/version.json -Value $verJson -Encoding UTF8 -NoNewline
 
+      # Sign the app before it goes into the zip and the installer, so both carry the signed copy.
+      - name: Sign Rehearsal.exe
+        if: env.WIN_SIGN == 'true'
+        uses: azure/artifact-signing-action@v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Rehearsal\Rehearsal.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Rehearsal
+
       - name: Package portable zip and Inno Setup installer
         shell: pwsh
         run: |
@@ -75,6 +98,22 @@ jobs:
             choco install innosetup -y
           }
           & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" "/DSourceDir=..\dist\Rehearsal" windows\installer.iss
+
+      - name: Sign Rehearsal-Setup.exe
+        if: env.WIN_SIGN == 'true'
+        uses: azure/artifact-signing-action@v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Rehearsal-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Rehearsal Setup
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4

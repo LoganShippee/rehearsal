@@ -54,6 +54,14 @@ PLIST
 # Screen Recording / Accessibility permissions survive future rebuilds.
 codesign --force --deep -s - -r='designated => identifier "local.rehearsal.app"' "$APP" >/dev/null 2>&1 \
   || codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
+# With an Apple "Developer ID Application" certificate in the Keychain, sign for real instead
+# (hardened runtime + timestamp) so Macs open it without a warning once release.sh notarizes it.
+# Set MAC_SIGN_ID to pick a certificate, or MAC_SIGN_ID=- to keep the ad-hoc signature.
+MAC_SIGN_ID=${MAC_SIGN_ID:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
+if [[ -n "$MAC_SIGN_ID" && "$MAC_SIGN_ID" != "-" ]]; then
+  codesign --force --options runtime --timestamp --entitlements native/Rehearsal.entitlements -s "$MAC_SIGN_ID" "$APP"
+  echo "Signed with: $MAC_SIGN_ID"
+fi
 echo "Built: $APP"
 
 if [[ "$1" == "--install" ]]; then
