@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rehearsal social posts</title>
+<!-- Colors come from site/styles.css (sky, accent, ink) and the Present stage defaults (navy #0b3954, gold #ffd166).
+     Screenshots are fresh captures of the current app in ../screens/ (made by ../capture.mjs).
+     Open this file to see every design. ../render.sh opens it with #id to export one card at its exact size. -->
+<style>
+:root {
+  --sky: #e3f2fd; --sky-soft: #eef6fe; --sky-line: #c4dcf4;
+  --ink: #0d1b2a; --muted: #4a5e75; --accent: #1565c0; --accent-soft: #dcebfb;
+  --stage: #0b3954; --gold: #ffd166; --coral: #e76f51;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  background: #cfd8e3; color: var(--ink); padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; }
+body.one { padding: 0; background: none; }
+body.one .card:not(.show), body.one .label { display: none; }
+.wrap { display: flex; flex-direction: column; gap: 8px; }
+.label { font: 600 14px ui-monospace, Menlo, monospace; color: #33415a; }
+.card { position: relative; overflow: hidden; letter-spacing: -0.02em; }
+.ig { width: 1080px; height: 1350px; }
+.story { width: 1080px; height: 1920px; }
+.yt { width: 1280px; height: 720px; }
+.link { width: 1200px; height: 630px; }
+
+/* Shared pieces */
+.light { background: linear-gradient(180deg, var(--sky-soft), var(--sky)); }
+.dark { background: radial-gradient(120% 80% at 20% 0%, #135079 0%, var(--stage) 55%, #072a40 100%); color: #fff; }
+.brand { position: absolute; display: flex; align-items: center; gap: 18px; font-weight: 700; font-size: 38px; }
+.brand img { width: 64px; height: 64px; border-radius: 16px; }
+.brand span { display: flex; flex-direction: column; line-height: 1.05; }
+.brand small { font-size: 24px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
+.dark .brand small { color: #cfe0ee; }
+.url { position: absolute; font-weight: 600; font-size: 34px; color: var(--accent); }
+.dark .url { color: var(--gold); }
+.pill { display: inline-block; background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  font-size: 30px; padding: 10px 26px; border-radius: 999px; letter-spacing: 0; }
+.dark .pill { background: rgba(255,209,102,.16); color: var(--gold); }
+h1 { font-size: 84px; line-height: 1.06; font-weight: 800; }
+h1 em { font-style: normal; color: var(--accent); }
+.dark h1 em { color: var(--gold); }
+p.sub { font-size: 38px; line-height: 1.3; color: var(--muted); font-weight: 500; letter-spacing: -0.01em; }
+.dark p.sub { color: #cfe0ee; }
+.shot { border-radius: 20px; box-shadow: 0 30px 70px rgba(13,27,42,.28), 0 0 0 1px rgba(13,27,42,.08); display: block; background: #fff; }
+.dark .shot { box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.12); }
+.ticks { list-style: none; padding: 0; display: grid; gap: 26px; font-size: 42px; font-weight: 600; }
+.ticks li { display: flex; gap: 22px; align-items: center; }
+.ticks li::before { content: "✓"; flex: none; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--gold); color: var(--stage); font-weight: 900; font-size: 34px; }
+.chips { display: flex; gap: 14px; flex-wrap: wrap; }
+.chips span { background: var(--accent); color: #fff; font-weight: 700; font-size: 30px; padding: 12px 24px; border-radius: 999px; letter-spacing: 0; }
+.dark .chips span { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
+
+/* Standard feed layout: text on top, screenshot under it, brand + link at the bottom */
+.ig .top { position: absolute; left: 80px; right: 80px; top: 86px; }
+.ig .top h1 { margin-top: 28px; }
+.ig .top p.sub { margin-top: 24px; }
+.ig .shot.main { position: absolute; left: 80px; width: 920px; }
+.ig .brand { left: 80px; bottom: 56px; }
+.ig .url { right: 80px; bottom: 70px; }
+
+#ig-01-runs-itself .shot.main { top: 610px; }
+
+#ig-02-one-screen .shot.main { top: 500px; }
+#ig-02-one-screen .chips { position: absolute; left: 80px; right: 80px; top: 1112px; gap: 12px; }
+#ig-02-one-screen .chips span { font-size: 27px; padding: 10px 20px; }
+
+#ig-03-score .chips { position: absolute; left: 80px; right: 80px; top: 500px; }
+#ig-03-score .chips span { background: var(--coral); }
+#ig-03-score .chips span:first-child { background: #1f6fd1; }
+#ig-03-score .shot.main { top: 610px; }
+
+#ig-04-worksheets .shot.main { top: 450px; }
+#ig-04-worksheets .ticks { position: absolute; left: 80px; right: 80px; top: 1075px; grid-template-columns: 1fr 1fr; gap: 22px 30px; font-size: 34px; }
+#ig-04-worksheets .ticks li::before { background: var(--accent); color: #fff; width: 50px; height: 50px; font-size: 26px; }
+
+#ig-06-warmups .shot.main { top: 610px; }
+#ig-07-rhythm-rush .shot.main { top: 600px; }
+
+/* Free card (feed + story) */
+.free .center { position: absolute; left: 90px; right: 90px; }
+.free h1 { font-size: 110px; }
+.free .ticks { margin-top: 70px; }
+#ig-05-free .center { top: 180px; }
+#ig-05-free .icon { position: absolute; right: 90px; top: 110px; width: 170px; border-radius: 40px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+#ig-05-free .brand { left: 90px; }
+#story-02-free .center { top: 420px; }
+#story-02-free .icon { position: absolute; left: 90px; top: 220px; width: 150px; border-radius: 34px; }
+#story-02-free .cta { position: absolute; left: 90px; right: 90px; bottom: 380px; background: var(--gold); color: var(--stage); text-align: center;
+  font-weight: 800; font-size: 50px; padding: 36px; border-radius: 26px; }
+.story .url { left: 0; right: 0; text-align: center; bottom: 300px; }
+
+/* Story 1: bell */
+#story-01-bell .clock { position: absolute; left: 90px; top: 170px; font-size: 64px; font-weight: 800; color: var(--gold); letter-spacing: 0; }
+#story-01-bell .pill, #story-02-free .pill { font-size: 40px; padding: 14px 34px; }
+#story-01-bell .top { position: absolute; left: 90px; right: 90px; top: 290px; }
+#story-01-bell h1 { font-size: 104px; }
+#story-01-bell .top p.sub { margin-top: 36px; font-size: 44px; }
+#story-01-bell .shot { position: absolute; left: 90px; width: 900px; top: 960px; }
+
+/* YouTube thumbnails */
+.yt h1 { position: absolute; left: 60px; top: 70px; width: 560px; font-size: 86px; line-height: 1.02; }
+.yt .shot { position: absolute; left: 600px; top: 110px; width: 820px; transform: rotate(-3deg); }
+.yt .tag { position: absolute; left: 60px; bottom: 60px; background: var(--gold); color: var(--stage); font-weight: 900; font-size: 40px;
+  padding: 12px 30px; border-radius: 16px; letter-spacing: 0; }
+.yt .icon { position: absolute; right: 40px; bottom: 36px; width: 110px; border-radius: 26px; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+
+/* Link card (Facebook / Reddit / shared links) */
+#link-card .left { position: absolute; left: 70px; top: 64px; width: 560px; }
+#link-card h1 { font-size: 58px; }
+#link-card .pill { font-size: 24px; padding: 8px 20px; }
+#link-card p.sub { font-size: 28px; margin-top: 20px; }
+#link-card .shot { position: absolute; left: 650px; top: 100px; width: 640px; }
+#link-card .brand { left: 70px; bottom: 56px; font-size: 32px; }
+#link-card .brand img { width: 54px; height: 54px; }
+</style>
+</head>
+<body>
+
+<div class="wrap"><div class="label">ig-01-runs-itself · 1080×1350 · Instagram / Facebook</div>
+<div class="card ig light" id="ig-01-runs-itself">
+  <div class="top">
+    <span class="pill">♪ Built for music teachers</span>
+    <h1>Five minutes between classes isn’t enough to <em>reset your screen.</em></h1>
+    <p class="sub">Enter your bell schedule once. Rehearsal switches classes, agendas and timers on its own.</p>
+  </div>
+  <img class="shot main" src="../screens/present.png" alt="">
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-02-one-screen · 1080×1350</div>
+<div class="card ig dark" id="ig-02-one-screen">
+  <div class="top">
+    <span class="pill">♪ Built for music teachers</span>
+    <h1>Stop jumping between <em>four apps</em> to run rehearsal.</h1>
+  </div>
+  <img class="shot main" src="../screens/present-tiled.png" alt="">
+  <div class="chips"><span>Tuner &amp; drone</span><span>Metronome</span><span>Recorder</span><span>Staff whiteboard</span></div>
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal · free<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-03-score · 1080×1350</div>
+<div class="card ig light" id="ig-03-score">
+  <div class="top">
+    <span class="pill">Sectionals, solved</span>
+    <h1>Turn up the altos. <em>Let everyone else play softly.</em></h1>
+  </div>
+  <div class="chips"><span>Focus one part</span><span>Loop bars</span><span>Speed up</span><span>Solfege</span></div>
+  <img class="shot main" src="../screens/score.png" alt="">
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-04-worksheets · 1080×1350</div>
+<div class="card ig light" id="ig-04-worksheets">
+  <div class="top">
+    <span class="pill">Theory worksheets</span>
+    <h1 style="font-size:72px">An hour on one worksheet? <em>Try a few clicks.</em></h1>
+  </div>
+  <img class="shot main" src="../screens/builder.png" alt="">
+  <ul class="ticks">
+    <li>25 starter worksheets</li>
+    <li>Versions A &amp; B</li>
+    <li>Answer key on page 2</li>
+    <li>Or assign it online</li>
+  </ul>
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-05-free · 1080×1350</div>
+<div class="card ig dark free" id="ig-05-free">
+  <img class="icon" src="../../web/icon-512.png" alt="">
+  <div class="center">
+    <span class="pill">♪ Built for music teachers</span>
+    <h1 style="margin-top:36px">Free in front of <em>your class.</em></h1>
+    <ul class="ticks">
+      <li>Browser, Mac and Windows</li>
+      <li>Chromebooks and iPads too</li>
+      <li>Students never pay, no email needed</li>
+      <li>No ads, no tracking</li>
+    </ul>
+  </div>
+  <div class="brand"><span>Rehearsal<small>Choir · Band · Orchestra · General music</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-06-warmups · 1080×1350</div>
+<div class="card ig light" id="ig-06-warmups">
+  <div class="top">
+    <span class="pill">Choir warm-ups</span>
+    <h1>12 vocal warm-ups that <em>play themselves.</em></h1>
+    <p class="sub">The piano moves up by key while you walk the room and listen.</p>
+  </div>
+  <img class="shot main" src="../screens/present-piano.png" alt="">
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">ig-07-rhythm-rush · 1080×1350</div>
+<div class="card ig dark" id="ig-07-rhythm-rush">
+  <div class="top">
+    <span class="pill">For students</span>
+    <h1>Rhythm practice that <em>feels like a game.</em></h1>
+    <p class="sub">Rhythm Rush: read the rhythm, tap to jump. Works on phones and Chromebooks.</p>
+  </div>
+  <img class="shot main" src="../screens/rhythm-rush.png" alt="">
+  <div class="brand"><img src="../../web/icon-512.png" alt=""><span>Rehearsal<small>Built for music teachers</small></span></div>
+  <div class="url">rehearsalmusic.com/ig</div>
+</div></div>
+
+<div class="wrap"><div class="label">story-01-bell · 1080×1920 · Stories / TikTok / Reels cover</div>
+<div class="card story dark" id="story-01-bell">
+  <div class="clock"><span class="pill">♪ Built for music teachers</span></div>
+  <div class="top">
+    <h1>The bell rings. <em>Your screen is already ready.</em></h1>
+    <p class="sub">Agenda, timer and slides switch to the next class on their own.</p>
+  </div>
+  <img class="shot" src="../screens/present.png" alt="">
+  <div class="url">rehearsalmusic.com</div>
+</div></div>
+
+<div class="wrap"><div class="label">story-02-free · 1080×1920</div>
+<div class="card story dark free" id="story-02-free">
+  <img class="icon" src="../../web/icon-512.png" alt="">
+  <div class="center">
+    <span class="pill">♪ Built for music teachers</span>
+    <h1 style="margin-top:36px">Your whole rehearsal room. <em>One free screen.</em></h1>
+    <ul class="ticks">
+      <li>Bell schedule that runs itself</li>
+      <li>Tuner, metronome, recorder</li>
+      <li>Score player &amp; warm-ups</li>
+      <li>Theory worksheets</li>
+    </ul>
+  </div>
+  <div class="cta">Open Rehearsal free ↑</div>
+  <div class="url">rehearsalmusic.com</div>
+</div></div>
+
+<div class="wrap"><div class="label">yt-thumb-setup · 1280×720 · YouTube thumbnail</div>
+<div class="card yt dark" id="yt-thumb-setup">
+  <h1>Music room screen that <em>runs itself</em></h1>
+  <img class="shot" src="../screens/present-tiled.png" alt="">
+  <div class="tag">BUILT FOR MUSIC TEACHERS</div>
+  <img class="icon" src="../../web/icon-512.png" alt="">
+</div></div>
+
+<div class="wrap"><div class="label">yt-thumb-score · 1280×720</div>
+<div class="card yt dark" id="yt-thumb-score">
+  <h1>Play <em>one part</em> louder</h1>
+  <img class="shot" src="../screens/score.png" alt="">
+  <div class="tag">BUILT FOR CHOIR &amp; BAND</div>
+  <img class="icon" src="../../web/icon-512.png" alt="">
+</div></div>
+
+<div class="wrap"><div class="label">link-card · 1200×630 · Facebook / Reddit / shared links</div>
+<div class="card link light" id="link-card">
+  <div class="left">
+    <span class="pill">♪ Built for music teachers</span>
+    <h1 style="margin-top:18px">Your whole rehearsal room, <em>on one free screen.</em></h1>
+    <p class="sub">Bell schedule, tuner, metronome, score player and worksheets. For choir, band and orchestra.</p>
+  </div>
+  <img class="shot" src="../screens/present.png" alt="">
+  <div class="brand"><img src="../../web/icon-512.png" alt="">rehearsalmusic.com</div>
+</div></div>
+
+<script>
+// render.sh opens posts.html#<id>: show just that card at 0,0 so the screenshot is the card.
+if (location.hash) {
+  const c = document.getElementById(location.hash.slice(1));
+  if (c) { document.body.classList.add('one'); c.classList.add('show'); }
+}
+</script>
+</body>
+</html>
