@@ -817,6 +817,14 @@
         </div>
 
         ${qsDemo ? `<div class="hwt-banner info"><div><b>Preview mode:</b> sample classes and students.</div></div>` : ''}
+        ${!a.emailSent ? `
+          <ol class="hwt-auth-steps">
+            <li><b>Create a class</b> — get a join code and printable student sign-in slips</li>
+            <li><b>Assign practice</b> — Sight Reading, Score Practice, Audio, or Theory Worksheets</li>
+            <li><b>Review &amp; grade</b> — hear student recordings with note-by-note feedback</li>
+          </ol>
+          <div class="hwt-auth-free">Optional add-on · The classroom app stays 100% free without Online Homework.</div>
+        ` : ''}
         ${a.error ? `<div class="hwt-banner readonly" role="alert">${escHtml(a.error)}</div>` : ''}
         ${a.notice && !a.emailSent ? `<div class="hwt-banner info">${escHtml(a.notice)}</div>` : ''}
 

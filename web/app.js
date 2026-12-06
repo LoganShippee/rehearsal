@@ -133,7 +133,7 @@ function sampleData() {
       { id: uid(), title: 'Score Practice', score: {} },
       { id: uid(), title: 'Files', filesBrowser: true },
     ],
-    screenNotes: { [today]: 'Double-click here (or click Edit class) to write your own notes, or clear the text to hide this card.' },
+    screenNotes: {},
   });
   const p1 = music('Choir', 'Period 1', 7, 'Hum a comfortable note, then slide up and down an octave.\nWhat key signature has one sharp?');
   const p2 = music('Band', 'Period 2', 1, 'Assemble your instrument and play your concert B♭ scale.\nHow many beats does a dotted half note get in 4/4?');
@@ -165,9 +165,7 @@ function sampleData() {
     weekdays: { 0: '', 1: tRegular.id, 2: tRegular.id, 3: tRegular.id, 4: tRegular.id, 5: tRegular.id, 6: '' },
     overrides: {}, calDays: {},
     routines: [],
-    events: [
-      { id: uid(), kind: 'announcement', date: today, title: 'Click Edit class to add announcements or remove this panel', time: '', yearly: false, classes: [] },
-    ],
+    events: [],
     files: {},
   };
 }
@@ -1164,7 +1162,7 @@ function tick() {
   const testChip = S.settings.sim.on ? '<span class="chip test">TEST TIME</span>' : '';
   const hasSchedule = S.templates.some(x => x.periods?.length);
   const pinChip = ctx.pinned && hasSchedule && P.tour == null
-    ? `<button type="button" class="chip pin-chip" data-action="unpin-schedule" title="Bell schedule switching is paused while pinned — click to follow your bell schedule">Pinned · Follow schedule</button>` : '';
+    ? `<button type="button" class="chip pin-chip" data-action="unpin-schedule" title="Bell schedule switching is paused — click to resume your bell schedule">Manual · Resume schedule</button>` : '';
   let title = '', left = '', frac = 0;
   if (ctx.mode === 'class' && P.editMode) {
     title = ieTitle(ctx, tmplName, testChip);
@@ -1336,7 +1334,7 @@ function updateClassBody(ctx, t) {
         if (k === 'image') sc.innerHTML = `<img class="res" src="${src}">`;
         else if (k === 'video') sc.innerHTML = `<video src="${src}" controls style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`;
         else if (k === 'audio') sc.innerHTML = `<div class="aud-host" data-aud-file="${res.fileId}"></div>`;
-        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in App settings → Classes.</div>`;
+        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in Setup → Classes.</div>`;
         else if (k === 'pdf') sc.innerHTML = `<div class="pdf-host" data-pdf-res="${res.id}"></div>`;
         else sc.innerHTML = `<iframe src="${src}"></iframe>`;
       } else if (nat) {
@@ -2658,7 +2656,7 @@ function toolBody(name) {
       if (!cls) return '<div class="muted">Show a class to use its roster.</div>';
       if (!cls.roster.length) return `<div class="muted" style="margin-bottom:6px">No student names in ${esc(cls.name)} yet. Paste one name per line below:</div>
         <textarea id="rand-quick-ta" rows="4" placeholder="Alex\nBrianna\nCarlos…"></textarea>
-        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open App settings</button></div>`;
+        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open Setup</button></div>`;
       const rs = randState(cls);
       const left = cls.roster.filter(n => !rs.used.has(n)).length;
       return `<div class="rand-out" id="rand-out">${esc(rs.last || '—')}</div>
@@ -3608,12 +3606,28 @@ document.addEventListener('pointerdown', () => { P.lastMove = Date.now(); if (AC
 window.__companionState = on => { if (!on && P.companion) { P.companion = null; P.compAppsOpen = false; P.compAppsHover = false; tick(); } };
 // Apps menu in Companion HUD opens on deliberate click (no accidental 240 ms hover hijack)
 
+function tourSelectStage(mode) {
+  if (typeof tourClosePopovers === 'function') tourClosePopovers();
+  const ctx = context(now()), cls = ctx.cls;
+  if (!cls) return;
+  let next = 'warmup';
+  if (mode === 'sight') next = cls.resources.find(r => r.sight)?.id || 'warmup';
+  else if (mode === 'score') next = cls.resources.find(r => r.score)?.id || 'warmup';
+  P.stageSel[ctx.key] = next;
+  P.stageKey = '';
+  tick();
+}
 const TOUR_STEPS = [
-  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock', title: '1. Edit Class', body: 'Click Edit class to change the class name, agenda, announcements or class colors right on the Present screen. You can also double-click the class name, an agenda step or the notes to change just that. To change the warm-up, just click the text on the Text tab.' },
-  { sel: '[data-dock-id="window"]', fallback: '#p-dock', title: '2. Open Windows (＋ Open)', get body() { return `Click ＋ Open for Sight Reading, Score Practice, ${SHOW_SCAN_FIX ? 'Scan & fix, ' : ''}Files, ${IS_NATIVE ? 'web pages, ' : ''}YouTube, Calendar, Progress, Piano, Recorder, the Solfege board, Text boxes${IS_NATIVE ? ', or to switch to another app on your computer' : ', Rhythm Rush and Solfege Rocket'}.`; } },
-  { sel: '.win[data-win="__tour_win"] .win-bar', fallback: '.win[data-win="__tour_win"]', sampleWin: true, title: '3. Pin & Arrange Windows', body: 'Every floating window has a Pin button to save it as a tab for this class, plus Tile and Maximize buttons to arrange your screen.' },
-  { sel: '#p-dock .dock-more', fallback: '#p-dock', title: '4. Customize the Toolbar (⋯)', body: 'Click ⋯ → Customize toolbar to add, hide, or drag toolbar buttons into your own order, change the toolbar color, or open Report a Bug.' },
-  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', title: '5. App Settings & Tutorials', body: 'Click App settings to edit your classes, bell schedules, files, and settings. If you want to learn more, check out App settings → Tutorials anytime, or just close this and explore!' },
+  { sel: '#p-cls', fallback: '#p-title', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '1. Class Switcher & Bell Schedule', body: 'Switch between classes anytime here, or choose “Follow schedule” to let Rehearsal switch classes automatically by your bell schedule.' },
+  { sel: '#p-side', fallback: '#p-body', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '2. Agenda, Announcements & Notes', body: 'Your class agenda counts down each step on its own, alongside today’s announcements and class notes. Drag the divider to resize it, or double-click any item to edit it.' },
+  { sel: '#stage-tabs', fallback: '#p-stage', setup: () => tourSelectStage('warmup'), delay: 60, title: '3. Class Tabs & Text Warm-up', body: 'Each class keeps its own tabs — warm-up text, sight reading, scores, files, slides, or websites. Click inside the Text tab to type and format a warm-up, or drag tabs together to make a folder.' },
+  { sel: '.sr-top', fallback: '#p-stage', setup: () => tourSelectStage('sight'), delay: 120, title: '4. Sight Reading & Live Grading', body: 'Generate rhythm or solfège examples at any level, play them with a count-in, print a worksheet, or click Grade to score singing (microphone) or tapping (Space / touch) note by note.' },
+  { sel: '.sp-top', fallback: '#p-stage', setup: () => tourSelectStage('score'), delay: 120, title: '5. Score Practice', get body() { return IS_NATIVE ? 'Open MusicXML or MuseScore files to play parts on piano, loop measures, focus or solo voices, give starting pitches, and grade any part.' : 'Open MusicXML (.mxl) files to play parts on piano, loop measures, focus or solo voices, give starting pitches, and grade any part.'; } },
+  { sel: '[data-dock-id="tuner"]', fallback: '#p-dock', setup: () => tourSelectStage('warmup'), delay: 60, title: '6. Built-in Classroom & Music Tools', body: 'Launch a Timer, Annotate (draw right over slides or music), Whiteboard, Tuner & Drone, Metronome, Voice Recorder, or Piano right from the top bar.' },
+  { sel: '[data-dock-id="window"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '7. Open Windows (＋ Open)', get body() { return `Click ＋ Open to launch floating windows for Files, ${SHOW_SCAN_FIX ? 'Scan & fix, ' : ''}YouTube, Calendar, Progress tracker, Solfège board, extra Text boxes${IS_NATIVE ? ', web pages, or live windows from another app.' : ', Rhythm Rush, and Solfege Rocket.'}`; } },
+  { sel: '.win[data-win="__tour_win"]', fallback: '.win[data-win="__tour_win"] .win-bar', sampleWin: true, setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '8. Pin & Arrange Windows', body: 'Every floating window can be dragged and resized. Use Pin in its title bar to save it as a permanent class tab, or Tile and Maximize to arrange your screen.' },
+  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock .dock-more', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '9. Edit Class & Customize Toolbar', body: 'Use Edit class (on the bar or in ⋯) to change the class name, agenda, announcements, and colors right on screen. Use ⋯ → Customize toolbar to show, hide, or reorder any button.' },
+  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '10. Setup, Online Homework & Help', body: 'Open Setup to manage your classes, bell schedules, Library files, Online Homework & Theory Worksheets, and backups — or click ? Help & Tutorials inside Setup anytime for step-by-step guides.' },
 ];
 function activeTourSteps() { return P.tourSteps || TOUR_STEPS; }
 function startTour(customSteps = null, force = false) {
@@ -3677,6 +3691,7 @@ function endTour(silent = false) {
   }
   if ('tourPrevStageKey' in P) {
     if (P.tourPrevStageSel !== undefined) P.stageSel[P.tourPrevStageKey] = P.tourPrevStageSel;
+    else delete P.stageSel[P.tourPrevStageKey];
     delete P.tourPrevStageKey; delete P.tourPrevStageSel;
   }
   P.layoutKey = P.sideKey = P.stageKey = ''; WIN.sig = '';
@@ -3964,6 +3979,7 @@ function mountFilesBrowser(host) {
         ${!inStage ? `<button class="fb-btn ${browserPinned ? 'on' : ''}" data-fb="${browserPinned ? 'unpin-browser' : 'pin-browser'}" title="${browserPinned ? 'Click to unpin Files tab from this class' : 'Pin this Files browser as a tab in the current class'}">${IC('ico:pin')} <span>${browserPinned ? 'Unpin tab' : 'Pin tab'}</span></button>` : ''}
         <button class="fb-add" data-fb="add" title="Import new files into your library">${IC('ico:plus')} ${st.uploading ? esc(st.uploading) : 'Add files'}</button>
       </div>
+      <div class="fb-hint">Shared library stored on this ${esc(typeof DEVICE !== 'undefined' ? DEVICE : 'device')} — pin any file to a class as its own tab.</div>
       ${all.length ? `<div class="fb-cats">
         ${cats.map(([k, lbl]) => `<button class="fb-cat ${st.cat === k ? 'on' : ''}" data-fb="cat" data-v="${k}">${lbl} <span>${counts[k] || 0}</span></button>`).join('')}
       </div>` : ''}
@@ -3983,7 +3999,7 @@ function mountFilesBrowser(host) {
           </div>`;
         }).join('') : (all.length
           ? `<div class="fb-empty">No files match your filter. <button type="button" class="fb-btn" data-fb="cat" data-v="all">Show all (${all.length})</button></div>`
-          : `<button type="button" class="fb-empty-drop" data-fb="add"><b>Drop files here or click to add</b><span>Supports PDFs, Audio (MP3/WAV/M4A), MusicXML / MuseScore, Images &amp; Video</span></button>`)}
+          : `<button type="button" class="fb-empty-drop" data-fb="add"><b>Drop files here or click to add</b><span>Supports PDFs, Audio (MP3/WAV/M4A), ${HAS_SERVER ? 'MusicXML / MuseScore' : 'MusicXML (.mxl)'}, Images &amp; Video</span></button>`)}
       </div>
     </div>`;
     const inp = host.querySelector('.fb-search');
@@ -4248,7 +4264,7 @@ const WHATS_NEW = {
   intro: 'Thanks for updating Rehearsal! Here is what is new in this release.',
   featured: [
     { icon: 'ico:sight', title: 'Sight Reading with Live Grading', body: 'Generate custom rhythm or solfege exercises at any difficulty and grade students live using a microphone or the space bar.' },
-    { icon: 'ico:score', title: 'Score Playback, Vocal Recording & Grading', body: 'Play back MusicXML or MuseScore files with per-part mixing, record sung vocal tracks with custom headphone backing, and grade any voice part live.' },
+    { icon: 'ico:score', title: 'Score Playback, Vocal Recording & Grading', get body() { return `Play back ${HAS_SERVER ? 'MusicXML or MuseScore' : 'MusicXML (.mxl)'} files with per-part mixing, record sung vocal tracks with custom headphone backing, and grade any voice part live.`; } },
   ],
   more: [
     'Files tab & built-in viewer',
@@ -4283,7 +4299,7 @@ function openWhatsNewModal(force = false) {
     <p class="wn-intro">${esc(isFirstRun ? (WHATS_NEW.welcomeIntro || WHATS_NEW.intro) : WHATS_NEW.intro)}</p>
     ${WHATS_NEW.featured?.length ? `<div class="wn-sec">${isFirstRun ? 'Start Here' : 'Featured Highlights'}</div><ul class="wn-list wn-featured">${WHATS_NEW.featured.map(rowHTML).join('')}</ul>` : ''}
     ${!isFirstRun && WHATS_NEW.more?.length ? `<div class="wn-sec">More Features</div><ul class="wn-compact">${WHATS_NEW.more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    ${isFirstRun ? '' : `<p class="wn-more">Want to learn more? You can explore on your own, or check out the step-by-step walkthroughs anytime in <b>App settings → Tutorials</b>.</p>
+    ${isFirstRun ? '' : `<p class="wn-more">Want to learn more? You can explore on your own, or check out the step-by-step walkthroughs anytime in <b>Setup → ? Help &amp; Tutorials</b>.</p>
     <div class="wn-bug">
       <span class="wn-ic">${IC('ico:warn')}</span>
       <div>

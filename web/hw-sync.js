@@ -303,7 +303,8 @@
     .hws-chip{position:fixed;left:10px;bottom:10px;z-index:2147482000;font:12px system-ui,sans-serif;padding:5px 10px;border-radius:999px;border:1px solid var(--hws-line);background:var(--hws-card);color:var(--hws-mut);cursor:pointer;opacity:.85}
     .hws-chip:hover{opacity:1}
     .hws-menu{position:fixed;left:10px;bottom:44px;z-index:2147482000;background:var(--hws-card);color:var(--hws-ink);border:1px solid var(--hws-line);border-radius:12px;padding:12px;font:13px system-ui,sans-serif;min-width:200px}
-    .hws-menu .hws-btn{margin:8px 0 0;padding:7px 10px;font-size:13px}`;
+    .hws-menu .hws-btn{margin:8px 0 0;padding:7px 10px;font-size:13px}
+    .hws-foot{margin-top:12px;text-align:center;font-size:12.5px;color:var(--hws-mut);display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.hws-foot a{color:inherit;text-decoration:underline}`;
     document.head.appendChild(st);
   }
 
@@ -327,13 +328,13 @@
       ${ui.error ? `<p class="hws-err">${esc(ui.error)}</p>` : ''}
       <button class="hws-btn hws-primary" data-a="verify" ${ui.busy ? 'disabled' : ''}>Sign in</button>
       <button class="hws-btn" data-a="back">Use a different email</button>`;
-    else body = `<h1>${optional ? 'Back up to your account' : 'Sign in to Rehearsal'}</h1><p>${optional ? 'Sign in with Google or an email code and your classes, schedules and settings are saved to your account, so you can restore them on a new computer. This is optional.' : 'Teachers sign in so their classes and schedules are saved to their account and follow them to any computer.'}</p>
+    else body = `<h1>${optional ? 'Back up to your account' : 'Sign in to Rehearsal'}</h1><p>${optional ? 'Sign in with Google or an email code and your classes, schedules and settings are saved to your account, so you can restore them on a new computer. This is optional.' : 'Rehearsal is free. Sign in so your classes, schedules, and settings are backed up and follow you to any computer. Library files (PDFs, audio, scores) stay on this device. Signing in does not start the Online Homework trial.'}</p>
       ${ui.handoff ? `<p class="hws-note">Finish signing in with Google in the window that opened…</p><button class="hws-btn" data-a="cancelg">Cancel</button>` :
         `<button class="hws-btn hws-primary" data-a="google" ${ui.busy ? 'disabled' : ''}>Sign in with Google</button><div class="hws-or">or use an email code</div>`}
       <input id="hws-email" type="email" autocomplete="email" placeholder="you@school.org" value="${esc(ui.email)}">
       ${ui.error ? `<p class="hws-err">${esc(ui.error)}</p>` : ''}
       <button class="hws-btn" data-a="sendcode" ${ui.busy ? 'disabled' : ''}>Email me a code</button>
-      ${optional ? '<button class="hws-btn" data-a="close">Not now</button>' : ''}`;
+      ${optional ? '<button class="hws-btn" data-a="close">Not now</button>' : '<div class="hws-foot"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a><span>·</span><a href="privacy-sdpc.html" target="_blank" rel="noopener">Data summary (SDPC)</a><span>·</span><a href="it-whitelisting.html" target="_blank" rel="noopener">For IT</a></div>'}`;
     overlay.innerHTML = `<div class="hws-card" role="dialog" aria-modal="true">${body}</div>`;
   }
 

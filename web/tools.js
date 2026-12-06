@@ -102,20 +102,7 @@ function toolEnsurePiano(midis) {
 }
 
 // ============================================================ 1. CLASSROOM PIANO & VOCAL WARM-UP SEQUENCER
-const PIANO_PATTERNS = {
-  scale5:     { name: '5-Note Scale',             tip: 'Vowels: nee–neh–nah–noh–noo', steps: [[0,1],[2,1],[4,1],[5,1],[7,1],[5,1],[4,1],[2,1],[0,2]], syl: ['do','re','mi','fa','sol','fa','mi','re','do'] },
-  sigh5:      { name: '5-4-3-2-1 Sigh',           tip: 'Gentle descending release',   steps: [[7,1],[5,1],[4,1],[2,1],[0,2]], syl: ['sol','fa','mi','re','do'] },
-  triad:      { name: 'Major Triad',              tip: 'Legato 1–3–5–3–1',            steps: [[0,1],[4,1],[7,1],[4,1],[0,2]], syl: ['do','mi','sol','mi','do'] },
-  staccato:   { name: 'Staccato Triad ("Ha-Ha")', tip: 'Crisp diaphragm bounce',      staccato: true, steps: [[0,1],[4,1],[7,1],[4,1],[0,1]], syl: ['do','mi','sol','mi','do'] },
-  octarp:     { name: 'Octave Arpeggio',          tip: '1–3–5–8–5–3–1',               steps: [[0,1],[4,1],[7,1],[12,1],[7,1],[4,1],[0,2]], syl: ['do','mi','sol',"do'",'sol','mi','do'] },
-  siren:      { name: '1–5–8–5–1 Siren',          tip: 'Lip trill or ng hum',         steps: [[0,1],[7,1],[12,1],[7,1],[0,2]], syl: ['do','sol',"do'",'sol','do'] },
-  thirds:     { name: 'Thirds Agility',           tip: '"Mommy made me mash…"',       steps: [[0,.5],[4,.5],[2,.5],[5,.5],[4,.5],[7,.5],[5,.5],[2,.5],[0,2]], syl: ['do','mi','re','fa','mi','sol','fa','re','do'] },
-  descthirds: { name: 'Descending Thirds',        tip: '5–3–4–2–3–1–2–7–1',           steps: [[7,.5],[4,.5],[5,.5],[2,.5],[4,.5],[0,.5],[2,.5],[-1,.5],[0,2]], syl: ['sol','mi','fa','re','mi','do','re','ti,','do'] },
-  zing:       { name: 'Zing-a-Mama',              tip: 'High-do descending cascade',  steps: [[12,1],[7,.5],[4,.5],[0,1],[7,.5],[4,.5],[0,2]], syl: ["do'",'sol','mi','do','sol','mi','do'] },
-  scale8:     { name: 'Full Octave Scale',        tip: 'Smooth 1–8–1 legato',         steps: [[0,.5],[2,.5],[4,.5],[5,.5],[7,.5],[9,.5],[11,.5],[12,.5],[11,.5],[9,.5],[7,.5],[5,.5],[4,.5],[2,.5],[0,2]], syl: ['do','re','mi','fa','sol','la','ti',"do'",'ti','la','sol','fa','mi','re','do'] },
-  rossini:    { name: 'Rossini 9-Note Scale',     tip: 'Classic 1–9–1 agility',       steps: [[0,.5],[2,.5],[4,.5],[5,.5],[7,.5],[9,.5],[11,.5],[12,.5],[14,.5],[12,.5],[11,.5],[9,.5],[7,.5],[5,.5],[4,.5],[2,.5],[0,2]], syl: ['do','re','mi','fa','sol','la','ti',"do'","re'","do'",'ti','la','sol','fa','mi','re','do'] },
-  chrom:      { name: 'Chromatic Hum',            tip: 'Half-step tuning & blend',    steps: [[0,1],[1,1],[2,1],[1,1],[0,2]], syl: ['do','di','re','di','do'] },
-};
+// Warm-up presets, custom builder, and Options drawer live in web/warmups.js (loaded right before this file).
 const PIANO_CHORDS = [
   { id: 'I',  lbl: 'I',  semi: [0, 4, 7] },
   { id: 'ii', lbl: 'ii', semi: [2, 5, 9] },
@@ -131,9 +118,10 @@ const PIANO_OFF_TO_KBD = Object.fromEntries(Object.entries(PIANO_KBD_MAP).map(([
 const PIANO_SEQ = { playing: false, host: null, timers: [], stepIdx: 0, noteIdx: -1, roots: [] };
 
 const PIANO_DEFAULTS = () => ({
-  baseOct: 3, keyPc: 0, labels: 'notes', sustain: false, kbdOn: true, seqOpen: true,
+  baseOct: 3, keyPc: 0, labels: 'notes', sustain: false, kbdOn: true, seqOpen: true, hidePiano: false,
   pattern: 'scale5', startMidi: 60, peakMidi: 67, dir: 'updown', tempo: 116,
-  chordBetween: true, autoStep: true, clef: 'treble', showCounts: false,
+  transition: 'quick', chordBetween: true, autoStep: true, clef: 'treble', showCounts: false,
+  lyricMode: 'words', customWords: '', settingsOpen: false,
   zoom: 1, staffH: 136,
 });
 function pianoState(h = null) {
@@ -158,6 +146,11 @@ function pianoState(h = null) {
   if (st.showCounts === undefined) st.showCounts = false;
   if (!st.zoom) st.zoom = 1;
   if (!st.staffH) st.staffH = 136;
+  if (st.transition === undefined) st.transition = st.chordBetween === false ? 'none' : 'quick';
+  if (!st.lyricMode) st.lyricMode = 'words';
+  if (st.customWords === undefined) st.customWords = '';
+  if (st.hidePiano === undefined) st.hidePiano = false;
+  if (st.settingsOpen === undefined) st.settingsOpen = false;
   if (st.pattern === 'scale9') st.pattern = 'rossini';
   if (st.pattern === 'octslide') st.pattern = 'siren';
   return st;
@@ -201,19 +194,21 @@ function pianoSyncKeyLabels(host, keyPc, st) {
   if (clbl) clbl.textContent = `${TOOL_PC_NAMES[kp]} Chords`;
 }
 
-// Render the current warm-up pattern as real VexFlow sheet music with key signature, movable-do solfege, and optional rhythm counts.
-function pianoDrawWarmupStaff(host, st, root) {
+// Render the current warm-up pattern as real VexFlow sheet music with key signature, movable-do solfege/words, and optional rhythm counts.
+function pianoDrawWarmupStaff(host, st, root, patOverride = null, selIdx = null) {
   const box = host.querySelector('.pq-staff');
   const VF = window.Vex && window.Vex.Flow;
   if (!box || !VF) return;
-  const pat = PIANO_PATTERNS[st.pattern] || PIANO_PATTERNS.scale5;
+  const pat = patOverride || WARMUPS.get(st.pattern);
+  const syls = patOverride ? ((pat.words && pat.words.length) ? pat.words : (pat.syl || [])) : WARMUPS.syllablesFor(pat, st);
   const rootPc = ((root % 12) + 12) % 12;
   const vfKey = TOOL_VF_KEYS[rootPc];
   const clef = st.clef === 'bass' ? 'bass' : st.clef === 'alto' ? 'alto' : 'treble';
   const showCounts = !!st.showCounts;
   const nNotes = pat.steps.length;
   const totalBeats = pat.steps.reduce((a, s) => a + s[1], 0);
-  const W = Math.max(460, Math.min(820, 128 + nNotes * 40));
+  const hasLongWords = syls.some(s => String(s || '').length > 4);
+  const W = Math.max(460, Math.min(960, 128 + nNotes * (hasLongWords ? 54 : 40)));
   const H = showCounts ? 148 : 126;
 
   box.innerHTML = '';
@@ -227,6 +222,23 @@ function pianoDrawWarmupStaff(host, st, root) {
     if (vfKey !== 'C') stave.addKeySignature(vfKey);
     stave.setEndBarType(VF.Barline.type.END);
     stave.setContext(ctx).draw();
+
+    const svg = box.querySelector('svg');
+    if (!nNotes) {
+      ctx.save();
+      ctx.setFont('Arial', 13, 'normal');
+      ctx.setFillStyle('#6b7385');
+      ctx.fillText('Click a solfège syllable below to add your first note…', 90, stave.getYForLine(2) + 4);
+      ctx.restore();
+      if (svg) {
+        const zm = clamp(Number(st.zoom) || 1, 0.6, 2.2);
+        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        svg.removeAttribute('width'); svg.removeAttribute('height');
+        svg.style.height = `${Math.round(H * zm)}px`; svg.style.maxHeight = 'none';
+        svg.style.width = 'auto'; svg.style.maxWidth = 'none';
+      }
+      return;
+    }
 
     const durStr = b => b <= 0.5 ? '8' : b === 1 ? 'q' : b === 1.5 ? 'qd' : b === 2 ? 'h' : b === 3 ? 'hd' : 'w';
     const notes = pat.steps.map(([semi, beats]) => {
@@ -269,17 +281,28 @@ function pianoDrawWarmupStaff(host, st, root) {
     voice.draw(ctx, stave);
     beams.forEach(b => b.setContext(ctx).draw());
 
-    // Capture each StaveNote's SVG group for live playback highlighting
+    // Capture each StaveNote's SVG group for live playback highlighting & builder selection
     host.__pqNoteEls = notes.map(n => (n.getAttribute ? n.getAttribute('el') : (n.attrs && n.attrs.el)) || null);
+    host.__pqNoteEls.forEach((el, i) => {
+      if (!el) return;
+      if (selIdx != null && i === selIdx) el.classList.add('sr-sel');
+      if (host.__wbDraft) el.setAttribute('data-wb-note', i);
+    });
 
-    // Draw movable-do solfege + optional rhythm count syllables underneath
-    let bottom = stave.getYForLine(4) + 12;
+    // Measure actual rendered stems/beams/flags so lyrics and counts never collide with downward beams
+    let musicBottom = stave.getYForLine(4) + 10;
     for (const n of notes) {
       const ys = n.getYs ? n.getYs() : [];
       const down = n.getStemDirection && n.getStemDirection() === -1;
-      if (ys.length) bottom = Math.max(bottom, Math.max(...ys) + (down ? 30 : 8));
+      if (ys.length) musicBottom = Math.max(musicBottom, Math.max(...ys) + (down ? 28 : 8));
     }
-    bottom = Math.min(bottom, H - (showCounts ? 38 : 20));
+    if (svg) {
+      svg.querySelectorAll('.vf-stavenote, .vf-beam, .vf-flag').forEach(el => {
+        try { const bb = el.getBBox(); if (bb.height > 0) musicBottom = Math.max(musicBottom, bb.y + bb.height); } catch { }
+      });
+    }
+    const textY = Math.max(stave.getYForLine(4) + 28, Math.ceil(musicBottom) + 16);
+    const finalH = Math.max(H, textY + (showCounts ? 28 : 12));
     const headX = n => (typeof srHeadX === 'function' ? srHeadX(n) : n.getAbsoluteX() + 6);
     const mTxt = txt => { try { const w = ctx.measureText(txt).width; if (w > 0) return w; } catch { } return txt.length * 7; };
 
@@ -288,12 +311,12 @@ function pianoDrawWarmupStaff(host, st, root) {
     const countPlaced = [];
     notes.forEach((n, i) => {
       const cx = headX(n);
-      const syl = pat.syl[i] || '';
+      const syl = syls[i] || '';
       if (syl) {
         ctx.save();
         ctx.setFont('Arial', 12.5, 'bold');
         ctx.setFillStyle('#1d2330');
-        ctx.fillText(syl, cx - mTxt(syl) / 2, bottom + 14);
+        ctx.fillText(syl, cx - mTxt(syl) / 2, textY);
         ctx.restore();
       }
       if (showCounts && typeof rhythmSyllable === 'function') {
@@ -305,7 +328,7 @@ function pianoDrawWarmupStaff(host, st, root) {
           ctx.setFont('Arial', 11.5, 'bold');
           ctx.setFillStyle('#5a6275');
           const lw = mTxt(lbl);
-          ctx.fillText(lbl, cx - lw / 2, bottom + 31);
+          ctx.fillText(lbl, cx - lw / 2, textY + 17);
           ctx.restore();
           countPlaced.push({ x: cx - lw / 2, w: lw, beatIdx: Math.floor(beatPos + 1e-6), dur: beats });
         }
@@ -320,19 +343,18 @@ function pianoDrawWarmupStaff(host, st, root) {
           ctx.save();
           ctx.setFont('Arial', 11.5, 'bold');
           ctx.setFillStyle('#5a6275');
-          ctx.fillText('-', midX - mTxt('-') / 2, bottom + 31);
+          ctx.fillText('-', midX - mTxt('-') / 2, textY + 17);
           ctx.restore();
         }
       }
     }
 
-    const svg = box.querySelector('svg');
     if (svg) {
       const zm = clamp(Number(st.zoom) || 1, 0.6, 2.2);
-      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.setAttribute('viewBox', `0 0 ${W} ${finalH}`);
       svg.removeAttribute('width');
       svg.removeAttribute('height');
-      svg.style.height = `${Math.round(H * zm)}px`;
+      svg.style.height = `${Math.round(finalH * zm)}px`;
       svg.style.maxHeight = 'none';
       svg.style.width = 'auto';
       svg.style.maxWidth = 'none';
@@ -393,9 +415,9 @@ function pianoLightKey(host, midi, ms = 380) {
   PIANO_SEQ.timers.push(tid);
 }
 
-function pianoPlayStep(host, st, idx) {
+function pianoPlayStep(host, st, idx, patOverride = null) {
   if (!host.isConnected) return pianoSeqStop();
-  const pat = PIANO_PATTERNS[st.pattern] || PIANO_PATTERNS.scale5;
+  const pat = patOverride || WARMUPS.get(st.pattern);
   const roots = PIANO_SEQ.roots;
   if (idx >= roots.length) { pianoSeqStop(true); return; }
   PIANO_SEQ.stepIdx = idx;
@@ -412,11 +434,13 @@ function pianoPlayStep(host, st, idx) {
   }
 
   // Update banner, piano key labels (so Solfege "do" moves with the key!), and live VexFlow staff
+  const tr = patOverride ? 'quick' : (st.transition || (st.chordBetween === false ? 'none' : 'quick'));
+  const hasTailMod = tr === 'v7i_fast' && st.autoStep && !patOverride && idx + 1 < roots.length;
   const kEl = host.querySelector('.pq-key'), cEl = host.querySelector('.pq-cnt');
   if (kEl) kEl.textContent = `${TOOL_KEY_LABELS[rootPc]} Major`;
-  if (cEl) cEl.textContent = idx > 0 && st.chordBetween ? `Modulating → V7 – I (${idx + 1}/${roots.length})` : `Key ${idx + 1} of ${roots.length}`;
+  if (cEl) cEl.textContent = patOverride ? `Preview · ${pat.name}` : (idx > 0 && tr === 'v7i' ? `V7 → I · Key ${idx + 1} of ${roots.length}` : `Key ${idx + 1} of ${roots.length}`);
   pianoSyncKeyLabels(host, rootPc, st);
-  pianoDrawWarmupStaff(host, st, root);
+  pianoDrawWarmupStaff(host, st, root, patOverride);
 
   const beatMs = 60000 / clamp(Number(st.tempo) || 116, 50, 200);
   let delay = 0;
@@ -424,14 +448,60 @@ function pianoPlayStep(host, st, idx) {
   const v7Chord = [root - 5, root - 1, root + 2, root + 5];
   const iChord = [root, root + 4, root + 7];
   if (root >= 60) iChord.unshift(root - 12);
-  toolEnsurePiano([...allMidis, ...v7Chord, ...iChord]);
+  let nextV7 = [], nextI = [];
+  const totalBeats = pat.steps.reduce((s, [, b]) => s + b, 0);
+  let lastStartBeats = 0, tailModStartBeats = totalBeats, tailBarEndBeats = totalBeats;
+  if (hasTailMod) {
+    const nextRoot = roots[idx + 1];
+    nextV7 = [nextRoot - 5, nextRoot - 1, nextRoot + 2, nextRoot + 5];
+    nextI = [nextRoot, nextRoot + 4, nextRoot + 7];
+    if (nextRoot >= 60) nextI.unshift(nextRoot - 12);
+    if (pat.steps.length) {
+      const lastBeats = pat.steps[pat.steps.length - 1][1];
+      lastStartBeats = totalBeats - lastBeats;
+      let barEndBeats = Math.ceil(totalBeats / 4) * 4;
+      // Put V7 on + of 3 and new-key I on beat 4; move to the next bar if beat 3+ overlaps the last note's onset
+      if (barEndBeats - 1.5 <= lastStartBeats + 1e-6) barEndBeats += 4;
+      tailModStartBeats = barEndBeats - 1.5;
+      tailBarEndBeats = barEndBeats;
+    }
+  }
+  toolEnsurePiano([...allMidis, ...v7Chord, ...iChord, ...nextV7, ...nextI]);
 
-  if (st.chordBetween) {
+  if (tr === 'v7i_fast') {
+    if (idx === 0 || !st.autoStep) {
+      // Starting key (or manual Next key when autoStep is off) cues the key first;
+      // automatic key shifts play V7 → I on the second half of the preceding rep's ending note.
+      if (idx > 0) {
+        const tV7 = setTimeout(() => {
+          if (!PIANO_SEQ.playing || !host.isConnected) return;
+          v7Chord.forEach(m => { toolPlayNote(m, beatMs * 0.45 / 1000, 0.44); pianoLightKey(host, m, beatMs * 0.42); });
+          if (cEl && !patOverride) cEl.textContent = `V7 → I · Key ${idx + 1} of ${roots.length}`;
+          host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+          pianoHighlightStaffNote(host, -1);
+        }, delay);
+        PIANO_SEQ.timers.push(tV7);
+        delay += beatMs * 0.5;
+      }
+      const tI = setTimeout(() => {
+        if (!PIANO_SEQ.playing || !host.isConnected) return;
+        iChord.forEach(m => {
+          toolPlayNote(m, (idx > 0 ? beatMs * 0.48 : beatMs * 0.9) / 1000, idx > 0 ? 0.54 : 0.52);
+          pianoLightKey(host, m, idx > 0 ? beatMs * 0.45 : beatMs * 0.85);
+        });
+        if (cEl && !patOverride) cEl.textContent = `Key ${idx + 1} of ${roots.length}`;
+        host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+        pianoHighlightStaffNote(host, -1);
+      }, delay);
+      PIANO_SEQ.timers.push(tI);
+      delay += idx > 0 ? beatMs * 0.5 : beatMs * 1.0;
+    }
+  } else if (tr === 'v7i') {
     if (idx > 0) {
-      // Classic choral accompanist modulation between reps: V7 of the new key → I of the new key
+      // On-grid 2-beat modulation: V7 on beat 1 → I on beat 2 → pattern starts on beat 3
       const tV7 = setTimeout(() => {
         if (!PIANO_SEQ.playing || !host.isConnected) return;
-        v7Chord.forEach(m => { toolPlayNote(m, beatMs * 0.95 / 1000, 0.52); pianoLightKey(host, m, beatMs * 0.85); });
+        v7Chord.forEach(m => { toolPlayNote(m, beatMs * 0.9 / 1000, 0.42); pianoLightKey(host, m, beatMs * 0.8); });
         host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
         pianoHighlightStaffNote(host, -1);
       }, delay);
@@ -440,22 +510,40 @@ function pianoPlayStep(host, st, idx) {
     }
     const tI = setTimeout(() => {
       if (!PIANO_SEQ.playing || !host.isConnected) return;
-      iChord.forEach(m => { toolPlayNote(m, beatMs * 1.15 / 1000, 0.58); pianoLightKey(host, m, beatMs * 0.95); });
-      if (cEl) cEl.textContent = `Key ${idx + 1} of ${roots.length}`;
+      iChord.forEach(m => { toolPlayNote(m, beatMs * 0.9 / 1000, 0.52); pianoLightKey(host, m, beatMs * 0.85); });
+      if (cEl && !patOverride) cEl.textContent = `Key ${idx + 1} of ${roots.length}`;
       host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
       pianoHighlightStaffNote(host, -1);
     }, delay);
     PIANO_SEQ.timers.push(tI);
-    delay += beatMs * 1.35;
+    delay += beatMs * 1.0;
+  } else if (tr === 'quick') {
+    // Crisp 1-beat tonic chord directly into the next key without an extra gap
+    const tI = setTimeout(() => {
+      if (!PIANO_SEQ.playing || !host.isConnected) return;
+      iChord.forEach(m => { toolPlayNote(m, beatMs * 0.9 / 1000, 0.52); pianoLightKey(host, m, beatMs * 0.85); });
+      host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+      pianoHighlightStaffNote(host, -1);
+    }, delay);
+    PIANO_SEQ.timers.push(tI);
+    delay += beatMs * 1.0;
   }
 
+  const patStartMs = delay;
   pat.steps.forEach(([semi, beats], ni) => {
     const m = root + semi, durMs = beats * beatMs;
-    const noteSec = pat.staccato ? Math.max(0.11, (durMs * 0.36) / 1000) : Math.max(0.18, (durMs * 0.92) / 1000);
+    const isLast = ni === pat.steps.length - 1;
+    let noteSec = pat.staccato ? Math.max(0.11, (durMs * 0.36) / 1000) : Math.max(0.18, (durMs * 0.92) / 1000);
+    let lightMs = Math.max(140, pat.staccato ? durMs * 0.42 : durMs * 0.85);
+    if (hasTailMod && isLast && tailModStartBeats < totalBeats) {
+      const availMs = Math.max(0, (tailModStartBeats - lastStartBeats) * beatMs);
+      noteSec = Math.min(noteSec, Math.max(0.06, (availMs * 0.92) / 1000));
+      lightMs = Math.min(lightMs, Math.max(40, availMs * 0.85));
+    }
     const tid = setTimeout(() => {
       if (!PIANO_SEQ.playing || !host.isConnected) return;
       toolPlayNote(m, noteSec, 0.84);
-      pianoLightKey(host, m, Math.max(140, pat.staccato ? durMs * 0.42 : durMs * 0.85));
+      pianoLightKey(host, m, lightMs);
       host.querySelectorAll('.pq-syl').forEach((el, j) => el.classList.toggle('on', j === ni));
       pianoHighlightStaffNote(host, ni);
     }, delay);
@@ -463,17 +551,39 @@ function pianoPlayStep(host, st, idx) {
     delay += durMs;
   });
 
-  if (st.autoStep) {
+  if (st.autoStep && !patOverride) {
+    let nextRepAt = delay;
+    if (hasTailMod && pat.steps.length) {
+      const modStart = patStartMs + tailModStartBeats * beatMs;
+      const tV7 = setTimeout(() => {
+        if (!PIANO_SEQ.playing || !host.isConnected) return;
+        nextV7.forEach(m => { toolPlayNote(m, beatMs * 0.45 / 1000, 0.44); pianoLightKey(host, m, beatMs * 0.42); });
+        if (cEl) cEl.textContent = `V7 → I · Key ${idx + 2} of ${roots.length}`;
+        host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+        pianoHighlightStaffNote(host, -1);
+      }, modStart);
+      const tI = setTimeout(() => {
+        if (!PIANO_SEQ.playing || !host.isConnected) return;
+        nextI.forEach(m => { toolPlayNote(m, beatMs * 0.88 / 1000, 0.54); pianoLightKey(host, m, beatMs * 0.82); });
+        host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+        pianoHighlightStaffNote(host, -1);
+      }, modStart + beatMs * 0.5);
+      PIANO_SEQ.timers.push(tV7, tI);
+      nextRepAt = patStartMs + tailBarEndBeats * beatMs;
+    }
     const nextTid = setTimeout(() => {
       if (!PIANO_SEQ.playing) return;
       pianoPlayStep(host, st, idx + 1);
-    }, delay + beatMs * 0.55);
+    }, nextRepAt);
     PIANO_SEQ.timers.push(nextTid);
   } else {
     const endTid = setTimeout(() => {
       if (!PIANO_SEQ.playing) return;
-      host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
-      pianoHighlightStaffNote(host, -1);
+      if (patOverride) pianoSeqStop(true);
+      else {
+        host.querySelectorAll('.pq-syl.on').forEach(x => x.classList.remove('on'));
+        pianoHighlightStaffNote(host, -1);
+      }
     }, delay + 120);
     PIANO_SEQ.timers.push(endTid);
   }
@@ -494,7 +604,7 @@ function renderPiano(h) {
   }
   toolEnsurePiano([...whiteOffsets.map(x => x.m), ...blackOffsets.map(x => x.m)]);
 
-  const pat = PIANO_PATTERNS[st.pattern] || PIANO_PATTERNS.scale5;
+  const pat = WARMUPS.get(st.pattern);
   const activeRoot = PIANO_SEQ.playing && PIANO_SEQ.roots[PIANO_SEQ.stepIdx] != null
     ? PIANO_SEQ.roots[PIANO_SEQ.stepIdx]
     : st.startMidi;
@@ -511,7 +621,7 @@ function renderPiano(h) {
     return k ? `<kbd class="pk-kbd">${k}</kbd>` : '';
   };
 
-  h.innerHTML = `<div class="pn" tabindex="0">
+  h.innerHTML = `<div class="pn ${st.hidePiano ? 'piano-hidden' : ''}" tabindex="0">
     <div class="pn-bar">
       <div class="pn-grp">
         <button data-pn="oct" data-d="-1" title="Lower octave (Z)" ${st.baseOct <= 2 ? 'disabled' : ''}>${IC('ico:chevleft')}</button>
@@ -525,6 +635,7 @@ function renderPiano(h) {
       <button data-pn="sustain" class="${st.sustain ? 'on' : ''}" title="Hold notes longer">Sustain</button>
       <button data-pn="kbd" class="${st.kbdOn !== false ? 'on' : ''}" title="Play piano with computer keyboard (A–; keys, Z/X octave)">${IC('ico:keyboard')} Keys</button>
       <span class="grow"></span>
+      <button data-pn="piano-toggle" class="${!st.hidePiano ? 'on' : ''}" title="Show or hide the piano keyboard">${IC('ico:piano')} ${st.hidePiano ? 'Show piano' : 'Hide piano'}</button>
       <button data-pn="seq-toggle" class="${st.seqOpen ? 'on' : ''}">${IC('ico:music')} Warm-up</button>
     </div>
 
@@ -564,21 +675,12 @@ function renderPiano(h) {
       <div class="pq-row">
         <button data-pn="seq-play" class="pn-primary">${PIANO_SEQ.playing && PIANO_SEQ.host === h ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Start warm-up'}</button>
         ${PIANO_SEQ.playing && !st.autoStep ? `<button data-pn="seq-next">Next key ${IC('ico:chevright')}</button>` : ''}
-        <label>Pattern <select data-pn-k="pattern">${Object.entries(PIANO_PATTERNS).map(([k, p]) => `<option value="${k}" ${st.pattern === k ? 'selected' : ''}>${p.name}</option>`).join('')}</select></label>
-        <label>Start <select data-pn-k="startMidi">${keyRangeOpts.map(m => `<option value="${m}" ${st.startMidi === m ? 'selected' : ''}>${toolMidiName(m)}</option>`).join('')}</select></label>
-        <label title="Highest (or turnaround/lowest) key the warm-up reaches before turning back"><span class="pq-peak-lbl">${st.dir === 'down' ? 'Low' : st.peakMidi < st.startMidi ? 'Turnaround' : 'Peak'}</span> <select data-pn-k="peakMidi">${keyRangeOpts.map(m => `<option value="${m}" ${st.peakMidi === m ? 'selected' : ''}>${toolMidiName(m)}</option>`).join('')}</select></label>
-        <label>Clef <select data-pn-k="clef">${[['treble', 'Treble'], ['alto', 'Alto'], ['bass', 'Bass']].map(([v, l]) => `<option value="${v}" ${st.clef === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>BPM <input type="number" min="50" max="200" step="4" data-pn-k="tempo" value="${st.tempo}"></label>
-        <details class="pq-more">
-          <summary title="More warm-up options">${IC('ico:sliders')} Options</summary>
-          <div class="pq-more-pop">
-            <label>Move <select data-pn-k="dir">${[['updown', 'Up & down'], ['up', 'Up only'], ['down', 'Down only']].map(([v, l]) => `<option value="${v}" ${st.dir === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-            <label class="pn-chk" title="Play V7 → I modulation chord into each new key"><input type="checkbox" data-pn-k="chordBetween" ${st.chordBetween ? 'checked' : ''}> Modulate chord</label>
-            <label class="pn-chk" title="Automatically advance to the next key after each pattern"><input type="checkbox" data-pn-k="autoStep" ${st.autoStep ? 'checked' : ''}> Auto-advance keys</label>
-            <label class="pn-chk" title="Show rhythm counting syllables under the warm-up staff"><input type="checkbox" data-pn-k="showCounts" ${st.showCounts ? 'checked' : ''}> Counts</label>
-          </div>
-        </details>
+        <label class="pq-pat-wrap">Pattern <select data-pn-k="pattern">${WARMUPS.optionsHTML(st.pattern)}</select><button type="button" data-pn="custom-new" title="Create a custom warm-up with your own notes and words">+ Custom</button>${WARMUPS.isCustom(st.pattern) ? `<button type="button" data-pn="custom-edit" title="Edit this custom warm-up">Edit</button>` : ''}</label>
+        <span class="sr-step sr-tempo pq-tempo" title="Tempo (BPM): type a number or use − / +"><button type="button" data-pn="tempo-step" data-d="-4" title="Slower" aria-label="Slower">${IC('ico:minus')}</button><label><input type="number" min="50" max="200" data-pn-k="tempo" value="${st.tempo}"><small>BPM</small></label><button type="button" data-pn="tempo-step" data-d="4" title="Faster" aria-label="Faster">${IC('ico:plus')}</button></span>
+        <button type="button" data-pn="seq-settings" class="pq-opt-btn ${st.settingsOpen ? 'on' : ''}" title="Warm-up options">${IC('ico:sliders')} Options</button>
       </div>
+      ${st.settingsOpen ? WARMUPS.settingsHTML(st, keyRangeOpts, h) : ''}
+      ${h.__wbDraft ? WARMUPS.builderHTML(h.__wbDraft) : ''}
     </div>` : ''}
   </div>`;
 
@@ -639,6 +741,11 @@ function renderPiano(h) {
       };
     }
   }
+  const drawDraftStaff = () => {
+    if (!st.seqOpen || !h.__wbDraft) return;
+    pianoDrawWarmupStaff(h, st, activeRoot, WARMUPS.draftPattern(h.__wbDraft), h.__wbDraft.sel);
+  };
+  if (st.seqOpen && h.__wbDraft) drawDraftStaff();
 
   const keysEl = h.querySelector('.pn-keys');
   let dragging = false, lastMidi = null;
@@ -665,62 +772,15 @@ function renderPiano(h) {
   const endDrag = () => { dragging = false; lastMidi = null; };
   keysEl.onpointerup = endDrag; keysEl.onpointercancel = endDrag; keysEl.onpointerleave = endDrag;
 
-  h.onclick = e => {
-    const b = e.target.closest('[data-pn]'); if (!b) return;
-    e.stopPropagation();
-    const act = b.dataset.pn;
-    if (act === 'oct') { st.baseOct = clamp(st.baseOct + Number(b.dataset.d), 2, 5); save(); renderPiano(h); }
-    else if (act === 'zoom') {
-      const nextZ = clamp(Math.round(((Number(st.zoom) || 1) + 0.1 * Number(b.dataset.d)) * 100) / 100, 0.6, 2.2);
-      const minFit = Math.round(126 * nextZ);
-      if ((st.staffH || 136) < minFit && Number(b.dataset.d) > 0) {
-        st.staffH = clamp(minFit, 88, 360);
-        const wrap = h.querySelector('.pq-staff-wrap');
-        if (wrap) wrap.style.height = st.staffH + 'px';
-      }
-      applyPianoZoom(nextZ);
-    }
-    else if (act === 'zoom-reset') { applyPianoZoom(1); }
-    else if (act === 'labels') {
-      st.labels = b.dataset.v; save();
-      if (PIANO_SEQ.playing) {
-        pianoSyncKeyLabels(h, pianoActiveKeyPc(st), st);
-        h.querySelectorAll('[data-pn="labels"]').forEach(x => x.classList.toggle('on', x.dataset.v === st.labels));
-      } else renderPiano(h);
-    }
-    else if (act === 'sustain') { st.sustain = !st.sustain; save(); if (PIANO_SEQ.playing) b.classList.toggle('on', st.sustain); else renderPiano(h); }
-    else if (act === 'kbd') { st.kbdOn = st.kbdOn === false ? true : false; save(); if (!PIANO_SEQ.playing) renderPiano(h); else b.classList.toggle('on', st.kbdOn); }
-    else if (act === 'seq-toggle') { st.seqOpen = !st.seqOpen; save(); if (!st.seqOpen && PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoSeqStop(false); renderPiano(h); }
-    else if (act === 'chord') {
-      const ch = PIANO_CHORDS.find(x => x.id === b.dataset.c); if (!ch) return;
-      const kp = pianoActiveKeyPc(st);
-      const root = 12 * (st.baseOct + 2) + kp; // middle octave of visible keyboard
-      ch.semi.forEach((semi, idx) => {
-        const m = root + semi;
-        setTimeout(() => { toolPlayNote(m, st.sustain ? 2.4 : 1.3, 0.72, 'piano'); pianoLightKey(h, m, 650); }, idx * 24);
-      });
-    } else if (act === 'seq-play') {
-      if (PIANO_SEQ.playing && PIANO_SEQ.host === h) { pianoSeqStop(true); return; }
-      pianoSeqStop(false);
-      PIANO_SEQ.playing = true; PIANO_SEQ.host = h; PIANO_SEQ.roots = pianoBuildRoots(st);
-      renderPiano(h);
-      pianoPlayStep(h, st, 0);
-    } else if (act === 'seq-next') {
-      if (PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoPlayStep(h, st, PIANO_SEQ.stepIdx + 1);
-    } else if (act === 'fullscreen') {
-      window.toggleNotationFS?.(h, 'piano');
-    }
+  const syncPresetPills = () => {
+    const list = WARMUPS.savedPresets();
+    h.querySelectorAll('.pq-settings .sr-pre-pill').forEach(pill => {
+      const pid = pill.querySelector('[data-pn="preset-load"]')?.dataset.pid;
+      const p = list.find(x => x && x.id === pid);
+      pill.classList.toggle('on', !!(p && WARMUPS.presetMatches(st, p)));
+    });
   };
-  h.__pianoState = () => {
-    const ar = PIANO_SEQ.playing && PIANO_SEQ.roots[PIANO_SEQ.stepIdx] != null ? PIANO_SEQ.roots[PIANO_SEQ.stepIdx] : st.startMidi;
-    return { st, playing: !!(PIANO_SEQ.playing && PIANO_SEQ.host === h), activeRoot: ar, keyLabel: `${TOOL_KEY_LABELS[((ar % 12) + 12) % 12]} Maj`, zoom: Number(st.zoom) || 1 };
-  };
-  h.onpointerdown = () => { window.__spaceTarget = 'piano'; window.__pianoActiveHost = h; };
-  h.onchange = e => {
-    const el = e.target, k = el.dataset.pnK; if (!k) return;
-    if (el.type === 'checkbox') st[k] = el.checked;
-    else if (['keyPc', 'startMidi', 'peakMidi', 'tempo'].includes(k)) st[k] = Number(el.value);
-    else st[k] = el.value;
+  const applySeqSetting = k => {
     // Keep Key selector and Warm-up Start note harmoniously synced
     if (k === 'keyPc' && st.seqOpen) {
       const oct = Math.floor(st.startMidi / 12);
@@ -768,9 +828,9 @@ function renderPiano(h) {
         } else if (st.autoStep && nxt) {
           nxt.remove();
         }
-      } else if (k === 'showCounts' || k === 'clef') {
+      } else if (k === 'showCounts' || k === 'clef' || k === 'lyricMode') {
         pianoDrawWarmupStaff(h, st, PIANO_SEQ.roots[PIANO_SEQ.stepIdx] ?? st.startMidi);
-      } else {
+      } else if (k !== 'tempo' && k !== 'transition') {
         const curRoot = PIANO_SEQ.roots[PIANO_SEQ.stepIdx];
         const nextRoots = pianoBuildRoots(st);
         const found = nextRoots.indexOf(curRoot);
@@ -779,9 +839,261 @@ function renderPiano(h) {
         const cEl = h.querySelector('.pq-cnt');
         if (cEl) cEl.textContent = `Key ${PIANO_SEQ.stepIdx + 1} of ${PIANO_SEQ.roots.length} · applies next key`;
       }
+      if (['dir', 'clef', 'transition', 'lyricMode'].includes(k)) {
+        h.querySelectorAll(`[data-pn="seg"][data-k="${k}"]`).forEach(btn => btn.classList.toggle('on', btn.dataset.v === st[k]));
+      }
+      if (k === 'tempo') {
+        const tInp = h.querySelector('[data-pn-k="tempo"]');
+        if (tInp) tInp.value = st.tempo;
+      }
+      syncPresetPills();
     }
   };
+
+  h.onclick = e => {
+    const wn = e.target.closest('[data-wb-note]');
+    if (wn && h.__wbDraft) {
+      e.stopPropagation();
+      const idx = Number(wn.dataset.wbNote);
+      h.__wbDraft.sel = (h.__wbDraft.sel === idx ? null : idx);
+      drawDraftStaff();
+      return;
+    }
+    const b = e.target.closest('[data-pn]'); if (!b) return;
+    e.stopPropagation();
+    const act = b.dataset.pn;
+    if (act === 'oct') { st.baseOct = clamp(st.baseOct + Number(b.dataset.d), 2, 5); save(); renderPiano(h); }
+    else if (act === 'zoom') {
+      const nextZ = clamp(Math.round(((Number(st.zoom) || 1) + 0.1 * Number(b.dataset.d)) * 100) / 100, 0.6, 2.2);
+      const minFit = Math.round(126 * nextZ);
+      if ((st.staffH || 136) < minFit && Number(b.dataset.d) > 0) {
+        st.staffH = clamp(minFit, 88, 360);
+        const wrap = h.querySelector('.pq-staff-wrap');
+        if (wrap) wrap.style.height = st.staffH + 'px';
+      }
+      applyPianoZoom(nextZ);
+    }
+    else if (act === 'zoom-reset') { applyPianoZoom(1); }
+    else if (act === 'labels') {
+      st.labels = b.dataset.v; save();
+      if (PIANO_SEQ.playing) {
+        pianoSyncKeyLabels(h, pianoActiveKeyPc(st), st);
+        h.querySelectorAll('[data-pn="labels"]').forEach(x => x.classList.toggle('on', x.dataset.v === st.labels));
+      } else renderPiano(h);
+    }
+    else if (act === 'sustain') { st.sustain = !st.sustain; save(); if (PIANO_SEQ.playing) b.classList.toggle('on', st.sustain); else renderPiano(h); }
+    else if (act === 'kbd') { st.kbdOn = st.kbdOn === false ? true : false; save(); if (!PIANO_SEQ.playing) renderPiano(h); else b.classList.toggle('on', st.kbdOn); }
+    else if (act === 'piano-toggle') {
+      st.hidePiano = !st.hidePiano;
+      if (st.hidePiano && !st.seqOpen) st.seqOpen = true;
+      save(); renderPiano(h);
+    }
+    else if (act === 'seq-toggle') { st.seqOpen = !st.seqOpen; save(); if (!st.seqOpen && PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoSeqStop(false); renderPiano(h); }
+    else if (act === 'seq-settings') { st.settingsOpen = !st.settingsOpen; save(); renderPiano(h); }
+    else if (act === 'tempo-step') {
+      st.tempo = clamp((Number(st.tempo) || 116) + Number(b.dataset.d), 50, 200);
+      save();
+      const tInp = h.querySelector('[data-pn-k="tempo"]');
+      if (tInp) tInp.value = st.tempo;
+      syncPresetPills();
+    }
+    else if (act === 'seg') {
+      const k = b.dataset.k; if (!k) return;
+      st[k] = b.dataset.v;
+      if (k === 'transition') st.chordBetween = st.transition !== 'none';
+      applySeqSetting(k);
+    }
+    else if (act === 'clear-words') { st.customWords = ''; save(); renderPiano(h); }
+    else if (act === 'preset-save') { h.__savingPreset = true; renderPiano(h); }
+    else if (act === 'preset-save-cancel') { h.__savingPreset = false; renderPiano(h); }
+    else if (act === 'preset-save-ok') {
+      const name = h.querySelector('.pq-pre-inp')?.value.trim();
+      if (!name) { h.querySelector('.pq-pre-inp')?.focus(); return; }
+      const list = WARMUPS.savedPresets();
+      const existing = list.find(p => p && p.name.toLowerCase() === name.toLowerCase());
+      const snap = WARMUPS.presetSnapshot(st);
+      if (existing) existing.data = snap;
+      else list.push({ id: typeof uid === 'function' ? uid() : String(Date.now()), name, data: snap });
+      h.__savingPreset = false;
+      save();
+      if (typeof toast === 'function') toast(`Saved preset “${name}”.`);
+      renderPiano(h);
+    }
+    else if (act === 'preset-load') {
+      const p = WARMUPS.savedPresets().find(x => x && x.id === b.dataset.pid);
+      if (p?.data) {
+        if (PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoSeqStop(false);
+        Object.assign(st, p.data);
+        st.keyPc = ((st.startMidi % 12) + 12) % 12;
+        st.chordBetween = st.transition !== 'none';
+        save(); renderPiano(h);
+      }
+    }
+    else if (act === 'preset-del') {
+      const list = WARMUPS.savedPresets(), idx = list.findIndex(x => x && x.id === b.dataset.pid);
+      if (idx >= 0 && confirm(`Delete preset “${list[idx].name}”?`)) {
+        list.splice(idx, 1);
+        save(); renderPiano(h);
+      }
+    }
+    else if (act === 'custom-new') {
+      h.__wbDraft = { id: null, name: '', dur: 1, staccato: false, steps: [[0, 1], [2, 1], [4, 1], [2, 1], [0, 2]], words: '', sel: null, hist: [] };
+      renderPiano(h);
+    }
+    else if (act === 'custom-edit') {
+      const p = WARMUPS.get(st.pattern);
+      h.__wbDraft = { id: WARMUPS.isCustom(st.pattern) ? p.id : null, name: p.name || '', dur: 1, staccato: !!p.staccato, steps: (p.steps || []).map(x => [...x]), words: (p.words || []).join(' '), sel: null, hist: [] };
+      renderPiano(h);
+    }
+    else if (act === 'wb-dur' && h.__wbDraft) {
+      const d = h.__wbDraft, nd = Number(b.dataset.d) || 1;
+      d.dur = nd;
+      if (d.sel != null && d.steps[d.sel]) {
+        (d.hist ||= []).push(d.steps.map(x => [...x]));
+        d.steps[d.sel][1] = nd;
+      }
+      renderPiano(h);
+    }
+    else if (act === 'wb-add' && h.__wbDraft) {
+      const d = h.__wbDraft, semi = Number(b.dataset.s) || 0;
+      (d.hist ||= []).push(d.steps.map(x => [...x]));
+      if (d.sel != null && d.steps[d.sel]) d.steps[d.sel][0] = semi;
+      else d.steps.push([semi, d.dur || 1]);
+      toolPlayNote(activeRoot + semi, 0.35, 0.72, 'piano');
+      renderPiano(h);
+    }
+    else if (act === 'wb-del-sel' && h.__wbDraft && h.__wbDraft.steps.length) {
+      const d = h.__wbDraft;
+      (d.hist ||= []).push(d.steps.map(x => [...x]));
+      if (d.sel != null && d.steps[d.sel]) {
+        d.steps.splice(d.sel, 1);
+        d.sel = d.steps.length ? Math.min(d.sel, d.steps.length - 1) : null;
+      } else {
+        d.steps.pop();
+      }
+      renderPiano(h);
+    }
+    else if (act === 'wb-undo' && h.__wbDraft && h.__wbDraft.hist?.length) {
+      h.__wbDraft.steps = h.__wbDraft.hist.pop();
+      h.__wbDraft.sel = null;
+      renderPiano(h);
+    }
+    else if (act === 'wb-clear' && h.__wbDraft) {
+      if (h.__wbDraft.steps.length) (h.__wbDraft.hist ||= []).push(h.__wbDraft.steps.map(x => [...x]));
+      h.__wbDraft.steps = [];
+      h.__wbDraft.sel = null;
+      renderPiano(h);
+    }
+    else if (act === 'wb-cancel') { h.__wbDraft = null; renderPiano(h); }
+    else if (act === 'wb-preview' && h.__wbDraft?.steps?.length) {
+      const previewPat = WARMUPS.draftPattern(h.__wbDraft);
+      pianoSeqStop(false);
+      PIANO_SEQ.playing = true; PIANO_SEQ.host = h; PIANO_SEQ.roots = [st.startMidi];
+      pianoPlayStep(h, st, 0, previewPat);
+    }
+    else if (act === 'wb-save' && h.__wbDraft?.steps?.length) {
+      const saved = WARMUPS.saveCustom(h.__wbDraft);
+      if (saved) {
+        st.pattern = saved.id;
+        st.lyricMode = 'words';
+        h.__wbDraft = null;
+        save();
+        if (typeof toast === 'function') toast(`Saved warm-up “${saved.name}”.`);
+        renderPiano(h);
+      }
+    }
+    else if (act === 'wb-delete' && h.__wbDraft?.id) {
+      if (confirm(`Delete custom warm-up “${h.__wbDraft.name || 'this warm-up'}”?`)) {
+        WARMUPS.deleteCustom(h.__wbDraft.id);
+        st.pattern = 'scale5';
+        h.__wbDraft = null;
+        save(); renderPiano(h);
+      }
+    }
+    else if (act === 'chord') {
+      const ch = PIANO_CHORDS.find(x => x.id === b.dataset.c); if (!ch) return;
+      const kp = pianoActiveKeyPc(st);
+      const root = 12 * (st.baseOct + 2) + kp; // middle octave of visible keyboard
+      ch.semi.forEach((semi, idx) => {
+        const m = root + semi;
+        setTimeout(() => { toolPlayNote(m, st.sustain ? 2.4 : 1.3, 0.72, 'piano'); pianoLightKey(h, m, 650); }, idx * 24);
+      });
+    } else if (act === 'seq-play') {
+      if (PIANO_SEQ.playing && PIANO_SEQ.host === h) { pianoSeqStop(true); return; }
+      pianoSeqStop(false);
+      PIANO_SEQ.playing = true; PIANO_SEQ.host = h; PIANO_SEQ.roots = pianoBuildRoots(st);
+      renderPiano(h);
+      pianoPlayStep(h, st, 0);
+    } else if (act === 'seq-next') {
+      if (PIANO_SEQ.playing && PIANO_SEQ.host === h) pianoPlayStep(h, st, PIANO_SEQ.stepIdx + 1);
+    } else if (act === 'fullscreen') {
+      window.toggleNotationFS?.(h, 'piano');
+    }
+  };
+  h.__pianoState = () => {
+    const ar = PIANO_SEQ.playing && PIANO_SEQ.roots[PIANO_SEQ.stepIdx] != null ? PIANO_SEQ.roots[PIANO_SEQ.stepIdx] : st.startMidi;
+    return { st, playing: !!(PIANO_SEQ.playing && PIANO_SEQ.host === h), activeRoot: ar, keyLabel: `${TOOL_KEY_LABELS[((ar % 12) + 12) % 12]} Maj`, zoom: Number(st.zoom) || 1 };
+  };
+  h.onpointerdown = () => { window.__spaceTarget = 'piano'; window.__pianoActiveHost = h; };
+  h.oninput = e => {
+    const el = e.target;
+    if (el.dataset.pnK === 'customWords') {
+      st.customWords = el.value;
+      save();
+      const clr = h.querySelector('[data-pn="clear-words"]');
+      if (clr) clr.hidden = !el.value;
+      syncPresetPills();
+      pianoDrawWarmupStaff(h, st, PIANO_SEQ.playing ? (PIANO_SEQ.roots[PIANO_SEQ.stepIdx] ?? st.startMidi) : st.startMidi);
+    } else if (el.dataset.wb && h.__wbDraft) {
+      if (el.dataset.wb === 'name') h.__wbDraft.name = el.value;
+      else if (el.dataset.wb === 'words') {
+        h.__wbDraft.words = el.value;
+        const cnt = h.querySelector('.pq-b-cnt');
+        if (cnt) {
+          const wn = el.value.trim() ? el.value.trim().split(/\s+/).length : 0;
+          const nn = h.__wbDraft.steps.length;
+          cnt.textContent = `${wn} ${wn === 1 ? 'word' : 'words'} / ${nn} ${nn === 1 ? 'note' : 'notes'}`;
+        }
+        drawDraftStaff();
+      }
+    }
+  };
+  h.onchange = e => {
+    const el = e.target;
+    if (el.dataset.wb === 'staccato' && h.__wbDraft) { h.__wbDraft.staccato = el.checked; drawDraftStaff(); return; }
+    const k = el.dataset.pnK; if (!k) return;
+    if (k === 'customWords') {
+      st.customWords = el.value;
+      save();
+      const clr = h.querySelector('[data-pn="clear-words"]');
+      if (clr) clr.hidden = !el.value;
+      syncPresetPills();
+      return;
+    }
+    if (k === 'tempo') {
+      st.tempo = clamp(Number(el.value) || 116, 50, 200);
+      el.value = st.tempo;
+      save();
+      syncPresetPills();
+      return;
+    }
+    if (el.type === 'checkbox') st[k] = el.checked;
+    else if (['keyPc', 'startMidi', 'peakMidi'].includes(k)) st[k] = Number(el.value);
+    else st[k] = el.value;
+    applySeqSetting(k);
+  };
   initToolsKeyboard();
+  if (h.__savingPreset) {
+    const inp = h.querySelector('.pq-pre-inp');
+    if (inp) {
+      inp.focus({ preventScroll: true });
+      inp.onkeydown = ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); h.querySelector('[data-pn="preset-save-ok"]')?.click(); }
+        if (ev.key === 'Escape') { ev.preventDefault(); h.__savingPreset = false; renderPiano(h); }
+      };
+    }
+  }
 }
 
 // ============================================================ 2. REHEARSAL AUDIO TRACK PLAYER

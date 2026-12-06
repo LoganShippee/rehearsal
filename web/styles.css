@@ -1078,8 +1078,10 @@ details.ev-cls label { display: flex; gap: 6px; align-items: center; font-size: 
 /* ---------- bigger targets for the small buttons (mouse and finger) */
 .mini-btns button { min-width: 30px; min-height: 28px; font-size: 1.15em; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .stage-tabs .tab-x { min-width: 26px; min-height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: .9em !important; }
-.stage-tabs .tabwrap .tab-x { opacity: .35; }                 /* visible without hover, for iPad */
-.stage-tabs .tabwrap:hover .tab-x { opacity: .75; }
+.stage-tabs .tabwrap .tab-x { opacity: 0; pointer-events: none; }
+.stage-tabs .tabwrap:hover .tab-x,
+.stage-tabs .tabwrap:focus-within .tab-x,
+.present.editing .stage-tabs .tabwrap .tab-x { opacity: .75; pointer-events: auto; }
 .stage-tabs .stage-max { min-width: 40px; min-height: 36px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; font-weight: 700; }
 
 /* ---------- sight reading: A− / A+ music size */
@@ -1588,6 +1590,10 @@ canvas.rec-pwave { height: 84px; cursor: pointer; touch-action: none; }
 .sr-sync button { padding: 3px 8px; font-size: 12px; }
 
 /* ---------- menus v2: grouped ＋ Open / ⋯, segmented Customize toolbar ---------- */
+.win-menu .wm-top { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 4px 10px; border-bottom: 1px solid rgba(0,0,0,.08); margin-bottom: 2px; }
+.win-menu .wm-top b { font-size: 13.5px; }
+.win-menu .wm-top .pop-x { width: 26px; height: 26px; padding: 0; border-radius: 99px; display: inline-grid; place-items: center; background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; }
+.win-menu .wm-top .pop-x:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
 .win-menu .wm-head, .dock-more-menu .dm-head { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: #6b7385; padding: 8px 10px 3px; }
 .win-menu .wm-head:first-child { padding-top: 4px; }
 .dock-more-menu .dm-lbl { color: #6b7385; font-size: 13px; }
@@ -2328,6 +2334,7 @@ canvas.aud-wave { width: 100%; height: 112px; display: block; cursor: pointer; t
 .files-host.fb-drop { outline: 3px dashed #3b6cf6; outline-offset: -6px; background: #eef4ff; }
 .fb-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .fb-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; background: #fff; border-bottom: 1px solid #e4e8f0; }
+.fb-hint { padding: 6px 12px; font-size: 12px; color: #5b6475; background: #f8fafd; border-bottom: 1px solid #e4e8f0; }
 .fb-search {
   flex: 1; min-width: 0; padding: 7px 11px; border-radius: 9px; border: 1.5px solid #d5dce8;
   background: #f6f8fc; color: #1d2330; font-size: 13.5px;
@@ -2831,6 +2838,10 @@ button.pdfv-num:hover { background: rgba(255,255,255,.12); border-color: rgba(25
 .sp-empty-drop h4 { margin: 0; font-size: 16px; }
 .sp-empty-drop p { margin: 0; font-size: 13px; color: #5b6475; line-height: 1.45; }
 .sp-empty-drop button { background: #1f6fd1; color: #fff; border: 0; border-radius: 9px; padding: 9px 16px; font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.sp-empty-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 2px; }
+.sp-empty-drop .sp-sample-btn { background: #fff; color: #1f6fd1; border: 1.5px solid #c8d6ee; }
+.sp-empty-drop .sp-sample-btn:hover { background: #eef4ff; border-color: #1f6fd1; }
+.sp-root.sp-empty .sp-top, .sp-root.sp-empty .sp-sub { display: none; }
 .sp-vwarn { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #b45309; background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.4); border-radius: 7px; padding: 2px 7px; }
 .sp-vwarn button { border: 0; background: #b45309; color: #fff; border-radius: 5px; padding: 1px 6px; font-size: 11px; font-weight: 700; cursor: pointer; }
 .sp-hint-btn { margin-left: 8px; border: 1px solid var(--accent, #1f6fd1); background: color-mix(in srgb, var(--accent, #1f6fd1) 16%, transparent); color: inherit; border-radius: 6px; padding: 1px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
@@ -2914,6 +2925,7 @@ button.pdfv-num:hover { background: rgba(255,255,255,.12); border-color: rgba(25
   .files-host { background: var(--e-bg); color: var(--e-text); }
   .files-host.fb-drop { background: var(--e-soft); }
   .fb-top, .fb-cats, .fb-vbar { background: var(--e-panel); border-color: var(--e-line); }
+  .fb-hint { background: var(--e-bg); color: var(--e-muted); border-color: var(--e-line); }
   .fb-search, .fb-vbody { background: var(--e-bg); color: var(--e-text); border-color: var(--e-line); }
   .fb-search:focus { background: var(--e-panel); }
   .fb-cat, .fb-btn, .fb-back { background: var(--e-soft); color: var(--e-text); border-color: var(--e-line); }
@@ -2949,6 +2961,7 @@ button.pdfv-num:hover { background: rgba(255,255,255,.12); border-color: rgba(25
     color: var(--e-text);
     border-color: var(--e-line);
   }
+  .win-menu .wm-top { border-bottom-color: var(--e-line); }
 }
 
 

@@ -1312,7 +1312,7 @@ function mountScore(host, st, onChange0, key) {
   if (cached && SP_PLAY.ctl === cached) spStop();
   const root = document.createElement('div'); root.className = 'sp-root';
   const BAR = {
-    file: () => `<span class="sp-grp" data-ctl="file"><select class="sp-file" data-spk="file" title="Switch score"></select><button data-sp="addscore" title="Add a score file (MusicXML / MuseScore)" aria-label="Add a score file">${IC('ico:plus')}</button><button data-sp="remscore" title="Remove this score from the list" aria-label="Remove this score from the list" hidden>${IC('ico:trash')}</button></span>`,
+    file: () => `<span class="sp-grp" data-ctl="file"><select class="sp-file" data-spk="file" title="Switch score"></select><button data-sp="addscore" title="${HAS_SERVER ? 'Add a score file (MusicXML / MuseScore)' : 'Add a score file (MusicXML)'}" aria-label="Add a score file">${IC('ico:plus')}</button><button data-sp="remscore" title="Remove this score from the list" aria-label="Remove this score from the list" hidden>${IC('ico:trash')}</button></span>`,
     play: () => `<button data-sp="play" data-ctl="play" class="sp-primary">${IC('ico:play')} Play</button>`,
     tempo: () => `<span class="sp-step" data-ctl="tempo" title="Tempo (BPM &amp; percent of original score tempo)"><button data-sp="tempo-step" data-d="-5" title="Slower (-5%)" aria-label="Slower">${IC('ico:minus')}</button><output class="sp-bpm" data-sp="tempo-edit" title="Click to type a BPM"></output><button data-sp="tempo-step" data-d="5" title="Faster (+5%)" aria-label="Faster">${IC('ico:plus')}</button><button class="sp-treset" data-sp="tempo-reset" title="Reset to 100% original score tempo" aria-label="Reset tempo to 100%" hidden>${IC('ico:reload')}</button></span>`,
     metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>`,
@@ -1472,6 +1472,20 @@ function mountScore(host, st, onChange0, key) {
     }
     if (rejectedMscz) toast('MuseScore (.mscz) files need the desktop app — export MusicXML (.mxl) from MuseScore to use in a browser.');
     save(); if (last) ctl.switchTo(last);
+  };
+  ctl.loadSample = async () => {
+    const sampleName = 'Ode to Joy (Sample).musicxml';
+    const existing = Object.entries(S.files || {}).find(([, f]) => f && !f.hiddenScore && f.name === sampleName);
+    if (existing) { ctl.switchTo(existing[0]); return; }
+    try {
+      const r = await fetch('demo/ode-to-joy.musicxml');
+      if (!r.ok) throw new Error('fetch failed');
+      const txt = await r.text();
+      const id = await storeFile(new File([txt], sampleName, { type: 'application/xml' }));
+      save(); ctl.switchTo(id);
+    } catch {
+      toast('Could not load the sample score.');
+    }
   };
   ctl.removeScore = () => {
     const lib = spLibrary(), cur = st.fileId, other = lib.find(x => x.id !== cur);
@@ -2501,6 +2515,7 @@ function mountScore(host, st, onChange0, key) {
       if (k === 'lbl') { st.labels = st.labels === b.dataset.v ? null : b.dataset.v; onChange(); ctl.updateBar(); if (ctl.applySpacing()) { ctl.lastW = 0; ctl.relayout(); } else ctl.drawLabels(); }
       if (k === 'hold') { ctl.holdMode = !ctl.holdMode; if (!ctl.holdMode) spHoldStop(); ctl.updateBar(); }
       if (k === 'addscore') { ctl.addScore(); return; }
+      if (k === 'sample') { ctl.loadSample(); return; }
       if (k === 'remscore') { ctl.removeScore(); return; }
       if (k === 'tabs') { const t = $q('.sp-tabs'); t.hidden = !t.hidden; ctl.drawTabs(); return; }
       if (k === 'custom') { const c = $q('.sp-custom'); c.hidden = !c.hidden; ctl.drawCustom(); }
@@ -2674,6 +2689,7 @@ function mountScore(host, st, onChange0, key) {
   window.addEventListener('rehearsal-resize', onSpNativeResize);
   // ----- empty state & drag-and-drop score loader
   const showEmptyState = (errMsg = '') => {
+    root.classList.add('sp-empty');
     status('');
     const scEl = $q('.sp-score'); if (!scEl) return;
     scEl.innerHTML = `<div class="sp-empty-drop" data-sp-drop="1">
@@ -2681,7 +2697,10 @@ function mountScore(host, st, onChange0, key) {
       <p>${errMsg ? esc(errMsg) : (HAS_SERVER
         ? 'Drop a MusicXML (.mxl, .musicxml, .xml) or MuseScore (.mscz) file here, or choose one from your computer.'
         : 'Drop a MusicXML (.mxl, .musicxml, .xml) file here, or choose one from your computer. Using MuseScore? Export via File → Export → MusicXML (.mxl).')}</p>
-      <button type="button" data-sp="addscore">${IC('ico:plus')} Choose score file…</button>
+      <div class="sp-empty-acts">
+        <button type="button" data-sp="addscore">${IC('ico:plus')} Choose score file…</button>
+        <button type="button" class="sp-sample-btn" data-sp="sample">${IC('ico:music')} Try sample score (Ode to Joy)</button>
+      </div>
     </div>`;
     const dz = scEl.querySelector('.sp-empty-drop');
     if (dz) {
@@ -2707,6 +2726,7 @@ function mountScore(host, st, onChange0, key) {
       showEmptyState();
       return;
     }
+    root.classList.remove('sp-empty');
     try {
       status('Opening the score…');
       const xml = await spGetXml(st, status);

@@ -31,7 +31,7 @@ function renderEditor() {
     <header class="e-top"><button class="brand" data-action="tab" data-tab="settings" title="Rehearsal ${esc(WEB_VERSION)} — click for updates and Settings"><img class="brand-ico" src="icon-192.png" alt="" width="26" height="26"> Rehearsal <span class="ver">${esc(WEB_VERSION)}</span></button>
       <nav class="tabs">${TABS.map(([k, v]) => `<button class="tab ${TAB === k ? 'on' : ''}" data-action="tab" data-tab="${k}">${v}</button>`).join('')}</nav>
       <div class="setup-top-actions">
-        <button class="setup-help-pill ${TAB === 'tutorials' ? 'on' : ''}" data-action="tab" data-tab="tutorials" title="Tutorials, guided tours & bug reports">? Help</button>
+        <button class="setup-help-pill ${TAB === 'tutorials' ? 'on' : ''}" data-action="tab" data-tab="tutorials" title="Tutorials, guided tours & bug reports">? Help &amp; Tutorials</button>
         <button class="btn primary" data-action="present">${IC('ico:play')} Present</button>
       </div></header>
     <div class="e-main" id="e-main"><div class="e-wrap">${tabHTML()}</div></div></div>`;
@@ -699,7 +699,7 @@ const FEATURE_GUIDES = [
     cat: 'Music',
     icon: 'ico:score',
     title: 'Score Practice, Voice Mixer & Vocal Recording',
-    summary: 'Open MusicXML or MuseScore files, loop measures, play starting pitches for each part, record sung tracks, and grade parts note by note.',
+    get summary() { return `Open ${HAS_SERVER ? 'MusicXML or MuseScore' : 'MusicXML (.mxl)'} files, loop measures, play starting pitches for each part, record sung tracks, and grade parts note by note.`; },
     tips: [
       'Click a measure to start there, or drag across measures to set a loop.',
       'Click the bell icon next to any part for its starting pitch, or use Low → high and Chord.',

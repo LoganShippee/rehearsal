@@ -2190,7 +2190,7 @@ function mountSight(host, st, onChange) {
       <span class="tb-div" aria-hidden="true"></span>
       <button data-sr="play" class="sr-primary">${SR_PLAY.master && SR_PLAY.host === host ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play'}</button>
       <span class="sr-step sr-tempo" title="Tempo (beats per minute): type a number or use − / +"><button type="button" data-sr="step" data-f="tempo" data-d="-5" title="Slower" aria-label="Slower">${IC('ico:minus')}</button><label><input type="number" min="30" max="200" data-k="tempo" value="${st[st.mode].tempo}"><small>BPM</small></label><button type="button" data-sr="step" data-f="tempo" data-d="5" title="Faster" aria-label="Faster">${IC('ico:plus')}</button></span>
-      <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>
+      <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Count-in and beat click for this example">${IC('ico:metro')} Click</button>
       <button data-sr="grade" class="${gradingHere ? 'on' : ''}" ${!gradingHere && multiPart ? 'disabled title="Grading works on 1-line examples — switch Parts to 1 line in Settings"' : 'title="Grade a performance of this example: sing into the microphone, or tap the rhythm (Space / touch)"'}>${gradingHere && typeof grBtnHTML === 'function' ? grBtnHTML(GR.input) : IC('ico:mic') + ' Grade ▾'}</button>
       ${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sr="grrecent" title="View recent grading attempts">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}
       <span class="sr-sp"></span>

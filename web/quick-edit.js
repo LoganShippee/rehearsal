@@ -710,6 +710,7 @@ function renderWinMenu() {
   const many = (cls ? cls.resources.length + 1 : 0) + lib.length > 8;
   const openTools = (dockCfg().inOpen || []).map(id => [id, DOCK_ITEMS[id]]).filter(([, it]) => it && it.act);
   host.innerHTML = `<div class="win-menu">
+    <div class="wm-top"><b>Open</b><button type="button" class="iconbtn pop-x" data-action="win-menu" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
     <div class="wm-head">Music</div>
     <div class="wm-grid wm-music">
       ${tile('wm-sight', 'ico:sight', 'Sight reading')}

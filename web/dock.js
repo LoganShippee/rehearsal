@@ -27,7 +27,7 @@ const DOCK_ITEMS = {
   classpick: { icon: 'ico:pin', label: 'Class picker', special: 'classpick' },
   fullscreen: { icon: 'ico:fullscreen', label: 'Full screen', act: 'fullscreen', on: () => !IS_NATIVE && isWebFullscreen() },
   editmode: { icon: 'ico:quickedit', label: 'Edit class', act: 'edit-mode', on: () => !!P.editMode },
-  edit: { icon: 'ico:edit', label: 'App settings', act: 'edit', locked: true },
+  edit: { icon: 'ico:edit', label: 'Setup', act: 'edit', locked: true },
   sep1: { sep: true, label: '— divider —' }, sep2: { sep: true, label: '— divider —' }, sep3: { sep: true, label: '— divider —' },
 };
 // Tools that ＋ Open always lists: on the bar or off, never repeated in ⋯ (unless they don't fit on the bar)
@@ -37,11 +37,20 @@ const DOCK_DEFAULT = ['timer', 'annotate', 'board', 'sep1', 'tuner', 'metro', 'r
 function dockCfg() {
   const d = (S.settings.dock ||= {});
   d.order ||= [...DOCK_DEFAULT];
-  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id) && ['cal', 'prog', 'rec', 'yt', 'piano', 'solboard'].includes(id) && d.menu && !d.menu.includes(id)) d.menu.push(id);   // new tools start in ＋ Open
+  d.hidden ||= ['sight', 'score', 'cal', 'prog', 'yt', 'solboard'];
+  d.inOpen ||= ['points', 'noise', 'random', 'signal', 'clip', 'tile', 'fullscreen']; // extra toolbar buttons placed in ＋ Open
+  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id) && ['cal', 'prog', 'rec', 'yt', 'piano', 'solboard'].includes(id) && !d.hidden.includes(id)) d.hidden.push(id);   // new tools start in ＋ Open
   for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id)) { const at = id === 'editmode' && d.order.includes('edit') ? d.order.indexOf('edit') : d.order.length; d.order.splice(at, 0, id); }   // new tools appear at the end
-  d.hidden ||= ['sight'];
-  d.menu ||= ['points', 'noise', 'random', 'signal', 'score', 'clip', 'tile', 'fullscreen', 'cal', 'prog', 'yt', 'solboard']; // shown in the ⋯ / ＋ Open menu instead of on the bar
-  d.inOpen ||= [];                                                                 // extra toolbar buttons placed in ＋ Open
+  if (Array.isArray(d.menu) && d.menu.length) {
+    for (const id of d.menu) {
+      if (DOCK_LAUNCHERS.includes(id)) {
+        if (!d.hidden.includes(id)) d.hidden.push(id);
+      } else if (id !== 'window' && id !== 'classpick' && id !== 'edit' && !DOCK_ITEMS[id]?.sep) {
+        if (!d.hidden.includes(id) && !d.inOpen.includes(id)) d.inOpen.push(id);
+      }
+    }
+  }
+  d.menu = [];
   if (d.labels == null) d.labels = true;
   d.size ||= 'm';
   d.color ||= 'light';
@@ -64,7 +73,7 @@ function renderDock() {
   if (P.music) parts.push(btn('music', { icon: 'ico:stop', label: 'Music', act: 'music-stop' }));
   if (FB_AUDIO) parts.push(btn('fb-audio', { icon: 'ico:stop', label: 'Preview', act: 'fb-audio-stop' }));
   d.innerHTML = `<span class="dock-idle-ic" aria-hidden="true">${IC('ico:menu')}</span><span class="dock-grip" title="Drag to move the toolbar">⋮⋮</span>${parts.join('').replace(/^(<span class="sep"><\/span>)+|(<span class="sep"><\/span>)+$/g, '')}
-    <button data-action="dock-more" class="dock-more ${P.dockCustom || P.dockMore ? 'on' : ''}" title="More tools and toolbar settings" aria-label="More tools and toolbar settings">⋯</button>`;
+    <button data-action="dock-more" class="dock-more ${P.dockCustom || P.dockMore ? 'on' : ''}" title="Toolbar settings and help" aria-label="Toolbar settings and help">⋯</button>`;
   d.classList.toggle('nolabels', !cfg.labels);
   applyDockLook();
   placeDock();
@@ -77,7 +86,7 @@ function dockClassPick(id = 'classpick') {
       <option value="">Follow schedule</option>
       ${list.map(c => `<option value="${c.id}" ${P.pinned === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>`;
 }
-/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. Setup is tucked away last, so ⋯ is always visible. */
+/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. Edit class, ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯. */
 function fitDock() {
   const d = $('#p-dock'); if (!d) return;
   P.dockOverflow = [];
@@ -91,10 +100,17 @@ function fitDock() {
     return !!(more && more.getBoundingClientRect().right > d.getBoundingClientRect().right + 1);
   };
   if (!over()) { if (P.tour != null) positionTour(); return; }
-  // Setup goes last: only when nothing else is left, so the ⋯ button itself always stays reachable
-  // Buttons that are switched on (Edit class, Annotate…) go after the others, so you can always switch them off
-  const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit').reverse();
-  const items = [...tuck.filter(k => !k.classList.contains('on')), ...tuck.filter(k => k.classList.contains('on')), ...kids.filter(k => k.dataset.dockId === 'edit')];
+  // Edit class, ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯
+  // Buttons that are switched on (Annotate…) go after inactive ones, so you can always switch them off
+  const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit' && k.dataset.dockId !== 'classpick' && k.dataset.dockId !== 'editmode' && k.dataset.dockId !== 'window').reverse();
+  const items = [
+    ...tuck.filter(k => !k.classList.contains('on')),
+    ...tuck.filter(k => k.classList.contains('on')),
+    ...kids.filter(k => k.dataset.dockId === 'editmode'),
+    ...kids.filter(k => k.dataset.dockId === 'window'),
+    ...kids.filter(k => k.dataset.dockId === 'edit'),
+    ...kids.filter(k => k.dataset.dockId === 'classpick'),
+  ];
   for (const k of items) {
     if (!over()) break;
     k.style.display = 'none'; P.dockOverflow.unshift(k.dataset.dockId);
@@ -107,14 +123,12 @@ function fitDock() {
   }
   if (P.tour != null) positionTour();
 }
-/** The ⋯ menu: tools kept off the bar, ones that didn't fit, and the toolbar settings. */
+/** The ⋯ menu: toolbar customization, help/bug report, and any buttons that physically didn't fit on a narrow screen. */
 function renderDockMore() {
   $('#dock-more-menu')?.remove();
   if (!P.dockMore) return;
-  const cfg = dockCfg();
   const over = P.dockOverflow || [];
-  // launchers are always in ＋ Open, so ⋯ only shows them when they were meant for the bar but didn't fit
-  const ids = [...new Set([...cfg.order.filter(id => cfg.menu.includes(id) && !cfg.hidden.includes(id) && !DOCK_LAUNCHERS.includes(id)), ...over])].filter(id => DOCK_ITEMS[id] && !DOCK_ITEMS[id].sep);
+  const ids = [...new Set(over)].filter(id => DOCK_ITEMS[id] && !DOCK_ITEMS[id].sep);
   const m = document.createElement('div'); m.id = 'dock-more-menu'; m.className = 'dock-more-menu';
   const row = id => { const it = DOCK_ITEMS[id];
     if (it.special === 'classpick') return `<div class="dm-row">${IC('ico:pin')} <span class="dm-lbl">Showing</span> ${dockClassPick('classpick-menu')}</div>`;
@@ -198,13 +212,13 @@ function renderDockCustom() {
   const cfg = dockCfg();
   const panel = document.createElement('div'); panel.id = 'dock-custom'; panel.className = 'dock-custom';
   panel.innerHTML = `<div class="dc-head"><b>Toolbar</b><span class="grow"></span><button class="iconbtn pop-x" data-action="dock-custom" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
-    <div class="dc-note">Choose where each button goes: on the <b>Bar</b>, in <b>Open</b> (＋ Open menu), in <b>More</b> (⋯), or <b>Hidden</b>. Drag ≡ to reorder.</div>
+    <div class="dc-note">Choose where each button goes: on the <b>Bar</b>, in <b>Open</b> (＋ Open menu), or <b>Hidden</b>. Drag ≡ to reorder.</div>
     <div class="dc-list">${cfg.order.filter(id => DOCK_ITEMS[id]).map(id => { const it = DOCK_ITEMS[id];
       const inOpen = (cfg.inOpen || []).includes(id);
       const launcher = DOCK_LAUNCHERS.includes(id);
-      const place = cfg.hidden.includes(id) ? 'off' : inOpen ? 'open' : cfg.menu.includes(id) ? (launcher ? 'off' : 'menu') : 'bar';
+      const place = cfg.hidden.includes(id) ? 'off' : inOpen ? 'open' : 'bar';
       const canOpen = !it.locked && !it.sep && !launcher && id !== 'window' && !it.special;
-      const opts = it.locked ? [['bar', 'Bar']] : launcher ? [['bar', 'Bar'], ['off', 'Open']] : it.sep ? [['bar', 'Bar'], ['off', 'Hidden']] : canOpen ? [['bar', 'Bar'], ['open', 'Open'], ['menu', 'More'], ['off', 'Hidden']] : [['bar', 'Bar'], ['menu', 'More'], ['off', 'Hidden']];
+      const opts = it.locked ? [['bar', 'Bar']] : launcher ? [['bar', 'Bar'], ['off', 'Open']] : it.sep ? [['bar', 'Bar'], ['off', 'Hidden']] : canOpen ? [['bar', 'Bar'], ['open', 'Open'], ['off', 'Hidden']] : [['bar', 'Bar'], ['off', 'Hidden']];
       return `<div class="dc-row ${it.sep ? 'sep' : ''} ${place === 'off' && !launcher ? 'is-off' : ''}" draggable="true" data-id="${id}">
       <span class="dc-grip">≡</span>
       <span class="dc-ico">${it.sep ? '' : dockIcon(id, it) || ''}</span>
@@ -246,10 +260,10 @@ function renderDockCustom() {
   panel.addEventListener('click', e => {
     const b = e.target.closest('button[data-dock-place], button[data-dc-opt]'); if (!b) return;
     if (b.dataset.dockPlace) {
-      const id = b.dataset.dockPlace, v = b.dataset.v, hid = new Set(cfg.hidden), menu = new Set(cfg.menu), inOp = new Set(cfg.inOpen || []);
-      hid.delete(id); menu.delete(id); inOp.delete(id);
-      if (v === 'off') hid.add(id); if (v === 'menu') menu.add(id); if (v === 'open') inOp.add(id);
-      cfg.hidden = [...hid]; cfg.menu = [...menu]; cfg.inOpen = [...inOp];
+      const id = b.dataset.dockPlace, v = b.dataset.v, hid = new Set(cfg.hidden), inOp = new Set(cfg.inOpen || []);
+      hid.delete(id); inOp.delete(id);
+      if (v === 'off') hid.add(id); if (v === 'open') inOp.add(id);
+      cfg.hidden = [...hid]; cfg.menu = []; cfg.inOpen = [...inOp];
     } else if (b.dataset.dcOpt === 'hide') S.settings.hideDockAfter = Number(b.dataset.v);
     else cfg[b.dataset.dcOpt] = b.dataset.v;
     const keep = panel.querySelector('.dc-list')?.scrollTop || 0, keepP = panel.scrollTop;
