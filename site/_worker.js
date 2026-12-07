@@ -32,8 +32,9 @@ const PROMO_LINKS = {
   '/ig': 'ig', '/insta': 'ig', '/fb': 'fb', '/reddit': 'reddit',
 };
 const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
-// Only the site's real pages are counted by name; any other path counts as "/other", so made-up
-// addresses can't add rows.
+// Only the site's real pages are counted. Anything else isn't: scanner bots that pose as browsers
+// try thousands of made-up addresses (/wp-login.php, /.env…) and once made up most of the count.
+// Those now get 404.html with a 404 status, which isn't counted either.
 const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
   '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting']);
 const BOT_RE =/bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse|facebookexternalhit|embedly/i;
@@ -46,8 +47,8 @@ function countVisit(request, env, ctx, url, res) {
   if (request.method !== 'GET' || !res.ok || !(res.headers.get('Content-Type') || '').includes('text/html')) return;
   if (BOT_RE.test(request.headers.get('User-Agent') || '')) return;
   if (/prefetch|prerender/i.test(request.headers.get('Sec-Purpose') || request.headers.get('Purpose') || '')) return;
-  let page = url.pathname.toLowerCase().replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/+$/, '$1');
-  if (!COUNTED_PAGES.has(page)) page = '/other';
+  const page = url.pathname.toLowerCase().replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/+$/, '$1');
+  if (!COUNTED_PAGES.has(page)) return;
   let src = (url.searchParams.get('src') || '').toLowerCase();
   if (!PROMO_SOURCES.has(src)) src = '';
   const api = env.VISIT_API || 'https://api.rehearsalmusic.com';
