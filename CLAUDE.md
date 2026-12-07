@@ -27,7 +27,7 @@ There is no package manager, bundler or Node: the web code is plain browser Java
 ./build.sh --install       # build and copy into /Applications
 tests/run.sh               # invariants (JS syntax, SW cache, zoom/scroll, stacking, IDs) + grader tests
 tests/check-diff.sh        # audit every touched file/section and fail if a Protected Zone changed unapproved
-npm --prefix tools/ui-tests test   # headless WebKit UI smoke tests (boot, Text editor, window isolation)
+npm --prefix tools/ui-tests test   # headless WebKit UI tests (~1 min): boot, Text editor, window isolation, student homework & embeds, every ＋ Open item, Annotate, teacher Homework (Local Preview), stand-alone pages
 ./release.sh --dry-run     # run tests, check-diff, build, zip & sign manifest locally without pushing
 ./release.sh "Notes"       # publish to everyone (auto-resumes unfinished tags, verifies live release); --minor / --major
 ./release.sh --rollback    # put the previous release back on the web and make it Latest (no build)

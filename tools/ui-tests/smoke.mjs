@@ -4,6 +4,8 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { webkit } from 'playwright';
+import { dismissModals } from './helpers.mjs';
+import { runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFlow8StandalonePages } from './flows-present.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -55,20 +57,6 @@ function startServer() {
       resolve({ server, url: `http://127.0.0.1:${addr.port}` });
     });
   });
-}
-
-async function dismissModals(page) {
-  await page.waitForTimeout(700);
-  const wnBtn = page.locator('#wn-modal [data-wn="explore"], #wn-modal [data-wn="close"]').first();
-  if (await wnBtn.count()) {
-    await wnBtn.click();
-    await page.waitForTimeout(150);
-  }
-  const tourClose = page.locator('[data-action="tour-end"], .tour-skip').first();
-  if (await tourClose.count()) {
-    await tourClose.click();
-    await page.waitForTimeout(150);
-  }
 }
 
 async function selectTextMatch(page, boxSelector, needle) {
@@ -426,6 +414,10 @@ try {
   await runFlow2TextEditor(browser, url);
   await runFlow3WindowIsolation(browser, url);
   await runFlow4HomeworkAndEmbeds(browser, url);
+  await runFlow5OpenMenuSweep(browser, url);
+  await runFlow6Annotate(browser, url);
+  await runFlow7TeacherHomework(browser, url);
+  await runFlow8StandalonePages(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
