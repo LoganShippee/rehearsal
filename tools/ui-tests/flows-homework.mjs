@@ -1,0 +1,145 @@
+// WebKit UI flows for Online Homework in Local Preview (?demo=1): the Getting-started checklist with a
+// worksheet assigned, "Turned in: X of N" with "Who hasn't?" and "Copy link", and a student opening that link.
+// Run from smoke.mjs.
+import assert from 'node:assert/strict';
+import { newPage, dismissModals, openTeacherHomework } from './helpers.mjs';
+
+const DEMO_DB = 'rehearsal-hw-teacher-demo-v1';
+const startHead = root => root.locator('.hwt-start .hwt-start-head h3').innerText().catch(() => '');
+
+// Copying in a headless browser has no clipboard to write to, so keep what would be copied.
+const catchCopies = page => page.evaluate(() => {
+  window.__copied = [];
+  try { navigator.clipboard.writeText = async t => { window.__copied.push(t); }; } catch { }
+});
+
+export async function runFlow9GettingStarted(browser, baseUrl) {
+  console.log('Flow 9: Getting-started checklist, and a theory worksheet assigned in Local Preview…');
+  const { ctx, page, errors } = await newPage(browser);
+  await page.goto(`${baseUrl}/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  await openTeacherHomework(page);
+
+  // Start this preview teacher over with nothing, like a teacher who just signed up.
+  await page.evaluate(key => {
+    const db = JSON.parse(localStorage.getItem(key));
+    Object.assign(db, { classes: [], students: [], assignments: [], submissions: [], worksheets: [] });
+    localStorage.setItem(key, JSON.stringify(db));
+  }, DEMO_DB);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  const root = await openTeacherHomework(page);
+
+  // No class yet: the Classes tab's own "Get Started" card is the guide, not the checklist.
+  assert.equal(await root.locator('.hwt-start').count(), 0, 'Checklist should wait until there is a class');
+
+  await root.locator('[data-hwt="toggle-new-class"]').first().click();
+  await root.locator('[data-hwt-input="new-class-name"]').fill('Band 3rd period');
+  await root.locator('[data-hwt="create-class"]').click();
+  await root.locator('.hwt-start').waitFor({ timeout: 5000 });
+  assert.match(await startHead(root), /1 of 4 done/, 'Making a class should tick step 1');
+
+  // Its "Add students" button goes to the add-student box.
+  await root.locator('.hwt-start [data-hwt="start-add-students"]').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.hwtInput), 'stu-name', '"Add students" should put the cursor in the name box');
+  await root.locator('[data-hwt-input="stu-name"]').fill('Riley Testpupil');
+  await root.locator('[data-hwt="add-single-student"]').click();
+  await page.waitForFunction(() => /2 of 4 done/.test(document.querySelector('.hwt-start')?.innerText || ''), null, { timeout: 5000 });
+
+  // Assign a starter worksheet from the checklist's own button (Local Preview can do this now).
+  await root.locator('.hwt-start [data-hwt="open-assign-picker"]').click();
+  await page.locator('[data-hwt="pick-type"][data-type="worksheet"]').click();
+  await page.getByRole('tab', { name: /Starter\s*worksheets/ }).click({ timeout: 15000 });
+  await page.locator('[data-pal-q]').fill('treble clef');   // searching opens the matching groups
+  await page.locator('[data-a="starter"][data-k="treble-notes"]').click();
+  await page.locator('#hwt-ws-modal').getByText('12 questions').first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Assign…', exact: true }).click();
+  await page.locator('.wb-assign-overlay').waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Assign worksheet', exact: true }).click();
+  await page.locator('#hwt-ws-modal').waitFor({ state: 'detached', timeout: 5000 });
+  await page.waitForFunction(() => /3 of 4 done/.test(document.querySelector('.hwt-start')?.innerText || ''), null, { timeout: 5000 });
+  assert.match(await root.locator('.hwt-start li.next').innerText(), /first homework turned in/i, 'Last step should be next');
+
+  // The worksheet is listed with "Turned in: 0 of 1" and a Copy link.
+  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
+  const ws = root.locator('.hwt-ws-card');
+  await ws.waitFor();
+  assert.match(await ws.innerText(), /Treble clef note names[\s\S]*Turned in: 0 of 1/, 'Assigned worksheet should be listed with its count');
+  await catchCopies(page);
+  await ws.locator('[data-hwt="copy-asgn-link"]').click();
+  const copied = await page.evaluate(() => window.__copied[0] || '');
+  assert.match(copied, /hw\.html\?code=[A-Z0-9-]+&hw=wsa_/, `Worksheet link looks wrong: ${copied}`);
+
+  // Results open and say nobody has turned it in.
+  await ws.locator('[data-hwt="ws-results"]').click();
+  await page.locator('#hwt-ws-modal').getByText('turned in').first().waitFor({ timeout: 5000 });
+  assert.match(await page.locator('#hwt-ws-modal').innerText(), /0 of 1/, 'Results should show 0 of 1 turned in');
+  await page.keyboard.press('Escape');
+
+  // Hide keeps it hidden after a reload.
+  await page.locator('#hwt-ws-modal').evaluate(el => el.remove()).catch(() => { });
+  await root.locator('.hwt-start [data-hwt="start-hide"]').click();
+  assert.equal(await root.locator('.hwt-start').count(), 0, 'Hide should remove the checklist');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  await openTeacherHomework(page);
+  assert.equal(await root.locator('.hwt-start').count(), 0, 'Hidden checklist came back after reload');
+
+  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 9: ${errors.join(' | ')}`);
+  await ctx.close();
+  console.log('  PASS Flow 9');
+}
+
+export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
+  console.log('Flow 10: "Turned in: X of N", "Who hasn\'t?", and a student opening a homework link…');
+  const { ctx, page, errors } = await newPage(browser);
+  await page.goto(`${baseUrl}/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  const root = await openTeacherHomework(page);
+
+  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
+  const card = root.locator('.hwt-asgn-card', { has: page.locator('[data-hwt="asgn-missing"]') }).first();
+  await card.waitFor();
+  const meta = await card.locator('.hwt-asgn-meta').innerText();
+  const m = /Turned in: (\d+) of (\d+)/.exec(meta);
+  assert.ok(m && Number(m[1]) < Number(m[2]), `Expected "Turned in: X of N" with some missing, got: ${meta}`);
+  const missing = Number(m[2]) - Number(m[1]);
+  const title = (await card.locator('h3').innerText()).trim();
+
+  // Copy link: class code and this assignment.
+  await catchCopies(page);
+  await card.locator('[data-hwt="copy-asgn-link"]').click();
+  const link = await page.evaluate(() => window.__copied[0] || '');
+  const hwId = new URL(link).searchParams.get('hw');
+  assert.ok(new URL(link).searchParams.get('code') && hwId, `Homework link looks wrong: ${link}`);
+
+  // Who hasn't? → Gradebook for this assignment, showing only those students.
+  await card.locator('[data-hwt="asgn-missing"]').click();
+  await root.locator('.hwt-subtab.on[data-subtab="gradebook"]').waitFor();
+  assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'missing', 'Gradebook should filter to missing');
+  await page.waitForTimeout(300);
+  assert.equal(await root.locator('table tbody tr').count(), missing, `Gradebook should list the ${missing} students who haven't turned it in`);
+  // "Review Submissions" afterwards shows everyone again.
+  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
+  await card.locator('[data-hwt="review-asgn"]').click();
+  assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'all', 'Review Submissions should not keep the missing filter');
+  await ctx.close();
+
+  // A student opening the link lands on that assignment after signing in (the one-time mic check already done here).
+  const stu = await newPage(browser);
+  await stu.ctx.addInitScript(() => { try { localStorage.setItem('rehearsal-hw-sync-ok', '1'); } catch { } });
+  await stu.page.goto(`${baseUrl}/hw.html?demo=1&hw=${encodeURIComponent(hwId)}`, { waitUntil: 'domcontentloaded' });
+  await stu.page.locator('[data-demo-stu="0"]').click();
+  await stu.page.locator('#hw-runner-wrap:not([hidden])').waitFor({ timeout: 8000 });
+  assert.match(await stu.page.locator('#hw-runner-wrap').innerText(), new RegExp(title.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'Link opened the wrong homework');
+
+  // A link to homework that isn't there: a short note, and the list.
+  await stu.page.goto(`${baseUrl}/hw.html?demo=1&hw=not-a-real-id`, { waitUntil: 'domcontentloaded' });
+  await stu.page.getByText("That homework isn't open for your class right now").waitFor({ timeout: 8000 });
+  assert.ok(await stu.page.locator('.hw-asgn-card').first().isVisible(), 'The homework list should show under the note');
+
+  const allErrors = [...errors, ...stu.errors];
+  assert.deepEqual(allErrors, [], `Unexpected browser errors in Flow 10: ${allErrors.join(' | ')}`);
+  await stu.ctx.close();
+  console.log('  PASS Flow 10');
+}

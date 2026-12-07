@@ -1200,10 +1200,22 @@ async function hwEnterAuthenticated(sessionPayload) {
   hwSetView('list');
   hwRenderGoogleLinkOffer();
   if (!hwSyncIsDone() && !document.body.classList.contains('hw-auto-demo')) {   // the demo link skips the mic check
-    hwOpenSyncModal(true, () => hwRetryQueuedUploads(true));
+    hwOpenSyncModal(true, () => { hwRetryQueuedUploads(true); hwOpenLinkedHomework(); });
   } else {
     hwRetryQueuedUploads(true);
+    hwOpenLinkedHomework();
   }
+}
+
+// A teacher's "Copy link" (?hw=<id>, getHomeworkLink in hw-teacher-api.js) opens that assignment or
+// worksheet right after sign-in, once per page load. The list stays underneath for "Back".
+function hwOpenLinkedHomework() {
+  const id = QS.get('hw');
+  if (!id || HW_STATE.linkedHomeworkDone || HW_STATE.session?.guest) return;
+  HW_STATE.linkedHomeworkDone = true;
+  if (HW_STATE.assignments.some(a => a.id === id)) return hwOpenAssignment(id);
+  if ((HW_STATE.worksheets || []).some(w => w.id === id)) return hwWsOpen(id);
+  toast("That homework isn't open for your class right now. Here's everything that is.", 5000);
 }
 
 async function hwHandleCodeSubmit(e) {

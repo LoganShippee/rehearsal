@@ -12,6 +12,24 @@ export async function newPage(browser, viewport = { width: 1280, height: 800 }) 
   return { ctx, page, errors };
 }
 
+// Setup → Homework, signed in to Local Preview (?demo=1), whose made-up server shows the code on screen.
+// Returns the #hw-teacher-root locator. Call after the page is open and dismissModals has run.
+export async function openTeacherHomework(page) {
+  const setup = page.getByRole('button', { name: 'Setup', exact: true });
+  if (await setup.count()) await setup.click();
+  await page.locator('.e-top .tabs [data-action="tab"][data-tab="homework"]').click();
+  const root = page.locator('#hw-teacher-root');
+  await root.waitFor();
+  const email = root.locator('[data-hwt-input="auth-email"]');
+  if (await email.count()) {
+    await email.fill('teacher@example.edu');
+    await root.locator('[data-hwt="auth-send-code"]').click();
+    await root.locator('[data-hwt="auth-use-devcode"]').click({ timeout: 5000 });
+  }
+  await root.locator('[data-hwt="subtab"]').first().waitFor({ timeout: 5000 });
+  return root;
+}
+
 // On first run the welcome opens; after that (e.g. a reload) the guided tour starts instead.
 // Both appear a moment after boot, so wait for whichever comes first.
 export async function dismissModals(page) {

@@ -213,6 +213,8 @@ export async function handleListClassAssignments(request, env, auth, classId) {
     `SELECT a.*,
             (SELECT COUNT(*) FROM submissions s WHERE s.assignment_id = a.id) AS submission_count,
             (SELECT COUNT(DISTINCT s.student_id) FROM submissions s WHERE s.assignment_id = a.id) AS unique_student_count,
+            (SELECT COUNT(DISTINCT s.student_id) FROM submissions s JOIN students st ON st.id = s.student_id
+              WHERE s.assignment_id = a.id AND st.is_test = 0 AND st.archived_at IS NULL) AS turned_in_count,
             (SELECT AVG(COALESCE(s.teacher_override_pct, s.overall_pct))
              FROM submissions s
              WHERE s.assignment_id = a.id
@@ -226,6 +228,8 @@ export async function handleListClassAssignments(request, env, auth, classId) {
     ...formatAssignment(row),
     submissionCount: Number(row.submission_count || 0),
     uniqueStudentCount: Number(row.unique_student_count || 0),
+    // Real students on the roster who turned it in (no Test Student), for "Turned in: 3 of 8".
+    turnedInCount: Number(row.turned_in_count || 0),
     avgPct: row.avg_pct != null ? Math.round(Number(row.avg_pct)) : null,
   }));
 

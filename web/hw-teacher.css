@@ -1628,3 +1628,20 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* Getting started checklist (hw-teacher-start.js) */
+.hwt-start { margin-bottom: 14px; }
+.hwt-start-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.hwt-start-head h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; }
+.hwt-start-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.hwt-start-steps li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius); }
+.hwt-start-steps li.next { background: var(--e-soft); }
+.hwt-start-steps li.done .hwt-start-text b { color: var(--e-muted); font-weight: 500; text-decoration: line-through; }
+.hwt-start-mark {
+  flex: none; width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid var(--e-line); display: grid; place-items: center; font-size: 12px; font-weight: 700;
+}
+.hwt-start-steps li.done .hwt-start-mark { background: var(--hwt-ok-bg); border-color: var(--hwt-ok-border); color: var(--hwt-ok-fg); }
+.hwt-start-steps li.next .hwt-start-mark { border-color: var(--e-accent); }
+.hwt-start-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hwt-start-steps li .btn { flex: none; }

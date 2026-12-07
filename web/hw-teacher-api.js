@@ -226,6 +226,20 @@
     return base;
   }
 
+  // A link to one assignment or worksheet: the student signs in as usual, then it opens by itself
+  // (hw-student.js reads ?hw=). The class code is in it too, so a new student's sign-in box is half filled.
+  function getHomeworkLink(joinCode, homeworkId) {
+    const base = getStudentPortalUrl(joinCode);
+    if (!homeworkId) return base;
+    return `${base}${base.includes('?') ? '&' : '?'}hw=${encodeURIComponent(homeworkId)}`;
+  }
+
+  // Local Preview worksheets (hw-teacher-demo-ws.js), with the old message if that file didn't load.
+  function demoWs(method, ...args) {
+    if (demo && typeof demo[method] === 'function') return demo[method](...args);
+    return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+  }
+
   function buildPreviewPortalUrl(previewToken, { demo: isDemo = false } = {}) {
     const base = getStudentPortalUrl('');
     try {
@@ -675,6 +689,7 @@
     resetDemoData: () => (demo ? demo.resetDemoData() : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.')),
     getPublicDocUrl,
     getStudentPortalUrl,
+    getHomeworkLink,
     getOAuthHandoffUrl,
     getCacheInfo,
     triggerDownload,
@@ -1018,41 +1033,41 @@
       });
     },
 
-    // ---------- Theory worksheets (Online Homework only: the local demo has none)
+    // ---------- Theory worksheets (Local Preview: hw-teacher-demo-ws.js; results there always show nobody has turned one in)
     async listWorksheets(classId, includeArchived = false) {
-      if (isDemoMode()) return { ok: true, worksheets: [] };
+      if (isDemoMode()) return demo?.listWorksheets ? demo.listWorksheets(classId, includeArchived) : { ok: true, worksheets: [] };
       return liveFetch(`/api/classes/${encodeURIComponent(classId)}/worksheets${includeArchived ? '?includeArchived=1' : ''}`);
     },
     async createWorksheet(classId, body) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('createWorksheet', classId, body);
       return liveFetch(`/api/classes/${encodeURIComponent(classId)}/worksheets`, { method: 'POST', json: body || {} });
     },
     async updateWorksheet(id, patch) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('updateWorksheet', id, patch);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`, { method: 'PATCH', json: patch || {} });
     },
     async deleteWorksheet(id) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('deleteWorksheet', id);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
     async worksheetResults(id) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('worksheetResults', id);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results`);
     },
     async getWorksheet(id) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('getWorksheet', id);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}`);
     },
     async copyWorksheet(id, body) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('copyWorksheet', id, body);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/copy`, { method: 'POST', json: body || {} });
     },
     async worksheetStudent(id, studentId) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('worksheetStudent', id, studentId);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/students/${encodeURIComponent(studentId)}`);
     },
     async downloadWorksheetCsv(id) {
-      if (isDemoMode()) return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
+      if (isDemoMode()) return demoWs('downloadWorksheetCsv', id);
       const res = await liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results.csv`, { responseType: 'text' });
       if (!res.ok) return res;
       const fn = res.filename || 'worksheet-results.csv';

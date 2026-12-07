@@ -17,6 +17,18 @@ import { cleanGameHours, publicGameHours } from './game-hours.js';
 const GUEST_DEVICE_COUNT_SQL =
   '(SELECT COUNT(*) FROM guest_devices g WHERE g.class_id = c.id AND g.last_seen_at > ?) AS guest_device_count';
 
+// For the teacher's Getting-started checklist: worksheets assigned, and homework or worksheets turned in
+// by real students (a teacher trying the Test Student doesn't count). Worksheet submissions are reached
+// through the class's worksheets because worksheet_submissions has no class_id index.
+const START_COUNTS_SQL = `
+       (SELECT COUNT(*) FROM worksheet_assignments w WHERE w.class_id = c.id AND w.archived_at IS NULL) AS worksheet_count,
+       ((SELECT COUNT(*) FROM submissions sub JOIN students st ON st.id = sub.student_id
+          WHERE sub.class_id = c.id AND st.is_test = 0)
+        + (SELECT COUNT(*) FROM worksheet_assignments w
+             JOIN worksheet_submissions wsub ON wsub.assignment_id = w.id
+             JOIN students st ON st.id = wsub.student_id
+          WHERE w.class_id = c.id AND st.is_test = 0)) AS turned_in_count`;
+
 const MAX_BULK_STUDENTS = 250;
 const MAX_CODE_GEN_ATTEMPTS = 10;
 
@@ -59,6 +71,8 @@ function formatClass(row) {
   if (row.student_count !== undefined) out.studentCount = Number(row.student_count || 0);
   if (row.assignment_count !== undefined) out.assignmentCount = Number(row.assignment_count || 0);
   if (row.submission_count !== undefined) out.submissionCount = Number(row.submission_count || 0);
+  if (row.worksheet_count !== undefined) out.worksheetCount = Number(row.worksheet_count || 0);
+  if (row.turned_in_count !== undefined) out.turnedInCount = Number(row.turned_in_count || 0);
   return out;
 }
 
@@ -144,6 +158,7 @@ export async function handleListClasses(request, env, auth) {
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
        (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
        (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
+       ${START_COUNTS_SQL},
        ${GUEST_DEVICE_COUNT_SQL}
      FROM classes c
      WHERE c.teacher_id = ? ${whereArchived}
@@ -313,6 +328,7 @@ export async function handleUpdateClass(request, env, auth, classId) {
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
        (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
        (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
+       ${START_COUNTS_SQL},
        ${GUEST_DEVICE_COUNT_SQL}
      FROM classes c
      WHERE c.id = ? AND c.teacher_id = ?`

@@ -2,7 +2,8 @@
 /* Teacher Homework tab: theory worksheets. Exposes window.HWT_WS for hw-teacher.js:
      HWT_WS.cardHTML(list, ctx)   the "Theory worksheets" card under Assignments
      HWT_WS.act(name, btn, ctx)   open the builder, results (hw-worksheets-results.js), settings, copy, archive, delete
-   ctx = { api, S_STATE, escHtml, formatDateTimeShort, showToast, reload(), writable, online }.
+   ctx = { api, S_STATE, escHtml, formatDateTimeShort, showToast, reload(), writable, online }
+   (cardHTML also gets rosterCount, for "Turned in: 3 of 8"; its "Copy link" button is handled by hw-teacher.js).
    The builder (and the drawing code it needs) loads only when a teacher opens it. */
 (() => {
   const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js',
@@ -43,7 +44,11 @@
     const row = w => {
       const due = w.dueAt ? `Due ${c.formatDateTimeShort(w.dueAt)}` : 'No due date';
       const tries = w.maxAttempts ? `${w.maxAttempts} ${w.maxAttempts === 1 ? 'try' : 'tries'} max` : 'Unlimited tries';
-      const done = w.studentsDone ? `${w.studentsDone} turned in · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : 'Nobody has turned it in yet';
+      const of = c.rosterCount ? ` of ${c.rosterCount}` : '';
+      // Archived students who turned it in still count on the server, so don't show more than the roster.
+      const doneN = c.rosterCount ? Math.min(w.studentsDone || 0, c.rosterCount) : (w.studentsDone || 0);
+      const done = w.studentsDone ? `Turned in: ${doneN}${of} · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : `Turned in: 0${of}`;
+      const live = w.published !== false && !w.archivedAt;
       const extra = [SHOW[w.showAnswers], w.latePolicy === 'lock' ? 'closes at the due date' : '', w.published === false ? 'hidden from students' : ''].filter(Boolean).join(' · ');
       return `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25)">
         <div><b>${e(w.title)}</b>${w.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
@@ -51,6 +56,7 @@
           <div class="muted small">${e(done)}</div></div>
         <div class="row">
           <button type="button" class="btn small" data-hwt="ws-results" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Results</button>
+          ${live ? `<button type="button" class="btn small" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
           <button type="button" class="btn small" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
           <button type="button" class="btn small" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
           <button type="button" class="btn small" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>

@@ -387,7 +387,7 @@ WS.builder = (() => {
           <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML()}</aside>
           <main class="wb-main">
             ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
-              : `<div class="wb-empty">Add questions or a starter worksheet from the menu on the left.</div>`}
+              : `<div class="wb-empty">Add questions, or open a starter worksheet, from the Questions and Starter worksheets menu.</div>`}
             <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
           </main>
         </div>
@@ -750,7 +750,9 @@ WS.builder = (() => {
     // Typing and choosing change the draft in place. Only things that change the layout redraw.
     const onEdit = e => {
       const el = e.target, i = Number(el.dataset.i), b = state.blocks[i];
-      if (el.dataset.palQ !== undefined) { palQuery = el.value; const list = host.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); return; }
+      // Typing already redrew the list; redrawing again on "change" (when the box loses focus) would swap out
+      // the result the teacher is clicking, and that first click would do nothing.
+      if (el.dataset.palQ !== undefined) { if (el.value === palQuery) return; palQuery = el.value; const list = host.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); return; }
       if (el.dataset.svf !== undefined) { if (e.type === 'change') WS.saved.onPick(el, host); return; }
       if (el.dataset.symq !== undefined) { if (symOpen) { symOpen.q = el.value; WS.symbols.search(host, el.dataset.symq, el.value); } return; }
       if (el.dataset.symto !== undefined) { if (symOpen) symOpen.to = el.value; return; }

@@ -873,6 +873,7 @@
       </div>
 
       ${renderBannersHTML(plan, offline)}
+      ${window.HWT_START ? window.HWT_START.cardHTML({ S_STATE, escHtml, writable: canWrite() }) : ''}
       ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${escHtml(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
 
       <nav class="hwt-subtabs" role="tablist">
@@ -1375,7 +1376,7 @@
             <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign Homework" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
           `}
         </div>
-        ${window.HWT_WS ? window.HWT_WS.cardHTML(S_STATE.worksheets || [], { escHtml, formatDateTimeShort, writable, online }) : ''}
+        ${window.HWT_WS ? window.HWT_WS.cardHTML(S_STATE.worksheets || [], { escHtml, formatDateTimeShort, writable, online, rosterCount: Number(cls?.studentCount || 0) }) : ''}
         ${renderPracticeTracksCardHTML(writable, online)}
       `}
     `;
@@ -1452,6 +1453,10 @@
     const attStr = a.maxAttempts ? `${a.maxAttempts} attempt${a.maxAttempts === 1 ? '' : 's'} max` : 'Unlimited attempts';
     const polStr = a.gradePolicy === 'last' ? 'Most recent counts' : 'Best attempt counts';
     const avgStr = a.avgPct != null ? `Avg: ${Math.round(Number(a.avgPct))}%` : 'No grades yet';
+    // "Turned in: 3 of 8" counts students, not tries; an older server only sends a count that includes the Test Student.
+    const rosterCount = Number(getSelectedClass()?.studentCount || 0);
+    const turnedIn = Math.min(rosterCount || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
+    const missing = a.published && !a.archivedAt && rosterCount > turnedIn;
 
     return `
       <div class="hwt-asgn-card">
@@ -1467,11 +1472,13 @@
           <span>${escHtml(dueStr)}</span>
           <span>• ${escHtml(attStr)}</span>
           <span>• ${escHtml(polStr)}</span>
-          <span>• ${Number(a.submissionCount || 0)} submission${Number(a.submissionCount || 0) === 1 ? '' : 's'}</span>
+          <span>• <b>Turned in: ${turnedIn}${rosterCount ? ` of ${rosterCount}` : ''}</b></span>
           <span>• <b>${escHtml(avgStr)}</b></span>
         </div>
         <div class="hwt-asgn-actions">
           <button type="button" class="btn small primary" data-hwt="review-asgn" data-id="${escHtml(a.id)}">Review Submissions</button>
+          ${missing ? `<button type="button" class="btn small" data-hwt="asgn-missing" data-id="${escHtml(a.id)}" title="Open the Gradebook showing only students who haven't turned this in">Who hasn't?</button>` : ''}
+          ${a.published && !a.archivedAt ? `<button type="button" class="btn small" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}" title="A link that opens this homework after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
           <button type="button" class="btn small" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
           <button type="button" class="btn small" data-hwt="toggle-publish" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
           <button type="button" class="btn small" data-hwt="edit-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
@@ -2805,6 +2812,22 @@
         renderMain();
         break;
 
+      // ----- Getting started checklist (hw-teacher-start.js)
+      case 'start-add-students':
+        S_STATE.subTab = 'classes';
+        renderMain();
+        {
+          const name = S_STATE.rootEl?.querySelector('[data-hwt-input="stu-name"]');
+          name?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          name?.focus({ preventScroll: true });
+        }
+        break;
+      case 'start-hide':
+        window.HWT_START?.hide(S_STATE.me?.teacher?.id);
+        renderMain();
+        showToast('Checklist hidden on this computer.');
+        break;
+
       // ----- Classes & Roster
       case 'toggle-new-class':
         S_STATE.classForm.open = !S_STATE.classForm.open;
@@ -3073,9 +3096,21 @@
       // ----- Assignments actions
       case 'review-asgn':
         S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
+        if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';   // left over from "Who hasn't?"
         S_STATE.subTab = 'gradebook';
         renderMain();
         break;
+      case 'asgn-missing':
+        S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
+        S_STATE.gbFilter.status = 'missing';
+        S_STATE.subTab = 'gradebook';
+        renderMain();
+        break;
+      case 'copy-asgn-link': {
+        const cls = getSelectedClass();
+        if (cls) copyText(api.getHomeworkLink(cls.joinCode, btn.dataset.id), 'Homework link');
+        break;
+      }
       case 'preview-asgn':
         await openAssignmentPreview(btn.dataset.id);
         break;

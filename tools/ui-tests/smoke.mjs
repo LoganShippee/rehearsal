@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { webkit } from 'playwright';
 import { dismissModals } from './helpers.mjs';
 import { runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFlow8StandalonePages } from './flows-present.mjs';
+import { runFlow9GettingStarted, runFlow10TurnedInAndLinks } from './flows-homework.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -418,6 +419,8 @@ try {
   await runFlow6Annotate(browser, url);
   await runFlow7TeacherHomework(browser, url);
   await runFlow8StandalonePages(browser, url);
+  await runFlow9GettingStarted(browser, url);
+  await runFlow10TurnedInAndLinks(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();

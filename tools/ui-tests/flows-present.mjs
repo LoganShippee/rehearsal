@@ -1,7 +1,7 @@
 // More WebKit UI flows: everything in ＋ Open, drawing with Annotate, the teacher Homework
 // screen in Local Preview mode, and the stand-alone pages. Run from smoke.mjs.
 import assert from 'node:assert/strict';
-import { newPage, dismissModals } from './helpers.mjs';
+import { newPage, dismissModals, openTeacherHomework } from './helpers.mjs';
 
 // Menu items that open a system file picker, go full screen or rearrange other windows:
 // nothing to check on their own, and a picker would hang the test.
@@ -177,16 +177,7 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   await page.goto(`${baseUrl}/?demo=1`, { waitUntil: 'domcontentloaded' });
   await dismissModals(page);
 
-  await page.getByRole('button', { name: 'Setup', exact: true }).click();
-  await page.locator('.e-top .tabs [data-action="tab"][data-tab="homework"]').click();
-  const root = page.locator('#hw-teacher-root');
-  await root.waitFor();
-
-  // Local Preview sign-in: the fake server shows the code on screen.
-  await root.locator('[data-hwt-input="auth-email"]').fill('teacher@example.edu');
-  await root.locator('[data-hwt="auth-send-code"]').click();
-  await root.locator('[data-hwt="auth-use-devcode"]').click({ timeout: 5000 });
-  await root.locator('[data-hwt="subtab"]').first().waitFor({ timeout: 5000 });
+  const root = await openTeacherHomework(page);
 
   // Add a student and see them on the roster.
   const rows = () => root.locator('[data-hwt="stu-delete"]').count();
@@ -222,9 +213,7 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   // The preview roster is saved on this device: still there after a reload.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissModals(page);
-  const setup = page.getByRole('button', { name: 'Setup', exact: true });
-  if (await setup.count()) await setup.click();
-  await page.locator('.e-top .tabs [data-action="tab"][data-tab="homework"]').click();
+  await openTeacherHomework(page);
   await root.locator('[data-hwt="subtab"][data-subtab="classes"]').click({ timeout: 5000 });
   await page.waitForTimeout(400);
   assert.match(await root.innerText(), /Avery Testpupil/, 'Added student lost after reload');

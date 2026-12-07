@@ -996,7 +996,12 @@
       const studentCount = db.students.filter(s => s.classId === c.id && !s.archivedAt && !s.isTest).length;
       const assignmentCount = db.assignments.filter(a => a.classId === c.id && !a.archivedAt).length;
       const submissionCount = db.submissions.filter(sub => sub.classId === c.id).length;
+      const isReal = id => { const st = db.students.find(s => s.id === id); return !!st && !st.isTest; };
+      const worksheets = (db.worksheets || []).filter(w => w.classId === c.id);
       return {
+        worksheetCount: worksheets.filter(w => !w.archivedAt).length,
+        turnedInCount: db.submissions.filter(sub => sub.classId === c.id && isReal(sub.studentId)).length
+          + worksheets.reduce((n, w) => n + (w.tries || []).filter(t => isReal(t.studentId)).length, 0),
         id: c.id,
         name: c.name,
         joinCode: c.joinCode,
@@ -1061,6 +1066,10 @@
         const scored = subs.map(demoEffectiveScore).filter(v => v !== null);
         out.submissionCount = subs.length;
         out.uniqueStudentCount = uniqueIds.size;
+        out.turnedInCount = [...uniqueIds].filter(id => {
+          const st = db.students.find(s => s.id === id);
+          return st && !st.isTest && !st.archivedAt;
+        }).length;
         out.avgPct = scored.length ? Math.round(scored.reduce((acc, v) => acc + v, 0) / scored.length) : null;
       }
       return out;
@@ -1239,7 +1248,13 @@
       return { auth };
     }
 
+    // Theory worksheets in the preview live in hw-teacher-demo-ws.js (loaded before this file).
+    const worksheetMethods = window.HW_TEACHER_DEMO_WS?.create({
+      loadDemoDb, saveDemoDb, requireDemoSession, assertDemoWritable, demoErr, makeId, clone, isOffline, offlineErr,
+    }) || {};
+
     return {
+      ...worksheetMethods,
       getDemoOffline,
       setDemoOffline,
       setDemoPlan,
