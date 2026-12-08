@@ -334,6 +334,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     lazy var drive = DriveBrowser()
     private var displayActivity: NSObjectProtocol?
     private var screenRefreshWork: DispatchWorkItem?
+    private var screenSig = ""
+    private var screenChanged = false
+
+    /// The displays as drawing sees them: which ones, where, how sharp, and the notch.
+    /// (Not the menu bar or Dock showing and hiding.)
+    private func currentScreenSig() -> String {
+        NSScreen.screens.map { s in
+            let id = (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+            var top: CGFloat = 0
+            if #available(macOS 12.0, *) { top = s.safeAreaInsets.top }
+            return "\(id) \(s.frame) \(s.backingScaleFactor) \(top)"
+        }.joined(separator: "|")
+    }
+    /// True if the displays changed since last time (and remembers that for the settle-down refresh).
+    private func noteScreenChange() -> Bool {
+        let sig = currentScreenSig()
+        guard sig != screenSig else { return false }
+        screenSig = sig; screenChanged = true
+        return true
+    }
 
     static func main() {
         let app = NSApplication.shared
@@ -352,11 +372,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
             reason: "Live classroom display, clock, and timers"
         )
+        // macOS also sends this dozens of times a second while a teacher types (nothing about the
+        // displays changes), and every refresh re-lays-out the whole page, which froze typing.
+        // So refresh only when the displays themselves changed, then once more when they settle.
+        screenSig = currentScreenSig()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.refreshAllWindowsForDisplayChange()
+            if self.noteScreenChange() { self.refreshAllWindowsForDisplayChange() }
             self.screenRefreshWork?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.refreshAllWindowsForDisplayChange() }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                _ = self.noteScreenChange()
+                if self.screenChanged { self.screenChanged = false; self.refreshAllWindowsForDisplayChange() }
+            }
             self.screenRefreshWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
