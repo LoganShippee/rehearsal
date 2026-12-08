@@ -11,3 +11,5 @@ node_modules/
 .dev.vars
 tools/hw-worker/package-lock.json
 tools/omr-service/data/
+# Reel videos and their screenshots (marketing/reels-record.mjs): too big for git
+marketing/reels/
