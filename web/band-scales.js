@@ -538,52 +538,79 @@
     const wk2 = s.compare2 ? bf.writtenKeyFor(s.inst2Id, s.concertKey, s.mode) : null;
     const patOpts = getPatternOptions();
 
+    const isConcert = (inst.t % 12) === 0;
+    const modeName = bf.scaleLabel ? bf.scaleLabel(s.mode) : (s.mode === 'minor' ? 'Natural Minor' : 'Major');
+    const scaleTypes = (Array.isArray(bf.SCALE_TYPES) && bf.SCALE_TYPES.length)
+      ? bf.SCALE_TYPES
+      : [
+          { id: 'major', label: 'Major', group: 'Major & Minor' },
+          { id: 'minor', label: 'Natural Minor', group: 'Major & Minor' },
+        ];
+    const scaleGroups = [];
+    const byGroup = new Map();
+    scaleTypes.forEach(st => {
+      const g = st.group || 'Scales';
+      if (!byGroup.has(g)) {
+        const arr = [];
+        byGroup.set(g, arr);
+        scaleGroups.push([g, arr]);
+      }
+      byGroup.get(g).push(st);
+    });
+    const scaleOptsHtml = scaleGroups.map(([g, items]) =>
+      `<optgroup label="${esc(g)}">${items.map(st =>
+        `<option value="${esc(st.id)}" ${s.mode === st.id ? 'selected' : ''}>${esc(st.label)}</option>`
+      ).join('')}</optgroup>`
+    ).join('');
+
     const subBar = `
-      <div class="bs-sub">
-        <div class="bs-sub-keys">
-          <span class="bs-lbl">${esc(inst.name)} Scale (written)</span>
-          <div class="bs-keys-strip" role="group" aria-label="${esc(inst.name)} Written Scale Key">
+      <div class="bs-sub bs-sub-board">
+        <label class="bs-field" title="${esc(inst.name)} written key">
+          <span class="bs-field-lbl">Key</span>
+          <select class="bs-select" data-bs-chg="key" aria-label="${esc(inst.name)} Key">
             ${bf.CONCERT_KEYS.map(k => {
               const wk = bf.writtenKeyFor(s.instId, k, s.mode);
-              return `<button type="button" class="bs-key-pill ${s.concertKey === k ? 'on' : ''}" data-bs-act="key" data-val="${esc(k)}" title="Written ${esc(bf.prettyKey(wk.written))} · Concert ${esc(bf.prettyKey(k))}">
-                <span class="bs-kp-w">${esc(bf.prettyKey(wk.written))}</span>
-                <span class="bs-kp-c">c.${esc(bf.prettyKey(k))}</span>
-              </button>`;
+              const lbl = isConcert
+                ? bf.prettyKey(wk.written)
+                : `${bf.prettyKey(wk.written)} (Concert ${bf.prettyKey(k)})`;
+              return `<option value="${esc(k)}" ${s.concertKey === k ? 'selected' : ''}>${esc(lbl)}</option>`;
             }).join('')}
-          </div>
-        </div>
-        <div class="bs-sub-ctls">
-          <div class="bs-seg" role="group" aria-label="Mode">
-            <button type="button" class="bs-seg-btn ${s.mode === 'major' ? 'on' : ''}" data-bs-act="mode" data-val="major">Major</button>
-            <button type="button" class="bs-seg-btn ${s.mode === 'minor' ? 'on' : ''}" data-bs-act="mode" data-val="minor">Minor</button>
-          </div>
-          <select class="bs-select" data-bs-chg="pattern" aria-label="Scale Pattern">
-            ${patOpts.map(p => `<option value="${esc(p.id)}" ${s.pattern === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
           </select>
-          <div class="bs-stepper" aria-label="Tempo BPM">
-            <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="-5" title="Slower">−</button>
-            <span class="bs-step-val bs-num">${s.bpm} BPM</span>
-            <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="5" title="Faster">+</button>
-          </div>
-          <button type="button" class="bs-btn" data-bs-act="board-prev" title="Previous note (Left arrow)">${ico('chevleft', '‹')}</button>
-          <button type="button" class="bs-btn ${s.boardPlaying ? 'danger' : 'primary'}" data-bs-act="board-play" title="Play scale (Space)">
-            ${s.boardPlaying ? ico('stop', '■') + ' Stop' : ico('play', '▶') + ' Play'}
-          </button>
-          <button type="button" class="bs-btn" data-bs-act="board-next" title="Next note (Right arrow)">${ico('chevright', '›')}</button>
-          <button type="button" class="bs-btn ${s.compare2 ? 'on' : ''}" data-bs-act="toggle-cmp2">${ico('layers', '2x')} Compare 2</button>
-          ${s.compare2 ? `
-            <select class="bs-select" data-bs-chg="inst2" aria-label="Second Instrument">
-              ${bf.INSTRUMENTS.map(i => `<option value="${esc(i.id)}" ${i.id === s.inst2Id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}
-            </select>` : ''}
-          <button type="button" class="bs-btn" data-bs-act="print-strip" title="Print this scale with a fingering for every note">${ico('print', '')} Print Stand Strip</button>
+        </label>
+        <label class="bs-field" title="Scale type">
+          <span class="bs-field-lbl">Scale</span>
+          <select class="bs-select" data-bs-chg="mode" aria-label="Scale Type">
+            ${scaleOptsHtml}
+          </select>
+        </label>
+        <select class="bs-select" data-bs-chg="pattern" aria-label="Scale Pattern">
+          ${patOpts.map(p => `<option value="${esc(p.id)}" ${s.pattern === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
+        </select>
+        <span class="bs-div" aria-hidden="true"></span>
+        <div class="bs-stepper" aria-label="Tempo BPM">
+          <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="-5" title="Slower">−</button>
+          <span class="bs-step-val bs-num">${s.bpm} BPM</span>
+          <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="5" title="Faster">+</button>
         </div>
+        <button type="button" class="bs-btn" data-bs-act="board-prev" title="Previous note (Left arrow)">${ico('chevleft', '‹')}</button>
+        <button type="button" class="bs-btn ${s.boardPlaying ? 'danger' : 'primary'}" data-bs-act="board-play" title="Play scale (Space)">
+          ${s.boardPlaying ? ico('stop', '■') + ' Stop' : ico('play', '▶') + ' Play'}
+        </button>
+        <button type="button" class="bs-btn" data-bs-act="board-next" title="Next note (Right arrow)">${ico('chevright', '›')}</button>
+        <span class="bs-div" aria-hidden="true"></span>
+        <button type="button" class="bs-btn ${s.compare2 ? 'on' : ''}" data-bs-act="toggle-cmp2">${ico('layers', '2x')} Compare 2</button>
+        ${s.compare2 ? `
+          <select class="bs-select" data-bs-chg="inst2" aria-label="Second Instrument">
+            ${bf.INSTRUMENTS.map(i => `<option value="${esc(i.id)}" ${i.id === s.inst2Id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}
+          </select>` : ''}
+        <button type="button" class="bs-btn" data-bs-act="print-strip" title="Print this scale with a fingering for every note">${ico('print', '')} Print Stand Strip</button>
       </div>`;
 
     const staffH = s.compare2 ? 128 : 138;
     const left = `
       <div class="bs-card">
         <div class="bs-card-head">
-          <h3 class="bs-card-title">Written ${esc(bf.prettyKey(wk1.written))} ${s.mode === 'minor' ? 'Natural Minor' : 'Major'} · Concert ${esc(bf.prettyKey(s.concertKey))}</h3>
+          <h3 class="bs-card-title">Written ${esc(bf.prettyKey(wk1.written))} ${esc(modeName)} · Concert ${esc(bf.prettyKey(s.concertKey))}</h3>
           <span class="bs-badge">${esc(inst.name)} · ${esc(inst.transLabel || '')} · ${esc(keySigLabel(wk1))}</span>
         </div>
         <div class="bs-staff-box">
@@ -695,6 +722,7 @@
           <button type="button" class="bs-seg-btn ${spell === 'flat' ? 'on' : ''}" data-bs-act="spelling" data-val="flat">♭ Flats</button>
         </div>
         <span class="bs-muted">Every note ${esc(inst.name)} plays. Use ← and → to step through.</span>
+        <button type="button" class="bs-btn" style="margin-left:auto" data-bs-act="print-chart" title="Print a full fingering chart for every note (front and back)">${ico('print', '')} Print Full Chart</button>
       </div>`;
 
     if (!active) {
@@ -798,14 +826,11 @@
   }
 
   // ---------- Print Stand Strip: the worksheet builder's print window ----------
-  // Options on top, the page as it will print below, the same staff drawing and fonts as printed worksheets.
-  const STRIP_SIZES = { sm: 'Small', md: 'Medium', lg: 'Large' };
+  // Lazy-loads ws-print.js + band-strip-print.js the first time the strip is opened.
   let wsLoading = null;
 
-  // The worksheet print code and styles load the first time the strip is opened (the main app already
-  // has the staff drawing; the stand-alone page loads that too).
   function loadWorksheetPrint() {
-    if (window.WS?.print?.printWith && window.WS?.draw) return Promise.resolve();
+    if (window.WS?.print?.printWith && window.WS?.draw && window.BAND_STRIP_PRINT?.open) return Promise.resolve();
     if (wsLoading) return wsLoading;
     const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
       const l = document.createElement('link');
@@ -817,185 +842,55 @@
       el.src = src; el.onload = ok; el.onerror = no;
       document.head.appendChild(el);
     });
-    const scripts = [...(window.WS?.draw ? [] : ['ws-format.js', 'ws-marks.js', 'ws-render.js']), 'ws-print.js'];
+    const scripts = [
+      ...(window.WS?.draw ? [] : ['ws-format.js', 'ws-marks.js', 'ws-render.js']),
+      ...(window.WS?.print?.printWith ? [] : ['ws-print.js']),
+      ...(window.BAND_STRIP_PRINT?.open ? [] : ['band-strip-print.js']),
+    ];
     wsLoading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
       .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
       .catch(e => { wsLoading = null; throw e; });
     return wsLoading;
   }
 
-  // "F#4" → { l: 'F', acc: 1, oct: 4 }, the note shape the worksheet staff (WS.draw) takes.
-  function wsNote(name) {
-    const m = /^([A-G])(#{1,2}|b{1,2})?(-?\d+)$/.exec(String(name || '').replace(/♯/g, '#').replace(/♭/g, 'b'));
-    if (!m) return null;
-    const a = m[2] || '';
-    return { l: m[1], acc: a[0] === '#' ? a.length : a ? -a.length : 0, oct: Number(m[3]) };
-  }
-
-  // The key chart under the fingerings: each label drawn on the diagram next to the key's full name,
-  // grouped the way the diagram is (left hand, right hand, …), so students can look up any shorthand.
-  function stripKeyChartHTML(s) {
-    const bf = FING();
-    const fo = fingOpts(s, s.instId);
-    const items = (bf?.keyLegendFor?.(s.instId, fo) || []).filter(it => !(fo.trigger === false && it.keyId === 'T'));
-    if (!items.length) return '';
-    const groups = [];
-    items.forEach(it => {
-      const g = plainWords(it.group || 'Keys');
-      let grp = groups.find(x => x.name === g);
-      if (!grp) groups.push(grp = { name: g, list: [] });
-      grp.list.push(it);
-    });
-    // The printed woodwind diagrams show only hole numbers (no room for names), so the chart starts with a
-    // map: the same diagram with every key's name beside it, to match against the list.
-    const map = window.BAND_WW_ART?.has(s.instId) ? `<div class="bs-kc-map">${renderFingeringSafe(s, s.instId, [], { labels: true })}</div>` : '';
-    return `<div class="bs-strip-keychart">
-      <h2>What the key labels mean</h2>
-      <div class="bs-kc-body">${map}<div class="bs-kc-list">
-      ${groups.map(g => `<div class="bs-kc-group"><h3>${esc(g.name)}</h3><div class="bs-kc-items">${g.list.map(it =>
-        `<div class="bs-kc-item"><span class="bs-kc-code">${esc(respell(it.code, s.instId))}</span> ${esc(plainWords(respell(it.name, s.instId)))}</div>`).join('')}</div></div>`).join('')}
-      </div></div>
-    </div>`;
-  }
-
-  function stripPageHTML(s) {
-    const bf = FING();
-    const o = s.printOpts;
-    const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
-    const notes = getScaleList(s);
-    const wk = bf.writtenKeyFor(s.instId, s.concertKey, s.mode);
-    const pattern = getPatternOptions().find(p => p.id === s.pattern)?.label || '';
-    // Each note is shown on its own little staff with its letter name (no octave number, which students
-    // don't read); the staff is drawn after the page is in place (drawStripStaves).
-    const cells = notes.map((n, i) => `
-      <div class="bs-strip-cell">
-        <div class="bs-strip-nstaff" data-i="${i}"></div>
-        <div class="bs-strip-note">${esc(bf.prettyNote(n.note).replace(/-?\d+$/, ''))}</div>
-        ${renderFingeringSafe(s, s.instId, n.norm.keys, { size: o.size, labels: false })}
-        <div class="bs-strip-keys">${esc(formatKeysLabel(s.instId, n.norm.keys))}</div>
-        ${o.tips && (n.norm.cue || n.norm.tendency) ? `<div class="bs-strip-tip">${esc(n.norm.cue || n.norm.tendency)}</div>` : ''}
-      </div>`).join('');
-    return `<section class="wsp-page"><div class="bs-strip-fit">
-      <div class="wsp-head">
-        <h1>${esc(inst.name)} — Written ${esc(bf.prettyKey(wk.written))} ${s.mode === 'minor' ? 'Minor' : 'Major'} <small>${esc(pattern)} · Concert ${esc(bf.prettyKey(s.concertKey))}</small></h1>
-        ${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
-      </div>
-      ${o.staff ? '<div class="wsp-staff bs-strip-staff"></div>' : ''}
-      <div class="bs-strip-grid sz-${esc(o.size)}" style="grid-template-columns:repeat(${clamp(Number(o.cols) || 5, 2, 8)}, minmax(0, 1fr))">${cells}</div>
-      ${o.keyChart ? stripKeyChartHTML(s) : ''}
-    </div></section>`;
-  }
-
-  // The staves: the whole scale in quarter notes across the top (centered, full width), and each note
-  // alone on its own staff in its box. Then the sheet shrinks, if needed, so it always fits on one page.
-  function drawStripStaves(box, s) {
-    if (!window.WS?.draw) return;
-    const bf = FING();
-    const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
-    const wk = bf.writtenKeyFor(s.instId, s.concertKey, s.mode);
-    const ks = wk.keySig || wk.written;
-    const clef = inst.clef === 'bass' ? 'bass' : 'treble';
-    const keySig = ks && ks !== 'C' ? ks : undefined;
-    const ns = getScaleList(s).map(n => wsNote(n.note));
-    const draw = (el, nt, width) => {
-      WS.draw(el, nt, { width });
-      const svg = el.querySelector('svg');
-      WS.print.trim?.(svg);
-      if (svg) svg.style.width = '100%';   // fill the space it's given; the box below sets the size
-    };
-    const top = box.querySelector('.bs-strip-staff');
-    const ok = ns.filter(Boolean);
-    if (top && ok.length) draw(top, { clef, keySig, notes: ok.map(n => [n]), durs: ok.map(() => 'q') }, 690);
-    // A lone note shows its own sharp or flat (no key signature), as it's read on its own.
-    box.querySelectorAll('.bs-strip-nstaff').forEach(el => {
-      const n = ns[Number(el.dataset.i)];
-      if (n) draw(el, { clef, notes: [[n]] }, 120);
-    });
-    fitOnePage(box, s.printOpts.cols);
-  }
-
-  // Letter paper less the half-inch margins is 7.5in × 10in; shrink the sheet's contents to fit that.
-  // cols = the teacher's column count, or 'auto' (Best fit): try each count and keep the one that needs the
-  // least shrinking, so the diagrams print as big as one page allows.
-  function fitOnePage(box, cols) {
-    // Every size on the sheet follows its font size (see .bs-strip-fit in band-scales.css), so shrinking that
-    // one size shrinks everything evenly. It's ordinary layout, not zoom or a transform: the print window
-    // then splits pages exactly as the preview shows, in every browser.
-    const fit = box.querySelector('.bs-strip-fit');
-    const grid = box.querySelector('.bs-strip-grid');
-    if (!fit || !grid) return;
-    // The same page height printed worksheets fill to (PAGE_H in ws-print.js: the Mac app's print window fits
-    // 900 CSS pixels on a page, so pages stop at 880).
-    const max = 880;
-    const fits = k => { fit.style.fontSize = (12 * k).toFixed(2) + 'pt'; return fit.scrollHeight <= max; };
-    // The biggest size (from full size down to 30%) that fits, found by halving the gap a few times.
-    const sizeFor = c => {
-      grid.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
-      if (fits(1)) return 1;
-      let lo = 0.3, hi = 1;
-      for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-      return lo;
-    };
-    let best = clamp(Number(cols) || 4, 2, 8);
-    if (cols === 'auto') {
-      let bestK = 0;
-      for (let c = 3; c <= 8; c++) { const k = sizeFor(c); if (k > bestK + 0.01) { bestK = k; best = c; } }
-    }
-    fits(sizeFor(best));
-  }
-
   function closeStripPrint(ctx) {
-    if (ctx.printEl) { ctx.printEl.remove(); ctx.printEl = null; }
+    if (window.BAND_STRIP_PRINT?.close) window.BAND_STRIP_PRINT.close(ctx);
+    else if (ctx.printEl) { ctx.printEl.remove(); ctx.printEl = null; }
+  }
+
+  function stripHelpers() {
+    return {
+      FING,
+      esc,
+      plainWords,
+      respell,
+      fingOpts,
+      getScaleList,
+      getAllNotesList,
+      getPatternOptions,
+      formatKeysLabel,
+      renderFingeringSafe,
+      setSpell: v => { SPELL = v; },
+      saveSpell: v => lsSet(STORAGE_SPELL, v),
+      rerender: c => render(c),
+    };
   }
 
   function openStripPrint(ctx) {
     closeStripPrint(ctx);
     loadWorksheetPrint().then(() => {
-      if (!ctx.host.isConnected) return;
-      const s = ctx.state;
-      const o = s.printOpts;
-      const sel = (k, opts) => `<select data-sp="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(o[k]) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-      const box = (k, label) => `<label class="wb-f"><input type="checkbox" data-sp="${k}" ${o[k] ? 'checked' : ''}> ${label}</label>`;
-      const ov = document.createElement('div');
-      ov.className = 'wb-overlay bs-print-overlay';
-      ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="Print Stand Strip">
-        <div class="wb-modal-head"><b>Print Stand Strip</b><button type="button" class="ws-btn" data-sp="close">Close</button></div>
-        <div class="wsp-opts">
-          <label class="wb-f">Columns ${sel('cols', [['auto', 'Best fit'], ...[3, 4, 5, 6, 7, 8].map(c => [c, c])])}</label>
-          <label class="wb-f">Diagram size ${sel('size', Object.entries(STRIP_SIZES))}</label>
-          <label class="wb-f">Key names <select data-sp="spelling">${[['', 'Usual names'], ['sharp', '♯ Sharps (G♯)'], ['flat', '♭ Flats (A♭)']].map(([v, l]) => `<option value="${v}" ${v === (s.spelling || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          ${box('staff', 'Scale on a staff')}
-          ${box('tips', 'Tuning tips')}
-          ${box('keyChart', 'Key names chart')}
-          ${box('name', 'Name and date lines')}
-          <button type="button" class="ws-btn primary" data-sp="print">Print…</button>
-        </div>
-        <p class="wb-hint">This is the page as it will print. To make a PDF, choose “Save as PDF” in the print window.</p>
-        <div class="wsp-paper wsp-doc"></div>
-      </div>`;
-      document.body.appendChild(ov);
-      ctx.printEl = ov;
-      const paper = ov.querySelector('.wsp-paper');
-      const show = () => { SPELL = s.spelling; paper.innerHTML = stripPageHTML(s); drawStripStaves(paper, s); };
-      show();
-      ov.addEventListener('change', e => {
-        const k = e.target.dataset.sp;
-        if (!k) return;
-        if (k === 'spelling') {
-          // The same choice as the Fingering Chart's ♯ Sharps / ♭ Flats, remembered on this device.
-          s.spelling = e.target.value;
-          lsSet(STORAGE_SPELL, s.spelling);
-          render(ctx);
-        } else o[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-        show();
-      });
-      ov.addEventListener('click', e => {
-        if (e.target === ov || e.target.closest('[data-sp="close"]')) closeStripPrint(ctx);
-        // Prints a copy of the preview, so the staff is already drawn and sized exactly as shown.
-        else if (e.target.closest('[data-sp="print"]')) WS.print.printWith(area => { area.innerHTML = paper.innerHTML; });
-      });
-      ov.addEventListener('keydown', e => { if (e.key === 'Escape') closeStripPrint(ctx); });
-      ov.querySelector('[data-sp="close"]').focus();
+      if (!ctx.host.isConnected || !window.BAND_STRIP_PRINT?.open) return;
+      window.BAND_STRIP_PRINT.open(ctx, stripHelpers());
+    }).catch(() => {
+      alert('The print preview couldn’t open. Check the connection and try again.');
+    });
+  }
+
+  function openChartPrint(ctx) {
+    closeStripPrint(ctx);
+    loadWorksheetPrint().then(() => {
+      if (!ctx.host.isConnected || !window.BAND_STRIP_PRINT?.openChart) return;
+      window.BAND_STRIP_PRINT.openChart(ctx, stripHelpers());
     }).catch(() => {
       alert('The print preview couldn’t open. Check the connection and try again.');
     });
@@ -1149,11 +1044,7 @@
       const act = actEl.dataset.bsAct;
       const val = actEl.dataset.val;
 
-      if (act === 'key') {
-        changeScale(ctx, 'concertKey', val);
-      } else if (act === 'mode') {
-        changeScale(ctx, 'mode', val);
-      } else if (act === 'bpm') {
+      if (act === 'bpm') {
         s.bpm = clamp(s.bpm + Number(val), 40, 180);
         render(ctx);
       } else if (act === 'toggle-cmp2') {
@@ -1197,6 +1088,8 @@
         render(ctx);
       } else if (act === 'print-strip') {
         openStripPrint(ctx);
+      } else if (act === 'print-chart') {
+        openChartPrint(ctx);
       }
     });
 
@@ -1211,6 +1104,10 @@
       } else if (k === 'inst2') {
         s.inst2Id = val;
         render(ctx);
+      } else if (k === 'key') {
+        changeScale(ctx, 'concertKey', val);
+      } else if (k === 'mode') {
+        changeScale(ctx, 'mode', val);
       } else if (k === 'pattern') {
         changeScale(ctx, 'pattern', val);
       }
@@ -1277,7 +1174,7 @@
         chartIdx: 0,
         chartAltIdx: -1,
         chartCompareAlt: false,
-        printOpts: { cols: 'auto', size: 'md', staff: true, tips: true, name: true, keyChart: true },
+        printOpts: { cols: 'auto', staff: true, keyText: false, tips: false, name: true, keyChart: true, keyChartText: true, fitOnePage: true },
       },
     };
     host.__bsCtx = ctx;

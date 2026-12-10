@@ -32,13 +32,73 @@
     chrom:    { id: 'chrom',    label: 'Chromatic',     desc: '1-octave chromatic up & down' },
   };
 
+  const SCALE_TYPES = [
+    { id: 'major',      label: 'Major',                   group: 'Major & Minor' },
+    { id: 'minor',      label: 'Natural Minor',           group: 'Major & Minor' },
+    { id: 'harmonic',   label: 'Harmonic Minor',          group: 'Major & Minor' },
+    { id: 'melodic',    label: 'Melodic Minor',           group: 'Major & Minor' },
+    { id: 'dorian',     label: 'Dorian',                  group: 'Modes' },
+    { id: 'phrygian',   label: 'Phrygian',                group: 'Modes' },
+    { id: 'lydian',     label: 'Lydian',                  group: 'Modes' },
+    { id: 'mixolydian', label: 'Mixolydian',              group: 'Modes' },
+    { id: 'locrian',    label: 'Locrian',                 group: 'Modes' },
+    { id: 'pent_maj',   label: 'Major Pentatonic',        group: 'Jazz & Special' },
+    { id: 'pent_min',   label: 'Minor Pentatonic',        group: 'Jazz & Special' },
+    { id: 'blues',      label: 'Blues',                   group: 'Jazz & Special' },
+    { id: 'wholetone',  label: 'Whole Tone',              group: 'Jazz & Special' },
+    { id: 'dim_wh',     label: 'Diminished (Whole–Half)', group: 'Jazz & Special' },
+    { id: 'dim_hw',     label: 'Diminished (Half–Whole)', group: 'Jazz & Special' },
+    { id: 'chromatic',  label: 'Chromatic',               group: 'Jazz & Special' },
+  ];
+  const SCALE_BY_ID = Object.fromEntries(SCALE_TYPES.map(s => [s.id, s]));
+
+  function scaleLabel(mode) {
+    return (SCALE_BY_ID[mode] && SCALE_BY_ID[mode].label) || 'Major';
+  }
+
   // ==================== PITCH / SPELLING HELPERS ====================
   const LETTER_PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   const LETTERS = 'cdefgab';
-  const STEPS = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
+  const STEPS = {
+    major:      [0, 2, 4, 5, 7, 9, 11],
+    minor:      [0, 2, 3, 5, 7, 8, 10],
+    harmonic:   [0, 2, 3, 5, 7, 8, 11],
+    melodic:    [0, 2, 3, 5, 7, 9, 11],
+    dorian:     [0, 2, 3, 5, 7, 9, 10],
+    phrygian:   [0, 1, 3, 5, 7, 8, 10],
+    lydian:     [0, 2, 4, 6, 7, 9, 11],
+    mixolydian: [0, 2, 4, 5, 7, 9, 10],
+    locrian:    [0, 1, 3, 5, 6, 8, 10],
+    pent_maj:   [0, 2, 4, 7, 9],
+    pent_min:   [0, 3, 5, 7, 10],
+    blues:      [0, 3, 5, 6, 7, 10],
+    wholetone:  [0, 2, 4, 6, 8, 10],
+    dim_wh:     [0, 2, 3, 5, 6, 8, 9, 11],
+    dim_hw:     [0, 1, 3, 4, 6, 7, 9, 10],
+    chromatic:  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  };
+  const SCALE_META = {
+    major:      { keyTable: 'major',   diatonic: true,  sigMode: 'tonic' },
+    minor:      { keyTable: 'minor',   diatonic: true,  sigMode: 'relMinor' },
+    harmonic:   { keyTable: 'minor',   diatonic: true,  sigMode: 'relMinor' },
+    melodic:    { keyTable: 'minor',   diatonic: true,  sigMode: 'relMinor', descSteps: 'minor' },
+    dorian:     { keyTable: 'minor',   diatonic: true,  sigMode: 'modal', parentDeg: 6 },
+    phrygian:   { keyTable: 'minor',   diatonic: true,  sigMode: 'modal', parentDeg: 5 },
+    lydian:     { keyTable: 'major',   diatonic: true,  sigMode: 'modal', parentDeg: 4 },
+    mixolydian: { keyTable: 'major',   diatonic: true,  sigMode: 'modal', parentDeg: 3 },
+    locrian:    { keyTable: 'locrian', diatonic: true,  sigMode: 'modal', parentDeg: 1 },
+    pent_maj:   { keyTable: 'major',   diatonic: false, sigMode: 'tonic',    baseScale: 'major', diatonicMap: [0, 1, 2, 4, 5], arpIdx: [0, 2, 3, 5, 3, 2, 0] },
+    pent_min:   { keyTable: 'minor',   diatonic: false, sigMode: 'relMinor', baseScale: 'minor', diatonicMap: [0, 2, 3, 4, 6], arpIdx: [0, 1, 3, 5, 3, 1, 0] },
+    blues:      { keyTable: 'minor',   diatonic: false, sigMode: 'C',        arpIdx: [0, 1, 4, 6, 4, 1, 0] },
+    wholetone:  { keyTable: 'major',   diatonic: false, sigMode: 'C',        arpIdx: [0, 2, 4, 6, 4, 2, 0] },
+    dim_wh:     { keyTable: 'major',   diatonic: false, sigMode: 'C',        arpIdx: [0, 2, 4, 6, 8, 6, 4, 2, 0] },
+    dim_hw:     { keyTable: 'major',   diatonic: false, sigMode: 'C',        arpIdx: [0, 2, 4, 6, 8, 6, 4, 2, 0] },
+    chromatic:  { keyTable: 'major',   diatonic: false, sigMode: 'C',        arpIdx: [0, 4, 7, 12, 7, 4, 0], isChromatic: true },
+  };
   const KEY_NAMES = {
-    major: ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'],
-    minor: ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'],
+    major:   ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'],
+    minor:   ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'],
+    locrian: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'],
   };
   const REL_MAJOR_FOR_MINOR = {
     C: 'Eb', 'C#': 'E', D: 'F', Eb: 'Gb', E: 'G', F: 'Ab',
@@ -129,13 +189,28 @@
     return (preferFlats ? FLAT_NAMES : SHARP_NAMES)[pc] + oct;
   }
 
+  function keySigFor(written, sc) {
+    const meta = SCALE_META[sc] || SCALE_META.major;
+    if (meta.sigMode === 'C') return 'C';
+    if (meta.sigMode === 'tonic') return KEY_SIG_SPELLING[written] ? written : normalizeVexKeySig(written);
+    if (meta.sigMode === 'relMinor') return REL_MAJOR_FOR_MINOR[written] || 'C';
+    if (meta.sigMode === 'modal') {
+      const sp = spellDegree(written, sc, meta.parentDeg, 'treble');
+      const parsed = parseNoteStep(sp.note);
+      const raw = parsed ? (parsed.letter + parsed.accStr) : 'C';
+      return KEY_SIG_SPELLING[raw] ? raw : normalizeVexKeySig(raw);
+    }
+    return 'C';
+  }
+
   function writtenKeyFor(instId, concertKey, mode = 'major') {
     const ins = BY_ID[instId];
     if (!ins) throw new Error('Unknown instrument: ' + instId);
-    const sc = mode === 'minor' ? 'minor' : 'major';
-    const concert = keyName(keyPc(concertKey), sc);
-    const written = keyName(keyPc(concertKey) - ins.t, sc);
-    const base = spellDegree(written, sc, 0, ins.clef).midi;
+    const sc = SCALE_BY_ID[mode] ? mode : 'major';
+    const meta = SCALE_META[sc];
+    const concert = keyName(keyPc(concertKey), meta.keyTable);
+    const written = keyName(keyPc(concertKey) - ins.t, meta.keyTable);
+    const base = spellDegree(written, 'major', 0, ins.clef).midi;
     let bestShift = 0, bestCost = Infinity;
     for (let k = -2; k <= 2; k++) {
       const tonic = base + 12 * k;
@@ -144,7 +219,7 @@
         + 0.5 * Math.max(0, ins.lo - (tonic - 5));
       if (cost < bestCost) { bestCost = cost; bestShift = k; }
     }
-    const keySig = sc === 'minor' ? (REL_MAJOR_FOR_MINOR[written] || 'C') : written;
+    const keySig = keySigFor(written, sc);
     return { concert, written, octShift: bestShift, keySig };
   }
 
@@ -190,8 +265,18 @@
     ]),
     83: e(['T', 'L1', 'REb']),
     84: e(['L1', 'REb'], [], 'Same fingering as C5 — faster, focused air; no thumb'),
-    85: e(['REb'], [alt('Stabilized C#6', ['L2', 'R1', 'REb'], 'Helps tame sharp C#6 / Db6')], 'Often sharp — aim air lower'),
-    86: e(['T', 'L2', 'L3'], [alt('With Eb pinky', ['T', 'L2', 'L3', 'REb'], 'Use if D6 feels flat or unstable')], '3rd octave D: no L1, no RH fingers'),
+    85: e(['REb'], [alt('Flatter C#6', ['R1', 'R2', 'R3'], 'Helps tame sharp C#6 / Db6')], 'Often sharp — aim air lower'),
+    86: e(['T', 'L2', 'L3', 'REb'], [], '3rd octave D: no L1; RH pinky on Eb'),
+    87: e(['T', 'L1', 'L2', 'L3', 'LG#', 'R1', 'R2', 'R3', 'REb'], [], '3rd octave Eb: all fingers down + G# + Eb'),
+    88: e(['T', 'L1', 'L2', 'R1', 'R2', 'REb'], [], '3rd octave E: split E or firm fast air'),
+    89: e(['T', 'L1', 'L3', 'R1', 'REb'], [], '3rd octave F: no L2'),
+    90: e(['T', 'L1', 'L3', 'R3', 'REb'], [alt('High F# (R2)', ['T', 'L1', 'L3', 'R2', 'REb'], 'Smoother for fast passages; R3 has clearer pitch')], '3rd octave F#'),
+    91: e(['L1', 'L2', 'L3', 'REb'], [], '3rd octave G: no left thumb'),
+    92: e(['L2', 'L3', 'LG#', 'REb'], [], '3rd octave Ab/G#: no thumb, no L1'),
+    93: e(['T', 'L2', 'R1', 'REb'], [], '3rd octave A'),
+    94: e(['T', 'R1', 'Tr1'], [], '3rd octave Bb: 1st trill key'),
+    95: e(['T', 'L1', 'L3', 'Tr2'], [], '3rd octave B: 2nd trill key'),
+    96: e(['L1', 'L2', 'L3', 'LG#', 'R1'], [alt('With Gizmo', ['L1', 'L2', 'L3', 'LG#', 'R1', 'Giz'], 'B-foot Gizmo key stabilizes high C7')], 'High C7 — no thumb'),
   };
 
   const OBOE = {
@@ -202,8 +287,8 @@
     62: e(['L1', 'L2', 'L3', 'R1', 'R2', 'R3']),
     63: e(['L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'REb'], [alt('Left Eb', ['L1', 'L2', 'L3', 'LEb', 'R1', 'R2', 'R3'], 'Use Left Eb before/after C, C#, or D')]),
     64: e(['L1', 'L2', 'L3', 'R1', 'R2']),
-    65: e(['L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF'], [
-      alt('Left F', ['L1', 'L2', 'L3', 'LF', 'R1', 'R2', 'R3'], 'Use Left F before/after D, Eb, or C'),
+    65: e(['L1', 'L2', 'L3', 'R1', 'R2', 'RF'], [
+      alt('Left F', ['L1', 'L2', 'L3', 'LF', 'R1', 'R2'], 'Use Left F before/after D, Eb, or C'),
       alt('Forked F', ['L1', 'L2', 'L3', 'R1', 'R3', 'REb'], 'Use around D/C when instrument lacks Left F'),
     ]),
     66: e(['L1', 'L2', 'L3', 'R1']),
@@ -213,12 +298,12 @@
     70: e(['L1', 'L2', 'R1']),
     71: e(['L1']),
     72: e(['L1', 'R1'], [], 'Standard 1+1 C5'),
-    73: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RC#'], [alt('Short C#5', ['L2', 'L3', 'R1'], 'Quick alternate in fast passages')], 'Half-hole L1', 'Half-hole L1h'),
+    73: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RC#'], [alt('Open C#5', ['R1'], 'Quick alternate in fast passages')], 'Half-hole L1', 'Half-hole L1h'),
     74: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3'], [], 'Half-hole L1 — roll index down slightly', 'Half-hole L1h'),
     75: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'REb'], [alt('Left Eb', ['L1h', 'L2', 'L3', 'LEb', 'R1', 'R2', 'R3'], 'Use Left Eb around C, C#, or D')], 'Half-hole L1', 'Half-hole L1h'),
     76: e(['I', 'L1', 'L2', 'L3', 'R1', 'R2'], [], 'First octave key I'),
-    77: e(['I', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF'], [
-      alt('Left F', ['I', 'L1', 'L2', 'L3', 'LF', 'R1', 'R2', 'R3'], 'Use Left F before/after D5 or Eb5'),
+    77: e(['I', 'L1', 'L2', 'L3', 'R1', 'R2', 'RF'], [
+      alt('Left F', ['I', 'L1', 'L2', 'L3', 'LF', 'R1', 'R2'], 'Use Left F before/after D5 or Eb5'),
       alt('Forked F', ['I', 'L1', 'L2', 'L3', 'R1', 'R3', 'REb'], 'Use around D5/C#5 if no Left F'),
     ]),
     78: e(['I', 'L1', 'L2', 'L3', 'R1']),
@@ -228,6 +313,11 @@
     82: e(['II', 'L1', 'L2', 'R1']),
     83: e(['II', 'L1']),
     84: e(['II', 'L1', 'R1']),
+    85: e(['L2', 'L3', 'R1', 'RC'], [alt('Side-octave C#6', ['II', 'R1'], 'Alternate high C#6')], 'High C#6 / Db6'),
+    86: e(['L1h', 'L2', 'L3', 'RC'], [alt('With R2', ['L1h', 'L2', 'L3', 'R2', 'RC'], 'WFG Basic alternate with good intonation')], 'High D6 — half-hole L1', 'Half-hole L1h'),
+    87: e(['L1h', 'L2', 'L3', 'LB', 'R2', 'R3'], [alt('With RH Eb', ['L1h', 'L2', 'L3', 'R2', 'R3', 'REb'], 'Use in combination with Eb5 or D6')], 'High Eb6 / D#6', 'Half-hole L1h'),
+    88: e(['I', 'L1h', 'L2', 'L3', 'LG#', 'R2', 'R3', 'REb'], [alt('Left G#+Eb', ['I', 'L1h', 'L2', 'L3', 'LG#', 'LEb', 'R2', 'R3'], 'WFG Basic alternate using Left Eb')], 'High E6', 'Half-hole L1h'),
+    89: e(['I', 'L1h', 'L2', 'LG#', 'R2', 'R3', 'REb'], [alt('Left G#+Eb', ['I', 'L1h', 'L2', 'LG#', 'LEb', 'R2', 'R3'], 'WFG Basic alternate using Left Eb')], 'High F6', 'Half-hole L1h'),
   };
 
   function buildClarinetChart(isBass) {
@@ -239,38 +329,79 @@
       56: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb']),
       57: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2']),
       58: e(['T', 'L1', 'L2', 'L3', 'R1']),
-      59: e(['T', 'L1', 'L2', 'L3', 'R2'], [alt('Fork B3 (1+S4)', ['T', 'L1', 'L2', 'L3', 'R1', 'S4'], 'Chromatic B3 — smooth Bb–B–C')]),
+      59: e(['T', 'L1', 'L2', 'L3', 'R2'], [alt('Chromatic B3 (Sliver)', ['T', 'L1', 'L2', 'L3', 'R1', 'RSliv'], 'RH sliver key — smooth Bb–B–C')]),
       60: e(['T', 'L1', 'L2', 'L3']),
       61: e(['T', 'L1', 'L2', 'L3', 'LCs']),
       62: e(['T', 'L1', 'L2']),
-      63: e(['T', 'L1', 'L2', 'S2']),
+      63: e(['T', 'L1', 'L2', 'S4'], [
+        alt('LH Sliver Eb4', ['T', 'L1', 'L2', 'Sliv'], 'Chromatic & trill with D4'),
+        alt('1+1 Eb4', ['T', 'L1', 'R1'], 'Use with RH 1 passages; tends sharp'),
+      ]),
       64: e(['T', 'L1']),
       65: e(['T']),
       66: e(['L1'], [alt('Chromatic F#4', ['T', 'S3', 'S4'], 'T + bottom two side keys: smooth F–F#–G')], 'No thumb on primary F#4'),
       67: e([], [], 'Open G4 — keep fingers close to tone holes'),
       68: e(['Gs'], [], 'Side Ab/G# key with LH index knuckle'),
       69: e(['A'], [], 'Throat A — keep RH down only if tuning stability needed'),
-      70: e(['Reg', 'A'], [alt('Resonance Bb4', ['A', 'S1'], 'Clearer tone and better pitch in sustained passages')], 'Tends airy — consider A+S1 resonance', 'Break note'),
+      70: e(['Reg', 'A'], [
+        alt('Side Bb4 (A+S2)', ['A', 'S2'], 'Clearer tone and trill with A4'),
+        alt('Resonance Bb4', ['Reg', 'A', 'L3', 'R1', 'R3', 'RF'], 'Fuller tone in sustained passages'),
+      ], 'Tends airy — consider A+S2 or resonance fingering', 'Break note'),
     };
     // Clarion register = chalumeau (E3..F#4 -> 52..66) + Register key (+19 semitones = B4..C#6)
     const clarionExtras = {
       71: { alts: [alt('Right B pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE'], 'Use Right B pinky before/after C#5 or Eb5')], cue: 'Cross the break!' },
       72: { alts: [alt('Left C pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF'], 'Use Left C pinky before/after B4 or Eb5')] },
       73: { alts: [alt('Left C# pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LFs'], 'Use Left C# pinky before/after B4 or C5')] },
-      78: { alts: [alt('Fork F#5 (1+S4)', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'S4'], 'Chromatic F#5 — smooth F5–F#5–G5')] },
+      78: { alts: [alt('Chromatic F#5 (Sliver)', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'RSliv'], 'RH sliver key — smooth F5–F#5–G5')] },
+      82: { alts: [
+        alt('LH Sliver Bb5', ['Reg', 'T', 'L1', 'L2', 'Sliv'], 'Chromatic & trill with A5'),
+        alt('1+1 Bb5', ['Reg', 'T', 'L1', 'R1'], 'Use with RH 1 passages; tends sharp'),
+      ] },
     };
     for (let m = 52; m <= 65; m++) {
       const base = c[m];
       const extra = clarionExtras[m + 19] || {};
       c[m + 19] = e(['Reg', ...base.keys], extra.alts || [], base.tend, extra.cue || '');
     }
-    // Altissimo C#6..E6
-    c[85] = e(isBass ? ['Reg', 'L1h', 'L2', 'L3', 'R1', 'R2', 'RAb'] : ['Reg', 'L2', 'L3', 'R1', 'R2', 'RAb'],
-      [alt('Long C#6', ['Reg', 'L1'], 'Quick harmonic alt in fast runs')],
-      isBass ? 'Half-hole L1 on Bass Clarinet altissimo' : 'Altissimo C#6: L1 open, RAb vents pitch');
-    c[86] = e(isBass ? ['Reg', 'L1h', 'L2', 'L3', 'RAb'] : ['Reg', 'L2', 'L3', 'RAb']);
-    c[87] = e(['Reg', 'L2', 'L3', 'S2', 'RAb']);
-    c[88] = e(['Reg', 'L2', 'RAb']);
+    // Altissimo C#6..G6 (WFG cl_bas_3.html for soprano; basscl_alt_2.html with half-hole L1h for bass clarinet)
+    if (isBass) {
+      c[85] = e(['Reg', 'T', 'L1h', 'L2', 'L3', 'R1', 'R2'],
+        [alt('With RAb', ['Reg', 'T', 'L1h', 'L2', 'L3', 'R1', 'R2', 'RAb'], 'Alternate altissimo C#6')],
+        'Half-hole L1 on Bass Clarinet altissimo', 'Half-hole L1h');
+      c[86] = e(['Reg', 'T', 'L1h', 'L2', 'L3', 'R1', 'RAb'], [], 'Half-hole L1 on Bass Clarinet altissimo', 'Half-hole L1h');
+      c[87] = e(['Reg', 'T', 'L1h', 'L2', 'L3', 'R1', 'RSliv', 'RAb'],
+        [alt('Alt Eb6 (R2)', ['Reg', 'T', 'L1h', 'L2', 'L3', 'R2', 'RAb'], 'Alternate altissimo Eb6')],
+        'Half-hole L1 on Bass Clarinet altissimo', 'Half-hole L1h');
+      c[88] = e(['Reg', 'T', 'L1h', 'L2', 'L3', 'RAb'], [], 'Half-hole L1 on Bass Clarinet altissimo', 'Half-hole L1h');
+      c[89] = e(['Reg', 'T', 'L1h', 'L2', 'L3', 'LCs', 'RAb'],
+        [alt('Long F6', ['Reg', 'T', 'L1', 'L2', 'L3', 'LCs', 'R1', 'R2', 'R3'], 'Use for slurs from lower registers and pp')],
+        'Altissimo F6 — half-hole L1', 'Half-hole L1h');
+      c[90] = e(['Reg', 'T', 'L1h', 'L2', 'RSliv', 'RAb'],
+        [alt('Long F#6', ['Reg', 'T', 'L1', 'L2', 'R1', 'R2', 'R3', 'RAb'], 'More stable for slurs, pp, and ff')],
+        'Altissimo F#6 / Gb6 — half-hole L1', 'Half-hole L1h');
+      c[91] = e(['Reg', 'T', 'L1h', 'L2', 'R1', 'R2', 'RAb'], [], 'Altissimo G6 — half-hole L1', 'Half-hole L1h');
+    } else {
+      c[85] = e(['Reg', 'T', 'L2', 'L3', 'R1', 'R2'],
+        [alt('Trill C#6', ['Reg', 'T', 'S3', 'S4'], 'Quick trill / chromatic from C6')],
+        'Altissimo C#6 / Db6');
+      c[86] = e(['Reg', 'T', 'L2', 'L3', 'R1', 'RAb'], [], 'Altissimo D6');
+      c[87] = e(['Reg', 'T', 'L2', 'L3', 'R1', 'RSliv', 'RAb'], [
+        alt('Alt Eb6 (R3)', ['Reg', 'T', 'L2', 'L3', 'R3', 'RAb'], 'Use with lower clarion notes'),
+        alt('Alt Eb6 (R2)', ['Reg', 'T', 'L2', 'L3', 'R2', 'RAb'], 'Facility / trill with C#6; tends flat'),
+      ], 'Altissimo Eb6 / D#6');
+      c[88] = e(['Reg', 'T', 'L2', 'L3', 'RAb'], [], 'Altissimo E6');
+      c[89] = e(['Reg', 'T', 'L2', 'L3', 'LCs', 'RAb'],
+        [alt('Long F6', ['Reg', 'T', 'L1', 'L2', 'L3', 'LCs', 'R1', 'R2', 'R3'], 'Use for slurs from lower registers and pp')],
+        'Altissimo F6');
+      c[90] = e(['Reg', 'T', 'L2', 'RAb'], [
+        alt('Side F#6', ['Reg', 'T', 'L1', 'L2', 'S4', 'RAb'], 'Accurate pitch; speaks easily at all dynamics'),
+        alt('Long F#6', ['Reg', 'T', 'L1', 'L2', 'R1', 'R2', 'R3', 'RAb'], 'More stable for slurs, pp, and ff'),
+      ], 'Altissimo F#6 / Gb6');
+      c[91] = e(['Reg', 'T', 'L2', 'R1', 'R2', 'RAb'],
+        [alt('Slur G6', ['Reg', 'T', 'L1', 'R1', 'R2', 'RAb'], 'Use for slurs from clarion notes')],
+        'Altissimo G6');
+    }
     return c;
   }
 
@@ -278,37 +409,49 @@
   const BASSCLAR = buildClarinetChart(true);
 
   const BASSOON = {
-    40: e(['W', 'L1', 'L2', 'L3', 'LD', 'R1', 'R2', 'R3', 'RE']),
+    34: e(['LBb', 'LB', 'LC', 'LD', 'L1', 'L2', 'L3', 'RE', 'R1', 'R2', 'R3', 'RF'], [], 'Lowest note on bassoon — warm, open air'),
+    35: e(['LB', 'LC', 'LD', 'L1', 'L2', 'L3', 'RE', 'R1', 'R2', 'R3', 'RF']),
+    36: e(['LC', 'LD', 'L1', 'L2', 'L3', 'RE', 'R1', 'R2', 'R3', 'RF']),
+    37: e(['LC', 'LD', 'L1', 'L2', 'L3', 'CsTr', 'RE', 'R1', 'R2', 'R3', 'RF']),
+    38: e(['LD', 'L1', 'L2', 'L3', 'RE', 'R1', 'R2', 'R3', 'RF']),
+    39: e(['LD', 'L1', 'L2', 'L3', 'LEb', 'RE', 'R1', 'R2', 'R3', 'RF']),
+    40: e(['W', 'L1', 'L2', 'L3', 'RE', 'R1', 'R2', 'R3', 'RF']),
     41: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF']),
-    42: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#'], [alt('Thumb F#', ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'TFs'], 'Use next to F or A♭ (pinky stays free)')]),
+    42: e(['W', 'L1', 'L2', 'L3', 'TFs', 'R1', 'R2', 'R3', 'RF'], [alt('Pinky F#', ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF', 'RF#'], 'Use with right-thumb passages')]),
     43: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3']),
     44: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [alt('Thumb Ab', ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'TAb'], 'Use next to F or F# (pinky stays free)')]),
     45: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2']),
-    46: e(['W', 'L1', 'L2', 'L3', 'R1', 'RBb']),
+    46: e(['W', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2']),
     47: e(['W', 'L1', 'L2', 'L3', 'R1']),
     48: e(['W', 'L1', 'L2', 'L3']),
-    49: e(['W', 'L1', 'L2', 'L3', 'LCs'], [alt('With R2', ['W', 'L1', 'L2', 'L3', 'LCs', 'R2'], 'Stabilizes sharp low C#3 on some bassoons')]),
+    49: e(['LD', 'LCs', 'W', 'L1', 'L2', 'L3']),
     50: e(['W', 'L1', 'L2']),
-    51: e(['W', 'L1', 'L3'], [alt('With LEb', ['W', 'L1', 'L2', 'LEb'], 'Alternate Eb3 for smooth D–Eb–F')]),
+    51: e(['W', 'L1', 'L3'], [
+      alt('Resonant Eb3', ['W', 'L1', 'L3', 'RBb', 'R2'], 'WFG Basic alternate — great for pp & pitch'),
+      alt('D–Eb Trill', ['LCs', 'W', 'L1', 'L2'], 'Trill fingering with D3'),
+    ]),
     52: e(['W', 'L1']),
     53: e(['W'], [], 'Open F3 — whisper key only'),
-    54: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#'], [alt('Short F#3', ['L1h', 'L2', 'L3', 'R1', 'R2', 'RF'], 'Useful in fast F#–G passages'), alt('Thumb F#', ['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'TFs'], 'Use next to F or A♭ (pinky stays free)')], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
-    55: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3'], [], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
-    56: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [alt('Thumb Ab', ['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'TAb'], 'Use next to F or F# (pinky stays free)')],'Half-hole L1, no whisper key', 'Half-hole L1h'),
+    54: e(['W', 'L1h', 'L2', 'L3', 'TFs', 'R1', 'R2', 'R3', 'RF'], [
+      alt('Pinky F#', ['W', 'L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF', 'RF#'], 'Use with right-thumb passages'),
+      alt('No-whisper F#3', ['L1h', 'L2', 'L3', 'TFs', 'R1', 'R2', 'R3'], 'Alternate without whisper key'),
+    ], 'Half-hole L1 (mostly open) + whisper key', 'Half-hole L1h'),
+    55: e(['W', 'L1h', 'L2', 'L3', 'LEb', 'R1', 'R2', 'R3'], [], 'Half-hole L1 (half open) + whisper key + Eb resonance', 'Half-hole L1h'),
+    56: e(['W', 'L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [alt('Thumb Ab', ['W', 'L1h', 'L2', 'L3', 'TAb', 'R1', 'R2', 'R3'], 'Use next to F or F#')], 'Half-hole L1 (mostly closed) + whisper key', 'Half-hole L1h'),
     57: e(['a', 'L1', 'L2', 'L3', 'R1', 'R2'], [], 'Flick/touch the A flick key to speak cleanly', 'A flick'),
-    58: e(['a', 'L1', 'L2', 'L3', 'R1', 'RBb'], [], 'Flick the A or C flick key on attack', 'A flick'),
+    58: e(['a', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2'], [alt('C-flick Bb3', ['b', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2'], 'Alternative flick key for slurs')], 'Flick the A or C flick key on attack', 'A flick'),
     59: e(['b', 'L1', 'L2', 'L3', 'R1'], [], 'Flick the C flick key on attack', 'C flick'),
     60: e(['b', 'L1', 'L2', 'L3'], [], 'Flick the C flick key on attack', 'C flick'),
-    61: e(['d', 'L2', 'L3', 'R1', 'R2'], [], 'Flick the D flick key on attack', 'D flick'),
+    61: e(['LD', 'LCs', 'L1', 'L2', 'L3'], [alt('Slur C#4', ['LCs', 'L1', 'L2', 'L3', 'R2', 'R3', 'RF'], 'For slurs into C#4')]),
     62: e(['d', 'L1', 'L2'], [], 'Flick the D flick key on attack', 'D flick'),
-    63: e(['d', 'L1', 'L3'], [alt('With LEb', ['d', 'L1', 'L2', 'LEb'], 'Alternate Eb4')]),
-    64: e(['L1', 'L3'], [alt('With R1-2', ['L1', 'L3', 'R1', 'R2'], 'Darker tone & better pitch if E4 is bright/sharp')]),
-    65: e(['L2', 'L3', 'R1', 'R2'], [alt('Short F4', ['L2', 'L3'], 'Simpler fingering when moving quickly')]),
-    66: e(['L1h', 'L2', 'R1', 'R2', 'RF'], [alt('Open L1 F#4', ['L2', 'R1', 'R2', 'RF'], 'Alternate high F#4')]),
-    67: e(['L1h', 'L2', 'R1', 'R2']),
-    68: e(['L1', 'L2', 'R1', 'R2', 'RAb'], [alt('Thumb Ab', ['L1', 'L2', 'R1', 'R2', 'TAb'], 'Use next to F or F# (pinky stays free)')]),
-    69: e(['a', 'L1', 'L2', 'L3', 'R1', 'R2', 'RF']),
-    70: e(['a', 'L1', 'L2', 'L3', 'R1', 'RBb', 'RF']),
+    63: e(['L1', 'L2', 'R1', 'R2', 'R3'], [alt('Slur Eb4', ['L1', 'L2', 'R1', 'R3'], 'Great for slurs from Ab4')]),
+    64: e(['L1', 'L3', 'LEb', 'R1', 'R2', 'R3'], [alt('Short E4', ['L1'], 'Simple alternate E4')]),
+    65: e(['L1', 'L3', 'LEb', 'R1', 'R2'], [alt('Without Eb', ['L1', 'L3', 'R1', 'R2'], 'Alternate without LH Eb resonance')]),
+    66: e(['L2', 'L3', 'LEb', 'RBb', 'R1', 'R2'], [alt('With Low F key', ['L2', 'L3', 'LEb', 'R1', 'R2', 'RF'], 'WFG Basic alternate with RH pinky F')]),
+    67: e(['W', 'L1h', 'L2', 'L3', 'LEb', 'R1', 'RF'], [], 'Half-hole L1 + whisper key + Eb resonance', 'Half-hole L1h'),
+    68: e(['W', 'L1h', 'L2', 'L3', 'LEb', 'R3'], [], 'Half-hole L1 + whisper key + Eb resonance', 'Half-hole L1h'),
+    69: e(['a', 'LCs', 'L1', 'L2', 'L3', 'LEb', 'R3']),
+    70: e(['a', 'LCs', 'L1', 'L2', 'L3', 'LEb', 'R1', 'R2', 'RF']),
   };
 
   function buildSaxChart() {
@@ -325,13 +468,13 @@
       67: e(['L1', 'L2', 'L3']),
       68: e(['L1', 'L2', 'L3', 'Gs']),
       69: e(['L1', 'L2']),
-      70: e(['L1', 'Bis'], [
-        alt('Side Bb (SBb)', ['L1', 'L2', 'SBb'], 'Best for chromatic A–Bb–B♮ or Bb–B♮'),
+      70: e(['L1', 'L2', 'SBb'], [
+        alt('Bis Bb', ['L1', 'Bis'], 'Best in flat passages without B♮'),
         alt('1 + 1 Bb', ['L1', 'R1'], 'Helpful when moving directly between F/F# and Bb'),
       ]),
       71: e(['L1']),
       72: e(['L2'], [alt('Side C (SC)', ['L1', 'SC'], 'Best for B–C–B trills and chromatic passages')]),
-      73: e([], [], 'Open C#5 — often flat; voice high or add L3/R1-3 for pitch if needed'),
+      73: e([], [], 'Open C#5 — often flat; voice up or add Oct+L3 for pitch'),
     };
     // 2nd octave D5..C#6 (62..73 + Oct -> 74..85)
     for (let m = 62; m <= 73; m++) {
@@ -345,9 +488,9 @@
     // Palm & upper stack D6..F#6
     s[86] = e(['Oct', 'PD'], [], 'Left palm D key');
     s[87] = e(['Oct', 'PD', 'PEb'], [], 'Left palm D + Eb keys');
-    s[88] = e(['Oct', 'PD', 'PEb', 'SE'], [], 'Left palm D + Eb + RH side high E');
-    s[89] = e(['Oct', 'PD', 'PEb', 'PF', 'SE'], [], 'All 3 left palm keys + RH side high E');
-    s[90] = e(['Oct', 'PD', 'PEb', 'PF', 'SE', 'PF#'], [], 'All palm keys + side E + high F# key');
+    s[88] = e(['Oct', 'PD', 'PEb', 'SE'], [alt('Front F E6', ['Oct', 'FF', 'L2', 'L3'], 'Use with C6/C#6; less stable')], 'Left palm D + Eb + RH side high E');
+    s[89] = e(['Oct', 'PD', 'PEb', 'PF', 'SE'], [alt('Front F F6', ['Oct', 'FF', 'L2'], 'Use with C6; less stable')], 'All 3 left palm keys + RH side high E');
+    s[90] = e(['Oct', 'PD', 'PEb', 'PF', 'SE', 'PF#'], [alt('Front F F#6', ['Oct', 'FF', 'L2', 'SBb'], 'For saxophones without a High F# key')], 'All palm keys + side E + high F# key');
     return s;
   }
   const SAX = buildSaxChart();
@@ -613,12 +756,26 @@
   }
 
   // ==================== SCALE & NOTE BUILDERS ====================
+  function upDownSeq(n) {
+    const out = [];
+    for (let i = 0; i <= n; i++) out.push(i);
+    for (let i = n - 1; i >= 0; i--) out.push(i);
+    return out;
+  }
+
+  function preferFlatsForScale(written, sc, meta) {
+    if (meta.keyTable === 'minor') return !['E', 'B', 'F#', 'C#', 'G#'].includes(written);
+    if (sc === 'wholetone') return ['F', 'Bb', 'Eb', 'Ab', 'Db'].includes(written);
+    return ['C', 'F', 'Bb', 'Eb', 'Ab', 'Db'].includes(written);
+  }
+
   function scaleFor(instId, concertKey, mode = 'major', pattern = 'oct1', opts = null) {
     const ins = BY_ID[instId];
     if (!ins) throw new Error('Unknown instrument: ' + instId);
     const chart = chartFor(instId, opts);
     const bounds = chartBounds(instId);
-    const sc = mode === 'minor' ? 'minor' : 'major';
+    const sc = SCALE_BY_ID[mode] ? mode : 'major';
+    const meta = SCALE_META[sc];
     const wk = writtenKeyFor(instId, concertKey, sc);
     const shiftSemi = 12 * wk.octShift;
 
@@ -638,51 +795,94 @@
       };
     };
 
-    const diatonicItem = (d, octExtra, seqIdx) => {
-      const sp = spellDegree(wk.written, sc, d, ins.clef);
-      const writtenMidi = sp.midi + shiftSemi + octExtra * 12;
-      const parsed = parseNoteStep(sp.note);
-      const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + wk.octShift + octExtra)) : sp.note;
-      const degNum = ((d % 7) + 7) % 7 + 1 + (d >= 7 ? 7 * Math.floor(d / 7) : 0);
-      return makeNote(noteName, writtenMidi, degNum, seqIdx);
-    };
+    const tonicMidi = spellDegree(wk.written, 'major', 0, ins.clef).midi + shiftSemi;
 
     if (pattern === 'chrom') {
-      const tonicSp = spellDegree(wk.written, sc, 0, ins.clef);
-      const startMidi = tonicSp.midi + shiftSemi;
       const out = [];
       for (let i = 0; i <= 12; i++) {
-        const m = startMidi + i;
+        const m = tonicMidi + i;
         out.push(makeNote(midiToName(m, false), m, i + 1, out.length));
       }
       for (let i = 11; i >= 0; i--) {
-        const m = startMidi + i;
+        const m = tonicMidi + i;
         out.push(makeNote(midiToName(m, true), m, i + 1, out.length));
       }
       return out;
     }
 
-    let degSeq;
-    let extraOct = 0;
-    if (pattern === 'first5') {
-      degSeq = [0, 1, 2, 3, 4, 3, 2, 1, 0];
-    } else if (pattern === 'arp') {
-      degSeq = [0, 2, 4, 7, 4, 2, 0];
-    } else if (pattern === 'allstate') {
-      const tonicMidi = spellDegree(wk.written, sc, 0, ins.clef).midi + shiftSemi;
-      if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
-        degSeq = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
-      } else if (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi) {
-        extraOct = -1;
-        degSeq = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+    if (meta.diatonic) {
+      const diatonicItem = (d, octExtra, seqIdx, stepMode) => {
+        const sp = spellDegree(wk.written, stepMode, d, ins.clef);
+        const writtenMidi = sp.midi + shiftSemi + octExtra * 12;
+        const parsed = parseNoteStep(sp.note);
+        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + wk.octShift + octExtra)) : sp.note;
+        const degNum = ((d % 7) + 7) % 7 + 1 + (d >= 7 ? 7 * Math.floor(d / 7) : 0);
+        return makeNote(noteName, writtenMidi, degNum, seqIdx);
+      };
+
+      let degSeq;
+      let extraOct = 0;
+      if (pattern === 'first5') {
+        degSeq = [0, 1, 2, 3, 4, 3, 2, 1, 0];
+      } else if (pattern === 'arp') {
+        degSeq = [0, 2, 4, 7, 4, 2, 0];
+      } else if (pattern === 'allstate') {
+        if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
+          degSeq = upDownSeq(14);
+        } else if (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi) {
+          extraOct = -1;
+          degSeq = upDownSeq(14);
+        } else {
+          degSeq = [...upDownSeq(7), 2, 4, 7, 4, 2, 0];
+        }
       } else {
-        degSeq = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, 2, 4, 7, 4, 2, 0];
+        degSeq = upDownSeq(7);
       }
-    } else {
-      degSeq = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0];
+
+      return degSeq.map((d, idx) => {
+        const stepMode = (meta.descSteps && idx > 0 && d < degSeq[idx - 1]) ? meta.descSteps : sc;
+        return diatonicItem(d, extraOct, idx, stepMode);
+      });
     }
 
-    return degSeq.map((d, idx) => diatonicItem(d, extraOct, idx));
+    // Non-7-note scales (pentatonic, blues, whole tone, diminished, chromatic)
+    const steps = STEPS[sc];
+    const nPerOct = steps.length;
+    const prefFlats = preferFlatsForScale(wk.written, sc, meta);
+    let idxSeq;
+    let extraOct = 0;
+    if (pattern === 'first5') {
+      idxSeq = [0, 1, 2, 3, 4, 3, 2, 1, 0];
+    } else if (pattern === 'arp') {
+      idxSeq = meta.arpIdx;
+    } else if (pattern === 'allstate') {
+      if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
+        idxSeq = upDownSeq(2 * nPerOct);
+      } else if (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi) {
+        extraOct = -1;
+        idxSeq = upDownSeq(2 * nPerOct);
+      } else {
+        idxSeq = [...upDownSeq(nPerOct), ...meta.arpIdx.slice(1)];
+      }
+    } else {
+      idxSeq = upDownSeq(nPerOct);
+    }
+
+    return idxSeq.map((degIdx, seqIdx) => {
+      const oct = Math.floor(degIdx / nPerOct);
+      const rem = ((degIdx % nPerOct) + nPerOct) % nPerOct;
+      if (meta.diatonicMap) {
+        const diatDeg = oct * 7 + meta.diatonicMap[rem];
+        const sp = spellDegree(wk.written, meta.baseScale, diatDeg, ins.clef);
+        const writtenMidi = sp.midi + shiftSemi + extraOct * 12;
+        const parsed = parseNoteStep(sp.note);
+        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + wk.octShift + extraOct)) : sp.note;
+        return makeNote(noteName, writtenMidi, degIdx + 1, seqIdx);
+      }
+      const writtenMidi = tonicMidi + extraOct * 12 + oct * 12 + steps[rem];
+      const useFlats = meta.isChromatic ? (seqIdx > 0 && degIdx < idxSeq[seqIdx - 1]) : prefFlats;
+      return makeNote(midiToName(writtenMidi, useFlats), writtenMidi, degIdx + 1, seqIdx);
+    });
   }
 
   function allNotesFor(instId, opts = null) {
@@ -1095,11 +1295,11 @@
     ['R1',    '4',           'RH 1',                    'Right Hand'],
     ['R2',    '5',           'RH 2',                    'Right Hand'],
     ['R3',    '6',           'RH 3',                    'Right Hand'],
-    ['RSliv', 'B♭ sliver',   'RH Sliver Key (B♭)',      'Right Hand'],
-    ['S1',    'Side 1',      'RH Side Key 1 (Side B♭)', 'RH Side Keys'],
-    ['S2',    'Side 2',      'RH Side Key 2',           'RH Side Keys'],
-    ['S3',    'Side 3',      'RH Side Key 3',           'RH Side Keys'],
-    ['S4',    'Side 4',      'RH Side Key 4',           'RH Side Keys'],
+    ['RSliv', 'B/F♯ sliver', 'RH Sliver Key (B/F♯)',              'Right Hand'],
+    ['S1',    'Side 1',      'RH Side Key 1 (Top / A–B Trill)',   'RH Side Keys'],
+    ['S2',    'Side 2',      'RH Side Key 2 (Side B♭)',           'RH Side Keys'],
+    ['S3',    'Side 3',      'RH Side Key 3',                     'RH Side Keys'],
+    ['S4',    'Side 4',      'RH Side Key 4 (Side E♭/B♭)',        'RH Side Keys'],
     ['RE',    'E/B',         'RH Pinky E/B',            'RH Pinky'],
     ['RF',    'F/C',         'RH Pinky F/C',            'RH Pinky'],
     ['RFs',   'F♯/C♯',       'RH Pinky F♯/C♯',          'RH Pinky'],
@@ -1117,7 +1317,7 @@
     ['L2',    '2',        'LH 2',                        'Left Hand'],
     ['L3',    '3',        'LH 3',                        'Left Hand'],
     ['LG#',   'G♯',       'LH Pinky G♯ Lever',           'Left Hand'],
-    ['BbLev', 'B♭ lever', '1st Trill (B♭ Side Lever)',   'Right Hand'],
+    ['BbLev', 'B♭ lever', 'B♭ Side Lever (B♭ Trill)',    'Right Hand'],
     ['Tr1',   'Trill 1',  '1st Trill Key',               'Right Hand'],
     ['Tr2',   'Trill 2',  '2nd Trill Key',               'Right Hand'],
     ['R1',    '4',        'RH 1',                        'Right Hand'],
@@ -1147,7 +1347,7 @@
     ['TrR', 'Trill',       'RH Trill Key',          'Right Hand'],
     ['R2',  '5',           'RH 2',                  'Right Hand'],
     ['R3',  '6',           'RH 3',                  'Right Hand'],
-    ['RF',  'Side F',      'Right F Key',           'RH Pinky'],
+    ['RF',  'Side F',      'Right F Key',           'Right Hand'],
     ['REb', 'E♭',  'RH Pinky E♭',           'RH Pinky'],
     ['RC#', 'C♯',  'RH Pinky Low C♯',       'RH Pinky'],
     ['RC',  'C',   'RH Pinky Low C',        'RH Pinky'],
@@ -1157,7 +1357,7 @@
     ['a',    'A flick',  'High A Flick Key',     'LH Thumb & Flick'],
     ['b',    'C flick',  'High C Flick Key',     'LH Thumb & Flick'],
     ['d',    'D flick',  'High D Flick Key',     'LH Thumb & Flick'],
-    ['LCs',  'C♯',       'LH Thumb Low C♯',      'LH Thumb & Flick'],
+    ['LCs',  'C♯',       'LH Thumb C♯',          'LH Thumb & Flick'],
     ['LD',   'D',        'LH Thumb Low D',       'LH Thumb & Flick'],
     ['LC',   'Low C',    'LH Thumb Low C',       'LH Thumb & Flick'],
     ['LB',   'Low B',    'LH Thumb Low B',       'LH Thumb & Flick'],
@@ -1167,7 +1367,7 @@
     ['L2',   '2',        'LH 2',                 'Left Hand'],
     ['L3',   '3',        'LH 3',                 'Left Hand'],
     ['LEb',  'E♭',       'LH Pinky E♭',          'Left Hand'],
-    ['CsTr', 'C♯ trill', 'LH C♯ Trill Key',      'Left Hand'],
+    ['CsTr', 'C♯',       'LH Pinky Low C♯ / Trill', 'Left Hand'],
     ['RBb',  'B♭',       'RH Thumb B♭',          'RH Thumb'],
     ['RE',   'E',        'RH Thumb Pancake E',   'RH Thumb'],
     ['TFs',  'Thumb F♯', 'RH Thumb F♯',          'RH Thumb'],
@@ -1570,10 +1770,11 @@
       totalChecks++;
       if (!notes.length) errors.push(`${ins.id}: allNotesFor empty`);
       for (const ck of CONCERT_KEYS) {
-        for (const mode of ['major', 'minor']) {
+        for (const st of SCALE_TYPES) {
+          const mode = st.id;
           const wk = writtenKeyFor(ins.id, ck, mode);
           totalChecks++;
-          if (!wk || !wk.written || !wk.keySig) errors.push(`${ins.id} ${ck} ${mode}: bad writtenKeyFor`);
+          if (!wk || !wk.written || !wk.keySig || !KEY_SIG_SPELLING[wk.keySig]) errors.push(`${ins.id} ${ck} ${mode}: bad writtenKeyFor`);
           for (const pat of patternIds) {
             const seq = scaleFor(ins.id, ck, mode, pat);
             totalChecks++;
@@ -1599,7 +1800,9 @@
     BY_ID,
     CONCERT_KEYS,
     PATTERNS,
+    SCALE_TYPES,
     KEY_NAMES: KEY_DISPLAY_NAMES,
+    scaleLabel,
     prettyNote,
     prettyKey,
     parseNoteStep,

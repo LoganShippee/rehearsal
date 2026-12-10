@@ -42,6 +42,7 @@ const jsFiles = [
   'web/band-woodwind-art.js',
   'web/band-fingerings.js',
   'web/band-scales.js',
+  'web/band-strip-print.js',
   'web/vocab-games.js',
   'web/ws-format.js',
   'web/ws-gens.js',

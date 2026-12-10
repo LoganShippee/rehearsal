@@ -82,14 +82,22 @@ const byMidi = id => Object.fromEntries(BF.allNotesFor(id).map(n => [n.writtenMi
   check(sameKeys(fl[82].keys, ['T', 'L1', 'R1', 'REb']) && hasAlt(fl[82], ['TBb', 'L1', 'REb']) && hasAlt(fl[82], ['T', 'L1', 'BbLev', 'REb']), 'Flute Bb5 alternates');
   check(fl[66].keys.includes('R3') && hasAlt(fl[66], ['T', 'L1', 'L2', 'L3', 'R2', 'REb']), 'Flute F#4 R3 vs R2');
   check(fl[78].keys.includes('R3') && hasAlt(fl[78], ['T', 'L1', 'L2', 'L3', 'R2', 'REb']), 'Flute F#5 R3 vs R2');
+  check(sameKeys(fl[85].keys, ['REb']) && hasAlt(fl[85], ['R1', 'R2', 'R3']), 'Flute C#6 primary REb + flatter R1-R2-R3 alt');
+  check(sameKeys(fl[86].keys, ['T', 'L2', 'L3', 'REb']), 'Flute D6 includes REb pinky (WFG Basic)');
 }
 
 // Oboe
 {
   const ob = byMidi('oboe');
   check(ob[73].keys.includes('L1h') && ob[74].keys.includes('L1h') && ob[75].keys.includes('L1h'), 'Oboe C#5/D5/Eb5 use L1h half-hole');
-  check(ob[65].keys.includes('RF') && hasAlt(ob[65], ['L1', 'L2', 'L3', 'LF', 'R1', 'R2', 'R3']) && hasAlt(ob[65], ['L1', 'L2', 'L3', 'R1', 'R3', 'REb']), 'Oboe F4 Regular vs Left F vs Forked F');
-  check(ob[77].keys.includes('RF') && hasAlt(ob[77], ['I', 'L1', 'L2', 'L3', 'LF', 'R1', 'R2', 'R3']) && hasAlt(ob[77], ['I', 'L1', 'L2', 'L3', 'R1', 'R3', 'REb']), 'Oboe F5 Regular vs Left F vs Forked F');
+  check(hasAlt(ob[73], ['R1']), 'Oboe C#5 Open R1 alt');
+  check(sameKeys(ob[65].keys, ['L1', 'L2', 'L3', 'R1', 'R2', 'RF']) && hasAlt(ob[65], ['L1', 'L2', 'L3', 'LF', 'R1', 'R2']) && hasAlt(ob[65], ['L1', 'L2', 'L3', 'R1', 'R3', 'REb']), 'Oboe F4 Regular (no R3) vs Left F (no R3) vs Forked F');
+  check(sameKeys(ob[77].keys, ['I', 'L1', 'L2', 'L3', 'R1', 'R2', 'RF']) && hasAlt(ob[77], ['I', 'L1', 'L2', 'L3', 'LF', 'R1', 'R2']) && hasAlt(ob[77], ['I', 'L1', 'L2', 'L3', 'R1', 'R3', 'REb']), 'Oboe F5 Regular (no R3) vs Left F (no R3) vs Forked F');
+  check(sameKeys(ob[85].keys, ['L2', 'L3', 'R1', 'RC']) && hasAlt(ob[85], ['II', 'R1']), 'Oboe C#6 WFG Basic');
+  check(sameKeys(ob[86].keys, ['L1h', 'L2', 'L3', 'RC']) && hasAlt(ob[86], ['L1h', 'L2', 'L3', 'R2', 'RC']), 'Oboe D6 WFG Basic');
+  check(sameKeys(ob[87].keys, ['L1h', 'L2', 'L3', 'LB', 'R2', 'R3']) && hasAlt(ob[87], ['L1h', 'L2', 'L3', 'R2', 'R3', 'REb']), 'Oboe Eb6 WFG Basic');
+  check(sameKeys(ob[88].keys, ['I', 'L1h', 'L2', 'L3', 'LG#', 'R2', 'R3', 'REb']) && hasAlt(ob[88], ['I', 'L1h', 'L2', 'L3', 'LG#', 'LEb', 'R2', 'R3']), 'Oboe E6 WFG Basic');
+  check(sameKeys(ob[89].keys, ['I', 'L1h', 'L2', 'LG#', 'R2', 'R3', 'REb']) && hasAlt(ob[89], ['I', 'L1h', 'L2', 'LG#', 'LEb', 'R2', 'R3']), 'Oboe F6 WFG Basic');
 }
 
 // Clarinet & Bass Clarinet
@@ -99,28 +107,69 @@ for (const cid of ['clarinet', 'bassclar']) {
     check(sameKeys(cl[m + 19].keys, ['Reg', ...cl[m].keys]), `${cid} ${m}+Reg = ${m + 19}`);
   }
   check(hasAlt(cl[53], ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF']), `${cid} F3 L vs R pinky`);
+  check(hasAlt(cl[59], ['T', 'L1', 'L2', 'L3', 'R1', 'RSliv']), `${cid} B3 chromatic RH sliver alt`);
+  check(sameKeys(cl[63].keys, ['T', 'L1', 'L2', 'S4']) && hasAlt(cl[63], ['T', 'L1', 'L2', 'Sliv']) && hasAlt(cl[63], ['T', 'L1', 'R1']), `${cid} Eb4 S4 primary + Sliv & 1+1 alts`);
   check(hasAlt(cl[71], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE']), `${cid} B4 L vs R pinky`);
   check(hasAlt(cl[72], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF']), `${cid} C5 L vs R pinky`);
   check(sameKeys(cl[66].keys, ['L1']) && hasAlt(cl[66], ['T', 'S3', 'S4']), `${cid} F#4 L1 vs T+S3+S4`);
-  check(sameKeys(cl[70].keys, ['Reg', 'A']) && hasAlt(cl[70], ['A', 'S1']), `${cid} Bb4 Reg+A vs A+S1 resonance`);
+  check(sameKeys(cl[70].keys, ['Reg', 'A']) && hasAlt(cl[70], ['A', 'S2']) && hasAlt(cl[70], ['Reg', 'A', 'L3', 'R1', 'R3', 'RF']), `${cid} Bb4 Reg+A vs A+S2 & resonance`);
+  check(hasAlt(cl[78], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'RSliv']), `${cid} F#5 chromatic RH sliver alt`);
+  check(sameKeys(cl[82].keys, ['Reg', 'T', 'L1', 'L2', 'S4']) && hasAlt(cl[82], ['Reg', 'T', 'L1', 'L2', 'Sliv']) && hasAlt(cl[82], ['Reg', 'T', 'L1', 'R1']), `${cid} Bb5 S4 primary + Sliv & 1+1 alts`);
+}
+{
+  const cl = byMidi('clarinet');
+  check(sameKeys(cl[85].keys, ['Reg', 'T', 'L2', 'L3', 'R1', 'R2']) && hasAlt(cl[85], ['Reg', 'T', 'S3', 'S4']), 'Clarinet altissimo C#6');
+  check(sameKeys(cl[86].keys, ['Reg', 'T', 'L2', 'L3', 'R1', 'RAb']), 'Clarinet altissimo D6');
+  check(sameKeys(cl[87].keys, ['Reg', 'T', 'L2', 'L3', 'R1', 'RSliv', 'RAb']), 'Clarinet altissimo Eb6');
+  check(sameKeys(cl[88].keys, ['Reg', 'T', 'L2', 'L3', 'RAb']), 'Clarinet altissimo E6');
+  check(sameKeys(cl[89].keys, ['Reg', 'T', 'L2', 'L3', 'LCs', 'RAb']), 'Clarinet altissimo F6');
+  check(sameKeys(cl[90].keys, ['Reg', 'T', 'L2', 'RAb']) && hasAlt(cl[90], ['Reg', 'T', 'L1', 'L2', 'S4', 'RAb']), 'Clarinet altissimo F#6');
+  check(sameKeys(cl[91].keys, ['Reg', 'T', 'L2', 'R1', 'R2', 'RAb']), 'Clarinet altissimo G6');
+
+  const bc = byMidi('bassclar');
+  for (let m = 85; m <= 91; m++) {
+    check(bc[m].keys.includes('Reg') && bc[m].keys.includes('T') && bc[m].keys.includes('L1h'), `Bass clarinet altissimo ${m} uses Reg+T+L1h`);
+  }
+  check(sameKeys(bc[90].keys, ['Reg', 'T', 'L1h', 'L2', 'RSliv', 'RAb']), 'Bass clarinet altissimo F#6');
 }
 
 // Bassoon
 {
   const bn = byMidi('bassoon');
-  check(bn[54].keys.includes('L1h') && bn[55].keys.includes('L1h') && bn[56].keys.includes('L1h'), 'Bassoon F#3/G3/G#3 use L1h half-hole');
-  check(!bn[54].keys.includes('W') && !bn[55].keys.includes('W') && !bn[56].keys.includes('W'), 'Bassoon half-hole notes drop W');
+  for (let m = 34; m <= 40; m++) {
+    check(bn[m].keys.includes('RE') && bn[m].keys.includes('RF'), `Bassoon low note ${m} includes RE + RF`);
+  }
+  check(bn[37].keys.includes('CsTr') && !bn[37].keys.includes('LCs'), 'Bassoon low C#2 uses CsTr (not thumb LCs)');
+  check(bn[40].keys.includes('W') && !bn[40].keys.includes('LD'), 'Bassoon low E2 uses W without LD');
+  check(sameKeys(bn[42].keys, ['W', 'L1', 'L2', 'L3', 'TFs', 'R1', 'R2', 'R3', 'RF']) && hasAlt(bn[42], ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF', 'RF#']), 'Bassoon F#2 TFs+RF primary & RF+RF# alt');
+  check(sameKeys(bn[46].keys, ['W', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2']), 'Bassoon Bb2 includes R2');
+  check(sameKeys(bn[49].keys, ['LD', 'LCs', 'W', 'L1', 'L2', 'L3']), 'Bassoon C#3 includes LD+LCs+W');
+  check(hasAlt(bn[51], ['W', 'L1', 'L3', 'RBb', 'R2']) && hasAlt(bn[51], ['LCs', 'W', 'L1', 'L2']), 'Bassoon Eb3 resonant & trill alts');
+  check(bn[54].keys.includes('L1h') && bn[55].keys.includes('L1h') && bn[56].keys.includes('L1h'), 'Bassoon F#3/G3/Ab3 use L1h half-hole');
+  check(bn[54].keys.includes('W') && bn[55].keys.includes('W') && bn[56].keys.includes('W'), 'Bassoon half-hole 54-56 keep W on (WFG Basic)');
+  check(sameKeys(bn[54].keys, ['W', 'L1h', 'L2', 'L3', 'TFs', 'R1', 'R2', 'R3', 'RF']) && sameKeys(bn[55].keys, ['W', 'L1h', 'L2', 'L3', 'LEb', 'R1', 'R2', 'R3']), 'Bassoon F#3/G3 WFG Basic');
   check(bn[57].keys.includes('a') && bn[60].keys.includes('b') && bn[62].keys.includes('d'), 'Bassoon flick keys a/b/d');
+  check(sameKeys(bn[58].keys, ['a', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2']) && hasAlt(bn[58], ['b', 'L1', 'L2', 'L3', 'RBb', 'R1', 'R2']), 'Bassoon Bb3 includes R2 + C-flick alt');
+  check(sameKeys(bn[61].keys, ['LD', 'LCs', 'L1', 'L2', 'L3']), 'Bassoon C#4 WFG Basic');
+  check(sameKeys(bn[63].keys, ['L1', 'L2', 'R1', 'R2', 'R3']), 'Bassoon Eb4 WFG Basic');
+  check(sameKeys(bn[64].keys, ['L1', 'L3', 'LEb', 'R1', 'R2', 'R3']), 'Bassoon E4 WFG Basic');
+  check(sameKeys(bn[65].keys, ['L1', 'L3', 'LEb', 'R1', 'R2']), 'Bassoon F4 WFG Basic');
+  check(sameKeys(bn[66].keys, ['L2', 'L3', 'LEb', 'RBb', 'R1', 'R2']), 'Bassoon F#4 WFG Basic');
+  check(sameKeys(bn[67].keys, ['W', 'L1h', 'L2', 'L3', 'LEb', 'R1', 'RF']), 'Bassoon G4 WFG Basic');
+  check(sameKeys(bn[68].keys, ['W', 'L1h', 'L2', 'L3', 'LEb', 'R3']), 'Bassoon Ab4 WFG Basic');
+  check(sameKeys(bn[69].keys, ['a', 'LCs', 'L1', 'L2', 'L3', 'LEb', 'R3']), 'Bassoon A4 WFG Basic');
+  check(sameKeys(bn[70].keys, ['a', 'LCs', 'L1', 'L2', 'L3', 'LEb', 'R1', 'R2', 'RF']), 'Bassoon Bb4 WFG Basic');
 }
 
 // Saxophones
 for (const sid of ['altosax', 'tenorsax', 'barisax']) {
   const sx = byMidi(sid);
-  check(sameKeys(sx[70].keys, ['L1', 'Bis']) && hasAlt(sx[70], ['L1', 'L2', 'SBb']) && hasAlt(sx[70], ['L1', 'R1']), `${sid} Bb4 Bis vs Side Bb vs 1+1`);
-  check(sameKeys(sx[82].keys, ['Oct', 'L1', 'Bis']) && hasAlt(sx[82], ['Oct', 'L1', 'L2', 'SBb']) && hasAlt(sx[82], ['Oct', 'L1', 'R1']), `${sid} Bb5 Bis vs Side Bb vs 1+1`);
+  check(sameKeys(sx[70].keys, ['L1', 'L2', 'SBb']) && hasAlt(sx[70], ['L1', 'Bis']) && hasAlt(sx[70], ['L1', 'R1']), `${sid} Bb4 Side Bb (WFG Basic) vs Bis vs 1+1`);
+  check(sameKeys(sx[82].keys, ['Oct', 'L1', 'L2', 'SBb']) && hasAlt(sx[82], ['Oct', 'L1', 'Bis']) && hasAlt(sx[82], ['Oct', 'L1', 'R1']), `${sid} Bb5 Side Bb (WFG Basic) vs Bis vs 1+1`);
   check(sameKeys(sx[72].keys, ['L2']) && hasAlt(sx[72], ['L1', 'SC']), `${sid} C5 L2 vs Side C`);
   check(sameKeys(sx[66].keys, ['L1', 'L2', 'L3', 'R2']) && hasAlt(sx[66], ['L1', 'L2', 'L3', 'R1', 'TF']), `${sid} F#4 R2 vs R1+TF`);
   check(sameKeys(sx[78].keys, ['Oct', 'L1', 'L2', 'L3', 'R2']) && hasAlt(sx[78], ['Oct', 'L1', 'L2', 'L3', 'R1', 'TF']), `${sid} F#5 R2 vs R1+TF`);
+  check(hasAlt(sx[88], ['Oct', 'FF', 'L2', 'L3']) && hasAlt(sx[89], ['Oct', 'FF', 'L2']) && hasAlt(sx[90], ['Oct', 'FF', 'L2', 'SBb']), `${sid} Front F alts on E6/F6/F#6`);
 }
 
 // Trumpet
@@ -332,7 +381,149 @@ check(BF.renderFingeringSVG('bells', ['Bb4']).includes('<title>B♭4 Bar</title>
     const chromMods = hostEl.querySelectorAll('.vf-modifiers').filter(m => m.children.length > 0);
     check(hostEl.querySelectorAll('[data-vnote]').length === chromBb.length && chromMods.length > 0,
       'renderVexStaff draws accidentals on chromatic out-of-key notes');
+
+    // Extended scales render cleanly in VexFlow (including double-sharp G# harmonic/melodic minor)
+    for (const [ck, m] of [['Gb', 'harmonic'], ['Gb', 'melodic'], ['Bb', 'dorian'], ['E', 'lydian'], ['Db', 'locrian'], ['Bb', 'blues'], ['Bb', 'dim_wh'], ['Bb', 'chromatic']]) {
+      const wk = vBF.writtenKeyFor('clarinet', ck, m);
+      const sc = vBF.scaleFor('clarinet', ck, m, 'oct1');
+      const res = vBF.renderVexStaff(hostEl, { clef: 'treble', keySig: wk.keySig, notes: sc, activeIdx: 0 });
+      check(!!res && !!res.svg && hostEl.querySelectorAll('[data-vnote]').length === sc.length,
+        `renderVexStaff renders clarinet ${ck} ${m} (sig=${wk.keySig}) cleanly`);
+    }
   }
+}
+
+// 4b. Expanded SCALE_TYPES, scaleLabel, modal key signatures, melodic minor asc/desc, and non-7-note scales
+{
+  const expectedScales = [
+    ['major',      'Major',                   'Major & Minor'],
+    ['minor',      'Natural Minor',           'Major & Minor'],
+    ['harmonic',   'Harmonic Minor',          'Major & Minor'],
+    ['melodic',    'Melodic Minor',           'Major & Minor'],
+    ['dorian',     'Dorian',                  'Modes'],
+    ['phrygian',   'Phrygian',                'Modes'],
+    ['lydian',     'Lydian',                  'Modes'],
+    ['mixolydian', 'Mixolydian',              'Modes'],
+    ['locrian',    'Locrian',                 'Modes'],
+    ['pent_maj',   'Major Pentatonic',        'Jazz & Special'],
+    ['pent_min',   'Minor Pentatonic',        'Jazz & Special'],
+    ['blues',      'Blues',                   'Jazz & Special'],
+    ['wholetone',  'Whole Tone',              'Jazz & Special'],
+    ['dim_wh',     'Diminished (Whole–Half)', 'Jazz & Special'],
+    ['dim_hw',     'Diminished (Half–Whole)', 'Jazz & Special'],
+    ['chromatic',  'Chromatic',               'Jazz & Special'],
+  ];
+  check(Array.isArray(BF.SCALE_TYPES) && BF.SCALE_TYPES.length === expectedScales.length,
+    `SCALE_TYPES exports all ${expectedScales.length} scales`);
+  expectedScales.forEach(([id, label, group], i) => {
+    const st = BF.SCALE_TYPES[i];
+    check(!!st && st.id === id && st.label === label && st.group === group,
+      `SCALE_TYPES[${i}] matches ${id} / ${label} / ${group}`);
+    check(BF.scaleLabel(id) === label, `scaleLabel('${id}') === '${label}'`);
+  });
+  check(BF.scaleLabel('unknown') === 'Major' && BF.scaleLabel('') === 'Major' && BF.scaleLabel() === 'Major',
+    'scaleLabel defaults to Major for unknown/empty mode');
+
+  // Interval formulas for every scale (ascending 1 octave, including octave tonic)
+  const expectedAscIntervals = {
+    major:      [0, 2, 4, 5, 7, 9, 11, 12],
+    minor:      [0, 2, 3, 5, 7, 8, 10, 12],
+    harmonic:   [0, 2, 3, 5, 7, 8, 11, 12],
+    melodic:    [0, 2, 3, 5, 7, 9, 11, 12],
+    dorian:     [0, 2, 3, 5, 7, 9, 10, 12],
+    phrygian:   [0, 1, 3, 5, 7, 8, 10, 12],
+    lydian:     [0, 2, 4, 6, 7, 9, 11, 12],
+    mixolydian: [0, 2, 4, 5, 7, 9, 10, 12],
+    locrian:    [0, 1, 3, 5, 6, 8, 10, 12],
+    pent_maj:   [0, 2, 4, 7, 9, 12],
+    pent_min:   [0, 3, 5, 7, 10, 12],
+    blues:      [0, 3, 5, 6, 7, 10, 12],
+    wholetone:  [0, 2, 4, 6, 8, 10, 12],
+    dim_wh:     [0, 2, 3, 5, 6, 8, 9, 11, 12],
+    dim_hw:     [0, 1, 3, 4, 6, 7, 9, 10, 12],
+    chromatic:  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  };
+  const diatonicModes = new Set(['major', 'minor', 'harmonic', 'melodic', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian']);
+  const cKeySigModes = new Set(['blues', 'wholetone', 'dim_wh', 'dim_hw', 'chromatic']);
+
+  const testInsts = ['clarinet', 'flute', 'trumpet', 'altosax', 'bassoon', 'bells'];
+  const allPatterns = Object.keys(BF.PATTERNS);
+  for (const instId of testInsts) {
+    const ins = BF.BY_ID[instId];
+    for (const st of BF.SCALE_TYPES) {
+      const wk = BF.writtenKeyFor(instId, 'Bb', st.id);
+      check(!!wk && !!wk.written && !!wk.keySig, `${instId} ${st.id} writtenKeyFor valid`);
+      if (cKeySigModes.has(st.id)) {
+        check(wk.keySig === 'C', `${instId} ${st.id} uses C keySig (got ${wk.keySig})`);
+      }
+      const oct1 = BF.scaleFor(instId, 'Bb', st.id, 'oct1');
+      const expInt = expectedAscIntervals[st.id];
+      const ascLen = expInt.length;
+      check(oct1.length === ascLen * 2 - 1, `${instId} ${st.id} oct1 length is ${ascLen * 2 - 1}`);
+      const tonic = oct1[0].writtenMidi;
+      const gotAsc = oct1.slice(0, ascLen).map(n => n.writtenMidi - tonic);
+      check(JSON.stringify(gotAsc) === JSON.stringify(expInt),
+        `${instId} ${st.id} ascending intervals match (${gotAsc.join(',')})`);
+      if (diatonicModes.has(st.id)) {
+        const letters = new Set(oct1.slice(0, 7).map(n => BF.parseNoteStep(n.note).letter));
+        check(letters.size === 7, `${instId} ${st.id} spells 7 distinct diatonic letters`);
+      }
+      if (instId === 'bells') {
+        check(oct1.every((n, i) => n.entry && n.entry.stick === (i % 2 === 0 ? 'R' : 'L')),
+          `bells ${st.id} alternates R/L sticking`);
+      }
+      for (const pat of allPatterns) {
+        const seq = BF.scaleFor(instId, 'Bb', st.id, pat);
+        check(seq.length > 0 && seq.every(n => {
+          const p = BF.parseNoteStep(n.note);
+          return !!p && p.midi === n.writtenMidi && n.soundingMidi === n.writtenMidi + ins.t && n.entry && Array.isArray(n.entry.keys);
+        }), `${instId} ${st.id} ${pat} produces valid notes & entries`);
+      }
+    }
+  }
+
+  // Modal & key signature accuracy checks (flute = concert C, so concertKey === written)
+  check(BF.writtenKeyFor('flute', 'C', 'dorian').keySig === 'Bb', 'C Dorian keySig is Bb');
+  check(BF.writtenKeyFor('flute', 'C', 'phrygian').keySig === 'Ab', 'C Phrygian keySig is Ab');
+  check(BF.writtenKeyFor('flute', 'C', 'lydian').keySig === 'G', 'C Lydian keySig is G');
+  check(BF.writtenKeyFor('flute', 'C', 'mixolydian').keySig === 'F', 'C Mixolydian keySig is F');
+  check(BF.writtenKeyFor('flute', 'C', 'locrian').keySig === 'Db', 'C Locrian keySig is Db');
+  check(BF.writtenKeyFor('flute', 'D', 'dorian').keySig === 'C', 'D Dorian keySig is C');
+  check(BF.writtenKeyFor('flute', 'E', 'phrygian').keySig === 'C', 'E Phrygian keySig is C');
+  check(BF.writtenKeyFor('flute', 'F', 'lydian').keySig === 'C', 'F Lydian keySig is C');
+  check(BF.writtenKeyFor('flute', 'G', 'mixolydian').keySig === 'C', 'G Mixolydian keySig is C');
+  check(BF.writtenKeyFor('flute', 'B', 'locrian').keySig === 'C', 'B Locrian keySig is C');
+  check(BF.writtenKeyFor('flute', 'Bb', 'pent_maj').keySig === 'Bb', 'Bb Major Pentatonic keySig is Bb');
+  check(BF.writtenKeyFor('flute', 'G', 'pent_min').keySig === 'Bb', 'G Minor Pentatonic keySig is relative major Bb');
+  check(BF.writtenKeyFor('flute', 'C', 'harmonic').keySig === 'Eb', 'C Harmonic Minor keySig is relative major Eb');
+  check(BF.writtenKeyFor('flute', 'C', 'melodic').keySig === 'Eb', 'C Melodic Minor keySig is relative major Eb');
+
+  // Melodic minor ascending (raised 6th & 7th) vs descending (natural minor)
+  const cMel = BF.scaleFor('clarinet', 'Bb', 'melodic', 'oct1').map(n => n.note);
+  check(JSON.stringify(cMel) === JSON.stringify([
+    'C4', 'D4', 'Eb4', 'F4', 'G4', 'A4', 'B4', 'C5',
+    'Bb4', 'Ab4', 'G4', 'F4', 'Eb4', 'D4', 'C4',
+  ]), `C melodic minor asc vs desc (${cMel.join(' ')})`);
+
+  const gsMel = BF.scaleFor('clarinet', 'Gb', 'melodic', 'oct1').map(n => n.note);
+  check(gsMel[5] === 'E#5' && gsMel[6] === 'F##5' && gsMel[8] === 'F#5' && gsMel[9] === 'E5',
+    `G# melodic minor raises E#/F## ascending and lowers F#/E descending (${gsMel.join(' ')})`);
+
+  // 2-octave all-state melodic minor raises asc in both octaves & lowers desc in both octaves
+  const aMel2 = BF.scaleFor('flute', 'A', 'melodic', 'allstate');
+  if (aMel2.length === 29) {
+    const t0 = aMel2[0].writtenMidi;
+    const asc2 = aMel2.slice(0, 15).map(n => n.writtenMidi - t0);
+    const desc2 = aMel2.slice(14).map(n => n.writtenMidi - t0);
+    check(asc2[5] === 9 && asc2[6] === 11 && asc2[12] === 21 && asc2[13] === 23, '2-oct melodic minor raises 6th & 7th in both ascending octaves');
+    check(desc2[1] === 22 && desc2[2] === 20 && desc2[8] === 10 && desc2[9] === 8, '2-oct melodic minor lowers 7th & 6th in both descending octaves');
+  }
+
+  // Chromatic scale uses sharps ascending and flats descending (matching pattern === 'chrom')
+  const chromMode = BF.scaleFor('clarinet', 'Bb', 'chromatic', 'oct1').map(n => n.note);
+  const chromPat  = BF.scaleFor('clarinet', 'Bb', 'major', 'chrom').map(n => n.note);
+  check(JSON.stringify(chromMode) === JSON.stringify(chromPat),
+    'chromatic scale oct1 matches pattern === chrom (sharps asc, flats desc)');
 }
 
 // Reverse Lookup was removed from the Fingering Chart
