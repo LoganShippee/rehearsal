@@ -20,6 +20,8 @@ WS.builder = (() => {
   const KEPT = [['best', 'Best try'], ['last', 'Last try'], ['avg', 'Average of tries']];
   const showFor = s => s.showAnswers || (s.maxAttempts === '' ? 'marks' : 'last_try');
   const isEmpty = s => !s.blocks.length && !String(s.title || '').trim() && !String(s.instructions || '').trim();
+  const MAX_PARTS = 40;   // the most parts a worksheet can have (the server's MAX_SHEET_BLOCKS, tools/hw-worker/src/worksheets.js)
+  const UNSAVED_KEY = 'rehearsal-ws-unsaved';   // the open worksheet's unsaved changes, on this device only
 
   // What students will see, in plain words, with a warning when the choice could hand out the answers or hide them for good.
   function answersHint(s) {
@@ -239,12 +241,27 @@ WS.builder = (() => {
     let state = fresh(), draftId = '';
     let panel = false;  // true while "My worksheets" (the teacher's drafts) fills the left menu
     let addTab = 'q';   // which tab of the Add menu is showing: 'q' (questions) or 'st' (starter worksheets)
-    const useDraft = (id, s) => { draftId = id; state = Object.assign(fresh(), s); L.setCurrent(id); };
-    // Open where the teacher left off: the draft they last had open, else their newest, else a new one.
-    if (o.startWith) useDraft(L.newId('d'), fromSheet(o.startWith.sheet, o.startWith.title, o.startWith.settings));
+    // Saving: changes stay "unsaved" until the teacher presses Save (or ⌘S / Ctrl+S). Only saved worksheets go
+    // in My worksheets, so ones started and dropped don't pile up there. Until then the unsaved copy is kept on
+    // this device (UNSAVED_KEY), so closing the window by accident loses nothing: it opens again next time.
+    let savedSig = '';   // the worksheet as last saved (JSON), to tell whether anything has changed since
+    const sigOf = s => JSON.stringify(s);
+    const useDraft = (id, s, saved = true) => {
+      draftId = id; state = Object.assign(fresh(), s); L.setCurrent(id);
+      const was = L.getDraft(id);
+      savedSig = saved ? sigOf(state) : was ? sigOf(Object.assign(fresh(), was)) : sigOf(fresh());
+    };
+    const isDirty = () => sigOf(state) !== savedSig && !(isEmpty(state) && !L.getDraft(draftId));
+    const readUnsaved = () => { try { return JSON.parse(localStorage.getItem(UNSAVED_KEY) || 'null'); } catch (e) { return null; } };
+    const stash = () => { try { if (isDirty()) localStorage.setItem(UNSAVED_KEY, JSON.stringify({ id: draftId, state })); else localStorage.removeItem(UNSAVED_KEY); } catch (e) { /* no room or no storage: Save still works */ } };
+    // Open where the teacher left off: unsaved changes from last time, else the worksheet they last had open,
+    // else a new one.
+    const leftover = o.startWith ? null : readUnsaved();
+    if (o.startWith) useDraft(L.newId('d'), fromSheet(o.startWith.sheet, o.startWith.title, o.startWith.settings), false);
+    else if (leftover && leftover.id && leftover.state) useDraft(leftover.id, leftover.state, false);
     else {
-      const id = L.current(), s = id && L.getDraft(id), newest = L.drafts()[0];
-      if (s) useDraft(id, s); else if (newest) useDraft(newest.id, L.getDraft(newest.id)); else useDraft(L.newId('d'), fresh());
+      const id = L.current(), s = id && L.getDraft(id);
+      if (s) useDraft(id, s); else useDraft(L.newId('d'), fresh());
     }
     const seeds = {};   // sample number for each card, so "Show another" can change it
     const samples = {}; // the example questions each card shows, for "Copy as image"
@@ -262,22 +279,66 @@ WS.builder = (() => {
     // <details> toggles don't bubble, so listen on the way down.
     host.addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grp; if (g) openGroups[e.target.open ? 'add' : 'delete'](g); }, true);
 
-    // A blank new worksheet isn't kept until something is typed or added, so the list doesn't fill with empties.
-    // (If the device is out of space the draft just isn't kept, as before.)
-    const save = () => { if (!isEmpty(state) || L.getDraft(draftId)) L.putDraft(draftId, state); };
-    if (o.startWith) save();
-    const msg = (text, bad, html) => { const m = host.querySelector('.wb-msg'); if (!m) return; if (html) m.innerHTML = text; else m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+    // Every change: kept on this device as unsaved, and the Save button shows there's something to save.
+    const edited = () => { stash(); paintSave(); };
+    const SAVE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>';
+    const saveBtnHTML = () => {
+      const dirty = isDirty(), saved = !!L.getDraft(draftId);
+      const label = dirty ? 'Save' : saved ? 'Saved' : 'Save';
+      const tip = dirty ? 'Save changes to My worksheets (⌘S / Ctrl+S)' : saved ? 'Everything is saved in My worksheets' : 'Nothing to save yet';
+      return `<button type="button" class="ws-btn wb-save${dirty ? ' dirty' : ''}" data-a="save" title="${tip}" aria-label="${tip}"${!dirty ? ' aria-disabled="true"' : ''}>${SAVE_ICON}<span>${label}</span>${dirty ? '<i class="wb-save-dot" aria-hidden="true"></i>' : ''}</button>`;
+    };
+    const paintSave = () => { const b = host.querySelector('.wb-save'); if (b) b.outerHTML = saveBtnHTML(); };
+    // Save: into My worksheets (this device, and the teacher's account when signed in). Returns true if it saved.
+    const commit = () => {
+      if (!isDirty()) return true;
+      if (!state.title.trim()) { msg('Give your worksheet a name, then Save.', true); host.querySelector('.wb-title')?.focus(); return false; }
+      if (!L.getDraft(draftId) && !roomForAnother()) return false;
+      if (L.putDraft(draftId, state) === false) { msg('Could not save: this device is out of space. Delete a worksheet under My worksheets and try again.', true); return false; }
+      savedSig = sigOf(state); stash(); paintSave();
+      const pal = host.querySelector('.wb-pal'); if (panel && pal) pal.innerHTML = draftsHTML();
+      msg(`Saved "${state.title.trim()}" to My worksheets.`);
+      return true;
+    };
+    // Before the worksheet is closed or swapped for another: if it has unsaved changes, ask to save them.
+    // Resolves true when it's fine to go on (saved, or the teacher chose not to), false to stay.
+    const confirmLeave = () => new Promise(done => {
+      if (!host.isConnected || !isDirty()) { done(true); return; }   // gone already (the popup moved on): nothing to ask
+      host.querySelector('.wb-ask')?.remove();
+      const ask = document.createElement('div');
+      ask.className = 'wb-overlay wb-ask';
+      const name = state.title.trim();
+      ask.innerHTML = `<div class="wb-modal wb-ask-box" role="alertdialog" aria-labelledby="wb-ask-h"><h3 id="wb-ask-h">Save changes${name ? ` to "${esc(name)}"` : ' to this worksheet'}?</h3>
+        <p class="wb-hint">If you don't save, your changes since the last save are lost.</p>
+        <div class="wb-ask-btns"><button type="button" class="ws-btn" data-ask="cancel">Cancel</button><button type="button" class="ws-btn" data-ask="drop">Don't save</button><button type="button" class="ws-btn primary" data-ask="save">Save</button></div></div>`;
+      const end = ok => { ask.remove(); done(ok); };
+      ask.onclick = e => {
+        const b = e.target.closest('[data-ask]');
+        if (!b) { if (e.target === ask) end(false); return; }
+        if (b.dataset.ask === 'cancel') end(false);
+        else if (b.dataset.ask === 'drop') { savedSig = sigOf(state); try { localStorage.removeItem(UNSAVED_KEY); } catch (err) { /* nothing to clear */ } end(true); }
+        else { ask.remove(); done(commit()); }
+      };
+      ask.addEventListener('keydown', e => { if (e.key === 'Escape') end(false); });
+      host.appendChild(ask);
+      ask.querySelector('[data-ask="save"]').focus();
+    });
+    // Closing the page or app with unsaved changes: the browser asks too (the unsaved copy is kept either way).
+    const onUnload = e => { if (!host.isConnected) { window.removeEventListener('beforeunload', onUnload); return; } if (isDirty()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', onUnload);
+    const msg =(text, bad, html) => { const m = host.querySelector('.wb-msg'); if (!m) return; if (html) m.innerHTML = text; else m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
     const libSig = () => JSON.stringify([L.drafts(), L.folders().map(f => [f.id, f.updated, f.qs.length])]);
     let lastLibSig = libSig();
     const syncWords = () => {
       const s = L.state();
-      if (!s.synced) return 'Saved on this device as you go.';
-      return { synced: 'Saved to your account as you go, so your drafts show on your other devices.', pending: 'Saving to your account…', syncing: 'Saving to your account…',
-        offline: 'Saved on this device. Your drafts go to your account next time you are online.',
-        error: 'Saved on this device. Could not save to your account' + (s.problem ? ': ' + s.problem : '.') }[s.status] || 'Saved on this device as you go.';
+      if (!s.synced) return 'Save keeps your worksheet on this device, under My worksheets.';
+      return { synced: 'Save keeps your worksheet in your account, so it shows on your other devices.', pending: 'Saving to your account…', syncing: 'Saving to your account…',
+        offline: 'Saved worksheets are on this device. They go to your account next time you are online.',
+        error: 'Saved worksheets are on this device. Could not save to your account' + (s.problem ? ': ' + s.problem : '.') }[s.status] || 'Save keeps your worksheet on this device, under My worksheets.';
     };
     // Switching worksheets: nothing open or remembered about the old one may carry over.
-    const switchTo = (id, s) => { useDraft(id, s); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    // saved = false: what's opened is new work, not yet saved (a starter on a blank worksheet).
+    const switchTo = (id, s, saved = true) => { useDraft(id, s, saved); stash(); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state);
@@ -297,7 +358,7 @@ WS.builder = (() => {
       const qStr = palQuery.trim().toLowerCase();
       if (addTab === 'st' && WS.starters) {
         const list = WS.starters.listHTML(openGroups, palQuery);
-        return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Open one, change anything, then assign it.</div>`) +
+        return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Click one to start a worksheet; click more to stack them underneath it in one worksheet.</div>`) +
           (list || '<div class="wb-hint">No starter worksheets match.</div>');
       }
       const ownMatch = !qStr || 'your own question pick type name note'.includes(qStr);
@@ -377,7 +438,8 @@ WS.builder = (() => {
       const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState ? host.querySelector('.wb-main')?.scrollTop : 0 };
       lastPal = palMode; lastState = state;
       host.innerHTML = `
-        <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your worksheets in progress">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
+        <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your saved worksheets">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
+          ${saveBtnHTML()}
           <span class="wb-count"></span>
           <button type="button" class="ws-btn" data-a="preview">Preview / Format</button>
           <button type="button" class="ws-btn" data-a="print">Print / PDF…</button>
@@ -406,10 +468,10 @@ WS.builder = (() => {
             <button type="button" class="ws-btn primary" data-a="assign-confirm">${o.onAssign ? 'Assign worksheet' : 'Save settings'}</button></div></div></div>`;
       state.blocks.forEach((_, i) => drawSample(i));
       // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
-      host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; save(); }); });
+      host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; edited(); }); });
       host.querySelectorAll('[data-ex-se]').forEach(el => {
         const [bi, xi] = el.dataset.exSe.split(':').map(Number), b = state.blocks[bi], ex = b && b.examples && b.examples[xi];
-        if (ex) WS.staffEdit(el, ex.notation, nt => { ex.notation = nt; save(); });
+        if (ex) WS.staffEdit(el, ex.notation, nt => { ex.notation = nt; edited(); });
       });
       host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
       WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
@@ -484,7 +546,7 @@ WS.builder = (() => {
       pics.onchange = () => {
         picSets.forEach(b => { b.opts.pics = pics.checked; });
         picsChanged = true;
-        save();
+        edited();
         state.blocks.forEach((b, i) => { if (picSets.includes(b)) drawSample(i); });
         const r = ready(); if (!r.error) showPreview(mode, r.sheet);
       };
@@ -497,7 +559,7 @@ WS.builder = (() => {
       const o = { title: state.title.trim(), instructions: state.instructions.trim() };
       body.onchange = body.onclick = body.oninput = null; // each side sets its own handlers
       // The printout's layout (order, widths, page breaks) is kept with the draft, on this device only.
-      if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; save(); } })); }
+      if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; edited(); } })); }
       else { pvCtrl = WS.mount(body, { title: o.title, instructions: o.instructions, blocks: WS.expand(sheet, 'preview-' + pvSeed), practice: true, showKey: pvShowKey }); }
     }
 
@@ -516,7 +578,7 @@ WS.builder = (() => {
         return c;
       });
       state.blocks.splice(i, 1, ...own);
-      save(); render();
+      edited(); render();
       const card = host.querySelector(`.wb-card[data-i="${i + j}"]`);
       card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       card?.querySelector('textarea')?.focus({ preventScroll: true });
@@ -541,7 +603,7 @@ WS.builder = (() => {
         carets[key] = at + c.length;   // the next symbol goes after this one
       }
       const list = host.querySelector(`[data-syml="${i}"]`), top = list ? list.scrollTop : 0;
-      save(); render();
+      edited(); render();
       const again = host.querySelector(`[data-syml="${i}"]`); if (again) again.scrollTop = top;
     }
 
@@ -569,11 +631,11 @@ WS.builder = (() => {
         b.options = fresh.slice(0, at).concat(b.options[b.answer], fresh.slice(at));
         b.answer = at;
       }
-      save(); render();
+      edited(); render();
       msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
-    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); save(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); edited(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 
     // Drag-to-reorder cards by their handle (.wb-drag).
     let dragIdx = null;
@@ -607,7 +669,7 @@ WS.builder = (() => {
       const [moved] = state.blocks.splice(from, 1);
       if (from < to) to--;
       state.blocks.splice(to, 0, moved);
-      lastDeleted = null; save(); render();
+      lastDeleted = null; edited(); render();
     });
 
     host.onclick = e => {
@@ -618,17 +680,21 @@ WS.builder = (() => {
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
-        addAll: qs => { lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); save(); render(); },
+        addAll: qs => { lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); edited(); render(); },
       })) return;
       if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); return; }
       if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; editing = null; render(); return; }
+      if (a === 'save') { commit(); return; }
       if (a === 'new-draft') {
-        if (!roomForAnother()) return;
-        switchTo(L.newId('d'), fresh()); render(); msg('New worksheet started. Your other drafts are under My worksheets.'); return;
+        confirmLeave().then(ok => { if (!ok) return; switchTo(L.newId('d'), fresh()); stash(); render(); msg('New worksheet started. Your saved ones are under My worksheets.'); });
+        return;
       }
       if (a === 'open-draft') {
-        const s = L.getDraft(t.dataset.d);
-        if (s) { switchTo(t.dataset.d, s); render(); msg(`Opened "${s.title || 'Untitled worksheet'}".`); }
+        if (t.dataset.d === draftId) { panel = false; render(); return; }
+        confirmLeave().then(ok => {
+          const s = ok && L.getDraft(t.dataset.d);
+          if (s) { switchTo(t.dataset.d, s); stash(); render(); msg(`Opened "${s.title || 'Untitled worksheet'}".`); }
+        });
         return;
       }
       if (a === 'del-draft') {
@@ -641,41 +707,51 @@ WS.builder = (() => {
       if (a === 'starter') {
         const st = WS.starters && WS.starters.sheet(t.dataset.k);
         if (!st) return;
-        // A blank worksheet becomes the starter; otherwise it opens as a new draft and the current one is kept.
-        if (!isEmpty(state) && !roomForAnother()) return;
-        switchTo(isEmpty(state) ? draftId : L.newId('d'), fromSheet(st.sheet, st.title, st.settings));
-        save(); render(); msg(`Opened the starter "${st.title}". Change anything you like, then Assign.`); return;
+        // A blank worksheet becomes the starter (its title and settings too). Otherwise the starter's lessons and
+        // questions go on the end of this worksheet, so teachers can stack several starters into one.
+        if (isEmpty(state)) {
+          switchTo(draftId, fromSheet(st.sheet, st.title, st.settings), false);
+          edited(); render(); msg(`Opened the starter "${st.title}". Add another starter to stack it underneath, or change anything you like, then Assign.`); return;
+        }
+        const add = fromSheet(st.sheet, st.title, st.settings).blocks;
+        if (state.blocks.length + add.length > MAX_PARTS) { msg(`A worksheet can have up to ${MAX_PARTS} parts, and "${st.title}" would make ${state.blocks.length + add.length}. Remove some parts first, or start a new worksheet for it.`); return; }
+        const first = state.blocks.length;
+        lastDeleted = null;
+        add.forEach(b => { b.id = 'b' + (++state.n); state.blocks.push(b); });
+        edited(); render();
+        host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
       }
       if (a === 'add') { editing = 'b' + (state.n + 1); } // a new set opens with its settings showing
       if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) });
       else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' });
       else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] });
-      else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); save(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
-      else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); save(); render(); }
+      else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); edited(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
+      else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); edited(); render(); }
       else if (a === 'dup') {
         const copy = JSON.parse(JSON.stringify(state.blocks[i]));
         copy.id = 'b' + (++state.n);
         state.blocks.splice(i + 1, 0, copy);
-        lastDeleted = null; save(); render();
+        lastDeleted = null; edited(); render();
         host.querySelector(`.wb-card[data-i="${i + 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         msg('Duplicated part.');
       }
-      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; lastDeleted = null; save(); render(); }
+      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; lastDeleted = null; edited(); render(); }
       else if (a === 'del') {
         lastDeleted = { block: JSON.parse(JSON.stringify(state.blocks[i])), index: i };
-        state.blocks.splice(i, 1); save(); render();
+        state.blocks.splice(i, 1); edited(); render();
         msg('Part removed. <button type="button" class="wb-link" data-a="undo-del">Undo</button>', false, true);
       }
       else if (a === 'undo-del' && lastDeleted) {
         const at = Math.min(lastDeleted.index, state.blocks.length);
         state.blocks.splice(at, 0, lastDeleted.block);
-        lastDeleted = null; save(); render();
+        lastDeleted = null; edited(); render();
         host.querySelector(`.wb-card[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         msg('Restored.');
       }
       else if (a === 'resample') { const b = state.blocks[i]; seeds[b.id] = (seeds[b.id] || 0) + 1; drawSample(i); }
-      else if (a === 'add-music') { state.blocks[i].notation = { clef: 'treble', notes: [], durs: [] }; save(); render(); host.querySelector(`[data-se="${i}"] .se-staff`)?.focus(); }
-      else if (a === 'del-music') { delete state.blocks[i].notation; save(); render(); }
+      else if (a === 'add-music') { state.blocks[i].notation = { clef: 'treble', notes: [], durs: [] }; edited(); render(); host.querySelector(`[data-se="${i}"] .se-staff`)?.focus(); }
+      else if (a === 'del-music') { delete state.blocks[i].notation; edited(); render(); }
       else if (a === 'copy-img') {
         const b = state.blocks[i], q = b.type === 'gen' ? (samples[b.id] || [])[j] : Object.assign({}, b, { options: b.type === 'choice' ? b.options.filter(t => String(t).trim()) : null });
         if (q) WS.print.copyImage(q).then(m => msg(m), () => msg('Could not copy the picture here. Try another browser.', true));
@@ -683,24 +759,28 @@ WS.builder = (() => {
       else if (a === 'edit-q') editSet(i, j);
       else if (a === 'sym-open') { symOpen = { id: state.blocks[i].id, q: '', to: 'big' }; render(); host.querySelector(`[data-symq="${i}"]`)?.focus(); }
       else if (a === 'sym-close') { symOpen = null; render(); }
-      else if (a === 'sym-del') { const b = state.blocks[i], s = WS.symbols.parts(WS.symbols.clean(b.symbols)); s.splice(j, 1); b.symbols = s.join(''); save(); render(); }
+      else if (a === 'sym-del') { const b = state.blocks[i], s = WS.symbols.parts(WS.symbols.clean(b.symbols)); s.splice(j, 1); b.symbols = s.join(''); edited(); render(); }
       else if (a === 'sym-add') addSymbol(i, t.dataset.c);
-      else if (a === 'del-mark') { removeMark(state.blocks[i]); save(); render(); }
+      else if (a === 'del-mark') { removeMark(state.blocks[i]); edited(); render(); }
       else if (a === 'suggest') suggest(i);
       else if (a === 'own-done' || a === 'own-edit') {
         const b = state.blocks[i];
         b.done = a === 'own-done';
         if (b.done && symOpen && symOpen.id === b.id) symOpen = null;
-        save(); render();
+        edited(); render();
         const card = host.querySelector(`.wb-card[data-i="${i}"]`);
         card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         if (!b.done) card?.querySelector('textarea, input[type="text"]')?.focus({ preventScroll: true });
       }
       else if (a === 'customize') { editing = state.blocks[i].id; render(); host.querySelector('.wb-pal')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       else if (a === 'cust-done') { editing = null; render(); }
-      else if (a === 'add-opt') { state.blocks[i].options.push(''); save(); render(); }
-      else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; save(); render(); }
-      else if (a === 'reset') { if (confirm('Clear this worksheet and start over?')) { L.removeDraft(draftId); switchTo(L.newId('d'), fresh()); render(); } }
+      else if (a === 'add-opt') { state.blocks[i].options.push(''); edited(); render(); }
+      else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; edited(); render(); }
+      // Start over: a new blank worksheet. A saved copy stays in My worksheets (delete it there if it's not wanted).
+      else if (a === 'reset') {
+        const was = !!L.getDraft(draftId);
+        if (confirm(was ? 'Start a new blank worksheet? Your saved copy of this one stays in My worksheets; changes since you last saved are lost.' : 'Clear this worksheet and start over?')) { switchTo(L.newId('d'), fresh()); render(); }
+      }
       else if (a === 'pv-reroll') { pvSeed++; const r = ready(); if (!r.error) showPreview('online', r.sheet); else { msg(r.error, true); revealError(r); } }
       else if (PREVIEW[a]) {
         const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
@@ -723,7 +803,7 @@ WS.builder = (() => {
         const r = ready(); if (r.error) { host.querySelector('.wb-assign-overlay').hidden = true; msg(r.error, true); revealError(r); return; }
         if (!o.onAssign) {
           host.querySelector('.wb-assign-overlay').hidden = true;
-          msg('Settings saved with your draft. Assign it to a class from the Homework tab when ready.');
+          msg('Settings kept with this worksheet. Press Save to keep it in My worksheets, then assign it to a class from the Homework tab.');
           return;
         }
         const sent = {
@@ -757,7 +837,7 @@ WS.builder = (() => {
       if (el.dataset.symq !== undefined) { if (symOpen) { symOpen.q = el.value; WS.symbols.search(host, el.dataset.symq, el.value); } return; }
       if (el.dataset.symto !== undefined) { if (symOpen) symOpen.to = el.value; return; }
       if (el.dataset.exCap !== undefined && b && b.examples && b.examples[Number(el.dataset.exCap)]) {
-        b.examples[Number(el.dataset.exCap)].caption = el.value; save(); return;
+        b.examples[Number(el.dataset.exCap)].caption = el.value; edited(); return;
       }
       if (el.dataset.g !== undefined && b) {            // a question-set option
         if (el.dataset.g === 'count') b.opts.count = Math.max(1, Math.min(30, Math.floor(Number(el.value)) || 1));
@@ -783,7 +863,7 @@ WS.builder = (() => {
                 b.options[putAt] = prevAns; b.answer = putAt;
               } else b.answer = Number.isInteger(b.answer) && b.answer >= 0 && b.answer < b.options.length ? b.answer : 0;
             } else b.answer = prevAns;
-            save(); render(); return;
+            edited(); render(); return;
           }
         }
         else if (k === 'points') b.points = Math.max(1, Math.min(10, Math.floor(Number(el.value)) || 1));
@@ -791,7 +871,7 @@ WS.builder = (() => {
       } else return;
       const sum = b && b.type === 'gen' && host.querySelector(`[data-sum="${i}"]`);
       if (sum) sum.textContent = genSummary(b);
-      save(); summary();
+      edited(); summary();
     };
     host.oninput = onEdit;
     host.onchange = onEdit;
@@ -804,9 +884,14 @@ WS.builder = (() => {
     ['keyup', 'mouseup', 'input'].forEach(t => host.addEventListener(t, keepCaret));
     // Enter in the new folder's name box saves, like pressing Save.
     host.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.svn !== undefined) { e.preventDefault(); host.querySelector(`[data-a="sv-save"][data-i="${e.target.dataset.svn}"]`)?.click(); } });
+    // ⌘S / Ctrl+S saves the worksheet (instead of the browser's "save page").
+    host.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); commit(); } });
 
     render();
-    return { state: () => state, ready };
+    stash();   // a copy opened from an assigned worksheet is unsaved work from the start
+    if (leftover && isDirty()) msg('Your unsaved changes from last time are back. Press Save to keep them.');
+    // confirmLeave: for whatever closes the builder (the Homework popup), so unsaved changes are asked about.
+    return { state: () => state, ready, confirmLeave, isDirty };
   }
 
   return { mount, clean, fromSheet, answersHint };

@@ -5,6 +5,8 @@ const [FING_PATH] = arguments;
 var window = this;
 var document = { addEventListener() {}, getElementById() { return null; }, createElement() { return {}; }, head: { appendChild() {} } };
 
+// The woodwind drawings live in their own file, loaded first (as the pages do).
+load('web/band-woodwind-art.js');
 load(FING_PATH || 'web/band-fingerings.js');
 
 print('==== band-fingerings-test');
@@ -367,7 +369,7 @@ for (const bid of ['euph', 'tuba']) {
   check(BF.allNotesFor('clarinet').find(n => n.writtenMidi === 67).enharm === '', 'natural notes have no enharmonic');
 }
 
-// Legend codes match the labels drawn on the diagram exactly, and every key id is drawn
+// Legend codes match the labels drawn on the diagram exactly, and every key id is drawn.
 for (const ins of BF.INSTRUMENTS) {
   if (ins.id === 'bells') continue;
   const leg = BF.keyLegendFor(ins.id);
@@ -375,7 +377,7 @@ for (const ins of BF.INSTRUMENTS) {
   const drawn = new Set([...svg.matchAll(/data-key="([^"]+)"[^>]*>(?:<title>[^<]*<\/title>)?(?:<[^t][^>]*>)+<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1] + '=' + m[2]));
   for (const item of leg) {
     check(!!item.keyId, `${ins.id} legend ${item.code} has keyId`);
-    check(drawn.has(item.keyId + '=' + item.code), `${ins.id} legend ${item.keyId} label "${item.code}" matches the diagram`);
+    check(drawn.has(item.keyId + '=' + item.code),`${ins.id} legend ${item.keyId} label "${item.code}" matches the diagram`);
   }
 }
 

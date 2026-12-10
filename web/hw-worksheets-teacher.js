@@ -33,11 +33,15 @@
     el.className = 'hwt-ws-modal';
     el.innerHTML = `<div class="hwt-ws-box ws-page"><button type="button" class="btn small hwt-ws-close" aria-label="Close">Close</button><div class="hwt-ws-body"></div></div>`;
     document.body.appendChild(el);
-    const close = () => { el.remove(); if (onClose) onClose(); };
+    const m = { el, body: el.querySelector('.hwt-ws-body'), beforeClose: null };
+    // beforeClose (the worksheet builder's "Save changes?") can keep the popup open.
+    const close = async () => { if (m.beforeClose && !(await m.beforeClose())) return; el.remove(); if (onClose) onClose(); };
+    // Close after an assign: nothing left to ask about.
+    m.close = close; m.closeNow = () => { el.remove(); if (onClose) onClose(); };
     el.querySelector('.hwt-ws-close').onclick = close;
     el.addEventListener('click', e => { if (e.target === el) close(); });
-    if (inner) el.querySelector('.hwt-ws-body').innerHTML = inner;
-    return { el, body: el.querySelector('.hwt-ws-body'), close };
+    if (inner) m.body.innerHTML = inner;
+    return m;
   }
 
   function cardHTML(list, c) {
@@ -93,7 +97,7 @@
     try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
     await connectLibrary(c);
     m.body.innerHTML = `<div class="hwt-ws-for muted small">Assigning to <b>${c.escHtml(cls?.name || 'this class')}</b></div><div id="hwt-ws-builder"></div>`;
-    WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), {
+    const wb = WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), {
       startWith,
       onAssign: async payload => {
         const res = await c.api.createWorksheet(c.S_STATE.selectedClassId, payload);
@@ -102,8 +106,10 @@
         await c.reload();
         return { ok: true };
       },
-      onAssigned: () => m.close(),
+      onAssigned: () => m.closeNow(),
     });
+    // Closing the popup with unsaved changes asks to save them first.
+    m.beforeClose = () => wb.confirmLeave();
   }
 
   // Opens an assigned worksheet's questions and settings as a new draft in the builder.

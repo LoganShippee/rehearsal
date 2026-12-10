@@ -280,9 +280,9 @@
   const BASSOON = {
     40: e(['W', 'L1', 'L2', 'L3', 'LD', 'R1', 'R2', 'R3', 'RE']),
     41: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF']),
-    42: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#']),
+    42: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#'], [alt('Thumb F#', ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'TFs'], 'Use next to F or A♭ (pinky stays free)')]),
     43: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3']),
-    44: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb']),
+    44: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [alt('Thumb Ab', ['W', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'TAb'], 'Use next to F or F# (pinky stays free)')]),
     45: e(['W', 'L1', 'L2', 'L3', 'R1', 'R2']),
     46: e(['W', 'L1', 'L2', 'L3', 'R1', 'RBb']),
     47: e(['W', 'L1', 'L2', 'L3', 'R1']),
@@ -292,21 +292,21 @@
     51: e(['W', 'L1', 'L3'], [alt('With LEb', ['W', 'L1', 'L2', 'LEb'], 'Alternate Eb3 for smooth D–Eb–F')]),
     52: e(['W', 'L1']),
     53: e(['W'], [], 'Open F3 — whisper key only'),
-    54: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#'], [alt('Short F#3', ['L1h', 'L2', 'L3', 'R1', 'R2', 'RF'], 'Useful in fast F#–G passages')], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
+    54: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF#'], [alt('Short F#3', ['L1h', 'L2', 'L3', 'R1', 'R2', 'RF'], 'Useful in fast F#–G passages'), alt('Thumb F#', ['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'TFs'], 'Use next to F or A♭ (pinky stays free)')], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
     55: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3'], [], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
-    56: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [], 'Half-hole L1, no whisper key', 'Half-hole L1h'),
-    57: e(['a', 'L1', 'L2', 'L3', 'R1', 'R2'], [], 'Flick/touch "a" key to speak cleanly', 'Flick a'),
-    58: e(['a', 'L1', 'L2', 'L3', 'R1', 'RBb'], [], 'Flick "a" or "b" key on attack', 'Flick a'),
-    59: e(['b', 'L1', 'L2', 'L3', 'R1'], [], 'Flick "b" key on attack', 'Flick b'),
-    60: e(['b', 'L1', 'L2', 'L3'], [], 'Flick "b" key on attack', 'Flick b'),
-    61: e(['d', 'L2', 'L3', 'R1', 'R2'], [], 'Flick "d" key on attack', 'Flick d'),
-    62: e(['d', 'L1', 'L2'], [], 'Flick "d" key on attack', 'Flick d'),
+    56: e(['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'RAb'], [alt('Thumb Ab', ['L1h', 'L2', 'L3', 'R1', 'R2', 'R3', 'TAb'], 'Use next to F or F# (pinky stays free)')],'Half-hole L1, no whisper key', 'Half-hole L1h'),
+    57: e(['a', 'L1', 'L2', 'L3', 'R1', 'R2'], [], 'Flick/touch the A flick key to speak cleanly', 'A flick'),
+    58: e(['a', 'L1', 'L2', 'L3', 'R1', 'RBb'], [], 'Flick the A or C flick key on attack', 'A flick'),
+    59: e(['b', 'L1', 'L2', 'L3', 'R1'], [], 'Flick the C flick key on attack', 'C flick'),
+    60: e(['b', 'L1', 'L2', 'L3'], [], 'Flick the C flick key on attack', 'C flick'),
+    61: e(['d', 'L2', 'L3', 'R1', 'R2'], [], 'Flick the D flick key on attack', 'D flick'),
+    62: e(['d', 'L1', 'L2'], [], 'Flick the D flick key on attack', 'D flick'),
     63: e(['d', 'L1', 'L3'], [alt('With LEb', ['d', 'L1', 'L2', 'LEb'], 'Alternate Eb4')]),
     64: e(['L1', 'L3'], [alt('With R1-2', ['L1', 'L3', 'R1', 'R2'], 'Darker tone & better pitch if E4 is bright/sharp')]),
     65: e(['L2', 'L3', 'R1', 'R2'], [alt('Short F4', ['L2', 'L3'], 'Simpler fingering when moving quickly')]),
     66: e(['L1h', 'L2', 'R1', 'R2', 'RF'], [alt('Open L1 F#4', ['L2', 'R1', 'R2', 'RF'], 'Alternate high F#4')]),
     67: e(['L1h', 'L2', 'R1', 'R2']),
-    68: e(['L1', 'L2', 'R1', 'R2', 'RAb']),
+    68: e(['L1', 'L2', 'R1', 'R2', 'RAb'], [alt('Thumb Ab', ['L1', 'L2', 'R1', 'R2', 'TAb'], 'Use next to F or F# (pinky stays free)')]),
     69: e(['a', 'L1', 'L2', 'L3', 'R1', 'R2', 'RF']),
     70: e(['a', 'L1', 'L2', 'L3', 'R1', 'RBb', 'RF']),
   };
@@ -1080,28 +1080,30 @@
   // ==================== VERIFIED KEY NAMES & READABLE LEGEND ====================
   // Verified against Yamaha Woodwind Fingering Guide & wfg.woodwind.org.
   const CLAR_KEY_SPECS = [
-    ['Reg', 'Reg', 'Register (Speaker) Key', 'Thumb & Throat'],
-    ['T',   'T',   'Thumb Hole',             'Thumb & Throat'],
-    ['A',   'A',   'Throat A Key',           'Thumb & Throat'],
-    ['Gs',  'G♯',  'Throat G♯ Key',          'Thumb & Throat'],
-    ['L1',  '1',   'LH 1',                   'Left Hand'],
-    ['L2',  '2',   'LH 2',                   'Left Hand'],
-    ['L3',  '3',   'LH 3',                   'Left Hand'],
-    ['LE',  'LE',  'LH Pinky E/B',           'LH Pinky'],
-    ['LF',  'LF',  'LH Pinky F/C',           'LH Pinky'],
-    ['LFs', 'LF♯', 'LH Pinky F♯/C♯',         'LH Pinky'],
-    ['LCs', 'LC♯', 'LH Pinky C♯/G♯',         'LH Pinky'],
-    ['R1',  '1',   'RH 1',                   'Right Hand'],
-    ['R2',  '2',   'RH 2',                   'Right Hand'],
-    ['R3',  '3',   'RH 3',                   'Right Hand'],
-    ['S1',  'S1',  'RH Side Key 1 (Side B♭)', 'RH Side Keys'],
-    ['S2',  'S2',  'RH Side Key 2',          'RH Side Keys'],
-    ['S3',  'S3',  'RH Side Key 3',          'RH Side Keys'],
-    ['S4',  'S4',  'RH Side Key 4',          'RH Side Keys'],
-    ['RE',  'RE',  'RH Pinky E/B',           'RH Pinky'],
-    ['RF',  'RF',  'RH Pinky F/C',           'RH Pinky'],
-    ['RFs', 'RF♯', 'RH Pinky F♯/C♯',         'RH Pinky'],
-    ['RAb', 'RA♭', 'RH Pinky A♭/E♭',         'RH Pinky'],
+    ['Reg',   'Register',    'Register (Speaker) Key',  'Thumb & Throat'],
+    ['T',     'Thumb',       'Thumb Hole',              'Thumb & Throat'],
+    ['A',     'A',           'Throat A Key',            'Thumb & Throat'],
+    ['Gs',    'G♯',          'Throat G♯ Key',           'Thumb & Throat'],
+    ['L1',    '1',           'LH 1',                    'Left Hand'],
+    ['L2',    '2',           'LH 2',                    'Left Hand'],
+    ['L3',    '3',           'LH 3',                    'Left Hand'],
+    ['Sliv',  'E♭/B♭ lever', 'LH Sliver Key (E♭/B♭)',   'Left Hand'],
+    ['LE',    'E/B',         'LH Pinky E/B',            'LH Pinky'],
+    ['LF',    'F/C',         'LH Pinky F/C',            'LH Pinky'],
+    ['LFs',   'F♯/C♯',       'LH Pinky F♯/C♯',          'LH Pinky'],
+    ['LCs',   'C♯/G♯',       'LH Pinky C♯/G♯',          'LH Pinky'],
+    ['R1',    '4',           'RH 1',                    'Right Hand'],
+    ['R2',    '5',           'RH 2',                    'Right Hand'],
+    ['R3',    '6',           'RH 3',                    'Right Hand'],
+    ['RSliv', 'B♭ sliver',   'RH Sliver Key (B♭)',      'Right Hand'],
+    ['S1',    'Side 1',      'RH Side Key 1 (Side B♭)', 'RH Side Keys'],
+    ['S2',    'Side 2',      'RH Side Key 2',           'RH Side Keys'],
+    ['S3',    'Side 3',      'RH Side Key 3',           'RH Side Keys'],
+    ['S4',    'Side 4',      'RH Side Key 4',           'RH Side Keys'],
+    ['RE',    'E/B',         'RH Pinky E/B',            'RH Pinky'],
+    ['RF',    'F/C',         'RH Pinky F/C',            'RH Pinky'],
+    ['RFs',   'F♯/C♯',       'RH Pinky F♯/C♯',          'RH Pinky'],
+    ['RAb',   'A♭/E♭',       'RH Pinky A♭/E♭',          'RH Pinky'],
   ];
   const BASSCLAR_KEY_SPECS = [
     ...CLAR_KEY_SPECS.slice(0, 4),
@@ -1109,66 +1111,80 @@
     ...CLAR_KEY_SPECS.slice(4),
   ];
   const FLUTE_KEY_SPECS = [
-    ['T',     'T',   'B♮ Thumb Key',                'Thumb'],
-    ['TBb',   'TB♭', 'B♭ Thumb Lever (Briccialdi)', 'Thumb'],
-    ['L1',    '1',   'LH 1',                        'Left Hand'],
-    ['L2',    '2',   'LH 2',                        'Left Hand'],
-    ['L3',    '3',   'LH 3',                        'Left Hand'],
-    ['LG#',   'G♯',  'LH Pinky G♯ Lever',           'Left Hand'],
-    ['BbLev', 'B♭L', '1st Trill (B♭ Side Lever)',   'Right Hand'],
-    ['R1',    '1',   'RH 1',                        'Right Hand'],
-    ['R2',    '2',   'RH 2',                        'Right Hand'],
-    ['R3',    '3',   'RH 3',                        'Right Hand'],
-    ['REb',   'E♭',  'RH Pinky E♭ Key',             'Footjoint & Pinky'],
-    ['RC#',   'C♯',  'Low C♯ Roller',               'Footjoint & Pinky'],
-    ['RC',    'C',   'Low C Roller',                'Footjoint & Pinky'],
+    ['T',     'Thumb B',  'B♮ Thumb Key',                'Thumb'],
+    ['TBb',   'Thumb B♭', 'B♭ Thumb Lever (Briccialdi)', 'Thumb'],
+    ['L1',    '1',        'LH 1',                        'Left Hand'],
+    ['L2',    '2',        'LH 2',                        'Left Hand'],
+    ['L3',    '3',        'LH 3',                        'Left Hand'],
+    ['LG#',   'G♯',       'LH Pinky G♯ Lever',           'Left Hand'],
+    ['BbLev', 'B♭ lever', '1st Trill (B♭ Side Lever)',   'Right Hand'],
+    ['Tr1',   'Trill 1',  '1st Trill Key',               'Right Hand'],
+    ['Tr2',   'Trill 2',  '2nd Trill Key',               'Right Hand'],
+    ['R1',    '4',        'RH 1',                        'Right Hand'],
+    ['R2',    '5',        'RH 2',                        'Right Hand'],
+    ['R3',    '6',        'RH 3',                        'Right Hand'],
+    ['REb',   'E♭',       'RH Pinky E♭ Key',             'Footjoint & Pinky'],
+    ['RC#',   'C♯',       'Low C♯ Roller',               'Footjoint & Pinky'],
+    ['RC',    'C',        'Low C Roller',                'Footjoint & Pinky'],
+    ['RB',    'Low B',    'Low B Roller (B foot only)',  'Footjoint & Pinky'],
+    ['Giz',   'Gizmo',    'Gizmo Key (B foot only)',     'Footjoint & Pinky'],
   ];
   const OBOE_KEY_SPECS = [
-    ['I',   'I',   '1st Octave Key (Back)', 'Octave Keys'],
-    ['II',  'II',  '2nd Octave Key (Side)', 'Octave Keys'],
-    ['L1h', '½',   'Half-Hole (LH 1)',      'Left Hand'],
-    ['L1',  '1',   'LH 1',                  'Left Hand'],
-    ['L2',  '2',   'LH 2',                  'Left Hand'],
-    ['L3',  '3',   'LH 3',                  'Left Hand'],
-    ['LG#', 'G♯',  'LH Pinky G♯',           'LH Pinky'],
-    ['LF',  'LF',  'Left F Key',            'LH Pinky'],
-    ['LEb', 'E♭',  'LH Pinky E♭',           'LH Pinky'],
-    ['LB',  'B',   'LH Pinky Low B',        'LH Pinky'],
-    ['LBb', 'B♭',  'LH Pinky Low B♭',       'LH Pinky'],
-    ['R1',  '1',   'RH 1',                  'Right Hand'],
-    ['R2',  '2',   'RH 2',                  'Right Hand'],
-    ['R3',  '3',   'RH 3',                  'Right Hand'],
-    ['RF',  'RF',  'Right F Key',           'RH Pinky'],
+    ['I',   'Octave',      '1st Octave Key (Back)', 'Octave Keys'],
+    ['II',  'Side octave', '2nd Octave Key (Side)', 'Octave Keys'],
+    ['L1h', '½',           'Half-Hole (LH 1)',      'Left Hand'],
+    ['L1',  '1',           'LH 1',                  'Left Hand'],
+    ['Tr1', 'Trill',       'LH Trill Key (upper)',  'Left Hand'],
+    ['L2',  '2',           'LH 2',                  'Left Hand'],
+    ['Tr2', 'Trill',       'LH Trill Key (lower)',  'Left Hand'],
+    ['L3',  '3',           'LH 3',                  'Left Hand'],
+    ['LG#', 'G♯',          'LH Pinky G♯',           'LH Pinky'],
+    ['LF',  'F',           'Left F Key',            'LH Pinky'],
+    ['LEb', 'E♭',          'LH Pinky E♭',           'LH Pinky'],
+    ['LB',  'B',           'LH Pinky Low B',        'LH Pinky'],
+    ['LBb', 'B♭',          'LH Pinky Low B♭',       'LH Pinky'],
+    ['R1',  '4',           'RH 1',                  'Right Hand'],
+    ['TrR', 'Trill',       'RH Trill Key',          'Right Hand'],
+    ['R2',  '5',           'RH 2',                  'Right Hand'],
+    ['R3',  '6',           'RH 3',                  'Right Hand'],
+    ['RF',  'Side F',      'Right F Key',           'RH Pinky'],
     ['REb', 'E♭',  'RH Pinky E♭',           'RH Pinky'],
     ['RC#', 'C♯',  'RH Pinky Low C♯',       'RH Pinky'],
     ['RC',  'C',   'RH Pinky Low C',        'RH Pinky'],
   ];
   const BASSOON_KEY_SPECS = [
-    ['W',   'W',   'Whisper Key',           'LH Thumb & Flick'],
-    ['a',   'a',   'High A Flick Key',      'LH Thumb & Flick'],
-    ['b',   'b',   'High B Flick Key',      'LH Thumb & Flick'],
-    ['d',   'd',   'High D Flick Key',      'LH Thumb & Flick'],
-    ['LCs', 'C♯',  'LH Thumb Low C♯',       'LH Thumb & Flick'],
-    ['LD',  'D',   'LH Thumb Low D',        'LH Thumb & Flick'],
-    ['L1h', '½',   'Half-Hole (LH 1)',      'Left Hand'],
-    ['L1',  '1',   'LH 1',                  'Left Hand'],
-    ['L2',  '2',   'LH 2',                  'Left Hand'],
-    ['L3',  '3',   'LH 3',                  'Left Hand'],
-    ['LEb', 'E♭',  'LH Pinky E♭',           'Left Hand'],
-    ['RBb', 'RB♭', 'RH Thumb B♭',           'RH Thumb'],
-    ['RE',  'RE',  'RH Thumb Pancake E',    'RH Thumb'],
-    ['R1',  '1',   'RH 1',                  'Right Hand'],
-    ['R2',  '2',   'RH 2',                  'Right Hand'],
-    ['R3',  '3',   'RH 3',                  'Right Hand'],
+    ['W',    'Whisper',  'Whisper Key',          'LH Thumb & Flick'],
+    ['a',    'A flick',  'High A Flick Key',     'LH Thumb & Flick'],
+    ['b',    'C flick',  'High C Flick Key',     'LH Thumb & Flick'],
+    ['d',    'D flick',  'High D Flick Key',     'LH Thumb & Flick'],
+    ['LCs',  'C♯',       'LH Thumb Low C♯',      'LH Thumb & Flick'],
+    ['LD',   'D',        'LH Thumb Low D',       'LH Thumb & Flick'],
+    ['LC',   'Low C',    'LH Thumb Low C',       'LH Thumb & Flick'],
+    ['LB',   'Low B',    'LH Thumb Low B',       'LH Thumb & Flick'],
+    ['LBb',  'Low B♭',   'LH Thumb Low B♭',      'LH Thumb & Flick'],
+    ['L1h',  '½',        'Half-Hole (LH 1)',     'Left Hand'],
+    ['L1',   '1',        'LH 1',                 'Left Hand'],
+    ['L2',   '2',        'LH 2',                 'Left Hand'],
+    ['L3',   '3',        'LH 3',                 'Left Hand'],
+    ['LEb',  'E♭',       'LH Pinky E♭',          'Left Hand'],
+    ['CsTr', 'C♯ trill', 'LH C♯ Trill Key',      'Left Hand'],
+    ['RBb',  'B♭',       'RH Thumb B♭',          'RH Thumb'],
+    ['RE',   'E',        'RH Thumb Pancake E',   'RH Thumb'],
+    ['TFs',  'Thumb F♯', 'RH Thumb F♯',          'RH Thumb'],
+    ['TAb',  'Thumb A♭', 'RH Thumb A♭',          'RH Thumb'],
+    ['R1',   '4',        'RH 1',                 'Right Hand'],
+    ['R2',   '5',        'RH 2',                 'Right Hand'],
+    ['R3',   '6',        'RH 3',                 'Right Hand'],
     ['RAb', 'A♭',  'RH Pinky A♭',           'Right Hand'],
     ['RF',  'F',   'RH Pinky F',            'Right Hand'],
     ['RF#', 'F♯',  'RH Pinky F♯',           'Right Hand'],
   ];
   const SAX_KEY_SPECS = [
-    ['Oct', 'Oct', 'Octave Key (Thumb)',    'Thumb & Palm'],
-    ['PD',  'PD',  'LH Palm D Key',         'Thumb & Palm'],
-    ['PEb', 'PE♭', 'LH Palm E♭ Key',        'Thumb & Palm'],
-    ['PF',  'PF',  'LH Palm F Key',         'Thumb & Palm'],
+    ['Oct', 'Octave',  'Octave Key (Thumb)',    'Thumb & Palm'],
+    ['FF',  'Front F', 'Front F Key',           'Thumb & Palm'],
+    ['PD',  'Palm D',  'LH Palm D Key',         'Thumb & Palm'],
+    ['PEb', 'Palm E♭', 'LH Palm E♭ Key',        'Thumb & Palm'],
+    ['PF',  'Palm F',  'LH Palm F Key',         'Thumb & Palm'],
     ['L1',  '1',   'LH 1',                  'Left Hand'],
     ['Bis', 'Bis', 'Bis B♭ Key',            'Left Hand'],
     ['L2',  '2',   'LH 2',                  'Left Hand'],
@@ -1177,14 +1193,14 @@
     ['LCs', 'C♯',  'LH Pinky Low C♯',       'LH Pinky Table'],
     ['LB',  'B',   'LH Pinky Low B',        'LH Pinky Table'],
     ['LBb', 'B♭',  'LH Pinky Low B♭',       'LH Pinky Table'],
-    ['SE',  'SE',  'RH Side High E Key',    'RH Side Keys'],
-    ['SC',  'SC',  'Side C Key',            'RH Side Keys'],
-    ['SBb', 'SB♭', 'Side B♭ Key',           'RH Side Keys'],
-    ['R1',  '1',   'RH 1',                  'Right Hand'],
-    ['R2',  '2',   'RH 2',                  'Right Hand'],
-    ['R3',  '3',   'RH 3',                  'Right Hand'],
-    ['TF',  'TF',  'Chromatic F♯ Key',      'Right Hand'],
-    ['PF#', 'F♯',  'High F♯ Key',           'Right Hand'],
+    ['SE',  'Side E',  'RH Side High E Key',    'RH Side Keys'],
+    ['SC',  'Side C',  'Side C Key',            'RH Side Keys'],
+    ['SBb', 'Side B♭', 'Side B♭ Key',           'RH Side Keys'],
+    ['R1',  '4',       'RH 1',                  'Right Hand'],
+    ['R2',  '5',       'RH 2',                  'Right Hand'],
+    ['R3',  '6',       'RH 3',                  'Right Hand'],
+    ['TF',  'Side F♯', 'Chromatic F♯ Key',      'Right Hand'],
+    ['PF#', 'High F♯', 'High F♯ Key',           'Right Hand'],
     ['REb', 'E♭',  'RH Pinky E♭',           'Right Hand'],
     ['RC',  'C',   'RH Pinky Low C',        'Right Hand'],
   ];
@@ -1231,9 +1247,9 @@
   };
 
   const EXTRA_KEY_ALIASES = {
-    flute: { Tb: 'B♭ Thumb Lever (Briccialdi)', Gs: 'LH Pinky G♯ Lever', Tr1: '1st Trill (B♭ Lever)', Tr2: '2nd Trill Key', Eb: 'RH Pinky E♭ Key', RCs: 'Low C♯ Roller', RB: 'Low B Roller' },
+    flute: { Tb: 'B♭ Thumb Lever (Briccialdi)', Gs: 'LH Pinky G♯ Lever', Eb: 'RH Pinky E♭ Key', RCs: 'Low C♯ Roller' },
     oboe: { Fork: 'Forked F', RCs: 'RH Pinky Low C♯' },
-    bassoon: { LBb: 'LH Thumb Low B♭', LB: 'LH Thumb Low B', LC: 'LH Thumb Low C', 'LC#': 'LH Thumb Low C♯' },
+    bassoon: { 'LC#': 'LH Thumb Low C♯' },
   };
 
   const KEY_DISPLAY_NAMES = Object.fromEntries(
@@ -1353,7 +1369,7 @@
       if (!isNow && wasPrev) return { fill: '#ffffff', stroke: '#94a3b8', text: '#64748b', dash: 'stroke-dasharray="4 3"', shadow: 0, sw: 1.6 };
     }
     if (isNow) return { fill: '#3b6cf6', stroke: '#2a55d6', text: '#ffffff', dash: '', shadow: 0.22, sw: 1.6 };
-    return { fill: '#f3f5fa', stroke: '#a7b0c3', text: '#334155', dash: '', shadow: 0.07, sw: 1.4 };
+    return { fill: '#ffffff', stroke: '#9aa4b8', text: '#334155', dash: '', shadow: 0.08, sw: 1.4 };
   }
   const SVG_FONT = 'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif"';
 
@@ -1395,11 +1411,12 @@
 
   // fill: grow to fill the box it sits in (both ways, keeping its shape) instead of a fixed pixel size.
   // Band Scales uses it for the big diagram panel, which takes the panel's full height.
-  function svgOpen(W, H, scalePx, fill) {
+  // vb = a viewBox [x, y, w, h] when the drawing doesn't start at 0,0 (W × H is then its size in px).
+  function svgOpen(W, H, scalePx, fill, vb) {
     const sizing = fill
       ? 'width="100%" height="100%" style="width:100%;height:100%;'
       : `width="${Math.round(W * scalePx)}" style="height:auto;`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" ${sizing}background:#ffffff;border-radius:10px;display:block">`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb ? vb.join(' ') : `0 0 ${W} ${H}`}" ${sizing}background:#ffffff;border-radius:10px;display:block">`;
   }
 
   function renderFingeringSVG(instId, keysArray = [], opts = {}) {
@@ -1419,6 +1436,25 @@
     const prevSet = showDiff && Array.isArray(prevKeys) ? new Set(prevKeys) : null;
     const pad = (type, coords, id, lbl) => svgPad(instId, type, coords, id, lbl, activeSet, prevSet, showDiff, interactive, onToggleAttr);
     const scalePx = size === 'sm' ? 0.78 : size === 'lg' ? 1.18 : 1;
+    // Woodwinds: drawn as the instrument (band-woodwind-art.js). labels: false = hole numbers only, for
+    // small printed diagrams.
+    const ww = window.BAND_WW_ART;
+    if (ww && ww.has(instId)) {
+      const specs = KEY_SPECS[instId] || [];
+      const spec = id => specs.find(k => k[0] === id);
+      const names = KEY_DISPLAY_NAMES[instId] || {};
+      return ww.draw(instId, {
+        active: activeSet,
+        labels: opts && opts.labels,
+        font: SVG_FONT,
+        hasKey: id => !!spec(id),
+        style: id => svgStyleFor(id, activeSet, prevSet, showDiff),
+        attr: id => (interactive ? ` ${onToggleAttr}="${id}" style="cursor:pointer"` : ''),
+        title: id => (names[id] ? `<title>${escSvg(names[id])}</title>` : ''),
+        code: id => escSvg((spec(id) || [])[1] || ''),
+        open: (vb, W, H) => svgOpen(W, H, scalePx, fill, vb),
+      });
+    }
     const hasTrigger = trigger !== false;
 
     if (instId === 'trumpet' || instId === 'euph' || instId === 'tuba') {
@@ -1521,147 +1557,7 @@
       return out.join('');
     }
 
-    if (instId === 'flute') {
-      const W = 370, H = 122;
-      const out = [svgOpen(W, H, scalePx, fill)];
-      out.push(`<rect x="14" y="42" width="342" height="34" rx="17" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>`);
-      out.push(pad('rect', [34, 84, 30, 22, 6], 'T', 'T'));
-      out.push(pad('rect', [68, 84, 30, 22, 6], 'TBb', 'TB♭'));
-      out.push(pad('circle', [56, 59, 13], 'L1', '1'));
-      out.push(pad('circle', [92, 59, 13], 'L2', '2'));
-      out.push(pad('circle', [126, 59, 13], 'L3', '3'));
-      out.push(pad('rect', [118, 12, 34, 22, 6], 'LG#', 'G♯'));
-      out.push(`<line x1="164" y1="36" x2="164" y2="82" stroke="#94a3b8" stroke-width="1.5"/>`);
-      out.push(pad('rect', [168, 12, 36, 22, 6], 'BbLev', 'B♭L'));
-      out.push(pad('circle', [194, 59, 13], 'R1', '1'));
-      out.push(pad('circle', [228, 59, 13], 'R2', '2'));
-      out.push(pad('circle', [262, 59, 13], 'R3', '3'));
-      out.push(pad('rect', [288, 48, 28, 22, 6], 'REb', 'E♭'));
-      out.push(pad('rect', [320, 42, 24, 16, 4], 'RC#', 'C♯'));
-      out.push(pad('rect', [320, 62, 24, 16, 4], 'RC', 'C'));
-      out.push('</svg>');
-      return out.join('');
-    }
-
-    if (instId === 'oboe') {
-      const W = 210, H = 310;
-      const out = [svgOpen(W, H, scalePx, fill)];
-      out.push(pad('rect', [24, 14, 30, 22, 6], 'I', 'I'));
-      out.push(pad('rect', [60, 14, 30, 22, 6], 'II', 'II'));
-      out.push(pad('circle', [105, 58, 14], 'L1', '1'));
-      out.push(pad('rect', [132, 47, 26, 20, 5], 'L1h', '½'));
-      out.push(pad('circle', [105, 92, 14], 'L2', '2'));
-      out.push(pad('circle', [105, 126, 14], 'L3', '3'));
-      out.push(pad('rect', [24, 108, 34, 20, 5], 'LG#', 'G♯'));
-      out.push(pad('rect', [24, 132, 34, 20, 5], 'LF', 'LF'));
-      out.push(pad('rect', [62, 132, 26, 20, 5], 'LEb', 'E♭'));
-      out.push(pad('rect', [24, 156, 28, 18, 5], 'LB', 'B'));
-      out.push(pad('rect', [56, 156, 30, 18, 5], 'LBb', 'B♭'));
-      out.push(`<line x1="65" y1="180" x2="145" y2="180" stroke="#94a3b8" stroke-width="1.5"/>`);
-      out.push(pad('circle', [105, 198, 14], 'R1', '1'));
-      out.push(pad('circle', [105, 232, 14], 'R2', '2'));
-      out.push(pad('circle', [105, 266, 14], 'R3', '3'));
-      out.push(pad('rect', [132, 220, 32, 20, 5], 'RF', 'RF'));
-      out.push(pad('rect', [132, 245, 32, 20, 5], 'REb', 'E♭'));
-      out.push(pad('rect', [132, 270, 32, 20, 5], 'RC#', 'C♯'));
-      out.push(pad('rect', [168, 270, 26, 20, 5], 'RC', 'C'));
-      out.push('</svg>');
-      return out.join('');
-    }
-
-    if (instId === 'clarinet' || instId === 'bassclar') {
-      const W = 228, H = 326;
-      const out = [svgOpen(W, H, scalePx, fill)];
-      out.push(pad('rect', [18, 14, 38, 22, 6], 'Reg', 'Reg'));
-      out.push(pad('circle', [37, 54, 13], 'T', 'T'));
-      out.push(pad('rect', [94, 14, 30, 22, 6], 'A', 'A'));
-      out.push(pad('rect', [130, 28, 32, 20, 5], 'Gs', 'G♯'));
-      out.push(pad('circle', [109, 58, 14], 'L1', '1'));
-      if (instId === 'bassclar') out.push(pad('rect', [132, 49, 26, 19, 5], 'L1h', '½'));
-      out.push(pad('circle', [109, 92, 14], 'L2', '2'));
-      out.push(pad('circle', [109, 126, 14], 'L3', '3'));
-      // RH 4 side trill keys
-      ['S1', 'S2', 'S3', 'S4'].forEach((sk, idx) => {
-        out.push(pad('rect', [168, 56 + idx * 24, 34, 19, 5], sk, sk));
-      });
-      // LH Pinky cluster
-      out.push(pad('rect', [16, 136, 30, 19, 4], 'LE', 'LE'));
-      out.push(pad('rect', [48, 136, 30, 19, 4], 'LF', 'LF'));
-      out.push(pad('rect', [16, 159, 30, 19, 4], 'LFs', 'LF♯'));
-      out.push(pad('rect', [48, 159, 30, 19, 4], 'LCs', 'LC♯'));
-      out.push(`<line x1="72" y1="184" x2="148" y2="184" stroke="#94a3b8" stroke-width="1.5"/>`);
-      out.push(pad('circle', [109, 204, 14], 'R1', '1'));
-      out.push(pad('circle', [109, 238, 14], 'R2', '2'));
-      out.push(pad('circle', [109, 272, 14], 'R3', '3'));
-      // RH Pinky cluster
-      out.push(pad('rect', [144, 246, 32, 19, 4], 'RE', 'RE'));
-      out.push(pad('rect', [180, 246, 32, 19, 4], 'RF', 'RF'));
-      out.push(pad('rect', [144, 270, 32, 19, 4], 'RFs', 'RF♯'));
-      out.push(pad('rect', [180, 270, 32, 19, 4], 'RAb', 'RA♭'));
-      out.push('</svg>');
-      return out.join('');
-    }
-
-    if (instId === 'bassoon') {
-      const W = 250, H = 315;
-      const out = [svgOpen(W, H, scalePx, fill)];
-      // Left thumb flick/whisper cluster
-      out.push(pad('rect', [14, 18, 30, 20, 5], 'd', 'd'));
-      out.push(pad('rect', [48, 18, 30, 20, 5], 'b', 'b'));
-      out.push(pad('rect', [14, 42, 30, 20, 5], 'a', 'a'));
-      out.push(pad('rect', [48, 42, 30, 20, 5], 'W', 'W'));
-      out.push(pad('rect', [14, 68, 30, 20, 5], 'LCs', 'C♯'));
-      out.push(pad('rect', [48, 68, 30, 20, 5], 'LD', 'D'));
-      // LH fingers
-      out.push(pad('circle', [124, 48, 14], 'L1', '1'));
-      out.push(pad('rect', [152, 38, 28, 20, 5], 'L1h', '½'));
-      out.push(pad('circle', [124, 82, 14], 'L2', '2'));
-      out.push(pad('circle', [124, 116, 14], 'L3', '3'));
-      out.push(pad('rect', [152, 106, 34, 20, 5], 'LEb', 'E♭'));
-      out.push(`<line x1="80" y1="152" x2="180" y2="152" stroke="#94a3b8" stroke-width="1.5"/>`);
-      // Right thumb + RH fingers
-      out.push(pad('rect', [34, 180, 40, 22, 6], 'RBb', 'RB♭'));
-      out.push(pad('rect', [34, 210, 40, 22, 6], 'RE', 'RE'));
-      out.push(pad('circle', [124, 180, 14], 'R1', '1'));
-      out.push(pad('circle', [124, 214, 14], 'R2', '2'));
-      out.push(pad('circle', [124, 248, 14], 'R3', '3'));
-      out.push(pad('rect', [156, 208, 36, 20, 5], 'RAb', 'A♭'));
-      out.push(pad('rect', [156, 234, 36, 20, 5], 'RF', 'F'));
-      out.push(pad('rect', [156, 260, 36, 20, 5], 'RF#', 'F♯'));
-      out.push('</svg>');
-      return out.join('');
-    }
-
-    // Saxophones (altosax, tenorsax, barisax)
-    const W = 240, H = 330;
-    const out = [svgOpen(W, H, scalePx, fill)];
-    out.push(pad('rect', [22, 16, 38, 22, 6], 'Oct', 'Oct'));
-    out.push(pad('rect', [158, 16, 32, 19, 5], 'PD', 'PD'));
-    out.push(pad('rect', [194, 16, 32, 19, 5], 'PEb', 'PE♭'));
-    out.push(pad('rect', [158, 39, 32, 19, 5], 'PF', 'PF'));
-    out.push(pad('circle', [110, 56, 14], 'L1', '1'));
-    out.push(pad('circle', [110, 82, 9], 'Bis', 'Bis'));
-    out.push(pad('circle', [110, 110, 14], 'L2', '2'));
-    out.push(pad('circle', [110, 144, 14], 'L3', '3'));
-    // LH table
-    out.push(pad('rect', [16, 120, 30, 19, 4], 'Gs', 'G♯'));
-    out.push(pad('rect', [48, 120, 30, 19, 4], 'LCs', 'C♯'));
-    out.push(pad('rect', [16, 143, 30, 19, 4], 'LB', 'B'));
-    out.push(pad('rect', [48, 143, 30, 19, 4], 'LBb', 'B♭'));
-    // RH side keys
-    out.push(pad('rect', [176, 86, 38, 19, 5], 'SE', 'SE'));
-    out.push(pad('rect', [176, 110, 38, 19, 5], 'SC', 'SC'));
-    out.push(pad('rect', [176, 134, 38, 19, 5], 'SBb', 'SB♭'));
-    out.push(`<line x1="70" y1="172" x2="152" y2="172" stroke="#94a3b8" stroke-width="1.5"/>`);
-    out.push(pad('circle', [110, 194, 14], 'R1', '1'));
-    out.push(pad('circle', [110, 228, 14], 'R2', '2'));
-    out.push(pad('circle', [110, 262, 14], 'R3', '3'));
-    out.push(pad('rect', [154, 194, 36, 19, 5], 'TF', 'TF'));
-    out.push(pad('rect', [154, 220, 36, 19, 5], 'PF#', 'F♯'));
-    out.push(pad('rect', [154, 248, 36, 19, 5], 'REb', 'E♭'));
-    out.push(pad('rect', [154, 272, 36, 19, 5], 'RC', 'C'));
-    out.push('</svg>');
-    return out.join('');
+    return '';
   }
 
   // ==================== SELF-TEST ====================

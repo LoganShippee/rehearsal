@@ -39,6 +39,7 @@ const jsFiles = [
   'web/score.js',
   'web/tools.js',
   'web/band-audio.js',
+  'web/band-woodwind-art.js',
   'web/band-fingerings.js',
   'web/band-scales.js',
   'web/vocab-games.js',

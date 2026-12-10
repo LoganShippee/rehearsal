@@ -37,7 +37,8 @@ WS.print = (() => {
     const order = [...new Set((L.order || []).filter(ok))];
     for (let k = 0; k < n; k++) if (!order.includes(k)) order.push(k);
     const width = {}; Object.keys(L.width || {}).forEach(k => { if (ok(keyOf(k))) width[k] = L.width[k]; });
-    const fs = {}; Object.keys(L.fs || {}).forEach(k => { if (ok(keyOf(k)) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
+    // 'l3' = the size of the lesson box that opens question 3, set apart from the question's own size.
+    const fs = {}; Object.keys(L.fs || {}).forEach(k => { if ((ok(keyOf(k)) || (/^l\d+$/.test(k) && ok(Number(k.slice(1))))) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
     return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
       size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
       restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
@@ -81,7 +82,11 @@ WS.print = (() => {
     const wide = isWide(q, k, L);
     // A lesson prints full width above the question it opens (it moves with that question).
     // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
-    const lesson = q.lead ? `<li class="wsp-lesson">${WS.lessonHTML(q.lead, v + '-' + k, 'ws-lesson')}</li>` : '';
+    // Its text size is its own (A− / A+ when pointed at), apart from the question's and the sheet's.
+    const lk = 'l' + k, lstep = Number(L.fs[lk] || 0);
+    const ltools = edit ? `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1]]
+      .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>` : '';
+    const lesson = q.lead ? `<li class="wsp-lesson"${sizeStyle(L, lk)}>${ltools}${WS.lessonHTML(q.lead, v + '-' + k, 'ws-lesson')}</li>` : '';
     return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
@@ -113,10 +118,13 @@ WS.print = (() => {
         ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}</header>`}${list(items)}</section>`).join('');
   }
   // The key is numbered like the sheet; where numbering starts again, a gap marks the new section.
+  // Two columns, filled top to bottom (a grid with half the answers to a column: the Mac app's print window
+  // prints CSS columns as one long column, which ran onto a second page).
   function keyHTML(o, qs, label, L) {
     const num = numbering(L, qs);
+    const ks = L.order.filter(k => !isText(k) && qs[k]);
     return `<section class="wsp-page wsp-key"><h1>${esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
-    <ol>${L.order.filter(k => !isText(k) && qs[k]).map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(answerOf(qs[k])))}</li>`).join('')}</ol></section>`;
+    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(answerOf(qs[k])))}</li>`).join('')}</ol></section>`;
   }
 
   // The printed pages, built into `area` (the print area, or the paper preview).
@@ -137,7 +145,9 @@ WS.print = (() => {
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
   // whatever runs past the bottom of a sheet moves onto a new one right after it.
-  const PAGE_H = 10 * 96;   // letter paper less the half-inch margins, in CSS pixels
+  // How tall each page is filled. The Mac app's print window fits 900 CSS pixels on a letter page with half-inch
+  // margins (not the 960 that 10 inches would be; see the page size note in ws-print.css), so pages stop at 880.
+  const PAGE_H = 880;
   function paginate(area) {
     area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => { let p = page; while (p) p = overflow(p); });
   }
@@ -268,6 +278,14 @@ WS.print = (() => {
       if (e.target.closest('[data-p="add-text"]')) { addText(); return; }
       // Undo keeps the teacher's text boxes (their own words), moved to the top.
       if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); keep(); return; }
+      const lb = e.target.closest('[data-ll]');
+      if (lb) {   // a lesson box's own text size
+        const lk = lb.dataset.lk, s = Number(L.fs[lk] || 0) + (lb.dataset.ll === 'bigger' ? 1 : -1);
+        if (s) L.fs[lk] = s; else delete L.fs[lk];
+        keep();
+        setTimeout(() => { const li = paperEl.querySelector(`[data-lk="${lk}"]`)?.closest('.wsp-lesson'); if (li) { li.classList.add('tools-on'); li.addEventListener('mouseleave', () => li.classList.remove('tools-on'), { once: true }); } });
+        return;
+      }
       const b = e.target.closest('[data-l]'); if (!b) return;
       if (b.dataset.l === 'more') {   // open or close this one's menu; nothing is redrawn
         const m = b.nextElementSibling, open = m.hidden;

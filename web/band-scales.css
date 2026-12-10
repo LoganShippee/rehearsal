@@ -796,13 +796,62 @@
 
 /* ---------- Stand Strip page: inside a printed-worksheet page (.wsp-page / .wsp-doc in ws-print.css), so it
    uses the same fonts, title, name line and staff as printed worksheets. Only the fingering grid is ours. ---------- */
+/* Every size on the sheet is in em, set by the sheet's font size (12pt at full size). To fit one page, the
+   page shrinks that one font size (fitOnePage in band-scales.js), and everything shrinks evenly with it. It's
+   plain layout (no zoom or transform), so the print window splits pages the same way the preview shows. */
+.bs-strip-fit {
+  font-size: 12pt;
+}
+
+.bs-strip-fit .wsp-head h1 {
+  font-size: 1.5em;
+  margin: 0 0 0.4em;
+}
+
+.bs-strip-fit .wsp-head h1 small {
+  font-size: 0.6em;
+}
+
+.bs-strip-fit .wsp-name {
+  margin-bottom: 0.5em;
+}
+
+.bs-strip-fit .wsp-name span {
+  width: 15em;
+}
+
+.bs-strip-fit .wsp-name span:last-child {
+  width: 7.5em;
+}
+
+/* The whole scale across the top, centered, as wide as the page */
 .bs-strip-staff {
-  margin: 4pt 0 10pt;
+  width: 100%;
+  margin: 0.5em auto 1em;
+}
+
+.bs-strip-staff svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 6.6em;
+}
+
+/* Each box's own little staff with just its note on it. */
+.bs-strip-nstaff {
+  width: 6.6em;
+  max-width: 100%;
+}
+
+.bs-strip-nstaff svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .bs-strip-grid {
   display: grid;
-  gap: 6pt;
+  gap: 0.5em;
 }
 
 .bs-strip-cell svg {
@@ -811,31 +860,103 @@
   height: auto;
 }
 
+/* Each diagram fills its box's width but stops at a set height (Diagram size). */
+.bs-strip-cell > svg {
+  width: 100%;
+  max-height: 14.4em;
+}
+
+.bs-strip-grid.sz-sm .bs-strip-cell > svg {
+  max-height: 10.8em;
+}
+
+.bs-strip-grid.sz-lg .bs-strip-cell > svg {
+  max-height: 18em;
+}
+
 .bs-strip-cell {
   border: 1pt solid #000000;
-  border-radius: 6pt;
-  padding: 6pt;
+  border-radius: 0.5em;
+  padding: 0.5em;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3pt;
+  gap: 0.25em;
   break-inside: avoid;
   min-width: 0;
 }
 
 .bs-strip-note {
   font-weight: 800;
-  font-size: 13pt;
+  font-size: 1.1em;
 }
 
 .bs-strip-keys {
-  font-size: 9pt;
+  font-size: 0.75em;
   font-weight: 600;
   text-align: center;
 }
 
+/* Key names chart at the bottom of the sheet */
+.bs-strip-keychart {
+  margin-top: 0.8em;
+  border: 1pt solid #000000;
+  border-radius: 0.5em;
+  padding: 0.5em 0.8em 0.7em;
+  break-inside: avoid;
+}
+
+.bs-strip-keychart h2 {
+  font-size: 1.1em;
+  margin: 0 0 0.3em;
+}
+
+/* The labelled map on the left (clarinet, sax), the list beside it */
+.bs-kc-body {
+  display: flex;
+  gap: 1em;
+  align-items: flex-start;
+}
+
+.bs-kc-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bs-kc-map svg {
+  display: block;
+  height: 19em;
+  width: auto;
+}
+
+.bs-kc-group h3 {
+  font-size: 0.83em;
+  margin: 0.4em 0 0.2em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bs-kc-items {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.15em 1em;
+  font-size: 0.8em;
+}
+
+.bs-kc-code {
+  display: inline-block;
+  min-width: 2.6em;
+  padding: 0 0.3em;
+  border: 1pt solid #a7b0c3;
+  border-radius: 0.3em;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-weight: 650;
+  font-size: 0.9em;
+  text-align: center;
+}
+
 .bs-strip-tip {
-  font-size: 9pt;
+  font-size: 0.75em;
   font-style: italic;
   text-align: center;
 }
@@ -889,6 +1010,12 @@
   .bs-root .bs-top-right {
     margin-left: 0;
   }
+}
+
+/* In an app window, Scales fits the window exactly and its two sides scroll on their own, so the window's
+   own area never scrolls sideways (that shifted the whole view and hid one edge after a resize). */
+.wg-host:has(> .bs-root) {
+  overflow: hidden;
 }
 
 /* Print Stand Strip opens in the worksheet builder's print window (ws-builder.css, ws-print.css), on top of

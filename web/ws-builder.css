@@ -12,6 +12,16 @@
 .wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
 .wb-title { flex: 1 1 240px; min-width: 0; font-size: 20px; font-weight: 700; padding: 8px 12px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); }
 .wb-count { color: var(--e-muted); font-size: 14px; }
+/* Save: blue with a dot while there are unsaved changes; quiet "Saved" (with its icon) once everything is saved. */
+.ws-btn.wb-save { display: inline-flex; align-items: center; gap: 6px; position: relative; font-weight: 600; }
+.ws-btn.wb-save[aria-disabled="true"] { color: var(--e-muted); cursor: default; }
+.ws-btn.wb-save.dirty { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.wb-save-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--e-bad); border: 2px solid var(--e-bg); }
+/* "Save changes?" before closing or opening another worksheet */
+.wb-ask { z-index: 20; align-items: center; }
+.wb-ask-box { max-width: 420px; }
+.wb-ask-box h3 { margin: 4px 0 6px; }
+.wb-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .wb-msg { min-height: 1.4em; margin-bottom: 8px; font-size: 14px; color: var(--e-muted); }
 .wb-msg.bad { color: var(--e-bad); font-weight: 600; }
 .wb-cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
