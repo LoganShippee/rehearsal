@@ -1132,6 +1132,105 @@
         responseType: 'blob',
       });
     },
+
+    async recordActivity(payload, opts = {}) {
+      try {
+        const VALID = new Set([
+          'band_scales', 'vocab_games', 'sight_reading', 'rhythm_rush',
+          'solfege_rocket', 'practice_track', 'assignment', 'worksheet',
+        ]);
+        const tool = String(payload?.tool || '').trim();
+        if (!VALID.has(tool)) return { ok: false, silent: true };
+        const detail = String(payload?.detail || '').trim().slice(0, 80);
+        const rawDelta = Math.round(Number(payload?.deltaSec || 0));
+        const deltaSec = Number.isFinite(rawDelta) ? Math.max(0, Math.min(180, rawDelta)) : 0;
+        const isOpen = !!payload?.isOpen;
+        const reqSessionId = payload?.sessionId ? String(payload.sessionId) : '';
+
+        if (!isDemoMode()) {
+          const tok = getToken();
+          if (!tok) return { ok: false, silent: true };
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return { ok: false, silent: true };
+          }
+          const body = { tool, detail, deltaSec, isOpen };
+          if (reqSessionId) body.sessionId = reqSessionId;
+          const res = await fetch(`${getApiBase()}/api/student/activity`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${tok}`,
+            },
+            body: JSON.stringify(body),
+            keepalive: !!opts?.keepalive,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.ok === false) return { ok: false, silent: true };
+          return { ok: true, sessionId: data.sessionId || reqSessionId || null };
+        }
+
+        if (isDemoOffline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          return { ok: false, silent: true };
+        }
+        const db = loadDemoDb();
+        const isGuest = getToken() === DEMO_GUEST_TOKEN;
+        const auth = isGuest ? null : demoAuthStudent(db);
+        if (!isGuest && !auth) return { ok: false, silent: true };
+
+        const now = Date.now();
+        const classId = db.cls?.id || 'cls_demo_1';
+        const studentId = isGuest ? null : auth.stu.id;
+        db.activity ||= [];
+
+        const upsertRow = (list, existingId) => {
+          const cutoff = now - 30 * 60 * 1000;
+          let row = existingId
+            ? list.find(r => r.id === existingId && r.classId === classId && r.studentId === studentId && !!r.isGuest === isGuest && r.tool === tool && r.lastSeenAt >= cutoff)
+            : null;
+          if (row) {
+            row.lastSeenAt = now;
+            row.durationSec = Math.min(Number(row.durationSec || 0) + deltaSec, 14400);
+            if (isOpen) row.opens = Number(row.opens || 0) + 1;
+            if (detail) row.detail = detail;
+            return row.id;
+          }
+          const id = existingId || ('act_' + Math.random().toString(36).slice(2, 12));
+          list.push({
+            id,
+            classId,
+            studentId,
+            isGuest: isGuest ? 1 : 0,
+            tool,
+            detail,
+            startedAt: now,
+            lastSeenAt: now,
+            durationSec: deltaSec,
+            opens: isOpen ? 1 : 0,
+          });
+          return id;
+        };
+
+        const sessionId = upsertRow(db.activity, reqSessionId);
+        saveDemoDb();
+
+        // Best-effort sync to teacher demo DB if present on the same origin
+        try {
+          const rawTeacher = localStorage.getItem('rehearsal-hw-teacher-demo-v1');
+          if (rawTeacher) {
+            const tdb = JSON.parse(rawTeacher);
+            if (tdb && Array.isArray(tdb.classes)) {
+              tdb.activity ||= [];
+              upsertRow(tdb.activity, sessionId);
+              localStorage.setItem('rehearsal-hw-teacher-demo-v1', JSON.stringify(tdb));
+            }
+          }
+        } catch { }
+
+        return { ok: true, sessionId };
+      } catch {
+        return { ok: false, silent: true };
+      }
+    },
   };
 
   window.HW_API = HW_API;

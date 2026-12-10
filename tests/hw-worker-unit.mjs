@@ -1851,6 +1851,235 @@ async function main() {
     }
   }
 
+  // --- Student activity tracking (POST /api/student/activity & GET /api/classes/:classId/activity)
+  {
+    const actMod = await import('../tools/hw-worker/src/activity.js');
+    assert(typeof actMod.handleStudentActivityPing === 'function', 'activity.js exports handleStudentActivityPing');
+    assert(typeof actMod.handleClassActivity === 'function', 'activity.js exports handleClassActivity');
+    assert(actMod.VALID_TOOLS instanceof Set && actMod.VALID_TOOLS.size === 8, 'activity.js exports 8 VALID_TOOLS');
+
+    const guestMod = await import('../tools/hw-worker/src/guest.js');
+    const DAY = utilMod.DAY_MS;
+    let fakeNow = 1_800_000_000_000;
+    const pepper = 'act-test-pepper';
+    const envCrypto = { SESSION_PEPPER: pepper };
+
+    const tokT1 = 'act_teacher_1';
+    const tokT2 = 'act_teacher_2';
+    const tokS1 = 'act_stu_1';
+    const tokS2 = 'act_stu_2';
+    const tokTestStu = 'act_stu_test';
+    const hashes = {};
+    for (const t of [tokT1, tokT2, tokS1, tokS2, tokTestStu]) {
+      hashes[t] = await cryptoMod.hashSessionToken(t, envCrypto);
+    }
+
+    const teachers = [
+      { id: 'tch_1', email: 't1@school.edu', plan_status: 'active', trial_ends_at: fakeNow + DAY },
+      { id: 'tch_2', email: 't2@school.edu', plan_status: 'active', trial_ends_at: fakeNow + DAY },
+    ];
+    const teacherSessions = [
+      { id: 'ts_1', teacher_id: 'tch_1', token_hash: hashes[tokT1], ephemeral: 0, expires_at: fakeNow + DAY, revoked_at: null },
+      { id: 'ts_2', teacher_id: 'tch_2', token_hash: hashes[tokT2], ephemeral: 0, expires_at: fakeNow + DAY, revoked_at: null },
+    ];
+    const classes = [
+      { id: 'cls_1', teacher_id: 'tch_1', name: 'Wind Ensemble', join_code: 'WND-234', archived_at: null, guest_seat_cap: 40, game_hours: null },
+    ];
+    const students = [
+      { id: 'stu_1', class_id: 'cls_1', display_name: 'Alice', part: 'Flute', is_test: 0, archived_at: null },
+      { id: 'stu_2', class_id: 'cls_1', display_name: 'Bob', part: 'Trumpet', is_test: 0, archived_at: null },
+      { id: 'stu_3', class_id: 'cls_1', display_name: 'Cara', part: 'Clarinet', is_test: 0, archived_at: null },
+      { id: 'stu_test', class_id: 'cls_1', display_name: 'Test Student', part: '', is_test: 1, archived_at: null },
+    ];
+    const studentSessions = [
+      { id: 'ss_1', student_id: 'stu_1', class_id: 'cls_1', token_hash: hashes[tokS1], auth_method: 'code', expires_at: fakeNow + DAY, revoked_at: null },
+      { id: 'ss_2', student_id: 'stu_2', class_id: 'cls_1', token_hash: hashes[tokS2], auth_method: 'code', expires_at: fakeNow + DAY, revoked_at: null },
+      { id: 'ss_t', student_id: 'stu_test', class_id: 'cls_1', token_hash: hashes[tokTestStu], auth_method: 'code', expires_at: fakeNow + DAY, revoked_at: null },
+    ];
+    const activityRows = [];
+
+    const db = {
+      prepare(sql) {
+        const q = sql.replace(/\s+/g, ' ').trim();
+        let p = [];
+        const stmt = {
+          bind(...a) { p = a; return stmt; },
+          async first() {
+            if (q.includes('FROM teacher_sessions s JOIN teachers t')) {
+              const s = teacherSessions.find(x => x.token_hash === p[0] && !x.revoked_at && x.expires_at > p[1]);
+              if (!s) return null;
+              const t = teachers.find(x => x.id === s.teacher_id);
+              return t ? { ...t, session_id: s.id, ephemeral: s.ephemeral, expires_at: s.expires_at } : null;
+            }
+            if (q.includes('FROM student_sessions ss JOIN students st')) {
+              const s = studentSessions.find(x => x.token_hash === p[0] && !x.revoked_at && x.expires_at > p[1]);
+              if (!s) return null;
+              const st = students.find(x => x.id === s.student_id);
+              const cls = classes.find(c => c.id === s.class_id);
+              if (!st || !cls) return null;
+              return {
+                session_id: s.id, auth_method: s.auth_method, expires_at: s.expires_at,
+                student_id: st.id, class_id: st.class_id, display_name: st.display_name,
+                part: st.part, google_sub: null, student_archived: st.archived_at,
+                class_name: cls.name, join_code: cls.join_code, teacher_id: cls.teacher_id,
+                class_archived: cls.archived_at, game_hours: cls.game_hours,
+              };
+            }
+            if (q.startsWith('SELECT * FROM classes WHERE id = ? AND archived_at IS NULL')) {
+              return classes.find(c => c.id === p[0] && !c.archived_at) || null;
+            }
+            if (q.startsWith('SELECT * FROM classes WHERE id = ? AND teacher_id = ?')) {
+              return classes.find(c => c.id === p[0] && c.teacher_id === p[1]) || null;
+            }
+            if (q.includes('FROM student_activity WHERE id = ? AND class_id = ? AND student_id IS NULL AND is_guest = 1')) {
+              const [id, cid, tool, cutoff] = p;
+              return activityRows.find(r => r.id === id && r.class_id === cid && r.student_id === null && r.is_guest === 1 && r.tool === tool && r.last_seen_at >= cutoff) || null;
+            }
+            if (q.includes('FROM student_activity WHERE id = ? AND class_id = ? AND student_id = ? AND is_guest = 0')) {
+              const [id, cid, sid, tool, cutoff] = p;
+              return activityRows.find(r => r.id === id && r.class_id === cid && r.student_id === sid && r.is_guest === 0 && r.tool === tool && r.last_seen_at >= cutoff) || null;
+            }
+            return null;
+          },
+          async all() {
+            if (q.startsWith('SELECT id, display_name FROM students WHERE class_id = ?')) {
+              return {
+                results: students
+                  .filter(s => s.class_id === p[0] && s.archived_at === null && s.is_test === 0)
+                  .sort((a, b) => a.display_name.toLowerCase().localeCompare(b.display_name.toLowerCase())),
+              };
+            }
+            if (q.includes('FROM student_activity WHERE class_id = ? AND last_seen_at >= ?')) {
+              return {
+                results: activityRows
+                  .filter(r => r.class_id === p[0] && r.last_seen_at >= p[1])
+                  .sort((a, b) => b.last_seen_at - a.last_seen_at),
+              };
+            }
+            return { results: [] };
+          },
+          async run() {
+            if (q.startsWith('INSERT INTO student_activity')) {
+              const [id, class_id, student_id, is_guest, tool, detail, started_at, last_seen_at, duration_sec] = p;
+              activityRows.push({ id, class_id, student_id, is_guest, tool, detail, started_at, last_seen_at, duration_sec, opens: 1 });
+            } else if (q.startsWith('UPDATE student_activity')) {
+              const [last_seen_at, deltaSec, maxDur, isOpen, detail, id] = p;
+              const row = activityRows.find(r => r.id === id);
+              if (row) {
+                row.last_seen_at = last_seen_at;
+                row.duration_sec = Math.min(row.duration_sec + deltaSec, maxDur);
+                row.opens += isOpen;
+                row.detail = detail;
+              }
+            }
+            return { meta: { changes: 1 } };
+          },
+        };
+        return stmt;
+      },
+    };
+
+    const env = { DB: db, SESSION_PEPPER: pepper, APP_ORIGINS: '*', __now: () => fakeNow };
+    const call = (method, path, token, json) => {
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (json !== undefined) headers['content-type'] = 'application/json';
+      return indexMod.default.fetch(
+        new Request(`https://hw.example.com${path}`, { method, headers, body: json !== undefined ? JSON.stringify(json) : undefined }),
+        env,
+        {}
+      );
+    };
+
+    // Auth & tool validation
+    assertEq((await call('POST', '/api/student/activity', null, { tool: 'band_scales' })).status, 401, 'Activity ping requires auth');
+    assertEq((await call('POST', '/api/student/activity', tokS1, { tool: 'bad_tool' })).status, 400, 'Activity ping rejects unknown tool');
+
+    // First student ping inserts new act_ row, trims detail to 80 chars, clamps deltaSec to 0..180
+    const longDetail = 'A'.repeat(95);
+    const p1 = await call('POST', '/api/student/activity', tokS1, { tool: 'band_scales', detail: longDetail, deltaSec: 999, isOpen: true });
+    assertEq(p1.status, 200, 'Signed-in student activity ping succeeds');
+    const b1 = await p1.json();
+    assert(b1.ok && typeof b1.sessionId === 'string' && b1.sessionId.startsWith('act_'), 'Returns generated act_ sessionId');
+    assertEq(activityRows.length, 1, 'Creates 1 activity row');
+    assertEq(activityRows[0].detail.length, 80, 'Trims detail to max 80 chars');
+    assertEq(activityRows[0].duration_sec, 180, 'Clamps deltaSec to max 180');
+    assertEq(activityRows[0].opens, 1, 'Initial row starts with opens=1');
+
+    // Heartbeat within 30 min merges into same sessionId; keeps existing detail when new detail empty; does not increment opens unless isOpen=true
+    fakeNow += 60 * 1000;
+    const p2 = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: '', deltaSec: 60 });
+    assertEq(p2.status, 200, 'Heartbeat ping merges cleanly');
+    assertEq((await p2.json()).sessionId, b1.sessionId, 'Returns same sessionId within 30 min');
+    assertEq(activityRows.length, 1, 'Still 1 activity row after heartbeat');
+    assertEq(activityRows[0].duration_sec, 240, 'Accumulates durationSec');
+    assertEq(activityRows[0].opens, 1, 'Does not increment opens when isOpen is false');
+    assertEq(activityRows[0].detail.length, 80, 'Preserves existing detail when ping detail is empty');
+
+    // Re-open within 30 min increments opens and updates non-empty detail; caps duration at 14400
+    activityRows[0].duration_sec = 14350;
+    const p3 = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: 'Concert Bb', deltaSec: 120, isOpen: true });
+    assertEq((await p3.json()).sessionId, b1.sessionId, 'Merges re-open within 30 min');
+    assertEq(activityRows[0].opens, 2, 'Increments opens when isOpen=true');
+    assertEq(activityRows[0].duration_sec, 14400, 'Caps session duration at 14400s');
+    assertEq(activityRows[0].detail, 'Concert Bb', 'Updates detail when non-empty');
+
+    // Ping with another student's sessionId, different tool, or >30 min gap starts a new row
+    const pOther = await call('POST', '/api/student/activity', tokS2, { sessionId: b1.sessionId, tool: 'band_scales', deltaSec: -5 });
+    assert((await pOther.json()).sessionId !== b1.sessionId, 'Cannot merge into another student sessionId');
+    assertEq(activityRows[1].duration_sec, 0, 'Clamps negative deltaSec to 0');
+
+    fakeNow += 31 * 60 * 1000;
+    const pStale = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: 'Concert F', deltaSec: 45, isOpen: true });
+    assert((await pStale.json()).sessionId !== b1.sessionId, 'Starts new sessionId after 30 min gap');
+
+    // Test Student activity is recorded (so Test Student can ping) and later excluded from teacher stats
+    const pTest = await call('POST', '/api/student/activity', tokTestStu, { tool: 'worksheet', detail: 'Test WS', deltaSec: 60, isOpen: true });
+    assertEq(pTest.status, 200, 'Test Student ping succeeds');
+
+    // Guest token ping & merge
+    const guestTok = await guestMod.signGuestToken(env, { classId: 'cls_1', joinCode: 'WND-234', devHash: 'dev_1', expiresAt: fakeNow + DAY });
+    const g1 = await call('POST', '/api/student/activity', guestTok, { tool: 'vocab_games', detail: 'Dynamics', deltaSec: 50, isOpen: true });
+    assertEq(g1.status, 200, 'Guest token activity ping succeeds');
+    const gb1 = await g1.json();
+    const g2 = await call('POST', '/api/student/activity', guestTok, { sessionId: gb1.sessionId, tool: 'vocab_games', deltaSec: 40 });
+    assertEq((await g2.json()).sessionId, gb1.sessionId, 'Guest heartbeat merges into same sessionId');
+
+    // Teacher activity query auth & isolation
+    assertEq((await call('GET', '/api/classes/cls_1/activity', tokS1)).status, 401, 'Student cannot view class activity');
+    assertEq((await call('GET', '/api/classes/cls_1/activity', tokT2)).status, 404, 'Other teacher cannot view class activity');
+
+    // Teacher activity aggregation + days clamping + is_test=1 exclusion
+    const resAct = await call('GET', '/api/classes/cls_1/activity?days=999', tokT1);
+    assertEq(resAct.status, 200, 'Owning teacher fetches class activity');
+    const actBody = await resAct.json();
+    assertEq(actBody.ok, true, 'Activity response ok=true');
+    assertEq(actBody.classId, 'cls_1', 'Activity response classId');
+    assertEq(actBody.windowDays, 90, 'Clamps days to max 90');
+    assertEq(actBody.summary.rosterCount, 3, 'Excludes Test Student from rosterCount');
+    assertEq(actBody.summary.activeStudentCount, 2, 'Counts active non-test students');
+    assertEq(actBody.summary.inactiveStudentCount, 1, 'Counts inactive non-test students');
+    assertEq(actBody.summary.guestOpens, 1, 'Tracks guestOpens');
+    assertEq(actBody.summary.guestDurationSec, 90, 'Tracks guestDurationSec');
+    assertEq(actBody.summary.totalOpens, 5, 'Excludes Test Student from totalOpens (3 Alice + 1 Bob + 1 Guest)');
+    assertEq(actBody.summary.totalDurationSec, 14400 + 45 + 0 + 90, 'Excludes Test Student from totalDurationSec');
+    assertEq(actBody.summary.topTool, 'band_scales', 'Computes topTool');
+    assertEq(actBody.activeNow.length, 1, 'Only Alice is within 5-minute activeNow window (Bob was >31m ago, guest & test excluded)');
+    assertEq(actBody.activeNow[0].studentId, 'stu_1', 'activeNow reports Alice');
+    assertEq(actBody.activeNow[0].detail, 'Concert F', 'activeNow includes latest detail');
+    assertEq(actBody.byStudent.length, 3, 'byStudent includes all 3 non-test roster students');
+    const cara = actBody.byStudent.find(s => s.studentId === 'stu_3');
+    assertEq(cara.totalOpens, 0, 'Inactive student Cara has totalOpens=0');
+    assertEq(cara.lastSeenAt, null, 'Inactive student Cara has lastSeenAt=null');
+    assertEq(actBody.byTool.length, 8, 'byTool includes all 8 tools');
+    const vocabTool = actBody.byTool.find(t => t.tool === 'vocab_games');
+    assertEq(vocabTool.guestOpens, 1, 'byTool tracks guestOpens per tool');
+    assertEq(vocabTool.uniqueStudents, 0, 'byTool does not count guests in uniqueStudents');
+
+    const resDayClamp = await call('GET', '/api/classes/cls_1/activity?days=0', tokT1);
+    assertEq((await resDayClamp.json()).windowDays, 1, 'Clamps days=0 to min 1');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

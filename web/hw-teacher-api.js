@@ -337,6 +337,7 @@
       assignmentsByClass: {},
       gradebookByClass: {},
       submissionsByAsgn: {},
+      activityByClass: {},
     };
   }
 
@@ -354,6 +355,7 @@
         assignmentsByClass: parsed.assignmentsByClass || {},
         gradebookByClass: parsed.gradebookByClass || {},
         submissionsByAsgn: parsed.submissionsByAsgn || {},
+        activityByClass: parsed.activityByClass || {},
       };
     } catch {
       return emptyCache();
@@ -1219,6 +1221,27 @@
             assignments: clone(entry.assignments),
             students: clone(entry.students),
           };
+        }
+      }
+      return res;
+    },
+
+    async getClassActivity(classId, days = 7) {
+      const d = Math.max(1, Math.min(90, Math.round(Number(days || 7))));
+      if (isDemoMode()) return demo.getClassActivity(classId, d);
+      const res = await liveFetch(`/api/classes/${encodeURIComponent(classId)}/activity?days=${d}`);
+      const cacheKey = `${classId}:${d}`;
+      if (res.ok) {
+        const cache = loadCache();
+        cache.activityByClass[cacheKey] = { ...res, updatedAt: Date.now() };
+        saveCache(cache);
+        return res;
+      }
+      if (res.networkError || res.offline) {
+        const cache = loadCache();
+        const entry = cache.activityByClass?.[cacheKey];
+        if (entry) {
+          return { ...clone(entry), fromCache: true, offline: true };
         }
       }
       return res;

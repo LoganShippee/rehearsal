@@ -20,6 +20,8 @@ const DOCK_ITEMS = {
   rec: { icon: 'ico:mic', label: 'Recorder', act: 'wm-rec', on: () => winList().some(w => w.kind === 'rec') || REC.state === 'rec' },
   piano: { icon: 'ico:piano', label: 'Piano', act: 'wm-piano', on: () => winList().some(w => w.kind === 'piano') },
   solboard: { icon: 'ico:ladder', label: 'Solfege board', act: 'wm-solboard', on: () => winList().some(w => w.kind === 'solboard') },
+  bandscales: { icon: 'ico:bandscales', label: 'Scales', act: 'wm-bandscales', on: () => winList().some(w => w.kind === 'bandscales') },
+  games: { icon: 'ico:games', label: 'Games & review', act: 'games-menu', on: () => !!P.gamesMenu },
   score: { icon: 'ico:score', label: 'Score practice', act: 'wm-score', on: () => winList().some(w => w.kind === 'score') },
   clip: { icon: 'ico:clip', label: 'Copy/paste', act: 'clip-open', on: () => !!P.clipOpen },
   window: { icon: 'ico:plus', label: 'Open', act: 'win-menu', on: () => P.winMenu },
@@ -31,15 +33,15 @@ const DOCK_ITEMS = {
   sep1: { sep: true, label: '— divider —' }, sep2: { sep: true, label: '— divider —' }, sep3: { sep: true, label: '— divider —' },
 };
 // Tools that ＋ Open always lists: on the bar or off, never repeated in ⋯ (unless they don't fit on the bar)
-const DOCK_LAUNCHERS = ['sight', 'score', 'tuner', 'metro', 'cal', 'prog', 'rec', 'yt', 'piano', 'solboard'];
+const DOCK_LAUNCHERS = ['sight', 'score', 'tuner', 'metro', 'cal', 'prog', 'rec', 'yt', 'piano', 'solboard', 'bandscales', 'games'];
 const DOCK_GROUP = { tile: 'screen', fullscreen: 'screen', classpick: 'screen', editmode: 'cls', clip: 'cls', edit: 'setup' };
 const DOCK_DEFAULT = ['timer', 'annotate', 'board', 'sep1', 'tuner', 'metro', 'rec', 'piano', 'window', 'sep2', 'classpick', 'sep3', 'edit', 'editmode'];
 function dockCfg() {
   const d = (S.settings.dock ||= {});
   d.order ||= [...DOCK_DEFAULT];
-  d.hidden ||= ['sight', 'score', 'cal', 'prog', 'yt', 'solboard'];
+  d.hidden ||= ['sight', 'score', 'cal', 'prog', 'yt', 'solboard', 'bandscales', 'games'];
   d.inOpen ||= ['points', 'noise', 'random', 'signal', 'clip', 'tile', 'fullscreen']; // extra toolbar buttons placed in ＋ Open
-  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id) && ['cal', 'prog', 'rec', 'yt', 'piano', 'solboard'].includes(id) && !d.hidden.includes(id)) d.hidden.push(id);   // new tools start in ＋ Open
+  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id) && ['cal', 'prog', 'rec', 'yt', 'piano', 'solboard', 'bandscales', 'games'].includes(id) && !d.hidden.includes(id)) d.hidden.push(id);   // new tools start in ＋ Open
   for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id)) { const at = id === 'editmode' && d.order.includes('edit') ? d.order.indexOf('edit') : d.order.length; d.order.splice(at, 0, id); }   // new tools appear at the end
   if (Array.isArray(d.menu) && d.menu.length) {
     for (const id of d.menu) {
@@ -79,6 +81,7 @@ function renderDock() {
   placeDock();
   fitDock();
   if (P.dockMore) renderDockMore();
+  if (P.gamesMenu) renderGamesMenu();
 }
 function dockClassPick(id = 'classpick') {
   const list = P.tourSampleCls && !S.classes.some(c => c.id === P.tourSampleCls.id) ? [P.tourSampleCls, ...S.classes] : S.classes;
@@ -148,7 +151,34 @@ function renderDockMore() {
 }
 document.addEventListener('pointerdown', e => {
   if (P.dockMore && !e.target.closest('#dock-more-menu, #p-dock .dock-more')) { P.dockMore = false; renderDockMore(); renderDock(); }
+  if (P.gamesMenu && !e.target.closest('#games-menu, [data-action="games-menu"]')) { P.gamesMenu = false; renderGamesMenu(); renderDock(); }
 });
+/** Floating Games & review launcher popover anchored near the Games & review toolbar button. */
+function renderGamesMenu() {
+  $('#games-menu')?.remove();
+  if (!P.gamesMenu) return;
+  const btn = $('#p-dock [data-action="games-menu"]');
+  const anchor = (btn && btn.offsetWidth) ? btn : $('#p-dock .dock-more');
+  if (!anchor) return;
+  const m = document.createElement('div'); m.id = 'games-menu'; m.className = 'dock-more-menu';
+  const item = (act, icon, label, on = false) =>
+    `<button class="dm-item ${on ? 'on' : ''}" data-action="${act}"><span class="i">${IC(icon)}</span>${label}</button>`;
+  m.innerHTML = `<div class="dm-head">Games &amp; review</div>`
+    + item('wm-vocabgames', 'ico:vocab', 'Vocab games', winList().some(w => w.kind === 'vocabgames'))
+    + (IS_NATIVE ? '' : item('wm-rush', 'ico:rush', 'Rhythm Rush', winList().some(w => w.kind === 'rush' || w.kind === 'dash'))
+      + item('wm-rocket', 'ico:rocket', 'Solfege Rocket', winList().some(w => w.kind === 'rocket')))
+    + item('wm-theory', 'ico:book', 'Theory practice', winList().some(w => w.kind === 'theory'));
+  $('#present').appendChild(m);
+  const r = anchor.getBoundingClientRect(), vert = $('#p-dock')?.classList.contains('vertical');
+  if (vert) {
+    m.style.left = (r.left < innerWidth / 2 ? r.right + 8 : r.left - m.offsetWidth - 8) + 'px';
+    m.style.top = clamp(r.top + r.height / 2 - m.offsetHeight / 2, 8, innerHeight - m.offsetHeight - 8) + 'px';
+  } else {
+    m.style.left = clamp(r.left + r.width / 2 - m.offsetWidth / 2, 8, innerWidth - m.offsetWidth - 8) + 'px';
+    m.style.top = clamp(r.top < innerHeight / 2 ? r.bottom + 8 : r.top - m.offsetHeight - 8, 8, innerHeight - m.offsetHeight - 8) + 'px';
+  }
+  m.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(() => { P.gamesMenu = false; renderGamesMenu(); renderDock(); }); });
+}
 /** Put the toolbar where it was left: tucked into the header, or floating (horizontal / vertical). */
 function applyDockLook() {
   const d = $('#p-dock'); if (!d) return;

@@ -947,12 +947,16 @@ function stopAllPresentAudio(opts = {}) {
       if (typeof MU_TUNER !== 'undefined' && MU_TUNER.id && root.querySelector(`[data-mu-win="${MU_TUNER.id}"]`) && typeof muTunerStop === 'function') muTunerStop();
       if (typeof MU_DRONE !== 'undefined' && MU_DRONE.id && root.querySelector(`[data-mu-win="${MU_DRONE.id}"]`) && typeof muDroneStop === 'function') muDroneStop(0);
       if (typeof PIANO_SEQ !== 'undefined' && PIANO_SEQ.host && root.contains(PIANO_SEQ.host) && typeof pianoSeqStop === 'function') pianoSeqStop();
+      if (root.querySelector('[data-wg="bandscales"]') && typeof BAND_SCALES !== 'undefined') BAND_SCALES.stopAll();
+      if (root.querySelector('[data-wg="vocabgames"]') && typeof VOCAB_GAMES !== 'undefined') VOCAB_GAMES.stopAll();
     }
   } else if (opts.closing) {
     const c = opts.closing, r = winRes(c);
     if (c.kind === 'rec') { closePlayer(); if (REC.meter) recMeter(false); }
     if (c.kind === 'files' || (c.kind === 'res' && r?.filesBrowser)) fbStopAudio();
     if ((c.kind === 'piano' || r?.widget?.kind === 'piano') && typeof pianoSeqStop === 'function') pianoSeqStop();
+    if ((c.kind === 'bandscales' || r?.widget?.kind === 'bandscales') && typeof BAND_SCALES !== 'undefined') BAND_SCALES.stopAll();
+    if ((c.kind === 'vocabgames' || r?.widget?.kind === 'vocabgames') && typeof VOCAB_GAMES !== 'undefined') VOCAB_GAMES.stopAll();
     if ((c.kind === 'metro' || r?.music?.kind === 'metro') && typeof metStop === 'function') metStop();
     if ((c.kind === 'tuner' || r?.music?.kind === 'tuner')) {
       if (typeof muTunerStop === 'function') muTunerStop();
@@ -971,6 +975,9 @@ function stopAllPresentAudio(opts = {}) {
     if (opts.keepReview && REC.state === 'review') PLAY.au?.pause();
     else closePlayer();
     fbStopAudio();
+    if (typeof BAND_AUDIO !== 'undefined') BAND_AUDIO.stopAll();
+    if (typeof BAND_SCALES !== 'undefined') BAND_SCALES.stopAll();
+    if (typeof VOCAB_GAMES !== 'undefined') VOCAB_GAMES.stopAll();
   }
   root?.querySelectorAll('.aud-host, .aud-player').forEach(el => { try { el.__audCleanup?.(); } catch { } });
 }
@@ -983,7 +990,7 @@ function onClassSwitched() {
 }
 function go(view) {
   if (VIEW === 'present' && view !== 'present') { saveInk(); undockStageApp(false); stopAllPresentAudio({ keepReview: true }); }
-  VIEW = view; P.dockNear = Date.now(); P.winMenu = false; P.webModeMenu = null; $('#web-mode-menu')?.remove(); P.clipOpen = false; $('#clip-panel')?.remove(); P.iconsOpen = false; $('#icons-panel')?.remove(); P.sideCfgOpen = false; $('#side-cfg-panel')?.remove();
+  VIEW = view; P.dockNear = Date.now(); P.winMenu = false; P.gamesMenu = false; $('#games-menu')?.remove(); P.webModeMenu = null; $('#web-mode-menu')?.remove(); P.clipOpen = false; $('#clip-panel')?.remove(); P.iconsOpen = false; $('#icons-panel')?.remove(); P.sideCfgOpen = false; $('#side-cfg-panel')?.remove();
   if (view === 'present') { P.layoutKey = P.sideKey = P.stageKey = ''; } else { document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff'); }
   render();
 }
@@ -1213,7 +1220,7 @@ function tick() {
   if (P.sideCfgOpen && ((ctx.mode === 'class' ? ctx.cls?.id : null) || null) !== P.sideCfgFor) renderSideCfg();
   // auto-hide dock & cursor
   const hideAfter = S.settings.hideDockAfter ?? 0, since = Date.now() - P.lastMove;
-  const anyTool = Object.keys(P.tools).length || P.ink.on || P.winMenu || WIN.drag || P.dockCustom || P.dockMore || DOCKDRAG || P.editMode || P.iconsOpen || P.sideCfgOpen || P.tour != null;
+  const anyTool = Object.keys(P.tools).length || P.ink.on || P.winMenu || WIN.drag || P.dockCustom || P.dockMore || P.gamesMenu || DOCKDRAG || P.editMode || P.iconsOpen || P.sideCfgOpen || P.tour != null;
   $('#p-dock').classList.toggle('hidden', hideAfter > 0 && Date.now() - (P.dockNear || 0) > hideAfter * 1000 && !anyTool);
   root.classList.toggle('hide-cursor', since > 3000 && !anyTool);
   if (!!P.music !== !!$('#p-dock [data-action="music-stop"]') || !!FB_AUDIO !== !!$('#p-dock [data-action="fb-audio-stop"]')) renderDock();
@@ -1495,6 +1502,7 @@ function winTitle(w) {
   if (w.kind === 'sight') return 'Sight reading';
   if (w.kind === 'rush' || w.kind === 'dash') return 'Rhythm Rush';
   if (w.kind === 'rocket') return 'Solfege Rocket';
+  if (w.kind === 'theory') return 'Theory practice';
   if (w.kind === 'score') return (w.score?.name || S.files[w.score?.fileId]?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
   if (w.kind === 'scan') return 'Scan & fix';
   if (w.kind === 'tuner') return 'Tuner & drone';
@@ -1521,8 +1529,9 @@ function winIcon(w) {
 function winIcon0(w) {
   if (w.icon) return w.icon;
   if (w.kind === 'sight') return 'ico:sight';
-  if (w.kind === 'rush' || w.kind === 'dash') return 'ico:sight';
-  if (w.kind === 'rocket') return 'ico:sight';
+  if (w.kind === 'rush' || w.kind === 'dash') return 'ico:rush';
+  if (w.kind === 'rocket') return 'ico:rocket';
+  if (w.kind === 'theory') return 'ico:book';
   if (w.kind === 'score') return 'ico:score';
   if (w.kind === 'scan') return 'ico:scan';
   if (w.kind === 'tuner') return 'ico:tuner';
@@ -1619,6 +1628,7 @@ function winBodyHTML(w) {
   if (IS_NATIVE && (w.kind === 'rush' || w.kind === 'dash' || w.kind === 'rocket')) return `<div style="display:grid;place-items:center;height:100%;padding:20px;text-align:center"><div><p>${esc(winTitle(w))} now plays in the web version, where it runs best.</p><button class="btn" data-action="open-external" data-url="https://app.rehearsalmusic.com/${w.kind === 'rocket' ? 'gate-singer' : 'rhythm-rush'}.html">Open in browser</button></div></div>`;
   if (w.kind === 'rush' || w.kind === 'dash') return `<iframe class="rush-frame" src="rhythm-rush.html" style="width:100%;height:100%;border:0;display:block;background:#0d111d" allow="autoplay"></iframe>`;
   if (w.kind === 'rocket') return `<iframe class="rocket-frame" src="gate-singer.html" style="width:100%;height:100%;border:0;display:block;background:#0b1020" allow="microphone; autoplay"></iframe>`;
+  if (w.kind === 'theory') return `<iframe src="worksheet.html" style="width:100%;height:100%;border:0;display:block;background:#f7f8fb"></iframe>`;
   if (w.kind === 'score') return `<div class="score-host" data-score-win="${w.id}"></div>`;
   if (w.kind === 'scan') return `<div class="sf-host" data-scan-win="${w.id}"></div>`;
   if (w.kind === 'res' && winRes(w)?.score) return `<div class="score-host" data-score-res="${w.resId}"></div>`;
@@ -3026,6 +3036,11 @@ const A = {
   'wm-rec': () => { const ex = winList().find(w => w.kind === 'rec'); if (ex) return bringToFront(ex); addWindow({ kind: 'rec' }, { w: 0.42, h: 0.72 }); },
   'wm-piano': () => { window.__spaceTarget = 'piano'; const ex = winList().find(w => w.kind === 'piano'); if (ex) return bringToFront(ex); addWindow({ kind: 'piano' }, { w: 0.68, h: 0.74 }); },
   'wm-solboard': () => { const ex = winList().find(w => w.kind === 'solboard'); if (ex) return bringToFront(ex); addWindow({ kind: 'solboard' }, { w: 0.34, h: 0.84 }); },
+  'wm-bandscales': () => { const ex = winList().find(w => w.kind === 'bandscales'); if (ex) return bringToFront(ex); addWindow({ kind: 'bandscales' }, { w: 0.84, h: 0.86 }); },
+  'wm-vocabgames': () => { const ex = winList().find(w => w.kind === 'vocabgames'); if (ex) return bringToFront(ex); addWindow({ kind: 'vocabgames' }, { w: 0.78, h: 0.84 }); },
+  'games-menu': () => { P.gamesMenu = !P.gamesMenu; renderGamesMenu(); renderDock(); },
+  'wm-games': () => { P.gamesPick = !P.gamesPick; renderWinMenu(); },
+  'wm-theory': () => { const ex = winList().find(w => w.kind === 'theory'); if (ex) return bringToFront(ex); addWindow({ kind: 'theory' }, { w: 0.78, h: 0.84 }); },
   'side-prog-exp': () => { const c = context(now()).cls; if (!c) return; c.sideProgOpen = !c.sideProgOpen; save(); P.sideKey = ''; },
   'side-prog-chk': el => {
     const c = context(now()).cls, it = c?.progress?.find(i => i.id === el.dataset.iid), s = it?.steps?.find(x => x.id === el.dataset.sid); if (!s) return;
@@ -3566,6 +3581,7 @@ document.addEventListener('keydown', e => {
     if (P.tour != null) endTour();
     else if (P.winMenu) { P.winMenu = false; renderWinMenu(); renderDock(); }
     else if (P.dockMore) { P.dockMore = false; renderDockMore(); renderDock(); }
+    else if (P.gamesMenu) { P.gamesMenu = false; renderGamesMenu(); renderDock(); }
     else if (P.dockCustom) { P.dockCustom = false; renderDockCustom(); renderDock(); }
     else if (P.iconsOpen) { P.iconsOpen = false; renderIcons(); }
     else if (P.sideCfgOpen) { P.sideCfgOpen = false; renderSideCfg(); }
@@ -4472,7 +4488,7 @@ document.addEventListener('pointerdown', e => {
   if (P.snapFor && !e.target.closest('.snap-menu, [data-action="win-snap"]')) { P.snapFor = null; renderSnapMenu(); }
   if (BM.open && !e.target.closest('.bm-menu, [data-action="bm-folder"]')) { BM.open = null; renderBmMenu(); }
   if (P.dockCustom && !e.target.closest('.dock-custom, [data-action="dock-custom"]')) { P.dockCustom = false; renderDockCustom(); renderDock(); }
-  if (P.winMenu && !e.target.closest('.win-menu, [data-action="win-menu"]')) { P.winMenu = false; P.appPick = null; renderWinMenu(); renderDock(); }
+  if (P.winMenu && !e.target.closest('.win-menu, [data-action="win-menu"]')) { P.winMenu = false; P.appPick = null; P.gamesPick = false; renderWinMenu(); renderDock(); }
   const winEl = e.target.closest('.win'); if (!winEl) return;
   const w = findWin(winEl.dataset.win); if (!w) return;
   bringToFront(w);

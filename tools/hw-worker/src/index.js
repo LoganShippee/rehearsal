@@ -98,6 +98,7 @@ import { runDailyCleanup } from './cron.js';
 import { handleGuestJoin, handleGuestMe, isGuestToken, requireGuest } from './guest.js';
 import { handleGetTeacherData, handlePutTeacherData, handleStartTrial } from './teacherdata.js';
 import { handleDeleteTeacherAccount } from './account.js';
+import { handleClassActivity, handleStudentActivityPing } from './activity.js';
 
 function decodeSeg(seg) {
   try { return decodeURIComponent(seg); } catch { return seg; }
@@ -390,6 +391,10 @@ async function route(request, env) {
     const classId = decodeSeg(m[1]);
     return withTeacher(request, env, auth => handleExportGradebookCsv(request, env, auth, classId));
   }
+  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/activity$/))) {
+    const classId = decodeSeg(m[1]);
+    return withTeacher(request, env, auth => handleClassActivity(request, env, auth, classId));
+  }
 
   // ---------- Teacher Assignments & Score Media
   if ((m = path.match(/^\/api\/assignments\/([^/]+)$/))) {
@@ -429,6 +434,23 @@ async function route(request, env) {
   }
 
   // ---------- Student Portal, Attempt Starts & Submissions
+  if (method === 'POST' && path === '/api/student/activity') {
+    if (isGuestToken(getBearerToken(request))) {
+      const g = await requireGuest(request, env);
+      if (g.error) return g.error;
+      return handleStudentActivityPing(request, env, {
+        isGuest: true,
+        classId: g.guest.class_id,
+        studentId: null,
+      });
+    }
+    return withStudent(request, env, auth => handleStudentActivityPing(request, env, {
+      isGuest: false,
+      classId: auth.student.class_id,
+      studentId: auth.student.student_id,
+    }));
+  }
+
   if (method === 'GET' && path === '/api/student/assignments') {
     return withStudent(request, env, auth => handleStudentListAssignments(request, env, auth));
   }

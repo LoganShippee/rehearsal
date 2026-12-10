@@ -103,6 +103,16 @@ export async function runDailyCleanup(env) {
   ).bind(now - 7 * DAY_MS).run();
   testSubmissionsPurged += Number(wsTestRes?.meta?.changes || 0);
 
+  // 7b. Prune student_activity older than 180 days & Test Student activity older than 7 days
+  const actRes = await env.DB.prepare(
+    'DELETE FROM student_activity WHERE last_seen_at <= ?'
+  ).bind(now - 180 * DAY_MS).run();
+  const actTestRes = await env.DB.prepare(
+    `DELETE FROM student_activity
+     WHERE last_seen_at <= ? AND student_id IN (SELECT id FROM students WHERE is_test = 1)`
+  ).bind(now - 7 * DAY_MS).run();
+  const activityPurged = Number(actRes?.meta?.changes || 0) + Number(actTestRes?.meta?.changes || 0);
+
   // 8. Delete teachers whose trial or plan ended over a year ago (a few per day, with their files)
   const { teachersDeleted, r2ObjectsDeleted: lapsedR2Deleted } = await purgeLapsedTeachers(env, now);
 
@@ -111,6 +121,7 @@ export async function runDailyCleanup(env) {
     lapsedR2Deleted,
     audioScrubbed,
     testSubmissionsPurged,
+    activityPurged,
     authCodesPurged,
     handoffsPurged,
     sessionsPurged,

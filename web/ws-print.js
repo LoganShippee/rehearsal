@@ -166,11 +166,14 @@ WS.print = (() => {
     svg.style.width = (w * STAFF_SCALE / 16) + 'em'; svg.style.height = 'auto';
   }
 
-  function printNow(o) {
+  function printNow(o) { printWith(area => build(area, o)); }
+  // Prints whatever fill(area) puts in the print area, on the same letter pages with half-inch margins.
+  // Band Scales' stand strip prints through this too.
+  function printWith(fill) {
     if (document.body.classList.contains('ws-printing')) return;   // already printing: a second click would clear the first job
     let area = document.getElementById('ws-print');
     if (!area) { area = document.createElement('div'); area.id = 'ws-print'; area.className = 'wsp-doc'; document.body.appendChild(area); }
-    build(area, o);
+    fill(area);
     // The main app's print area may still hold an earlier printout (notes, code slips), and its print rule
     // shows it no matter what, so empty it so it can't end up in front of the worksheet.
     const old = document.getElementById('print-area'); if (old) old.innerHTML = '';
@@ -407,5 +410,5 @@ WS.print = (() => {
     return 'Saved the picture as question.png.';
   });
 
-  return { paper, copyImage };
+  return { paper, copyImage, printWith, trim };
 })();

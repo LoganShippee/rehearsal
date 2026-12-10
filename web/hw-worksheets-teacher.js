@@ -15,7 +15,9 @@
     const add = href => new Promise((ok, no) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
     });
-    const script = src => new Promise((ok, no) => {
+    // The main app already loads ws-format/ws-marks/ws-render for other tools; loading one twice throws
+    // (its top-level consts already exist), so a script already on the page is skipped.
+    const script = src => document.querySelector(`script[src="${src}"]`) ? Promise.resolve() : new Promise((ok, no) => {
       const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s);
     });
     // In order: each file uses the one before it.

@@ -850,7 +850,78 @@
             submittedAt: now - 5 * 3600 * 1000,
           },
         ],
+        activity: createDemoActivityRows(now, clsId),
       };
+    }
+
+    function createDemoActivityRows(now, clsId) {
+      return [
+        {
+          id: 'act_demo_1', classId: clsId, studentId: 'stu_maya', isGuest: 0,
+          tool: 'band_scales', detail: 'Concert Bb Major',
+          startedAt: now - 10 * 60 * 1000, lastSeenAt: now - 90 * 1000, durationSec: 420, opens: 4,
+        },
+        {
+          id: 'act_demo_2', classId: clsId, studentId: 'stu_maya', isGuest: 0,
+          tool: 'assignment', detail: 'Vocal Part Check-In',
+          startedAt: now - 15 * 3600 * 1000, lastSeenAt: now - 14 * 3600 * 1000, durationSec: 680, opens: 3,
+        },
+        {
+          id: 'act_demo_3', classId: clsId, studentId: 'stu_maya', isGuest: 0,
+          tool: 'practice_track', detail: 'Ode to Joy',
+          startedAt: now - 27 * 3600 * 1000, lastSeenAt: now - 26 * 3600 * 1000, durationSec: 510, opens: 3,
+        },
+        {
+          id: 'act_demo_4', classId: clsId, studentId: 'stu_maya', isGuest: 0,
+          tool: 'worksheet', detail: 'Key Signatures & Intervals',
+          startedAt: now - 2 * DAY_MS - 900 * 1000, lastSeenAt: now - 2 * DAY_MS, durationSec: 360, opens: 2,
+        },
+        {
+          id: 'act_demo_5', classId: clsId, studentId: 'stu_jordan', isGuest: 0,
+          tool: 'rhythm_rush', detail: 'Level 3',
+          startedAt: now - 11 * 60 * 1000, lastSeenAt: now - 2 * 60 * 1000, durationSec: 540, opens: 5,
+        },
+        {
+          id: 'act_demo_6', classId: clsId, studentId: 'stu_jordan', isGuest: 0,
+          tool: 'sight_reading', detail: '',
+          startedAt: now - 19 * 3600 * 1000, lastSeenAt: now - 18 * 3600 * 1000, durationSec: 390, opens: 3,
+        },
+        {
+          id: 'act_demo_7', classId: clsId, studentId: 'stu_jordan', isGuest: 0,
+          tool: 'assignment', detail: 'Rhythm Tap Drill',
+          startedAt: now - 21 * 3600 * 1000, lastSeenAt: now - 20 * 3600 * 1000, durationSec: 450, opens: 2,
+        },
+        {
+          id: 'act_demo_8', classId: clsId, studentId: 'stu_priya', isGuest: 0,
+          tool: 'vocab_games', detail: 'Dynamics',
+          startedAt: now - 4 * 3600 * 1000 - 480 * 1000, lastSeenAt: now - 4 * 3600 * 1000, durationSec: 480, opens: 4,
+        },
+        {
+          id: 'act_demo_9', classId: clsId, studentId: 'stu_priya', isGuest: 0,
+          tool: 'solfege_rocket', detail: '',
+          startedAt: now - 7 * 3600 * 1000 - 330 * 1000, lastSeenAt: now - 7 * 3600 * 1000, durationSec: 330, opens: 3,
+        },
+        {
+          id: 'act_demo_10', classId: clsId, studentId: 'stu_priya', isGuest: 0,
+          tool: 'assignment', detail: 'Vocal Part Check-In',
+          startedAt: now - 10 * 3600 * 1000 - 600 * 1000, lastSeenAt: now - 10 * 3600 * 1000, durationSec: 600, opens: 2,
+        },
+        {
+          id: 'act_demo_11', classId: clsId, studentId: 'stu_devon', isGuest: 0,
+          tool: 'band_scales', detail: 'Concert F Major',
+          startedAt: now - 12 * DAY_MS - 240 * 1000, lastSeenAt: now - 12 * DAY_MS, durationSec: 240, opens: 2,
+        },
+        {
+          id: 'act_demo_g1', classId: clsId, studentId: null, isGuest: 1,
+          tool: 'sight_reading', detail: '',
+          startedAt: now - 5 * 3600 * 1000 - 300 * 1000, lastSeenAt: now - 5 * 3600 * 1000, durationSec: 300, opens: 2,
+        },
+        {
+          id: 'act_demo_g2', classId: clsId, studentId: null, isGuest: 1,
+          tool: 'vocab_games', detail: 'Tempo',
+          startedAt: now - 2 * DAY_MS - 210 * 1000, lastSeenAt: now - 2 * DAY_MS, durationSec: 210, opens: 1,
+        },
+      ];
     }
 
     function backfillDemoExcerpts(db) {
@@ -866,6 +937,11 @@
           sr.ex = clone(rhythmEx);
           changed = true;
         }
+      }
+      if (!Array.isArray(db.activity)) {
+        const clsId = db.classes?.[0]?.id || 'cls_demo_1';
+        db.activity = createDemoActivityRows(Date.now(), clsId);
+        changed = true;
       }
       return changed;
     }
@@ -2148,6 +2224,184 @@
         };
         saveCache(cache);
         return gb;
+      },
+
+      async getClassActivity(classId, days = 7) {
+        const db = loadDemoDb();
+        const { err } = requireDemoSession(db);
+        if (err) return err;
+        const windowDays = Math.max(1, Math.min(90, Math.round(Number(days || 7))));
+        const cls = db.classes.find(c => c.id === classId);
+        if (!cls) return demoErr(404, 'CLASS_NOT_FOUND', 'Class not found.');
+
+        // Pick up any fresh student-side demo pings written to localStorage
+        try {
+          const raw = localStorage.getItem(DEMO_DB_KEY);
+          if (raw) {
+            const disk = JSON.parse(raw);
+            if (Array.isArray(disk?.activity)) {
+              db.activity ||= [];
+              const byId = new Map(db.activity.map(r => [r.id, r]));
+              for (const r of disk.activity) {
+                if (!r || !r.id) continue;
+                const prev = byId.get(r.id);
+                if (!prev || Number(r.lastSeenAt || 0) > Number(prev.lastSeenAt || 0)) {
+                  if (prev) Object.assign(prev, r);
+                  else db.activity.push(r);
+                }
+              }
+            }
+          }
+        } catch { }
+
+        const now = Date.now();
+        const cutoff = now - windowDays * DAY_MS;
+        const activeNowCutoff = now - 5 * 60 * 1000;
+
+        const roster = db.students
+          .filter(s => s.classId === classId && !s.archivedAt && !s.isTest)
+          .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
+        const rosterById = new Map(roster.map(s => [s.id, s]));
+        const testStudentIds = new Set(db.students.filter(s => s.classId === classId && s.isTest).map(s => s.id));
+
+        const rows = (db.activity || []).filter(r => {
+          if (!r || r.classId !== classId) return false;
+          if (Number(r.lastSeenAt || 0) < cutoff) return false;
+          if (!r.isGuest && testStudentIds.has(r.studentId)) return false;
+          return true;
+        });
+
+        const VALID_TOOLS = [
+          'band_scales', 'vocab_games', 'sight_reading', 'rhythm_rush',
+          'solfege_rocket', 'practice_track', 'assignment', 'worksheet',
+        ];
+        const toolAgg = new Map(VALID_TOOLS.map(t => [t, {
+          tool: t, opens: 0, durationSec: 0, studentSet: new Set(), guestOpens: 0,
+        }]));
+
+        const stuAgg = new Map(roster.map(s => [s.id, {
+          studentId: s.id,
+          name: s.displayName,
+          lastSeenAt: null,
+          totalOpens: 0,
+          totalDurationSec: 0,
+          activeNow: false,
+          latestRow: null,
+          toolsMap: new Map(),
+        }]));
+
+        let totalOpens = 0;
+        let totalDurationSec = 0;
+        let guestOpens = 0;
+        let guestDurationSec = 0;
+
+        for (const r of rows) {
+          const opens = Number(r.opens || 0);
+          const dur = Number(r.durationSec || 0);
+          const seen = Number(r.lastSeenAt || 0);
+          const isGuest = !!r.isGuest || !r.studentId;
+          totalOpens += opens;
+          totalDurationSec += dur;
+          if (isGuest) {
+            guestOpens += opens;
+            guestDurationSec += dur;
+          }
+
+          const tEntry = toolAgg.get(r.tool);
+          if (tEntry) {
+            tEntry.opens += opens;
+            tEntry.durationSec += dur;
+            if (isGuest) tEntry.guestOpens += opens;
+            else if (rosterById.has(r.studentId) && opens > 0) tEntry.studentSet.add(r.studentId);
+          }
+
+          if (!isGuest && stuAgg.has(r.studentId)) {
+            const st = stuAgg.get(r.studentId);
+            st.totalOpens += opens;
+            st.totalDurationSec += dur;
+            if (!st.lastSeenAt || seen > st.lastSeenAt) {
+              st.lastSeenAt = seen;
+              st.latestRow = r;
+            }
+            if (seen >= activeNowCutoff) st.activeNow = true;
+
+            let stTool = st.toolsMap.get(r.tool);
+            if (!stTool) {
+              stTool = { tool: r.tool, opens: 0, durationSec: 0, lastSeenAt: 0, lastDetail: '' };
+              st.toolsMap.set(r.tool, stTool);
+            }
+            stTool.opens += opens;
+            stTool.durationSec += dur;
+            if (seen >= stTool.lastSeenAt) {
+              stTool.lastSeenAt = seen;
+              if (r.detail) stTool.lastDetail = r.detail;
+            }
+          }
+        }
+
+        const byTool = Array.from(toolAgg.values())
+          .map(t => ({
+            tool: t.tool,
+            opens: t.opens,
+            durationSec: t.durationSec,
+            uniqueStudents: t.studentSet.size,
+            guestOpens: t.guestOpens,
+          }))
+          .sort((a, b) => (b.opens - a.opens) || (b.durationSec - a.durationSec));
+
+        const topTool = (byTool[0] && (byTool[0].opens > 0 || byTool[0].durationSec > 0)) ? byTool[0].tool : null;
+
+        const byStudent = Array.from(stuAgg.values())
+          .map(st => ({
+            studentId: st.studentId,
+            name: st.name,
+            lastSeenAt: st.lastSeenAt,
+            totalOpens: st.totalOpens,
+            totalDurationSec: st.totalDurationSec,
+            activeNow: st.activeNow,
+            tools: Array.from(st.toolsMap.values())
+              .sort((a, b) => (b.durationSec - a.durationSec) || (b.opens - a.opens)),
+          }))
+          .sort((a, b) => {
+            if (a.activeNow !== b.activeNow) return a.activeNow ? -1 : 1;
+            const ta = a.lastSeenAt || 0;
+            const tb = b.lastSeenAt || 0;
+            if (ta !== tb) return tb - ta;
+            return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+          });
+
+        const activeNow = Array.from(stuAgg.values())
+          .filter(st => st.activeNow && st.latestRow)
+          .map(st => ({
+            studentId: st.studentId,
+            name: st.name,
+            tool: st.latestRow.tool,
+            detail: st.latestRow.detail || '',
+            lastSeenAt: st.latestRow.lastSeenAt,
+          }))
+          .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+
+        const activeStudentCount = byStudent.filter(s => s.totalOpens > 0).length;
+
+        return {
+          ok: true,
+          classId,
+          windowDays,
+          generatedAt: now,
+          summary: {
+            rosterCount: roster.length,
+            activeStudentCount,
+            inactiveStudentCount: Math.max(0, roster.length - activeStudentCount),
+            totalOpens,
+            totalDurationSec,
+            guestOpens,
+            guestDurationSec,
+            topTool,
+          },
+          activeNow,
+          byTool,
+          byStudent,
+        };
       },
 
       async downloadGradebookCsv(classId, assignmentId) {

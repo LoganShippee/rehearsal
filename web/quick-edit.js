@@ -632,7 +632,7 @@ function syncNative() {
   let blockers = [];
   if (pass && items.length) {
     const TOP = 1e9;
-    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar').map(el => [...rectOf(el), TOP]);
+    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .dock-more-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar').map(el => [...rectOf(el), TOP]);
     for (const el of $$('.win')) {
       const w = findWin(el.dataset.win); if (!w) continue;
       // an embedded window blocks with its whole frame; a native one only with its title bar
@@ -697,13 +697,23 @@ function cutHoles(items) {
     el.style.clipPath = `path(evenodd, "${d}")`;
   }
 }
+function gamesPickerHTML() {
+  if (!P.gamesPick) return '';
+  const tile = (act, icon, label, extra = '') => `<button class="wm-tile" data-action="${act}" ${extra}>${IC(icon)}<span>${label}</span></button>`;
+  return `<div class="wm-h">Games &amp; review</div><div class="wm-grid">
+    ${tile('wm-vocabgames', 'ico:vocab', 'Vocab games', 'title="Flashcards and vocabulary review games"')}
+    ${IS_NATIVE ? '' : `${tile('wm-rush', 'ico:rush', 'Rhythm Rush', 'title="Sight-reading rhythm game (touch & keyboard)"')}
+    ${tile('wm-rocket', 'ico:rocket', 'Solfege Rocket', 'title="Solfege singing space game (microphone & keyboard)"')}`}
+    ${tile('wm-theory', 'ico:book', 'Theory practice', 'title="Interactive music theory worksheets"')}
+  </div>`;
+}
 function renderWinMenu() {
   const host = $('#win-menu-host'); if (!host) return;
-  if (!P.winMenu) { host.innerHTML = ''; return; }
+  if (!P.winMenu) { P.gamesPick = false; host.innerHTML = ''; return; }
   const cls = currentClass();
   const lib = Object.entries(S.files).filter(([, f]) => !f.hiddenScore);
   const list = winList();
-  const tile = (act, icon, label, extra = '') => `<button class="wm-tile" data-action="${act}" ${extra}>${IC(icon)}<span>${label}</span></button>`;
+  const tile = (act, icon, label, extra = '', on = false) => `<button class="wm-tile${on ? ' on' : ''}" data-action="${act}" ${extra}>${IC(icon)}<span>${label}</span></button>`;
   const item = (act, id, icon, name) => `<button data-action="${act}" data-id="${id}" data-q="${esc(name.toLowerCase())}">${icoSp(icon)}${esc(name)}</button>`;
   const open = (P.wmOpen ||= { cls: true, lib: false });
   const sec = (key, title, n, body) => `<details class="wm-sec" data-sec="${key}" ${open[key] ? 'open' : ''}><summary>${title}<span class="wm-n">${n}</span></summary><div class="wm-items">${body}</div></details>`;
@@ -714,12 +724,11 @@ function renderWinMenu() {
     <div class="wm-head">Music</div>
     <div class="wm-grid wm-music">
       ${tile('wm-sight', 'ico:sight', 'Sight reading')}
-      ${IS_NATIVE ? '' /* the games run better in a browser, so the Mac/Windows apps leave them to the web version */ : `${tile('wm-rush', 'ico:sight', 'Rhythm Rush', 'title="Sight-reading rhythm game (touch & keyboard)"')}
-      ${tile('wm-rocket', 'ico:sight', 'Solfege Rocket', 'title="Solfege singing space game (microphone & keyboard)"')}`}
       ${tile('wm-score', 'ico:score', 'Score practice', 'title="MusicXML / MuseScore"')}
       ${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? tile('wm-scan', 'ico:scan', 'Scan & fix', 'title="Scan a PDF or photo into MusicXML and fix mistakes"') : ''}
       ${tile('wm-piano', 'ico:piano', 'Piano')}
       ${tile('wm-solboard', 'ico:ladder', 'Solfege board')}
+      ${tile('wm-bandscales', 'ico:bandscales', 'Scales')}
       ${tile('open-music', 'ico:tuner', 'Tuner', 'data-kind="tuner"')}
       ${tile('open-music', 'ico:metro', 'Metronome', 'data-kind="metro"')}
       ${tile('wm-rec', 'ico:mic', 'Recorder')}
@@ -745,8 +754,10 @@ function renderWinMenu() {
       ${IS_NATIVE ? tile('wm-web', 'ico:web', 'Web page') : ''}
       ${tile('wm-files', 'ico:folder', 'Files', 'title="Search and open any audio, PDF, score, image, or video — pin individual files anytime"')}
       ${tile('wm-file', 'ico:file', 'Import…', `title="Pick a new PDF, audio, score, picture or video from this ${DEVICE}"`)}
+      ${tile('wm-games', 'ico:games', 'Games & review', `title="Vocab games, Rhythm Rush, Solfege Rocket, Theory practice" aria-expanded="${!!P.gamesPick}"`, !!P.gamesPick)}
       ${IS_NATIVE ? tile('wm-apps', 'ico:app', 'External Apps', 'title="Switch to another app with Rehearsal floating on top"') : ''}
     </div>
+    ${gamesPickerHTML()}
     ${IS_NATIVE ? appPickerHTML() : ''}
     ${many ? `<input class="wm-search" placeholder="Search tabs and files…" data-wm-search>` : ''}
     ${cls ? sec('cls', esc(cls.name) + ' tabs', cls.resources.length + 1, `<button data-action="wm-warmup" data-q="warm-up text">${icoSp('ico:warmup')}Text</button>${cls.resources.map(r => item('wm-res', r.id, resIcon(r), r.title || 'Resource')).join('')}`) : ''}

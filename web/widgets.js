@@ -1,7 +1,7 @@
 'use strict';
 // Classroom display widgets: Calendar, Progress, YouTube, and Recorder (loaded after app.js).
 // ============================================================ calendar & progress windows
-const WIDGETS = { cal: { title: 'Calendar', icon: 'ico:events' }, prog: { title: 'Progress', icon: 'ico:gauge' }, rec: { title: 'Recorder', icon: 'ico:mic' }, yt: { title: 'YouTube', icon: 'ico:youtube' }, piano: { title: 'Piano & Warm-up', icon: 'ico:piano' }, solboard: { title: 'Solfege board', icon: 'ico:ladder' } };
+const WIDGETS = { cal: { title: 'Calendar', icon: 'ico:events' }, prog: { title: 'Progress', icon: 'ico:gauge' }, rec: { title: 'Recorder', icon: 'ico:mic' }, yt: { title: 'YouTube', icon: 'ico:youtube' }, piano: { title: 'Piano & Warm-up', icon: 'ico:piano' }, solboard: { title: 'Solfege board', icon: 'ico:ladder' }, bandscales: { title: 'Scales & fingerings', icon: 'ico:bandscales' }, vocabgames: { title: 'Vocab games', icon: 'ico:vocab' } };
 const WG_EXTRA = {};   // widgets added by later files (classtools.js: Points, Random, Board)
 const WG_RENDER = k => ({ cal: renderCal, prog: renderProg, rec: renderRec, yt: renderYt, piano: typeof renderPiano === 'function' ? renderPiano : null, solboard: typeof renderSolBoard === 'function' ? renderSolBoard : null })[k] || WG_EXTRA[k];
 const widgetHost = (kind, cls = '', extra = '') => `<div class="wg-host ${cls}" data-wg="${kind}"${extra ? ' ' + extra : ''}></div>`;

@@ -879,6 +879,24 @@ async function exportWorksheetSubmissions(env, studentId, classId) {
   }));
 }
 
+async function exportStudentActivity(env, studentId, classId) {
+  const res = await env.DB.prepare(
+    `SELECT id, tool, detail, started_at, last_seen_at, duration_sec, opens
+     FROM student_activity
+     WHERE student_id = ? AND class_id = ?
+     ORDER BY started_at ASC`
+  ).bind(studentId, classId).all();
+  return (res?.results || []).map(r => ({
+    id: r.id,
+    tool: r.tool,
+    detail: r.detail || '',
+    startedAt: r.started_at,
+    lastSeenAt: r.last_seen_at,
+    durationSec: Number(r.duration_sec || 0),
+    opens: Number(r.opens || 0),
+  }));
+}
+
 // ALLOWED even in read-only mode (FERPA/COPPA right to access & export student data)
 export async function handleExportStudentData(request, env, auth, classId, studentId) {
   const cls = await getOwnedClass(env, classId, auth.teacher.id);
@@ -989,6 +1007,7 @@ export async function handleExportStudentData(request, env, auth, classId, stude
     },
     submissions,
     worksheetSubmissions: await exportWorksheetSubmissions(env, studentId, classId),
+    activity: await exportStudentActivity(env, studentId, classId),
   };
 
   const filename = `student-data-${safeFileSlug(student.display_name, student.id)}.json`;

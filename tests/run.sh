@@ -17,6 +17,7 @@ echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web
 echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1
 echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
 echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1
+echo "== band-fingerings-test"; "$J" tests/band-fingerings-test.js -- web/band-fingerings.js band-fingerings-test || exit 1
 echo "== ws-test"; "$J" tests/ws-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-marks.js web/ws-grade.js web/ws-builder.js ws-test || exit 1
 echo "== ws-accuracy-test"; "$J" tests/ws-accuracy-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-marks.js web/ws-grade.js ws-accuracy-test || exit 1
 echo "== ws-suggest-test"; "$J" tests/ws-suggest-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-render.js web/ws-symbols.js web/ws-suggest.js ws-suggest-test || exit 1

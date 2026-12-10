@@ -18,7 +18,7 @@
     error: '',
     me: null,
     capabilities: { googleSignInEnabled: false, billingEnabled: false },
-    subTab: 'classes', // 'classes' | 'assignments' | 'gradebook' | 'account'
+    subTab: 'classes', // 'classes' | 'assignments' | 'gradebook' | 'activity' | 'account'
 
     classes: [],
     showArchivedClasses: false,
@@ -43,6 +43,12 @@
       status: 'all', // 'all' | 'flagged' | 'missing'
       assignmentId: '',
     },
+    activity: null,
+    activityDays: 7,
+    activityFilter: 'all',
+    activitySearch: '',
+    activityLoading: false,
+    activityError: '',
 
     auth: {
       email: '',
@@ -437,6 +443,8 @@
       S_STATE.practiceTracks = [];
       S_STATE.worksheets = [];
       S_STATE.gradebook = null;
+      S_STATE.activity = null;
+      S_STATE.activityError = '';
       return;
     }
 
@@ -468,7 +476,37 @@
     if (gbRes?.ok) S_STATE.gradebook = gbRes;
     else { S_STATE.gradebook = null; if (gbRes?.error) errs.push(gbRes.error); }
 
+    if (S_STATE.subTab === 'activity') {
+      await loadClassActivity({ silentRender: true });
+    } else {
+      S_STATE.activity = null;
+      S_STATE.activityError = '';
+    }
+
     if (errs.length) S_STATE.error = errs[0];
+  }
+
+  async function loadClassActivity({ toastOnOk = '', silentRender = false } = {}) {
+    const api = API();
+    const classId = S_STATE.selectedClassId;
+    if (!api || !classId || !api.getClassActivity) {
+      S_STATE.activity = null;
+      S_STATE.activityError = '';
+      return;
+    }
+    S_STATE.activityLoading = true;
+    S_STATE.activityError = '';
+    if (!silentRender) renderMain();
+    const res = await api.getClassActivity(classId, S_STATE.activityDays || 7).catch(() => null);
+    S_STATE.activityLoading = false;
+    if (res?.ok) {
+      S_STATE.activity = res;
+      S_STATE.activityError = '';
+      if (toastOnOk) showToast(toastOnOk);
+    } else {
+      S_STATE.activityError = res?.error || 'Could not load student activity.';
+    }
+    if (!silentRender) renderMain();
   }
 
   async function refreshAll() {
@@ -717,6 +755,7 @@
     }
 
     root.innerHTML = renderWorkspaceHTML();
+    if (S_STATE.subTab === 'activity') ensureActivityEventsBound(root);
   }
 
   function renderSignInHTML() {
@@ -880,6 +919,7 @@
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'classes' ? 'on' : ''}" data-hwt="subtab" data-subtab="classes">Classes &amp; Roster</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'assignments' ? 'on' : ''}" data-hwt="subtab" data-subtab="assignments">Assignments</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'gradebook' ? 'on' : ''}" data-hwt="subtab" data-subtab="gradebook">Gradebook</button>
+        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'activity' ? 'on' : ''}" data-hwt="subtab" data-subtab="activity">Activity</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'account' ? 'on' : ''}" data-hwt="subtab" data-subtab="account">Account &amp; Plan</button>
       </nav>
 
@@ -943,6 +983,7 @@
       case 'classes': return renderClassesSubTabHTML();
       case 'assignments': return renderAssignmentsSubTabHTML();
       case 'gradebook': return renderGradebookSubTabHTML();
+      case 'activity': return renderActivitySubTabHTML();
       case 'account': return renderAccountSubTabHTML();
       default: return renderClassesSubTabHTML();
     }
@@ -1649,7 +1690,50 @@
     `;
   }
 
-  // ---------- Sub-tab 4: Account & Plan
+  // ---------- Sub-tab 4: Activity
+  function renderActivitySubTabHTML() {
+    if (!window.HW_ACTIVITY) {
+      return '<div class="card"><div class="empty">Activity view is still loading.</div></div>';
+    }
+    return window.HW_ACTIVITY.renderHTML({
+      cls: getSelectedClass(),
+      classes: S_STATE.classes,
+      selectedClassId: S_STATE.selectedClassId,
+      data: S_STATE.activity,
+      days: S_STATE.activityDays || 7,
+      filter: S_STATE.activityFilter || 'all',
+      search: S_STATE.activitySearch || '',
+      loading: S_STATE.activityLoading,
+      error: S_STATE.activityError,
+    });
+  }
+
+  function ensureActivityEventsBound(el) {
+    if (!el || !window.HW_ACTIVITY?.bindEvents) return;
+    window.HW_ACTIVITY.bindEvents(el, {
+      onTimeframe: async days => {
+        S_STATE.activityDays = days;
+        await loadClassActivity();
+      },
+      onRefresh: async () => {
+        await loadClassActivity({ toastOnOk: 'Activity refreshed.' });
+      },
+      onExportCsv: () => {
+        const cls = getSelectedClass();
+        const res = window.HW_ACTIVITY?.exportCSV(S_STATE.activity, cls?.name || 'Class');
+        showToast(res?.ok ? 'Activity CSV downloaded.' : (res?.error || 'Could not export CSV.'));
+      },
+      onFilter: filter => {
+        S_STATE.activityFilter = filter;
+        renderMain();
+      },
+      onSearch: val => {
+        S_STATE.activitySearch = val;
+      },
+    });
+  }
+
+  // ---------- Sub-tab 5: Account & Plan
   function renderAccountSubTabHTML() {
     const api = API();
     const teacher = S_STATE.me.teacher;
@@ -2806,6 +2890,9 @@
       case 'subtab':
         S_STATE.subTab = btn.dataset.subtab || 'classes';
         renderMain();
+        if (S_STATE.subTab === 'activity' && S_STATE.selectedClassId) {
+          loadClassActivity();
+        }
         break;
       case 'goto-account':
         S_STATE.subTab = 'account';
@@ -3525,6 +3612,8 @@
     S_STATE.assignments = [];
     S_STATE.practiceTracks = [];
     S_STATE.gradebook = null;
+    S_STATE.activity = null;
+    S_STATE.activityError = '';
     S_STATE.generatedCodes = null;
     closeProjectModal();
     closeSubModal();
@@ -3909,7 +3998,7 @@
   }
 
   function openHomeworkTab(subTab) {
-    if (subTab && ['classes', 'assignments', 'gradebook', 'account'].includes(subTab)) {
+    if (subTab && ['classes', 'assignments', 'gradebook', 'activity', 'account'].includes(subTab)) {
       S_STATE.subTab = subTab;
     }
 

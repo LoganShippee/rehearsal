@@ -33,6 +33,7 @@ EXPECTED_TABLES = {
     "guest_devices",
     "worksheet_library",
     "visit_counts",
+    "student_activity",
 }
 
 passed = 0
@@ -65,16 +66,16 @@ def main():
     fk_on = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
     check(fk_on == 1, "PRAGMA foreign_keys is ON")
 
-    # 1. Verify all 11 tables exist
+    # 1. Verify all 21 tables exist
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
     ).fetchall()
     actual_tables = {r[0] for r in rows}
     check(
         actual_tables == EXPECTED_TABLES,
-        f"Expected 20 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
+        f"Expected 21 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
     )
-    check(len(actual_tables) == 20, "Exactly 20 tables created")
+    check(len(actual_tables) == 21, "Exactly 21 tables created")
 
     now = 1_700_000_000_000
     trial_end = now + 30 * 86_400_000
@@ -241,7 +242,26 @@ def main():
         "practice_tracks.id is unique",
     )
 
-    # 5. ON DELETE CASCADE — deleting cls_1 wipes students, student_sessions, assignments, attempt_starts, submissions
+    # Student activity: belongs to a class (and optionally a student, or NULL for guests)
+    conn.execute(
+        """INSERT INTO student_activity (id, class_id, student_id, is_guest, tool, detail, started_at, last_seen_at, duration_sec, opens)
+           VALUES ('act_1', 'cls_1', 'stu_1', 0, 'band_scales', 'Concert Bb', ?, ?, 90, 1)""",
+        (now, now),
+    )
+    conn.execute(
+        """INSERT INTO student_activity (id, class_id, student_id, is_guest, tool, detail, started_at, last_seen_at, duration_sec, opens)
+           VALUES ('act_guest_1', 'cls_1', NULL, 1, 'vocab_games', 'Dynamics', ?, ?, 45, 1)""",
+        (now, now),
+    )
+    expect_integrity_error(
+        conn,
+        """INSERT INTO student_activity (id, class_id, student_id, is_guest, tool, started_at, last_seen_at)
+           VALUES ('act_bad_cls', 'cls_missing', NULL, 1, 'band_scales', ?, ?)""",
+        (now, now),
+        "student_activity.class_id must reference a real class",
+    )
+
+    # 5. ON DELETE CASCADE — deleting cls_1 wipes students, student_sessions, assignments, attempt_starts, submissions, student_activity
     conn.execute("DELETE FROM classes WHERE id = 'cls_1'")
     for table, where in [
         ("practice_tracks", "class_id = 'cls_1'"),
@@ -250,6 +270,7 @@ def main():
         ("assignments", "class_id = 'cls_1'"),
         ("attempt_starts", "assignment_id = 'asgn_1'"),
         ("submissions", "class_id = 'cls_1'"),
+        ("student_activity", "class_id = 'cls_1'"),
     ]:
         cnt = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
         check(cnt == 0, f"ON DELETE CASCADE wiped {table} for cls_1 (remaining={cnt})")

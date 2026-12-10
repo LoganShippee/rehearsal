@@ -979,17 +979,119 @@ function hwRenderHeaderChips() {
   }
 }
 
+// ---------- Lightweight Student Activity Tracker (60s heartbeat + visibility + pagehide flush)
+const HW_ACTIVITY_TRACKER = {
+  tool: '',
+  detail: '',
+  sessionId: null,
+  lastTickAt: 0,
+  timer: null,
+  wired: false,
+};
+
+function hwActivityEnsureListeners() {
+  if (HW_ACTIVITY_TRACKER.wired) return;
+  HW_ACTIVITY_TRACKER.wired = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!HW_ACTIVITY_TRACKER.tool) return;
+    if (document.visibilityState === 'hidden') {
+      hwActivityFlush({ keepalive: true });
+      HW_ACTIVITY_TRACKER.lastTickAt = 0;
+    } else {
+      HW_ACTIVITY_TRACKER.lastTickAt = Date.now();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (HW_ACTIVITY_TRACKER.tool) hwActivityFlush({ keepalive: true });
+  });
+}
+
+function hwActivityFlush({ keepalive = false } = {}) {
+  const tr = HW_ACTIVITY_TRACKER;
+  if (!tr.tool || HW_STATE.previewMode || !HW_STATE.session) return;
+  let deltaSec = 0;
+  if (tr.lastTickAt > 0) {
+    const now = Date.now();
+    deltaSec = Math.max(0, Math.min(180, Math.round((now - tr.lastTickAt) / 1000)));
+    tr.lastTickAt = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : now;
+  }
+  if (deltaSec <= 0) return;
+  const tool = tr.tool;
+  const detail = tr.detail;
+  try {
+    Promise.resolve(HW_API.recordActivity?.({
+      sessionId: tr.sessionId || undefined,
+      tool,
+      detail,
+      deltaSec,
+      isOpen: false,
+    }, { keepalive })).then(res => {
+      if (res?.ok && res.sessionId && tr.tool === tool && tr.detail === detail) {
+        tr.sessionId = res.sessionId;
+      }
+    }).catch(() => { });
+  } catch { }
+}
+
+function hwActivityStop() {
+  const tr = HW_ACTIVITY_TRACKER;
+  if (!tr.tool) return;
+  if (tr.timer) { clearInterval(tr.timer); tr.timer = null; }
+  hwActivityFlush({ keepalive: true });
+  tr.tool = '';
+  tr.detail = '';
+  tr.sessionId = null;
+  tr.lastTickAt = 0;
+}
+
+function hwActivityStart(tool, detail = '') {
+  const cleanTool = String(tool || '').trim();
+  const cleanDetail = String(detail || '').trim().slice(0, 80);
+  if (!cleanTool || HW_STATE.previewMode || !HW_STATE.session) return;
+  const tr = HW_ACTIVITY_TRACKER;
+  if (tr.tool === cleanTool && tr.detail === cleanDetail) return;
+  if (tr.tool) hwActivityStop();
+
+  hwActivityEnsureListeners();
+  tr.tool = cleanTool;
+  tr.detail = cleanDetail;
+  tr.sessionId = null;
+  tr.lastTickAt = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : Date.now();
+  tr.timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      hwActivityFlush({ keepalive: false });
+    }
+  }, 60000);
+
+  try {
+    Promise.resolve(HW_API.recordActivity?.({
+      tool: cleanTool,
+      detail: cleanDetail,
+      deltaSec: 0,
+      isOpen: true,
+    })).then(res => {
+      if (res?.ok && res.sessionId && tr.tool === cleanTool && tr.detail === cleanDetail) {
+        tr.sessionId = res.sessionId;
+      }
+    }).catch(() => { });
+  } catch { }
+}
+
 function hwCleanupMediaAndMic() {
+  hwActivityStop();
   hwStopStudyTimer();
   if (HW_STATE.aud.recording) hwCleanupAudioOnly();
   hwAbortParallelRecorder();
   if (typeof GR !== 'undefined' && (GR.on || GR.starting)) try { grStop(false); } catch { }
   if (typeof grMicClose === 'function') try { grMicClose(); } catch { }
+  try { $('#hw-band-frame')?.contentWindow?.BAND_SCALES?.stopAll?.(); } catch {}
+  try { $('#hw-vocab-frame')?.contentWindow?.VOCAB_GAMES?.stopAll?.(); } catch {}
 }
 
 function hwSetView(view) {
   if (view !== 'runner') {
     hwCleanupMediaAndMic();
+    if ($('#hw-band-frame, #hw-vocab-frame')) { const rb = $('#hw-runner-body'); if (rb) rb.innerHTML = ''; }
     document.getElementById('gr-card')?.remove();   // the grade card belongs to the assignment just left
     HW_STATE.freePractice = false;
     HW_STATE.teacherOpen = false;
@@ -1466,16 +1568,47 @@ function hwRenderPracticeButtons() {
   if (!box) return;
   box.innerHTML = `
     <button type="button" class="hw-practice-btn" id="hw-practice-sr">Sight reading</button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-band">Scales</button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-vocab">Vocab games</button>
     <button type="button" class="hw-practice-btn" id="hw-practice-rush">Rhythm Rush</button>
     <button type="button" class="hw-practice-btn" id="hw-practice-rocket">Solfege Rocket</button>
     <button type="button" class="hw-practice-btn" id="hw-practice-tracks">Practice tracks</button>`;
   $('#hw-practice-sr').onclick = () => hwOpenFreePractice('rhythm');
+  $('#hw-practice-band').onclick = () => hwOpenBandScales();
+  $('#hw-practice-vocab').onclick = () => hwOpenVocabGames();
   // games follow the teacher's game hours (hw-game-hours.js)
   $('#hw-practice-rush').onclick = async () => { if (await hwGamesGate()) hwOpenRhythmRush(); };
   $('#hw-practice-rocket').onclick = async () => { if (await hwGamesGate()) hwOpenSolfegeRocket(); };
   $('#hw-practice-tracks').onclick = () => hwOpenPracticeTracks();
   hwDecorateGameButtons();
 }
+
+function hwOpenPracticeIframe(title, frameId, src, allow, activityTool = '') {
+  hwCleanupMediaAndMic();
+  document.getElementById('gr-card')?.remove();
+  HW_STATE.freePractice = true;
+  HW_STATE.activeAssignment = null;
+  HW_STATE.practiceTrackId = null;
+  HW_STATE.latestTakeId = null;
+  HW_STATE.tab = 'sight';
+  const takesCard = $('#hw-takes-card'); if (takesCard) takesCard.hidden = true;
+  hwSetView('runner');
+  hwRenderRunnerHeaderBar();
+  const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = title;
+  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  const body = $('#hw-runner-body');
+  if (!body) return;
+  body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
+  body.innerHTML = `<div class="hw-card" style="padding:0;overflow:hidden"><iframe id="${esc(frameId)}" title="${esc(title)}" src="${esc(src)}" style="width:100%;height:calc(100vh - 150px);min-height:540px;max-height:780px;border:0;display:block" allow="${esc(allow)}"></iframe></div>`;
+  const fr = document.getElementById(frameId);
+  if (fr) {
+    fr.addEventListener('load', () => { try { fr.focus(); fr.contentWindow?.focus(); } catch {} });
+    setTimeout(() => { try { fr.focus(); fr.contentWindow?.focus(); } catch {} }, 120);
+  }
+  if (activityTool) hwActivityStart(activityTool, '');
+}
+const hwOpenBandScales = () => hwOpenPracticeIframe('Scales & fingerings', 'hw-band-frame', 'band-scales.html', 'autoplay', 'band_scales');
+const hwOpenVocabGames = () => hwOpenPracticeIframe('Vocab games', 'hw-vocab-frame', 'vocab-games.html', 'autoplay', 'vocab_games');
 
 function hwOpenSolfegeRocket() {
   hwCleanupMediaAndMic();
@@ -1499,6 +1632,7 @@ function hwOpenSolfegeRocket() {
     fr.addEventListener('load', () => { try { fr.focus(); fr.contentWindow?.focus(); } catch {} });
     setTimeout(() => { try { fr.focus(); fr.contentWindow?.focus(); } catch {} }, 120);
   }
+  hwActivityStart('solfege_rocket', '');
 }
 
 function hwOpenRhythmRush() {
@@ -1520,6 +1654,7 @@ function hwOpenRhythmRush() {
   const stu = HW_STATE.session?.student;
   const qs = stu && stu.id ? `?studentId=${encodeURIComponent(stu.id)}&studentName=${encodeURIComponent(stu.name || '')}` : '';
   body.innerHTML = `<div class="hw-card" style="padding:0;overflow:hidden;background:#0d111d"><iframe id="hw-rush-frame" title="Rhythm Rush" src="rhythm-rush.html${qs}" style="width:100%;height:calc(100vh - 150px);min-height:520px;max-height:760px;border:0;display:block" allow="autoplay"></iframe></div>`;
+  hwActivityStart('rhythm_rush', '');
   const fr = $('#hw-rush-frame');
   if (fr) {
     fr.addEventListener('load', () => {
@@ -1632,6 +1767,7 @@ async function hwOpenPracticeTrack(trackId) {
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = t.title;
   const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
   hwMountScoreRunner();
+  hwActivityStart('practice_track', t.title || '');
 }
 
 // Free Sight Reading practice uses Sight Reading's own toolbar and Settings (minus teacher tools), starting
@@ -1641,6 +1777,7 @@ const HW_FREE_SR_KEY = 'rehearsal-hw-practice-sr';
 
 async function hwOpenFreePractice(kind) {
   if (!(await hwNeedNotation())) return;
+  hwCleanupMediaAndMic();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
   HW_STATE.activeSubmissions = [];
@@ -1667,6 +1804,7 @@ async function hwOpenFreePractice(kind) {
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = 'Sight reading';
   const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
   hwMountFreeSight();
+  hwActivityStart('sight_reading', '');
   if (await hwLoadTeacherSrPresets() && HW_STATE.freePractice && HW_STATE.srState === st && st.settingsOpen) hwMountFreeSight();
 }
 
@@ -1849,6 +1987,7 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
   if (HW_STATE.tab === 'sight') hwMountSightRunner();
   else if (HW_STATE.tab === 'score') hwMountScoreRunner();
   else hwMountAudioRunner();
+  hwActivityStart('assignment', a?.title || '');
 }
 
 async function hwOpenAssignment(assignmentId) {
@@ -3001,4 +3140,16 @@ async function hwBoot() {
   hwRenderAuthScreen();
 }
 
-document.addEventListener('DOMContentLoaded', hwBoot);
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof window.hwWsOpen === 'function' && !window.hwWsOpen.__hwActWrapped) {
+    const origWsOpen = window.hwWsOpen;
+    window.hwWsOpen = function (id, ...rest) {
+      const w = (HW_STATE.worksheets || []).find(x => x.id === id);
+      const out = origWsOpen.call(this, id, ...rest);
+      if (HW_STATE.view === 'worksheet') hwActivityStart('worksheet', w?.title || '');
+      return out;
+    };
+    window.hwWsOpen.__hwActWrapped = true;
+  }
+  hwBoot();
+});

@@ -75,6 +75,8 @@ def fill_teacher(c, tid):
               (f"wss_{tid}", wid, cid, sid, NOW))
     c.execute("INSERT INTO worksheet_library (teacher_id, data, rev, updated_at) VALUES (?, '{}', 1, ?)", (tid, NOW))
     c.execute("INSERT INTO guest_devices (class_id, device_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)", (cid, f"d_{tid}", NOW, NOW))
+    c.execute("INSERT INTO student_activity (id, class_id, student_id, is_guest, tool, detail, started_at, last_seen_at, duration_sec, opens) VALUES (?, ?, ?, 0, 'band_scales', 'Concert Bb', ?, ?, 120, 2)",
+              (f"act_{tid}", cid, sid, NOW, NOW))
     c.execute("INSERT INTO oauth_handoffs (state, poll_secret_hash, status, teacher_id, expires_at, created_at) VALUES (?, 'p', 'complete', ?, ?, ?)",
               (f"st_{tid}", tid, NOW, NOW))
     c.execute("INSERT INTO auth_codes (id, email, code_hash, salt, expires_at, created_at) VALUES (?, ?, 'h', 's', ?, ?)",
