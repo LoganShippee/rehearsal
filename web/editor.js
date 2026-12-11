@@ -73,7 +73,7 @@ function classSubContentHTML(cls, base) {
     <div class="card"><h2>Text tab (warm-up)</h2><p class="desc">Shown big on the screen when no resource is selected. Type and format it right on the Present screen; typing here replaces it as plain text.</p>
       <label class="chk" style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" data-bind="${base}.hideWarmup" ${cls.hideWarmup ? 'checked' : ''}> Hide the Text tab for this class</label>
       <textarea rows="3" data-bind="${base}.warmup" placeholder="What do you notice? What do you wonder?">${esc(cls.warmup)}</textarea></div>
-    <div class="card"><h2>Side panel</h2><p class="desc">Controls what shows beside your main stage on the Present screen. You can also toggle Agenda, Today, Notes and widgets from Edit class → Side widgets.</p>
+    <div class="card"><h2>Side panel</h2><p class="desc">Controls what shows beside your main stage on the Present screen. You can also toggle Agenda, Today, Notes and widgets from Edit (on the side panel's Agenda card) → Side widgets.</p>
       <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="${base}.sideProgress" ${cls.sideProgress ? 'checked' : ''}> Show the Progress tracker in the side panel</label></div>`;
 }
 function classSubLookHTML(cls, base) {
@@ -966,7 +966,8 @@ const FEATURE_GUIDES = [
     title: 'Edit Class & Agenda',
     summary: 'Edit the class name, agenda and announcements right on the Present screen, and drag agenda items to reorder them.',
     tips: [
-      'Click Edit class in the toolbar to edit directly on screen without opening App settings.',
+      'Click Edit on the side panel’s Agenda card to edit directly on screen without opening App settings.',
+      'Click ＋ on the Agenda card to add a step and type it right in the list.',
       'Double-click the class name, subtitle, an agenda step or the notes to change just that one (Enter saves, Esc cancels).',
       'Use ‹ › on the Agenda card (or the Left/Right arrow keys) to move through steps.',
     ],
@@ -978,9 +979,9 @@ const FEATURE_GUIDES = [
           renderDock(); tick();
         },
         delay: 120,
-        sel: '#p-side', fallback: '[data-dock-id="editmode"]',
+        sel: '#p-side', fallback: '#p-body',
         title: 'Editing the Agenda on Screen',
-        body: 'With Edit class on, click agenda items to change the text or minutes, add or remove items, or drag them into a new order.',
+        body: 'With Edit on, click agenda items to change the text or minutes, add or remove items, or drag them into a new order.',
       },
       {
         setup: () => {
@@ -991,7 +992,7 @@ const FEATURE_GUIDES = [
         delay: 80,
         sel: '#p-title', fallback: '.p-head',
         title: 'Editing the Class Header',
-        body: 'You can also edit the class name, subtitle and this period\'s times right here. Click Edit class again in the toolbar when you are done. (The warm-up is changed on the Text tab: just click its text.)',
+        body: 'You can also edit the class name, subtitle and this period\'s times right here. Click Done at the top of the side panel when you are finished. (The warm-up is changed on the Text tab: just click its text.)',
       },
     ],
   },
@@ -1066,7 +1067,7 @@ const FEATURE_GUIDES = [
     title: 'Class Look, Automations & Copy / Paste',
     summary: 'Give each class its own colors and background picture, make things happen on their own during class, and copy tabs or agendas between classes.',
     tips: [
-      'Turn on Edit class, then use Look & background to pick colors, a theme and a picture.',
+      'Click Edit on the side panel’s Agenda card, then use Look & background to pick colors, a theme and a picture.',
       'Automations runs steps on a timeline: switch tabs, move the agenda or show a signal at a set time in class.',
       'Copy / paste: tick tabs, agenda, Text tab or look, press Copy, switch class, press Paste.',
     ],
@@ -1074,16 +1075,16 @@ const FEATURE_GUIDES = [
       {
         setup: () => { tourClosePopovers(); P.editMode = true; P.lookOpen = true; P.sideKey = P.stageKey = ''; renderDock(); tick(); renderLook(); },
         delay: 140,
-        sel: '#look-panel', fallback: '[data-dock-id="editmode"]',
+        sel: '#look-panel', fallback: '#p-side',
         title: 'Look & Background',
         body: 'Pick a color theme or a background picture for this class. Dimming keeps text easy to read over a busy picture.',
       },
       {
         setup: () => { tourClosePopovers(); P.editMode = true; P.sideKey = P.stageKey = ''; renderDock(); tick(); },
         delay: 100,
-        sel: '[data-action="auto-open"]', fallback: '[data-dock-id="editmode"]',
+        sel: '[data-action="auto-open"]', fallback: '#p-side',
         title: 'Automations & Copy / Paste',
-        body: 'Automations opens this class\'s timeline. Copy / paste, next to it, moves tabs, agendas, warm-ups and looks from one class to another. Click Edit class in the toolbar when you are done.',
+        body: 'Automations opens this class\'s timeline. Copy / paste, next to it, moves tabs, agendas, warm-ups and looks from one class to another. Click Done at the top of the side panel when you are finished.',
       },
     ],
   },

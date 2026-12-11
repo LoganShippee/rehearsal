@@ -1013,7 +1013,7 @@ function renderPresent() {
   P.layoutKey = P.sideKey = P.stageKey = ''; WIN.key = null; WIN.sig = '';
   setupInk();
   renderTimers(); renderTools(); tick(); renderDock(); syncFsBtn();
-  // The header's title and clock change width (Edit class adds time fields, the class name changes…):
+  // The header's title and clock change width (Edit adds time fields, the class name changes…):
   // re-fit the toolbar so ⋯ never gets pushed out of reach
   let fitQueued = false;
   const refit = new ResizeObserver(() => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitDock(); }); });
@@ -3642,7 +3642,7 @@ const TOUR_STEPS = [
   { sel: '[data-dock-id="tuner"]', fallback: '#p-dock', setup: () => tourSelectStage('warmup'), delay: 60, title: '6. Built-in Classroom & Music Tools', body: 'Launch a Timer, Annotate (draw right over slides or music), Whiteboard, Tuner & Drone, Metronome, Voice Recorder, or Piano right from the top bar.' },
   { sel: '[data-dock-id="window"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '7. Open Windows (＋ Open)', get body() { return `Click ＋ Open to launch floating windows for Files, ${SHOW_SCAN_FIX ? 'Scan & fix, ' : ''}YouTube, Calendar, Progress tracker, Solfège board, extra Text boxes${IS_NATIVE ? ', web pages, or live windows from another app.' : ', Rhythm Rush, and Solfege Rocket.'}`; } },
   { sel: '.win[data-win="__tour_win"]', fallback: '.win[data-win="__tour_win"] .win-bar', sampleWin: true, setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '8. Pin & Arrange Windows', body: 'Every floating window can be dragged and resized. Use Pin in its title bar to save it as a permanent class tab, or Tile and Maximize to arrange your screen.' },
-  { sel: '[data-dock-id="editmode"]', fallback: '#p-dock .dock-more', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '9. Edit Class & Customize Toolbar', body: 'Use Edit class (on the bar or in ⋯) to change the class name, agenda, announcements, and colors right on screen. Use ⋯ → Customize toolbar to show, hide, or reorder any button.' },
+  { sel: '#p-side .side-edit-btn', fallback: '#p-side', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '9. Edit Class & Customize Toolbar', body: 'Click Edit on the Agenda card to change the class name, agenda, announcements, and colors right on screen, or ＋ to add a step. Use ⋯ → Customize toolbar to show, hide, or reorder any button.' },
   { sel: '[data-dock-id="edit"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '10. Setup, Online Homework & Help', body: 'Open Setup to manage your classes, bell schedules, Library files, Online Homework & Theory Worksheets, and backups — or click ? Help & Tutorials inside Setup anytime for step-by-step guides.' },
 ];
 function activeTourSteps() { return P.tourSteps || TOUR_STEPS; }

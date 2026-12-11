@@ -96,6 +96,15 @@
 .mini-btns [data-action="agenda-big"] { background: transparent; opacity: .5; margin-left: .5em; }
 .mini-btns [data-action="agenda-big"]:hover { opacity: 1; background: var(--line); }
 .mini-btns [data-action="agenda-big"] .ico { width: 1em; height: 1em; }
+/* Edit (turns on editing for the class) comes first, then ＋ to add a step right in the list */
+.p-side .side-edit-btn { display: inline-flex; align-items: center; gap: .3em; height: 1.7em; min-height: 0; padding: 0 .6em; border-radius: 6px; font-weight: 700; text-transform: none; letter-spacing: 0; }
+.p-side .side-edit-btn .ico, .mini-btns [data-action="ag-add-here"] .ico { width: 1.1em; height: 1.1em; }
+.mini-btns [data-action="ag-add-here"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; display: inline-grid; place-items: center; }
+.side-edit-btn:hover, .mini-btns [data-action="ag-add-here"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+.side-edit-only { display: flex; justify-content: flex-end; }
+.side-edit-only .side-edit-btn { background: var(--line); border: none; color: var(--text); cursor: pointer; }
+/* A new step from ＋ starts empty: show what goes there */
+.agenda .ag-live:empty::before { content: attr(data-ph); opacity: .55; }
 /* A narrow side panel with big text: the card's buttons drop under its title and long steps wrap, instead of spilling out */
 .p-side .p-card h4 { flex-wrap: wrap; gap: .4em; }
 .p-side .agenda li > span:not(.n):not(.m) { min-width: 0; overflow-wrap: anywhere; }

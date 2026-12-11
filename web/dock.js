@@ -28,21 +28,20 @@ const DOCK_ITEMS = {
   tile: { icon: 'ico:tile', label: 'Tile', act: 'win-tile' },
   classpick: { icon: 'ico:pin', label: 'Class picker', special: 'classpick' },
   fullscreen: { icon: 'ico:fullscreen', label: 'Full screen', act: 'fullscreen', on: () => !IS_NATIVE && isWebFullscreen() },
-  editmode: { icon: 'ico:quickedit', label: 'Edit class', act: 'edit-mode', on: () => !!P.editMode },
   edit: { icon: 'ico:edit', label: 'Setup', act: 'edit', locked: true },
   sep1: { sep: true, label: '— divider —' }, sep2: { sep: true, label: '— divider —' }, sep3: { sep: true, label: '— divider —' },
 };
 // Tools that ＋ Open always lists: on the bar or off, never repeated in ⋯ (unless they don't fit on the bar)
 const DOCK_LAUNCHERS = ['sight', 'score', 'tuner', 'metro', 'cal', 'prog', 'rec', 'yt', 'piano', 'solboard', 'bandscales', 'games'];
-const DOCK_GROUP = { tile: 'screen', fullscreen: 'screen', classpick: 'screen', editmode: 'cls', clip: 'cls', edit: 'setup' };
-const DOCK_DEFAULT = ['timer', 'annotate', 'board', 'sep1', 'tuner', 'metro', 'rec', 'piano', 'window', 'sep2', 'classpick', 'sep3', 'edit', 'editmode'];
+const DOCK_GROUP = { tile: 'screen', fullscreen: 'screen', classpick: 'screen', clip: 'cls', edit: 'setup' };
+const DOCK_DEFAULT = ['timer', 'annotate', 'board', 'sep1', 'tuner', 'metro', 'rec', 'piano', 'window', 'sep2', 'classpick', 'sep3', 'edit'];
 function dockCfg() {
   const d = (S.settings.dock ||= {});
   d.order ||= [...DOCK_DEFAULT];
   d.hidden ||= ['sight', 'score', 'cal', 'prog', 'yt', 'solboard', 'bandscales', 'games'];
   d.inOpen ||= ['points', 'noise', 'random', 'signal', 'clip', 'tile', 'fullscreen']; // extra toolbar buttons placed in ＋ Open
   for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id) && ['cal', 'prog', 'rec', 'yt', 'piano', 'solboard', 'bandscales', 'games'].includes(id) && !d.hidden.includes(id)) d.hidden.push(id);   // new tools start in ＋ Open
-  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id)) { const at = id === 'editmode' && d.order.includes('edit') ? d.order.indexOf('edit') : d.order.length; d.order.splice(at, 0, id); }   // new tools appear at the end
+  for (const id of Object.keys(DOCK_ITEMS)) if (!d.order.includes(id)) d.order.push(id);   // new tools appear at the end
   if (Array.isArray(d.menu) && d.menu.length) {
     for (const id of d.menu) {
       if (DOCK_LAUNCHERS.includes(id)) {
@@ -89,7 +88,7 @@ function dockClassPick(id = 'classpick') {
       <option value="">Follow schedule</option>
       ${list.map(c => `<option value="${c.id}" ${P.pinned === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>`;
 }
-/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. Edit class, ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯. */
+/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯. */
 function fitDock() {
   const d = $('#p-dock'); if (!d) return;
   P.dockOverflow = [];
@@ -103,13 +102,12 @@ function fitDock() {
     return !!(more && more.getBoundingClientRect().right > d.getBoundingClientRect().right + 1);
   };
   if (!over()) { if (P.tour != null) positionTour(); return; }
-  // Edit class, ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯
+  // ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯
   // Buttons that are switched on (Annotate…) go after inactive ones, so you can always switch them off
-  const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit' && k.dataset.dockId !== 'classpick' && k.dataset.dockId !== 'editmode' && k.dataset.dockId !== 'window').reverse();
+  const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit' && k.dataset.dockId !== 'classpick' && k.dataset.dockId !== 'window').reverse();
   const items = [
     ...tuck.filter(k => !k.classList.contains('on')),
     ...tuck.filter(k => k.classList.contains('on')),
-    ...kids.filter(k => k.dataset.dockId === 'editmode'),
     ...kids.filter(k => k.dataset.dockId === 'window'),
     ...kids.filter(k => k.dataset.dockId === 'edit'),
     ...kids.filter(k => k.dataset.dockId === 'classpick'),

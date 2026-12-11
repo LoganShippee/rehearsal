@@ -51,7 +51,7 @@ function boardClean(html) {
   walk(t.content);
   return t.innerHTML.slice(0, 20000);
 }
-// The formatted text counts only while it still matches the warm-up text. Setup, Edit class's copy/paste and
+// The formatted text counts only while it still matches the warm-up text. Setup, the side panel Edit's copy/paste and
 // automations change cls.warmup as plain text, and then the plain text is what shows.
 function boardHTML(cls) {
   if (!cls) return '';
@@ -499,7 +499,7 @@ function agendaStageTick(ctx, t, step) {
   const body = $('#ag-body'); if (!body) return;
   const items = ctx.cls.agenda, cur = items[step];
   let html;
-  if (!items.length) html = `<div class="ag-k">No agenda yet</div><div class="ag-next">Add steps with Edit class or in App settings.</div>`;
+  if (!items.length) html = `<div class="ag-k">No agenda yet</div><div class="ag-next">Add steps with ＋ on the side panel’s Agenda card, or in App settings.</div>`;
   else if (P.agAll) {
     html = `<ol class="ag-all">${items.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min} min</span>` : ''}</li>`).join('')}</ol>`;
   } else {
@@ -586,14 +586,17 @@ function setSideShown(cls, id, on) {
 function sideCardsHTML(ctx, step, evs, pubNote) {
   const cls = ctx.cls;
   const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
+  const editBtn = `<button class="side-edit-btn" data-action="edit-mode" title="Edit this class: name, agenda, announcements, notes and period times">${IC('ico:quickedit')}<span>Edit</span></button>`;
   const card = {
-    agenda: () => `<div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>`,
+    agenda: () => `<div class="p-card"><h4>Agenda <span class="mini-btns">${editBtn}<button data-action="ag-add-here" title="Add a step" aria-label="Add a step">${IC('ico:plus')}</button><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>`,
     today: () => evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : '',
     notes: () => pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : '',
     progress: () => sideProgCard(cls),
     next: () => ctx.next && !ctx.pinned ? `<div class="p-card"><h4>Up next</h4><div>${esc(ctx.next.cls.name)} · ${fmtHM(ctx.next.start)}</div></div>` : '',
   };
-  return sideOrder(cls).filter(id => sideShown(cls, id)).map(id => card[id]()).join('');
+  // With the Agenda card hidden, Edit still has a place at the top of the panel.
+  const editOnly = sideShown(cls, 'agenda') ? '' : `<div class="side-edit-only">${editBtn}</div>`;
+  return editOnly + sideOrder(cls).filter(id => sideShown(cls, id)).map(id => card[id]()).join('');
 }
 let SWDRAG = null;
 function renderSideCfg() {

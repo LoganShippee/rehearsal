@@ -107,9 +107,9 @@
   // ---------------------------------------------------------------- Get started checklist
   const STEPS = [
     { k: 'name', title: 'Name your class',
-      show: { sel: '#p-title .t1', fallback: '#p-title', title: 'Name your class', body: 'Double-click the class name to change it. Do the same for the line under it (like “Period 1”).' } },
+      show: { sel: '#p-title .t1', fallback: '#p-title', title: 'Name your class', body: 'Double-click the class name to change it, or click Edit on the agenda. Do the same for the line under it (like “Period 1”).' } },
     { k: 'plan', title: 'Write today’s plan',
-      show: { sel: '#p-side', fallback: '#p-body', title: 'Write today’s plan', body: 'Double-click any step in the agenda to change it. Click inside the Text tab to type today’s warm-up.' } },
+      show: { sel: '#p-side', fallback: '#p-body', title: 'Write today’s plan', body: 'Click ＋ on the agenda to add a step, or double-click any step to change it. Click inside the Text tab to type today’s warm-up.' } },
     { k: 'tool', title: 'Open a music tool',
       show: { sel: '[data-dock-id="tuner"]', fallback: '[data-dock-id="window"]', title: 'Open a music tool', body: 'Click Tuner on the toolbar, or click Open and pick the Metronome, Piano or Sight reading.' } },
     { k: 'sched', title: 'Add your bell schedule', optional: true,

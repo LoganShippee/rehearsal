@@ -1,7 +1,7 @@
 'use strict';
 // Present screen quick-edit, tab folders, copy/paste, icons/look/auto panels, window snap & native holes (loaded after app.js).
 // ============================================================ edit in place (Present screen)
-// ✏ "Edit here" in the toolbar turns this on. Text commits when you click away or press Return
+// ✏ Edit on the side panel's Agenda card turns this on (Done or Escape turns it off). Text commits when you click away or press Return
 // (Shift+Return for a new line in the warm-up); Escape cancels.
 const ieClass = () => { const c = context(now()); return c.mode === 'class' ? c : null; };
 const ieFocused = sel => { const a = document.activeElement, el = $(sel); return !!(a && el && el.contains(a) && (a.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(a.tagName))); };
@@ -58,7 +58,7 @@ document.addEventListener('change', e => {
   box.querySelector('[data-ev-all]').checked = !ev.classes.length;
   if (!ev.classes.length) box.querySelectorAll('[data-ev-cls]').forEach(x => x.checked = false);
 });
-// ---------- double-click text on the Present screen (without Edit class) to change just that
+// ---------- double-click text on the Present screen (without Edit on) to change just that
 // Each entry finds the text to edit and says how to save it. Notes can be several lines, so Enter adds a line there
 // and clicking away saves; the others save on Enter.
 const DBL_EDIT = [
@@ -75,7 +75,11 @@ document.addEventListener('dblclick', e => {
   if (VIEW !== 'present' || P.editMode) return;
   let d, hit;
   for (const x of DBL_EDIT) if ((hit = e.target.closest(x.sel))) { d = x; break; }
-  if (!d) return;
+  if (d) editInPlace(d, hit);
+});
+// Opens one piece of text for typing right where it is. `onEnd(kept, text)` runs after it closes (＋ uses it to
+// drop a new step that was left empty).
+function editInPlace(d, hit, onEnd) {
   const c = ieClass(); if (!c) return;
   const obj = d.get(c, hit); if (!obj) return;
   const span = d.span ? d.span(hit) : hit; if (!span || span.isContentEditable) return;
@@ -89,6 +93,7 @@ document.addEventListener('dblclick', e => {
     const t = span.innerText.replace(/ /g, ' ').trim();
     if (keep && t !== before.trim()) { d.commit(obj, t); save(); }
     span.contentEditable = 'false'; span.classList.remove('ag-live');
+    onEnd?.(keep, t);
     P.sideKey = P.stageKey = ''; const h = $('#p-title'); if (h) h._h = '';
   };
   const key = ev => {
@@ -99,7 +104,22 @@ document.addEventListener('dblclick', e => {
   const blur = () => done(true);
   dblDone = done;
   span.addEventListener('keydown', key); span.addEventListener('blur', blur);
-});
+}
+// ＋ on the side panel's Agenda card: a new step at the end, typed right in the list.
+// Enter or clicking away keeps it; Esc, or leaving it empty, takes it back out.
+A['ag-add-here'] = () => {
+  const c = ieClass(); if (!c) return toast('Pick a class first.');
+  dblDone?.(true);
+  const step = { text: '', min: 0 }; c.cls.agenda.push(step);
+  P.sideKey = ''; tick();
+  const drop = () => { const i = c.cls.agenda.indexOf(step); if (i >= 0) { c.cls.agenda.splice(i, 1); save(); } };
+  // The list must have re-drawn with the new empty step last; otherwise we'd be typing over the old last step
+  const li = $('#p-side ol.agenda:not(.editing) > li:last-child'), span = li && DBL_EDIT[0].span(li);
+  if (!span || span.textContent.trim()) return drop();
+  span.setAttribute('data-ph', 'New step');
+  editInPlace(DBL_EDIT[0], li, (kept, t) => { if (!kept || !t) drop(); });
+  if (!span.classList.contains('ag-live')) drop();   // editing didn't start
+};
 // ---------- commit edits
 document.addEventListener('focusout', e => {
   const el = e.target; if (!el.dataset || !el.dataset.ie || VIEW !== 'present') return;
@@ -632,7 +652,7 @@ function syncNative() {
   let blockers = [];
   if (pass && items.length) {
     const TOP = 1e9;
-    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .dock-more-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar').map(el => [...rectOf(el), TOP]);
+    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .dock-more-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar, .fr-list').map(el => [...rectOf(el), TOP]);
     for (const el of $$('.win')) {
       const w = findWin(el.dataset.win); if (!w) continue;
       // an embedded window blocks with its whole frame; a native one only with its title bar

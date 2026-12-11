@@ -11,7 +11,6 @@ export async function run(R) {
   const T = Date.now(), lg = m => process.env.DBG && console.log(((Date.now() - T) / 1000).toFixed(1), m);
   if (!(await R.page.evaluate(() => /warmup|warm-up/i.test(document.querySelector('.stage-tab.on, [data-action=stage].on, [data-action=stage].cur')?.innerText || 'warm-up')))) await L.stage(R, 'Warm-up');
   await L.cap(R, 'Edit in seconds'); lg('cap');
-  await L.click(R, '[data-action=dock-more]', null, { pause: 200 });
   await L.click(R, '[data-action=edit-mode]', null, { pause: 350 }); lg('edit on');
   // warm-up question: click it, replace the text with something short
   await L.click(R, '[data-ie=warmup], [contenteditable]', 'Hum', { pause: 150 });
