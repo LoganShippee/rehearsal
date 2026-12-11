@@ -72,7 +72,7 @@
           <td><b>${e(st.displayName)}</b>${st.part ? ` <span class="small muted">${e(st.part)}</span>` : ''}</td>
           <td><span class="hwt-astatus ${s.cls}">${e(s.label)}</span></td>
           <td class="small muted">${st.cells?.[a.id]?.attempts > 1 ? `${st.cells[a.id].attempts} tries` : ''}${st.cells?.[a.id]?.late ? ' · late' : ''}</td>
-          <td style="text-align:right">${s.open ? `<button type="button" class="btn small" data-hwt="open-sub" data-asgn="${e(a.id)}" data-stu="${e(st.id)}">Open</button>` : ''}</td>
+          <td style="text-align:right">${s.open ? `<button type="button" class="btn small" data-hwt="${a.isWs ? 'ws-student' : 'open-sub'}" ${a.isWs ? `data-id="${e(a.id)}"` : `data-asgn="${e(a.id)}"`} data-stu="${e(st.id)}">Open</button>` : ''}</td>
         </tr>`).join('')}</tbody>
       </table>
       <div class="row" style="margin-top:10px"><button type="button" class="btn small" data-hwt="review-asgn" data-id="${e(a.id)}">Open in the whole-class grid</button></div>

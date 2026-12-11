@@ -1558,6 +1558,14 @@
   }
 
   // ---------- Sub-tab 2: Assignments
+  // Recordings and theory worksheets in one list; a worksheet row is marked so the page can show its own buttons.
+  function assignmentListItems() {
+    const sheets = (S_STATE.worksheets || [])
+      .filter(w => S_STATE.showArchivedAssignments || !w.archivedAt)
+      .map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
+    return [...(S_STATE.assignments || []), ...sheets];
+  }
+
   function renderAssignmentsSubTabHTML() {
     const writable = canWrite();
     const online = canDeleteOrExport();
@@ -1574,12 +1582,14 @@
       </div>
 
       ${!cls ? `<div class="card"><div class="empty">Create a class first in Class setup to assign homework.</div></div>` : `
-        ${S_STATE.assignments.length && window.HWT_ASGN ? window.HWT_ASGN.pageHTML({
-          list: S_STATE.assignments, selId: S_STATE.asgnSel, open: S_STATE.asgnOpen,
+        ${assignmentListItems().length && window.HWT_ASGN ? window.HWT_ASGN.pageHTML({
+          list: assignmentListItems(), selId: S_STATE.asgnSel, open: S_STATE.asgnOpen,
           roster: Number(cls.studentCount || 0),
           students: Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [],
           escHtml, typeLabel, formatDateTimeShort, cellNeedsReview,
-          menuHTML: a => renderAsgnMenuHTML(a, writable, online),
+          menuHTML: a => a.isWs
+            ? `<button type="button" class="btn small" data-hwt="ws-results" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Results</button>`
+            : renderAsgnMenuHTML(a, writable, online),
         }) : `
           <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
         `}
@@ -3433,12 +3443,13 @@
         const id = btn.dataset.id;
         if (S_STATE.allOpen.has(id)) { S_STATE.allOpen.delete(id); renderMain(); break; }
         S_STATE.allOpen.add(id);
-        if (id === S_STATE.selectedClassId) S_STATE.allData[id] = S_STATE.assignments;
+        if (id === S_STATE.selectedClassId) S_STATE.allData[id] = assignmentListItems();
         renderMain();
         if (S_STATE.allData[id] === undefined) {
           S_STATE.allData[id] = null;
-          const r = await api.listAssignments(id, false);
-          S_STATE.allData[id] = r?.ok ? (r.assignments || []) : [];
+          const [r, ws] = await Promise.all([api.listAssignments(id, false), api.listWorksheets(id, false)]);
+          const sheets = (ws?.ok ? ws.worksheets || [] : []).map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
+          S_STATE.allData[id] = [...(r?.ok ? (r.assignments || []) : []), ...sheets];
           if (S_STATE.subTab === 'allclasses') renderMain();
         }
         break;

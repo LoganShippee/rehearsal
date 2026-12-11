@@ -72,7 +72,13 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   const copied = await page.evaluate(() => window.__copied[0] || '');
   assert.match(copied, /hw\.html\?code=[A-Z0-9-]+&hw=wsa_/, `Worksheet link looks wrong: ${copied}`);
 
+  // The Assignments list shows the worksheet too, not only recordings.
+  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  await root.locator('.hwt-view[data-subtab="assignments"]').click();
+  await root.locator('.hwt-arow', { hasText: 'Treble clef note names' }).waitFor({ timeout: 5000 });
+
   // Results open and say nobody has turned it in.
+  await root.locator('.hwt-subtab[data-subtab="worksheets"]').click();
   await ws.locator('[data-hwt="ws-results"]').click();
   await page.locator('#hwt-ws-modal').getByText('turned in').first().waitFor({ timeout: 5000 });
   assert.match(await page.locator('#hwt-ws-modal').innerText(), /0 of 1/, 'Results should show 0 of 1 turned in');
