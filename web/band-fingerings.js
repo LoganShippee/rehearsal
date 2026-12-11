@@ -322,8 +322,8 @@
 
   function buildClarinetChart(isBass) {
     const c = {
-      // the E/B pinky key also closes the right F/C pad, so the chart shows it down too
-      52: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE', 'RF'], [alt('Right E pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE', 'RF'],'Alternate when coming from F# or G#')]),
+      // Left pinky E/B closes the right F/C pad via linkage, so the left-pinky primary shows RF down too; the Right E/B pinky key does not need RF pressed.
+      52: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE', 'RF'], [alt('Right E pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE'], 'Alternate when coming from F# or G#')]),
       53: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF'], [alt('Left F pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF'], 'Use Left F before/after E3 or G#3')]),
       54: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RFs'], [alt('Left F# pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LFs'], 'Use Left F# before/after E3 or F3')]),
       55: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3']),
@@ -351,7 +351,7 @@
     };
     // Clarion register = chalumeau (E3..F#4 -> 52..66) + Register key (+19 semitones = B4..C#6)
     const clarionExtras = {
-      71: { alts: [alt('Right B pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE', 'RF'], 'Use Right B pinky before/after C#5 or Eb5')], cue: 'Cross the break!' },
+      71: { alts: [alt('Right B pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE'], 'Use Right B pinky before/after C#5 or Eb5')], cue: 'Cross the break!' },
       72: { alts: [alt('Left C pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF'], 'Use Left C pinky before/after B4 or Eb5')] },
       73: { alts: [alt('Left C# pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LFs'], 'Use Left C# pinky before/after B4 or C5')] },
       78: { alts: [alt('Chromatic F#5 (Sliver)', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'RSliv'], 'RH sliver key — smooth F5–F#5–G5')] },

@@ -106,10 +106,11 @@ for (const cid of ['clarinet', 'bassclar']) {
   for (let m = 52; m <= 65; m++) {
     check(sameKeys(cl[m + 19].keys, ['Reg', ...cl[m].keys]), `${cid} ${m}+Reg = ${m + 19}`);
   }
+  check(hasAlt(cl[52], ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE']), `${cid} E3 L vs R pinky (no RF on RE alt)`);
   check(hasAlt(cl[53], ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF']), `${cid} F3 L vs R pinky`);
   check(hasAlt(cl[59], ['T', 'L1', 'L2', 'L3', 'R1', 'RSliv']), `${cid} B3 chromatic RH sliver alt`);
   check(sameKeys(cl[63].keys, ['T', 'L1', 'L2', 'S4']) && hasAlt(cl[63], ['T', 'L1', 'L2', 'Sliv']) && hasAlt(cl[63], ['T', 'L1', 'R1']), `${cid} Eb4 S4 primary + Sliv & 1+1 alts`);
-  check(hasAlt(cl[71], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE', 'RF']),`${cid} B4 L vs R pinky`);
+  check(hasAlt(cl[71], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE']), `${cid} B4 L vs R pinky (no RF on RE alt)`);
   check(hasAlt(cl[72], ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF']), `${cid} C5 L vs R pinky`);
   check(sameKeys(cl[66].keys, ['L1']) && hasAlt(cl[66], ['T', 'S3', 'S4']), `${cid} F#4 L1 vs T+S3+S4`);
   check(sameKeys(cl[70].keys, ['Reg', 'A']) && hasAlt(cl[70], ['A', 'S2']) && hasAlt(cl[70], ['Reg', 'A', 'L3', 'R1', 'R3', 'RF']), `${cid} Bb4 Reg+A vs A+S2 & resonance`);
