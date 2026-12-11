@@ -18,7 +18,8 @@
     error: '',
     me: null,
     capabilities: { googleSignInEnabled: false, billingEnabled: false },
-    subTab: 'classes', // 'classes' | 'assignments' | 'gradebook' | 'activity' | 'account'
+    subTab: 'week', // 'week' | 'assignments' | 'gradebook' | 'classes' | 'activity'
+    panel: '',      // '' | 'class-settings' | 'account'
 
     classes: [],
     showArchivedClasses: false,
@@ -299,6 +300,22 @@
     }
   }
 
+  function compactPlanLabel(plan, badge) {
+    if (plan?.beta) return 'Beta';
+    if (plan?.status === 'trialing') {
+      const d = Number(plan.daysLeft ?? 0);
+      return `Trial · ${d} ${d === 1 ? 'day' : 'days'}`;
+    }
+    return badge.label;
+  }
+
+  function teacherInitials(teacher) {
+    const src = String(teacher?.name || teacher?.email || 'T').trim();
+    const parts = src.split(/[\s@._-]+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return src.slice(0, 2).toUpperCase();
+  }
+
   // Small "Have a beta code?" box. Shown in the trial banner and the Account card
   // until the teacher has beta access. Errors show inline in .hwt-beta-err.
   function renderBetaCodeHTML(plan) {
@@ -411,7 +428,7 @@
 
     if (meRes.capabilities) S_STATE.capabilities = meRes.capabilities;
     S_STATE.me = meRes;
-    if (!preserveTab && !S_STATE.subTab) S_STATE.subTab = 'classes';
+    if (!preserveTab && !S_STATE.subTab) S_STATE.subTab = 'week';
     await loadClassesAndActiveData();
     S_STATE.loading = false;
     S_STATE.initialized = true;
@@ -672,11 +689,11 @@
     });
   }
 
-  function getReviewQueueItems() {
+  function getReviewQueueItems(opts = {}) {
     const gb = S_STATE.gradebook;
     if (!gb) return [];
-    const students = getFilteredGradebookStudents({ ignoreStatus: true });
-    const focusedId = S_STATE.gbFilter.assignmentId;
+    const students = opts.unfiltered ? (gb.students || []) : getFilteredGradebookStudents({ ignoreStatus: true });
+    const focusedId = opts.unfiltered ? '' : S_STATE.gbFilter.assignmentId;
     const asgns = (focusedId ? (gb.assignments || []).filter(a => a.id === focusedId) : (gb.assignments || []))
       .filter(a => a.type !== 'worksheet');
     const items = [];
@@ -891,39 +908,133 @@
     const badge = planBadgeInfo(plan);
     const isDemo = api.isDemoMode();
     const offline = isOffline();
+    const cls = getSelectedClass();
+    const codeAlert = cls && S_STATE.generatedCodes && S_STATE.generatedCodes.classId === cls.id ? S_STATE.generatedCodes : null;
 
     return `
       <div class="hwt-header">
         <div class="hwt-header-info">
-          <h2>
-            <span>${escHtml(teacher.name || teacher.email)}</span>
-            <span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>
+          <div class="row" style="gap:8px">
+            ${S_STATE.classes.length ? `
+              <select class="hwt-cls-select" data-hwt-change="select-class-dropdown" aria-label="Select class">
+                ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
+              </select>
+            ` : `<h2 style="margin:0;font-size:17px">Online Homework</h2>`}
+            ${cls ? `<button type="button" class="hwt-join-chip" data-hwt="project-big" title="Show Join Code big on screen">Join code <code>${escHtml(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
             ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
             ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
-          </h2>
-          <div class="small muted">${escHtml(teacher.email)} · ${Number(S_STATE.me.activeStudentCount || 0)} active student${Number(S_STATE.me.activeStudentCount || 0) === 1 ? '' : 's'}</div>
+          </div>
         </div>
         <div class="hwt-header-actions">
-          <button type="button" class="btn primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign Homework</button>
-          <button type="button" class="btn" data-hwt="refresh" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" class="btn" data-hwt="logout">Sign out</button>
+          <button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>
+          ${cls ? `<button type="button" class="btn small" data-hwt="toggle-class-settings">Class settings</button>` : ''}
+          <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>
+          <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${escHtml((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${escHtml(teacherInitials(teacher))}</button>
         </div>
       </div>
 
       ${renderBannersHTML(plan, offline)}
       ${window.HWT_START ? window.HWT_START.cardHTML({ S_STATE, escHtml, writable: canWrite() }) : ''}
+      ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
       ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${escHtml(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
 
       <nav class="hwt-subtabs" role="tablist">
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'classes' ? 'on' : ''}" data-hwt="subtab" data-subtab="classes">Classes &amp; Roster</button>
+        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'week' ? 'on' : ''}" data-hwt="subtab" data-subtab="week">This week</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'assignments' ? 'on' : ''}" data-hwt="subtab" data-subtab="assignments">Assignments</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'gradebook' ? 'on' : ''}" data-hwt="subtab" data-subtab="gradebook">Gradebook</button>
+        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'gradebook' ? 'on' : ''}" data-hwt="subtab" data-subtab="gradebook">Grades</button>
+        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'classes' ? 'on' : ''}" data-hwt="subtab" data-subtab="classes">Students</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'activity' ? 'on' : ''}" data-hwt="subtab" data-subtab="activity">Activity</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'account' ? 'on' : ''}" data-hwt="subtab" data-subtab="account">Account &amp; Plan</button>
       </nav>
 
       ${renderActiveSubTabHTML()}
+      ${renderSidePanelHTML()}
     `;
+  }
+
+  function renderSidePanelHTML() {
+    if (!S_STATE.panel) return '';
+    if (S_STATE.panel === 'class-settings') {
+      const cls = getSelectedClass();
+      if (!cls) return '';
+      const api = API();
+      const writable = canWrite();
+      const online = canDeleteOrExport();
+      const joinCodeFmt = formatCodeDisplay(cls.joinCode);
+      const portalUrl = api.getStudentPortalUrl(cls.joinCode);
+      return `
+        <div class="hwt-panel-backdrop" role="dialog" aria-modal="true" aria-label="Class settings">
+          <div class="hwt-panel-sheet">
+            <div class="hwt-panel-head">
+              <div>
+                <h2 style="margin:0;font-size:17px">Class settings</h2>
+                <div class="small muted">${escHtml(cls.name)}</div>
+              </div>
+              <button type="button" class="btn small" data-hwt="close-panel">Close</button>
+            </div>
+            <div class="hwt-panel-body">
+              <div class="hwt-joincode-card">
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <div class="row">
+                    <h3 style="margin:0">${escHtml(cls.name)}</h3>
+                    ${cls.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
+                    ${cls.locked ? `<span class="hwt-pill warn">Class Locked (no new Google self-joins)</span>` : `<span class="hwt-pill ok">Open for Join</span>`}
+                  </div>
+                  <div class="row" style="margin-top:4px">
+                    <span class="hwt-joincode-big">${escHtml(joinCodeFmt)}</span>
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                      <span class="small muted">Class join code</span>
+                      <a class="small" href="${escHtml(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${escHtml(joinCodeFmt)}) ↗</a>
+                    </div>
+                  </div>
+                </div>
+                <div class="row">
+                  <button type="button" class="btn small" data-hwt="copy-join-code">Copy code</button>
+                  <button type="button" class="btn small" data-hwt="copy-portal-link">Copy student link</button>
+                  <button type="button" class="btn small primary" data-hwt="project-big">Show on screen</button>
+                  <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Make new code</button>
+                  <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
+                </div>
+                ${renderGuestPracticeHTML(cls, writable)}
+                ${renderGameHoursHTML(cls)}
+              </div>
+              <div class="hwt-danger-bar">
+                <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
+                <div class="row">
+                  <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign out all students</button>
+                  ${cls.archivedAt
+                    ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore class</button>`
+                    : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive class</button>`}
+                  <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete class forever</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (S_STATE.panel === 'account') {
+      const teacher = S_STATE.me?.teacher || {};
+      return `
+        <div class="hwt-panel-backdrop" role="dialog" aria-modal="true" aria-label="Account and plan">
+          <div class="hwt-panel-sheet">
+            <div class="hwt-panel-head">
+              <div>
+                <h2 style="margin:0;font-size:17px">${escHtml(teacher.name || teacher.email || 'Account')}</h2>
+                <div class="small muted">${escHtml(teacher.email || '')}</div>
+              </div>
+              <div class="row">
+                <button type="button" class="btn small" data-hwt="refresh" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
+                <button type="button" class="btn small" data-hwt="close-panel">Close</button>
+              </div>
+            </div>
+            <div class="hwt-panel-body">
+              ${renderAccountSubTabHTML()}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return '';
   }
 
   function renderBannersHTML(plan, offline) {
@@ -964,14 +1075,6 @@
           <button type="button" class="btn small primary" data-hwt="billing-portal">Update billing</button>
         </div>
       `);
-    } else if (plan.status === 'trialing') {
-      out.push(`
-        <div class="hwt-banner info">
-          <div><b>Free 30-Day Trial:</b> ${Number(plan.daysLeft || 0)} day${Number(plan.daysLeft || 0) === 1 ? '' : 's'} remaining. Free 30-day trial, no card required.
-            ${renderBetaCodeHTML(plan)}</div>
-          <button type="button" class="btn small" data-hwt="goto-account">View plans</button>
-        </div>
-      `);
     }
 
     return out.join('');
@@ -979,13 +1082,66 @@
 
   function renderActiveSubTabHTML() {
     switch (S_STATE.subTab) {
+      case 'week': return renderWeekSubTabHTML();
       case 'classes': return renderClassesSubTabHTML();
       case 'assignments': return renderAssignmentsSubTabHTML();
       case 'gradebook': return renderGradebookSubTabHTML();
       case 'activity': return renderActivitySubTabHTML();
       case 'account': return renderAccountSubTabHTML();
-      default: return renderClassesSubTabHTML();
+      default: return renderWeekSubTabHTML();
     }
+  }
+
+  function renderWeekSubTabHTML() {
+    if (!window.HWT_WEEK) return renderClassesSubTabHTML();
+    return window.HWT_WEEK.renderHTML({
+      S_STATE,
+      cls: getSelectedClass(),
+      writable: canWrite(),
+      online: canDeleteOrExport(),
+      escHtml,
+      formatDateShort,
+      formatDateTimeShort,
+      typeLabel,
+      cellNeedsReview,
+      getReviewQueueItems,
+      renderAssignmentCardHTML,
+      renderNewClassFormHTML,
+      realStudents,
+    });
+  }
+
+  function renderNewClassFormHTML() {
+    const cf = S_STATE.classForm;
+    const localClasses = getLocalClasses();
+    const writable = canWrite();
+    return `
+      <div class="hwt-bulk-box" style="margin-bottom:10px">
+        ${localClasses.length ? `
+          <label class="fld">
+            <span>Copy from Rehearsal Class (optional)</span>
+            <select data-hwt-change="new-class-local">
+              <option value="">— Start blank —</option>
+              ${localClasses.map(lc => `<option value="${escHtml(lc.id)}" ${cf.localClassId === lc.id ? 'selected' : ''}>${escHtml(lc.name)}${lc.subtitle ? ' · ' + escHtml(lc.subtitle) : ''}${lc.roster?.length ? ` (${lc.roster.length} students)` : ''}</option>`).join('')}
+            </select>
+          </label>
+        ` : ''}
+        <label class="fld">
+          <span>Class name</span>
+          <input type="text" placeholder="Concert Choir — Period 2" value="${escHtml(cf.name)}" data-hwt-input="new-class-name">
+        </label>
+        ${cf.localClassId && localClasses.find(c => c.id === cf.localClassId)?.roster?.length ? `
+          <label class="chk">
+            <input type="checkbox" data-hwt-change="new-class-import" ${cf.importRoster ? 'checked' : ''}>
+            Also import roster names &amp; generate codes
+          </label>
+        ` : ''}
+        <div class="row">
+          <button type="button" class="btn small primary" data-hwt="create-class" ${cf.busy || !writable ? 'disabled' : ''}>${cf.busy ? 'Creating…' : 'Create Class'}</button>
+          <button type="button" class="btn small" data-hwt="cancel-new-class">Cancel</button>
+        </div>
+      </div>
+    `;
   }
 
   // ---------- Sub-tab 1: Classes & Roster
@@ -1005,33 +1161,7 @@
             <button type="button" class="btn small primary" data-hwt="toggle-new-class" ${writable ? '' : 'disabled'}>+ New Class</button>
           </div>
 
-          ${cf.open ? `
-            <div class="hwt-bulk-box" style="margin-bottom:10px">
-              ${localClasses.length ? `
-                <label class="fld">
-                  <span>Copy from Rehearsal Class (optional)</span>
-                  <select data-hwt-change="new-class-local">
-                    <option value="">— Start blank —</option>
-                    ${localClasses.map(lc => `<option value="${escHtml(lc.id)}" ${cf.localClassId === lc.id ? 'selected' : ''}>${escHtml(lc.name)}${lc.subtitle ? ' · ' + escHtml(lc.subtitle) : ''}${lc.roster?.length ? ` (${lc.roster.length} students)` : ''}</option>`).join('')}
-                  </select>
-                </label>
-              ` : ''}
-              <label class="fld">
-                <span>Class name</span>
-                <input type="text" placeholder="Concert Choir — Period 2" value="${escHtml(cf.name)}" data-hwt-input="new-class-name">
-              </label>
-              ${cf.localClassId && localClasses.find(c => c.id === cf.localClassId)?.roster?.length ? `
-                <label class="chk">
-                  <input type="checkbox" data-hwt-change="new-class-import" ${cf.importRoster ? 'checked' : ''}>
-                  Also import roster names &amp; generate codes
-                </label>
-              ` : ''}
-              <div class="row">
-                <button type="button" class="btn small primary" data-hwt="create-class" ${cf.busy || !writable ? 'disabled' : ''}>${cf.busy ? 'Creating…' : 'Create Class'}</button>
-                <button type="button" class="btn small" data-hwt="cancel-new-class">Cancel</button>
-              </div>
-            </div>
-          ` : ''}
+          ${cf.open ? renderNewClassFormHTML() : ''}
 
           <label class="chk" style="margin-bottom:8px">
             <input type="checkbox" data-hwt-change="toggle-archived-classes" ${S_STATE.showArchivedClasses ? 'checked' : ''}>
@@ -1075,46 +1205,14 @@
       `;
     }
 
-    const api = API();
-    const joinCodeFmt = formatCodeDisplay(cls.joinCode);
-    const portalUrl = api.getStudentPortalUrl(cls.joinCode);
     const rf = S_STATE.rosterForm;
     const localWithRoster = localClasses.filter(c => Array.isArray(c.roster) && c.roster.length > 0);
-    const codeAlert = S_STATE.generatedCodes && S_STATE.generatedCodes.classId === cls.id ? S_STATE.generatedCodes : null;
+    const joinCodeFmt = formatCodeDisplay(cls.joinCode);
 
     return `
       <div class="hwt-split">
         ${sidebarHTML}
         <div class="hwt-main">
-          <div class="hwt-joincode-card">
-            <div style="display:flex;flex-direction:column;gap:6px">
-              <div class="row">
-                <h2 style="margin:0">${escHtml(cls.name)}</h2>
-                ${cls.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
-                ${cls.locked ? `<span class="hwt-pill warn">Class Locked (no new Google self-joins)</span>` : `<span class="hwt-pill ok">Open for Join</span>`}
-              </div>
-              <div class="row" style="margin-top:4px">
-                <span class="hwt-joincode-big">${escHtml(joinCodeFmt)}</span>
-                <div style="display:flex;flex-direction:column;gap:4px">
-                  <span class="small muted">Class join code</span>
-                  <a class="small" href="${escHtml(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${escHtml(joinCodeFmt)}) ↗</a>
-                </div>
-              </div>
-            </div>
-
-            <div class="row">
-              <button type="button" class="btn small" data-hwt="copy-join-code">Copy code</button>
-              <button type="button" class="btn small" data-hwt="copy-portal-link">Copy student link</button>
-              <button type="button" class="btn small primary" data-hwt="project-big">Show on screen</button>
-              <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Make new code</button>
-              <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
-            </div>
-            ${renderGuestPracticeHTML(cls, writable)}
-            ${renderGameHoursHTML(cls)}
-          </div>
-
-          ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
-
           <div class="card">
             <div class="card-head">
               <h3>Add students</h3>
@@ -1199,17 +1297,6 @@
                 </table>
               </div>
             ` : `<div class="empty">No students in this class yet. Add a student above (or paste your roster) to generate their printable 6-character <strong>Student code</strong>${S_STATE.capabilities?.googleSignInEnabled ? `, or share Class Code <b>${escHtml(joinCodeFmt)}</b> for Google Sign-In` : ''}.</div>`}
-          </div>
-
-          <div class="hwt-danger-bar">
-            <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
-            <div class="row">
-              <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign out all students</button>
-              ${cls.archivedAt
-                ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore class</button>`
-                : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive class</button>`}
-              <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete class forever</button>
-            </div>
           </div>
         </div>
       </div>
@@ -1410,10 +1497,10 @@
         </div>
       </div>
 
-      ${!cls ? `<div class="card"><div class="empty">Create a class first in Classes &amp; Roster to assign homework.</div></div>` : `
+      ${!cls ? `<div class="card"><div class="empty">Create a class first in Students to assign homework.</div></div>` : `
         <div class="hwt-asgn-list">
           ${S_STATE.assignments.length ? S_STATE.assignments.map(a => renderAssignmentCardHTML(a, writable, online)).join('') : `
-            <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign Homework" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
+            <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
           `}
         </div>
         ${window.HWT_WS ? window.HWT_WS.cardHTML(S_STATE.worksheets || [], { escHtml, formatDateTimeShort, writable, online, rosterCount: Number(cls?.studentCount || 0) }) : ''}
@@ -1488,44 +1575,54 @@
       </div>`;
   }
 
-  function renderAssignmentCardHTML(a, writable, online) {
+  function renderAssignmentCardHTML(a, writable, online, opts = {}) {
     const dueStr = a.dueAt ? `Due ${formatDateTimeShort(a.dueAt)}` : 'No due date';
-    const attStr = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : 'Unlimited tries';
-    const polStr = a.gradePolicy === 'last' ? 'Last try counts' : 'Best try counts';
-    const avgStr = a.avgPct != null ? `Avg: ${Math.round(Number(a.avgPct))}%` : 'No grades yet';
+    const attStr = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : '';
+    const polStr = a.gradePolicy === 'last' ? 'last try counts' : 'best try counts';
+    const avgStr = a.avgPct != null ? `avg ${Math.round(Number(a.avgPct))}%` : 'no grades yet';
     // "Turned in: 3 of 8" counts students, not tries; an older server only sends a count that includes the Test Student.
     const rosterCount = Number(getSelectedClass()?.studentCount || 0);
     const turnedIn = Math.min(rosterCount || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
     const missing = a.published && !a.archivedAt && rosterCount > turnedIn;
+    const pct = rosterCount > 0 ? Math.min(100, Math.round((turnedIn / rosterCount) * 100)) : 0;
+    const gbStudents = Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [];
+    const reviewCount = gbStudents.filter(st => cellNeedsReview(st.cells?.[a.id])).length;
+    const subParts = [typeLabel(a.type), dueStr, attStr || polStr].filter(Boolean).join(' · ');
 
     return `
       <div class="hwt-asgn-card">
-        <div class="row">
-          <h3>${escHtml(a.title)}</h3>
-          <span class="hwt-pill ${a.published ? 'ok' : 'muted'}">${a.published ? 'Published' : 'Draft'}</span>
-          <span class="hwt-pill info">${escHtml(typeLabel(a.type))}</span>
-          ${a.mode === 'true_sight_read' ? `<span class="hwt-pill warn">True Sight-Read (${Number(a.config?.studySeconds || 30)}s)</span>` : ''}
-          ${a.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
+        <div class="hwt-asgn-top">
+          <div style="min-width:0">
+            <div class="row">
+              <h3>${escHtml(a.title)}</h3>
+              ${!a.published ? `<span class="hwt-pill muted">Draft</span>` : ''}
+              ${a.mode === 'true_sight_read' ? `<span class="hwt-pill warn">True Sight-Read (${Number(a.config?.studySeconds || 30)}s)</span>` : ''}
+              ${a.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
+            </div>
+            <div class="small muted">${escHtml(subParts)}</div>
+          </div>
+          <details class="hwt-more">
+            <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
+            <div class="hwt-more-menu">
+              ${missing ? `<button type="button" data-hwt="asgn-missing" data-id="${escHtml(a.id)}">Who hasn’t?</button>` : ''}
+              ${a.published && !a.archivedAt ? `<button type="button" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}">Copy link</button>` : ''}
+              <button type="button" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
+              <button type="button" data-hwt="toggle-publish" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
+              <button type="button" data-hwt="edit-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
+              ${a.archivedAt
+                ? `<button type="button" data-hwt="restore-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
+                : `<button type="button" data-hwt="archive-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Archive</button>`}
+              <button type="button" class="danger" data-hwt="delete-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Delete</button>
+            </div>
+          </details>
         </div>
         ${a.instructions ? `<div class="small muted">${escHtml(a.instructions)}</div>` : ''}
-        <div class="hwt-asgn-meta">
-          <span>${escHtml(dueStr)}</span>
-          <span>• ${escHtml(attStr)}</span>
-          <span>• ${escHtml(polStr)}</span>
-          <span>• <b>Turned in: ${turnedIn}${rosterCount ? ` of ${rosterCount}` : ''}</b></span>
-          <span>• <b>${escHtml(avgStr)}</b></span>
+        <div class="hwt-prog-row">
+          <div class="hwt-prog-bar"><i style="width:${pct}%"></i></div>
+          <div class="hwt-asgn-meta"><span><b>Turned in: ${turnedIn}${rosterCount ? ` of ${rosterCount}` : ''}</b></span><span>· ${escHtml(avgStr)}</span></div>
         </div>
-        <div class="hwt-asgn-actions">
-          <button type="button" class="btn small primary" data-hwt="review-asgn" data-id="${escHtml(a.id)}">Review submissions</button>
-          ${missing ? `<button type="button" class="btn small" data-hwt="asgn-missing" data-id="${escHtml(a.id)}" title="Open the Gradebook showing only students who haven't turned this in">Who hasn't?</button>` : ''}
-          ${a.published && !a.archivedAt ? `<button type="button" class="btn small" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}" title="A link that opens this homework after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
-          <button type="button" class="btn small" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
-          <button type="button" class="btn small" data-hwt="toggle-publish" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
-          <button type="button" class="btn small" data-hwt="edit-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
-          ${a.archivedAt
-            ? `<button type="button" class="btn small" data-hwt="restore-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
-            : `<button type="button" class="btn small" data-hwt="archive-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Archive</button>`}
-          <button type="button" class="btn small danger" data-hwt="delete-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Delete</button>
+        <div class="row">
+          <button type="button" class="btn small primary" data-hwt="${opts.fromWeek && reviewCount > 0 ? 'week-review' : 'review-asgn'}" data-id="${escHtml(a.id)}">${reviewCount > 0 ? `Review ${reviewCount}` : 'Review submissions'}</button>
         </div>
       </div>
     `;
@@ -2465,8 +2562,27 @@
         e.preventDefault();
         e.stopPropagation();
         closeSubModal();
+        return;
+      }
+      if (S_STATE.panel) {
+        e.preventDefault();
+        e.stopPropagation();
+        S_STATE.panel = '';
+        renderMain();
+        return;
+      }
+      const openMenus = document.querySelectorAll('.hwt-more[open]');
+      if (openMenus.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        for (const d of openMenus) d.removeAttribute('open');
       }
     }, true);
+    document.addEventListener('click', e => {
+      for (const d of document.querySelectorAll('.hwt-more[open]')) {
+        if (!d.contains(e.target) || e.target.closest('button[data-hwt]')) d.removeAttribute('open');
+      }
+    });
   }
 
   function stopTypingLeak(e) {
@@ -2515,6 +2631,7 @@
   function bindRootEvents(el) {
     if (!el || el.__hwtBound) return;
     el.__hwtBound = true;
+    installEscListener();
     el.addEventListener('click', handleClick);
     el.addEventListener('change', handleChange);
     el.addEventListener('input', handleInput);
@@ -2733,7 +2850,12 @@
   async function handleClick(e) {
     const target = e.target;
 
-    // Backdrop close on project or submission modals
+    // Backdrop close on panels, project, or submission modals
+    if (target.classList?.contains('hwt-panel-backdrop')) {
+      S_STATE.panel = '';
+      renderMain();
+      return;
+    }
     if (target.dataset?.hwt === 'project-backdrop') {
       closeProjectModal();
       return;
@@ -2864,6 +2986,7 @@
           break;
         }
         S_STATE.me = null;
+        S_STATE.panel = '';
         renderAll();
         showToast('Signed out on all devices.');
         break;
@@ -2878,6 +3001,7 @@
           break;
         }
         S_STATE.me = null;
+        S_STATE.panel = '';
         renderAll();
         showToast('Your account and all its data were deleted.');
         break;
@@ -2887,19 +3011,47 @@
         renderMain();
         break;
       case 'subtab':
-        S_STATE.subTab = btn.dataset.subtab || 'classes';
+      case 'goto-subtab':
+        S_STATE.panel = '';
+        S_STATE.subTab = btn.dataset.subtab || 'week';
         renderMain();
         if (S_STATE.subTab === 'activity' && S_STATE.selectedClassId) {
           loadClassActivity();
         }
         break;
-      case 'goto-account':
-        S_STATE.subTab = 'account';
+      case 'toggle-class-settings':
+        S_STATE.panel = S_STATE.panel === 'class-settings' ? '' : 'class-settings';
         renderMain();
         break;
+      case 'open-account-panel':
+        S_STATE.panel = S_STATE.panel === 'account' ? '' : 'account';
+        renderMain();
+        break;
+      case 'close-panel':
+        S_STATE.panel = '';
+        renderMain();
+        break;
+      case 'goto-account':
+        S_STATE.panel = 'account';
+        renderMain();
+        break;
+      case 'week-review': {
+        const asgnId = btn.dataset.id || '';
+        const items = getReviewQueueItems({ unfiltered: true }).filter(x => !asgnId || x.assignmentId === asgnId);
+        if (items.length) {
+          await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
+        } else {
+          S_STATE.gbFilter.assignmentId = asgnId;
+          if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+          S_STATE.subTab = 'gradebook';
+          renderMain();
+        }
+        break;
+      }
 
       // ----- Getting started checklist (hw-teacher-start.js)
       case 'start-add-students':
+        S_STATE.panel = '';
         S_STATE.subTab = 'classes';
         renderMain();
         {
@@ -3173,6 +3325,7 @@
         const res = await api.deleteClass(cls.id);
         if (!res?.ok) { showToast(res?.error || 'Could not delete class.'); break; }
         S_STATE.selectedClassId = '';
+        S_STATE.panel = '';
         await loadClassesAndActiveData();
         renderAll();
         showToast('Class permanently deleted.');
@@ -3387,6 +3540,7 @@
       case 'demo-reset':
         if (!confirm('Reset Local Preview data back to initial sample classes, students, and submissions?')) break;
         api.resetDemoData?.();
+        S_STATE.panel = '';
         S_STATE.selectedClassId = '';
         S_STATE.generatedCodes = null;
         await loadSessionAndWorkspace(true);
@@ -3395,6 +3549,7 @@
       case 'account-save-server':
         api.setApiBase(S_STATE.accountServerUrl.trim());
         S_STATE.me = null;
+        S_STATE.panel = '';
         S_STATE.selectedClassId = '';
         S_STATE.generatedCodes = null;
         S_STATE.auth.error = '';
@@ -3404,6 +3559,7 @@
       case 'account-use-demo':
         api.setApiBase('');
         S_STATE.me = null;
+        S_STATE.panel = '';
         S_STATE.accountServerUrl = '';
         S_STATE.selectedClassId = '';
         S_STATE.generatedCodes = null;
@@ -3614,6 +3770,7 @@
     S_STATE.activity = null;
     S_STATE.activityError = '';
     S_STATE.generatedCodes = null;
+    S_STATE.panel = '';
     closeProjectModal();
     closeSubModal();
     renderAll();
@@ -3997,7 +4154,10 @@
   }
 
   function openHomeworkTab(subTab) {
-    if (subTab && ['classes', 'assignments', 'gradebook', 'activity', 'account'].includes(subTab)) {
+    if (subTab === 'account') {
+      S_STATE.panel = 'account';
+    } else if (subTab && ['week', 'classes', 'assignments', 'gradebook', 'activity'].includes(subTab)) {
+      S_STATE.panel = '';
       S_STATE.subTab = subTab;
     }
 

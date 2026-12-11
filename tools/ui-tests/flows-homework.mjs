@@ -66,6 +66,7 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   await ws.waitFor();
   assert.match(await ws.innerText(), /Treble clef note names[\s\S]*Turned in: 0 of 1/, 'Assigned worksheet should be listed with its count');
   await catchCopies(page);
+  await ws.locator('.hwt-more summary').click();
   await ws.locator('[data-hwt="copy-asgn-link"]').click();
   const copied = await page.evaluate(() => window.__copied[0] || '');
   assert.match(copied, /hw\.html\?code=[A-Z0-9-]+&hw=wsa_/, `Worksheet link looks wrong: ${copied}`);
@@ -108,12 +109,14 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
 
   // Copy link: class code and this assignment.
   await catchCopies(page);
+  await card.locator('.hwt-more summary').click();
   await card.locator('[data-hwt="copy-asgn-link"]').click();
   const link = await page.evaluate(() => window.__copied[0] || '');
   const hwId = new URL(link).searchParams.get('hw');
   assert.ok(new URL(link).searchParams.get('code') && hwId, `Homework link looks wrong: ${link}`);
 
   // Who hasn't? → Gradebook for this assignment, showing only those students.
+  await card.locator('.hwt-more summary').click();
   await card.locator('[data-hwt="asgn-missing"]').click();
   await root.locator('.hwt-subtab.on[data-subtab="gradebook"]').waitFor();
   assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'missing', 'Gradebook should filter to missing');

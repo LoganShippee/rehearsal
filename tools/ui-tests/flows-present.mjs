@@ -179,7 +179,8 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
 
   const root = await openTeacherHomework(page);
 
-  // Add a student and see them on the roster.
+  // Switch to Students tab and add a student to the roster.
+  await root.locator('[data-hwt="subtab"][data-subtab="classes"]').click();
   const rows = () => root.locator('[data-hwt="stu-delete"]').count();
   const before = await rows();
   assert.ok(before >= 1, 'Sample class should start with students');

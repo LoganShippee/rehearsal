@@ -53,30 +53,52 @@
       const of = c.rosterCount ? ` of ${c.rosterCount}` : '';
       // Archived students who turned it in still count on the server, so don't show more than the roster.
       const doneN = c.rosterCount ? Math.min(w.studentsDone || 0, c.rosterCount) : (w.studentsDone || 0);
-      const done = w.studentsDone ? `Turned in: ${doneN}${of} · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : `Turned in: 0${of}`;
+      const pct = c.rosterCount > 0 ? Math.min(100, Math.round((doneN / c.rosterCount) * 100)) : 0;
+      const avg = w.studentsDone ? ` · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : '';
       const live = w.published !== false && !w.archivedAt;
       const extra = [SHOW[w.showAnswers], w.latePolicy === 'lock' ? 'closes at the due date' : '', w.published === false ? 'hidden from students' : ''].filter(Boolean).join(' · ');
-      return `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25)">
-        <div><b>${e(w.title)}</b>${w.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
-          <div class="muted small">${e(due)} · ${e(tries)} · ${w.perStudent ? 'Own questions each' : 'Same for everyone'}${extra ? ' · ' + e(extra) : ''}</div>
-          <div class="muted small">${e(done)}</div></div>
+      const meta = [due, tries, w.perStudent ? 'Own questions each' : 'Same for everyone', extra].filter(Boolean).join(' · ');
+      return `<div class="hwt-asgn-card hwt-ws-row">
+        <div class="hwt-asgn-top">
+          <div style="min-width:0">
+            <div class="row">
+              <h3>${e(w.title)}</h3>
+              ${w.archivedAt ? '<span class="hwt-pill muted">Archived</span>' : ''}
+            </div>
+            <div class="small muted">${e(meta)}</div>
+          </div>
+          <details class="hwt-more">
+            <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
+            <div class="hwt-more-menu">
+              ${live ? `<button type="button" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
+              <button type="button" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
+              <button type="button" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
+              <button type="button" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
+              <button type="button" data-hwt="${w.archivedAt ? 'ws-restore' : 'ws-archive'}" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>${w.archivedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" class="danger" data-hwt="ws-delete" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Delete</button>
+            </div>
+          </details>
+        </div>
+        <div class="hwt-prog-row">
+          <div class="hwt-prog-bar"><i style="width:${pct}%"></i></div>
+          <div class="hwt-asgn-meta"><span><b>Turned in: ${doneN}${of}</b></span>${avg ? `<span>${e(avg)}</span>` : ''}</div>
+        </div>
         <div class="row">
-          <button type="button" class="btn small" data-hwt="ws-results" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Results</button>
-          ${live ? `<button type="button" class="btn small" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
-          <button type="button" class="btn small" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
-          <button type="button" class="btn small" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
-          <button type="button" class="btn small" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
-          <button type="button" class="btn small" data-hwt="${w.archivedAt ? 'ws-restore' : 'ws-archive'}" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>${w.archivedAt ? 'Restore' : 'Archive'}</button>
-          <button type="button" class="btn small danger" data-hwt="ws-delete" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Delete</button>
-        </div></div>`;
+          <button type="button" class="btn small primary" data-hwt="ws-results" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Results</button>
+        </div>
+      </div>`;
     };
     return `<div class="card hwt-ws-card">
-      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-        <h3 style="margin:0">Theory worksheets</h3>
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+        <div>
+          <h3 style="margin:0">Theory worksheets</h3>
+          <div class="muted small">Note names, key signatures, intervals, triads or your own questions. Students answer online and it is graded for them.</div>
+        </div>
         <button type="button" class="btn small primary" data-hwt="ws-build" ${c.writable ? '' : 'disabled'}>+ Build a worksheet</button>
       </div>
-      <div class="muted small">Note names, key signatures, intervals, triads or your own questions. Students answer online and it is graded for them.</div>
-      ${list.length ? list.map(row).join('') : '<div class="empty" style="padding:12px 0">No worksheets yet.</div>'}
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+        ${list.length ? list.map(row).join('') : '<div class="empty" style="padding:12px 0">No worksheets yet.</div>'}
+      </div>
     </div>`;
   }
 
