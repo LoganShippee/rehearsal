@@ -566,6 +566,15 @@
     };
   }
 
+  // Roster-pick join demo (hw-demo-join.js): hands it the demo database and the helpers it needs.
+  function demoJoin(name, args) {
+    const netErr = demoNetworkGuard();
+    if (netErr) return netErr;
+    const fn = window.HW_DEMO_JOIN?.[name];
+    if (!fn) return demoErr(404, 'NOT_FOUND', 'Picking your name needs the live homework server.');
+    return fn({ db: loadDemoDb(), save: saveDemoDb, formatCode, demoErr }, { ...args, deviceId: getGuestDeviceId() });
+  }
+
   // ---------- Public API (Live Worker + Faithful Local Preview Mode)
   const HW_API = {
     isDemoMode,
@@ -657,12 +666,34 @@
       return { ok: true, guest: true, class: { id: db.cls.id, name: db.cls.name, joinCode: db.cls.joinCode, teacherName: db.cls.teacherName } };
     },
 
-    async loginWithCode({ joinCode, studentCode, name = '' }) {
+    // ---------- Roster-pick join (hw-join.js): Class Code, then pick your name. Demo: hw-demo-join.js.
+    async rosterList({ joinCode }) {
+      if (isDemoMode()) return demoJoin('rosterList', { joinCode });
+      return liveFetch('/api/auth/student/roster/list', { method: 'POST', auth: false, json: { joinCode } });
+    },
+    // Safe to call again while "waiting for your teacher": answers { pending: true } until approved.
+    async rosterClaim({ joinCode, studentId }) {
+      const res = isDemoMode()
+        ? await demoJoin('rosterClaim', { joinCode, studentId })
+        : await liveFetch('/api/auth/student/roster/claim', { method: 'POST', auth: false, json: { joinCode, studentId, deviceId: getGuestDeviceId() } });
+      if (res.ok && res.token) setToken(res.token);
+      return res;
+    },
+    // After Google says "Which one are you?": studentId is a roster id, or 'none' for "none of these".
+    async googleClaim({ idToken, joinCode, studentId }) {
+      const res = isDemoMode()
+        ? await demoJoin('googleClaim', { joinCode, studentId })
+        : await liveFetch('/api/auth/student/google/claim', { method: 'POST', auth: false, json: { idToken, joinCode, studentId, deviceId: getGuestDeviceId() } });
+      if (res.ok && res.token) setToken(res.token);
+      return res;
+    },
+
+    async loginWithCode({ joinCode, studentCode }) {
       if (!isDemoMode()) {
         const res = await liveFetch('/api/auth/student/code', {
           method: 'POST',
           auth: false,
-          json: { joinCode, studentCode, name },
+          json: { joinCode, studentCode },
         });
         if (res.ok && res.token) setToken(res.token);
         return res;
@@ -762,6 +793,8 @@
       if (jc !== db.cls.joinCode) {
         return demoErr(404, 'CLASS_NOT_FOUND', 'Class code not found. Double-check with your teacher.');
       }
+      const pick = window.HW_DEMO_JOIN?.googleSelect({ db });   // "Which one are you?" when the roster has unclaimed names
+      if (pick) return pick;
       const sub = 'demo-google-alex';
       let student = db.students.find(s => s.googleSub === sub);
       if (!student) {

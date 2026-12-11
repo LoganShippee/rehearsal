@@ -800,24 +800,10 @@ body.hw-page {
   gap: 13px;
 }
 
-/* "Just practicing?" Class Code only (hw-guest.js) */
-.hw-guest-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
-}
+/* Class Code box (hw-join.js) and the practice-only card (hw-guest.js) */
 .hw-guest-line { display: flex; gap: 8px; }
 .hw-guest-line input { flex: 1; min-width: 0; }
 .hw-guest-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-
-.hw-field-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
 
 .hw-field {
   display: flex;
@@ -876,23 +862,6 @@ body.hw-page {
   color: #0f172a;
 }
 
-.hw-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-}
-.hw-divider::before,
-.hw-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: #e2e8f0;
-}
 
 .hw-google-box {
   display: flex;
@@ -917,8 +886,7 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
 .hw-google-gsi { display: flex; justify-content: center; min-height: 0; }
 .hw-google-gsi:empty { display: none; }
 .hw-btn-google:not([hidden]) { background: #2563eb; border-color: #2563eb; color: #fff; font-size: 15px; padding: 13px 16px; }
-.hw-google-join { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.hw-google-join[hidden], .hw-btn-google[hidden] { display: none; }
+.hw-btn-google[hidden] { display: none; }
 .hw-glink { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   margin-bottom: 12px; padding: 12px 16px; border-radius: 14px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 14px; }
 .hw-glink[hidden] { display: none; }
@@ -1271,7 +1239,6 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
   .hw-header { padding: 10px 14px; }
   .hw-main { padding: 12px 10px 44px; }
   .hw-stage { height: 400px; }
-  .hw-field-row { grid-template-columns: 1fr; }
   .hw-back-btn { flex: 1 1 auto; justify-content: center; }
   .hw-back-title { min-width: 100%; order: 3; }
 }

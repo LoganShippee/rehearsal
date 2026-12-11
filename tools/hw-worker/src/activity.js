@@ -21,7 +21,19 @@ const TOOL_LIST = [...VALID_TOOLS];
 const SESSION_MERGE_WINDOW_MS = 30 * 60 * 1000;
 const MAX_SESSION_DURATION_SEC = 14400; // 4 hours max per session row
 const MAX_DELTA_SEC = 180;
+const DAILY_CAP_SEC = 60 * 60; // 60 counted minutes per student per (UTC) day
+const PING_SLACK_SEC = 10; // network and timer jitter
+const FIRST_PING_MAX_SEC = 60; // no earlier ping to measure against
 const ACTIVE_NOW_MS = 5 * 60 * 1000;
+
+// How many seconds a ping may add: never more than the 180s clamp, never more than the time that has really
+// passed since this student's last ping for the tool, and never past the daily cap.
+export function limitDelta({ claimedSec, lastSeenAt, now, usedTodaySec }) {
+  let sec = clamp(Number.isFinite(claimedSec) ? Math.round(claimedSec) : 0, 0, MAX_DELTA_SEC);
+  const passed = lastSeenAt ? Math.max(0, Math.floor((now - lastSeenAt) / 1000)) + PING_SLACK_SEC : FIRST_PING_MAX_SEC;
+  sec = Math.min(sec, passed);
+  return Math.max(0, Math.min(sec, DAILY_CAP_SEC - Math.max(0, usedTodaySec || 0)));
+}
 
 // POST /api/student/activity (signed-in student OR Class Code guest)
 export async function handleStudentActivityPing(request, env, actor) {
@@ -42,13 +54,28 @@ export async function handleStudentActivityPing(request, env, actor) {
   }
 
   const detail = cleanText(d.detail ?? '', 80);
-  const rawDelta = Number(d.deltaSec);
-  const deltaSec = Number.isFinite(rawDelta) ? clamp(Math.round(rawDelta), 0, MAX_DELTA_SEC) : 0;
+  const claimedSec = Number(d.deltaSec);
   const isOpen = d.isOpen ? 1 : 0;
   const reqSessionId = typeof d.sessionId === 'string' ? cleanText(d.sessionId, 80) : '';
 
   const now = nowMs(env);
   const cutoff = now - SESSION_MERGE_WINDOW_MS;
+
+  // Time already counted today and this student's last ping for the tool (signed-in students only; guests have no id)
+  let usedTodaySec = 0;
+  let lastPingAt = 0;
+  if (!isGuest) {
+    const dayStart = now - (now % DAY_MS);
+    const used = await env.DB.prepare(
+      `SELECT COALESCE(SUM(duration_sec), 0) AS sec FROM student_activity
+       WHERE student_id = ? AND is_guest = 0 AND last_seen_at >= ?`
+    ).bind(studentId, dayStart).first();
+    usedTodaySec = Number(used?.sec || 0);
+    const last = await env.DB.prepare(
+      `SELECT MAX(last_seen_at) AS at FROM student_activity WHERE student_id = ? AND is_guest = 0 AND tool = ?`
+    ).bind(studentId, tool).first();
+    lastPingAt = Number(last?.at || 0);
+  }
 
   if (reqSessionId) {
     const existing = await env.DB.prepare(
@@ -62,6 +89,7 @@ export async function handleStudentActivityPing(request, env, actor) {
     ).bind(...(isGuest ? [reqSessionId, classId, tool, cutoff] : [reqSessionId, classId, studentId, tool, cutoff])).first();
 
     if (existing) {
+      const deltaSec = limitDelta({ claimedSec, lastSeenAt: Math.max(existing.last_seen_at || 0, lastPingAt), now, usedTodaySec });
       const nextDetail = detail || existing.detail || '';
       await env.DB.prepare(
         `UPDATE student_activity
@@ -75,6 +103,7 @@ export async function handleStudentActivityPing(request, env, actor) {
     }
   }
 
+  const deltaSec = limitDelta({ claimedSec, lastSeenAt: lastPingAt, now, usedTodaySec });
   const sessionId = makeId('act');
   await env.DB.prepare(
     `INSERT INTO student_activity

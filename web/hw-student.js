@@ -984,7 +984,6 @@ const HW_ACTIVITY_TRACKER = {
   tool: '',
   detail: '',
   sessionId: null,
-  lastTickAt: 0,
   timer: null,
   wired: false,
 };
@@ -994,12 +993,7 @@ function hwActivityEnsureListeners() {
   HW_ACTIVITY_TRACKER.wired = true;
   document.addEventListener('visibilitychange', () => {
     if (!HW_ACTIVITY_TRACKER.tool) return;
-    if (document.visibilityState === 'hidden') {
-      hwActivityFlush({ keepalive: true });
-      HW_ACTIVITY_TRACKER.lastTickAt = 0;
-    } else {
-      HW_ACTIVITY_TRACKER.lastTickAt = Date.now();
-    }
+    if (document.visibilityState === 'hidden') hwActivityFlush({ keepalive: true });
   });
   window.addEventListener('pagehide', () => {
     if (HW_ACTIVITY_TRACKER.tool) hwActivityFlush({ keepalive: true });
@@ -1009,12 +1003,8 @@ function hwActivityEnsureListeners() {
 function hwActivityFlush({ keepalive = false } = {}) {
   const tr = HW_ACTIVITY_TRACKER;
   if (!tr.tool || HW_STATE.previewMode || !HW_STATE.session) return;
-  let deltaSec = 0;
-  if (tr.lastTickAt > 0) {
-    const now = Date.now();
-    deltaSec = Math.max(0, Math.min(180, Math.round((now - tr.lastTickAt) / 1000)));
-    tr.lastTickAt = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : now;
-  }
+  // only time when the student was really here (visible, focused, input or sound): see hw-presence.js
+  const deltaSec = Math.min(180, window.HW_PRESENCE ? window.HW_PRESENCE.take() : 0);
   if (deltaSec <= 0) return;
   const tool = tr.tool;
   const detail = tr.detail;
@@ -1041,7 +1031,6 @@ function hwActivityStop() {
   tr.tool = '';
   tr.detail = '';
   tr.sessionId = null;
-  tr.lastTickAt = 0;
 }
 
 function hwActivityStart(tool, detail = '') {
@@ -1057,7 +1046,7 @@ function hwActivityStart(tool, detail = '') {
   tr.tool = cleanTool;
   tr.detail = cleanDetail;
   tr.sessionId = null;
-  tr.lastTickAt = (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 0 : Date.now();
+  window.HW_PRESENCE?.reset();
   tr.timer = setInterval(() => {
     if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
       hwActivityFlush({ keepalive: false });
@@ -1194,15 +1183,14 @@ function hwRenderGoogleLinkOffer() {
   }).then(ok => { if (!ok) box.hidden = true; });
 }
 
-// Show or fold away the student-code form (Google sign-in is the default when it's on).
-function hwApplyCodeOpen(gEnabled) {
-  const form = $('#hw-code-form'), tog = $('#hw-code-toggle'), div = $('#hw-code-divider');
-  const open = !gEnabled || !!HW_STATE.codeOpen;
+// Show or fold away the student-code box (it sits under "Which one are you?", folded until asked for).
+function hwApplyCodeOpen() {
+  const form = $('#hw-code-form'), tog = $('#hw-code-toggle');
+  const open = !!HW_STATE.codeOpen;
   if (form) form.hidden = !open;
-  if (div) div.hidden = !gEnabled;
   if (tog) {
     tog.setAttribute('aria-expanded', String(open));
-    tog.textContent = open ? 'Hide student code' : 'Use my student code instead';
+    tog.textContent = open ? 'Hide student code' : 'I have a student code';
   }
 }
 function hwRenderAuthScreen() {
@@ -1210,30 +1198,19 @@ function hwRenderAuthScreen() {
   hwShowAuthError('');
   const jcInput = $('#hw-in-joincode'), scInput = $('#hw-in-stucode'), clsPicker = $('#hw-google-classes');
   if (clsPicker) { clsPicker.hidden = true; clsPicker.innerHTML = ''; }
-  const urlCode = QS.get('code');
   const urlStudent = QS.get('student');
-  if (jcInput && urlCode && !jcInput.value) {
-    jcInput.value = hwFormatCodeInputValue(urlCode);
-  }
   if (scInput && urlStudent && !scInput.value) {
     scInput.value = hwFormatCodeInputValue(urlStudent);
   }
 
+  // The Class Code comes first (hw-join.js). Google is only offered where it is set up, and the
+  // student-code box stays folded away until "I have a student code" is clicked, unless a printed slip's link carried one.
   const gEnabled = HW_API.isDemoMode() || !!hwGoogleClientId();
-  const gBox = $('#hw-google-box'), gDiv = $('#hw-code-divider'), authSub = $('#hw-auth-sub');
+  const gBox = $('#hw-google-box'), authSub = $('#hw-auth-sub');
   if (gBox) gBox.hidden = !gEnabled;
-  if (gDiv) gDiv.hidden = !gEnabled;
-  const gJoin = $('#hw-google-join'); if (gJoin) gJoin.hidden = true;
-  $('#hw-code-submit')?.classList.toggle('primary', !gEnabled);   // one bright button: Google when it's on
-  // Google is the default. The student-code form stays folded away until "Use my student code instead" is clicked,
-  // except when Google isn't set up, in the sandbox, or the page was opened from a printed slip link that has a code.
-  if (HW_STATE.codeOpen == null) HW_STATE.codeOpen = HW_API.isDemoMode() || !!(urlCode || urlStudent);
-  hwApplyCodeOpen(gEnabled);
-  if (authSub) {
-    authSub.innerHTML = gEnabled
-      ? 'Use your school Google account, or your student code.'
-      : 'Enter the <strong>Class Code</strong> and your <strong>Student Code</strong> from your teacher.';
-  }
+  if (HW_STATE.codeOpen == null) HW_STATE.codeOpen = !!urlStudent;
+  hwApplyCodeOpen();
+  if (authSub) authSub.textContent = 'Enter the Class Code from your teacher.';
   // Google's own button (a popup) where Google Sign-In is set up; our plain button in the sandbox
   const gBtn = $('#hw-google-btn'), gSlot = $('#hw-google-gsi');
   if (gEnabled && !HW_API.isDemoMode()) {
@@ -1258,7 +1235,7 @@ function hwRenderAuthScreen() {
       }
       demoBox.hidden = false;
       demoBox.innerHTML = `
-        <div><strong>Student Sandbox</strong> — Sample codes are already filled in above (<strong>${esc(creds.joinCode)}</strong> · ${esc(creds.students[0]?.displayName || 'Maya Lin')}). Click <strong>Sign in with code</strong>, or jump in as another sample student:</div>
+        <div><strong>Student Sandbox</strong> — The sample Class Code is <strong>${esc(creds.joinCode)}</strong>. Type it above to try the name list, or jump in as a sample student:</div>
         <div class="hw-demo-btns">
           ${creds.students.map((s, idx) => `<button type="button" class="hw-btn" data-demo-stu="${idx}">${esc(s.displayName)} (${esc(s.code)})</button>`).join('')}
           <button type="button" class="hw-btn" id="hw-demo-google">Try Google Student</button>
@@ -1298,6 +1275,7 @@ async function hwEnterAuthenticated(sessionPayload) {
       ...(sessionPayload.class || {}),
     },
   };
+  window.HW_PROGRESS?.syncAll(sessionPayload.student?.id); // game and practice progress: upload this device's, merge with the server's
   await hwRefreshTakes();
   await hwRefreshAssignments();
   hwRenderAssignmentList();
@@ -1325,9 +1303,8 @@ async function hwHandleCodeSubmit(e) {
   const btn = $('#hw-code-submit');
   const joinCode = $('#hw-in-joincode')?.value || '';
   const studentCode = $('#hw-in-stucode')?.value || '';
-  const name = $('#hw-in-stuname')?.value || '';
   if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-  const res = await HW_API.loginWithCode({ joinCode, studentCode, name });
+  const res = await HW_API.loginWithCode({ joinCode, studentCode });
   if (btn) { btn.disabled = false; btn.textContent = 'Sign in with code'; }
 
   if (!res.ok) {
@@ -1339,7 +1316,7 @@ async function hwHandleCodeSubmit(e) {
 
 async function hwHandleGoogleSignIn(chosenClassId = '', cachedIdToken = '') {
   hwShowAuthError('');
-  const joinCode = ($('#hw-in-gjoin')?.value || $('#hw-in-joincode')?.value || '').trim();
+  const joinCode = ($('#hw-in-joincode')?.value || '').trim();   // set by hw-join.js once the Class Code was accepted
   let idToken = cachedIdToken;
 
   if (!idToken) {
@@ -1380,23 +1357,10 @@ async function hwHandleGoogleSignIn(chosenClassId = '', cachedIdToken = '') {
   if (gBtn) { gBtn.disabled = false; gBtn.textContent = 'Sign in with Google'; }
 
   if (!res.ok) {
-    // First Google sign-in: ask for the Class Code once, then reuse the same Google sign-in (no second popup).
-    if (res.code === 'JOIN_CODE_REQUIRED' || res.code === 'CLASS_NOT_FOUND') {
-      const box = $('#hw-google-join'), inp = $('#hw-in-gjoin'), go = $('#hw-google-join-go');
-      if (box && inp && go) {
-        box.hidden = false;
-        if (res.code === 'CLASS_NOT_FOUND') hwShowAuthError(res.error);
-        inp.focus();
-        const submit = () => { if (inp.value.trim()) hwHandleGoogleSignIn('', idToken); };
-        go.onclick = submit;
-        inp.onkeydown = e => { if (e.key === 'Enter') submit(); };
-        return;
-      }
-    }
     hwShowAuthError(res.error || 'Google Sign-In failed.');
     return;
   }
-  const gj = $('#hw-google-join'); if (gj) gj.hidden = true;
+  if (res.selectStudent) { hwJoinGooglePick(res, idToken, joinCode); return; }   // hw-join.js: "Which one are you?"
   if (res.selectClass && Array.isArray(res.classes)) {
     const picker = $('#hw-google-classes');
     if (picker) {
@@ -1665,12 +1629,14 @@ function hwOpenRhythmRush() {
   hwActivityStart('rhythm_rush', '');
   const fr = $('#hw-rush-frame');
   if (fr) {
-    fr.addEventListener('load', () => {
+    fr.addEventListener('load', async () => {
       try {
         fr.focus(); fr.contentWindow?.focus();
         if (stu && stu.id) {
-          const savedRaw = localStorage.getItem('rehearsal-rhythm-rush-prog-v1:' + stu.id) || localStorage.getItem('rehearsal-rhythm-dash-prog-v1:' + stu.id);
-          fr.contentWindow?.postMessage({ type: 'rd-account', studentId: stu.id, studentName: stu.name || '', prog: savedRaw ? JSON.parse(savedRaw) : null }, '*');
+          // this device's stars merged with the ones saved on the server (offline: this device's alone)
+          const k = HW_PROGRESS.keys.rhythm_rush;
+          const prog = await HW_PROGRESS.sync('rhythm_rush', stu.id, k.local(stu.id), k.legacy(stu.id));
+          fr.contentWindow?.postMessage({ type: 'rd-account', studentId: stu.id, studentName: stu.name || '', prog: prog || null }, '*');
         }
       } catch {}
     });
@@ -1696,7 +1662,7 @@ function hwOpenRhythmRush() {
       if (!d || d.type !== 'rd-prog-save' || !d.prog) return;
       const sid = d.studentId || HW_STATE.session?.student?.id;
       if (!sid) return;
-      try { localStorage.setItem('rehearsal-rhythm-rush-prog-v1:' + sid, JSON.stringify(d.prog)); } catch {}
+      HW_PROGRESS.save('rhythm_rush', sid, HW_PROGRESS.keys.rhythm_rush.local(sid), d.prog);
     });
   }
 }
@@ -1781,7 +1747,8 @@ async function hwOpenPracticeTrack(trackId) {
 // Free Sight Reading practice uses Sight Reading's own toolbar and Settings (minus teacher tools), starting
 // from the student's last practice settings on this Chromebook. Each Sight Reading assignment in the class
 // shows up as a "Teacher: …" preset, so the teacher's level is one click away.
-const HW_FREE_SR_KEY = 'rehearsal-hw-practice-sr';
+// The settings are saved per student on this device and synced to the server (hw-progress.js).
+const hwFreeSrSid = () => HW_STATE.session?.student?.id || 'guest';
 
 async function hwOpenFreePractice(kind) {
   if (!(await hwNeedNotation())) return;
@@ -1794,8 +1761,8 @@ async function hwOpenFreePractice(kind) {
   HW_STATE.srTrueMode = false;
   HW_STATE.tab = 'sight';
   const base = srDefaults();
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(HW_FREE_SR_KEY) || 'null'); } catch { }
+  const srKeys = HW_PROGRESS.keys.sight_reading, sid = hwFreeSrSid();
+  const saved = await HW_PROGRESS.sync('sight_reading', sid, srKeys.local(sid), srKeys.legacy(sid));
   const st = {
     ...base, ...(saved || {}),
     rhythm: { ...base.rhythm, ...(saved?.rhythm || {}) },
@@ -1834,7 +1801,8 @@ function hwMountFreeSight() {
     lastKey = key;
     try {
       const { ex, settingsOpen, ...keep } = st; void ex; void settingsOpen;
-      localStorage.setItem(HW_FREE_SR_KEY, JSON.stringify(keep));
+      const sid = hwFreeSrSid();
+      HW_PROGRESS.save('sight_reading', sid, HW_PROGRESS.keys.sight_reading.local(sid), keep);
     } catch { }
   });
 }
@@ -3015,7 +2983,7 @@ async function hwBoot() {
   };
 
   // Code formatting helper on Sign-In inputs
-  ['#hw-in-joincode', '#hw-in-stucode'].forEach(sel => {
+  ['#hw-in-stucode'].forEach(sel => {
     const el = $(sel);
     if (el) {
       el.addEventListener('input', () => {
@@ -3028,7 +2996,7 @@ async function hwBoot() {
   $('#hw-code-form').onsubmit = hwHandleCodeSubmit;
   $('#hw-code-toggle').onclick = () => {
     HW_STATE.codeOpen = !HW_STATE.codeOpen;
-    hwApplyCodeOpen(true);
+    hwApplyCodeOpen();
     if (HW_STATE.codeOpen) $('#hw-in-joincode')?.focus();
   };
   $('#hw-google-btn').onclick = () => hwHandleGoogleSignIn();

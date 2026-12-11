@@ -96,9 +96,14 @@ import {
 } from './submissions.js';
 import { runDailyCleanup } from './cron.js';
 import { handleGuestJoin, handleGuestMe, isGuestToken, requireGuest } from './guest.js';
+import {
+  handleDecideDevice, handleGoogleClaim, handleListDevices, handleRosterClaim, handleRosterList, handleSetJoinMode,
+} from './roster-join.js';
 import { handleGetTeacherData, handlePutTeacherData, handleStartTrial } from './teacherdata.js';
 import { handleDeleteTeacherAccount } from './account.js';
 import { handleClassActivity, handleStudentActivityPing } from './activity.js';
+import { handleGetProgress, handlePutProgress } from './progress.js';
+import { routeBoardAndClassroom } from './classroom.js';
 
 function decodeSeg(seg) {
   try { return decodeURIComponent(seg); } catch { return seg; }
@@ -220,6 +225,18 @@ async function route(request, env) {
   }
   if (method === 'GET' && path === '/api/auth/guest/me') {
     return handleGuestMe(request, env);
+  }
+
+  // ---------- Roster-pick join (Class Code, then pick your name) and Google "Which one are you?"
+  if (method === 'POST' && path === '/api/auth/student/roster/list') return handleRosterList(request, env);
+  if (method === 'POST' && path === '/api/auth/student/roster/claim') return handleRosterClaim(request, env);
+  if (method === 'POST' && path === '/api/auth/student/google/claim') return handleGoogleClaim(request, env);
+  const joinRoute = path.match(/^\/api\/classes\/([^/]+)\/(devices|join-mode)$/);
+  if (joinRoute) {
+    const classId = decodeSeg(joinRoute[1]);
+    if (joinRoute[2] === 'devices' && method === 'GET') return withTeacher(request, env, auth => handleListDevices(request, env, auth, classId));
+    if (joinRoute[2] === 'devices' && method === 'POST') return withTeacher(request, env, auth => handleDecideDevice(request, env, auth, classId));
+    if (joinRoute[2] === 'join-mode' && method === 'PUT') return withTeacher(request, env, auth => handleSetJoinMode(request, env, auth, classId));
   }
 
   // ---------- Billing & Admin PO Grants
@@ -396,6 +413,10 @@ async function route(request, env) {
     return withTeacher(request, env, auth => handleClassActivity(request, env, auth, classId));
   }
 
+  // Weekly leaderboards, class points bank and classroom (leaderboard.js, classroom.js)
+  const boardRes = routeBoardAndClassroom(request, env, method, path, { withTeacher, withStudent }, decodeSeg);
+  if (boardRes) return boardRes;
+
   // ---------- Teacher Assignments & Score Media
   if ((m = path.match(/^\/api\/assignments\/([^/]+)$/))) {
     const assignmentId = decodeSeg(m[1]);
@@ -434,6 +455,12 @@ async function route(request, env) {
   }
 
   // ---------- Student Portal, Attempt Starts & Submissions
+  const progMatch = path.match(/^\/api\/student\/progress\/([a-z_]+)$/);
+  if (progMatch && (method === 'GET' || method === 'PUT')) {
+    const fn = method === 'GET' ? handleGetProgress : handlePutProgress;
+    return withStudent(request, env, auth => fn(request, env, auth, progMatch[1]));
+  }
+
   if (method === 'POST' && path === '/api/student/activity') {
     if (isGuestToken(getBearerToken(request))) {
       const g = await requireGuest(request, env);

@@ -65,6 +65,9 @@ export async function runDailyCleanup(env) {
   // 4b. Forget guest practice devices not seen for 30 days (the seat cap only counts the last 7)
   await env.DB.prepare('DELETE FROM guest_devices WHERE last_seen_at <= ?').bind(now - 30 * DAY_MS).run();
 
+  // 4c. Forget picked-name devices still waiting for approval after a week (approved and removed ones stay)
+  await env.DB.prepare("DELETE FROM student_devices WHERE status = 'pending' AND last_seen_at <= ?").bind(now - 7 * DAY_MS).run();
+
   // 5. Purge old rate_limits (>24h old and no active block)
   const rateRes = await env.DB.prepare(
     'DELETE FROM rate_limits WHERE window_start <= ? AND (blocked_until IS NULL OR blocked_until <= ?)'

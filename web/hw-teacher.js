@@ -773,6 +773,12 @@
 
     root.innerHTML = renderWorkspaceHTML();
     if (S_STATE.subTab === 'activity') ensureActivityEventsBound(root);
+    if (S_STATE.subTab === 'board') window.HW_BOARD?.bindTeacher(root, boardCtx());
+  }
+
+  // Leaderboard & Classroom tab (hw-leaderboard.js / hw-classroom.js)
+  function boardCtx() {
+    return { classId: S_STATE.selectedClassId, writable: canWrite(), toast: showToast };
   }
 
   function renderSignInHTML() {
@@ -944,6 +950,7 @@
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'gradebook' ? 'on' : ''}" data-hwt="subtab" data-subtab="gradebook">Grades</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'classes' ? 'on' : ''}" data-hwt="subtab" data-subtab="classes">Students</button>
         <button type="button" class="hwt-subtab ${S_STATE.subTab === 'activity' ? 'on' : ''}" data-hwt="subtab" data-subtab="activity">Activity</button>
+        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'board' ? 'on' : ''}" data-hwt="subtab" data-subtab="board">Leaderboard</button>
       </nav>
 
       ${renderActiveSubTabHTML()}
@@ -995,6 +1002,7 @@
                   <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
                 </div>
                 ${renderGuestPracticeHTML(cls, writable)}
+                <div class="hwt-devices" data-hwt-devices="${escHtml(cls.id)}"></div>
                 ${renderGameHoursHTML(cls)}
               </div>
               <div class="hwt-danger-bar">
@@ -1087,6 +1095,7 @@
       case 'assignments': return renderAssignmentsSubTabHTML();
       case 'gradebook': return renderGradebookSubTabHTML();
       case 'activity': return renderActivitySubTabHTML();
+      case 'board': return window.HW_BOARD ? window.HW_BOARD.teacherHTML(boardCtx()) : '';
       case 'account': return renderAccountSubTabHTML();
       default: return renderWeekSubTabHTML();
     }

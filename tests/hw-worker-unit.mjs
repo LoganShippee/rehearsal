@@ -1714,6 +1714,105 @@ async function main() {
     assertEq((await off.json()).code, 'GUEST_OFF', 'Turned-off guest practice says so');
   }
 
+  // --- Roster-pick join: Class Code, pick your name, new devices wait for approval (or walk in when 'open')
+  {
+    const cls = { id: 'cls_r', teacher_id: 'tch_r', name: 'Band', join_code: 'ROS-TER', archived_at: null, join_mode: 'approval', game_hours: null };
+    const students = [
+      { id: 'stu_1', class_id: 'cls_r', display_name: 'Maya Rivera', google_sub: null, archived_at: null, is_test: 0 },
+      { id: 'stu_2', class_id: 'cls_r', display_name: 'Old Kid', google_sub: null, archived_at: 5, is_test: 0 },
+    ];
+    const devs = new Map();   // "student|hash" -> row
+    const sessions = [];
+    const sessionUpdates = [];
+    const rates = new Map();
+    const db = {
+      prepare(sql) {
+        const q = sql.replace(/\s+/g, ' ').trim();
+        let p = [];
+        const stmt = {
+          bind(...a) { p = a; return stmt; },
+          async first() {
+            if (q.startsWith('SELECT * FROM classes WHERE join_code = ?')) return p[0] === cls.join_code ? { ...cls } : null;
+            if (q.startsWith('SELECT * FROM students WHERE id = ? AND class_id = ?')) return students.find(s => s.id === p[0] && s.class_id === p[1] && !s.archived_at && !s.is_test) || null;
+            if (q.startsWith('SELECT status FROM student_devices')) return devs.get(p[0] + '|' + p[1]) || null;
+            if (q.startsWith("SELECT COUNT(*) AS n FROM student_devices")) return { n: [...devs.values()].filter(d => d.student_id === p[0] && d.status === 'pending').length };
+            if (q.includes('FROM rate_limits WHERE key = ?')) return rates.get(p[0]) || null;
+            throw new Error('unexpected first(): ' + q);
+          },
+          async all() {
+            if (q.startsWith('SELECT id, display_name FROM students')) return { results: students.filter(s => s.class_id === p[0] && !s.archived_at && !s.is_test) };
+            throw new Error('unexpected all(): ' + q);
+          },
+          async run() {
+            if (q.startsWith('INSERT INTO student_devices')) {
+              const open = q.includes("'approved'");
+              devs.set(p[0] + '|' + p[1], { student_id: p[0], status: open ? 'approved' : 'pending' });
+            } else if (q.startsWith('UPDATE student_devices SET last_seen_at')) { /* touch */ }
+            else if (q.startsWith('INSERT INTO student_sessions')) sessions.push({ id: p[0], student_id: p[1], auth_method: p[4] });
+            else if (q.startsWith('INSERT INTO rate_limits')) rates.set(p[0], { key: p[0], count: p[1], window_start: p[2], blocked_until: p[3] ?? null });
+            else if (q.startsWith('UPDATE student_sessions SET expires_at')) sessionUpdates.push(p);   // length / device link
+            else if (q.startsWith('DELETE FROM student_devices')) {   // drop the oldest waiting device of that student
+              const oldest = [...devs.entries()].find(([, d]) => d.student_id === p[0] && d.status === 'pending');
+              if (oldest) devs.delete(oldest[0]);
+            } else throw new Error('unexpected run(): ' + q);
+            return { meta: { changes: 1 } };
+          },
+        };
+        return stmt;
+      },
+      async batch(list) { for (const s of list) await s.run(); return []; },
+    };
+    const env = { SESSION_PEPPER: 'roster-test-pepper', DB: db, APP_ORIGINS: '*' };
+    const call = (path, json) => indexMod.default.fetch(new Request(`https://hw.example.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }), env, {});
+    const dev = 'd'.repeat(32);
+
+    const bad = await call('/api/auth/student/roster/list', { joinCode: 'ZZZ-ZZZ' });
+    assertEq(bad.status, 401, 'Roster list with a wrong Class Code is refused');
+    const list = await (await call('/api/auth/student/roster/list', { joinCode: 'rosTER' })).json();
+    assertEq(JSON.stringify(list.students), '[{"id":"stu_1","name":"Maya R."}]', 'Roster shows first name and last initial, no archived students');
+
+    const claim = () => call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: dev });
+    const wait = await (await claim()).json();
+    assert(wait.ok && wait.pending && !wait.token, 'A new device waits for the teacher in approval mode');
+    assertEq(sessions.length, 0, 'No session is made while waiting');
+    const archived = await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_2', deviceId: dev });
+    assertEq(archived.status, 404, 'An archived student can not be picked');
+
+    devs.get('stu_1|' + [...devs.keys()][0].split('|')[1]).status = 'approved';   // the teacher taps Approve
+    const inRes = await (await claim()).json();
+    assert(inRes.ok && inRes.token && inRes.authMethod === 'roster', 'An approved device gets a roster session');
+    assertEq(sessions[0].auth_method, 'code', 'The session is stored with an allowed auth method');
+
+    cls.join_mode = 'open';
+    const other = await (await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: 'e'.repeat(32) })).json();
+    assert(other.ok && other.token, 'Open classes let a new device straight in');
+    [...devs.values()][1].status = 'revoked';
+    const denied = await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: 'e'.repeat(32) });
+    assertEq(denied.status, 403, 'A removed device is turned away');
+
+    // A picked-name session renews for 7 days (not the usual 30) and remembers its device, so removing the device signs it out
+    const sessionUpdate = sessionUpdates[0];
+    assertEq(sessionUpdate[1], 7 * 24 * 60 * 60 * 1000, 'Roster sessions carry their own 7-day renewal');
+    assert(typeof sessionUpdate[2] === 'string' && sessionUpdate[2].length > 20, 'Roster sessions are tied to the device');
+
+    // Someone with the Class Code sending made-up device IDs: the name's waiting list stays capped, and a real
+    // new device still gets in line instead of being locked out
+    cls.join_mode = 'approval';
+    const waitingFor = id => [...devs.values()].filter(d => d.student_id === id && d.status === 'pending').length;
+    for (let i = 0; i < 8; i++) {
+      await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: `f${i}`.padEnd(32, 'x') });
+    }
+    assertEq(waitingFor('stu_1'), 5, 'A name never has more than 5 devices waiting');
+    const real = await (await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: 'real'.padEnd(32, 'x') })).json();
+    assert(real.ok && real.pending, 'A real new device still gets in line when the waiting list is full');
+    // ...and one connection can only start so many new waiting devices per hour for a class
+    let lastStatus = 200;
+    for (let i = 0; i < 130 && lastStatus === 200; i++) {
+      lastStatus = (await call('/api/auth/student/roster/claim', { joinCode: 'ROS-TER', studentId: 'stu_1', deviceId: `g${i}`.padEnd(32, 'x') })).status;
+    }
+    assertEq(lastStatus, 429, 'One connection is stopped after too many new devices');
+  }
+
   // --- Game hours: what a teacher may save, and what students get back
   {
     const gh = await import('../tools/hw-worker/src/game-hours.js');
@@ -2003,7 +2102,7 @@ async function main() {
     assert(b1.ok && typeof b1.sessionId === 'string' && b1.sessionId.startsWith('act_'), 'Returns generated act_ sessionId');
     assertEq(activityRows.length, 1, 'Creates 1 activity row');
     assertEq(activityRows[0].detail.length, 80, 'Trims detail to max 80 chars');
-    assertEq(activityRows[0].duration_sec, 180, 'Clamps deltaSec to max 180');
+    assertEq(activityRows[0].duration_sec, 60, 'A first ping can claim at most 60s (and never more than 180)');
     assertEq(activityRows[0].opens, 1, 'Initial row starts with opens=1');
 
     // Heartbeat within 30 min merges into same sessionId; keeps existing detail when new detail empty; does not increment opens unless isOpen=true
@@ -2012,12 +2111,13 @@ async function main() {
     assertEq(p2.status, 200, 'Heartbeat ping merges cleanly');
     assertEq((await p2.json()).sessionId, b1.sessionId, 'Returns same sessionId within 30 min');
     assertEq(activityRows.length, 1, 'Still 1 activity row after heartbeat');
-    assertEq(activityRows[0].duration_sec, 240, 'Accumulates durationSec');
+    assertEq(activityRows[0].duration_sec, 120, 'Accumulates durationSec');
     assertEq(activityRows[0].opens, 1, 'Does not increment opens when isOpen is false');
     assertEq(activityRows[0].detail.length, 80, 'Preserves existing detail when ping detail is empty');
 
     // Re-open within 30 min increments opens and updates non-empty detail; caps duration at 14400
     activityRows[0].duration_sec = 14350;
+    fakeNow += 120 * 1000;
     const p3 = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: 'Concert Bb', deltaSec: 120, isOpen: true });
     assertEq((await p3.json()).sessionId, b1.sessionId, 'Merges re-open within 30 min');
     assertEq(activityRows[0].opens, 2, 'Increments opens when isOpen=true');
@@ -2042,6 +2142,7 @@ async function main() {
     const g1 = await call('POST', '/api/student/activity', guestTok, { tool: 'vocab_games', detail: 'Dynamics', deltaSec: 50, isOpen: true });
     assertEq(g1.status, 200, 'Guest token activity ping succeeds');
     const gb1 = await g1.json();
+    fakeNow += 40 * 1000;
     const g2 = await call('POST', '/api/student/activity', guestTok, { sessionId: gb1.sessionId, tool: 'vocab_games', deltaSec: 40 });
     assertEq((await g2.json()).sessionId, gb1.sessionId, 'Guest heartbeat merges into same sessionId');
 
@@ -2078,6 +2179,31 @@ async function main() {
 
     const resDayClamp = await call('GET', '/api/classes/cls_1/activity?days=0', tokT1);
     assertEq((await resDayClamp.json()).windowDays, 1, 'Clamps days=0 to min 1');
+
+    // Active-time limits: 180s clamp, no more than the time really passed since the last ping, 60 minutes a day
+    const T = 1_800_000_000_000;
+    assertEq(actMod.limitDelta({ claimedSec: 500, lastSeenAt: T - 600_000, now: T, usedTodaySec: 0 }), 180, 'limitDelta keeps the 180s clamp');
+    assertEq(actMod.limitDelta({ claimedSec: 120, lastSeenAt: T - 20_000, now: T, usedTodaySec: 0 }), 30, 'limitDelta cannot exceed time since last ping (+10s slack)');
+    assertEq(actMod.limitDelta({ claimedSec: 120, lastSeenAt: 0, now: T, usedTodaySec: 0 }), 60, 'limitDelta caps a first ping at 60s');
+    assertEq(actMod.limitDelta({ claimedSec: 100, lastSeenAt: T - 600_000, now: T, usedTodaySec: 3550 }), 50, 'limitDelta stops at the 60-minute daily cap');
+    assertEq(actMod.limitDelta({ claimedSec: 100, lastSeenAt: T - 600_000, now: T, usedTodaySec: 3600 }), 0, 'limitDelta adds nothing once the day is full');
+    assertEq(actMod.limitDelta({ claimedSec: -5, lastSeenAt: T, now: T, usedTodaySec: 0 }), 0, 'limitDelta ignores negative claims');
+
+    // Progress sync: best of both per field, stale devices never win
+    const progMod = await import('../tools/hw-worker/src/progress.js');
+    const rr = progMod.mergeProgress('rhythm_rush',
+      { savedAt: 200, skin: 'gold', coopPortals: 400, stars: { w1: 3, w2: 1 }, bestByCat: { a: { score: 900 } } },
+      { savedAt: 100, skin: 'classic', coopPortals: 342, stars: { w1: 1, w3: 2 }, bestByCat: { a: { score: 500 }, b: { score: 70 } } });
+    assertEq(rr.skin, 'gold', 'Merge: the newer settings win over a stale device');
+    assertEq(rr.stars.w1, 3, 'Merge: best stars per world');
+    assertEq(rr.stars.w3, 2, 'Merge: stars from the other device are kept');
+    assertEq(rr.bestByCat.a.score, 900, 'Merge: best score per category');
+    assertEq(rr.bestByCat.b.score, 70, 'Merge: categories from either side are kept');
+    assertEq(rr.coopPortals, 400, 'Merge: higher count wins');
+    const lv = progMod.mergeProgress('sight_reading', { level: 3, unlocks: ['a'], savedAt: 5 }, { level: 2, unlocks: ['b'], savedAt: 9 });
+    assertEq(lv.level, 3, 'Merge: higher level wins');
+    assertEq(lv.unlocks.join(','), 'a,b', 'Merge: unlocks are unioned');
+    assert(progMod.PROGRESS_KINDS.has('rhythm_rush') && progMod.PROGRESS_KINDS.has('sight_reading') && progMod.PROGRESS_KINDS.size === 2, 'Progress kinds allowlist');
   }
 
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);

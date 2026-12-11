@@ -159,6 +159,7 @@
   function enhance(head, grid) {
     if (head) header(head);
     stopPreMic();
+    window.HW_BOARD?.mountStudent(grid);   // "Our class" card: leaderboard + classroom (hw-leaderboard.js)
     const list = items(grid);
     if (!list.length) return;
     list.sort((x, y) => (x.done - y.done) || (x.due - y.due) || (x.i - y.i));

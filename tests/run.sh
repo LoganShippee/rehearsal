@@ -23,6 +23,8 @@ echo "== ws-accuracy-test"; "$J" tests/ws-accuracy-test.js -- web/ws-format.js w
 echo "== ws-suggest-test"; "$J" tests/ws-suggest-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-render.js web/ws-symbols.js web/ws-suggest.js ws-suggest-test || exit 1
 echo "== ws-worker-test"; "$J" -m tests/ws-worker-test.mjs || exit 1
 echo "== hw-worker-unit"; "$J" -m tests/hw-worker-unit.mjs || exit 1
+echo "== hw-leaderboard-test"; "$J" -m tests/hw-leaderboard-test.mjs || exit 1
+/usr/bin/python3 tests/hw-leaderboard-test.py || exit 1
 echo "== hw-schema-test"; /usr/bin/python3 tests/hw-schema-test.py || exit 1
 echo "== hw-cleanup-test"; "$J" -m tests/hw-cleanup-test.mjs || exit 1
 /usr/bin/python3 tests/hw-cleanup-test.py || exit 1

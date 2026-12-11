@@ -27,7 +27,7 @@ async function hwGuestResume() {
   const res = await HW_API.getGuestMe();
   if (!res.ok) {
     // say why on the sign-in screen (hwBoot shows it next); a plain expired token needs no message
-    if (res.code === 'GUEST_OFF' || res.code === 'GUEST_CLASS_FULL') setTimeout(() => hwGuestErr(res.error), 0);
+    if (res.code === 'GUEST_OFF' || res.code === 'GUEST_CLASS_FULL') setTimeout(() => hwJoinErr(res.error), 0);
     return false;
   }
   await hwEnterGuest(res);
@@ -52,47 +52,7 @@ async function hwGuestToSignIn() {
   await HW_API.logout();
   HW_STATE.session = null;
   HW_STATE.practiceTracks = [];
-  HW_STATE.codeOpen = true;
-  const jc = $('#hw-in-joincode');
-  if (jc && joinCode) jc.value = hwFormatCodeInputValue(joinCode);
   hwRenderAuthScreen();
   hwRenderHeaderChips();
-  $('#hw-in-stucode')?.focus();
+  hwJoinStart(joinCode);   // hw-join.js: Class Code already filled in, straight to the names
 }
-
-// Its own message line: the main one sits inside the student-code form, which is often folded away.
-function hwGuestErr(msg) {
-  const box = $('#hw-guest-err');
-  if (!box) return;
-  box.hidden = !msg;
-  box.textContent = msg || '';
-}
-
-async function hwHandleGuestSubmit(e) {
-  e.preventDefault();
-  hwGuestErr('');
-  const btn = $('#hw-guest-submit');
-  const joinCode = $('#hw-in-guestcode')?.value || '';
-  if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
-  const res = await HW_API.joinAsGuest({ joinCode });
-  if (btn) { btn.disabled = false; btn.textContent = 'Practice'; }
-  if (!res.ok) {
-    hwGuestErr(res.error || 'Could not open practice. Check the Class Code and try again.');
-    return;
-  }
-  await hwEnterGuest(res);
-  hwRenderHeaderChips();
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const form = $('#hw-guest-form'), input = $('#hw-in-guestcode');
-  if (form) form.onsubmit = hwHandleGuestSubmit;
-  if (input) {
-    const urlCode = QS.get('code');
-    if (urlCode && !input.value) input.value = hwFormatCodeInputValue(urlCode);
-    input.addEventListener('input', () => {
-      const formatted = hwFormatCodeInputValue(input.value);
-      if (input.value !== formatted) input.value = formatted;
-    });
-  }
-});

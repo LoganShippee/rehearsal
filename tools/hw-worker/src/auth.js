@@ -18,6 +18,7 @@ import {
 import { checkRateLimit, clearRateLimit, recordRateFailure } from './rate-limit.js';
 import { computePlanState, DEFAULT_STUDENT_SOFT_CAP, getServerCapabilities, TRIAL_DAYS } from './billing.js';
 import { publicGameHours } from './game-hours.js';
+import { listUnclaimedRoster } from './roster-join.js';
 
 const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;          // 10 minutes
 const EMAIL_CODE_MAX_FAILS = 5;
@@ -155,8 +156,9 @@ export async function requireStudent(request, env) {
     return { error: errResponse('Session expired — please sign in again.', 401, 'SESSION_INVALID', request, env) };
   }
   // Each visit pushes the expiry 30 days out, so a student who uses homework at least monthly never re-signs in.
-  await env.DB.prepare('UPDATE student_sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ?) WHERE id = ?')
-    .bind(now, now + STUDENT_SESSION_TTL_MS, row.session_id).run();
+  // A session that carries its own length (picked-name sessions, 7 days) renews by that instead.
+  await env.DB.prepare('UPDATE student_sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ? + COALESCE(renew_ms, ?)) WHERE id = ?')
+    .bind(now, now, STUDENT_SESSION_TTL_MS, row.session_id).run();
   return { student: row, sessionId: row.session_id };
 }
 
@@ -664,6 +666,25 @@ export async function handleStudentCodeLogin(request, env) {
   }, 200, request, env);
 }
 
+// Adds a brand-new student for a Google account when the class is unlocked and the teacher's plan allows it.
+// Returns { student } or { error } (a ready-to-send response).
+export async function enrollGoogleStudent(request, env, cls, verified, now) {
+  if (cls.locked) {
+    return { error: errResponse('This class is locked to new sign-ups. Ask your teacher to unlock it or add you.', 403, 'CLASS_LOCKED', request, env) };
+  }
+  const teacher = await env.DB.prepare('SELECT * FROM teachers WHERE id = ?').bind(cls.teacher_id).first();
+  if (!computePlanState(teacher, now).canWrite) {
+    return { error: errResponse('This class is not accepting new enrollments right now.', 402, 'CLASS_READ_ONLY', request, env) };
+  }
+  const id = makeId('stu');
+  const displayName = cleanText(verified.name || verified.email.split('@')[0] || 'Student', 120);
+  await env.DB.prepare(
+    `INSERT INTO students (id, class_id, display_name, email, google_sub, part, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, '', ?, ?)`
+  ).bind(id, cls.id, displayName, verified.email, verified.sub, now, now).run();
+  return { student: await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(id).first() };
+}
+
 // ---------- Student Google Sign-In (immutable google_sub + Class Join Code + Lock Class)
 export async function handleStudentGoogleLogin(request, env) {
   const body = await readJsonBody(request);
@@ -701,30 +722,17 @@ export async function handleStudentGoogleLogin(request, env) {
       }
     }
 
-    // 3. Auto-enroll if class is unlocked
+    // 3. Roster students nobody has claimed yet: ask "Which one are you?" (roster-join.js) instead of
+    //    enrolling a second, empty student that would strand the progress under their roster row.
     if (!student) {
-      if (cls.locked) {
-        return errResponse(
-          'This class is locked to new sign-ups. Ask your teacher to unlock it or add you.',
-          403,
-          'CLASS_LOCKED',
-          request,
-          env
-        );
+      const roster = await listUnclaimedRoster(env, cls.id);
+      if (roster.length) {
+        return jsonResponse({ ok: true, selectStudent: true, students: roster, canEnroll: !cls.locked }, 200, request, env);
       }
-      // Check teacher plan allows new enrollments
-      const teacher = await env.DB.prepare('SELECT * FROM teachers WHERE id = ?').bind(cls.teacher_id).first();
-      const plan = computePlanState(teacher, now);
-      if (!plan.canWrite) {
-        return errResponse('This class is not accepting new enrollments right now.', 402, 'CLASS_READ_ONLY', request, env);
-      }
-      const id = makeId('stu');
-      const displayName = cleanText(verified.name || verified.email.split('@')[0] || 'Student', 120);
-      await env.DB.prepare(
-        `INSERT INTO students (id, class_id, display_name, email, google_sub, part, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, '', ?, ?)`
-      ).bind(id, cls.id, displayName, verified.email, verified.sub, now, now).run();
-      student = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(id).first();
+      // 4. Nothing to pick from: auto-enroll if class is unlocked
+      const made = await enrollGoogleStudent(request, env, cls, verified, now);
+      if (made.error) return made.error;
+      student = made.student;
     }
 
     const session = await createStudentSession(env, student.id, cls.id, 'google');
