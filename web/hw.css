@@ -1312,13 +1312,15 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
 .hw-caught-up { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; }
 .hw-caught-up span { font-size: 13px; }
 
-.hw-practice-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
+.hw-practice-btn { display: block; text-align: left; }
 .hw-practice-btn b { font-size: 15px; }
-.hw-practice-hint { font-size: 12px; color: #64748b; font-weight: 400; }
-.hw-practice-btn.is-closed .hw-practice-note:not([hidden]) ~ .hw-practice-hint { display: none; }
+.hw-practice-hint { display: block; margin-top: 4px; font-size: 12px; color: #64748b; font-weight: 400; }
+.hw-practice-btn.is-closed .hw-practice-hint { display: none; }
 
 @media (prefers-color-scheme: dark) {
   body.hw-page .hw-streak-pill { background: rgba(34, 197, 94, .18); color: #86efac; }
+  body.hw-page .hw-btn.hw-next-btn { background: #ffffff; color: #1d4ed8; border-color: #ffffff; }
+  body.hw-page .hw-practice-btn { background: var(--card); border-color: var(--line); color: var(--text); }
   body.hw-page .hw-pre-card { background: #1e293b; border-color: #334155; color: #f1f5f9; }
   body.hw-page .hw-pre-meter { background: #334155; }
   body.hw-page .hw-pre-msg, body.hw-page .hw-pre-chk, body.hw-page .hw-sub-title,

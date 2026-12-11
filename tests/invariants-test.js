@@ -71,6 +71,7 @@ const jsFiles = [
   'web/hw-activity.js',
   'web/hw-teacher-week.js',
   'web/hw-teacher.js',
+  'web/hw-student-home.js',
   'web/hw-student.js',
   'web/hw-api.js',
   'web/hw-teacher-api.js',

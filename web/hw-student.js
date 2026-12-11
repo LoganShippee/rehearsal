@@ -1995,6 +1995,7 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
   if (HW_STATE.tab === 'sight') hwMountSightRunner();
   else if (HW_STATE.tab === 'score') hwMountScoreRunner();
   else hwMountAudioRunner();
+  window.HW_STUDENT_HOME?.runnerStrip?.();
   hwActivityStart('assignment', a?.title || '');
 }
 

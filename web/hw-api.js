@@ -450,6 +450,9 @@
       instructions: a.instructions,
       type: a.type,
       mode: a.mode,
+      srMode: a.config?.srState?.mode === 'build' ? (a.config?.srState?.build?.kind === 'rhythm' ? 'rhythm' : 'solfege')
+        : (a.config?.srState?.mode === 'solfege' && a.config?.srState?.solRhythm ? 'rhythm' : (a.config?.srState?.mode || null)),
+      gradeMode: a.config?.gradeMode || a.config?.spState?.gradeMode || null,
       dueAt: a.dueAt,
       maxAttempts: a.maxAttempts,
       gradePolicy: a.gradePolicy,

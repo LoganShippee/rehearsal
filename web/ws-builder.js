@@ -292,7 +292,7 @@ WS.builder = (() => {
     };
     function scheduleSave() {
       clearTimeout(saveTimer);
-      if (!isDirty()) { savePending = false; paintStatus(); return; }
+      if (!isDirty() || !state.title.trim()) { savePending = false; paintStatus(); return; }
       savePending = true; paintStatus();
       saveTimer = setTimeout(() => {
         savePending = false;
@@ -490,8 +490,14 @@ WS.builder = (() => {
       }
       const title = state.title.trim() || 'Untitled worksheet';
       const qs = WS.expand({ v: 1, gv: 2, blocks: c.blocks }, 'live');
-      // Map each expanded question back to its block index so clicking highlights & selects it.
-      let qIdx = 0;
+      // Group expanded questions by block id so incomplete or short blocks never shift later previews.
+      const byBlock = new Map();
+      for (const q of qs) {
+        const bid = String(q.id || '').split('.')[0];
+        let arr = byBlock.get(bid);
+        if (!arr) { arr = []; byBlock.set(bid, arr); }
+        arr.push(q);
+      }
       const parts = state.blocks.map((b, bi) => {
         if (b.type === 'lesson') {
           const active = bi === sel ? ' on' : '';
@@ -499,9 +505,7 @@ WS.builder = (() => {
             <div class="wb-pv-lesson"><b>${esc(b.title || 'Lesson')}</b>${b.text ? `<p>${esc(b.text)}</p>` : ''}</div>
           </div>`;
         }
-        const count = b.type === 'gen' ? (Number(b.opts.count) || 6) : 1;
-        const slice = qs.slice(qIdx, qIdx + count);
-        qIdx += count;
+        const slice = byBlock.get(b.id) || [];
         const active = bi === sel ? ' on' : '';
         if (!slice.length) {
           return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}"><div class="wb-pv-q"><b>${bi + 1}.</b> <i>Finish this question to preview it</i></div></div>`;
@@ -519,12 +523,9 @@ WS.builder = (() => {
         ${parts}
       </div>`;
       // Draw mini staves in the live preview
-      let staffIdx = 0;
       state.blocks.forEach((b, bi) => {
         if (b.type === 'lesson') return;
-        const count = b.type === 'gen' ? (Number(b.opts.count) || 6) : 1;
-        const slice = qs.slice(staffIdx, staffIdx + count);
-        staffIdx += count;
+        const slice = byBlock.get(b.id) || [];
         slice.forEach((q, k) => {
           if (!q.notation) return;
           const el = box.querySelector(`[data-pv-staff="${bi}:${k}"]`);
@@ -697,6 +698,7 @@ WS.builder = (() => {
         return c;
       });
       state.blocks.splice(i, 1, ...own);
+      sel = i + j;
       edited(); render();
       const card = host.querySelector(`.wb-card[data-i="${i + j}"]`);
       card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -861,11 +863,12 @@ WS.builder = (() => {
         const copy = JSON.parse(JSON.stringify(state.blocks[i]));
         copy.id = 'b' + (++state.n);
         state.blocks.splice(i + 1, 0, copy);
+        sel = i + 1;
         lastDeleted = null; edited(); render();
         host.querySelector(`.wb-card[data-i="${i + 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         msg('Duplicated part.');
       }
-      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; lastDeleted = null; edited(); render(); }
+      else if (a === 'up' || a === 'down') { const k = a === 'up' ? i - 1 : i + 1; [state.blocks[i], state.blocks[k]] = [state.blocks[k], state.blocks[i]]; sel = k; lastDeleted = null; edited(); render(); }
       else if (a === 'del') {
         lastDeleted = { block: JSON.parse(JSON.stringify(state.blocks[i])), index: i };
         state.blocks.splice(i, 1); edited(); render();
@@ -874,6 +877,7 @@ WS.builder = (() => {
       else if (a === 'undo-del' && lastDeleted) {
         const at = Math.min(lastDeleted.index, state.blocks.length);
         state.blocks.splice(at, 0, lastDeleted.block);
+        sel = at;
         lastDeleted = null; edited(); render();
         host.querySelector(`.wb-card[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         msg('Restored.');

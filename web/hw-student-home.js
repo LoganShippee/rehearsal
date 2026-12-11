@@ -9,7 +9,7 @@
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const sid = () => st().session?.student?.id || 'me';
   const streakKey = () => `rehearsal-hw-streak-v1:${sid()}`;
-  let pre = { stream: null, ctx: null, raf: 0 };
+  let pre = { stream: null, ctx: null, raf: 0 }, preReqId = 0;
 
   function readDays() { try { const a = JSON.parse(localStorage.getItem(streakKey()) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
   function recordDay() {
@@ -36,15 +36,17 @@
   function resetMicReady() { try { sessionStorage.removeItem(MIC_KEY); sessionStorage.removeItem(PHONES_KEY); } catch { } }
   function needsMic(it) {
     if (!it || it.kind === 'ws') return false;
-    const a = it.a || {}, sub = a.sr || a.sight || a.config || {};
-    const tap = a.input === 'tap' || a.inputMode === 'tap' || sub.input === 'tap';
-    const rhythm = sub.mode === 'rhythm' || a.srMode === 'rhythm';
+    const a = it.a || {}, cfg = a.config || {}, sr = cfg.srState || a.sr || a.sight || cfg;
+    const gm = a.gradeMode || cfg.gradeMode || cfg.spState?.gradeMode || '';
+    const tap = a.input === 'tap' || a.inputMode === 'tap' || cfg.input === 'tap' || gm === 'tap' || gm === 'rhythm';
+    const rhythm = a.srMode === 'rhythm' || sr.mode === 'rhythm' || (sr.mode === 'solfege' && !!sr.solRhythm) || (sr.mode === 'build' && sr.build?.kind === 'rhythm');
     if (a.type === 'score') return !tap;
     if (a.type === 'sight') return !rhythm;
     return true;
   }
 
   function stopPreMic() {
+    preReqId++;
     if (pre.raf) cancelAnimationFrame(pre.raf);
     try { pre.stream?.getTracks().forEach(t => t.stop()); } catch { }
     try { pre.ctx?.close(); } catch { }
@@ -52,9 +54,12 @@
   }
   async function startPreMic(root) {
     stopPreMic();
+    const reqId = preReqId;
     const msg = root.querySelector('.hw-pre-msg'), bar = root.querySelector('.hw-pre-meter > i');
     try {
-      pre.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (reqId !== preReqId) { try { stream.getTracks().forEach(t => t.stop()); } catch { } return; }
+      pre.stream = stream;
       const AC = window.AudioContext || window.webkitAudioContext;
       pre.ctx = new AC();
       const an = pre.ctx.createAnalyser(); an.fftSize = 512;
@@ -62,6 +67,7 @@
       const buf = new Uint8Array(an.fftSize);
       msg.textContent = 'Say something. The bar should move.';
       const tick = () => {
+        if (reqId !== preReqId || !pre.stream) return;
         an.getByteTimeDomainData(buf);
         let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
         bar.style.width = Math.min(100, m * 2.2) + '%';
@@ -96,15 +102,15 @@
     const x = root.querySelector('.hw-pre-x'); if (x) x.onclick = () => { stopPreMic(); root.remove(); };
   }
   function runnerStrip() {
-    const rb = document.getElementById('hw-runner-body'), a = st().activeAssignment;
-    if (!rb || !a || isMicReady() || !needsMic({ a }) || rb.querySelector('.hw-pre-card')) return;
+    const rb = document.getElementById('hw-runner-body'), S = st(), a = S.activeAssignment;
+    if (!rb || !a || S.teacherOpen || S.previewMode || document.body.classList.contains('hw-auto-demo') || isMicReady() || !needsMic({ a }) || rb.querySelector('.hw-pre-card')) return;
     rb.insertAdjacentHTML('afterbegin', preCardHtml(true));
     wirePre(rb.querySelector('.hw-pre-card'));
   }
 
   function header(head) {
     const S = st().session || {}, cls = S.class || {}, guest = !!S.guest;
-    const first = String(S.student?.firstName || S.student?.name || '').trim().split(/\s+/)[0];
+    const first = String(S.student?.firstName || S.student?.displayName || S.student?.name || '').trim().split(/\s+/)[0];
     const n = guest ? 0 : daysThisWeek();
     head.innerHTML = `<div class="hw-greet">
       <h2>${guest ? 'Practice mode' : `Hi${first ? ', ' + esc(first) : ''}`}</h2>
@@ -190,17 +196,12 @@
     } else if (done.length) {
       frag.appendChild(mk('div', 'hw-caught-up', '<b>You’re all caught up</b><span>Nice work. Everything is turned in.</span>'));
     }
-    if (rest.length) { frag.appendChild(mk('h2', 'hw-section-title hw-sub-title', 'Also due')); rest.forEach(it => frag.appendChild(rowize(it.card === next?.card ? it.card : it.card))); }
+    if (rest.length) { frag.appendChild(mk('h2', 'hw-section-title hw-sub-title', 'Also due')); rest.forEach(it => frag.appendChild(rowize(it))); }
     if (done.length) { frag.appendChild(mk('h2', 'hw-section-title hw-sub-title', 'Completed')); done.forEach(it => frag.appendChild(rowize(it))); }
     grid.innerHTML = '';
     grid.appendChild(frag);
     // Safe on guest/no-op too; the runner strip is added when an assignment opens.
   }
 
-  // Add the compact strip when the runner opens a mic-needing assignment.
-  document.addEventListener('click', e => {
-    if (e.target.closest?.('[data-open-asgn]')) setTimeout(runnerStrip, 150);
-  }, true);
-
-  window.HW_STUDENT_HOME = { enhance, header, recordDay, stopPreMic, resetMicReady, isMicReady, needsMic };
+  window.HW_STUDENT_HOME = { enhance, header, runnerStrip, recordDay, stopPreMic, resetMicReady, isMicReady, needsMic };
 })();

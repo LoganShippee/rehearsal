@@ -230,6 +230,8 @@
 .wb-fold > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--e-muted); margin-bottom: 8px; }
 
 .se-bar-compact { gap: 4px; }
+.se-bar-compact .se-b { padding: 3px 6px; min-height: 28px; font-size: 12px; }
+.se-bar-compact select, .se-bar-compact .se-mark { padding: 3px 5px; min-height: 28px; font-size: 12px; max-width: 96px; }
 .se-help-pop { margin: 0 0 6px; padding: 6px 9px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-bg); }
 .se-help-pop[hidden] { display: none; }
 
