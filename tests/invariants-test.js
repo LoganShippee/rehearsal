@@ -34,6 +34,7 @@ const jsFiles = [
   'web/board.js',
   'web/classtools.js',
   'web/editor.js',
+  'web/setup-class.js',
   'web/looks.js',
   'web/settings.js',
   'web/score.js',
