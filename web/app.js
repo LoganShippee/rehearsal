@@ -3658,7 +3658,8 @@ function startTour(customSteps = null, force = false) {
   P.tourPrevStageKey = ctx0.key;
   P.tourPrevStageSel = P.stageSel[ctx0.key];
   const cur = ctx0.cls;
-  const withAg = (cur && cur.agenda?.length ? cur : null) || S.classes.find(c => c.agenda && c.agenda.length > 0);
+  // first-run "Show me" steps (ownClass) stay on the teacher's own class even when its agenda is empty
+  const withAg = (cur && (cur.agenda?.length || P.tourSteps?.[0]?.ownClass) ? cur : null) || S.classes.find(c => c.agenda && c.agenda.length > 0);
   if (withAg) {
     P.pinned = withAg.id;
   } else {
@@ -4296,6 +4297,8 @@ const WHATS_NEW = {
 };
 function openWhatsNewModal(force = false) {
   if (!force && S.settings.seenWhatsNew === WHATS_NEW.id) return;
+  // a brand-new copy asks what the teacher teaches and sets up one class (first-run.js)
+  if (IS_FRESH_INSTALL && !force && window.FIRST_RUN) { FIRST_RUN.open(); return; }
   $('#wn-modal')?.remove();
   const isMac = /Mac/i.test(navigator.platform || navigator.userAgent || '');
   const bugKey = isMac ? '⌘⇧B' : 'Ctrl+Shift+B';
@@ -4475,6 +4478,7 @@ async function boot() {
     if (S.settings.seenWhatsNew !== WHATS_NEW.id) setTimeout(() => openWhatsNewModal(), 550);
     else if (!S.settings.tourDone) setTimeout(startTour, 600);
   }
+  window.FIRST_RUN?.start();   // the Get started checklist, if a first-run setup left one going
   // tick 4× a second, and right after each of the clock's whole seconds, so the clock and timers change together
   runTickLoop();
 }
