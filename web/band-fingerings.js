@@ -234,7 +234,7 @@
   const alt = (label, keys, when) => ({ label, keys, when });
 
   const FLUTE = {
-    60: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RC'], [], 'Often flat — roll out slightly or use firm air'),
+    60: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RC#', 'RC'], [], 'Often flat — roll out slightly or use firm air'),
     61: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RC#'], [], 'Often sharp — keep embouchure relaxed'),
     62: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3'], [], 'Keep RH pinky OFF Eb key'),
     63: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'REb']),
@@ -322,7 +322,8 @@
 
   function buildClarinetChart(isBass) {
     const c = {
-      52: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE'], [alt('Right E pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE'], 'Alternate when coming from F# or G#')]),
+      // the E/B pinky key also closes the right F/C pad, so the chart shows it down too
+      52: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE', 'RF'], [alt('Right E pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE', 'RF'],'Alternate when coming from F# or G#')]),
       53: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RF'], [alt('Left F pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF'], 'Use Left F before/after E3 or G#3')]),
       54: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RFs'], [alt('Left F# pinky', ['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LFs'], 'Use Left F# before/after E3 or F3')]),
       55: e(['T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3']),
@@ -350,7 +351,7 @@
     };
     // Clarion register = chalumeau (E3..F#4 -> 52..66) + Register key (+19 semitones = B4..C#6)
     const clarionExtras = {
-      71: { alts: [alt('Right B pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE'], 'Use Right B pinky before/after C#5 or Eb5')], cue: 'Cross the break!' },
+      71: { alts: [alt('Right B pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'RE', 'RF'], 'Use Right B pinky before/after C#5 or Eb5')], cue: 'Cross the break!' },
       72: { alts: [alt('Left C pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LF'], 'Use Left C pinky before/after B4 or Eb5')] },
       73: { alts: [alt('Left C# pinky', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LFs'], 'Use Left C# pinky before/after B4 or C5')] },
       78: { alts: [alt('Chromatic F#5 (Sliver)', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'RSliv'], 'RH sliver key — smooth F5–F#5–G5')] },
@@ -1525,6 +1526,9 @@
     }
 
     const set = new Set(arr);
+    // Clarinet: the E/B pinky key closes the F/C pad by itself. The chart draws that pad down,
+    // but the written text shouldn't tell students to press a second pinky key.
+    if ((instId === 'clarinet' || instId === 'bassclar') && (set.has('LE') || set.has('RE'))) set.delete('RF');
     const consumed = new Set();
     const parts = [];
     const pushCode = k => {
