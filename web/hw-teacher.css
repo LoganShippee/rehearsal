@@ -1427,9 +1427,11 @@
   #print-area .hwt-code-sheet {
     font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
     color: #000;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10pt;
+    /* Not a grid: WebKit (the Mac app's printing) ignores break-inside on grid items and cuts cards
+       across pages. Inline blocks keep each card whole. Font size 0 removes the gap between them;
+       every child sets its own size below. */
+    display: block;
+    font-size: 0;
     margin-top: 8pt;
   }
 
@@ -1441,9 +1443,11 @@
     padding: 10pt 12pt;
     page-break-inside: avoid;
     break-inside: avoid;
-    display: flex;
-    flex-direction: column;
-    gap: 4pt;
+    display: inline-block;
+    vertical-align: top;
+    box-sizing: border-box;
+    width: 48%;
+    margin: 0 1.5% 10pt 0;
   }
 
   #print-area .hwt-slip-hdr {
@@ -1455,12 +1459,14 @@
     color: #444;
     border-bottom: 0.75pt solid #bbb;
     padding-bottom: 3pt;
+    margin-bottom: 4pt;
   }
 
   #print-area .hwt-slip-name {
     font-size: 13pt;
     font-weight: 700;
     color: #000;
+    margin-bottom: 4pt;
   }
 
   #print-area .hwt-slip-codes {
@@ -1469,7 +1475,7 @@
     gap: 10pt;
     font-size: 10pt;
     color: #000;
-    margin: 2pt 0;
+    margin: 2pt 0 4pt;
   }
 
   #print-area .hwt-slip-code {
