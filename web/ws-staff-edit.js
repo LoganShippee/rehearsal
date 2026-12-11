@@ -33,21 +33,19 @@ WS.staffEdit = (() => {
 
     host.classList.add('se');
     host.innerHTML = `
-      <div class="wb-hint se-hint">Click to add a note. Shift-click to stack a chord.<br>A–G note · 3–7 length · ↑ ↓ move · . dot · R rest · Delete</div>
-      <div class="se-bar">
-        <select data-k="clef" aria-label="Clef">${opt([['treble', 'Treble clef'], ['bass', 'Bass clef'], ['alto', 'Alto clef'], ['tenor', 'Tenor clef'], ['rhythm', 'Rhythm (1-line)']], nt.rhythm ? 'rhythm' : nt.clef)}</select>
-        <select data-k="keySig" aria-label="Key signature">${opt(KEYS, nt.keySig)}</select>
-        <select data-k="time" aria-label="Time signature">${opt(TIMES, nt.time)}</select>
-        <span class="se-meter" data-meter hidden></span>
-      </div>
-      <div class="se-bar">
+      <div class="se-bar se-bar-compact">
         <span class="se-grp" role="group" aria-label="Note length">${LENS.map(l => `<button type="button" class="se-b" data-len="${l[0]}" title="${l[1]} (key ${l[2]})">${l[1]}</button>`).join('')}</span>
         <span class="se-grp" role="group" aria-label="Dot or rest"><button type="button" class="se-b" data-do="dot" title="Dot (key .)">.</button><button type="button" class="se-b" data-do="rest" title="Rest (key R)">Rest</button></span>
         <span class="se-grp" data-acc-grp role="group" aria-label="Sharp or flat"><button type="button" class="se-b" data-acc="-1" title="Flat">♭</button><button type="button" class="se-b" data-acc="0" title="Natural">♮</button><button type="button" class="se-b" data-acc="1" title="Sharp">♯</button></span>
+        <select data-k="clef" aria-label="Clef">${opt([['treble', 'Treble'], ['bass', 'Bass'], ['alto', 'Alto'], ['tenor', 'Tenor'], ['rhythm', 'Rhythm']], nt.rhythm ? 'rhythm' : nt.clef)}</select>
+        <select data-k="keySig" aria-label="Key signature">${opt(KEYS, nt.keySig)}</select>
+        <select data-k="time" aria-label="Time signature">${opt(TIMES, nt.time)}</select>
         <span class="se-grp" role="group" aria-label="Ties, slurs and articulations"><button type="button" class="se-b" data-do="tie" title="Tie to next note">Tie</button><button type="button" class="se-b" data-do="slur" title="Slur to next note">Slur</button></span>
         <select class="se-mark" data-do="art" aria-label="Articulation">${opt(ARTS, '')}</select>
-        <span class="se-grp" role="group" aria-label="Edit actions"><button type="button" class="se-b" data-do="del" title="Delete (Delete key)">⌫</button><button type="button" class="se-b" data-do="undo" title="Undo (⌘Z)">↶</button></span>
+        <span class="se-grp" role="group" aria-label="Edit actions"><button type="button" class="se-b" data-do="del" title="Delete (Delete key)">⌫</button><button type="button" class="se-b" data-do="undo" title="Undo (⌘Z)">↶</button><button type="button" class="se-b" data-do="help" title="Keyboard shortcuts" aria-expanded="false">?</button></span>
+        <span class="se-meter" data-meter hidden></span>
       </div>
+      <div class="wb-hint se-help-pop" hidden>Click staff to add a note. Shift-click to stack a chord. Keys: A–G note · 3–7 length · ↑ ↓ move · . dot · R rest · Delete</div>
       <div class="se-chord" data-chord hidden></div>
       <div class="se-staff ws-staff" tabindex="0" aria-label="Staff. Click a line or space to add a note."></div>`;
     const staff = host.querySelector('.se-staff');
@@ -316,6 +314,11 @@ WS.staffEdit = (() => {
       else if (b.dataset.do === 'tie') togglePair('ties');
       else if (b.dataset.do === 'slur') togglePair('slurs');
       else if (b.dataset.do === 'del') del();
+      else if (b.dataset.do === 'help') {
+        const pop = host.querySelector('.se-help-pop');
+        if (pop) { pop.hidden = !pop.hidden; b.setAttribute('aria-expanded', String(!pop.hidden)); b.classList.toggle('on', !pop.hidden); }
+        return;
+      }
       else if (b.dataset.do === 'undo') back();
     });
     host.addEventListener('change', e => {

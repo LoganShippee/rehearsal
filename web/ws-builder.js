@@ -154,7 +154,7 @@ WS.builder = (() => {
       : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="sym-open" data-i="${i}">+ Add a symbol</button><span class="wb-hint">Search music symbols by name: forte, fermata, coda…</span></div>`);
   }
 
-  function cardHTML(b, i, last, editing, saving, sp) {
+  function cardHTML(b, i, last, editing, saving, sp, open) {
     const drag = `<span class="wb-drag" draggable="true" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>`;
     const move = `<span class="wb-tools"><button type="button" class="wb-ic" data-a="dup" data-i="${i}" aria-label="Duplicate" title="Duplicate">⧉</button><button type="button" class="wb-ic" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="wb-ic" data-a="down" data-i="${i}" ${last ? 'disabled' : ''} aria-label="Move down">↓</button><button type="button" class="wb-ic danger" data-a="del" data-i="${i}" aria-label="Remove">✕</button></span>`;
     const pts = `<label class="wb-f">Points each <input type="number" min="1" max="10" value="${Number(b.points) || 1}" data-i="${i}" data-s="points"></label>`;
@@ -164,7 +164,7 @@ WS.builder = (() => {
         <div class="wb-sumrow"><span class="wb-sum" data-sum="${i}">${esc(genSummary(b))}</span><button type="button" class="ws-btn" data-a="customize" data-i="${i}">${editing ? 'Customizing…' : 'Customize'}</button></div>
         <div class="wb-sample"><div class="wb-sample-head"><span class="wb-sample-title" data-stitle="${i}">Example set</span><button type="button" class="wb-link" data-a="resample" data-i="${i}">Make a new set</button></div><div class="wb-sample-body" data-sample="${i}"></div></div></section>`;
     }
-    if (b.type === 'lesson') return lessonCardHTML(b, i, drag, move);
+    if (b.type === 'lesson') return lessonCardHTML(b, i, drag, move, open);
     const kind = `<label class="wb-f">Answer type <select data-i="${i}" data-s="type"><option value="choice" ${b.type === 'choice' ? 'selected' : ''}>Pick one</option><option value="text" ${b.type === 'text' ? 'selected' : ''}>Type it</option><option value="noteName" ${b.type === 'noteName' ? 'selected' : ''}>Name a note</option></select></label>`;
     const mk = (b.notation && b.notation.mark) || '';
     // New markings come from the symbol bank. A question made from a Musical terms set still has its marking
@@ -184,22 +184,22 @@ WS.builder = (() => {
     }
     const keep = !WS.saved ? '' : saving ? WS.saved.formHTML(i) : `<button type="button" class="wb-link" data-a="sv-open" data-i="${i}" title="Keep a copy to reuse on other worksheets">Save to a folder…</button>`;
     const head = `<div class="wb-head">${drag}<b>${i + 1}. Your own question</b>${saving ? '' : keep}${move}</div>${saving ? keep : ''}`;
-    if (b.done) return `<section class="wb-card" data-i="${i}">${head}${ownViewHTML(b, i)}</section>`;
+    if (b.done && !open) return `<section class="wb-card" data-i="${i}">${head}${ownViewHTML(b, i)}</section>`;
     return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Question <textarea rows="2" data-i="${i}" data-s="prompt" placeholder="What does allegro mean?">${esc(b.prompt || '')}</textarea></label>
       ${b.notation ? `<div class="wb-music"><div class="wb-sample-head"><span>Music</span><span><button type="button" class="wb-link" data-a="copy-img" data-i="${i}">Copy as image</button> <button type="button" class="wb-link danger" data-a="del-music" data-i="${i}">Remove music</button></span></div>${sym ? `<div class="wb-music-opts">${sym}</div>` : ''}<div class="wb-se" data-se="${i}"></div></div>`
         : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-music" data-i="${i}">+ Add music</button><span class="wb-hint">Click notes onto a staff.</span></div>`}
       ${symbolsHTML(b, i, sp)}
-      <div class="wb-fields">${kind}${pts}</div>${body}
+      <details class="wb-fold" open><summary>Answer key · Points</summary><div class="wb-fields">${kind}${pts}</div>${body}</details>
       <div class="wb-foot wb-own-foot"><span></span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
   // A lesson: words that explain the idea before the questions (students see it above the next question).
   // Folded up it reads as students will see it; its staff examples can be edited or removed.
-  function lessonCardHTML(b, i, drag, move) {
+  function lessonCardHTML(b, i, drag, move, open) {
     const head = `<div class="wb-head">${drag}<b>${i + 1}. Lesson</b>${move}</div>`;
     const lead = [{ title: b.title, text: b.text, examples: b.examples || [] }];
-    if (b.done) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}
+    if (b.done && !open) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}
       <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div></section>`;
     const list = b.examples || [];
     const exs = list.map((x, j) => `<div class="wb-music wb-lx"><div class="wb-sample-head"><span>Example ${j + 1}</span><button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove</button></div>
@@ -239,6 +239,9 @@ WS.builder = (() => {
   function mount(host, o = {}) {
     const L = WS.library;
     let state = fresh(), draftId = '';
+    let sel = 0;        // the question or part open in the middle editor
+    let addOpen = false; // the Questions / Starter worksheets picker under the outline (always open while the worksheet is empty)
+    let saveTimer = 0, savePending = false;   // auto-save (debounced)
     let panel = false;  // true while "My worksheets" (the teacher's drafts) fills the left menu
     let addTab = 'q';   // which tab of the Add menu is showing: 'q' (questions) or 'st' (starter worksheets)
     // Saving: changes stay "unsaved" until the teacher presses Save (or ⌘S / Ctrl+S). Only saved worksheets go
@@ -280,7 +283,23 @@ WS.builder = (() => {
     host.addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.grp; if (g) openGroups[e.target.open ? 'add' : 'delete'](g); }, true);
 
     // Every change: kept on this device as unsaved, and the Save button shows there's something to save.
-    const edited = () => { stash(); paintSave(); };
+    const edited = () => { stash(); paintSave(); paintPreview(); scheduleSave(); };
+    const paintStatus = () => {
+      const el = host.querySelector('.wb-status'); if (!el) return;
+      const saved = !isDirty() && !!L.getDraft(draftId);
+      el.textContent = savePending ? 'Saving…' : saved ? '✓ Saved' : isDirty() && !state.title.trim() ? 'Name it to save' : '';
+      el.classList.toggle('ok', saved && !savePending);
+    };
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      if (!isDirty()) { savePending = false; paintStatus(); return; }
+      savePending = true; paintStatus();
+      saveTimer = setTimeout(() => {
+        savePending = false;
+        if (host.isConnected && state.title.trim() && isDirty()) commit(true);
+        paintStatus();
+      }, 900);
+    }
     const SAVE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>';
     const saveBtnHTML = () => {
       const dirty = isDirty(), saved = !!L.getDraft(draftId);
@@ -288,16 +307,16 @@ WS.builder = (() => {
       const tip = dirty ? 'Save changes to My worksheets (⌘S / Ctrl+S)' : saved ? 'Everything is saved in My worksheets' : 'Nothing to save yet';
       return `<button type="button" class="ws-btn wb-save${dirty ? ' dirty' : ''}" data-a="save" title="${tip}" aria-label="${tip}"${!dirty ? ' aria-disabled="true"' : ''}>${SAVE_ICON}<span>${label}</span>${dirty ? '<i class="wb-save-dot" aria-hidden="true"></i>' : ''}</button>`;
     };
-    const paintSave = () => { const b = host.querySelector('.wb-save'); if (b) b.outerHTML = saveBtnHTML(); };
+    const paintSave = () => { const b = host.querySelector('.wb-save'); if (b) b.outerHTML = saveBtnHTML(); paintStatus(); };
     // Save: into My worksheets (this device, and the teacher's account when signed in). Returns true if it saved.
-    const commit = () => {
+    const commit = (quiet) => {
       if (!isDirty()) return true;
-      if (!state.title.trim()) { msg('Give your worksheet a name, then Save.', true); host.querySelector('.wb-title')?.focus(); return false; }
+      if (!state.title.trim()) { if (quiet) return false; msg('Give your worksheet a name, then Save.', true); host.querySelector('.wb-title')?.focus(); return false; }
       if (!L.getDraft(draftId) && !roomForAnother()) return false;
       if (L.putDraft(draftId, state) === false) { msg('Could not save: this device is out of space. Delete a worksheet under My worksheets and try again.', true); return false; }
       savedSig = sigOf(state); stash(); paintSave();
       const pal = host.querySelector('.wb-pal'); if (panel && pal) pal.innerHTML = draftsHTML();
-      msg(`Saved "${state.title.trim()}" to My worksheets.`);
+      if (!quiet) msg(`Saved "${state.title.trim()}" to My worksheets.`);
       return true;
     };
     // Before the worksheet is closed or swapped for another: if it has unsaved changes, ask to save them.
@@ -338,7 +357,7 @@ WS.builder = (() => {
     };
     // Switching worksheets: nothing open or remembered about the old one may carry over.
     // saved = false: what's opened is new work, not yet saved (a starter on a blank worksheet).
-    const switchTo = (id, s, saved = true) => { useDraft(id, s, saved); stash(); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; addOpen = false; useDraft(id, s, saved); stash(); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state);
@@ -428,30 +447,128 @@ WS.builder = (() => {
       </div>
       <div class="wb-anshint" data-anshint></div>`;
 
+    function outlineRowTitle(b, i) {
+      if (b.type === 'gen') return WS.GEN_INFO[b.gen]?.label || 'Question set';
+      if (b.type === 'lesson') return (b.title || '').trim() || 'Lesson';
+      return (b.prompt || '').trim() || 'Your own question';
+    }
+    function outlineRowMeta(b) {
+      if (b.type === 'gen') { const n = Number(b.opts.count) || 6; return `${n} q${n === 1 ? '' : 's'}`; }
+      if (b.type === 'lesson') return 'Lesson';
+      const p = Number(b.points) || 1;
+      return `${p} pt${p === 1 ? '' : 's'}`;
+    }
+    function outlineHTML() {
+      const n = state.blocks.length;
+      const rows = state.blocks.map((b, i) => `<div class="wb-out-row${i === sel ? ' on' : ''}" data-i="${i}">
+        <span class="wb-drag" draggable="true" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>
+        <button type="button" class="wb-out-btn" data-a="sel" data-i="${i}">
+          <span class="wb-out-num">${i + 1}.</span>
+          <span class="wb-out-title">${esc(outlineRowTitle(b, i))}</span>
+          <span class="wb-out-meta">${esc(outlineRowMeta(b))}</span>
+        </button>
+      </div>`).join('');
+      const addBtns = `<div class="wb-out-actions">
+        <button type="button" class="ws-btn wb-plus" data-a="toggle-add" data-tab="q">+ Add a question</button>
+        <button type="button" class="wb-link" data-a="toggle-add" data-tab="st">or start from a ready-made sheet</button>
+      </div>`;
+      return `<div class="wb-outline">
+        <div class="wb-out-head"><h3>Questions · ${n}</h3>${addOpen && n ? `<button type="button" class="wb-link" data-a="close-add">Done</button>` : ''}</div>
+        ${n ? `<div class="wb-out-list">${rows}</div>` : ''}
+        ${(!n || addOpen) ? `<div class="wb-add-drawer">${addHTML()}</div>` : addBtns}
+      </div>`;
+    }
+
+    // Right column: Live Printed page preview, updating as you type/edit and highlighting the active block.
+    function paintPreview() {
+      const box = host.querySelector('.wb-pv-live');
+      if (!box) return;
+      const c = clean(state);
+      if (!c.blocks.length) {
+        box.innerHTML = `<div class="wb-pv-empty">Your printed worksheet will appear here as you add questions.</div>`;
+        return;
+      }
+      const title = state.title.trim() || 'Untitled worksheet';
+      const qs = WS.expand({ v: 1, gv: 2, blocks: c.blocks }, 'live');
+      // Map each expanded question back to its block index so clicking highlights & selects it.
+      let qIdx = 0;
+      const parts = state.blocks.map((b, bi) => {
+        if (b.type === 'lesson') {
+          const active = bi === sel ? ' on' : '';
+          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">
+            <div class="wb-pv-lesson"><b>${esc(b.title || 'Lesson')}</b>${b.text ? `<p>${esc(b.text)}</p>` : ''}</div>
+          </div>`;
+        }
+        const count = b.type === 'gen' ? (Number(b.opts.count) || 6) : 1;
+        const slice = qs.slice(qIdx, qIdx + count);
+        qIdx += count;
+        const active = bi === sel ? ' on' : '';
+        if (!slice.length) {
+          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}"><div class="wb-pv-q"><b>${bi + 1}.</b> <i>Finish this question to preview it</i></div></div>`;
+        }
+        const items = slice.map((q, k) => `<div class="wb-pv-q">
+          <div class="wb-pv-qt"><b>${bi + 1}${slice.length > 1 ? String.fromCharCode(97 + k) : ''}.</b> ${esc(WS.show(q.prompt))}</div>
+          ${q.notation ? `<div class="ws-staff" data-pv-staff="${bi}:${k}"></div>` : ''}
+          ${q.options ? `<div class="wb-pv-opts">${q.options.map((t, oi) => `<span>${String.fromCharCode(65 + oi)}. ${esc(WS.show(t))}</span>`).join('')}</div>` : `<div class="wb-pv-line"></div>`}
+        </div>`).join('');
+        return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">${items}</div>`;
+      }).join('');
+      box.innerHTML = `<div class="wb-pv-sheet">
+        <div class="wb-pv-sheet-head"><b>${esc(title)}</b><span>Name: _______________</span></div>
+        ${state.instructions.trim() ? `<div class="wb-pv-inst">${esc(state.instructions.trim())}</div>` : ''}
+        ${parts}
+      </div>`;
+      // Draw mini staves in the live preview
+      let staffIdx = 0;
+      state.blocks.forEach((b, bi) => {
+        if (b.type === 'lesson') return;
+        const count = b.type === 'gen' ? (Number(b.opts.count) || 6) : 1;
+        const slice = qs.slice(staffIdx, staffIdx + count);
+        staffIdx += count;
+        slice.forEach((q, k) => {
+          if (!q.notation) return;
+          const el = box.querySelector(`[data-pv-staff="${bi}:${k}"]`);
+          if (el) WS.draw(el, q.notation, { width: Math.min(300, (box.clientWidth || 300) - 36) });
+        });
+      });
+    }
+
     let lastPal = '', lastState = null;   // what the menu and worksheet showed last time (render keeps their scroll only when it's the same)
     function render() {
       const due = state.dueAt || '';
+      if (sel >= state.blocks.length) sel = Math.max(0, state.blocks.length - 1);
       const ei = state.blocks.findIndex(b => b.id === editing && b.type === 'gen');
       if (ei < 0) editing = null;
       // The menu and the worksheet scroll on their own, and redrawing would send both back to the top.
-      const palMode = panel ? 'drafts' : ei >= 0 ? 'set:' + editing : 'add:' + addTab;
+      const palMode = panel ? 'drafts' : ei >= 0 ? 'set:' + editing : 'out:' + addOpen + ':' + addTab;
       const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState ? host.querySelector('.wb-main')?.scrollTop : 0 };
       lastPal = palMode; lastState = state;
+      const cur = state.blocks[sel];
       host.innerHTML = `
         <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your saved worksheets">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
+          <span class="wb-status" aria-live="polite"></span>
           ${saveBtnHTML()}
           <span class="wb-count"></span>
-          <button type="button" class="ws-btn" data-a="preview">Preview and print</button>
-          <button type="button" class="ws-btn" data-a="print">Print / PDF…</button>
-          <button type="button" class="ws-btn primary" data-a="assign">Assign…</button></div>
+          <div class="wb-menu-wrap">
+            <button type="button" class="ws-btn primary" data-a="menu-toggle" aria-expanded="false">Print or assign ▾</button>
+            <div class="wb-menu" hidden>
+              <button type="button" class="wb-menu-item" data-a="print">Print / PDF…</button>
+              <button type="button" class="wb-menu-item" data-a="preview">Preview Online</button>
+              ${o.onAssign ? `<button type="button" class="wb-menu-item" data-a="assign">Assign…</button>` : `<button type="button" class="wb-menu-item" data-a="assign">Assign settings…</button>`}
+            </div>
+          </div></div>
         <div class="wb-msg" role="status"></div>
         <div class="wb-cols">
-          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML()}</aside>
+          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : outlineHTML()}</aside>
           <main class="wb-main">
-            ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
-              : `<div class="wb-empty">Pick questions or a starter worksheet on the left.</div>`}
+            ${cur ? cardHTML(cur, sel, sel === state.blocks.length - 1, sel === ei, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, true)
+              : `<div class="wb-empty"><h3>Start building your worksheet</h3><p class="wb-hint">Add a question on the left, or start from a ready-made sheet.</p></div>`}
             <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
           </main>
+          <aside class="wb-pv-pane">
+            <div class="wb-pv-head"><h3>Printed page</h3><button type="button" class="wb-link" data-a="print">Full print view</button></div>
+            <div class="wb-pv-live"></div>
+          </aside>
         </div>
         <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview and print</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
@@ -475,7 +592,7 @@ WS.builder = (() => {
       });
       host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
       WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
-      summary(); paintHint();
+      summary(); paintHint(); paintStatus(); paintPreview();
       const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main');
       if (pal && keep.pal) pal.scrollTop = keep.pal;
       if (main && keep.main) main.scrollTop = keep.main;
@@ -515,7 +632,9 @@ WS.builder = (() => {
         return;
       }
       if (r.badIndex >= 0 && state.blocks[r.badIndex]) {
-        if (state.blocks[r.badIndex].done) { state.blocks[r.badIndex].done = false; render(); }
+        sel = r.badIndex;
+        if (state.blocks[r.badIndex].done) state.blocks[r.badIndex].done = false;
+        render();
         const card = host.querySelector(`.wb-card[data-i="${r.badIndex}"]`);
         card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         card?.classList.remove('wb-card-err'); void card?.offsetWidth; card?.classList.add('wb-card-err');
@@ -635,48 +754,57 @@ WS.builder = (() => {
       msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
-    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); edited(); render(); host.querySelector(`.wb-card[data-i="${state.blocks.length - 1}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; addOpen = false; edited(); render(); }
 
-    // Drag-to-reorder cards by their handle (.wb-drag).
+    // Drag-to-reorder outline rows (.wb-out-row) or cards (.wb-card) by their handle (.wb-drag).
     let dragIdx = null;
-    const clearDrops = () => host.querySelectorAll('.wb-card.drop-top, .wb-card.drop-bottom').forEach(el => el.classList.remove('drop-top', 'drop-bottom'));
+    const dragItem = el => el?.closest?.('.wb-out-row[data-i], .wb-card[data-i]');
+    const clearDrops = () => host.querySelectorAll('.drop-top, .drop-bottom').forEach(el => el.classList.remove('drop-top', 'drop-bottom'));
     host.addEventListener('dragstart', e => {
-      const handle = e.target.closest?.('.wb-drag'), card = handle?.closest('.wb-card[data-i]');
-      if (!card || !e.target.closest('.wb-main')) return;
-      dragIdx = Number(card.dataset.i);
+      const handle = e.target.closest?.('.wb-drag'), item = dragItem(handle);
+      if (!item) return;
+      dragIdx = Number(item.dataset.i);
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', String(dragIdx));
-      card.classList.add('wb-dragging');
+      item.classList.add('wb-dragging');
     });
     host.addEventListener('dragover', e => {
-      const card = dragIdx !== null && e.target.closest?.('.wb-card[data-i]');
-      if (!card) return;
+      const item = dragIdx !== null && dragItem(e.target);
+      if (!item) return;
       e.preventDefault();
-      const r = card.getBoundingClientRect(), cls = e.clientY > r.top + r.height / 2 ? 'drop-bottom' : 'drop-top';
-      if (Number(card.dataset.i) === dragIdx) { clearDrops(); return; }
-      if (!card.classList.contains(cls)) { clearDrops(); card.classList.add(cls); }
+      const r = item.getBoundingClientRect(), cls = e.clientY > r.top + r.height / 2 ? 'drop-bottom' : 'drop-top';
+      if (Number(item.dataset.i) === dragIdx) { clearDrops(); return; }
+      if (!item.classList.contains(cls)) { clearDrops(); item.classList.add(cls); }
     });
-    host.addEventListener('dragleave', e => { const main = host.querySelector('.wb-main'); if (main && !main.contains(e.relatedTarget)) clearDrops(); });
+    host.addEventListener('dragleave', e => { const pal = host.querySelector('.wb-pal'); if (pal && !pal.contains(e.relatedTarget)) clearDrops(); });
     host.addEventListener('dragend', () => { dragIdx = null; clearDrops(); host.querySelectorAll('.wb-dragging').forEach(x => x.classList.remove('wb-dragging')); });
     host.addEventListener('drop', e => {
-      const card = dragIdx !== null && e.target.closest?.('.wb-card[data-i]');
-      if (!card) return;
+      const item = dragIdx !== null && dragItem(e.target);
+      if (!item) return;
       e.preventDefault();
-      const from = dragIdx, r = card.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-      let to = Number(card.dataset.i) + (after ? 1 : 0);
+      const from = dragIdx, r = item.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      let to = Number(item.dataset.i) + (after ? 1 : 0);
       dragIdx = null; clearDrops();
       if (from === to || from + 1 === to) return;
       const [moved] = state.blocks.splice(from, 1);
       if (from < to) to--;
       state.blocks.splice(to, 0, moved);
+      sel = to;
       lastDeleted = null; edited(); render();
     });
 
     host.onclick = e => {
+      const menu = host.querySelector('.wb-menu'), menuBtn = host.querySelector('[data-a="menu-toggle"]');
+      if (menu && !e.target.closest('.wb-menu-wrap')) { menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); }
       if (e.target.classList?.contains('wb-assign-overlay') && !assigning) { e.target.hidden = true; return; }
       const t = e.target.closest('[data-a]'); if (!t) return;
       const a = t.dataset.a, i = Number(t.dataset.i), j = Number(t.dataset.j);
+      if (a !== 'menu-toggle' && menu) { menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); }
       if (a !== 'undo-del') msg('');
+      if (a === 'menu-toggle') { const open = menu.hidden; menu.hidden = !open; menuBtn?.setAttribute('aria-expanded', String(open)); return; }
+      if (a === 'sel') { sel = i; if (editing && state.blocks[i]?.id !== editing) editing = null; render(); return; }
+      if (a === 'toggle-add') { addOpen = true; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); return; }
+      if (a === 'close-add') { addOpen = false; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
@@ -718,6 +846,7 @@ WS.builder = (() => {
         const first = state.blocks.length;
         lastDeleted = null;
         add.forEach(b => { b.id = 'b' + (++state.n); state.blocks.push(b); });
+        sel = first; addOpen = false;
         edited(); render();
         host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
