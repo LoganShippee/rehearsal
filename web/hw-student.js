@@ -586,7 +586,7 @@ function hwInstallEngineHooks(onTakeSaved) {
           if (msgEl) {
             msgEl.innerHTML = HW_STATE.previewMode
               ? '<strong>Completed!</strong> Grading your preview take locally…'
-              : '<strong>Completed!</strong> Saving &amp; submitting your True Sight-Read take…';
+              : '<strong>Done!</strong> Turning in your take…';
           }
           const pWrap = $('#hw-study-pitches');
           if (pWrap) pWrap.innerHTML = `<span class="hw-pill draft">${HW_STATE.previewMode ? 'Grading…' : 'Uploading…'}</span>`;
@@ -613,7 +613,7 @@ function hwInstallEngineHooks(onTakeSaved) {
           } else if (ctx.autoSubmit && HW_STATE.session && !HW_STATE.teacherOpen) {
             await hwUploadTake(take.id);
           } else {
-            toast(`Practice take saved (${take.overallPct != null ? take.overallPct + '%' : 'audio'}) — click Submit when ready`);
+            toast(`Take saved${take.overallPct != null ? ` (${take.overallPct}%)` : ''}. Turn it in when you're ready.`);
           }
         }).catch(err => console.error('Failed saving graded take:', err));
       }
@@ -803,25 +803,25 @@ async function hwUploadTake(id) {
       hwRenderRunnerHeaderBar();
       const studyMsg = $('#hw-study-msg'), pWrap = $('#hw-study-pitches');
       if (take.autoSubmitted && studyMsg && pWrap) {
-        studyMsg.innerHTML = `<strong>Completed!</strong> Auto-submitted to your teacher${take.overallPct != null ? ` (${take.overallPct}%)` : ''}.`;
-        pWrap.innerHTML = `<span class="hw-pill submitted">✓ Auto-Submitted</span>`;
+        studyMsg.innerHTML = `<strong>Done!</strong> Turned in${take.overallPct != null ? ` (${take.overallPct}%)` : ''}.`;
+        pWrap.innerHTML = `<span class="hw-pill submitted">✓ Turned in</span>`;
       }
     }
     await hwRefreshTakes();
-    toast(`Submitted to your teacher!${take.overallPct != null ? ` (${take.overallPct}%)` : ''}`);
+    toast(`Turned in!${take.overallPct != null ? ` (${take.overallPct}%)` : ''}`);
     return { ok: true };
   }
 
   if (res.networkError) {
     take.status = 'draft';
     take.uploadState = 'queued_offline';
-    take.lastUploadError = res.error || 'Saved on this device — connect to Wi-Fi and click Retry Upload.';
+    take.lastUploadError = res.error || 'Saved on this device. Connect to Wi-Fi, then tap Retry upload.';
     await hwIdbPut(take);
     await hwRefreshTakes();
     const studyMsg = $('#hw-study-msg'), pWrap = $('#hw-study-pitches');
     if (take.autoSubmitted && studyMsg && pWrap) {
-      studyMsg.innerHTML = '<strong>Saved on this device!</strong> Offline — reconnect to Wi-Fi and click Retry Upload below.';
-      pWrap.innerHTML = `<span class="hw-pill queued">Saved Offline</span>`;
+      studyMsg.innerHTML = '<strong>Saved on this device.</strong> Connect to Wi-Fi, then tap Retry upload below.';
+      pWrap.innerHTML = `<span class="hw-pill queued">Saved offline</span>`;
     }
     toast('No connection — recording saved safely on this device.');
     return { ok: false, networkError: true };
@@ -866,11 +866,11 @@ function hwRenderOfflineBanner() {
   }
   banner.hidden = false;
   if (msg) {
-    msg.textContent = `${queued.length} recording${queued.length === 1 ? '' : 's'} saved on this device — waiting to upload`;
+    msg.textContent = `${queued.length} recording${queued.length === 1 ? '' : 's'} saved on this device, not turned in yet.`;
   }
   if (btn) {
     btn.disabled = HW_STATE.retryingAll;
-    btn.textContent = HW_STATE.retryingAll ? 'Uploading…' : 'Retry Upload Now';
+    btn.textContent = HW_STATE.retryingAll ? 'Uploading…' : 'Retry upload';
   }
 }
 
@@ -895,21 +895,21 @@ function hwRenderLatestBanner() {
     </div>`;
   } else if (t.uploadState === 'queued_offline') {
     host.innerHTML = `<div class="hw-submit-banner" style="background:#fffbeb;border-bottom-color:#fcd34d;color:#78350f">
-      <span><strong>Saved on this device:</strong> ${esc(t.label)} — waiting for connection to upload.</span>
-      <button type="button" class="hw-btn primary" id="hw-banner-retry">Retry Upload</button>
+      <span><strong>Saved on this device:</strong> ${esc(t.label)}. Connect to Wi-Fi, then tap Retry upload.</span>
+      <button type="button" class="hw-btn primary" id="hw-banner-retry">Retry upload</button>
     </div>`;
     const rbtn = $('#hw-banner-retry');
     if (rbtn) rbtn.onclick = () => hwUploadTake(t.id);
   } else if (t.status === 'submitted') {
     host.innerHTML = `<div class="hw-submit-banner">
-      <span><strong>✓ ${t.autoSubmitted ? 'Auto-Submitted (True Sight-Read)' : 'Submitted to Teacher'}:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
+      <span><strong>✓ Turned in:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
       <span class="small">Saved on this ${esc(DEVICE)}</span>
     </div>`;
   } else {
     const canSub = hwCanSubmitActive();
     host.innerHTML = `<div class="hw-submit-banner draft">
-      <span><strong>Practice Take Ready:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}%` : ''} ${t.lastUploadError ? `(${esc(t.lastUploadError)})` : '(Not submitted yet — listen below or record again)'}</span>
-      <button type="button" class="hw-btn good" id="hw-banner-submit" ${canSub ? '' : 'disabled'}>Submit This Take</button>
+      <span><strong>Take ready:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}%` : ''} ${t.lastUploadError ? `(${esc(t.lastUploadError)})` : '(Not turned in yet. Listen below or record again.)'}</span>
+      <button type="button" class="hw-btn good" id="hw-banner-submit" ${canSub ? '' : 'disabled'}>Turn in this take</button>
     </div>`;
     const btn = $('#hw-banner-submit');
     if (btn) btn.onclick = () => hwUploadTake(t.id);
@@ -945,10 +945,9 @@ function hwRenderHeaderChips() {
   if (syncBtn) {
     syncBtn.hidden = !(loggedIn || preview);
     const done = hwSyncIsDone();
-    syncBtn.textContent = done ? 'Re-sync' : (preview ? 'Audio Sync (Optional)' : 'Audio Sync Needed');
-    syncBtn.title = done ? `Tap along again if your headphones changed (now ${avDelayMs()} ms)` : 'Run the audio sync check for this device';
+    syncBtn.textContent = done ? 'Redo mic setup' : (preview ? 'Mic setup (optional)' : 'Set up mic');
+    syncBtn.title = done ? `Tap along again if your headphones changed (now ${avDelayMs()} ms)` : 'Check your mic and timing on this device';
     syncBtn.classList.toggle('ok', done);
-    syncBtn.classList.toggle('warn', !done && !preview);
   }
 
   const offBtn = $('#hw-offline-btn');
@@ -1256,7 +1255,7 @@ function hwRenderAuthScreen() {
       }
       demoBox.hidden = false;
       demoBox.innerHTML = `
-        <div><strong>Student Sandbox</strong> — Sample codes are already filled in above (<strong>${esc(creds.joinCode)}</strong> · ${esc(creds.students[0]?.displayName || 'Maya Lin')}). Click <strong>Sign In with Code</strong>, or jump in as another sample student:</div>
+        <div><strong>Student Sandbox</strong> — Sample codes are already filled in above (<strong>${esc(creds.joinCode)}</strong> · ${esc(creds.students[0]?.displayName || 'Maya Lin')}). Click <strong>Sign in with code</strong>, or jump in as another sample student:</div>
         <div class="hw-demo-btns">
           ${creds.students.map((s, idx) => `<button type="button" class="hw-btn" data-demo-stu="${idx}">${esc(s.displayName)} (${esc(s.code)})</button>`).join('')}
           <button type="button" class="hw-btn" id="hw-demo-google">Try Google Student</button>
@@ -1329,7 +1328,7 @@ async function hwHandleCodeSubmit(e) {
   const name = $('#hw-in-stuname')?.value || '';
   if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
   const res = await HW_API.loginWithCode({ joinCode, studentCode, name });
-  if (btn) { btn.disabled = false; btn.textContent = 'Sign In with Code'; }
+  if (btn) { btn.disabled = false; btn.textContent = 'Sign in with code'; }
 
   if (!res.ok) {
     hwShowAuthError(res.error || 'Could not sign in. Check your codes and try again.');
@@ -1350,7 +1349,7 @@ async function hwHandleGoogleSignIn(chosenClassId = '', cachedIdToken = '') {
       const clientId = QS.get('googleClientId') || window.HW_GOOGLE_CLIENT_ID || '';
       const loaded = clientId ? await hwEnsureGsiLoaded() : false;
       if (!clientId || !loaded || !window.google?.accounts?.id) {
-        hwShowAuthError('Google Sign-In is not configured on this link. Sign in with your Class Code & Student Code above.');
+        hwShowAuthError('Sign in with your class code and student code.');
         return;
       }
       idToken = await new Promise(resolve => {
@@ -1532,7 +1531,7 @@ function hwRenderAssignmentList() {
     // only what changes what the student does: one try, or how many tries are left
     const triesTxt = isTrueSr && usedCount === 0 ? 'One try'
       : (a.maxAttempts != null && a.maxAttempts > 1 && !exhausted ? `${remaining} ${remaining === 1 ? 'try' : 'tries'} left` : '');
-    const ctaLabel = exhausted ? 'View' : (best ? 'Try again' : (isNext ? 'Start →' : 'Open'));
+    const ctaLabel = exhausted ? 'View' : (best ? 'Try again' : 'Open');
 
     return `<article class="hw-asgn-card${isNext ? ' is-next' : ''}${best || exhausted ? ' is-done' : ''}" data-asgn="${esc(a.id)}">
       <div style="display:flex;flex-direction:column;gap:8px">
@@ -1563,6 +1562,12 @@ function hwRenderAssignmentList() {
 // Sight Reading runs entirely on the Chromebook: new exercises, Hear it, Tap/Sing it with the grade card,
 // and nothing is saved or sent. Practice tracks are the scores a teacher shares for practice (sharing from
 // the teacher side comes next; until then the page says none are shared yet).
+// The pill beside the title in every practice tool, where graded homework shows its attempt count.
+function hwMarkPracticePill() {
+  const el = $('#hw-runner-attempts');
+  if (el) { el.className = 'hw-pill draft'; el.textContent = 'Not graded'; }
+}
+
 function hwRenderPracticeButtons() {
   const box = $('#hw-practice');
   if (!box) return;
@@ -1595,7 +1600,7 @@ function hwOpenPracticeIframe(title, frameId, src, allow, activityTool = '') {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = title;
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   const body = $('#hw-runner-body');
   if (!body) return;
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
@@ -1622,7 +1627,7 @@ function hwOpenSolfegeRocket() {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = 'Solfege Rocket';
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   const body = $('#hw-runner-body');
   if (!body) return;
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
@@ -1647,7 +1652,7 @@ function hwOpenRhythmRush() {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = 'Rhythm Rush';
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   const body = $('#hw-runner-body');
   if (!body) return;
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
@@ -1705,7 +1710,7 @@ async function hwOpenPracticeTracks() {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = 'Practice tracks';
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   const body = $('#hw-runner-body');
   if (!body) return;
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
@@ -1765,7 +1770,7 @@ async function hwOpenPracticeTrack(trackId) {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = t.title;
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   hwMountScoreRunner();
   hwActivityStart('practice_track', t.title || '');
 }
@@ -1802,7 +1807,7 @@ async function hwOpenFreePractice(kind) {
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   const titleEl = $('#hw-back-title'); if (titleEl) titleEl.textContent = 'Sight reading';
-  const attEl = $('#hw-runner-attempts'); if (attEl) { attEl.className = 'hw-pill draft'; attEl.textContent = 'Just practice · not graded'; }
+  hwMarkPracticePill();
   hwMountFreeSight();
   hwActivityStart('sight_reading', '');
   if (await hwLoadTeacherSrPresets() && HW_STATE.freePractice && HW_STATE.srState === st && st.settingsOpen) hwMountFreeSight();
@@ -1893,10 +1898,10 @@ function hwRenderRunnerHeaderBar() {
     if (a.maxAttempts != null) {
       const done = used >= Number(a.maxAttempts);
       attEl.className = `hw-pill ${done ? 'score' : 'draft'}`;
-      attEl.textContent = `${used} of ${a.maxAttempts} attempt${a.maxAttempts === 1 ? '' : 's'} used`;
+      attEl.textContent = `${used} of ${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} used`;
     } else {
       attEl.className = 'hw-pill draft';
-      attEl.textContent = `${used} submitted · Unlimited attempts`;
+      attEl.textContent = `${used} turned in · Unlimited tries`;
     }
   }
 }
@@ -2279,8 +2284,8 @@ function hwMountSightRunner() {
     ? (trueMode && !HW_STATE.previewRevealed)
     : (!!asgn?.excerptLocked && !HW_STATE.activeAttemptStart && trueMode);
   const exhaustedMsg = HW_STATE.session?.class?.acceptingSubmissions === false
-    ? 'This class is not accepting new submissions right now.'
-    : 'You have already submitted all allowed attempts for this assignment.';
+    ? 'This class isn\'t taking homework right now.'
+    : 'You have used all your tries for this assignment.';
 
   body.innerHTML = `
     <div class="hw-card">
@@ -2304,17 +2309,17 @@ function hwMountSightRunner() {
         <div class="hw-study-bar" id="hw-study-bar" hidden>
           <div class="hw-study-left">
             <span class="hw-study-timer" id="hw-study-timer">${hwFmtTime(HW_STATE.srStudySec)}</span>
-            <span id="hw-study-msg"><strong>Study silently!</strong> ${isPitch ? 'Recording starts automatically on your mic at 0:00 and auto-submits when done.' : 'Spacebar / Tap rhythm grading starts automatically at 0:00 and auto-submits when done.'}</span>
+            <span id="hw-study-msg"><strong>Study quietly.</strong> ${isPitch ? 'Recording starts at 0:00 and turns in by itself.' : 'At 0:00, tap the rhythm with Space. It turns in by itself.'}</span>
           </div>
           <div class="hw-study-pitches" id="hw-study-pitches">
             ${isPitch ? `
-              <button type="button" class="hw-btn pitch" id="hw-pitch-start">Starting Pitch (${esc(pitchInfo.startSyl)} · ${esc(pitchInfo.startName)})</button>
-              <button type="button" class="hw-btn pitch" id="hw-pitch-chord">Tonic Chord</button>
+              <button type="button" class="hw-btn pitch" id="hw-pitch-start" title="${esc(pitchInfo.startSyl)} · ${esc(pitchInfo.startName)}">Starting pitch</button>
+              <button type="button" class="hw-btn pitch" id="hw-pitch-chord">Chord</button>
               <button type="button" class="hw-btn pitch" id="hw-pitch-scale">Scale</button>
             ` : `
-              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse">Hear Tempo (${tempoNow} BPM)</button>
+              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Hear the beat</button>
             `}
-            <button type="button" class="hw-btn danger" id="hw-study-now">${isPitch ? 'Start Recording Now' : 'Start Tapping Now'}</button>
+            <button type="button" class="hw-btn danger" id="hw-study-now">${isPitch ? 'Start recording now' : 'Start tapping now'}</button>
           </div>
         </div>
       ` : `
@@ -2342,16 +2347,14 @@ function hwMountSightRunner() {
         <div class="sr-host" id="hw-sr-host"></div>
         ${trueMode && !lockedByLimit ? `
           <div class="hw-study-cover" id="hw-study-cover">
-            <h3>Ready for your ${HW_STATE.srStudySec}-Second True Sight-Read?</h3>
+            <h3>Sight-read</h3>
             <p>
-              When you press start, your excerpt will appear for <strong>${HW_STATE.srStudySec} seconds</strong>.
-              ${isPitch
-                ? 'During study time you can hear your <strong>Starting Pitch, Tonic Chord, and Scale</strong>. At 0:00, your <strong>microphone will count in, record, and automatically submit</strong> your take.'
-                : 'During study time you can hear the <strong>tempo pulse</strong>. At 0:00, <strong>Spacebar / Tap rhythm grading will start and automatically submit</strong> your take.'}
+              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study the music.
+              ${isPitch ? 'Then recording starts' : 'Then you tap the rhythm'} and your take is turned in automatically.
               ${HW_STATE.previewMode ? '<br><span class="small muted">Preview Sandbox: nothing is submitted to your Gradebook and you can click Reset Preview anytime.</span>' : ''}
             </p>
             <button type="button" class="hw-btn primary" id="hw-study-begin" style="padding:11px 20px;font-size:15px">
-              Reveal Excerpt &amp; Start ${HW_STATE.srStudySec}s Study Timer
+              Show the music
             </button>
           </div>
         ` : (trueMode && lockedByLimit ? `
@@ -2373,7 +2376,7 @@ function hwMountSightRunner() {
       if (HW_STATE.teacherOpen) hwRenderTeacherOptions();
     });
   } else {
-    host.innerHTML = `<div class="hw-empty" style="padding-top:160px">Excerpt hidden until you click Reveal Excerpt.</div>`;
+    host.innerHTML = `<div class="hw-empty" style="padding-top:160px">The music shows when you click Show the music.</div>`;
   }
   hwRenderLatestBanner();
 
@@ -2402,7 +2405,7 @@ function hwMountSightRunner() {
   if (beginBtn) {
     beginBtn.onclick = async () => {
       beginBtn.disabled = true;
-      beginBtn.textContent = isPitch ? 'Checking microphone & unlocking…' : 'Unlocking excerpt…';
+      beginBtn.textContent = isPitch ? 'Checking your mic…' : 'Loading…';
       try {
         await ac().resume();
         if (isPitch && typeof grMic === 'function') {
@@ -2411,7 +2414,7 @@ function hwMountSightRunner() {
         }
       } catch (err) {
         beginBtn.disabled = false;
-        beginBtn.textContent = `Reveal Excerpt & Start ${HW_STATE.srStudySec}s Study Timer`;
+        beginBtn.textContent = 'Show the music';
         toast(`Microphone required for pitch grading: ${err?.message || 'permission denied'}`);
         return;
       }
@@ -2423,7 +2426,7 @@ function hwMountSightRunner() {
         const startRes = await HW_API.startAttempt(asgn.id);
         if (!startRes.ok) {
           beginBtn.disabled = false;
-          beginBtn.textContent = `Reveal Excerpt & Start ${HW_STATE.srStudySec}s Study Timer`;
+          beginBtn.textContent = 'Show the music';
           toast(startRes.error || 'Could not start assignment right now.');
           return;
         }
@@ -2452,7 +2455,7 @@ function hwMountSightRunner() {
       if (isPitch) {
         const freshInfo = hwSightPitchInfo(st);
         const pBtn = $('#hw-pitch-start');
-        if (pBtn) pBtn.textContent = `Starting Pitch (${freshInfo.startSyl} · ${freshInfo.startName})`;
+        if (pBtn) pBtn.title = `${freshInfo.startSyl} · ${freshInfo.startName}`;
         hwPlayTonicChord(st);
       }
 
@@ -2473,12 +2476,12 @@ function hwMountSightRunner() {
         if (timerEl) timerEl.textContent = 'LIVE';
         if (msgEl) {
           msgEl.innerHTML = isPitch
-            ? '<strong>Recording live!</strong> Sing after the count-in — your take will auto-submit when finished.'
-            : '<strong>Tap live!</strong> Press <strong>Space</strong> (or tap the screen) after the count-in — auto-submits when finished.';
+            ? '<strong>Recording.</strong> Sing after the count-in.'
+            : '<strong>Tap now.</strong> Press <strong>Space</strong> (or tap the screen) after the count-in.';
         }
         const pWrap = $('#hw-study-pitches');
         if (pWrap) {
-          pWrap.innerHTML = `<button type="button" class="hw-btn danger" id="hw-study-stop">Finish &amp; Auto-Submit</button>`;
+          pWrap.innerHTML = `<button type="button" class="hw-btn danger" id="hw-study-stop">Finish and turn in</button>`;
           $('#hw-study-stop').onclick = () => { if (typeof grStop === 'function') grStop(true); };
         }
         hwStartSightGradingDirect(host, st, $('#hw-study-stop'), autoInput);
@@ -2656,7 +2659,7 @@ function hwCleanupAudioOnly() {
 function hwMountAudioRunner() {
   hwStopStudyTimer();
   hwSyncRunnerViewClass();
-  const body = $('#hw-runner-body'), a = HW_STATE.aud, mime = hwPickAudioMime();
+  const body = $('#hw-runner-body'), a = HW_STATE.aud;
   const canSub = hwCanSubmitActive();
 
   body.innerHTML = `
@@ -2671,11 +2674,10 @@ function hwMountAudioRunner() {
         <div class="hw-level-wrap">
           <span>Mic level</span>
           <div class="hw-level-bar"><div class="hw-level-fill" id="hw-aud-lvl"></div></div>
-          <span class="muted">${mime ? esc(mime.split(';')[0]) : '16 kHz WAV fallback'}</span>
         </div>
         <div class="row">
-          <button class="hw-btn danger" id="hw-aud-rec" ${canSub || a.recording ? '' : 'disabled'}>${a.recording ? 'Stop & Save Practice Take' : (canSub ? 'Start Recording' : 'Attempt Limit Reached')}</button>
-          <span class="muted small" id="hw-aud-status">Ready. Takes save immediately on this device before submitting.</span>
+          <button class="hw-btn danger" id="hw-aud-rec" ${canSub || a.recording ? '' : 'disabled'}>${a.recording ? 'Stop and save' : (canSub ? 'Start recording' : 'No tries left')}</button>
+          <span class="muted small" id="hw-aud-status">Ready.</span>
         </div>
       </div>
     </div>`;
@@ -2694,7 +2696,7 @@ async function hwStartAudioOnly() {
     if (statusEl) statusEl.textContent = 'Requesting microphone…';
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     a.stream = stream; a.recording = true; a.chunks = []; a.pcmChunks = []; a.pcmSr = c.sampleRate || 44100;
-    if (btn) btn.textContent = 'Stop & Save Practice Take';
+    if (btn) btn.textContent = 'Stop and save';
 
     if (a.countIn) {
       const beatSec = 60 / a.bpm;
@@ -2750,7 +2752,7 @@ async function hwStartAudioOnly() {
     drawWave();
   } catch (err) {
     hwCleanupAudioOnly();
-    if (btn) btn.textContent = 'Start Recording';
+    if (btn) btn.textContent = 'Start recording';
     if (statusEl) statusEl.textContent = `Microphone error: ${err?.message || err}`;
     toast('Could not access microphone.');
   }
@@ -2772,7 +2774,7 @@ function hwStopAudioOnly() {
     HW_STATE.latestTakeId = take.id;
     await hwRefreshTakes();
     hwMountAudioRunner();
-    toast(`Practice take saved (${hwFmtBytes(take.audioBytes)}) — click Submit when ready`);
+    toast('Take saved. Turn it in when you\'re ready.');
   };
   if (mr && mr.state !== 'inactive') {
     mr.addEventListener('stop', () => {
@@ -2838,7 +2840,7 @@ function hwRenderTakes() {
   const list = hwCurrentTakesForAssignment();
   if (clearBtn) {
     clearBtn.hidden = !(isTeacher || (isPreview && list.length > 0));
-    clearBtn.textContent = isPreview ? 'Clear Preview Takes' : 'Clear Local Takes';
+    clearBtn.textContent = 'Clear my takes';
   }
 
   const serverSubs = Array.isArray(HW_STATE.activeSubmissions) ? HW_STATE.activeSubmissions : [];
@@ -2849,17 +2851,17 @@ function hwRenderTakes() {
   const bestId = list.filter(hwIsPracticeTake).length > 1 ? hwBestTakeId(list) : null;
   if (countEl) {
     const nPractice = list.filter(hwIsPracticeTake).length, nOther = list.filter(t => t.status === 'submitted').length;
-    const kept = `${nPractice} of ${HW_KEEP_TAKES} practice takes saved on this ${DEVICE}`;
+    const kept = `${nPractice} of ${HW_KEEP_TAKES}`;
     countEl.textContent = isPreview
       ? `${list.length} preview take${list.length === 1 ? '' : 's'} (sandbox only)`
       : (remoteOnlySubs.length || nOther
-        ? `${kept} · ${Math.max(serverSubs.length, nOther)} submitted`
+        ? `${kept} · ${Math.max(serverSubs.length, nOther)} turned in`
         : kept);
   }
   if (!list.length && !remoteOnlySubs.length) {
     host.innerHTML = `<div class="hw-empty">${isPreview
       ? 'No preview takes recorded yet. Record or tap above to test grading and audio playback — takes stay local and are never saved to your Gradebook.'
-      : 'No takes recorded yet for this assignment. Completed takes stay saved on this device even if Wi-Fi drops.'}</div>`;
+      : 'No takes yet.'}</div>`;
     return;
   }
 
@@ -2871,14 +2873,14 @@ function hwRenderTakes() {
     const cachedAudio = HW_STATE.serverAudioUrls.get(s.id);
     return `<div class="hw-take-item" data-srv-sub="${esc(s.id)}">
       <div class="hw-take-top">
-        <div><strong>Attempt #${Number(s.attemptNum || 1)}</strong> ${when ? `<span class="muted small">· ${esc(when)}</span>` : ''}</div>
+        <div><strong>Try ${Number(s.attemptNum || 1)}</strong> ${when ? `<span class="muted small">· ${esc(when)}</span>` : ''}</div>
         <div class="hw-take-meta">
-          ${eff != null ? `<span class="hw-pill score">Score ${eff}%${s.teacherOverridePct != null && s.teacherOverridePct !== s.overallPct ? ` (Teacher override from ${s.overallPct}%)` : (s.rhythmPct != null ? ` (Rhythm ${s.rhythmPct}%${s.pitchPct != null ? ` · Pitch ${s.pitchPct}%` : ''})` : '')}</span>` : ''}
-          <span class="hw-pill submitted">✓ Submitted</span>
+          ${eff != null ? `<span class="hw-pill score">Score ${eff}%${s.teacherOverridePct != null && s.teacherOverridePct !== s.overallPct ? ` (teacher changed from ${s.overallPct}%)` : (s.rhythmPct != null ? ` (Rhythm ${s.rhythmPct}%${s.pitchPct != null ? ` · Pitch ${s.pitchPct}%` : ''})` : '')}</span>` : ''}
+          <span class="hw-pill submitted">✓ Turned in</span>
         </div>
       </div>
       ${s.teacherComment ? `<div class="hw-teacher-feedback"><strong>Teacher comment:</strong> ${esc(s.teacherComment)}</div>` : ''}
-      ${cachedAudio ? `<audio class="hw-take-audio" controls preload="metadata" src="${cachedAudio}"></audio>` : (s.audioAvailable ? `<div><button type="button" class="hw-btn" data-hw-load-audio="${esc(s.id)}">Listen to Submitted Audio</button></div>` : '')}
+      ${cachedAudio ? `<audio class="hw-take-audio" controls preload="metadata" src="${cachedAudio}"></audio>` : (s.audioAvailable ? `<div><button type="button" class="hw-btn" data-hw-load-audio="${esc(s.id)}">Listen</button></div>` : '')}
     </div>`;
   }).join('');
 
@@ -2903,10 +2905,10 @@ function hwRenderTakes() {
       integrity_flags: t.integrityFlags, results_json: t.resultsJson, meta: t.meta,
     };
 
-    let pillHtml = `<span class="hw-pill draft">Practice Take</span>${t.id === bestId ? ' <span class="hw-pill submitted" title="Your best score. It stays saved even when older takes are cleared.">★ Best</span>' : ''}`;
+    let pillHtml = `<span class="hw-pill draft">Not turned in</span>${t.id === bestId ? ' <span class="hw-pill submitted" title="Best score">★ Best</span>' : ''}`;
     if (isUploading) pillHtml = `<span class="hw-pill draft">Uploading…</span>`;
-    else if (isQueued) pillHtml = `<span class="hw-pill queued">Saved on this device — Retry Upload</span>`;
-    else if (isSubmitted) pillHtml = `<span class="hw-pill submitted">✓ ${t.autoSubmitted ? 'Auto-Submitted' : 'Submitted'}</span>`;
+    else if (isQueued) pillHtml = `<span class="hw-pill queued">Saved offline</span>`;
+    else if (isSubmitted) pillHtml = `<span class="hw-pill submitted">✓ Turned in</span>`;
 
     return `<div class="hw-take-item" data-take="${esc(t.id)}">
       <div class="hw-take-top">
@@ -2929,9 +2931,9 @@ function hwRenderTakes() {
         ${isPreview
           ? `<span class="hw-pill preview">Sandbox Only · Not Sent to Gradebook</span>`
           : (isQueued
-            ? `<button class="hw-btn primary" data-hw-submit="${esc(t.id)}">Retry Upload</button>`
+            ? `<button class="hw-btn primary" data-hw-submit="${esc(t.id)}">Retry upload</button>`
             : (!isSubmitted && !isUploading
-              ? `<button class="hw-btn good" data-hw-submit="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Submit This Take</button>`
+              ? `<button class="hw-btn good" data-hw-submit="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>`
               : ''))}
         ${(!isSubmitted || isTeacher || isPreview) && !isUploading ? `<button class="hw-btn" data-hw-del="${esc(t.id)}">Delete</button>` : ''}
         ${isTeacher ? `<button class="hw-btn" data-hw-json="${esc(t.id)}">${showJson ? 'Hide' : 'Inspect'} Submission JSON</button>` : ''}
@@ -2950,7 +2952,7 @@ function hwRenderTakes() {
         HW_STATE.serverAudioUrls.set(sid, r.url);
         hwRenderTakes();
       } else {
-        b.disabled = false; b.textContent = 'Listen to Submitted Audio';
+        b.disabled = false; b.textContent = 'Listen';
         toast(r.error || 'Could not load audio recording.');
       }
     };

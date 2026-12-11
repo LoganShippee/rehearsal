@@ -143,7 +143,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
     noteValues: { group: 'Rhythm', label: 'Note and rest values', blurb: 'Name notes and rests, and how many beats they get.', opts: { count: 6, rests: true, dots: false, sixteenths: false } },
     beats: { group: 'Rhythm', label: 'Beats in a measure', blurb: 'Finish a measure, or add up the beats.', opts: { count: 6, rests: false, sixteenths: false } },
     counting: { group: 'Rhythm', label: 'Counting rhythms', blurb: 'Match a rhythm to its counts (1 + 2 +).', opts: { count: 6, time: '4/4', rests: false, sixteenths: false } },
-    timeSigs: { group: 'Rhythm', label: 'Time signatures', blurb: 'What the numbers mean, and which one fits.', opts: { count: 6, compound: false } },
+    timeSigs: { group: 'Rhythm', label: 'Time signatures', blurb: 'What the numbers mean and which one fits.', opts: { count: 6, compound: false } },
   });
   const rests = { k: 'rests', label: 'Include rests' }, sixteenths = { k: 'sixteenths', label: 'Sixteenth notes' };
   Object.assign(WS.GEN_FIELDS, {

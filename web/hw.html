@@ -22,10 +22,10 @@
     </div>
     <div class="hw-header-right">
       <span class="hw-chip" id="hw-student-chip" hidden></span>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-sync-btn" hidden title="Re-run the audio sync check for this device">Sync: -- ms</button>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-offline-btn" hidden title="Simulate Wi-Fi drop to test local save & Retry Upload">Offline Test: Off</button>
+      <button type="button" class="hw-chip hw-chip-btn" id="hw-sync-btn" hidden title="Check your mic and timing on this device">Set up mic</button>
+      <button type="button" class="hw-chip hw-chip-btn" id="hw-offline-btn" hidden title="Simulate Wi-Fi drop to test local save & Retry upload">Offline Test: Off</button>
       <button type="button" class="hw-chip hw-chip-btn" id="hw-teacher-toggle" hidden title="Preview & configure assignment settings (Preview only)">Teacher Setup ▾</button>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-signout-btn" hidden>Sign Out</button>
+      <button type="button" class="hw-chip hw-chip-btn" id="hw-signout-btn" hidden>Sign out</button>
       <span class="hw-chip" id="hw-dev-chip" hidden></span>
     </div>
   </header>
@@ -34,17 +34,17 @@
     <!-- Persistent Offline Upload Queue Banner -->
     <section class="hw-offline-banner" id="hw-offline-banner" hidden>
       <div>
-        <strong id="hw-offline-msg">1 recording saved on this device — waiting to upload</strong>
-        <div class="small">Your work is safe locally. Reconnect to Wi-Fi and click Retry Upload.</div>
+        <strong id="hw-offline-msg">1 recording saved on this device, not turned in yet.</strong>
+        <div class="small">Connect to Wi-Fi, then tap Retry upload.</div>
       </div>
-      <button type="button" class="hw-btn primary" id="hw-retry-all">Retry Upload Now</button>
+      <button type="button" class="hw-btn primary" id="hw-retry-all">Retry upload</button>
     </section>
 
     <!-- 1. Student Sign-In Screen -->
     <section class="hw-auth-wrap" id="hw-auth-view" hidden>
       <div class="hw-auth-card">
         <div class="hw-auth-head">
-          <h2>Sign In to Homework</h2>
+          <h2>Sign in to homework</h2>
           <p id="hw-auth-sub">Use your school Google account.</p>
         </div>
 
@@ -56,7 +56,7 @@
               <span>First time? Enter the <strong>Class Code</strong> from your teacher</span>
               <input type="text" class="hw-code-input" id="hw-in-gjoin" placeholder="K7M-4P2" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false">
             </label>
-            <button type="button" class="hw-btn primary hw-btn-full" id="hw-google-join-go">Join Class</button>
+            <button type="button" class="hw-btn primary hw-btn-full" id="hw-google-join-go">Join class</button>
           </div>
           <div class="hw-google-classes" id="hw-google-classes" hidden></div>
         </div>
@@ -75,11 +75,11 @@
             </label>
           </div>
           <label class="hw-field">
-            <span>Your Name <small class="muted">(optional)</small></span>
+            <span>Your name <small class="muted">(optional)</small></span>
             <input type="text" id="hw-in-stuname" placeholder="Enter your name if your teacher asked for it" maxlength="100" autocomplete="off">
           </label>
           <div class="hw-auth-err" id="hw-auth-err" hidden role="alert"></div>
-          <button type="submit" class="hw-btn primary hw-btn-full" id="hw-code-submit">Sign In with Code</button>
+          <button type="submit" class="hw-btn primary hw-btn-full" id="hw-code-submit">Sign in with code</button>
         </form>
 
         <form id="hw-guest-form" class="hw-guest-form" autocomplete="off">
@@ -148,10 +148,10 @@
       <section class="hw-card" id="hw-takes-card">
         <div class="hw-card-head">
           <div>
-            <h2>My Recorded Takes <span class="muted small" id="hw-takes-count">0 saved locally</span></h2>
+            <h2>My takes <span class="muted small" id="hw-takes-count"></span></h2>
           </div>
           <div class="hw-controls">
-            <button class="hw-btn" id="hw-clear-takes">Clear Local Takes</button>
+            <button class="hw-btn" id="hw-clear-takes">Clear my takes</button>
           </div>
         </div>
         <div class="hw-takes-list" id="hw-takes-list"></div>
@@ -187,7 +187,7 @@
       <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
         <button type="button" class="hw-btn primary" id="hw-sync-start">Start</button>
         <button type="button" class="hw-btn" id="hw-sync-cancel" hidden>Close</button>
-        <button type="button" class="hw-btn" id="hw-sync-signout" hidden>Sign Out</button>
+        <button type="button" class="hw-btn" id="hw-sync-signout" hidden>Sign out</button>
       </div>
     </div>
   </div>

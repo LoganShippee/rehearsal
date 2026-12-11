@@ -1317,7 +1317,7 @@
     if (maxRaw !== '') {
       const m = Number(maxRaw);
       if (!Number.isFinite(m) || m < 1 || m > 1000) {
-        D.error = 'Max attempts must be blank (unlimited) or between 1 and 1000.';
+        D.error = 'Max tries must be blank (unlimited) or between 1 and 1000.';
         render();
         return;
       }
@@ -1445,7 +1445,7 @@
           </div>
           <div class="row">
             <button type="button" class="btn primary" data-hwt="auth-verify" ${au.busy ? 'disabled' : ''}>${au.busy ? 'Signing in…' : 'Verify & Continue'}</button>
-            <button type="button" class="btn" data-hwt="auth-resend" ${au.busy ? 'disabled' : ''}>Resend Code</button>
+            <button type="button" class="btn" data-hwt="auth-resend" ${au.busy ? 'disabled' : ''}>Resend code</button>
             <button type="button" class="btn ghost" data-hwt="auth-back" ${au.busy ? 'disabled' : ''}>Use different email</button>
           </div>
         `}
@@ -1471,11 +1471,11 @@
       <p class="small muted">Choose the type of homework assignment to create:</p>
       <div style="display:flex;flex-direction:column;gap:10px">
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="sight">
-          <strong>Sight Reading</strong>
+          <strong>Sight reading</strong>
           <span class="small muted">Use your saved Sight-Reading presets or default Solfege / Rhythm settings (Practice or True Sight-Read timer).</span>
         </button>
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="score">
-          <strong>Score Practice</strong>
+          <strong>Score practice</strong>
           <span class="small muted">Upload a MusicXML (.mxl or .musicxml) score or pick one from your Rehearsal library.</span>
         </button>
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="audio">
@@ -1484,7 +1484,7 @@
         </button>
         ${typeof D.opts?.onWorksheet === 'function' ? `
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="worksheet">
-          <strong>Theory Worksheet</strong>
+          <strong>Theory worksheet</strong>
           <span class="small muted">Build a worksheet of note names, key signatures, intervals, triads or your own questions. Graded for you.</span>
         </button>` : ''}
       </div>
@@ -1824,11 +1824,11 @@
         <div class="row" style="grid-column:1 / -1;gap:14px">
           <label class="chk">
             <input type="checkbox" data-hwt-change="score-solfege" ${D.scoreSolfege ? 'checked' : ''}>
-            <span>Show Solfege</span>
+            <span>Show solfège</span>
           </label>
           <label class="chk">
             <input type="checkbox" data-hwt-change="score-counts" ${D.scoreCounts ? 'checked' : ''}>
-            <span>Show Counts</span>
+            <span>Show counts</span>
           </label>
           ${D.scoreGradeMode === 'tap' || (D.scoreParts?.length || 2) < 2 ? '' : `<label class="chk">
             <input type="checkbox" data-hwt-change="score-guide" ${D.scoreGuide ? 'checked' : ''}>
@@ -1918,15 +1918,15 @@
           <input type="datetime-local" data-hwt-input="dueAt" value="${esc(D.dueAtStr)}">
         </label>
         <label class="fld">
-          <span>Max attempts (blank = unlimited)</span>
+          <span>Max tries (blank = unlimited)</span>
           <input type="number" min="1" max="1000" data-hwt-input="maxAttempts" value="${esc(D.maxAttemptsStr)}" placeholder="Unlimited">
         </label>
 
         <label class="fld">
-          <span>Grade policy</span>
+          <span>Score kept</span>
           <select data-hwt-change="gradePolicy">
-            <option value="best" ${D.gradePolicy === 'best' ? 'selected' : ''}>Best attempt</option>
-            <option value="last" ${D.gradePolicy === 'last' ? 'selected' : ''}>Most recent attempt</option>
+            <option value="best" ${D.gradePolicy === 'best' ? 'selected' : ''}>Best try</option>
+            <option value="last" ${D.gradePolicy === 'last' ? 'selected' : ''}>Last try</option>
           </select>
         </label>
         <label class="chk" style="align-self:end;padding-bottom:6px">

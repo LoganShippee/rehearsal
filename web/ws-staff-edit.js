@@ -33,7 +33,7 @@ WS.staffEdit = (() => {
 
     host.classList.add('se');
     host.innerHTML = `
-      <div class="wb-hint se-hint">Click to add or pick a note; Shift-click stacks chord notes; click a note inside a chord (or press Tab) to edit its accidental or pitch alone. Keys: 3–7 length, A–G add note, ↑ ↓ move, . dot, R rest, Delete remove.</div>
+      <div class="wb-hint se-hint">Click to add a note. Shift-click to stack a chord.<br>A–G note · 3–7 length · ↑ ↓ move · . dot · R rest · Delete</div>
       <div class="se-bar">
         <select data-k="clef" aria-label="Clef">${opt([['treble', 'Treble clef'], ['bass', 'Bass clef'], ['alto', 'Alto clef'], ['tenor', 'Tenor clef'], ['rhythm', 'Rhythm (1-line)']], nt.rhythm ? 'rhythm' : nt.clef)}</select>
         <select data-k="keySig" aria-label="Key signature">${opt(KEYS, nt.keySig)}</select>

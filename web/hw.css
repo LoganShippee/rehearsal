@@ -82,7 +82,6 @@ body.hw-page {
 }
 
 .hw-chip.ok { border-color: rgba(74, 222, 128, .45); color: #bbf7d0; }
-.hw-chip.warn { border-color: rgba(251, 191, 36, .6); color: #fde68a; }
 .hw-chip-btn {
   cursor: pointer;
   background: rgba(255, 255, 255, .14);

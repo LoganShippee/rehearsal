@@ -1374,7 +1374,7 @@ function updateClassBody(ctx, t) {
       const barHTML = `<div class="swb-app-info">${activeExtApp.appIcon ? `<img class="swb-app-ic" src="${activeExtApp.appIcon}" alt="">` : IC('ico:app')}<b>${esc(activeExtApp.app || 'External App')}</b>${subTitle ? `<span class="swb-app-sub">${esc(subTitle)}</span>` : ''}</div>
         <div class="swb-acts">
           <button class="mode" data-action="dock-realign" title="Snap this app window cleanly inside Rehearsal's stage">${IC('ico:maximize')} Re-align</button>
-          <button class="mode" data-action="dock-float" title="Switch to full-screen app with Rehearsal floating Mini-HUD">${IC('ico:app')} Float Mini-HUD</button>
+          <button class="mode" data-action="dock-float" title="Switch to a full-screen app with your agenda on top">${IC('ico:app')} Float agenda</button>
           <button class="mode ${pinned ? 'on' : ''}" data-action="dock-pin" data-key="${esc(activeAppKey)}" title="${pinned ? 'Unpin from workspace tabs' : 'Pin to workspace tabs'}">${IC('ico:pin')} ${pinned ? 'Pinned' : 'Pin tab'}</button>
         </div>`;
       if (wb._h !== barHTML) { wb.innerHTML = barHTML; wb._h = barHTML; }
@@ -1385,7 +1385,7 @@ function updateClassBody(ctx, t) {
       const isSlides = resKind(res) === 'slides';
       const drawingOn = !!res.markupMode || (!nat && P.ink.on && !P.ink.interact);
       const drawBtn = IS_NATIVE
-        ? `<button class="mode ${drawingOn ? 'on' : ''}" data-action="web-markup-toggle" data-target="stage" data-id="${res.id}" title="${drawingOn ? 'Exit drawing mode and return to crisp Full browser' : 'Switch to annotation mode so you can draw on top of this page'}">${IC('ico:pen')} ${drawingOn ? 'Done drawing' : 'Draw on page'}</button>`
+        ? `<button class="mode ${drawingOn ? 'on' : ''}" data-action="web-markup-toggle" data-target="stage" data-id="${res.id}" title="${drawingOn ? 'Stop drawing' : 'Draw on this page'}">${IC('ico:pen')} ${drawingOn ? 'Done drawing' : 'Draw on page'}</button>`
         : '';
       const modeBtn = IS_NATIVE
         ? `<button class="mode ${P.webModeMenu?.target === 'stage' && P.webModeMenu?.id === res.id ? 'on' : ''}" data-action="web-mode-menu" data-target="stage" data-id="${res.id}" title="Switch between Embedded frame and Full browser">${nat ? 'Full browser ▾' : 'Embedded ▾'}</button>`
@@ -1621,7 +1621,7 @@ function winTargetURL(w) {
   return embedURL(u);
 }
 function winBodyHTML(w) {
-  if (w.id === '__tour_win') return `<div class="win-start"><div><b>Floating Window Preview</b><br><span style="font-size:13px;color:#6b7385">Use <b>Pin</b> (${IC('ico:pin')}) in the top bar to save any tool or web page as a class tab, or <b>Tile</b> (${IC('ico:tile')}) to snap it to part of the screen.</span></div></div>`;
+  if (w.id === '__tour_win') return `<div class="win-start"><div><b>Floating window preview</b><br><span style="font-size:13px;color:#6b7385">Use <b>Pin</b> (${IC('ico:pin')}) in the top bar to save any tool or web page as a class tab, or <b>Tile</b> (${IC('ico:tile')}) to snap it to part of the screen.</span></div></div>`;
   if (winIsNative(w)) return '';
   if (w.kind === 'sight') return `<div class="sr-host" data-sr-win="${w.id}"></div>`;
   // Games are web-only now: a game window saved in the Mac/Windows app points to the web version instead
@@ -1681,7 +1681,7 @@ function winHTML(w) {
       ${isSlides ? `<button class="mode ${slideMode === 'present' ? 'on' : ''}" data-action="win-slideshow" data-id="${w.id}" title="Play Google Slides as a live slideshow inside Rehearsal">${slideMode === 'present' ? 'Exit slideshow' : 'Slideshow'}</button>` : ''}
       ${canNative && url ? `<button class="mode ${P.webModeMenu?.target === 'win' && P.webModeMenu?.id === w.id ? 'on' : ''}" data-action="web-mode-menu" data-target="win" data-id="${w.id}" title="Switch between Embedded frame and Full browser">${nat ? 'Full browser ▾' : 'Embedded ▾'}</button>` : ''}
       ${!IS_NATIVE && w.kind === 'web' && url ? `<span class="swb-hint" title="Some sites block embedded frames in browser mode">Blocked? Use ↗</span>` : ''}
-      ${canNative ? `<button class="mode ${(winRes(w) || w).markupMode ? 'on' : ''}" data-action="web-markup-toggle" data-target="win" data-id="${w.id}" title="${(winRes(w) || w).markupMode ? 'Exit drawing mode and return to crisp Full browser' : 'Draw on top of this page'}">${IC('ico:pen')} ${(winRes(w) || w).markupMode ? 'Done' : 'Draw'}</button>` : ''}
+      ${canNative ? `<button class="mode ${(winRes(w) || w).markupMode ? 'on' : ''}" data-action="web-markup-toggle" data-target="win" data-id="${w.id}" title="${(winRes(w) || w).markupMode ? 'Stop drawing' : 'Draw on this page'}">${IC('ico:pen')} ${(winRes(w) || w).markupMode ? 'Done' : 'Draw'}</button>` : ''}
       ${w.kind === 'web' && w.url ? `<button data-action="bm-star" data-id="${w.id}" title="Bookmark this page">${IC('ico:star')}</button>` : ''}
       ${pinned ? `<span class="win-pinned-tag" title="Saved as a class tab">${IC('ico:pin')} Pinned</span>` : `<button data-action="win-pin" data-id="${w.id}" title="Save to this class's tabs">${IC('ico:pin')}</button>`}
       ${url ? `<button data-action="open-external" data-url="${esc(url)}" title="${IS_NATIVE ? 'Open in your web browser' : 'Open in a new tab'}">${IC('ico:external')}</button>` : ''}
@@ -1854,11 +1854,11 @@ function renderWebModeMenu() {
   m.innerHTML = `<div class="wmm-head"><b>Display mode</b><button class="wmm-x" data-action="web-mode-close" title="Close">${IC('ico:close')}</button></div>
     <button class="wmm-opt ${!nat ? 'on' : ''}" data-action="web-mode-set" data-target="${cfg.target}" data-id="${cfg.id}" data-native="0">
       <div class="wmm-t"><b>Embedded</b>${!nat ? '<span class="wmm-badge">Active</span>' : ''}</div>
-      <div class="wmm-d">Fast lightweight frame inside Rehearsal. Drawing &amp; markup tools work on top. Best for simple pages &amp; slide previews.</div>
+      <div class="wmm-d">Opens inside Rehearsal. You can draw on it.</div>
     </button>
     <button class="wmm-opt ${nat ? 'on' : ''}" data-action="web-mode-set" data-target="${cfg.target}" data-id="${cfg.id}" data-native="1">
       <div class="wmm-t"><b>Full browser</b>${nat ? '<span class="wmm-badge">Active</span>' : ''}</div>
-      <div class="wmm-d">Real browser window with full sign-in &amp; crisp zoom. Use for Google Docs/Sheets or sites that block embedding or look blurry. (Drawing overlay disabled.)</div>
+      <div class="wmm-d">For Google Docs and sites that won't open in Embedded. Drawing is off.</div>
     </button>`;
   $('#present').appendChild(m);
   m.style.left = clamp(r.right - m.offsetWidth, 8, innerWidth - m.offsetWidth - 8) + 'px';
@@ -1938,7 +1938,7 @@ function stageExternalAppTabsHTML() {
     const k = appKey(p); if (!k || seen.has(k)) continue;
     seen.add(k); items.push({ ...p, key: k });
   }
-  return items.map(a => `<span class="tabwrap tab-ext-app"><button data-action="stage-app" data-key="${esc(a.key)}" title="Switch to ${esc(a.app)} with floating Agenda Mini-HUD">${a.appIcon ? `<img class="tab-app-ic" src="${a.appIcon}" alt="">` : IC('ico:app')}${esc(a.app || 'App')}</button><button class="tab-x" data-action="stage-app-close" data-key="${esc(a.key)}" title="Unpin app from workspace tabs">${IC('ico:close')}</button></span>`).join('');
+  return items.map(a => `<span class="tabwrap tab-ext-app"><button data-action="stage-app" data-key="${esc(a.key)}" title="Switch to ${esc(a.app)} with your agenda on top">${a.appIcon ? `<img class="tab-app-ic" src="${a.appIcon}" alt="">` : IC('ico:app')}${esc(a.app || 'App')}</button><button class="tab-x" data-action="stage-app-close" data-key="${esc(a.key)}" title="Unpin app from workspace tabs">${IC('ico:close')}</button></span>`).join('');
 }
 function dockedStageHTML() { return ''; }
 function dockStageApp(a) { launchCompanionApp(a); }
@@ -1970,7 +1970,7 @@ function appCardHTML(a, idx, isPinnedList) {
   const pinned = isAppPinned(a), k = appKey(a), sub = a.title && a.title !== a.app ? a.title : '';
   const act = isPinnedList ? `data-action="wm-pin-app" data-key="${esc(k)}"` : `data-action="wm-app" data-i="${idx}"`;
   return `<div class="app-card ${pinned ? 'is-pinned' : ''}">
-    <button class="app-card-go" ${act} title="Switch to ${esc(a.app)} with floating Agenda Mini-HUD${sub ? ' — ' + esc(sub) : ''}">
+    <button class="app-card-go" ${act} title="Switch to ${esc(a.app)} with your agenda on top${sub ? ' — ' + esc(sub) : ''}">
       ${appThumbHTML(a)}
       <div class="app-card-meta"><span class="app-card-name">${esc(a.app || 'App')}</span>${sub ? `<span class="app-card-sub">${esc(sub)}</span>` : ''}</div>
     </button>
@@ -1983,7 +1983,7 @@ function appPickerHTML() {
   if (!a) return pinSec;
   if (a === 'loading') return `${pinSec}<div class="wm-h">Looking for External Apps…</div>`;
   const wins = a.windows || [];
-  return `${pinSec}<div class="wm-h">External Apps — opens with floating Agenda Mini-HUD</div>${wins.length ? `<div class="app-cards">${wins.map((w, i) => appCardHTML(w, i, false)).join('')}</div>` : '<div class="wm-note">No other open apps found.</div>'}`;
+  return `${pinSec}<div class="wm-h">Other apps — your agenda floats on top</div>${wins.length ? `<div class="app-cards">${wins.map((w, i) => appCardHTML(w, i, false)).join('')}</div>` : '<div class="wm-note">No other open apps found.</div>'}`;
 }
 // Hide system helper windows, untitled background windows and exact duplicates.
 const APP_SKIP = /^(loginwindow|universalAccessAuthWarn|AutoFill|Window Server|Wallpaper|Spotlight|Notification Center|Control Center|TextInputMenuAgent|CursorUIViewService|Open and Save Panel Service)/i;
@@ -2034,7 +2034,7 @@ window.__appWinState = ({ id, status, windowID, title, app, event, width, height
       w.windowID = windowID; if (title) w.title = title; if (app) w.appName = app;
       if (changed) { save(); WIN.sig = ''; }
     }
-    if (status === 'needs-input' && !WIN.inputWarned) { WIN.inputWarned = true; toast('To click and type in other apps, allow Rehearsal under Accessibility (opening Settings).', 6000); native('requestPermission', { which: 'input' }); }
+    if (status === 'needs-input' && !WIN.inputWarned) { WIN.inputWarned = true; toast('Opening Settings. Turn on Rehearsal under Accessibility to click in other apps.', 6000); native('requestPermission', { which: 'input' }); }
   }
 };
 
@@ -2666,7 +2666,7 @@ function toolBody(name) {
       if (!cls) return '<div class="muted">Show a class to use its roster.</div>';
       if (!cls.roster.length) return `<div class="muted" style="margin-bottom:6px">No student names in ${esc(cls.name)} yet. Paste one name per line below:</div>
         <textarea id="rand-quick-ta" rows="4" placeholder="Alex\nBrianna\nCarlos…"></textarea>
-        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open Setup</button></div>`;
+        <div class="row"><button class="btn primary grow" data-action="rand-quick-add">Add names</button><button class="btn" data-action="rand-open-roster">Open setup</button></div>`;
       const rs = randState(cls);
       const left = cls.roster.filter(n => !rs.used.has(n)).length;
       return `<div class="rand-out" id="rand-out">${esc(rs.last || '—')}</div>
@@ -3186,7 +3186,7 @@ const A = {
     document.activeElement?.blur?.();
     P.editMode = !P.editMode; if (!P.editMode) { P.lookOpen = P.autoDrawer = P.showPrivNotes = false; renderLook(); renderAutoDrawer(); }
     P.sideKey = P.stageKey = ''; if ($('#p-title')) $('#p-title')._h = ''; renderDock();
-    if (P.editMode && !ieClass()) toast('Show a class (Class picker) to edit its agenda, warm-up and look.');
+    if (P.editMode && !ieClass()) toast('Pick a class first.');
   },
   'ag-add': () => { const c = ieClass(); if (!c) return; document.activeElement?.blur?.(); c.cls.agenda.push({ text: 'New step', min: 0 }); save(); P.sideKey = '';
     setTimeout(() => { const t = $$('[data-ie="agenda"]').pop(); if (t) { t.focus(); document.getSelection().selectAllChildren(t); } }, 300); },
@@ -3243,7 +3243,7 @@ const A = {
   'win-native': el => { const w = findWin(el.dataset.id); if (!w) return; w.native = !winIsNative(w); save(); renderWins(context(now()), true); },
   'win-pin': el => {
     const w = findWin(el.dataset.id), cls = currentClass(); if (!w) return;
-    if (!cls) return toast('Show a class first (Class picker in the toolbar) to save this to it.');
+    if (!cls) return toast('Pick a class first.');
     const r = w.kind === 'file' ? { id: uid(), title: winTitle(w).replace(/\.[^.]+$/, ''), fileId: w.fileId }
       : w.kind === 'files' ? { id: uid(), title: 'Files', filesBrowser: true }
       : w.kind === 'sight' ? { id: uid(), title: (w.sr?.mode === 'solfege' ? 'Solfege' : 'Rhythm') + ' reading', sight: JSON.parse(JSON.stringify({ ...w.sr, settingsOpen: false })) }
@@ -3823,7 +3823,7 @@ function fbCategoryOf(id, f) {
 function fbPinFileToClass(id) {
   const f = S.files[id]; if (!f) return;
   const cls = currentClass();
-  if (!cls) return toast('Switch to a class first to pin a file as a tab.');
+  if (!cls) return toast('Pick a class first.');
   const cat = fbCategoryOf(id, f);
   const existing = cls.resources.find(r => r.fileId === id || r.score?.fileId === id);
   if (existing) {
@@ -3898,7 +3898,7 @@ function deleteLibraryFile(id) {
 function fbDeleteFile(id) { return deleteLibraryFile(id); }
 function fbPinBrowserToClass() {
   const cls = currentClass();
-  if (!cls) return toast('Switch to a class first to pin Files as a tab.');
+  if (!cls) return toast('Pick a class first.');
   const existing = cls.resources.find(r => r.filesBrowser);
   if (existing) {
     P.stageSel[context(now()).key] = existing.id;
@@ -4173,7 +4173,7 @@ window.__bugReportOpen = data => {
       <img class="bug-shot" src="${BUG_STATE.screenshot}" alt="Captured screen preview">
       <div class="bug-shot-bar">
         <label><input type="checkbox" id="bug-inc-shot" checked> Include screenshot (uncheck if student names are visible)</label>
-        <button type="button" class="bug-sm-btn" data-bug="copy-shot">Copy Screenshot</button>
+        <button type="button" class="bug-sm-btn" data-bug="copy-shot">Copy screenshot</button>
       </div>
     </div>` : ''}
     <label class="bug-fld"><span>What went wrong? (or what would make this better?)</span>
@@ -4188,7 +4188,7 @@ window.__bugReportOpen = data => {
       <button type="button" class="bug-btn" data-bug="save">Save File…</button>
       <span class="grow"></span>
       <button type="button" class="bug-btn" data-bug="close">Cancel</button>
-      <button type="button" class="bug-btn primary" data-bug="send">Send Report</button>
+      <button type="button" class="bug-btn primary" data-bug="send">Send report</button>
     </div>
   </div>`;
   document.body.appendChild(m);
@@ -4313,9 +4313,9 @@ function openWhatsNewModal(force = false) {
       <button class="bug-x" data-wn="close" title="Close" aria-label="Close">${IC('ico:close')}</button>
     </div>
     <p class="wn-intro">${esc(isFirstRun ? (WHATS_NEW.welcomeIntro || WHATS_NEW.intro) : WHATS_NEW.intro)}</p>
-    ${WHATS_NEW.featured?.length ? `<div class="wn-sec">${isFirstRun ? 'Start Here' : 'Featured Highlights'}</div><ul class="wn-list wn-featured">${WHATS_NEW.featured.map(rowHTML).join('')}</ul>` : ''}
-    ${!isFirstRun && WHATS_NEW.more?.length ? `<div class="wn-sec">More Features</div><ul class="wn-compact">${WHATS_NEW.more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    ${isFirstRun ? '' : `<p class="wn-more">Want to learn more? You can explore on your own, or check out the step-by-step walkthroughs anytime in <b>Setup → ? Help &amp; Tutorials</b>.</p>
+    ${WHATS_NEW.featured?.length ? `<div class="wn-sec">${isFirstRun ? 'Start here' : 'Highlights'}</div><ul class="wn-list wn-featured">${WHATS_NEW.featured.map(rowHTML).join('')}</ul>` : ''}
+    ${!isFirstRun && WHATS_NEW.more?.length ? `<div class="wn-sec">More features</div><ul class="wn-compact">${WHATS_NEW.more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${isFirstRun ? '' : `<p class="wn-more">Walkthroughs are in <b>Setup → Help &amp; Tutorials</b>.</p>
     <div class="wn-bug">
       <span class="wn-ic">${IC('ico:warn')}</span>
       <div>
@@ -4328,7 +4328,7 @@ function openWhatsNewModal(force = false) {
       <button type="button" class="bug-btn" data-wn="bug">${IC('ico:warn')} Report a Bug</button>
       <span class="grow"></span>
       ${isFirstRun
-        ? `<button type="button" class="bug-btn" data-wn="explore">Explore on my own</button><button type="button" class="bug-btn primary" data-wn="tour">Take Quick Tour</button>`
+        ? `<button type="button" class="bug-btn" data-wn="explore">Explore on my own</button><button type="button" class="bug-btn primary" data-wn="tour">Take the quick tour</button>`
         : `<button type="button" class="bug-btn primary" data-wn="close">Continue</button>`}
     </div>
   </div>`;

@@ -664,7 +664,7 @@ function renderPiano(h) {
         <div class="pq-meta"><b class="pq-key">${TOOL_KEY_LABELS[((activeRoot % 12) + 12) % 12]} Major</b><span class="pq-route" title="Warm-up key progression">${pianoRoutePreview(st)}</span><span class="pq-cnt">${PIANO_SEQ.playing ? `Key ${PIANO_SEQ.stepIdx + 1} of ${PIANO_SEQ.roots.length}` : (pat.tip || pat.name)}</span></div>
         <span class="grow"></span>
         <span class="tb-lbl">Zoom</span>
-        <span class="sr-zoom pq-zoom" title="Make the warm-up music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button type="button" data-pn="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.6 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-pn="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button type="button" data-pn="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.2 ? 'disabled' : ''}>${IC('ico:plus')}</button></span>
+        <span class="sr-zoom pq-zoom" title="Zoom (${zoomPct}%). Click to reset."><button type="button" data-pn="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.6 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-pn="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button type="button" data-pn="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.2 ? 'disabled' : ''}>${IC('ico:plus')}</button></span>
         <button type="button" class="pq-fs-btn" data-pn="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>
       </div>
       <div class="pq-staff-wrap" style="height:${boxH}px">

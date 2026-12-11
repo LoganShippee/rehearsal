@@ -249,7 +249,7 @@ check(fingSvg.startsWith('<svg')
 // Key names, formatKeysReadable, keyLegendFor, and <title> tooltips
 check(!!BF.KEY_NAMES && typeof BF.formatKeysReadable === 'function' && typeof BF.keyLegendFor === 'function',
   'KEY_NAMES, formatKeysReadable, keyLegendFor exported');
-check(BF.formatKeysReadable('clarinet', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE']) === 'Register (Speaker) Key · Thumb Hole · LH 1–3 · RH 1–3 · LH Pinky E/B',
+check(BF.formatKeysReadable('clarinet', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'LE']) === 'Register (Speaker) Key · Thumb Hole · LH 1–3 · RH 4–6 · LH Pinky E/B',
   'formatKeysReadable clarinet B4 full readable label');
 check(BF.formatKeysReadable('clarinet', []) === 'Open', 'formatKeysReadable clarinet open');
 check(BF.formatKeysReadable('horn', []) === 'Open (F side)', 'formatKeysReadable horn open');

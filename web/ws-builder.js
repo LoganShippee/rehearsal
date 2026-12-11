@@ -17,7 +17,7 @@ WS.builder = (() => {
   const SHOW = [['', 'Best fit for the tries (recommended)'], ['after_try', 'After every try'], ['marks', 'Right/wrong after every try, answers at the end'],
     ['last_try', 'Score only, then everything after the last try'], ['due', 'Score only, then everything after the due date'], ['never', 'Never (score only)']];
   const LATE = [['accept', 'Take it, marked late'], ['lock', 'Stop taking it']];
-  const KEPT = [['best', 'Best try'], ['last', 'Last try'], ['avg', 'Average of tries']];
+  const KEPT = [['best', 'Best try'], ['last', 'Last try'], ['avg', 'Average']];
   const showFor = s => s.showAnswers || (s.maxAttempts === '' ? 'marks' : 'last_try');
   const isEmpty = s => !s.blocks.length && !String(s.title || '').trim() && !String(s.instructions || '').trim();
   const MAX_PARTS = 40;   // the most parts a worksheet can have (the server's MAX_SHEET_BLOCKS, tools/hw-worker/src/worksheets.js)
@@ -169,13 +169,13 @@ WS.builder = (() => {
     const mk = (b.notation && b.notation.mark) || '';
     // New markings come from the symbol bank. A question made from a Musical terms set still has its marking
     // drawn on the staff, so say which and let the teacher take it off.
-    const sym = mk && WS.MARKS && WS.MARKS[mk] ? `<span class="wb-hint">Marking on the staff: <b>${esc(WS.MARKS[mk][0])}</b></span> <button type="button" class="wb-link danger" data-a="del-mark" data-i="${i}">Take it off</button>` : '';
+    const sym = mk && WS.MARKS && WS.MARKS[mk] ? `<span class="wb-hint">Symbol: <b>${esc(WS.MARKS[mk][0])}</b></span> <button type="button" class="wb-link danger" data-a="del-mark" data-i="${i}">Remove</button>` : '';
     let body;
     if (b.type === 'choice') {
       body = '<div class="wb-opts">' + b.options.map((t, j) => `<div class="wb-opt"><input type="radio" name="ans${i}" data-i="${i}" data-s="answer" data-j="${j}" ${b.answer === j ? 'checked' : ''} aria-label="This one is right"><input type="text" value="${esc(t)}" placeholder="Choice ${j + 1}" data-i="${i}" data-s="option" data-j="${j}">${b.options.length > 2 ? `<button type="button" class="wb-ic" data-a="del-opt" data-i="${i}" data-j="${j}" aria-label="Remove choice">✕</button>` : ''}</div>`).join('') +
         '<div class="wb-add-row">' + (b.options.length < 6 ? `<button type="button" class="ws-btn wb-plus" data-a="add-opt" data-i="${i}">+ Add a choice</button>` : '') +
         (WS.suggest ? `<button type="button" class="ws-btn wb-plus" data-a="suggest" data-i="${i}" title="Fill the other choices with wrong answers like the right one">Fill in wrong answers</button>` : '') +
-        '</div><div class="wb-hint">Type the right answer in a choice and tick the circle next to it. <b>Fill in wrong answers</b> puts answers of the same kind in the empty choices (right answer <i>forte</i> gets <i>piano</i>, <i>mezzo forte</i>…; <i>D major</i> gets nearby keys). When every choice is full, press it again for different ones.</div></div>';
+        '</div><div class="wb-hint">Type the right answer and tick its circle. <b>Fill in wrong answers</b> fills the rest; press again for new ones.</div></div>';
     } else if (b.type === 'noteName') {
       body = `<div class="wb-fields"><label class="wb-f wide">Right note <input type="text" value="${esc(b.answer || '')}" placeholder="F#, Bb, C" data-i="${i}" data-s="answer"></label></div><div class="wb-hint">Students tap a letter and ♯ or ♭. Type the answer like F# or Bb.</div>`;
     } else {
@@ -191,7 +191,7 @@ WS.builder = (() => {
         : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-music" data-i="${i}">+ Add music</button><span class="wb-hint">Click notes onto a staff.</span></div>`}
       ${symbolsHTML(b, i, sp)}
       <div class="wb-fields">${kind}${pts}</div>${body}
-      <div class="wb-foot wb-own-foot"><span class="wb-hint">Done folds this question up so it looks like it will on the worksheet.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
+      <div class="wb-foot wb-own-foot"><span></span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
   // A lesson: words that explain the idea before the questions (students see it above the next question).
@@ -210,7 +210,7 @@ WS.builder = (() => {
       <label class="wb-f wide">Heading <input type="text" value="${esc(b.title || '')}" maxlength="100" data-i="${i}" data-s="title" placeholder="The treble clef"></label>
       <label class="wb-f wide">Explanation <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
       <div class="wb-hint">Leave a blank line between paragraphs. Start a line with "- " to make a list.</div>${exs}${addEx}
-      <div class="wb-foot wb-own-foot"><span class="wb-hint">Students read this above the next question. It isn't graded.</span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
+      <div class="wb-foot wb-own-foot"><span></span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
 
   // A finished own question, folded up: it reads as it will on the worksheet (right answer marked), with Edit
@@ -358,7 +358,7 @@ WS.builder = (() => {
       const qStr = palQuery.trim().toLowerCase();
       if (addTab === 'st' && WS.starters) {
         const list = WS.starters.listHTML(openGroups, palQuery);
-        return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets. Each part opens with a short lesson that explains the idea, then questions. Click one to start a worksheet; click more to stack them underneath it in one worksheet.</div>`) +
+        return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets, each with a short lesson. Click one to start; click more to add them below.</div>`) +
           (list || '<div class="wb-hint">No starter worksheets match.</div>');
       }
       const ownMatch = !qStr || 'your own question pick type name note'.includes(qStr);
@@ -424,7 +424,7 @@ WS.builder = (() => {
       <div class="wb-fields">
         <label class="wb-f">Show answers <select data-s="showAnswers">${SHOW.map(t => `<option value="${t[0]}" ${state.showAnswers === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
         <label class="wb-f">After the due date <select data-s="latePolicy">${LATE.map(t => `<option value="${t[0]}" ${state.latePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
-        <label class="wb-f">Score that counts <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
+        <label class="wb-f">Score kept <select data-s="gradePolicy">${KEPT.map(t => `<option value="${t[0]}" ${state.gradePolicy === t[0] ? 'selected' : ''}>${esc(t[1])}</option>`).join('')}</select></label>
       </div>
       <div class="wb-anshint" data-anshint></div>`;
 
@@ -441,7 +441,7 @@ WS.builder = (() => {
         <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your saved worksheets">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
           ${saveBtnHTML()}
           <span class="wb-count"></span>
-          <button type="button" class="ws-btn" data-a="preview">Preview / Format</button>
+          <button type="button" class="ws-btn" data-a="preview">Preview and print</button>
           <button type="button" class="ws-btn" data-a="print">Print / PDF…</button>
           <button type="button" class="ws-btn primary" data-a="assign">Assign…</button></div>
         <div class="wb-msg" role="status"></div>
@@ -449,11 +449,11 @@ WS.builder = (() => {
           <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : addHTML()}</aside>
           <main class="wb-main">
             ${state.blocks.length ? state.blocks.map((b, i) => cardHTML(b, i, i === state.blocks.length - 1, i === ei, b.id === savingId, symOpen && symOpen.id === b.id ? symOpen : null)).join('')
-              : `<div class="wb-empty">Add questions, or open a starter worksheet, from the Questions and Starter worksheets menu.</div>`}
+              : `<div class="wb-empty">Pick questions or a starter worksheet on the left.</div>`}
             <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
           </main>
         </div>
-        <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview / Format</b>
+        <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview and print</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
           <label class="wb-pv-pics" hidden><input type="checkbox" data-pv-pics> Symbol pictures</label>
           <label class="wb-pv-key" hidden><input type="checkbox" data-pv-key> Show answers</label>

@@ -771,7 +771,6 @@
       googleSection = `
         <div class="row">
           <button type="button" class="btn" data-hwt="auth-google" ${a.busy ? 'disabled' : ''}>Sign in with Google (Local Preview)</button>
-          <button type="button" class="btn" data-hwt="auth-google-handoff" ${a.busy || a.handoff?.active ? 'disabled' : ''}>Test Desktop Browser Handoff</button>
         </div>
       `;
     } else if (googleEnabled) {
@@ -899,15 +898,15 @@
           <h2>
             <span>${escHtml(teacher.name || teacher.email)}</span>
             <span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>
-            ${isDemo ? `<span class="hwt-pill info">Local Preview</span>` : ''}
-            ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared Computer</span>` : ''}
+            ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
+            ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
           </h2>
           <div class="small muted">${escHtml(teacher.email)} · ${Number(S_STATE.me.activeStudentCount || 0)} active student${Number(S_STATE.me.activeStudentCount || 0) === 1 ? '' : 's'}</div>
         </div>
         <div class="hwt-header-actions">
           <button type="button" class="btn primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign Homework</button>
           <button type="button" class="btn" data-hwt="refresh" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" class="btn" data-hwt="logout">Sign Out</button>
+          <button type="button" class="btn" data-hwt="logout">Sign out</button>
         </div>
       </div>
 
@@ -937,7 +936,7 @@
       out.push(`
         <div class="hwt-banner offline">
           <div><b>Offline Cache Mode:</b> You are viewing cached classes, assignments, and grades (${escHtml(when)}). Edits, new assignments, audio playback, and deletions are paused until back online, while Gradebook CSV export still works.</div>
-          ${api.isDemoMode() ? `<button type="button" class="btn small" data-hwt="toggle-demo-offline">Go Back Online</button>` : ''}
+          ${api.isDemoMode() ? `<button type="button" class="btn small" data-hwt="toggle-demo-offline">Go back online</button>` : ''}
         </div>
       `);
     }
@@ -962,7 +961,7 @@
       out.push(`
         <div class="hwt-banner warn">
           <div><b>Payment Grace Period:</b> ${escHtml(plan.warning || `Payment issue — ${plan.graceDaysLeft ?? 0} days left before read-only mode.`)}</div>
-          <button type="button" class="btn small primary" data-hwt="billing-portal">Update Billing</button>
+          <button type="button" class="btn small primary" data-hwt="billing-portal">Update billing</button>
         </div>
       `);
     } else if (plan.status === 'trialing') {
@@ -970,7 +969,7 @@
         <div class="hwt-banner info">
           <div><b>Free 30-Day Trial:</b> ${Number(plan.daysLeft || 0)} day${Number(plan.daysLeft || 0) === 1 ? '' : 's'} remaining. Free 30-day trial, no card required.
             ${renderBetaCodeHTML(plan)}</div>
-          <button type="button" class="btn small" data-hwt="goto-account">View Plans</button>
+          <button type="button" class="btn small" data-hwt="goto-account">View plans</button>
         </div>
       `);
     }
@@ -1018,7 +1017,7 @@
                 </label>
               ` : ''}
               <label class="fld">
-                <span>Class Name</span>
+                <span>Class name</span>
                 <input type="text" placeholder="Concert Choir — Period 2" value="${escHtml(cf.name)}" data-hwt-input="new-class-name">
               </label>
               ${cf.localClassId && localClasses.find(c => c.id === cf.localClassId)?.roster?.length ? `
@@ -1097,17 +1096,17 @@
               <div class="row" style="margin-top:4px">
                 <span class="hwt-joincode-big">${escHtml(joinCodeFmt)}</span>
                 <div style="display:flex;flex-direction:column;gap:4px">
-                  <span class="small muted">Class Join Code</span>
+                  <span class="small muted">Class join code</span>
                   <a class="small" href="${escHtml(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${escHtml(joinCodeFmt)}) ↗</a>
                 </div>
               </div>
             </div>
 
             <div class="row">
-              <button type="button" class="btn small" data-hwt="copy-join-code">Copy Code</button>
-              <button type="button" class="btn small" data-hwt="copy-portal-link">Copy Student Link</button>
-              <button type="button" class="btn small primary" data-hwt="project-big">Project Big</button>
-              <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Make New Code</button>
+              <button type="button" class="btn small" data-hwt="copy-join-code">Copy code</button>
+              <button type="button" class="btn small" data-hwt="copy-portal-link">Copy student link</button>
+              <button type="button" class="btn small primary" data-hwt="project-big">Show on screen</button>
+              <button type="button" class="btn small" data-hwt="rotate-join-code" ${writable ? '' : 'disabled'}>Make new code</button>
               <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
             </div>
             ${renderGuestPracticeHTML(cls, writable)}
@@ -1118,7 +1117,7 @@
 
           <div class="card">
             <div class="card-head">
-              <h3>Add Students</h3>
+              <h3>Add students</h3>
               <span class="grow"></span>
               <button type="button" class="btn small" data-hwt="toggle-bulk-paste">${rf.showBulk ? 'Hide Bulk Paste' : 'Bulk Paste List'}</button>
               <button type="button" class="btn small" data-hwt="regen-all-codes" ${writable && realStudents().length ? '' : 'disabled'}>Regenerate &amp; Print All Student Codes</button>
@@ -1126,7 +1125,7 @@
 
             <div class="row" style="align-items:flex-end">
               <label class="fld" style="flex:2;min-width:160px">
-                <span>Student Name</span>
+                <span>Student name</span>
                 <input type="text" placeholder="Elena Vance" value="${escHtml(rf.singleName)}" data-hwt-input="stu-name" ${writable ? '' : 'disabled'}>
               </label>
               <label class="fld" style="flex:1;min-width:120px">
@@ -1137,7 +1136,7 @@
                 <span>Email (optional)</span>
                 <input type="email" placeholder="student@school.edu" value="${escHtml(rf.singleEmail)}" data-hwt-input="stu-email" ${writable ? '' : 'disabled'}>
               </label>
-              <button type="button" class="btn primary" data-hwt="add-single-student" ${writable && !rf.busy ? '' : 'disabled'}>Add Student</button>
+              <button type="button" class="btn primary" data-hwt="add-single-student" ${writable && !rf.busy ? '' : 'disabled'}>Add student</button>
             </div>
 
             ${rf.showBulk ? `
@@ -1160,7 +1159,7 @@
                   <option value="">— Choose a class —</option>
                   ${localWithRoster.map(lc => `<option value="${escHtml(lc.id)}" ${rf.importClassId === lc.id ? 'selected' : ''}>${escHtml(lc.name)} (${lc.roster.length} students)</option>`).join('')}
                 </select>
-                <button type="button" class="btn small" data-hwt="import-local-roster" ${writable && rf.importClassId && !rf.busy ? '' : 'disabled'}>Import Roster</button>
+                <button type="button" class="btn small" data-hwt="import-local-roster" ${writable && rf.importClassId && !rf.busy ? '' : 'disabled'}>Import roster</button>
               </div>
             ` : ''}
           </div>
@@ -1190,7 +1189,7 @@
                       <th>Sign-In</th>
                       <th>Code</th>
                       <th>Takes</th>
-                      <th>Last Active</th>
+                      <th>Last active</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -1199,17 +1198,17 @@
                   </tbody>
                 </table>
               </div>
-            ` : `<div class="empty">No students in this class yet. Add a student above (or paste your roster) to generate their printable 6-character <strong>Student Code</strong>${S_STATE.capabilities?.googleSignInEnabled ? `, or share Class Code <b>${escHtml(joinCodeFmt)}</b> for Google Sign-In` : ''}.</div>`}
+            ` : `<div class="empty">No students in this class yet. Add a student above (or paste your roster) to generate their printable 6-character <strong>Student code</strong>${S_STATE.capabilities?.googleSignInEnabled ? `, or share Class Code <b>${escHtml(joinCodeFmt)}</b> for Google Sign-In` : ''}.</div>`}
           </div>
 
           <div class="hwt-danger-bar">
             <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
             <div class="row">
-              <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign Out All Students</button>
+              <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign out all students</button>
               ${cls.archivedAt
-                ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore Class</button>`
-                : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive Class</button>`}
-              <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete Class Permanently</button>
+                ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore class</button>`
+                : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive class</button>`}
+              <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete class forever</button>
             </div>
           </div>
         </div>
@@ -1232,7 +1231,7 @@
             ? `Students can open games, sight reading and practice tracks without signing in. Homework still needs their own sign-in.`
             : `Off. Students must sign in to practice.`}</span>
           ${cap > 0 ? `<span class="small">Devices this week: <b>${used}</b> of ${cap}</span>` : ''}
-          ${tooMany ? `<span class="small hwt-guest-warn">More devices than students. If the code was shared outside class, click Make New Code.</span>` : ''}
+          ${tooMany ? `<span class="small hwt-guest-warn">More devices than students. If the code was shared outside class, click Make new code.</span>` : ''}
         </div>
         <label class="small hwt-guest-cap">Device limit
           <input type="number" min="0" max="500" step="1" value="${cap}" data-hwt-change="guest-seat-cap" ${writable || cap > 0 ? '' : 'disabled'} title="0 turns it off">
@@ -1304,9 +1303,9 @@
             <div class="small">Save or print these codes now. You can also show them later with "Show codes" in the roster; if a code isn't there, use New Code.</div>
           </div>
           <span class="grow"></span>
-          <button type="button" class="btn small primary" data-hwt="print-codes">Print Student Code Sheet</button>
+          <button type="button" class="btn small primary" data-hwt="print-codes">Print student codes</button>
           <button type="button" class="btn small" data-hwt="download-codes-csv">Download Codes CSV</button>
-          <button type="button" class="btn small" data-hwt="copy-all-codes">Copy All</button>
+          <button type="button" class="btn small" data-hwt="copy-all-codes">Copy all</button>
           <button type="button" class="btn small" data-hwt="dismiss-codes">Dismiss</button>
         </div>
         <div class="hwt-code-list">
@@ -1372,8 +1371,8 @@
         <td class="small muted">${st.lastActiveAt ? escHtml(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
         <td>
           <div class="row" style="gap:5px">
-            <button type="button" class="btn small" data-hwt="stu-new-code" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Generate a new 6-char code and unlock account">New Code</button>
-            <button type="button" class="btn small" data-hwt="stu-signout" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Revoke active student sessions">Sign Out</button>
+            <button type="button" class="btn small" data-hwt="stu-new-code" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Generate a new 6-char code and unlock account">New code</button>
+            <button type="button" class="btn small" data-hwt="stu-signout" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Revoke active student sessions">Sign out</button>
             ${st.archivedAt
               ? `<button type="button" class="btn small" data-hwt="stu-restore" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
               : `<button type="button" class="btn small" data-hwt="stu-archive" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Stops this student signing in but keeps their grades. Restore any time.">Archive</button>`}
@@ -1491,8 +1490,8 @@
 
   function renderAssignmentCardHTML(a, writable, online) {
     const dueStr = a.dueAt ? `Due ${formatDateTimeShort(a.dueAt)}` : 'No due date';
-    const attStr = a.maxAttempts ? `${a.maxAttempts} attempt${a.maxAttempts === 1 ? '' : 's'} max` : 'Unlimited attempts';
-    const polStr = a.gradePolicy === 'last' ? 'Most recent counts' : 'Best attempt counts';
+    const attStr = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : 'Unlimited tries';
+    const polStr = a.gradePolicy === 'last' ? 'Last try counts' : 'Best try counts';
     const avgStr = a.avgPct != null ? `Avg: ${Math.round(Number(a.avgPct))}%` : 'No grades yet';
     // "Turned in: 3 of 8" counts students, not tries; an older server only sends a count that includes the Test Student.
     const rosterCount = Number(getSelectedClass()?.studentCount || 0);
@@ -1517,7 +1516,7 @@
           <span>• <b>${escHtml(avgStr)}</b></span>
         </div>
         <div class="hwt-asgn-actions">
-          <button type="button" class="btn small primary" data-hwt="review-asgn" data-id="${escHtml(a.id)}">Review Submissions</button>
+          <button type="button" class="btn small primary" data-hwt="review-asgn" data-id="${escHtml(a.id)}">Review submissions</button>
           ${missing ? `<button type="button" class="btn small" data-hwt="asgn-missing" data-id="${escHtml(a.id)}" title="Open the Gradebook showing only students who haven't turned this in">Who hasn't?</button>` : ''}
           ${a.published && !a.archivedAt ? `<button type="button" class="btn small" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}" title="A link that opens this homework after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
           <button type="button" class="btn small" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
@@ -1583,18 +1582,18 @@
           </select>
           <input type="search" placeholder="Search student…" value="${escHtml(S_STATE.gbFilter.search)}" data-hwt-input="gb-search" style="min-width:170px">
           <select data-hwt-change="gb-part" title="Filter by part">
-            <option value="">All Parts</option>
+            <option value="">All parts</option>
             ${parts.map(p => `<option value="${escHtml(p)}" ${S_STATE.gbFilter.part === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
           </select>
           <select data-hwt-change="gb-status" title="Filter by status">
-            <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>All Students</option>
-            <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs Review</option>
-            <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Flagged Only</option>
-            <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Has Missing</option>
+            <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>All students</option>
+            <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs review</option>
+            <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Flagged</option>
+            <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Missing work</option>
           </select>
           ${focusedAsgn ? `
             <span class="hwt-pill info">Focused: ${escHtml(focusedAsgn.title)}</span>
-            <button type="button" class="btn small" data-hwt="gb-clear-asgn">Show All Assignments</button>
+            <button type="button" class="btn small" data-hwt="gb-clear-asgn">Show all assignments</button>
           ` : ''}
         </div>
         <div class="row">
@@ -1753,9 +1752,9 @@
         </div>
         <div class="hwt-metrics" style="margin-bottom:12px">
           <div class="hwt-metric"><span>Teacher</span><strong style="font-size:14px">${escHtml(teacher.name || teacher.email)}</strong></div>
-          <div class="hwt-metric"><span>Active Students</span><strong>${count}</strong></div>
+          <div class="hwt-metric"><span>Active students</span><strong>${count}</strong></div>
           <div class="hwt-metric"><span>Status</span><strong style="font-size:14px">${escHtml(badge.label)}</strong></div>
-          ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
+          ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
           ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
         </div>
 
@@ -1765,7 +1764,7 @@
           <div class="row">
             <button type="button" class="btn ${isPaidActive ? '' : 'primary'}" data-hwt="checkout-monthly" ${offline ? 'disabled' : ''}>Upgrade Monthly ($5/mo)</button>
             <button type="button" class="btn" data-hwt="checkout-annual" ${offline ? 'disabled' : ''}>Upgrade Annual ($49/yr)</button>
-            <button type="button" class="btn" data-hwt="billing-portal" ${offline ? 'disabled' : ''}>Manage Billing Portal</button>
+            <button type="button" class="btn" data-hwt="billing-portal" ${offline ? 'disabled' : ''}>Manage billing</button>
           </div>
         ` : `
           <div class="hwt-banner info" style="margin-bottom:10px">
@@ -1777,15 +1776,15 @@
         `}
 
         <div class="hwt-privacy-note" style="margin-top:12px">
-          <b>School Purchase Orders (POs):</b> Need a school or district invoice for multiple teachers? Request a <strong>School Purchase Order</strong> license grant — no credit card required.
+          <b>School Purchase Orders (POs):</b> Need a school or district invoice for multiple teachers? Request a <strong>School purchase order</strong> license grant — no credit card required.
         </div>
       </div>
 
       ${isDemo ? `
         <div class="card">
           <div class="card-head">
-            <h3>Local Preview Mode Controls</h3>
-            <span class="hwt-pill info">Preview Only</span>
+            <h3>Preview controls</h3>
+            <span class="hwt-pill info">Preview only</span>
           </div>
           <p class="desc">Simulate every subscription state and offline mode immediately without a live Worker or Stripe account.</p>
           <div class="row" style="margin-bottom:10px">
@@ -1800,7 +1799,7 @@
               Offline Cache Mode (simulate offline gradebook cache)
             </label>
             <span class="grow"></span>
-            <button type="button" class="btn small danger" data-hwt="demo-reset">Reset Preview Data</button>
+            <button type="button" class="btn small danger" data-hwt="demo-reset">Reset preview data</button>
           </div>
         </div>
       ` : ''}
@@ -1808,13 +1807,13 @@
       <div class="card">
         <h3>Sessions &amp; Sign Out</h3>
         <div class="row">
-          <button type="button" class="btn small" data-hwt="logout">Sign Out</button>
-          <button type="button" class="btn small danger" data-hwt="logout-all" ${offline ? 'disabled' : ''}>Sign Out All Devices</button>
+          <button type="button" class="btn small" data-hwt="logout">Sign out</button>
+          <button type="button" class="btn small danger" data-hwt="logout-all" ${offline ? 'disabled' : ''}>Sign out all devices</button>
         </div>
       </div>
 
       <div class="card">
-        <h3>Delete My Account</h3>
+        <h3>Delete my account</h3>
         <p class="desc">Permanently deletes your Online Homework account: classes, students, assignments, grades, comments, recordings, uploaded scores and your settings backup. This can't be undone. Export your gradebook first if you need it.</p>
         <div class="row">
           <button type="button" class="btn small danger" data-hwt="delete-account" ${offline ? 'disabled' : ''}>Delete My Account…</button>
@@ -1858,8 +1857,8 @@
           <div class="hwt-project-code">${escHtml(pm.joinCode)}</div>
           <div class="hwt-project-url">${escHtml(pm.portalUrl)}</div>
           <div class="row" style="margin-top:6px">
-            <button type="button" class="btn" data-hwt="project-copy-code">Copy Code</button>
-            <button type="button" class="btn" data-hwt="project-copy-url">Copy Student Link</button>
+            <button type="button" class="btn" data-hwt="project-copy-code">Copy code</button>
+            <button type="button" class="btn" data-hwt="project-copy-url">Copy student link</button>
             <button type="button" class="btn primary" data-hwt="project-close">Close (Esc)</button>
           </div>
         </div>
@@ -1892,7 +1891,7 @@
         <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Submission Review">
           <div class="hwt-modal-head">
             <div style="min-width:0">
-              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}${sm.queueMode ? ` <span class="hwt-pill warn">Review Queue</span>` : ''}</h3>
+              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}${sm.queueMode ? ` <span class="hwt-pill warn">Review queue</span>` : ''}</h3>
               <div class="small muted">${escHtml(sm.assignment?.title || 'Submission Review')}</div>
             </div>
             <div class="row">
@@ -1934,7 +1933,7 @@
   function renderSubModalBodyHTML(nav = getSubModalNavInfo()) {
     const sm = S_STATE.subModal;
     const sub = sm.attempts[sm.activeIdx];
-    if (!sub) return `<div class="empty">No attempts found for this student.</div>`;
+    if (!sub) return `<div class="empty">No tries found for this student.</div>`;
 
     const policy = sm.assignment?.gradePolicy || 'best';
     const countedIdx = pickCountedAttemptIndex(sm.attempts, policy);
@@ -1948,21 +1947,21 @@
         <div class="hwt-attempt-tabs">
           ${sm.attempts.map((a, i) => `
             <button type="button" class="hwt-attempt-tab ${i === sm.activeIdx ? 'on' : ''}" data-hwt="sub-attempt" data-idx="${i}">
-              Attempt #${Number(a.attemptNum || (i + 1))}${a.effectivePct != null ? ` (${Math.round(Number(a.effectivePct))}%)` : ''}${i === countedIdx ? ' ★' : ''}
+              Try ${Number(a.attemptNum || (i + 1))}${a.effectivePct != null ? ` (${Math.round(Number(a.effectivePct))}%)` : ''}${i === countedIdx ? ' ★' : ''}
             </button>
           `).join('')}
         </div>
-        <span class="hwt-pill info">${policy === 'last' ? 'Grade Policy: Most recent' : 'Grade Policy: Best attempt'}</span>
+        <span class="hwt-pill info">${policy === 'last' ? 'Counts: last try' : 'Counts: best try'}</span>
       </div>
 
       <div class="hwt-metrics">
         <div class="hwt-metric">
-          <span>Effective Grade</span>
+          <span>Grade</span>
           <strong>${effective != null ? `${Math.round(Number(effective))}%` : 'Ungraded'}</strong>
           <small>${sub.teacherOverridePct != null ? 'Teacher override' : 'Auto-graded'}</small>
         </div>
         <div class="hwt-metric">
-          <span>Auto Overall</span>
+          <span>Auto score</span>
           <strong>${sub.overallPct != null ? `${Math.round(Number(sub.overallPct))}%` : '—'}</strong>
         </div>
         <div class="hwt-metric">
@@ -1979,7 +1978,7 @@
           ${sub.expectedSec ? `<small>Expected ${escHtml(formatDuration(sub.expectedSec))}</small>` : ''}
         </div>
         <div class="hwt-metric">
-          <span>Input Mode</span>
+          <span>Recorded with</span>
           <strong style="font-size:13px">${escHtml(inputModeLabel(sub.resultsJson?.inputMode || (sm.assignment?.type === 'audio' ? 'audio' : '')))}</strong>
           <small>${escHtml(formatDateTimeShort(sub.submittedAt))}</small>
         </div>
@@ -2000,7 +1999,7 @@
           </div>
         </div>
         <label class="fld">
-          <span>Teacher Comment</span>
+          <span>Teacher comment</span>
           <div class="hwt-chip-row">
             ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
           </div>
@@ -2009,9 +2008,9 @@
         <div class="row">
           <button type="button" class="btn ${hasNext ? '' : 'primary'} small" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save Grade & Comment'}</button>
           <button type="button" class="btn primary small" data-hwt="sub-save-next" ${writable && !sm.busy && hasNext ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save & Next ▶'}</button>
-          <button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy && sub.teacherOverridePct != null ? '' : 'disabled'}>Clear Override</button>
+          <button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy && sub.teacherOverridePct != null ? '' : 'disabled'}>Use auto score</button>
           <span class="grow"></span>
-          <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete Submission</button>
+          <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete submission</button>
         </div>
       </div>
     `;
@@ -2035,7 +2034,7 @@
     return `
       <div class="hwt-audio-box">
         <div class="row" style="justify-content:space-between">
-          <b style="font-size:13px">Student Recording</b>
+          <b style="font-size:13px">Student recording</b>
           <span class="small muted">${escHtml(expiryTxt)}</span>
         </div>
         ${sm.audioLoading ? `<div class="small muted">Loading audio…</div>` :
@@ -2047,7 +2046,7 @@
           <button type="button" class="btn small ${sm.audioRate === 0.75 ? 'primary' : ''}" data-hwt="sub-rate" data-rate="0.75" ${sm.audioUrl ? '' : 'disabled'}>0.75x</button>
           <button type="button" class="btn small ${sm.audioRate === 1 ? 'primary' : ''}" data-hwt="sub-rate" data-rate="1" ${sm.audioUrl ? '' : 'disabled'}>1x</button>
           <span class="grow"></span>
-          <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete Audio Now</button>
+          <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete audio now</button>
         </div>
       </div>
     `;
@@ -2400,7 +2399,7 @@
       <p class="desc">${hasTok ? escHtml(statusLine) + '. ' : 'Start a free 30-day trial (no credit card) to '}manage classes, print student sign-in codes, assign Sight Reading or Score Practice, and review recordings.</p>
       <div class="row">
         <button type="button" class="btn primary" data-hwt="settings-open-hw">${hasTok ? 'Open Online Homework' : 'Start Free 30-Day Trial / Sign In'}</button>
-        ${hasTok ? `<button type="button" class="btn" data-hwt="settings-logout">Sign Out</button>` : ''}
+        ${hasTok ? `<button type="button" class="btn" data-hwt="settings-logout">Sign out</button>` : ''}
       </div>
     `;
   }
@@ -3913,7 +3912,7 @@
     const sm = S_STATE.subModal;
     const sub = sm.attempts[sm.activeIdx];
     if (!sub) return;
-    if (!confirm(`Delete Attempt #${sub.attemptNum || (sm.activeIdx + 1)} for ${sm.studentName}?`)) return;
+    if (!confirm(`Delete try ${sub.attemptNum || (sm.activeIdx + 1)} for ${sm.studentName}?`)) return;
 
     sm.busy = true;
     renderSubModal();
@@ -4086,8 +4085,8 @@
       try {
         placeholderWin = window.open('about:blank', '_blank');
         if (placeholderWin && !placeholderWin.closed && placeholderWin.document) {
-          placeholderWin.document.title = 'Opening Student Preview Sandbox…';
-          placeholderWin.document.body.innerHTML = '<p style="font:15px system-ui,sans-serif;padding:24px;color:#334155">Opening Student Preview Sandbox…</p>';
+          placeholderWin.document.title = 'Opening student preview…';
+          placeholderWin.document.body.innerHTML = '<p style="font:15px system-ui,sans-serif;padding:24px;color:#334155">Opening student preview…</p>';
         }
       } catch { placeholderWin = null; }
     }

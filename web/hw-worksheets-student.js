@@ -35,7 +35,7 @@ function hwWsAppendCards(grid) {
     const pills = [done ? `<span class="hw-pill score">Done ✓ ${score}%</span>` : (closed ? '<span class="hw-pill locked">Closed</span>' : '<span class="hw-pill draft">To do</span>'),
       w.late ? '<span class="hw-pill flag">Late</span>' : (!done && w.pastDue && !closed ? '<span class="hw-pill flag">Past due</span>' : '')].join('');
     const tries = w.maxAttempts != null && w.maxAttempts > 1 && !closed ? `${left} ${left === 1 ? 'try' : 'tries'} left` : '';
-    const cta = closed || (readOnly && done) ? 'View' : (done ? 'Try again' : (hwWsDraft(w.id) ? 'Keep going →' : 'Start →'));
+    const cta = closed || (readOnly && done) ? 'View' : (done ? 'Try again' : (hwWsDraft(w.id) ? 'Keep going' : 'Open'));
     return `<article class="hw-asgn-card${done || closed ? ' is-done' : ''}" data-ws="${esc(w.id)}">
       <div style="display:flex;flex-direction:column;gap:8px">
         <div class="hw-asgn-badges"><span class="hw-pill type">Theory worksheet</span>${pills}</div>

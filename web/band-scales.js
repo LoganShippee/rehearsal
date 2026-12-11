@@ -780,7 +780,7 @@
                 <span class="bs-badge">${esc(formatKeysLabel(s.instId, a.keys))}</span>
               </div>
               ${a.when ? `<span class="bs-muted">When to use: ${esc(a.when)}</span>` : ''}
-            </button>`).join('') : `<div class="bs-muted">No named alternates for this note — primary is standard across passages.</div>`}
+            </button>`).join('') : `<div class="bs-muted">No other fingerings for this note.</div>`}
         </div>
       </div>
       ${(norm.tendency || norm.cue || chosenAlt?.when || norm.info) ? `

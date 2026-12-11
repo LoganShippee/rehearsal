@@ -8,7 +8,7 @@
   const SHOW = { after_try: 'After every try', marks: 'Right/wrong after every try, answers at the end', last_try: 'Score only, then everything after the last try',
     due: 'Score only, then everything after the due date', never: 'Never (score only)' };
   const LATE = { accept: 'Take it, marked late', lock: 'Stop taking it' };
-  const KEPT = { best: 'Best try', last: 'Last try', avg: 'Average of tries' };
+  const KEPT = { best: 'Best try', last: 'Last try', avg: 'Average' };
   const opts = (map, v, e) => Object.keys(map).map(k => `<option value="${k}" ${k === v ? 'selected' : ''}>${e(map[k])}</option>`).join('');
   const pct = (r, t) => (t ? Math.round(r * 100 / t) : null);
   const localInput = ms => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
@@ -82,7 +82,7 @@
       m.body.innerHTML = `<div class="wsr-tools" style="margin-top:0">${fromResults ? `<button type="button" class="btn small" data-wsr="results" data-id="${e(id)}">← All results</button>`
           : `<button type="button" class="btn small" data-wsr="results" data-id="${e(id)}">See class results</button>`}</div>
         <h3 style="margin:6px 0 2px;padding-right:70px">${e(res.student.name)}: ${e(res.worksheet.title)}</h3>
-        <div class="muted small">Score that counts: <b>${res.keptPct != null ? res.keptPct + '%' : '—'}</b> (${e(KEPT[res.worksheet.gradePolicy].toLowerCase())})</div>
+        <div class="muted small">Score kept: <b>${res.keptPct != null ? res.keptPct + '%' : '—'}</b> (${e(KEPT[res.worksheet.gradePolicy].toLowerCase())})</div>
         ${tries.length ? `<div class="wsr-tries">${tries.map((x, k) => `<button type="button" class="btn small${k === pick ? ' primary' : ''}" data-wsr="try" data-k="${k}">Try ${x.attemptNum} · ${x.scorePct}%${x.late ? ' · late' : ''}</button>`).join('')}</div>
           <div class="muted small">Turned in ${e(c.formatDateTimeShort(tries[pick].submittedAt))}${tries[pick].late ? ' (after the due date)' : ''}</div>` : '<div class="muted" style="margin:10px 0">Not turned in yet.</div>'}
         <div class="wsr-qs">${list}</div>`;
@@ -113,7 +113,7 @@
         <div class="wsr-row">
           <label>Show answers <select name="showAnswers">${opts(SHOW, w.showAnswers, e)}</select></label>
           <label>After the due date <select name="latePolicy">${opts(LATE, w.latePolicy, e)}</select></label>
-          <label>Score that counts <select name="gradePolicy">${opts(KEPT, w.gradePolicy, e)}</select></label>
+          <label>Score kept <select name="gradePolicy">${opts(KEPT, w.gradePolicy, e)}</select></label>
         </div>
         <label class="wsr-check"><input type="checkbox" name="published" ${w.published ? 'checked' : ''}> Students can see it</label>
         <div class="wsr-hint" data-wsr-hint></div>

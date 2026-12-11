@@ -335,7 +335,7 @@
       62: e(['T', 'L1', 'L2']),
       63: e(['T', 'L1', 'L2', 'S4'], [
         alt('LH Sliver Eb4', ['T', 'L1', 'L2', 'Sliv'], 'Chromatic & trill with D4'),
-        alt('1+1 Eb4', ['T', 'L1', 'R1'], 'Use with RH 1 passages; tends sharp'),
+        alt('1+1 Eb4', ['T', 'L1', 'R1'], 'Use with RH 4 passages; tends sharp'),
       ]),
       64: e(['T', 'L1']),
       65: e(['T']),
@@ -356,7 +356,7 @@
       78: { alts: [alt('Chromatic F#5 (Sliver)', ['Reg', 'T', 'L1', 'L2', 'L3', 'R1', 'RSliv'], 'RH sliver key — smooth F5–F#5–G5')] },
       82: { alts: [
         alt('LH Sliver Bb5', ['Reg', 'T', 'L1', 'L2', 'Sliv'], 'Chromatic & trill with A5'),
-        alt('1+1 Bb5', ['Reg', 'T', 'L1', 'R1'], 'Use with RH 1 passages; tends sharp'),
+        alt('1+1 Bb5', ['Reg', 'T', 'L1', 'R1'], 'Use with RH 4 passages; tends sharp'),
       ] },
     };
     for (let m = 52; m <= 65; m++) {
@@ -1292,9 +1292,9 @@
     ['LF',    'F/C',         'LH Pinky F/C',            'LH Pinky'],
     ['LFs',   'F♯/C♯',       'LH Pinky F♯/C♯',          'LH Pinky'],
     ['LCs',   'C♯/G♯',       'LH Pinky C♯/G♯',          'LH Pinky'],
-    ['R1',    '4',           'RH 1',                    'Right Hand'],
-    ['R2',    '5',           'RH 2',                    'Right Hand'],
-    ['R3',    '6',           'RH 3',                    'Right Hand'],
+    ['R1',    '4',           'RH 4',                    'Right Hand'],
+    ['R2',    '5',           'RH 5',                    'Right Hand'],
+    ['R3',    '6',           'RH 6',                    'Right Hand'],
     ['RSliv', 'B/F♯ sliver', 'RH Sliver Key (B/F♯)',              'Right Hand'],
     ['S1',    'Side 1',      'RH Side Key 1 (Top / A–B Trill)',   'RH Side Keys'],
     ['S2',    'Side 2',      'RH Side Key 2 (Side B♭)',           'RH Side Keys'],
@@ -1320,9 +1320,9 @@
     ['BbLev', 'B♭ lever', 'B♭ Side Lever (B♭ Trill)',    'Right Hand'],
     ['Tr1',   'Trill 1',  '1st Trill Key',               'Right Hand'],
     ['Tr2',   'Trill 2',  '2nd Trill Key',               'Right Hand'],
-    ['R1',    '4',        'RH 1',                        'Right Hand'],
-    ['R2',    '5',        'RH 2',                        'Right Hand'],
-    ['R3',    '6',        'RH 3',                        'Right Hand'],
+    ['R1',    '4',        'RH 4',                        'Right Hand'],
+    ['R2',    '5',        'RH 5',                        'Right Hand'],
+    ['R3',    '6',        'RH 6',                        'Right Hand'],
     ['REb',   'E♭',       'RH Pinky E♭ Key',             'Footjoint & Pinky'],
     ['RC#',   'C♯',       'Low C♯ Roller',               'Footjoint & Pinky'],
     ['RC',    'C',        'Low C Roller',                'Footjoint & Pinky'],
@@ -1343,10 +1343,10 @@
     ['LEb', 'E♭',          'LH Pinky E♭',           'LH Pinky'],
     ['LB',  'B',           'LH Pinky Low B',        'LH Pinky'],
     ['LBb', 'B♭',          'LH Pinky Low B♭',       'LH Pinky'],
-    ['R1',  '4',           'RH 1',                  'Right Hand'],
+    ['R1',  '4',           'RH 4',                  'Right Hand'],
     ['TrR', 'Trill',       'RH Trill Key',          'Right Hand'],
-    ['R2',  '5',           'RH 2',                  'Right Hand'],
-    ['R3',  '6',           'RH 3',                  'Right Hand'],
+    ['R2',  '5',           'RH 5',                  'Right Hand'],
+    ['R3',  '6',           'RH 6',                  'Right Hand'],
     ['RF',  'Side F',      'Right F Key',           'Right Hand'],
     ['REb', 'E♭',  'RH Pinky E♭',           'RH Pinky'],
     ['RC#', 'C♯',  'RH Pinky Low C♯',       'RH Pinky'],
@@ -1372,9 +1372,9 @@
     ['RE',   'E',        'RH Thumb Pancake E',   'RH Thumb'],
     ['TFs',  'Thumb F♯', 'RH Thumb F♯',          'RH Thumb'],
     ['TAb',  'Thumb A♭', 'RH Thumb A♭',          'RH Thumb'],
-    ['R1',   '4',        'RH 1',                 'Right Hand'],
-    ['R2',   '5',        'RH 2',                 'Right Hand'],
-    ['R3',   '6',        'RH 3',                 'Right Hand'],
+    ['R1',   '4',        'RH 4',                 'Right Hand'],
+    ['R2',   '5',        'RH 5',                 'Right Hand'],
+    ['R3',   '6',        'RH 6',                 'Right Hand'],
     ['RAb', 'A♭',  'RH Pinky A♭',           'Right Hand'],
     ['RF',  'F',   'RH Pinky F',            'Right Hand'],
     ['RF#', 'F♯',  'RH Pinky F♯',           'Right Hand'],
@@ -1396,9 +1396,9 @@
     ['SE',  'Side E',  'RH Side High E Key',    'RH Side Keys'],
     ['SC',  'Side C',  'Side C Key',            'RH Side Keys'],
     ['SBb', 'Side B♭', 'Side B♭ Key',           'RH Side Keys'],
-    ['R1',  '4',       'RH 1',                  'Right Hand'],
-    ['R2',  '5',       'RH 2',                  'Right Hand'],
-    ['R3',  '6',       'RH 3',                  'Right Hand'],
+    ['R1',  '4',       'RH 4',                  'Right Hand'],
+    ['R2',  '5',       'RH 5',                  'Right Hand'],
+    ['R3',  '6',       'RH 6',                  'Right Hand'],
     ['TF',  'Side F♯', 'Chromatic F♯ Key',      'Right Hand'],
     ['PF#', 'High F♯', 'High F♯ Key',           'Right Hand'],
     ['REb', 'E♭',  'RH Pinky E♭',           'Right Hand'],
@@ -1480,13 +1480,15 @@
     const f2 = set.has(prefix + '2');
     const f3 = set.has(prefix + '3');
     const tag = prefix === 'L' ? 'LH' : 'RH';
-    if (f1 && f2 && f3) return tag + ' 1–3';
-    if (f1 && f2) return tag + ' 1–2';
-    if (f2 && f3) return tag + ' 2–3';
-    if (f1 && f3) return tag + ' 1 & 3';
-    if (f1) return tag + ' 1';
-    if (f2) return tag + ' 2';
-    if (f3) return tag + ' 3';
+    // The diagrams number the right hand 4–6 (fingers counted down the instrument), so the words do too.
+    const n = k => k + (prefix === 'L' ? 0 : 3);
+    if (f1 && f2 && f3) return `${tag} ${n(1)}–${n(3)}`;
+    if (f1 && f2) return `${tag} ${n(1)}–${n(2)}`;
+    if (f2 && f3) return `${tag} ${n(2)}–${n(3)}`;
+    if (f1 && f3) return `${tag} ${n(1)} & ${n(3)}`;
+    if (f1) return `${tag} ${n(1)}`;
+    if (f2) return `${tag} ${n(2)}`;
+    if (f3) return `${tag} ${n(3)}`;
     return '';
   }
 
