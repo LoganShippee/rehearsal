@@ -1275,3 +1275,58 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
   .hw-back-btn { flex: 1 1 auto; justify-content: center; }
   .hw-back-title { min-width: 100%; order: 3; }
 }
+
+/* Slide 8: Student homework home */
+.hw-list-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.hw-streak-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 13px; font-weight: 700; }
+.hw-asgn-grid { display: flex; flex-direction: column; gap: 12px; }
+.hw-hero-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.hw-hero-grid.has-pre { grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr); align-items: stretch; }
+.hw-asgn-card.hw-next-card { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #ffffff; border: 0; border-radius: 18px; padding: 22px 24px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 26px rgba(37, 99, 235, .24); }
+.hw-next-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: rgba(255, 255, 255, .86); }
+.hw-asgn-card.hw-next-card h3 { margin: 0; font-size: 24px; line-height: 1.2; color: #ffffff; }
+.hw-next-desc { margin: 0; font-size: 15px; color: rgba(255, 255, 255, .92); }
+.hw-next-foot { margin-top: 6px; }
+.hw-btn.hw-next-btn { background: #ffffff; color: #1d4ed8; border-color: #ffffff; font-weight: 800; font-size: 15px; padding: 10px 22px; }
+.hw-btn.hw-next-btn:hover { background: #eff6ff; }
+.hw-next-meta { font-size: 13px; color: rgba(255, 255, 255, .85); margin-top: 2px; }
+
+.hw-pre-card { background: #ffffff; border: 1px solid #dce2ec; border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; height: 100%; box-sizing: border-box; }
+.hw-pre-card.is-compact { margin-bottom: 14px; height: auto; }
+.hw-pre-top { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.hw-pre-x { border: 0; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; color: #64748b; padding: 0 4px; }
+.hw-pre-meter { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.hw-pre-meter > i { display: block; height: 100%; width: 0%; background: #22c55e; transition: width 60ms linear; }
+.hw-pre-msg { margin: 0; font-size: 13px; color: #475569; }
+.hw-pre-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; }
+.hw-pre-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+
+.hw-sub-title { margin: 18px 4px 4px; font-size: 15px; font-weight: 700; color: #475569; }
+.hw-asgn-card.hw-due-row { display: flex; flex-direction: row; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; }
+.hw-due-ico { font-size: 20px; flex: 0 0 auto; }
+.hw-due-main { flex: 1 1 auto; min-width: 0; }
+.hw-due-main h3 { margin: 0; font-size: 16px; }
+.hw-due-sum { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+.hw-due-side { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.hw-due-date { font-size: 13px; color: #64748b; white-space: nowrap; }
+.hw-caught-up { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; }
+.hw-caught-up span { font-size: 13px; }
+
+.hw-practice-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
+.hw-practice-btn b { font-size: 15px; }
+.hw-practice-hint { font-size: 12px; color: #64748b; font-weight: 400; }
+.hw-practice-btn.is-closed .hw-practice-note:not([hidden]) ~ .hw-practice-hint { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  body.hw-page .hw-streak-pill { background: rgba(34, 197, 94, .18); color: #86efac; }
+  body.hw-page .hw-pre-card { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+  body.hw-page .hw-pre-meter { background: #334155; }
+  body.hw-page .hw-pre-msg, body.hw-page .hw-pre-chk, body.hw-page .hw-sub-title,
+  body.hw-page .hw-due-sum, body.hw-page .hw-due-date, body.hw-page .hw-practice-hint { color: #94a3b8; }
+  body.hw-page .hw-caught-up { background: rgba(34, 197, 94, .12); border-color: rgba(34, 197, 94, .3); color: #86efac; }
+}
+@media (max-width: 720px) {
+  .hw-hero-grid.has-pre { grid-template-columns: 1fr; }
+  .hw-asgn-card.hw-due-row { flex-wrap: wrap; }
+  .hw-due-side { width: 100%; justify-content: space-between; }
+}

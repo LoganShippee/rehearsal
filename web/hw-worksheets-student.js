@@ -112,6 +112,7 @@ async function hwWsOpen(id) {
       const r = await HW_API.submitWorksheet(id, answers);
       if (!r.ok) { say(r.error || 'Could not turn this in. Try again.'); $('#hw-ws-sheet .ws-score').textContent = ''; return; }
       hwWsForget(id);
+      window.HW_STUDENT_HOME?.recordDay();
       const s = r.submission, remaining = r.attemptsRemaining;
       if (r.worksheet) w = r.worksheet;
       const lock = remaining === 0 || !!w.closed;

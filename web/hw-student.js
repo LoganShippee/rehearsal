@@ -757,6 +757,7 @@ async function hwUploadTake(id) {
   }
   const take = HW_STATE.takes.find(t => t.id === id);
   if (!take || !HW_STATE.session) return;
+  window.HW_STUDENT_HOME?.recordDay();
   const targetAssignmentId = take.assignmentId || HW_STATE.activeAssignment?.id;
   if (!targetAssignmentId) return;
 
@@ -1047,6 +1048,7 @@ function hwActivityStart(tool, detail = '') {
   const cleanTool = String(tool || '').trim();
   const cleanDetail = String(detail || '').trim().slice(0, 80);
   if (!cleanTool || HW_STATE.previewMode || !HW_STATE.session) return;
+  window.HW_STUDENT_HOME?.recordDay();
   const tr = HW_ACTIVITY_TRACKER;
   if (tr.tool === cleanTool && tr.detail === cleanDetail) return;
   if (tr.tool) hwActivityStop();
@@ -1077,6 +1079,7 @@ function hwActivityStart(tool, detail = '') {
 }
 
 function hwCleanupMediaAndMic() {
+  window.HW_STUDENT_HOME?.stopPreMic();
   hwActivityStop();
   hwStopStudyTimer();
   if (HW_STATE.aud.recording) hwCleanupAudioOnly();
@@ -1300,12 +1303,9 @@ async function hwEnterAuthenticated(sessionPayload) {
   hwRenderAssignmentList();
   hwSetView('list');
   hwRenderGoogleLinkOffer();
-  if (!hwSyncIsDone() && !document.body.classList.contains('hw-auto-demo')) {   // the demo link skips the mic check
-    hwOpenSyncModal(true, () => { hwRetryQueuedUploads(true); hwOpenLinkedHomework(); });
-  } else {
-    hwRetryQueuedUploads(true);
-    hwOpenLinkedHomework();
-  }
+  // Nothing covers the page: the mic check lives inline on the Next up card (hw-student-home.js).
+  hwRetryQueuedUploads(true);
+  hwOpenLinkedHomework();
 }
 
 // A teacher's "Copy link" (?hw=<id>, getHomeworkLink in hw-teacher-api.js) opens that assignment or
@@ -1414,6 +1414,7 @@ async function hwHandleGoogleSignIn(chosenClassId = '', cachedIdToken = '') {
 
 async function hwSignOut() {
   hwCleanupMediaAndMic();
+  window.HW_STUDENT_HOME?.resetMicReady();
   const prevSid = HW_STATE.session?.student?.id;
   for (const url of HW_STATE.takeUrls.values()) { try { URL.revokeObjectURL(url); } catch { } }
   HW_STATE.takeUrls.clear();
@@ -1486,10 +1487,11 @@ function hwRenderAssignmentList() {
     </div>`;
 
   hwRenderPracticeButtons();
-  if (HW_STATE.session.guest) { hwGuestHomeworkCard(grid); return; }
+  if (HW_STATE.session.guest) { hwGuestHomeworkCard(grid); window.HW_STUDENT_HOME?.header(head); return; }
   if (!HW_STATE.assignments.length) {
     grid.innerHTML = HW_STATE.worksheets?.length ? '' : `<div class="hw-empty hw-empty-card">No homework right now.</div>`;
     window.hwWsAppendCards?.(grid);
+    window.HW_STUDENT_HOME?.enhance(head, grid);
     return;
   }
 
@@ -1556,6 +1558,7 @@ function hwRenderAssignmentList() {
     btn.onclick = () => hwOpenAssignment(btn.dataset.openAsgn);
   });
   window.hwWsAppendCards?.(grid);
+  window.HW_STUDENT_HOME?.enhance(head, grid);
 }
 
 // ---------- Free practice (no assignment): big buttons under the assignments.
@@ -1572,12 +1575,12 @@ function hwRenderPracticeButtons() {
   const box = $('#hw-practice');
   if (!box) return;
   box.innerHTML = `
-    <button type="button" class="hw-practice-btn" id="hw-practice-sr">Sight reading</button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-band">Scales</button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-vocab">Vocab games</button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-rush">Rhythm Rush</button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-rocket">Solfege Rocket</button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-tracks">Practice tracks</button>`;
+    <button type="button" class="hw-practice-btn" id="hw-practice-sr"><b>Sight reading</b><span class="hw-practice-hint">Read new music and hear it back.</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-band"><b>Scales</b><span class="hw-practice-hint">Play scales with a guide.</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-vocab"><b>Vocab games</b><span class="hw-practice-hint">Quick music word games.</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-rush"><b>Rhythm Rush</b><span class="hw-practice-hint">Tap rhythms to the beat.</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-rocket"><b>Solfege Rocket</b><span class="hw-practice-hint">Sing the right note to fly.</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-tracks"><b>Practice tracks</b><span class="hw-practice-hint">Play along with shared music.</span></button>`;
   $('#hw-practice-sr').onclick = () => hwOpenFreePractice('rhythm');
   $('#hw-practice-band').onclick = () => hwOpenBandScales();
   $('#hw-practice-vocab').onclick = () => hwOpenVocabGames();
