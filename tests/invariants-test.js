@@ -70,6 +70,7 @@ const jsFiles = [
   'web/hw-game-hours.js',
   'web/hw-activity.js',
   'web/hw-teacher-nav.js',
+  'web/hw-teacher-drag.js',
   'web/hw-teacher-asgn.js',
   'web/hw-teacher.js',
   'web/hw-student-home.js',

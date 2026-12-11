@@ -183,7 +183,17 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   await root.locator('.hwt-subtab[data-subtab="setup"]').click();
   const stuNames = () => root.locator('.hwt-stu-tbl tbody tr:not(.hwt-test-row) td:first-child b, .hwt-stu-tbl tbody tr:not(.hwt-test-row) td:first-child div[style*="600"]').allInnerTexts();
   const order0 = await stuNames();
-  await root.locator('[data-hwt="move-student"][data-dir="down"]').first().click();
+  // Drag the first student below the second by their ⋮⋮ handle (the same events a real drag sends).
+  await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#hw-teacher-root tr[data-stu-id]')];
+    const dt = new DataTransfer();
+    const fire = (el, type, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+    const target = rows[1].getBoundingClientRect();
+    fire(rows[0].querySelector('.hwt-drag'), 'dragstart', 0);
+    fire(rows[1], 'dragover', target.bottom - 2);
+    fire(rows[1], 'drop', target.bottom - 2);
+    fire(rows[0].querySelector('.hwt-drag'), 'dragend', 0);
+  });
   await page.waitForTimeout(500);
   const order1 = await stuNames();
   assert.equal(order1[1], order0[0], 'Moving a student down should swap them with the next one');

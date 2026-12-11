@@ -1516,6 +1516,15 @@
 .hwt-view.on { color: var(--e-text); background: var(--e-card, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .hwt-view:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
 
+/* Roster drag handle: the row fades while moving and a blue line shows where it will land */
+.hwt-drag { cursor: grab; color: var(--e-muted); font-size: 16px; letter-spacing: -2px; padding: 6px 4px; user-select: none; touch-action: none; flex: none; border-radius: 4px; }
+.hwt-drag:active { cursor: grabbing; }
+.hwt-drag:hover { color: var(--e-text); }
+.hwt-drag:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.hwt-stu-tbl tr.hwt-dragging { opacity: .45; }
+.hwt-stu-tbl tr.drop-top > td { box-shadow: inset 0 3px 0 var(--e-accent); }
+.hwt-stu-tbl tr.drop-bottom > td { box-shadow: inset 0 -3px 0 var(--e-accent); }
+
 /* Grid key */
 .hwt-gb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; }
 .hwt-gb-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; border: 1px solid; }

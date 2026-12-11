@@ -1285,7 +1285,7 @@
               </label>
               <label class="small muted" title="The grid, exports and every other list follow this order.">Order
                 <select data-hwt-change="sort-students" ${writable && movableStudents().length > 1 ? '' : 'disabled'}>
-                  ${[['first', 'First name A–Z'], ['last', 'Last name A–Z'], ['custom', 'My own order (use ▲ ▼)']].map(([v, l]) =>
+                  ${[['first', 'First name A–Z'], ['last', 'Last name A–Z'], ['custom', 'My own order (drag ⋮⋮)']].map(([v, l]) =>
                     `<option value="${v}" ${studentOrderMode() === v ? 'selected' : ''}>${l}</option>`).join('')}
                 </select>
               </label>
@@ -1463,18 +1463,27 @@
       renderAll();
     }
   }
-  function studentSlot(st) {
-    const list = movableStudents();
-    const i = list.findIndex(s => s.id === st.id);
-    return i < 0 ? null : { first: i === 0, last: i === list.length - 1 };
-  }
+  const studentSlot = st => movableStudents().some(s => s.id === st.id);
+  // The ⋮⋮ handle: drag it with the mouse, or focus it and press Up or Down.
   function studentMoveHTML(st, slot, writable) {
     if (!slot) return '';
-    const n = escHtml(st.displayName);
-    return `<span class="hwt-reorder">
-      <button type="button" class="hwt-reorder-btn" data-hwt="move-student" data-dir="up" data-id="${escHtml(st.id)}" title="Move up" aria-label="Move ${n} up"${slot.first || !writable ? ' disabled' : ''}>▲</button>
-      <button type="button" class="hwt-reorder-btn" data-hwt="move-student" data-dir="down" data-id="${escHtml(st.id)}" title="Move down" aria-label="Move ${n} down"${slot.last || !writable ? ' disabled' : ''}>▼</button>
-    </span>`;
+    return `<span class="hwt-drag" ${writable ? 'draggable="true" tabindex="0"' : ''} role="button" title="Drag to change the order (or press Up and Down)" aria-label="Move ${escHtml(st.displayName)}. Press Up or Down to change the order.">⋮⋮</span>`;
+  }
+  // Drop one student before or after another, then save.
+  async function moveStudentTo(fromId, toId, after) {
+    const list = movableStudents();
+    const from = list.findIndex(s => s.id === fromId);
+    if (from < 0 || !list.some(s => s.id === toId)) return;
+    const [moved] = list.splice(from, 1);
+    list.splice(list.findIndex(s => s.id === toId) + (after ? 1 : 0), 0, moved);
+    await saveStudentOrder(list);
+  }
+  async function stepStudent(id, dir) {
+    const list = movableStudents();
+    const i = list.findIndex(s => s.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    await moveStudentTo(id, list[j].id, dir > 0);
   }
 
   function renderStudentRowHTML(st, writable, online, slot = null) {
@@ -1507,7 +1516,7 @@
     if (st.archivedAt) badges.push(`<span class="hwt-pill muted">Archived</span>`);
 
     return `
-      <tr>
+      <tr ${slot ? `data-stu-id="${escHtml(st.id)}"` : ''}>
         <td>
           <div class="row" style="gap:8px;flex-wrap:nowrap">
             ${studentMoveHTML(st, slot, writable)}
@@ -2705,6 +2714,7 @@
     el.addEventListener('input', handleInput);
     el.addEventListener('keydown', handleRootKeydown);
     el.addEventListener('keyup', stopTypingLeak);
+    window.HWT_DRAG?.bind(el, { move: moveStudentTo, step: stepStudent });
   }
 
   function bindModalEvents(el) {
@@ -3162,16 +3172,6 @@
           await loadClassesAndActiveData();
           renderAll();
         }
-        break;
-      }
-      case 'move-student': {
-        // The order is saved for the class, so the grid, exports, activity and worksheet results all follow it.
-        const list = movableStudents();
-        const from = list.findIndex(s => s.id === btn.dataset.id);
-        const to = from + (btn.dataset.dir === 'up' ? -1 : 1);
-        if (from < 0 || to < 0 || to >= list.length) break;
-        [list[from], list[to]] = [list[to], list[from]];
-        await saveStudentOrder(list);
         break;
       }
       case 'select-class':
