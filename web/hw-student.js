@@ -942,6 +942,9 @@ function hwRenderHeaderChips() {
     }
   }
 
+  const refreshBtn = $('#hw-refresh-btn');   // only on the list: refreshing mid-recording would throw the take away
+  if (refreshBtn) refreshBtn.hidden = !(loggedIn && !preview && HW_STATE.view === 'list');
+
   const syncBtn = $('#hw-sync-btn');
   if (syncBtn) {
     syncBtn.hidden = !(loggedIn || preview);
@@ -1409,6 +1412,26 @@ async function hwSignOut() {
 }
 
 // ---------- My Assignments List
+// The Refresh button: pull the newest homework, worksheets, practice tracks and class boards without signing out.
+async function hwHandleRefresh() {
+  const btn = $('#hw-refresh-btn');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Refreshing…';
+  try {
+    await hwRefreshAssignments();
+    if (!HW_STATE.session || HW_STATE.view !== 'list') return;   // signed out meanwhile, or moved on
+    window.HW_BOARD?.refresh?.();
+    hwRenderAssignmentList();
+    toast('Up to date.');
+  } catch {
+    toast('Could not refresh. Check your connection.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Refresh';
+  }
+}
+
 async function hwRefreshAssignments() {
   if (!HW_STATE.session) return;
   if (HW_STATE.session.guest) {   // Class Code guests (hw-guest.js) only get practice tracks, never homework
@@ -3001,6 +3024,7 @@ async function hwBoot() {
   };
   $('#hw-google-btn').onclick = () => hwHandleGoogleSignIn();
   $('#hw-signout-btn').onclick = hwSignOut;
+  $('#hw-refresh-btn').onclick = hwHandleRefresh;
   $('#hw-sync-btn').onclick = () => hwOpenSyncModal(false);
   $('#hw-retry-all').onclick = () => hwRetryQueuedUploads(false);
   $('#hw-back-list').onclick = async () => {

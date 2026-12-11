@@ -216,5 +216,8 @@
     if (tch.classId && !tch.lb) loadTeacher();
   }
 
-  window.HW_BOARD = { teacherHTML, bindTeacher, mountStudent, call };
+  // The student's Refresh button: forget the age of the card so the next paint fetches fresh points.
+  const refresh = () => { stu.loaded = 0; };
+
+  window.HW_BOARD = { teacherHTML, bindTeacher, mountStudent, call, refresh };
 })();
