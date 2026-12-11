@@ -786,7 +786,18 @@
       return;
     }
 
+    // Rebuilding the page empties it for an instant, which makes the scroll position jump ("bounce").
+    // Hold the page height and put every scroll position back, so an edit leaves you where you were.
+    const keep = [];
+    for (let n = root; n; n = n.parentElement) if (n.scrollTop) keep.push([n, n.scrollTop]);
+    const winY = window.scrollY, h = root.offsetHeight;
+    if (h) root.style.minHeight = h + 'px';
     root.innerHTML = renderWorkspaceHTML();
+    keep.forEach(([n, y]) => { n.scrollTop = y; });
+    if (winY) window.scrollTo(0, winY);
+    // Let parts that fill in a moment later (like the devices list) arrive before the page may shrink.
+    clearTimeout(root.__hwtHold);
+    root.__hwtHold = setTimeout(() => { root.style.minHeight = ''; }, 800);
     if (S_STATE.subTab === 'activity') ensureActivityEventsBound(root);
     if (S_STATE.subTab === 'board') window.HW_BOARD?.bindTeacher(root, boardCtx());
   }
