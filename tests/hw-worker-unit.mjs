@@ -1813,6 +1813,72 @@ async function main() {
     assertEq(lastStatus, 429, 'One connection is stopped after too many new devices');
   }
 
+  // --- Class order: a teacher saves their own order; only their own classes count
+  {
+    const writes = [];
+    const mine = ['cls_a', 'cls_b', 'cls_c'];
+    const env = {
+      DB: {
+        prepare(sql) {
+          let p = [];
+          const stmt = {
+            bind(...a) { p = a; return stmt; },
+            async all() { return { results: mine.map(id => ({ id })) }; },
+            _run() { writes.push({ sql, p }); },
+          };
+          return stmt;
+        },
+        async batch(list) { for (const s of list) s._run(); },
+      },
+      APP_ORIGINS: '*',
+    };
+    const put = ids => classesMod.handleReorderClasses(
+      new Request('https://x.test/api/classes/order', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids }) }),
+      env, { teacher: { id: 't1' } });
+    const ok = await put(['cls_c', 'cls_a', 'cls_b']);
+    assertEq(ok.status, 200, 'Saving a class order works');
+    assertEq(writes.map(w => `${w.p[1]}=${w.p[0]}`).join(','), 'cls_c=0,cls_a=1,cls_b=2', 'Each class gets its place in the order');
+    assert(writes.every(w => w.p[2] === 't1'), 'Every update is limited to this teacher');
+    writes.length = 0;
+    assertEq((await put(['cls_a', 'cls_zzz'])).status, 404, 'Another teacher\'s class can not be ordered');
+    assertEq((await put(['cls_a', 'cls_a'])).status, 400, 'The same class twice is refused');
+    assertEq((await put([])).status, 400, 'An empty order is refused');
+    assertEq(writes.length, 0, 'A refused order writes nothing');
+  }
+
+  // --- Student order: saved per class; only students of that class count
+  {
+    const so = await import('../tools/hw-worker/src/student-order.js');
+    const writes = [];
+    const inClass = ['stu_a', 'stu_b', 'stu_c'];
+    const env = {
+      DB: {
+        prepare(sql) {
+          let p = [];
+          const stmt = {
+            bind(...a) { p = a; return stmt; },
+            async first() { return { id: 'cls_1', teacher_id: 't1' }; },
+            async all() { return { results: inClass.map(id => ({ id })) }; },
+            _run() { writes.push({ sql, p }); },
+          };
+          return stmt;
+        },
+        async batch(list) { for (const s of list) s._run(); },
+      },
+      APP_ORIGINS: '*',
+    };
+    const put = ids => so.handleReorderStudents(
+      new Request('https://x.test/api/classes/cls_1/students/order', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids }) }),
+      env, { teacher: { id: 't1' } }, 'cls_1');
+    assertEq((await put(['stu_c', 'stu_a', 'stu_b'])).status, 200, 'Saving a student order works');
+    assertEq(writes.map(w => `${w.p[1]}=${w.p[0]}`).join(','), 'stu_c=0,stu_a=1,stu_b=2', 'Each student gets a place');
+    assert(writes.every(w => w.p[2] === 'cls_1'), 'Every update is limited to this class');
+    writes.length = 0;
+    assertEq((await put(['stu_a', 'stu_other'])).status, 404, 'A student from another class can not be ordered');
+    assertEq((await put(['stu_a', 'stu_a'])).status, 400, 'The same student twice is refused');
+    assertEq(writes.length, 0, 'A refused order writes nothing');
+  }
+
   // --- Game hours: what a teacher may save, and what students get back
   {
     const gh = await import('../tools/hw-worker/src/game-hours.js');

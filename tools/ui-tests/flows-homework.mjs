@@ -62,8 +62,8 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   assert.match(await root.locator('.hwt-start li.next').innerText(), /first homework turned in/i, 'Last step should be next');
 
   // The worksheet is listed with "Turned in: 0 of 1" and a Copy link.
-  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
-  const ws = root.locator('.hwt-ws-card');
+  await root.locator('[data-hwt="subtab"][data-subtab="worksheets"]').click();
+  const ws = root.locator('.hwt-ws-card').first();
   await ws.waitFor();
   assert.match(await ws.innerText(), /Treble clef note names[\s\S]*Turned in: 0 of 1/, 'Assigned worksheet should be listed with its count');
   await catchCopies(page);
@@ -99,12 +99,23 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await dismissModals(page);
   const root = await openTeacherHomework(page);
 
-  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
-  const card = root.locator('.hwt-asgn-card', { has: page.locator('[data-hwt="asgn-missing"]') }).first();
-  await card.waitFor();
-  const meta = await card.locator('.hwt-asgn-meta').innerText();
-  const m = /Turned in: (\d+) of (\d+)/.exec(meta);
-  assert.ok(m && Number(m[1]) < Number(m[2]), `Expected "Turned in: X of N" with some missing, got: ${meta}`);
+  // The Assignments tab opens on the whole-class grid; the list is one click away.
+  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  await root.locator('.hwt-view.on[data-subtab="gradebook"]').waitFor();
+  await root.locator('.hwt-view[data-subtab="assignments"]').click();
+  // The list is on the left; the chosen assignment is on the right. Pick the first one with someone missing.
+  const card = root.locator('.hwt-adetail');
+  const rows = root.locator('.hwt-arow');
+  await rows.first().waitFor();
+  let found = false;
+  for (let i = 0, n = await rows.count(); i < n && !found; i++) {
+    await rows.nth(i).click();
+    found = (await card.locator('[data-hwt="asgn-missing"]').count()) > 0;
+  }
+  assert.ok(found, 'Expected an assignment with students who have not turned it in');
+  const meta = await card.locator('.hwt-adetail-stats').innerText();
+  const m = /(\d+) of (\d+) turned in/.exec(meta);
+  assert.ok(m && Number(m[1]) < Number(m[2]), `Expected "X of N turned in" with some missing, got: ${meta}`);
   const missing = Number(m[2]) - Number(m[1]);
   const title = (await card.locator('h3').innerText()).trim();
 
@@ -119,12 +130,12 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   // Who hasn't? → Gradebook for this assignment, showing only those students.
   await card.locator('.hwt-more summary').click();
   await card.locator('[data-hwt="asgn-missing"]').click();
-  await root.locator('.hwt-subtab.on[data-subtab="gradebook"]').waitFor();
+  await root.locator('.hwt-view.on[data-subtab="gradebook"]').waitFor();
   assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'missing', 'Gradebook should filter to missing');
   await page.waitForTimeout(300);
   assert.equal(await root.locator('table tbody tr').count(), missing, `Gradebook should list the ${missing} students who haven't turned it in`);
   // "Review Submissions" afterwards shows everyone again.
-  await root.locator('[data-hwt="subtab"][data-subtab="assignments"]').click();
+  await root.locator('.hwt-view[data-subtab="assignments"]').click();
   await card.locator('[data-hwt="review-asgn"]').click();
   assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'all', 'Review Submissions should not keep the missing filter');
   await ctx.close();

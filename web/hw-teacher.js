@@ -18,8 +18,8 @@
     error: '',
     me: null,
     capabilities: { googleSignInEnabled: false, billingEnabled: false },
-    subTab: 'week', // 'week' | 'assignments' | 'gradebook' | 'classes' | 'activity'
-    panel: '',      // '' | 'class-settings' | 'account'
+    subTab: 'gradebook', // 'gradebook' (the Assignments landing page) | 'assignments' | 'allclasses' | 'worksheets' | 'activity' | 'board' | 'setup'
+    panel: '',      // '' | 'account'
 
     classes: [],
     showArchivedClasses: false,
@@ -32,6 +32,9 @@
 
     assignments: [],
     showArchivedAssignments: false,
+    asgnSel: '', asgnOpen: false,      // Assignments page: the chosen row, and (on narrow screens) whether its detail is showing
+    allOpen: new Set(), allData: {},   // "All classes" view: which classes are open, and the assignments fetched for each
+    gbBack: '',                        // set when the grid was opened from a button on another page; shows the Back button
 
     practiceTracks: [],   // free-practice files shared with the selected class
     worksheets: [],       // theory worksheets assigned to the selected class (see hw-worksheets-teacher.js)
@@ -300,6 +303,13 @@
     }
   }
 
+  // The plan pill is only worth a spot next to the main buttons when it needs the teacher's eye.
+  function planNeedsAttention(plan, badge) {
+    if (plan?.beta) return false;
+    if (plan?.status === 'trialing') return Number(plan.daysLeft ?? 0) <= 7;
+    return badge.cls === 'warn' || badge.cls === 'danger' || badge.cls === 'muted';
+  }
+
   function compactPlanLabel(plan, badge) {
     if (plan?.beta) return 'Beta';
     if (plan?.status === 'trialing') {
@@ -428,8 +438,10 @@
 
     if (meRes.capabilities) S_STATE.capabilities = meRes.capabilities;
     S_STATE.me = meRes;
-    if (!preserveTab && !S_STATE.subTab) S_STATE.subTab = 'week';
+    if (!preserveTab && !S_STATE.subTab) S_STATE.subTab = 'gradebook';
     await loadClassesAndActiveData();
+    // A teacher with no class yet starts on Class setup, where the first class is made.
+    if (!S_STATE.classes.length && !preserveTab) S_STATE.subTab = 'setup';
     S_STATE.loading = false;
     S_STATE.initialized = true;
     renderAll();
@@ -761,6 +773,9 @@
       return;
     }
 
+    // With no class yet, every page but Class setup would be empty: show Class setup, where the first class is made.
+    if (S_STATE.initialized && !S_STATE.classes.length && !['setup', 'account'].includes(S_STATE.subTab)) S_STATE.subTab = 'setup';
+
     if (S_STATE.loading && !S_STATE.me) {
       root.innerHTML = `<div class="card"><div class="empty">Loading Online Homework…</div></div>`;
       return;
@@ -926,14 +941,12 @@
                 ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
               </select>
             ` : `<h2 style="margin:0;font-size:17px">Online Homework</h2>`}
-            ${cls ? `<button type="button" class="hwt-join-chip" data-hwt="project-big" title="Show Join Code big on screen">Join code <code>${escHtml(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
             ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
             ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
           </div>
         </div>
         <div class="hwt-header-actions">
-          <button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>
-          ${cls ? `<button type="button" class="btn small" data-hwt="toggle-class-settings">Class settings</button>` : ''}
+          ${planNeedsAttention(plan, badge) ? `<button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>` : ''}
           <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>
           <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${escHtml((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${escHtml(teacherInitials(teacher))}</button>
         </div>
@@ -944,41 +957,33 @@
       ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
       ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${escHtml(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
 
-      <nav class="hwt-subtabs" role="tablist">
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'week' ? 'on' : ''}" data-hwt="subtab" data-subtab="week">This week</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'assignments' ? 'on' : ''}" data-hwt="subtab" data-subtab="assignments">Assignments</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'gradebook' ? 'on' : ''}" data-hwt="subtab" data-subtab="gradebook">Grades</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'classes' ? 'on' : ''}" data-hwt="subtab" data-subtab="classes">Students</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'activity' ? 'on' : ''}" data-hwt="subtab" data-subtab="activity">Activity</button>
-        <button type="button" class="hwt-subtab ${S_STATE.subTab === 'board' ? 'on' : ''}" data-hwt="subtab" data-subtab="board">Leaderboard</button>
-      </nav>
+      ${window.HWT_NAV.tabsHTML(S_STATE.subTab)}
+      ${window.HWT_NAV.viewSwitchHTML(S_STATE.subTab)}
 
       ${renderActiveSubTabHTML()}
       ${renderSidePanelHTML()}
     `;
   }
 
-  function renderSidePanelHTML() {
-    if (!S_STATE.panel) return '';
-    if (S_STATE.panel === 'class-settings') {
-      const cls = getSelectedClass();
-      if (!cls) return '';
-      const api = API();
-      const writable = canWrite();
-      const online = canDeleteOrExport();
-      const joinCodeFmt = formatCodeDisplay(cls.joinCode);
-      const portalUrl = api.getStudentPortalUrl(cls.joinCode);
-      return `
-        <div class="hwt-panel-backdrop" role="dialog" aria-modal="true" aria-label="Class settings">
-          <div class="hwt-panel-sheet">
-            <div class="hwt-panel-head">
-              <div>
-                <h2 style="margin:0;font-size:17px">Class settings</h2>
-                <div class="small muted">${escHtml(cls.name)}</div>
-              </div>
-              <button type="button" class="btn small" data-hwt="close-panel">Close</button>
-            </div>
-            <div class="hwt-panel-body">
+  // The Class setup page: first-day steps and the class list, then join and sign-in rules, with archive and delete last.
+  function renderClassSetupHTML() {
+    const cls = getSelectedClass();
+    if (!cls) return renderClassesSubTabHTML();   // no class yet: the "Get started" card and the class list
+    const api = API();
+    const writable = canWrite();
+    const online = canDeleteOrExport();
+    const joinCodeFmt = formatCodeDisplay(cls.joinCode);
+    const portalUrl = api.getStudentPortalUrl(cls.joinCode);
+    return `
+        <div class="hwt-setup-head">
+          <div><h2 style="margin:0;font-size:19px">Class setup</h2><div class="small muted">${escHtml(cls.name)}</div></div>
+        </div>
+        <div class="hwt-split">
+          <aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>
+          <div class="hwt-main">
+            ${window.HWT_NAV.checklistHTML({ escHtml, studentCount: Number(cls.studentCount || 0), joinCode: joinCodeFmt })}
+            <h2 class="hwt-sect" id="hwt-join-card">Joining and sign-in</h2>
+            <div class="card">
               <div class="hwt-joincode-card">
                 <div style="display:flex;flex-direction:column;gap:6px">
                   <div class="row">
@@ -989,7 +994,7 @@
                   <div class="row" style="margin-top:4px">
                     <span class="hwt-joincode-big">${escHtml(joinCodeFmt)}</span>
                     <div style="display:flex;flex-direction:column;gap:4px">
-                      <span class="small muted">Class join code</span>
+                      <span class="small muted">Class Code</span>
                       <a class="small" href="${escHtml(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${escHtml(joinCodeFmt)}) ↗</a>
                     </div>
                   </div>
@@ -1005,21 +1010,27 @@
                 <div class="hwt-devices" data-hwt-devices="${escHtml(cls.id)}"></div>
                 ${renderGameHoursHTML(cls)}
               </div>
-              <div class="hwt-danger-bar">
-                <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
-                <div class="row">
-                  <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign out all students</button>
-                  ${cls.archivedAt
-                    ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore class</button>`
-                    : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive class</button>`}
-                  <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete class forever</button>
-                </div>
+            </div>
+            <h2 class="hwt-sect">Students</h2>
+            ${renderClassesSubTabHTML()}
+            <h2 class="hwt-sect">Archive or delete</h2>
+            <div class="hwt-danger-bar">
+              <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
+              <div class="row">
+                <button type="button" class="btn small" data-hwt="revoke-class-sessions" ${online ? '' : 'disabled'}>Sign out all students</button>
+                ${cls.archivedAt
+                  ? `<button type="button" class="btn small" data-hwt="restore-class" ${writable ? '' : 'disabled'}>Restore class</button>`
+                  : `<button type="button" class="btn small" data-hwt="archive-class" ${online ? '' : 'disabled'}>Archive class</button>`}
+                <button type="button" class="btn small danger" data-hwt="delete-class" ${online ? '' : 'disabled'}>Delete class forever</button>
               </div>
             </div>
           </div>
         </div>
-      `;
-    }
+    `;
+  }
+
+  function renderSidePanelHTML() {
+    if (!S_STATE.panel) return '';
     if (S_STATE.panel === 'account') {
       const teacher = S_STATE.me?.teacher || {};
       return `
@@ -1090,34 +1101,19 @@
 
   function renderActiveSubTabHTML() {
     switch (S_STATE.subTab) {
-      case 'week': return renderWeekSubTabHTML();
-      case 'classes': return renderClassesSubTabHTML();
       case 'assignments': return renderAssignmentsSubTabHTML();
+      case 'worksheets': return renderWorksheetsSubTabHTML();
+      case 'allclasses': return window.HWT_ASGN.allClassesHTML({
+        classes: S_STATE.classes, open: S_STATE.allOpen, data: S_STATE.allData, selectedId: S_STATE.selectedClassId,
+        escHtml, typeLabel, formatDateTimeShort,
+      });
+      case 'setup': return renderClassSetupHTML();
       case 'gradebook': return renderGradebookSubTabHTML();
       case 'activity': return renderActivitySubTabHTML();
       case 'board': return window.HW_BOARD ? window.HW_BOARD.teacherHTML(boardCtx()) : '';
       case 'account': return renderAccountSubTabHTML();
-      default: return renderWeekSubTabHTML();
+      default: return renderGradebookSubTabHTML();
     }
-  }
-
-  function renderWeekSubTabHTML() {
-    if (!window.HWT_WEEK) return renderClassesSubTabHTML();
-    return window.HWT_WEEK.renderHTML({
-      S_STATE,
-      cls: getSelectedClass(),
-      writable: canWrite(),
-      online: canDeleteOrExport(),
-      escHtml,
-      formatDateShort,
-      formatDateTimeShort,
-      typeLabel,
-      cellNeedsReview,
-      getReviewQueueItems,
-      renderAssignmentCardHTML,
-      renderNewClassFormHTML,
-      realStudents,
-    });
   }
 
   function renderNewClassFormHTML() {
@@ -1154,15 +1150,11 @@
   }
 
   // ---------- Sub-tab 1: Classes & Roster
-  function renderClassesSubTabHTML() {
-    const cls = getSelectedClass();
-    const localClasses = getLocalClasses();
+  // The class list with its "+ New Class" form. Lives on the Class setup page, and on Students only before a first class exists.
+  function renderClassListCardHTML() {
     const cf = S_STATE.classForm;
     const writable = canWrite();
-    const online = canDeleteOrExport();
-
-    const sidebarHTML = `
-      <aside class="hwt-sidebar">
+    return `
         <div class="card">
           <div class="card-head">
             <h3>Classes</h3>
@@ -1178,32 +1170,44 @@
           </label>
 
           <div class="list">
-            ${S_STATE.classes.length ? S_STATE.classes.map(c => `
+            ${S_STATE.classes.length ? S_STATE.classes.map((c, i, all) => `
               <div class="list-item ${c.id === S_STATE.selectedClassId ? 'on' : ''}" data-hwt="select-class" data-id="${escHtml(c.id)}">
                 <span class="grow" style="min-width:0">
                   <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(c.name)}</div>
                   <div class="small muted">Code: <code>${escHtml(formatCodeDisplay(c.joinCode))}</code> · ${Number(c.studentCount || 0)} stu</div>
                 </span>
                 ${c.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : (c.locked ? `<span class="hwt-pill warn">Locked</span>` : '')}
+                ${all.length > 1 ? `<span class="hwt-reorder">
+                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="up" data-id="${escHtml(c.id)}" title="Move this class up" aria-label="Move ${escHtml(c.name)} up"${i === 0 ? ' disabled' : ''}>▲</button>
+                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="down" data-id="${escHtml(c.id)}" title="Move this class down" aria-label="Move ${escHtml(c.name)} down"${i === all.length - 1 ? ' disabled' : ''}>▼</button>
+                </span>` : ''}
               </div>
             `).join('') : '<div class="empty">No online classes yet. Click "+ New Class" to create one.</div>'}
           </div>
         </div>
-      </aside>
     `;
+  }
+
+  function renderClassesSubTabHTML() {
+    const cls = getSelectedClass();
+    const localClasses = getLocalClasses();
+    const writable = canWrite();
+    const online = canDeleteOrExport();
+    const sidebarHTML = `<aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>`;
 
     if (!cls) {
       return `
         <div class="hwt-split">
           ${sidebarHTML}
           <div class="hwt-main">
+            <div class="hwt-banner hwt-no-class">Make your first class to unlock Assignments, Worksheets and Activity.</div>
             <div class="card">
               <h2 style="margin-top:0">Get Started in 3 Easy Steps</h2>
               <p class="desc">Set up your first Online Homework class in under 2 minutes — students sign in with simple 6-character codes (no student email addresses required).</p>
               <ol style="margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13.5px">
                 <li><strong>Create a class</strong> (or copy the roster from one of your Rehearsal classroom periods).</li>
                 <li><strong>Add students &amp; print Student Code slips</strong> so everyone has their 6-character sign-in code.</li>
-                <li><strong>Assign Sight Reading, Score Practice, or Audio Check-Ins</strong> and listen to recordings in the Gradebook.</li>
+                <li><strong>Assign Sight Reading, Score Practice, or Audio Check-Ins</strong> and listen to recordings in the Assignments grid.</li>
               </ol>
               <div class="row">
                 <button type="button" class="btn primary" data-hwt="toggle-new-class" ${writable ? '' : 'disabled'}>+ Create Your First Class</button>
@@ -1219,8 +1223,7 @@
     const joinCodeFmt = formatCodeDisplay(cls.joinCode);
 
     return `
-      <div class="hwt-split">
-        ${sidebarHTML}
+      <div class="hwt-split one">
         <div class="hwt-main">
           <div class="card">
             <div class="card-head">
@@ -1280,6 +1283,12 @@
                 <input type="checkbox" data-hwt-change="toggle-show-codes" ${S_STATE.showCodes ? 'checked' : ''}>
                 Show codes
               </label>
+              <label class="small muted" title="The grid, exports and every other list follow this order.">Order
+                <select data-hwt-change="sort-students" ${writable && movableStudents().length > 1 ? '' : 'disabled'}>
+                  ${[['first', 'First name A–Z'], ['last', 'Last name A–Z'], ['custom', 'My own order (use ▲ ▼)']].map(([v, l]) =>
+                    `<option value="${v}" ${studentOrderMode() === v ? 'selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </label>
               <label class="chk">
                 <input type="checkbox" data-hwt-change="toggle-archived-students" ${S_STATE.showArchivedStudents ? 'checked' : ''}>
                 Show archived students
@@ -1295,13 +1304,13 @@
                       <th>Part</th>
                       <th>Sign-In</th>
                       <th>Code</th>
-                      <th>Takes</th>
+                      <th>Tries</th>
                       <th>Last active</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${S_STATE.students.map(st => renderStudentRowHTML(st, writable, online)).join('')}
+                    ${S_STATE.students.map(st => renderStudentRowHTML(st, writable, online, studentSlot(st))).join('')}
                   </tbody>
                 </table>
               </div>
@@ -1425,7 +1434,50 @@
     return '<span class="small muted" title="This code was made before codes could be viewed. New Code makes one you can see.">Not on file · use New Code</span>';
   }
 
-  function renderStudentRowHTML(st, writable, online) {
+  // The students that can be moved (everyone but the Test Student and archived ones), in their saved order.
+  const movableStudents = () => S_STATE.students.filter(s => !s.isTest && !s.archivedAt);
+  // A to Z by first name, or by last name (the last word of the name). The saved order is what every list follows.
+  const lastWord = n => String(n || '').trim().split(/\s+/).pop().toLowerCase();
+  const STUDENT_SORTS = {
+    first: (a, b) => String(a.displayName).toLowerCase().localeCompare(String(b.displayName).toLowerCase()),
+    last: (a, b) => lastWord(a.displayName).localeCompare(lastWord(b.displayName)) || STUDENT_SORTS.first(a, b),
+  };
+  // Which choice the dropdown shows: whichever sort the roster already matches, otherwise "my own order".
+  function studentOrderMode() {
+    const ids = movableStudents().map(s => s.id).join();
+    for (const k of ['first', 'last']) if (movableStudents().sort(STUDENT_SORTS[k]).map(s => s.id).join() === ids) return k;
+    return 'custom';
+  }
+  async function saveStudentOrder(list) {
+    if (S_STATE.orderSaving) return;   // one save at a time, so quick clicks can't cross each other
+    S_STATE.orderSaving = true;
+    try {
+      const rest = S_STATE.students.filter(s => !list.includes(s));
+      S_STATE.students = [...rest.filter(s => s.isTest), ...list, ...rest.filter(s => !s.isTest)];
+      renderAll();
+      const saved = await API().reorderStudents(S_STATE.selectedClassId, list.map(s => s.id));
+      if (!saved?.ok) showToast(saved?.error || 'Could not save the new order.');
+      await loadClassDetails(S_STATE.selectedClassId);
+    } finally {
+      S_STATE.orderSaving = false;
+      renderAll();
+    }
+  }
+  function studentSlot(st) {
+    const list = movableStudents();
+    const i = list.findIndex(s => s.id === st.id);
+    return i < 0 ? null : { first: i === 0, last: i === list.length - 1 };
+  }
+  function studentMoveHTML(st, slot, writable) {
+    if (!slot) return '';
+    const n = escHtml(st.displayName);
+    return `<span class="hwt-reorder">
+      <button type="button" class="hwt-reorder-btn" data-hwt="move-student" data-dir="up" data-id="${escHtml(st.id)}" title="Move up" aria-label="Move ${n} up"${slot.first || !writable ? ' disabled' : ''}>▲</button>
+      <button type="button" class="hwt-reorder-btn" data-hwt="move-student" data-dir="down" data-id="${escHtml(st.id)}" title="Move down" aria-label="Move ${n} down"${slot.last || !writable ? ' disabled' : ''}>▼</button>
+    </span>`;
+  }
+
+  function renderStudentRowHTML(st, writable, online, slot = null) {
     // The built-in Test Student: a purple row, no sign-in code, no edit/delete/archive.
     if (st.isTest) {
       return `
@@ -1457,8 +1509,13 @@
     return `
       <tr>
         <td>
-          <div style="font-weight:600">${escHtml(st.displayName)}</div>
-          ${st.email ? `<div class="small muted">${escHtml(st.email)}</div>` : ''}
+          <div class="row" style="gap:8px;flex-wrap:nowrap">
+            ${studentMoveHTML(st, slot, writable)}
+            <div>
+              <div style="font-weight:600">${escHtml(st.displayName)}</div>
+              ${st.email ? `<div class="small muted">${escHtml(st.email)}</div>` : ''}
+            </div>
+          </div>
         </td>
         <td>${st.part ? escHtml(st.part) : '<span class="muted">—</span>'}</td>
         <td><div class="row" style="gap:4px">${badges.join('') || '<span class="muted">—</span>'}</div></td>
@@ -1479,6 +1536,27 @@
     `;
   }
 
+  // The saved-worksheet store loads with the builder, so it is fetched when the tab opens and again after the builder closes.
+  function refreshWsDrafts() {
+    if (!window.HWT_WS) return;
+    window.HWT_WS.loadDrafts({ api: API(), S_STATE, online: canDeleteOrExport() }).then(list => {
+      S_STATE.wsDrafts = list;
+      if (S_STATE.subTab === 'worksheets') renderMain();
+    });
+  }
+
+  // ---------- Worksheets tab: assigned to this class, plus saved drafts (hw-worksheets-teacher.js)
+  function renderWorksheetsSubTabHTML() {
+    // Reached some other way than a tab click (a link inside the page, or from outside): start the load now.
+    if (S_STATE.wsDrafts == null && !S_STATE.wsDraftsLoading) { S_STATE.wsDraftsLoading = true; refreshWsDrafts(); }
+    const cls = getSelectedClass();
+    if (!cls) return `<div class="card"><div class="empty">Create a class first in Class setup to assign worksheets.</div></div>`;
+    if (!window.HWT_WS) return '<div class="card"><div class="empty">Worksheets are still loading.</div></div>';
+    return window.HWT_WS.tabHTML(S_STATE.worksheets || [], {
+      escHtml, formatDateTimeShort, writable: canWrite(), online: canDeleteOrExport(), rosterCount: Number(cls.studentCount || 0),
+    }, S_STATE.wsDrafts ?? null);
+  }
+
   // ---------- Sub-tab 2: Assignments
   function renderAssignmentsSubTabHTML() {
     const writable = canWrite();
@@ -1488,31 +1566,23 @@
     return `
       <div class="hwt-gb-controls">
         <div class="row">
-          <label class="row small">
-            <span class="muted">Class:</span>
-            <select data-hwt-change="select-class-dropdown">
-              ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
-            </select>
-          </label>
           <label class="chk">
             <input type="checkbox" data-hwt-change="toggle-archived-assignments" ${S_STATE.showArchivedAssignments ? 'checked' : ''}>
-            Show archived
+            Show archived assignments
           </label>
-        </div>
-        <div class="row">
-          <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${writable && cls ? '' : 'disabled'}>+ Sight Reading / Score</button>
-          <button type="button" class="btn small" data-hwt="open-assign-audio" ${writable && cls ? '' : 'disabled'}>+ Audio Recording</button>
-          <button type="button" class="btn small" data-hwt="ws-build" ${writable && cls ? '' : 'disabled'}>+ Theory worksheet</button>
         </div>
       </div>
 
-      ${!cls ? `<div class="card"><div class="empty">Create a class first in Students to assign homework.</div></div>` : `
-        <div class="hwt-asgn-list">
-          ${S_STATE.assignments.length ? S_STATE.assignments.map(a => renderAssignmentCardHTML(a, writable, online)).join('') : `
-            <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
-          `}
-        </div>
-        ${window.HWT_WS ? window.HWT_WS.cardHTML(S_STATE.worksheets || [], { escHtml, formatDateTimeShort, writable, online, rosterCount: Number(cls?.studentCount || 0) }) : ''}
+      ${!cls ? `<div class="card"><div class="empty">Create a class first in Class setup to assign homework.</div></div>` : `
+        ${S_STATE.assignments.length && window.HWT_ASGN ? window.HWT_ASGN.pageHTML({
+          list: S_STATE.assignments, selId: S_STATE.asgnSel, open: S_STATE.asgnOpen,
+          roster: Number(cls.studentCount || 0),
+          students: Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [],
+          escHtml, typeLabel, formatDateTimeShort, cellNeedsReview,
+          menuHTML: a => renderAsgnMenuHTML(a, writable, online),
+        }) : `
+          <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
+        `}
         ${renderPracticeTracksCardHTML(writable, online)}
       `}
     `;
@@ -1548,7 +1618,7 @@
           <div class="row">
             <label class="chk">
               <input type="checkbox" data-hwt-change="toggle-archived-tracks" ${S_STATE.showArchivedTracks ? 'checked' : ''}>
-              Show archived
+              Show archived tracks
             </label>
             <label class="btn small primary" ${writable ? '' : 'style="opacity:.5;pointer-events:none"'}>Upload practice track
               <input type="file" accept=".mxl,.musicxml,.xml" hidden data-hwt-change="practice-upload" ${writable ? '' : 'disabled'}>
@@ -1584,32 +1654,12 @@
       </div>`;
   }
 
-  function renderAssignmentCardHTML(a, writable, online, opts = {}) {
-    const dueStr = a.dueAt ? `Due ${formatDateTimeShort(a.dueAt)}` : 'No due date';
-    const attStr = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : '';
-    const polStr = a.gradePolicy === 'last' ? 'last try counts' : 'best try counts';
-    const avgStr = a.avgPct != null ? `avg ${Math.round(Number(a.avgPct))}%` : 'no grades yet';
-    // "Turned in: 3 of 8" counts students, not tries; an older server only sends a count that includes the Test Student.
+  // The "⋯" actions for one assignment; shared by the Today cards and the Assignments detail pane.
+  function renderAsgnMenuHTML(a, writable, online) {
     const rosterCount = Number(getSelectedClass()?.studentCount || 0);
     const turnedIn = Math.min(rosterCount || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
     const missing = a.published && !a.archivedAt && rosterCount > turnedIn;
-    const pct = rosterCount > 0 ? Math.min(100, Math.round((turnedIn / rosterCount) * 100)) : 0;
-    const gbStudents = Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [];
-    const reviewCount = gbStudents.filter(st => cellNeedsReview(st.cells?.[a.id])).length;
-    const subParts = [typeLabel(a.type), dueStr, attStr || polStr].filter(Boolean).join(' · ');
-
     return `
-      <div class="hwt-asgn-card">
-        <div class="hwt-asgn-top">
-          <div style="min-width:0">
-            <div class="row">
-              <h3>${escHtml(a.title)}</h3>
-              ${!a.published ? `<span class="hwt-pill muted">Draft</span>` : ''}
-              ${a.mode === 'true_sight_read' ? `<span class="hwt-pill warn">True Sight-Read (${Number(a.config?.studySeconds || 30)}s)</span>` : ''}
-              ${a.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
-            </div>
-            <div class="small muted">${escHtml(subParts)}</div>
-          </div>
           <details class="hwt-more">
             <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
             <div class="hwt-more-menu">
@@ -1623,18 +1673,7 @@
                 : `<button type="button" data-hwt="archive-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Archive</button>`}
               <button type="button" class="danger" data-hwt="delete-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Delete</button>
             </div>
-          </details>
-        </div>
-        ${a.instructions ? `<div class="small muted">${escHtml(a.instructions)}</div>` : ''}
-        <div class="hwt-prog-row">
-          <div class="hwt-prog-bar"><i style="width:${pct}%"></i></div>
-          <div class="hwt-asgn-meta"><span><b>Turned in: ${turnedIn}${rosterCount ? ` of ${rosterCount}` : ''}</b></span><span>· ${escHtml(avgStr)}</span></div>
-        </div>
-        <div class="row">
-          <button type="button" class="btn small primary" data-hwt="${opts.fromWeek && reviewCount > 0 ? 'week-review' : 'review-asgn'}" data-id="${escHtml(a.id)}">${reviewCount > 0 ? `Review ${reviewCount}` : 'Review submissions'}</button>
-        </div>
-      </div>
-    `;
+          </details>`;
   }
 
   // ---------- Sub-tab 3: Gradebook
@@ -1681,31 +1720,33 @@
     const reviewQueue = getReviewQueueItems();
 
     return `
+      <div class="hwt-gb-back">
+        ${S_STATE.gbBack ? `<button type="button" class="btn small" data-hwt="gb-back">← Back to assignments</button>` : ''}
+        ${focusedAsgn ? `<span class="small muted">Showing only <b>${escHtml(focusedAsgn.title)}</b></span><button type="button" class="btn small" data-hwt="gb-show-all">Show all assignments</button>` : ''}
+      </div>
       <div class="hwt-gb-controls">
         <div class="row">
-          <select data-hwt-change="select-class-dropdown" title="Class">
-            ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
-          </select>
           <input type="search" placeholder="Search student…" value="${escHtml(S_STATE.gbFilter.search)}" data-hwt-input="gb-search" style="min-width:170px">
-          <select data-hwt-change="gb-part" title="Filter by part">
-            <option value="">All parts</option>
-            ${parts.map(p => `<option value="${escHtml(p)}" ${S_STATE.gbFilter.part === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
-          </select>
-          <select data-hwt-change="gb-status" title="Filter by status">
-            <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>All students</option>
-            <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs review</option>
-            <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Flagged</option>
-            <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Missing work</option>
-          </select>
-          ${focusedAsgn ? `
-            <span class="hwt-pill info">Focused: ${escHtml(focusedAsgn.title)}</span>
-            <button type="button" class="btn small" data-hwt="gb-clear-asgn">Show all assignments</button>
-          ` : ''}
+          <label class="small muted">Part
+            <select data-hwt-change="gb-part" title="Show only one part">
+              <option value="">All parts</option>
+              ${parts.map(p => `<option value="${escHtml(p)}" ${S_STATE.gbFilter.part === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="small muted">Show
+            <select data-hwt-change="gb-status" title="Show only some students">
+              <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>Everyone</option>
+              <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs grading</option>
+              <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Has a heads-up</option>
+              <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Missing work</option>
+            </select>
+          </label>
         </div>
         <div class="row">
-          ${reviewQueue.length ? `<button type="button" class="btn small hwt-review-btn" data-hwt="gb-start-review">Review Queue (${reviewQueue.length})</button>` : ''}
+          ${reviewQueue.length ? `<button type="button" class="btn small primary hwt-review-btn" data-hwt="gb-start-review">Start grading (${reviewQueue.length})</button>` : ''}
+          <button type="button" class="btn small" data-hwt="copy-gb-grid" title="Copies the grid as it is shown, ready to paste into a spreadsheet or your school gradebook">Copy for gradebook</button>
           ${focusedAsgn ? `<button type="button" class="btn small" data-hwt="export-asgn-csv">Export Assignment CSV</button>` : ''}
-          <button type="button" class="btn small primary" data-hwt="export-class-csv">Export Class CSV</button>
+          <button type="button" class="btn small" data-hwt="export-class-csv">Export Class CSV</button>
         </div>
       </div>
 
@@ -1732,6 +1773,10 @@
     }
 
     return `
+      <div class="hwt-gb-legend small muted">
+        <span><b class="lg hi"></b> 85% or more</span><span><b class="lg mid"></b> 65–84%</span><span><b class="lg lo"></b> under 65%</span>
+        <span>♪ recording saved</span><span>✎ you changed the score</span><span>×2 number of tries</span><span>— not turned in</span>
+      </div>
       <table class="hwt-gb-tbl">
         <thead>
           <tr>
@@ -1739,10 +1784,10 @@
             ${asgns.map(a => `
               <th title="${escHtml(a.title)}">
                 <div>${escHtml(a.title)}</div>
-                <div class="small muted" style="font-weight:400">${escHtml(typeLabel(a.type))}</div>
+                <div class="small muted" style="font-weight:400">${escHtml(typeLabel(a.type))}${a.dueAt ? ` · due ${escHtml(formatDateShort(a.dueAt))}` : ''}</div>
               </th>
             `).join('')}
-            <th>Average %</th>
+            <th title="Average of the scores turned in. Work not turned in is left out.">Average</th>
           </tr>
         </thead>
         <tbody>
@@ -2015,7 +2060,7 @@
           </div>
 
           <div class="hwt-modal-foot">
-            <span class="small muted">Esc to close · ${saveNextKey} Save &amp; Next · Alt+←/→ Prev/Next</span>
+            <span class="small muted">Esc closes · ${saveNextKey} saves and goes to the next student</span>
             <button type="button" class="btn" data-hwt="sub-close">Done</button>
           </div>
         </div>
@@ -2057,19 +2102,45 @@
             </button>
           `).join('')}
         </div>
-        <span class="hwt-pill info">${policy === 'last' ? 'Counts: last try' : 'Counts: best try'}</span>
+        <span class="hwt-pill info" title="The try marked ★ is the one that goes in the gradebook">${policy === 'last' ? '★ = the last try is the one that counts' : '★ = the best try is the one that counts'}</span>
       </div>
 
+      <div class="hwt-score-hero">
+        <div class="hwt-score-big">${effective != null ? `${Math.round(Number(effective))}%` : '—'}</div>
+        <div>
+          <b>${sub.teacherOverridePct != null ? 'Your score' : 'Score the computer gave'}</b>
+          <div class="small muted">${sub.gradedAt ? `You graded this ${escHtml(formatDateTimeShort(sub.gradedAt))}` : 'Listen below, then save. You can change the score.'}</div>
+        </div>
+      </div>
+
+      ${renderSubAudioBoxHTML(sub, online)}
+
+      <div class="hwt-grade-form">
+        <label class="fld">
+          <span>Want a different score? <span class="muted">(0–100. Leave empty to keep ${effective != null ? `${Math.round(Number(effective))}%` : 'the computer’s score'}.)</span></span>
+          <input type="number" min="0" max="100" step="1" placeholder="Keep" value="${escHtml(sm.overrideInput)}" data-hwt-input="sub-override" ${writable ? '' : 'disabled'}>
+        </label>
+        <label class="fld">
+          <span>Tell the student something <span class="muted">(optional)</span></span>
+          <div class="hwt-chip-row">
+            ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
+          </div>
+          <textarea rows="2" placeholder="Type a note, or tap one above" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
+        </label>
+        <div class="row">
+          ${hasNext
+            ? `<button type="button" class="btn primary hwt-save-main" data-hwt="sub-save-next" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save and go to next student ▶'}</button>
+               <button type="button" class="btn" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>Save and stay</button>`
+            : `<button type="button" class="btn primary hwt-save-main" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save'}</button>`}
+          ${sub.teacherOverridePct != null ? `<button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy ? '' : 'disabled'}>Go back to the computer’s score</button>` : ''}
+        </div>
+      </div>
+
+      ${renderSubFlagsHTML(sub)}
+
+      <details class="hwt-more-details">
+        <summary>Score details</summary>
       <div class="hwt-metrics">
-        <div class="hwt-metric">
-          <span>Grade</span>
-          <strong>${effective != null ? `${Math.round(Number(effective))}%` : 'Ungraded'}</strong>
-          <small>${sub.teacherOverridePct != null ? 'Teacher override' : 'Auto-graded'}</small>
-        </div>
-        <div class="hwt-metric">
-          <span>Auto score</span>
-          <strong>${sub.overallPct != null ? `${Math.round(Number(sub.overallPct))}%` : '—'}</strong>
-        </div>
         <div class="hwt-metric">
           <span>Rhythm %</span>
           <strong>${sub.rhythmPct != null ? `${Math.round(Number(sub.rhythmPct))}%` : '—'}</strong>
@@ -2089,36 +2160,14 @@
           <small>${escHtml(formatDateTimeShort(sub.submittedAt))}</small>
         </div>
       </div>
+      </details>
 
-      ${renderSubAudioBoxHTML(sub, online)}
-      ${renderSubFlagsHTML(sub)}
       ${renderSubNoteBreakdownHTML(sub)}
 
-      <div class="hwt-grade-form">
-        <div class="hwt-field-grid">
-          <label class="fld">
-            <span>Teacher Override (0–100, blank = auto score)</span>
-            <input type="number" min="0" max="100" step="1" placeholder="Auto" value="${escHtml(sm.overrideInput)}" data-hwt-input="sub-override" ${writable ? '' : 'disabled'}>
-          </label>
-          <div class="small muted" style="display:flex;align-items:flex-end;padding-bottom:6px">
-            ${sub.gradedAt ? `Last graded ${escHtml(formatDateTimeShort(sub.gradedAt))}` : 'Not overridden yet'}
-          </div>
-        </div>
-        <label class="fld">
-          <span>Teacher comment</span>
-          <div class="hwt-chip-row">
-            ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
-          </div>
-          <textarea rows="2" placeholder="Optional feedback for student…" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
-        </label>
-        <div class="row">
-          <button type="button" class="btn ${hasNext ? '' : 'primary'} small" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save Grade & Comment'}</button>
-          <button type="button" class="btn primary small" data-hwt="sub-save-next" ${writable && !sm.busy && hasNext ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save & Next ▶'}</button>
-          <button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy && sub.teacherOverridePct != null ? '' : 'disabled'}>Use auto score</button>
-          <span class="grow"></span>
-          <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete submission</button>
-        </div>
-      </div>
+      <details class="hwt-more-details">
+        <summary>More</summary>
+        <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete this submission</button>
+      </details>
     `;
   }
 
@@ -2164,7 +2213,7 @@
     const infoMap = API()?.INTEGRITY_FLAG_INFO || {};
     return `
       <div class="hwt-flag-box">
-        <b style="font-size:13px">Teacher Review Notes (Amber Flags — Hidden from Students)</b>
+        <b style="font-size:13px">Heads up <span class="muted" style="font-weight:400">(only you can see this)</span></b>
         ${flags.map(f => {
           const info = infoMap[f] || { title: f, description: 'Flagged for teacher review.' };
           return `
@@ -2745,6 +2794,9 @@
         }
         renderAll();
         break;
+      case 'sort-students':
+        if (STUDENT_SORTS[t.value]) await saveStudentOrder(movableStudents().sort(STUDENT_SORTS[t.value]));
+        break;
       case 'toggle-archived-students':
         S_STATE.showArchivedStudents = !!t.checked;
         if (S_STATE.selectedClassId) {
@@ -2978,9 +3030,6 @@
           });
         }
         break;
-      case 'open-assign-audio':
-        openAssignAudio(S_STATE.selectedClassId);
-        break;
       case 'refresh':
         await refreshAll();
         break;
@@ -3020,17 +3069,14 @@
         renderMain();
         break;
       case 'subtab':
-      case 'goto-subtab':
         S_STATE.panel = '';
-        S_STATE.subTab = btn.dataset.subtab || 'week';
+        S_STATE.subTab = btn.dataset.subtab || 'gradebook';
+        if (S_STATE.subTab === 'gradebook') S_STATE.gbBack = '';   // opened from the tab or view switch, not drilled into from another page
         renderMain();
         if (S_STATE.subTab === 'activity' && S_STATE.selectedClassId) {
           loadClassActivity();
         }
-        break;
-      case 'toggle-class-settings':
-        S_STATE.panel = S_STATE.panel === 'class-settings' ? '' : 'class-settings';
-        renderMain();
+        if (S_STATE.subTab === 'worksheets') refreshWsDrafts();
         break;
       case 'open-account-panel':
         S_STATE.panel = S_STATE.panel === 'account' ? '' : 'account';
@@ -3052,6 +3098,7 @@
         } else {
           S_STATE.gbFilter.assignmentId = asgnId;
           if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+          S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
           S_STATE.subTab = 'gradebook';
           renderMain();
         }
@@ -3059,9 +3106,12 @@
       }
 
       // ----- Getting started checklist (hw-teacher-start.js)
+      case 'start-see-code':
+        document.getElementById('hwt-join-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        break;
       case 'start-add-students':
         S_STATE.panel = '';
-        S_STATE.subTab = 'classes';
+        S_STATE.subTab = 'setup';
         renderMain();
         {
           const name = S_STATE.rootEl?.querySelector('[data-hwt-input="stu-name"]');
@@ -3087,6 +3137,33 @@
       case 'create-class':
         await doCreateClass();
         break;
+      case 'move-class': {
+        // Move one class a step up or down and save the whole order, so the dropdowns and the list agree everywhere.
+        const list = S_STATE.classes.slice();
+        const from = list.findIndex(c => c.id === btn.dataset.id);
+        const to = from + (btn.dataset.dir === 'up' ? -1 : 1);
+        if (from < 0 || to < 0 || to >= list.length) break;
+        [list[from], list[to]] = [list[to], list[from]];
+        S_STATE.classes = list;
+        renderAll();
+        const saved = await API().reorderClasses(list.map(c => c.id));
+        if (!saved?.ok) {
+          showToast(saved?.error || 'Could not save the new order.');
+          await loadClassesAndActiveData();
+          renderAll();
+        }
+        break;
+      }
+      case 'move-student': {
+        // The order is saved for the class, so the grid, exports, activity and worksheet results all follow it.
+        const list = movableStudents();
+        const from = list.findIndex(s => s.id === btn.dataset.id);
+        const to = from + (btn.dataset.dir === 'up' ? -1 : 1);
+        if (from < 0 || to < 0 || to >= list.length) break;
+        [list[from], list[to]] = [list[to], list[from]];
+        await saveStudentOrder(list);
+        break;
+      }
       case 'select-class':
         S_STATE.selectedClassId = btn.dataset.id || '';
         S_STATE.gbFilter.assignmentId = '';
@@ -3342,15 +3419,60 @@
       }
 
       // ----- Assignments actions
+      case 'asgn-select':
+        S_STATE.asgnSel = btn.dataset.id || '';
+        S_STATE.asgnOpen = true;
+        renderMain();
+        break;
+      case 'asgn-back':
+        S_STATE.asgnOpen = false;
+        renderMain();
+        break;
+      case 'allclass-toggle': {
+        // Closed by default. The first time a class opens, fetch its assignments (the current class already has them).
+        const id = btn.dataset.id;
+        if (S_STATE.allOpen.has(id)) { S_STATE.allOpen.delete(id); renderMain(); break; }
+        S_STATE.allOpen.add(id);
+        if (id === S_STATE.selectedClassId) S_STATE.allData[id] = S_STATE.assignments;
+        renderMain();
+        if (S_STATE.allData[id] === undefined) {
+          S_STATE.allData[id] = null;
+          const r = await api.listAssignments(id, false);
+          S_STATE.allData[id] = r?.ok ? (r.assignments || []) : [];
+          if (S_STATE.subTab === 'allclasses') renderMain();
+        }
+        break;
+      }
+      case 'allclass-open':
+        // Jump to that class with the assignment already chosen.
+        S_STATE.selectedClassId = btn.dataset.cls || S_STATE.selectedClassId;
+        S_STATE.asgnSel = btn.dataset.id || '';
+        S_STATE.asgnOpen = true;
+        S_STATE.subTab = 'assignments';
+        S_STATE.gbFilter.assignmentId = '';
+        await loadClassDetails(S_STATE.selectedClassId);
+        renderAll();
+        break;
+      case 'gb-back':
+        S_STATE.subTab = S_STATE.gbBack || 'assignments';
+        renderMain();
+        break;
+      case 'gb-show-all':
+        S_STATE.gbFilter.assignmentId = '';
+        if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+        renderMain();
+        break;
       case 'review-asgn':
         S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
         if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';   // left over from "Who hasn't?"
+        S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
         S_STATE.subTab = 'gradebook';
         renderMain();
         break;
       case 'asgn-missing':
         S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
         S_STATE.gbFilter.status = 'missing';
+        S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
         S_STATE.subTab = 'gradebook';
         renderMain();
         break;
@@ -3407,6 +3529,8 @@
       case 'ws-archive':
       case 'ws-restore':
       case 'ws-delete':
+      case 'ws-draft-open':
+      case 'ws-draft-del':
       case 'ws-student':
       case 'ws-settings':
       case 'ws-copy':
@@ -3444,14 +3568,22 @@
       }
 
       // ----- Gradebook actions
-      case 'gb-clear-asgn':
-        S_STATE.gbFilter.assignmentId = '';
-        renderMain();
-        break;
       case 'gb-start-review': {
         const items = getReviewQueueItems();
-        if (!items.length) { showToast('Nothing left to review.'); break; }
+        if (!items.length) { showToast('Nothing left to grade.'); break; }
         await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
+        break;
+      }
+      case 'copy-gb-grid': {
+        // Tab-separated, one row per student in the order shown, so it pastes cell-for-cell into a sheet.
+        const asgns = (S_STATE.gradebook?.assignments || []).filter(a => !S_STATE.gbFilter.assignmentId || a.id === S_STATE.gbFilter.assignmentId);
+        const rows = [['Student', ...asgns.map(a => a.title), 'Average %']];
+        getFilteredGradebookStudents().filter(st => !st.isTest).forEach(st => rows.push([
+          st.displayName,
+          ...asgns.map(a => { const c = st.cells?.[a.id]; return c && c.attempts && c.score != null ? Math.round(Number(c.score)) : ''; }),
+          st.averagePct != null ? Math.round(Number(st.averagePct)) : '',
+        ]));
+        copyText(rows.map(r => r.join('\t')).join('\n'), 'Grades');
         break;
       }
       case 'export-class-csv': {
@@ -3586,6 +3718,7 @@
     return window.HWT_WS?.act(act, btn, {
       api, S_STATE, escHtml, formatDateTimeShort, showToast, writable: canWrite(), online: canDeleteOrExport(),
       reload: async () => { await loadClassDetails(S_STATE.selectedClassId); renderAll(); },
+      refreshDrafts: refreshWsDrafts,
     });
   }
 
@@ -4165,7 +4298,7 @@
   function openHomeworkTab(subTab) {
     if (subTab === 'account') {
       S_STATE.panel = 'account';
-    } else if (subTab && ['week', 'classes', 'assignments', 'gradebook', 'activity'].includes(subTab)) {
+    } else if (subTab && ['assignments', 'worksheets', 'gradebook', 'allclasses', 'activity', 'board', 'setup'].includes(subTab)) {
       S_STATE.panel = '';
       S_STATE.subTab = subTab;
     }
@@ -4226,18 +4359,6 @@
     });
   }
 
-  function openAssignAudio(classId) {
-    const drawer = DRAWER();
-    if (!drawer?.openAudio) {
-      showToast('Assignment drawer is still loading.');
-      return;
-    }
-    drawer.openAudio({
-      classId: classId || S_STATE.selectedClassId,
-      onSaved: onAssignmentSaved,
-    });
-  }
-
   async function onAssignmentSaved(assignment) {
     if (assignment?.classId) {
       S_STATE.selectedClassId = assignment.classId;
@@ -4292,7 +4413,6 @@
     openHomeworkTab,
     openAssignFromSight,
     openAssignFromScore,
-    openAssignAudio,
     openAssignmentPreview,
     onAssignmentSaved,
   };

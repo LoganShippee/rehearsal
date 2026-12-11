@@ -162,11 +162,30 @@ export async function handleListClasses(request, env, auth) {
        ${GUEST_DEVICE_COUNT_SQL}
      FROM classes c
      WHERE c.teacher_id = ? ${whereArchived}
-     ORDER BY c.archived_at IS NOT NULL ASC, c.created_at DESC`
+     ORDER BY c.archived_at IS NOT NULL ASC, c.sort_order IS NULL ASC, c.sort_order ASC, c.created_at DESC`
   ).bind(nowMs(env) - GUEST_WINDOW_MS, auth.teacher.id).all();
 
   const classes = (res?.results || []).map(formatClass);
   return jsonResponse({ ok: true, classes }, 200, request, env);
+}
+
+// PUT /api/classes/order { ids: [classId, ...] }: the teacher's own order, first to last.
+// Only the teacher's own classes count; it is a list preference, so it works in read-only mode too.
+export async function handleReorderClasses(request, env, auth) {
+  const body = await readJsonBody(request, 16 * 1024);
+  if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
+  const ids = Array.isArray(body.data.ids) ? body.data.ids.map(x => String(x)) : null;
+  if (!ids || !ids.length || ids.length > 300 || new Set(ids).size !== ids.length) {
+    return errResponse('Send each class once, in the order you want.', 400, 'INVALID_INPUT', request, env);
+  }
+  const mine = await env.DB.prepare('SELECT id FROM classes WHERE teacher_id = ?').bind(auth.teacher.id).all();
+  const own = new Set((mine?.results || []).map(r => r.id));
+  if (!ids.every(id => own.has(id))) {
+    return errResponse('One of those classes isn’t yours.', 404, 'CLASS_NOT_FOUND', request, env);
+  }
+  await env.DB.batch(ids.map((id, i) =>
+    env.DB.prepare('UPDATE classes SET sort_order = ? WHERE id = ? AND teacher_id = ?').bind(i, id, auth.teacher.id)));
+  return jsonResponse({ ok: true }, 200, request, env);
 }
 
 export async function handleCreateClass(request, env, auth) {
@@ -402,7 +421,7 @@ export async function handleListStudents(request, env, auth, classId) {
        (SELECT MAX(sub2.submitted_at) FROM submissions sub2 WHERE sub2.student_id = st.id) AS last_submission_at
      FROM students st
      WHERE st.class_id = ? ${whereArchived}
-     ORDER BY st.is_test DESC, st.archived_at IS NOT NULL ASC, LOWER(st.display_name) ASC`
+     ORDER BY st.is_test DESC, st.archived_at IS NOT NULL ASC, st.sort_order IS NULL ASC, st.sort_order ASC, LOWER(st.display_name) ASC`
   ).bind(classId).all();
 
   const students = (res?.results || []).map(row => formatStudentPublic(row, now));
@@ -736,7 +755,7 @@ export async function handleRegenerateClassCodes(request, env, auth, classId) {
         `SELECT id, display_name, part
          FROM students
          WHERE class_id = ? AND archived_at IS NULL AND is_test = 0 AND id IN (${placeholders})
-         ORDER BY LOWER(display_name) ASC`
+         ORDER BY sort_order IS NULL ASC, sort_order ASC, LOWER(display_name) ASC`
       ).bind(classId, ...ids).all();
       students = res?.results || [];
     }
@@ -745,7 +764,7 @@ export async function handleRegenerateClassCodes(request, env, auth, classId) {
       `SELECT id, display_name, part
        FROM students
        WHERE class_id = ? AND archived_at IS NULL AND is_test = 0
-       ORDER BY LOWER(display_name) ASC`
+       ORDER BY sort_order IS NULL ASC, sort_order ASC, LOWER(display_name) ASC`
     ).bind(classId).all();
     students = res?.results || [];
   }

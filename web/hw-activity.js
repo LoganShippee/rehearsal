@@ -102,6 +102,8 @@
 
   function downloadCsvText(csv, filename) {
     try {
+      // Byte-order mark so Excel and Numbers on a Mac read accents, dashes and curly quotes correctly.
+      if (csv.charCodeAt(0) !== 0xFEFF) csv = '﻿' + csv;
       if (typeof native === 'function' && native('saveText', { name: filename, text: csv })) {
         return true;
       }
@@ -158,8 +160,8 @@
             <th>Student</th>
             <th>Last active</th>
             <th class="num">Active time</th>
-            <th class="num">Opens</th>
-            <th>Tools accessed</th>
+            <th class="num">Times opened</th>
+            <th>What they used</th>
           </tr>
         </thead>
         <tbody>
@@ -208,8 +210,6 @@
   function renderHTML(state) {
     latestState = state || {};
     const cls = state?.cls || null;
-    const classes = Array.isArray(state?.classes) ? state.classes : [];
-    const selectedClassId = state?.selectedClassId || cls?.id || '';
     const days = Number(state?.days || 7);
     const filter = state?.filter === 'inactive' ? 'inactive' : 'all';
     const search = String(state?.search || '');
@@ -230,11 +230,6 @@
     const topBar = `
       <div class="hwa-toolbar">
         <div class="hwa-toolbar-group">
-          ${classes.length ? `
-            <select data-hwt-change="select-class-dropdown" title="Class">
-              ${classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
-            </select>
-          ` : ''}
           <div class="hwa-seg" role="group" aria-label="Timeframe">
             ${timeframes.map(tf => `
               <button type="button" class="hwa-seg-btn ${days === tf.days ? 'on' : ''}" data-hwa="timeframe" data-days="${tf.days}">${escHtml(tf.label)}</button>
@@ -314,7 +309,7 @@
 
         <div class="hwa-kpis">
           <div class="hwa-kpi">
-            <div class="hwa-kpi-lbl">Active students</div>
+            <div class="hwa-kpi-lbl">Students who practiced</div>
             <div class="hwa-kpi-val">${activeCount} of ${rosterCount}</div>
             <div class="hwa-kpi-sub">${rosterCount === 0
               ? 'No students on roster yet'
@@ -322,13 +317,13 @@
           </div>
 
           <div class="hwa-kpi">
-            <div class="hwa-kpi-lbl">Practice &amp; HW time</div>
+            <div class="hwa-kpi-lbl">Time spent</div>
             <div class="hwa-kpi-val">${escHtml(fmtDuration(totalDurationSec))}</div>
             <div class="hwa-kpi-sub">${escHtml(fmtWindowLabel(data.windowDays || days))}</div>
           </div>
 
           <div class="hwa-kpi">
-            <div class="hwa-kpi-lbl">Total opens</div>
+            <div class="hwa-kpi-lbl">Times opened</div>
             <div class="hwa-kpi-val">${totalOpens}</div>
             ${guestOpens > 0
               ? `<div class="hwa-kpi-guest">Includes ${guestOpens} Class Code guest open${guestOpens === 1 ? '' : 's'}${guestDurationSec >= 60 ? ` (${escHtml(fmtDuration(guestDurationSec))})` : ''}</div>`

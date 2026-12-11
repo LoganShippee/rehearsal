@@ -645,12 +645,6 @@
 }
 
 /* ---------- assignments ---------- */
-.hwt-asgn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .hwt-asgn-card {
   background: var(--e-panel);
   border: 1px solid var(--e-line);
@@ -1515,6 +1509,87 @@
   white-space: nowrap;
 }
 
+
+/* Pages that live inside a tab (Grades under Assignments, Leaderboard under Activity) */
+.hwt-views { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 12px; background: var(--e-soft); border-radius: 10px; }
+.hwt-view { padding: 6px 14px; font-size: 13px; color: var(--e-muted); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.hwt-view.on { color: var(--e-text); background: var(--e-card, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.hwt-view:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+
+/* Grid key */
+.hwt-gb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; }
+.hwt-gb-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; border: 1px solid; }
+.hwt-gb-legend .lg.hi { background: var(--hwt-ok-bg); border-color: var(--hwt-ok-border); }
+.hwt-gb-legend .lg.mid { background: var(--hwt-warn-bg); border-color: var(--hwt-warn-border); }
+.hwt-gb-legend .lg.lo { background: var(--hwt-danger-bg); border-color: var(--hwt-danger-border); }
+
+/* Section headings on the Class setup page */
+.hwt-sect { margin: 18px 0 2px; font-size: 16px; }
+.hwt-no-class { margin-bottom: 12px; }
+
+/* Homework uses more of a wide screen than the settings pages do */
+.e-wrap:has(.hwt-wrap) { max-width: min(1560px, 96vw); }
+
+/* Assignments: compact list on the left, the chosen assignment on the right */
+.hwt-asplit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.hwt-alist { display: flex; flex-direction: column; gap: 6px; }
+.hwt-arow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; text-align: left; font: inherit; color: var(--e-text); background: var(--e-soft); border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+.hwt-arow:hover { border-color: var(--e-line); }
+.hwt-arow.on { border-color: var(--e-accent); }
+.hwt-arow:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.hwt-arow-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.hwt-arow-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwt-arow-prog { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.hwt-arow-prog .hwt-prog-bar { flex: none; width: 110px; min-width: 0; }
+.hwt-adetail { position: sticky; top: 8px; }
+.hwt-adetail-head { display: flex; align-items: center; gap: 10px; }
+.hwt-aback { display: none; }
+.hwt-adetail-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; font-size: 13px; color: var(--e-muted); }
+.hwt-adetail-stats b { color: var(--e-text); }
+.hwt-adetail-tbl { width: 100%; border-collapse: collapse; }
+.hwt-adetail-tbl td { padding: 6px 8px; border-top: 1px solid var(--e-line); vertical-align: middle; }
+.hwt-astatus { display: inline-block; min-width: 72px; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; text-align: center; background: var(--e-soft); }
+.hwt-astatus.hi { color: #1f9d6b; }
+.hwt-astatus.mid { color: #b8860b; }
+.hwt-astatus.lo { color: #d6455d; }
+.hwt-astatus.sub { color: var(--e-accent); }
+.hwt-astatus.none { color: var(--e-muted); }
+.hwt-allc { display: flex; flex-direction: column; gap: 8px; }
+.hwt-allc-class { background: var(--e-soft); border-radius: 10px; }
+.hwt-allc-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; font: inherit; color: var(--e-text); text-align: left; background: transparent; border: 0; cursor: pointer; }
+.hwt-allc-head:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; border-radius: 10px; }
+.hwt-allc-caret { width: 14px; color: var(--e-muted); }
+.hwt-allc-body { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 8px; }
+.hwt-allc-body .hwt-arow { background: var(--bg); }
+.hwt-gb-back { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+@media (max-width: 900px) {
+  .hwt-asplit { grid-template-columns: 1fr; }
+  .hwt-asplit .hwt-adetail { display: none; position: static; }
+  .hwt-asplit.open .hwt-alist { display: none; }
+  .hwt-asplit.open .hwt-adetail { display: block; }
+  .hwt-aback { display: inline-block; }
+}
+
+/* Class setup page */
+.hwt-split.one { grid-template-columns: 1fr; }
+.hwt-setup-head { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.hwt-ready { background: var(--e-soft); border: 1px solid var(--e-line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.hwt-ready h3 { margin: 0; font-size: 15px; }
+.hwt-ready-row { display: flex; align-items: center; gap: 12px; }
+.hwt-ready-title { font-weight: 600; }
+.hwt-ready-dot { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--e-muted); }
+.hwt-ready-row.done .hwt-ready-dot { background: var(--e-accent); border-color: var(--e-accent); }
+
+/* Move a class up or down in the class list */
+.hwt-reorder { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.hwt-reorder-btn {
+  width: 24px; height: 18px; padding: 0; line-height: 1; font-size: 9px; cursor: pointer;
+  color: var(--e-muted); background: transparent; border: 1px solid var(--e-line); border-radius: 4px;
+}
+.hwt-reorder-btn:hover:not(:disabled) { color: var(--e-text); background: var(--e-soft); }
+.hwt-reorder-btn:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.hwt-reorder-btn:disabled { opacity: 0.3; cursor: default; }
+
 /* "Have a beta code?" box */
 .hwt-beta-code {
   margin-top: 10px;
@@ -1679,31 +1754,6 @@
   max-width: 280px;
 }
 
-.hwt-join-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--e-line);
-  background: var(--e-soft);
-  color: var(--e-text);
-  font-size: 12.5px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-}
-.hwt-join-chip code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.04em;
-  color: var(--e-accent);
-}
-.hwt-join-chip:hover {
-  border-color: var(--e-accent);
-}
-
 .hwt-trial-btn {
   cursor: pointer;
   font-family: inherit;
@@ -1731,57 +1781,12 @@
   border-color: var(--e-accent);
 }
 
-.hwt-week-grid {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.35fr);
-  gap: 16px;
-  align-items: start;
-}
-.hwt-week-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.hwt-week-hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 2px 4px;
-}
-.hwt-week-hd h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.hwt-need-card {
-  background: var(--e-panel);
-  border: 1px solid var(--e-line);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.hwt-need-card.subtle {
-  background: var(--e-soft);
-  border-style: dashed;
-  padding: 10px 14px;
-}
-.hwt-need-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--e-text);
-}
-.hwt-caught-up {
-  padding: 16px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+/* The score, grade form and details in the review dialog */
+.hwt-score-hero { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+.hwt-score-big { font-size: 42px; font-weight: 700; line-height: 1; min-width: 96px; color: var(--e-accent); }
+.hwt-save-main { font-size: 15px; padding: 9px 18px; }
+.hwt-more-details { margin: 12px 0; }
+.hwt-more-details > summary { cursor: pointer; font-size: 13px; color: var(--e-muted); margin-bottom: 8px; }
 .hwt-ws-row {
   background: var(--e-bg);
 }
@@ -1909,6 +1914,5 @@
 }
 
 @media (max-width: 860px) {
-  .hwt-week-grid { grid-template-columns: 1fr; }
   .hwt-cls-select { max-width: 100%; min-width: 0; }
 }

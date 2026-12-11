@@ -262,6 +262,9 @@
 
   function triggerDownload(content, filename, mimeType) {
     try {
+      // Excel and Numbers on a Mac guess the wrong text encoding for a CSV without a byte-order mark, so names
+      // with accents and the dashes and curly quotes in titles come out as garbage. The mark fixes that.
+      if (typeof content === 'string' && /\.csv$/i.test(filename || '') && content.charCodeAt(0) !== 0xFEFF) content = '﻿' + content;
       // The Mac and Windows apps can't handle a browser-style download (it fails or closes the app);
       // ask the app to show its own Save dialog instead.
       if (typeof content === 'string' && typeof native === 'function' && native('saveText', { name: filename || 'download.csv', text: content })) return true;
@@ -870,6 +873,17 @@
         }
       }
       return res;
+    },
+
+    // Save the teacher's own class order (all class ids, first to last).
+    async reorderClasses(ids) {
+      if (isDemoMode()) return demo.reorderClasses(ids);
+      return liveFetch('/api/classes/order', { method: 'PUT', json: { ids } });
+    },
+
+    async reorderStudents(classId, ids) {
+      if (isDemoMode()) return demo.reorderStudents(classId, ids);
+      return liveFetch(`/api/classes/${encodeURIComponent(classId)}/students/order`, { method: 'PUT', json: { ids } });
     },
 
     async createClass({ name, locked = false }) {

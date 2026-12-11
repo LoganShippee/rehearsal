@@ -102,6 +102,32 @@
     </div>`;
   }
 
+  // The Worksheets tab: worksheets assigned to this class, then the teacher's saved drafts (not assigned yet).
+  // `drafts` is null while they load. Opening one drops the teacher into the builder on that worksheet.
+  function tabHTML(list, c, drafts) {
+    const e = c.escHtml;
+    const when = t => { try { return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); } catch (x) { return ''; } };
+    const draftRow = d => `<div class="hwt-asgn-card hwt-ws-row"><div class="hwt-asgn-top">
+        <div style="min-width:0"><h3>${e(d.title || 'Untitled worksheet')}</h3>
+          <div class="small muted">${d.parts} part${d.parts === 1 ? '' : 's'} · edited ${e(when(d.updated))} · not assigned yet</div></div>
+        <div class="row">
+          <button type="button" class="btn small primary" data-hwt="ws-draft-open" data-id="${e(d.id)}" ${c.writable ? '' : 'disabled'}>Open and assign</button>
+          <button type="button" class="btn small danger" data-hwt="ws-draft-del" data-id="${e(d.id)}">Delete</button>
+        </div></div></div>`;
+    const saved = drafts === null
+      ? '<div class="muted small" style="padding:8px 0">Loading your saved worksheets…</div>'
+      : (drafts.length ? drafts.map(draftRow).join('') : '<div class="empty" style="padding:12px 0">Nothing saved. Worksheets you start in the builder and save show up here.</div>');
+    return `${cardHTML(list, c)}
+      <div class="card hwt-ws-card"><h3 style="margin:0 0 4px">My saved worksheets</h3>
+        <div class="muted small">Started in the builder, kept on your account, and not given to a class yet.</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">${saved}</div></div>`;
+  }
+
+  // Loads the builder files once (they hold the saved-worksheet store), syncs, and returns the saved list.
+  async function loadDrafts(c) {
+    try { await loadAssets(); await connectLibrary(c); return WS.library.drafts(); } catch (x) { return []; }
+  }
+
   // WS only exists once the builder files have loaded, which closing the popup early can beat.
   const flushLibrary = () => globalThis.WS?.library?.flush();
 
@@ -115,7 +141,7 @@
 
   async function openBuilder(c, startWith, m) {
     const cls = c.S_STATE.classes.find(x => x.id === c.S_STATE.selectedClassId);
-    m = m || overlay('<div class="muted" style="padding:20px">Opening the builder…</div>', flushLibrary);
+    m = m || overlay('<div class="muted" style="padding:20px">Opening the builder…</div>', () => { flushLibrary(); if (c.refreshDrafts) c.refreshDrafts(); });
     try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
     await connectLibrary(c);
     m.el.classList.add('hwt-ws-modal-builder');
@@ -168,6 +194,15 @@
   async function act(name, btn, c) {
     const id = btn.dataset.id;
     if (name === 'ws-build') return openBuilder(c);
+    if (name === 'ws-draft-open') { await loadDrafts(c); WS.library.setCurrent(id); return openBuilder(c); }
+    if (name === 'ws-draft-del') {
+      if (!confirm('Delete this saved worksheet? This can’t be undone.')) return;
+      await loadDrafts(c);
+      WS.library.removeDraft(id);
+      await flushLibrary();
+      c.S_STATE.wsDrafts = WS.library.drafts();
+      return c.reload();
+    }
     const toPopup = { 'ws-results': 'results', 'ws-student': 'student', 'ws-settings': 'settings', 'ws-copy': 'copy', 'ws-open-copy': 'open-copy' }[name];
     if (toPopup) return popup(c, { a: toPopup, t: btn });
     if (name === 'ws-archive' || name === 'ws-restore') {
@@ -185,5 +220,5 @@
     }
   }
 
-  window.HWT_WS = { cardHTML, act };
+  window.HWT_WS = { cardHTML, tabHTML, loadDrafts, act };
 })();

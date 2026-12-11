@@ -969,6 +969,12 @@
       try { localStorage.setItem(DEMO_DB_KEY, JSON.stringify(memDemoDb)); } catch { }
     }
 
+    // Saved order first, then A to Z for students who have none (the same rule the server uses).
+    function rosterOrder(a, b) {
+      const pa = a.sortOrder ?? Infinity, pb = b.sortOrder ?? Infinity;
+      return (pa === pb ? 0 : pa < pb ? -1 : 1) || a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase());
+    }
+
     function demoErr(status, code, error, extra) {
       return { ok: false, status, code, error, ...(extra || {}) };
     }
@@ -1158,7 +1164,7 @@
 
       const students = db.students
         .filter(s => s.classId === classId && !s.archivedAt && !s.isTest)
-        .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
+        .sort(rosterOrder);
 
       const assignments = db.assignments
         .filter(a => a.classId === classId && !a.archivedAt)
@@ -1569,12 +1575,38 @@
         }
         const classes = db.classes
           .filter(c => includeArchived || !c.archivedAt)
-          .sort((a, b) => (!!a.archivedAt - !!b.archivedAt) || (b.createdAt - a.createdAt))
+          .sort((a, b) => (!!a.archivedAt - !!b.archivedAt)
+            || ((a.sortOrder == null) - (b.sortOrder == null)) || ((a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+            || (b.createdAt - a.createdAt))
           .map(c => demoFormatClass(db, c));
         const cache = loadCache();
         cache.classes = db.classes.map(c => demoFormatClass(db, c));
         saveCache(cache);
         return { ok: true, classes };
+      },
+
+      async reorderClasses(ids) {
+        if (isOffline()) return offlineErr();
+        const db = loadDemoDb();
+        const { err } = requireDemoSession(db);
+        if (err) return err;
+        const own = new Set(db.classes.map(c => c.id));
+        if (!Array.isArray(ids) || !ids.length || !ids.every(id => own.has(id))) return demoErr(404, 'CLASS_NOT_FOUND', 'One of those classes isn’t yours.');
+        ids.forEach((id, i) => { db.classes.find(c => c.id === id).sortOrder = i; });
+        saveDemoDb();
+        return { ok: true };
+      },
+
+      async reorderStudents(classId, ids) {
+        if (isOffline()) return offlineErr();
+        const db = loadDemoDb();
+        const { err } = requireDemoSession(db);
+        if (err) return err;
+        const own = new Set(db.students.filter(s => s.classId === classId).map(s => s.id));
+        if (!Array.isArray(ids) || !ids.length || !ids.every(id => own.has(id))) return demoErr(404, 'STUDENT_NOT_FOUND', 'One of those students isn’t in this class.');
+        ids.forEach((id, i) => { db.students.find(s => s.id === id).sortOrder = i; });
+        saveDemoDb();
+        return { ok: true };
       },
 
       async createClass({ name, locked = false }) {
@@ -1684,7 +1716,7 @@
         ensureDemoTestStudent(db, classId);
         const students = db.students
           .filter(s => s.classId === classId && (includeArchived || !s.archivedAt))
-          .sort((a, b) => (!!b.isTest - !!a.isTest) || (!!a.archivedAt - !!b.archivedAt) || a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()))
+          .sort((a, b) => (!!b.isTest - !!a.isTest) || (!!a.archivedAt - !!b.archivedAt) || rosterOrder(a, b))
           .map(s => demoFormatStudent(db, s));
         const formattedCls = demoFormatClass(db, cls);
         const cache = loadCache();
@@ -1855,7 +1887,7 @@
         const filterIds = Array.isArray(opts?.studentIds) && opts.studentIds.length ? new Set(opts.studentIds) : null;
         const targets = db.students
           .filter(s => s.classId === classId && !s.archivedAt && !s.isTest && (!filterIds || filterIds.has(s.id)))
-          .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
+          .sort(rosterOrder);
         const used = new Set();
         const now = Date.now();
         const generatedCodes = [];
@@ -2260,7 +2292,7 @@
 
         const roster = db.students
           .filter(s => s.classId === classId && !s.archivedAt && !s.isTest)
-          .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
+          .sort(rosterOrder);
         const rosterById = new Map(roster.map(s => [s.id, s]));
         const testStudentIds = new Set(db.students.filter(s => s.classId === classId && s.isTest).map(s => s.id));
 

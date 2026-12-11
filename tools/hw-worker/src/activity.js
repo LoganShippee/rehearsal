@@ -135,7 +135,7 @@ export async function handleClassActivity(request, env, auth, classId) {
     `SELECT id, display_name
      FROM students
      WHERE class_id = ? AND archived_at IS NULL AND is_test = 0
-     ORDER BY LOWER(display_name) ASC, created_at ASC`
+     ORDER BY sort_order IS NULL ASC, sort_order ASC, LOWER(display_name) ASC, created_at ASC`
   ).bind(classId).all();
   const students = studentsRes?.results || [];
 

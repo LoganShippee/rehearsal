@@ -29,6 +29,7 @@ import {
   handleRedeemBeta,
 } from './billing.js';
 import { handleVisit } from './visits.js';
+import { handleReorderStudents } from './student-order.js';
 import {
   handleAddStudents,
   handleCreateClass,
@@ -36,6 +37,7 @@ import {
   handleDeleteStudent,
   handleExportStudentData,
   handleListClasses,
+  handleReorderClasses,
   handleListStudents,
   handleListStudentCodes,
   handleOpenTestStudent,
@@ -262,6 +264,10 @@ async function route(request, env) {
     if (method === 'POST') return withTeacher(request, env, auth => handleCreateClass(request, env, auth));
   }
 
+  if (path === '/api/classes/order' && method === 'PUT') {
+    return withTeacher(request, env, auth => handleReorderClasses(request, env, auth));
+  }
+
   let m;
 
   // /api/classes/:classId
@@ -276,6 +282,12 @@ async function route(request, env) {
     const classId = decodeSeg(m[1]);
     if (method === 'GET') return withTeacher(request, env, auth => handleListStudents(request, env, auth, classId));
     if (method === 'POST') return withTeacher(request, env, auth => handleAddStudents(request, env, auth, classId));
+  }
+
+  // /api/classes/:classId/students/order (must come before /students/:studentId)
+  if (method === 'PUT' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/order$/))) {
+    const classId = decodeSeg(m[1]);
+    return withTeacher(request, env, auth => handleReorderStudents(request, env, auth, classId));
   }
 
   // /api/classes/:classId/students/codes (teacher's "Show codes" toggle)

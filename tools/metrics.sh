@@ -44,7 +44,9 @@ SQL="SELECT
  (SELECT COUNT(*) FROM students WHERE is_test = 0 AND archived_at IS NULL) AS students_total,
  (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id WHERE st.is_test = 0 AND ss.last_seen_at >= $D7) AS students_7d,
  (SELECT COUNT(DISTINCT ss.student_id) FROM student_sessions ss JOIN students st ON st.id = ss.student_id WHERE st.is_test = 0 AND ss.last_seen_at >= $D30) AS students_30d,
- (SELECT COUNT(*) FROM submissions s JOIN students st ON st.id = s.student_id WHERE st.is_test = 0 AND s.submitted_at >= $D30) AS submissions_30d"
+ (SELECT COUNT(*) FROM submissions s JOIN students st ON st.id = s.student_id WHERE st.is_test = 0 AND s.submitted_at >= $D30) AS submissions_30d,
+ (SELECT COUNT(*) FROM worksheet_submissions w JOIN students st ON st.id = w.student_id WHERE st.is_test = 0 AND w.submitted_at >= $D30) AS worksheet_tries_30d,
+ (SELECT COUNT(DISTINCT w.assignment_id || w.student_id) FROM worksheet_submissions w JOIN students st ON st.id = w.student_id WHERE st.is_test = 0 AND w.submitted_at >= $D30) AS worksheets_done_30d"
 DB=$(cd tools/hw-worker && npx wrangler d1 execute rehearsal-hw --remote --json --command "$SQL" 2>/dev/null)
 DB="$DB" python3 - <<'PY'
 import os, json
@@ -52,6 +54,7 @@ r = json.loads(os.environ["DB"])[0]["results"][0]
 print(f"  Teachers:  {r['teachers_total']} total, {r['teachers_7d']} active in 7 days, {r['teachers_30d']} in 30 days, {r['teachers_beta']} on beta codes")
 print(f"  Students:  {r['students_total']} on rosters, {r['students_7d']} active in 7 days, {r['students_30d']} in 30 days")
 print(f"  Homework turned in (last 30 days): {r['submissions_30d']}")
+print(f"  Worksheets finished (last 30 days): {r['worksheets_done_30d']} (one per student per worksheet), {r['worksheet_tries_30d']} tries in all")
 PY
 echo
 echo "== Website visits (rehearsalmusic.com, counted on the server; no tracking script) =="

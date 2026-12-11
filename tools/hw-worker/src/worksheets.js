@@ -397,7 +397,7 @@ export async function handleDeleteWorksheet(request, env, auth, id) {
 // score, tries and whether it was late, plus how the class did on each part (and each question when shared).
 async function buildResults(env, row) {
   const roster = await env.DB.prepare(
-    `SELECT id, display_name, part, is_test FROM students WHERE class_id = ? AND archived_at IS NULL ORDER BY is_test, LOWER(display_name)`
+    `SELECT id, display_name, part, is_test FROM students WHERE class_id = ? AND archived_at IS NULL ORDER BY is_test, sort_order IS NULL, sort_order, LOWER(display_name)`
   ).bind(row.class_id).all();
   const tries = (await triesByWorksheet(env, row.class_id, { onlyId: row.id, withTest: true, withAnswers: true })).get(row.id) || new Map();
   const sheet = safeJsonParse(row.sheet_json, { blocks: [] });
