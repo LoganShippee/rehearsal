@@ -102,6 +102,7 @@ function scheduleTab() {
   const today = new Date();
   const days = [...Array(14)].map((_, i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; });
   const ovs = Object.entries(S.overrides).sort(([a], [b]) => a.localeCompare(b));
+  const sim = S.settings.sim;
   return `
   <div class="setup-plan-grid">
     <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
@@ -133,6 +134,12 @@ function scheduleTab() {
         </div>
       </details>`;
     }).join('')}
+  </div>
+  <div class="card${sim.on ? ' st-sim-on' : ''}" id="st-sim-card">
+    <div class="card-head"><h2>Test mode</h2>${sim.on ? '<span class="setup-badge" data-sim-badge>On</span>' : ''}</div>
+    <p class="desc">Pretend it’s a different time so you can watch your bell schedule and automatic actions run. The Present screen shows a red TEST TIME badge while this is on.</p>
+    <div class="row"><label class="chk"><input type="checkbox" data-action-change="sim-on" ${sim.on ? 'checked' : ''}> Pretend the time is</label><input type="time" value="${sim.time}" data-action-change="sim-time">
+    <span class="small muted">Tip: set it to a minute before a class starts.</span></div>
   </div>`;
 }
 
@@ -1090,8 +1097,8 @@ function webCloudSyncHTML() {
   const st = window.HWSYNC?.state || 'signedout';
   const signedIn = st === 'ready';
   const hasUndo = !!window.HWSYNC?.hasPreRestore?.();
-  return `<div class="setup-set-sub">
-    <h3>Cloud sync &amp; account backup</h3>
+  return `<div class="card">
+    <h2>Cloud sync &amp; account backup</h2>
     <p class="desc">Sign in with Google or an email code to automatically back up your classes, schedules and settings to your account across browsers. Library files (music, PDFs, pictures) stay on this device.</p>
     <div class="row">
       <span class="small">${signedIn ? '<b>Signed in</b> — backing up to your account.' : 'Not signed in yet — your classes are saved in this browser only.'}</span>
@@ -1103,7 +1110,6 @@ function webCloudSyncHTML() {
   </div>`;
 }
 function settingsTab() {
-  const sim = S.settings.sim;
   const backupCopy = IS_NATIVE
     ? `Your classes and settings are saved on this ${DEVICE} automatically. Export a backup file to move them to another computer or the web version in any browser (Import backup there). Library files (music, PDFs, pictures) aren't in the backup file, so add them again on the other device.`
     : `Your classes and settings are saved in this browser automatically. Export a backup file to keep a copy or move them to another computer or browser (Import backup there). Library files (music, PDFs, pictures) aren't in the backup file, so add them again on the other device.`;
@@ -1120,9 +1126,6 @@ function settingsTab() {
     <div class="row" style="margin-top:12px"><label class="chk"><input type="checkbox" data-bind="settings.use24h" ${S.settings.use24h ? 'checked' : ''}> 24-hour clock</label>
       <label class="chk"><input type="checkbox" data-bind="settings.showSeconds" ${S.settings.showSeconds ? 'checked' : ''}> Show seconds</label>
       <span class="small muted">Toolbar size, labels and shrinking: ⋯ → Customize toolbar on the Present screen.</span></div></div>`,
-  test: `<div class="card"><h2>Test mode</h2><p class="desc">Pretend it's a different time so you can watch your automations run. The Present screen shows a red TEST TIME badge while this is on.</p>
-    <div class="row"><label class="chk"><input type="checkbox" data-action-change="sim-on" ${sim.on ? 'checked' : ''}> Pretend the time is</label><input type="time" value="${sim.time}" data-action-change="sim-time">
-    <span class="small muted">Tip: set it to a minute before a class starts.</span></div></div>`,
   drive: `${IS_NATIVE ? `<div class="card"><h2>Google Drive</h2><p class="desc">“Browse Google Drive…” (in a class's Resources) opens Drive in its own window. Sign in there once with your school account, exactly like in Safari. Open a file, then click <b>Use this file</b>.</p>
     <button class="btn" data-action="drive-open">Open Google Drive window</button>
     <p class="small muted">If a Google file shows “You need access” or a sign-in page on the Present screen, use the <b>Drive window</b> button on that tab instead. It always works because it's the same as Drive itself.</p></div>` : ''}`,
@@ -1203,6 +1206,7 @@ function updatesCard() {
 function refreshUpdateUI() {
   const card = document.getElementById('upd-card');
   if (card) card.outerHTML = updatesCard();
+  window.SETTINGS_UI?.refreshFooter?.();
   // a small banner when an update is ready (once per version)
   document.querySelector('.upd-banner:not(.upd-done)')?.remove();
   if ((UPD.state === 'web-ready' || UPD.state === 'app') && UPD.version && UPD.dismissed !== UPD.version) {
@@ -1302,6 +1306,22 @@ document.addEventListener('input', e => {
   if (!tbl) { renderEditor(); return; }
   for (const tr of tbl.querySelectorAll('tr[data-lib-name]')) {
     tr.hidden = !!q && !tr.dataset.libName.includes(q);
+  }
+});
+document.addEventListener('change', e => {
+  if (!e.target.matches?.('[data-action-change="sim-on"]')) return;
+  const card = document.getElementById('st-sim-card');
+  if (!card) return;
+  card.classList.toggle('st-sim-on', e.target.checked);
+  let badge = card.querySelector('[data-sim-badge]');
+  if (e.target.checked && !badge) {
+    badge = document.createElement('span');
+    badge.className = 'setup-badge';
+    badge.dataset.simBadge = '';
+    badge.textContent = 'On';
+    card.querySelector('.card-head')?.appendChild(badge);
+  } else if (!e.target.checked && badge) {
+    badge.remove();
   }
 });
 document.addEventListener('click', e => {
