@@ -1,12 +1,13 @@
 'use strict';
-/* Worksheet builder (teacher). WS.builder.mount(host, opts) shows a two-pane editor:
-   question sets to add on the left, the worksheet as a stack of cards on the right.
+/* Worksheet builder (teacher). WS.builder.mount(host, opts) shows a 2-pane studio:
+   the worksheet outline on the left, and either the selected part's editor or the live Print preview on the right.
+   Adding parts opens a wide catalog modal (or shows inline on a blank worksheet).
    opts.onAssign(payload) is called when the teacher presses Assign with a finished, checked worksheet
    (payload = { title, instructions, perStudent, maxAttempts, dueAt, showAnswers, latePolicy, gradePolicy, sheet }).
    Without it, the button explains that assigning happens from the Homework tab.
    opts.startWith = { sheet, title, settings } opens that worksheet as a new draft (a copy of an assigned one).
    Drafts are named and kept by ws-library.js (this device, and the teacher's account when signed in);
-   "My worksheets" lists them; the starter worksheets (ws-starters.js) have their own tab in the Add menu. */
+   "My worksheets" lists them in a slide-over drawer; starter worksheets (ws-starters.js) have their own tab in the catalog. */
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.builder = (() => {
@@ -101,18 +102,14 @@ WS.builder = (() => {
         else blocks.push(Object.assign({ id: b.id, type: 'text', points, prompt, answer }, music, accept.length ? { accept } : {}));
       }
     });
-    // A lesson shows above the question after it, so one at the very end would never be seen.
-    let lastQ = -1;
-    state.blocks.forEach((b, i) => { if (b.type !== 'lesson') lastQ = i; });
-    state.blocks.forEach((b, i) => { if (b.type === 'lesson' && i > lastQ) fail(i, `Part ${i + 1}: a lesson needs a question after it. Move it up, or add questions below it.`); });
     return { blocks, errors, firstBadIndex };
   }
 
   function sheetStats(state) {
     const { blocks } = clean(state);
-    if (!blocks.length) return { count: 0, points: 0 };
+    if (!blocks.length) return { count: 0, points: 0, lessons: 0 };
     const qs = WS.expand({ v: 1, gv: 2, blocks }, 'count');
-    return { count: qs.length, points: qs.reduce((s, q) => s + (Number(q.points) || 1), 0) };
+    return { count: qs.length, points: qs.reduce((s, q) => s + (Number(q.points) || 1), 0), lessons: blocks.filter(b => b.type === 'lesson').length };
   }
 
   function fieldHTML(f, i, opts) {
@@ -122,15 +119,6 @@ WS.builder = (() => {
     return `<label class="wb-f">${esc(f.label)} <select data-i="${i}" data-g="${f.k}">${f.choices.map(c => `<option value="${c[0]}" ${String(c[0]) === String(v) ? 'selected' : ''}>${esc(c[1])}</option>`).join('')}</select></label>`;
   }
 
-  // A set's settings, shown in the left menu while the teacher customizes it.
-  function settingsHTML(b, i) {
-    const info = WS.GEN_INFO[b.gen];
-    return `<div class="wb-cust"><h3>${i + 1}. ${esc(info.label)}: settings</h3>
-      <label class="wb-f">Questions <input type="number" min="1" max="30" value="${Number(b.opts.count) || 6}" data-i="${i}" data-g="count"></label>
-      ${WS.GEN_FIELDS[b.gen].map(f => fieldHTML(f, i, b.opts)).join('')}
-      <label class="wb-f">Points each <input type="number" min="1" max="10" value="${Number(b.points) || 1}" data-i="${i}" data-s="points"></label>
-      <button type="button" class="ws-btn primary" data-a="cust-done">Done</button></div>`;
-  }
   // One line on the card saying how the set is set up.
   function genSummary(b) {
     const n = Number(b.opts.count) || 6, out = [n + ' question' + (n === 1 ? '' : 's')];
@@ -154,14 +142,19 @@ WS.builder = (() => {
       : `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="sym-open" data-i="${i}">+ Add a symbol</button><span class="wb-hint">Search music symbols by name: forte, fermata, coda…</span></div>`);
   }
 
-  function cardHTML(b, i, last, editing, saving, sp, open) {
+  function cardHTML(b, i, last, saving, sp, open) {
     const drag = `<span class="wb-drag" draggable="true" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>`;
     const move = `<span class="wb-tools"><button type="button" class="wb-ic" data-a="dup" data-i="${i}" aria-label="Duplicate" title="Duplicate">⧉</button><button type="button" class="wb-ic" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="wb-ic" data-a="down" data-i="${i}" ${last ? 'disabled' : ''} aria-label="Move down">↓</button><button type="button" class="wb-ic danger" data-a="del" data-i="${i}" aria-label="Remove">✕</button></span>`;
     const pts = `<label class="wb-f">Points each <input type="number" min="1" max="10" value="${Number(b.points) || 1}" data-i="${i}" data-s="points"></label>`;
     if (b.type === 'gen') {
       const info = WS.GEN_INFO[b.gen];
-      return `<section class="wb-card${editing ? ' on' : ''}" data-i="${i}"><div class="wb-head">${drag}<b>${i + 1}. ${esc(info.label)}</b>${move}</div>
-        <div class="wb-sumrow"><span class="wb-sum" data-sum="${i}">${esc(genSummary(b))}</span><button type="button" class="ws-btn" data-a="customize" data-i="${i}">${editing ? 'Customizing…' : 'Customize'}</button></div>
+      const genOpts = `<div class="wb-gen-opts">
+        <label class="wb-f">Questions <input type="number" min="1" max="30" value="${Number(b.opts.count) || 6}" data-i="${i}" data-g="count"></label>
+        ${WS.GEN_FIELDS[b.gen].map(f => fieldHTML(f, i, b.opts)).join('')}
+        ${pts}
+      </div>`;
+      return `<section class="wb-card" data-i="${i}"><div class="wb-head">${drag}<b>${i + 1}. ${esc(info.label)}</b><span class="wb-sum" data-sum="${i}">${esc(genSummary(b))}</span>${move}</div>
+        ${genOpts}
         <div class="wb-sample"><div class="wb-sample-head"><span class="wb-sample-title" data-stitle="${i}">Example set</span><button type="button" class="wb-link" data-a="resample" data-i="${i}">Make a new set</button></div><div class="wb-sample-body" data-sample="${i}"></div></div></section>`;
     }
     if (b.type === 'lesson') return lessonCardHTML(b, i, drag, move, open);
@@ -239,11 +232,12 @@ WS.builder = (() => {
   function mount(host, o = {}) {
     const L = WS.library;
     let state = fresh(), draftId = '';
-    let sel = 0;        // the question or part open in the middle editor
-    let addOpen = false; // the Questions / Starter worksheets picker under the outline (always open while the worksheet is empty)
+    let sel = 0;        // the question or part open in the main editor
+    let viewMode = 'edit'; // 'edit' or 'preview' (main studio workspace)
+    let addOpen = false; // the wide Add part catalog modal (inline when the worksheet is empty)
     let saveTimer = 0, savePending = false;   // auto-save (debounced)
-    let panel = false;  // true while "My worksheets" (the teacher's drafts) fills the left menu
-    let addTab = 'q';   // which tab of the Add menu is showing: 'q' (questions) or 'st' (starter worksheets)
+    let panel = false;  // true while "My worksheets" slide-over drawer is open
+    let addTab = 'q';   // which tab of the Add catalog is showing: 'q' (questions) or 'st' (starter worksheets)
     // Saving: changes stay "unsaved" until the teacher presses Save (or ⌘S / Ctrl+S). Only saved worksheets go
     // in My worksheets, so ones started and dropped don't pile up there. Until then the unsaved copy is kept on
     // this device (UNSAVED_KEY), so closing the window by accident loses nothing: it opens again next time.
@@ -268,7 +262,6 @@ WS.builder = (() => {
     }
     const seeds = {};   // sample number for each card, so "Show another" can change it
     const samples = {}; // the example questions each card shows, for "Copy as image"
-    let editing = null; // id of the question set whose settings fill the left menu, or null for the Add list
     let savingId = null; // id of the own question showing its "Save to" row
     let symOpen = null;  // the symbol search that's open: { id, q, to }, or null
     let palQuery = '';
@@ -302,12 +295,11 @@ WS.builder = (() => {
     }
     const SAVE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>';
     const saveBtnHTML = () => {
-      const dirty = isDirty(), saved = !!L.getDraft(draftId);
-      const label = dirty ? 'Save' : saved ? 'Saved' : 'Save';
-      const tip = dirty ? 'Save changes to My worksheets (⌘S / Ctrl+S)' : saved ? 'Everything is saved in My worksheets' : 'Nothing to save yet';
-      return `<button type="button" class="ws-btn wb-save${dirty ? ' dirty' : ''}" data-a="save" title="${tip}" aria-label="${tip}"${!dirty ? ' aria-disabled="true"' : ''}>${SAVE_ICON}<span>${label}</span>${dirty ? '<i class="wb-save-dot" aria-hidden="true"></i>' : ''}</button>`;
+      if (!isDirty()) return '';
+      const tip = 'Save changes to My worksheets (⌘S / Ctrl+S)';
+      return `<button type="button" class="ws-btn wb-save dirty" data-a="save" title="${tip}" aria-label="${tip}">${SAVE_ICON}<span>Save</span><i class="wb-save-dot" aria-hidden="true"></i></button>`;
     };
-    const paintSave = () => { const b = host.querySelector('.wb-save'); if (b) b.outerHTML = saveBtnHTML(); paintStatus(); };
+    const paintSave = () => { const w = host.querySelector('.wb-save-wrap'); if (w) w.innerHTML = saveBtnHTML(); paintStatus(); };
     // Save: into My worksheets (this device, and the teacher's account when signed in). Returns true if it saved.
     const commit = (quiet) => {
       if (!isDirty()) return true;
@@ -315,7 +307,7 @@ WS.builder = (() => {
       if (!L.getDraft(draftId) && !roomForAnother()) return false;
       if (L.putDraft(draftId, state) === false) { msg('Could not save: this device is out of space. Delete a worksheet under My worksheets and try again.', true); return false; }
       savedSig = sigOf(state); stash(); paintSave();
-      const pal = host.querySelector('.wb-pal'); if (panel && pal) pal.innerHTML = draftsHTML();
+      const drw = host.querySelector('.wb-drafts-drawer'); if (panel && drw) drw.innerHTML = draftsHTML();
       if (!quiet) msg(`Saved "${state.title.trim()}" to My worksheets.`);
       return true;
     };
@@ -338,7 +330,7 @@ WS.builder = (() => {
         else if (b.dataset.ask === 'drop') { savedSig = sigOf(state); try { localStorage.removeItem(UNSAVED_KEY); } catch (err) { /* nothing to clear */ } end(true); }
         else { ask.remove(); done(commit()); }
       };
-      ask.addEventListener('keydown', e => { if (e.key === 'Escape') end(false); });
+      ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } });
       host.appendChild(ask);
       ask.querySelector('[data-ask="save"]').focus();
     });
@@ -357,24 +349,25 @@ WS.builder = (() => {
     };
     // Switching worksheets: nothing open or remembered about the old one may carry over.
     // saved = false: what's opened is new work, not yet saved (a starter on a blank worksheet).
-    const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; addOpen = false; useDraft(id, s, saved); stash(); forget(); editing = null; savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; viewMode = 'edit'; addOpen = false; useDraft(id, s, saved); stash(); forget(); savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state);
       el.innerHTML = `<div class="wb-hint">${esc(h.words)}</div>` + h.warn.map(w => `<div class="wb-warn">${esc(w)}</div>`).join('');
     };
 
-    // "My worksheets": the teacher's drafts, newest first. (Starter worksheets have their own tab in the Add menu.)
+    // "My worksheets": the teacher's drafts, newest first, shown in a slide-over drawer.
     function draftsHTML() {
       const fmt = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       const rows = L.drafts().map(d => `<div class="wb-draft${d.id === draftId ? ' on' : ''}"><button type="button" class="wb-draft-open" data-a="open-draft" data-d="${esc(d.id)}"><b>${esc(d.title || 'Untitled worksheet')}</b><span>${d.parts} part${d.parts === 1 ? '' : 's'} · ${d.id === draftId ? 'open now' : 'edited ' + esc(fmt(d.updated))}</span></button><button type="button" class="wb-ic danger" data-a="del-draft" data-d="${esc(d.id)}" aria-label="Delete this draft" title="Delete this draft">✕</button></div>`).join('');
-      return `<div class="wb-drafts"><div class="wb-drafts-head"><h3>My worksheets</h3><button type="button" class="wb-link" data-a="panel-close">Back to adding questions</button></div>
+      return `<div class="wb-drafts"><div class="wb-drafts-head"><h3>My worksheets</h3><button type="button" class="ws-btn" data-a="panel-close">Close</button></div>
         <button type="button" class="ws-btn primary" data-a="new-draft">+ New worksheet</button>
         ${rows || '<div class="wb-hint">No drafts yet.</div>'}</div>`;
     }
-    // Filtered palette body (reused on full render and live sidebar search).
+    // Filtered catalog body (reused on full render and live search).
+    const fold = s => (WS.fold ? WS.fold(s) : String(s || '').toLowerCase());
     function addListHTML() {
-      const qStr = palQuery.trim().toLowerCase();
+      const qStr = fold(palQuery).trim();
       if (addTab === 'st' && WS.starters) {
         const list = WS.starters.listHTML(openGroups, palQuery);
         return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets, each with a short lesson. Click one to start; click more to add them below.</div>`) +
@@ -382,18 +375,19 @@ WS.builder = (() => {
       }
       const ownMatch = !qStr || 'your own question pick type name note'.includes(qStr);
       const lessonMatch = !qStr || 'short lesson explain idea'.includes(qStr);
-      const own = (ownMatch ? `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` : '') +
+      const ownCards = (ownMatch ? `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` : '') +
         (lessonMatch ? `<button type="button" class="wb-add wb-own" data-a="add-lesson"><b>+ A short lesson</b><span>Explain the idea before the questions.</span></button>` : '');
+      const own = ownCards ? `<div class="wb-cat-grid">${ownCards}</div>` : '';
       const kept = WS.saved ? WS.saved.paletteHTML(openGroups, palQuery) : '';
       const groups = {};
       Object.keys(WS.GEN_INFO).forEach(k => {
         const g = WS.GEN_INFO[k];
-        if (!qStr || (g.label + ' ' + g.blurb + ' ' + g.group).toLowerCase().includes(qStr)) (groups[g.group] ||= []).push(k);
+        if (!qStr || fold(g.label + ' ' + g.blurb + ' ' + g.group).includes(qStr)) (groups[g.group] ||= []).push(k);
       });
       const set = Object.keys(groups).map(g => `<details class="wb-group" data-grp="${esc(g)}"${openGroups.has(g) || qStr ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
-        ${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</details>`).join('');
+        <div class="wb-cat-grid">${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</div></details>`).join('');
       if (qStr && !own && !kept && !set) return '<div class="wb-hint">No sets or saved questions match.</div>';
-      return `${own || kept ? `<h3>Add to your worksheet</h3>${own}${kept}` : ''}${set ? `<h3>Question sets</h3>${set}` : ''}`;
+      return `${own || kept ? `<h3>Create or reuse</h3>${own}${kept}` : ''}${set ? `<h3>Question sets</h3>${set}` : ''}`;
     }
     // The Add menu: two tabs, sidebar search, and the filtered list.
     function addHTML() {
@@ -411,6 +405,7 @@ WS.builder = (() => {
       const el = host.querySelector('.wb-count');
       if (!el) return;
       el.textContent = st.count ? `${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`
+        : st.lessons ? `${st.lessons} lesson${st.lessons === 1 ? '' : 's'}`
         : state.blocks.length ? `${state.blocks.length} unfinished part${state.blocks.length === 1 ? '' : 's'}` : 'Empty';
     };
 
@@ -460,7 +455,7 @@ WS.builder = (() => {
     }
     function outlineHTML() {
       const n = state.blocks.length;
-      const rows = state.blocks.map((b, i) => `<div class="wb-out-row${i === sel ? ' on' : ''}" data-i="${i}">
+      const rows = state.blocks.map((b, i) => `<div class="wb-out-row${i === sel && viewMode === 'edit' ? ' on' : ''}" data-i="${i}">
         <span class="wb-drag" draggable="true" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>
         <button type="button" class="wb-out-btn" data-a="sel" data-i="${i}">
           <span class="wb-out-num">${i + 1}.</span>
@@ -469,23 +464,23 @@ WS.builder = (() => {
         </button>
       </div>`).join('');
       const addBtns = `<div class="wb-out-actions">
-        <button type="button" class="ws-btn wb-plus" data-a="toggle-add" data-tab="q">+ Add a question</button>
+        <button type="button" class="ws-btn wb-plus wb-add-btn" data-a="toggle-add" data-tab="q">+ Add part</button>
         <button type="button" class="wb-link" data-a="toggle-add" data-tab="st">or start from a ready-made sheet</button>
       </div>`;
       return `<div class="wb-outline">
-        <div class="wb-out-head"><h3>Questions · ${n}</h3>${addOpen && n ? `<button type="button" class="wb-link" data-a="close-add">Done</button>` : ''}</div>
-        ${n ? `<div class="wb-out-list">${rows}</div>` : ''}
-        ${(!n || addOpen) ? `<div class="wb-add-drawer">${addHTML()}</div>` : addBtns}
+        <div class="wb-out-head"><h3>Parts · ${n}</h3></div>
+        ${n ? `<div class="wb-out-list">${rows}</div>` : '<div class="wb-hint">No parts yet. Pick one from the catalog to begin.</div>'}
+        ${(n || viewMode !== 'edit') ? addBtns : ''}
       </div>`;
     }
 
-    // Right column: Live Printed page preview, updating as you type/edit and highlighting the active block.
+    // Main-canvas Print preview: live printed page updating as you edit, including lesson staff examples.
     function paintPreview() {
       const box = host.querySelector('.wb-pv-live');
       if (!box) return;
       const c = clean(state);
       if (!c.blocks.length) {
-        box.innerHTML = `<div class="wb-pv-empty">Your printed worksheet will appear here as you add questions.</div>`;
+        box.innerHTML = `<div class="wb-pv-empty">Your printed worksheet will appear here once you add a question or lesson.</div>`;
         return;
       }
       const title = state.title.trim() || 'Untitled worksheet';
@@ -501,8 +496,9 @@ WS.builder = (() => {
       const parts = state.blocks.map((b, bi) => {
         if (b.type === 'lesson') {
           const active = bi === sel ? ' on' : '';
+          const exs = (b.examples || []).map((ex, xi) => `<figure class="wb-pv-ex"><div class="ws-staff" data-pv-lex="${bi}:${xi}"></div>${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}</figure>`).join('');
           return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">
-            <div class="wb-pv-lesson"><b>${esc(b.title || 'Lesson')}</b>${b.text ? `<p>${esc(b.text)}</p>` : ''}</div>
+            <div class="wb-pv-lesson"><div class="wb-pv-tag">Learn it</div><b>${esc(WS.show(b.title || 'Lesson'))}</b>${b.text ? WS.lessonText(b.text) : ''}${exs ? `<div class="wb-pv-exs">${exs}</div>` : ''}</div>
           </div>`;
         }
         const slice = byBlock.get(b.id) || [];
@@ -522,55 +518,124 @@ WS.builder = (() => {
         ${state.instructions.trim() ? `<div class="wb-pv-inst">${esc(state.instructions.trim())}</div>` : ''}
         ${parts}
       </div>`;
-      // Draw mini staves in the live preview
+      // Draw staves in the live preview (questions + lesson examples)
+      const qW = Math.min(600, Math.max(260, (box.clientWidth || 600) - 48));
+      const lW = Math.min(520, Math.max(220, (box.clientWidth || 520) - 64));
       state.blocks.forEach((b, bi) => {
-        if (b.type === 'lesson') return;
+        if (b.type === 'lesson') {
+          (b.examples || []).forEach((ex, xi) => {
+            if (!ex || !ex.notation) return;
+            const el = box.querySelector(`[data-pv-lex="${bi}:${xi}"]`);
+            if (el) WS.draw(el, ex.notation, { width: lW });
+          });
+          return;
+        }
         const slice = byBlock.get(b.id) || [];
         slice.forEach((q, k) => {
           if (!q.notation) return;
           const el = box.querySelector(`[data-pv-staff="${bi}:${k}"]`);
-          if (el) WS.draw(el, q.notation, { width: Math.min(300, (box.clientWidth || 300) - 36) });
+          if (el) WS.draw(el, q.notation, { width: qW });
         });
       });
     }
 
-    let lastPal = '', lastState = null;   // what the menu and worksheet showed last time (render keeps their scroll only when it's the same)
+    // Main-canvas Online preview: interactive student view right inside the workspace.
+    function paintOnline() {
+      const box = host.querySelector('.wb-online-live');
+      if (!box) return;
+      const r = ready();
+      const picsEl = host.querySelector('[data-online-pics]'), keyEl = host.querySelector('[data-online-key]'), rerollEl = host.querySelector('[data-a="online-reroll"]');
+      if (r.error) {
+        if (picsEl) picsEl.parentElement.hidden = true;
+        if (keyEl) keyEl.parentElement.hidden = true;
+        if (rerollEl) rerollEl.hidden = true;
+        const canPaper = !ready({ paper: true }).error;
+        box.innerHTML = `<div class="wb-online-err"><b>Online preview isn't ready yet</b><p class="wb-hint">${esc(r.error)}</p>
+          <div class="wb-online-err-btns"><button type="button" class="ws-btn primary" data-a="online-fix">Fix in editor</button>${canPaper ? '<button type="button" class="ws-btn" data-a="mode-preview">Switch to Print preview</button>' : ''}</div></div>`;
+        return;
+      }
+      const picSets = state.blocks.filter(b => b.type === 'gen' && (WS.GEN_FIELDS[b.gen] || []).some(f => f.k === 'pics'));
+      if (picsEl) {
+        picsEl.parentElement.hidden = !picSets.length;
+        picsEl.checked = picSets.some(b => b.opts.pics);
+        picsEl.onchange = () => { picSets.forEach(b => { b.opts.pics = picsEl.checked; }); edited(); paintOnline(); };
+      }
+      const hasGen = r.sheet.blocks.some(b => b.type === 'gen');
+      const onlineBlocks = WS.expand(r.sheet, 'preview-' + pvSeed);
+      const tail = WS.trailingLessons ? WS.trailingLessons(r.sheet) : [];
+      if (rerollEl) rerollEl.hidden = !hasGen;
+      let ctrl = null;
+      if (keyEl) {
+        keyEl.parentElement.hidden = !onlineBlocks.length;
+        keyEl.checked = pvShowKey;
+        keyEl.onchange = () => { pvShowKey = keyEl.checked; ctrl?.setShowKey(pvShowKey); };
+      }
+      box.className = 'wb-online-live';
+      ctrl = WS.mount(box, {
+        title: state.title.trim(),
+        instructions: state.instructions.trim(),
+        blocks: onlineBlocks,
+        trailingLessons: tail,
+        practice: true,
+        showKey: pvShowKey,
+      });
+    }
+
+    let lastPal = '', lastState = null, lastView = '';   // keep scroll when staying in the same view/worksheet
     function render() {
       const due = state.dueAt || '';
       if (sel >= state.blocks.length) sel = Math.max(0, state.blocks.length - 1);
-      const ei = state.blocks.findIndex(b => b.id === editing && b.type === 'gen');
-      if (ei < 0) editing = null;
-      // The menu and the worksheet scroll on their own, and redrawing would send both back to the top.
-      const palMode = panel ? 'drafts' : ei >= 0 ? 'set:' + editing : 'out:' + addOpen + ':' + addTab;
-      const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState ? host.querySelector('.wb-main')?.scrollTop : 0 };
-      lastPal = palMode; lastState = state;
+      // Keep scroll positions when staying on the same view & worksheet.
+      const palMode = 'out';
+      const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState && viewMode === lastView ? host.querySelector('.wb-main')?.scrollTop : 0 };
+      lastPal = palMode; lastState = state; lastView = viewMode;
       const cur = state.blocks[sel];
+      const mainBody = viewMode === 'preview'
+        ? `<div class="wb-pv-stage">
+            <div class="wb-pv-head"><div><h3>Printed page</h3><span class="wb-hint">Live preview. Click any part to edit it.</span></div>
+              <div class="wb-pv-head-btns"><button type="button" class="ws-btn" data-a="mode-edit">Back to editing</button><button type="button" class="ws-btn primary" data-a="print">Full print view</button></div></div>
+            <div class="wb-pv-live"></div>
+          </div>`
+        : viewMode === 'online'
+          ? `<div class="wb-pv-stage wb-online-stage">
+              <div class="wb-pv-head"><div><h3>Student online view</h3><span class="wb-hint">Interactive preview — answer and check questions just like a student.</span></div>
+                <div class="wb-pv-head-btns">
+                  <label class="wb-pv-pics" hidden><input type="checkbox" data-online-pics> Symbol pictures</label>
+                  <label class="wb-pv-key" hidden><input type="checkbox" data-online-key> Show answers</label>
+                  <button type="button" class="ws-btn" data-a="online-reroll" hidden>New random set</button>
+                  <button type="button" class="ws-btn" data-a="mode-edit">Back to editing</button>
+                </div></div>
+              <div class="wb-online-live"></div>
+            </div>`
+        : cur
+          ? `${cardHTML(cur, sel, sel === state.blocks.length - 1, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, true)}
+            <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>`
+          : `<div class="wb-empty-studio">
+              <div class="wb-empty-head"><h3>Start building your worksheet</h3><p class="wb-hint">Pick a question set, write your own, or start from a ready-made sheet.</p></div>
+              <div class="wb-catalog">${addHTML()}</div>
+              <div class="wb-foot wb-main-foot"><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
+            </div>`;
       host.innerHTML = `
         <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your saved worksheets">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
           <span class="wb-status" aria-live="polite"></span>
-          ${saveBtnHTML()}
+          <span class="wb-save-wrap">${saveBtnHTML()}</span>
           <span class="wb-count"></span>
+          <span class="se-grp wb-mode" role="group" aria-label="Workspace view"><button type="button" class="se-b${viewMode === 'edit' ? ' on' : ''}" data-a="mode-edit">Edit</button><button type="button" class="se-b${viewMode === 'online' ? ' on' : ''}" data-a="mode-online">Online preview</button><button type="button" class="se-b${viewMode === 'preview' ? ' on' : ''}" data-a="mode-preview">Print preview</button></span>
           <div class="wb-menu-wrap">
             <button type="button" class="ws-btn primary" data-a="menu-toggle" aria-expanded="false">Print or assign ▾</button>
             <div class="wb-menu" hidden>
-              <button type="button" class="wb-menu-item" data-a="print">Print / PDF…</button>
+              <button type="button" class="wb-menu-item" data-a="print">Full print view / PDF…</button>
               <button type="button" class="wb-menu-item" data-a="preview">Preview Online</button>
               ${o.onAssign ? `<button type="button" class="wb-menu-item" data-a="assign">Assign…</button>` : `<button type="button" class="wb-menu-item" data-a="assign">Assign settings…</button>`}
             </div>
           </div></div>
         <div class="wb-msg" role="status"></div>
         <div class="wb-cols">
-          <aside class="wb-pal">${panel ? draftsHTML() : ei >= 0 ? settingsHTML(state.blocks[ei], ei) : outlineHTML()}</aside>
-          <main class="wb-main">
-            ${cur ? cardHTML(cur, sel, sel === state.blocks.length - 1, sel === ei, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, true)
-              : `<div class="wb-empty"><h3>Start building your worksheet</h3><p class="wb-hint">Add a question on the left, or start from a ready-made sheet.</p></div>`}
-            <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
-          </main>
-          <aside class="wb-pv-pane">
-            <div class="wb-pv-head"><h3>Printed page</h3><button type="button" class="wb-link" data-a="print">Full print view</button></div>
-            <div class="wb-pv-live"></div>
-          </aside>
+          <aside class="wb-pal">${outlineHTML()}</aside>
+          <main class="wb-main">${mainBody}</main>
         </div>
+        <div class="wb-overlay wb-add-overlay"${addOpen && (state.blocks.length || viewMode !== 'edit') ? '' : ' hidden'}><div class="wb-modal wb-add-modal"><div class="wb-modal-head"><b>Add to your worksheet</b><button type="button" class="ws-btn" data-a="close-add">Close</button></div><div class="wb-catalog wb-add-modal-body">${addOpen && (state.blocks.length || viewMode !== 'edit') ? addHTML() : ''}</div></div></div>
+        <div class="wb-overlay wb-drafts-overlay"${panel ? '' : ' hidden'}><div class="wb-drafts-drawer">${panel ? draftsHTML() : ''}</div></div>
         <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview and print</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
           <label class="wb-pv-pics" hidden><input type="checkbox" data-pv-pics> Symbol pictures</label>
@@ -584,16 +649,18 @@ WS.builder = (() => {
           <div class="wb-msg wb-assign-msg" role="status"></div>
           <div class="wb-assign-foot"><button type="button" class="ws-btn" data-a="assign-close">Cancel</button>
             <button type="button" class="ws-btn primary" data-a="assign-confirm">${o.onAssign ? 'Assign worksheet' : 'Save settings'}</button></div></div></div>`;
-      state.blocks.forEach((_, i) => drawSample(i));
-      // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
-      host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; edited(); }); });
-      host.querySelectorAll('[data-ex-se]').forEach(el => {
-        const [bi, xi] = el.dataset.exSe.split(':').map(Number), b = state.blocks[bi], ex = b && b.examples && b.examples[xi];
-        if (ex) WS.staffEdit(el, ex.notation, nt => { ex.notation = nt; edited(); });
-      });
-      host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }));
-      WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
-      summary(); paintHint(); paintStatus(); paintPreview();
+      if (viewMode === 'edit') {
+        state.blocks.forEach((_, i) => drawSample(i));
+        // Staff editors: an edit saves the draft without redrawing the builder (that would lose the picked note).
+        host.querySelectorAll('[data-se]').forEach(el => { const b = state.blocks[Number(el.dataset.se)]; WS.staffEdit(el, b.notation, nt => { b.notation = nt; edited(); }); });
+        host.querySelectorAll('[data-ex-se]').forEach(el => {
+          const [bi, xi] = el.dataset.exSe.split(':').map(Number), b = state.blocks[bi], ex = b && b.examples && b.examples[xi];
+          if (ex) WS.staffEdit(el, ex.notation, nt => { ex.notation = nt; edited(); });
+        });
+        host.querySelectorAll('[data-own]').forEach(el => WS.draw(el, state.blocks[Number(el.dataset.own)].notation, { width: Math.min(860, (el.clientWidth || 640) - 14) }));
+        WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
+      }
+      summary(); paintHint(); paintStatus(); paintPreview(); paintOnline();
       const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main');
       if (pal && keep.pal) pal.scrollTop = keep.pal;
       if (main && keep.main) main.scrollTop = keep.main;
@@ -605,29 +672,33 @@ WS.builder = (() => {
       const nextSig = libSig();
       if (L.state().status === 'synced' && nextSig !== lastLibSig) {
         lastLibSig = nextSig;
-        const palEl = host.querySelector('.wb-pal');
-        if (palEl && !palEl.contains(document.activeElement)) {
-          if (panel) palEl.innerHTML = draftsHTML();
-          else if (editing === null) { const list = palEl.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); }
-        }
+        const drw = host.querySelector('.wb-drafts-drawer');
+        if (panel && drw && !drw.contains(document.activeElement)) drw.innerHTML = draftsHTML();
+        const cat = host.querySelector('.wb-catalog');
+        if (cat && !cat.contains(document.activeElement)) { const list = cat.querySelector('.wb-pal-list'); if (list) list.innerHTML = addListHTML(); }
       }
     });
 
-    // The worksheet is ready only when every part is finished and there's a name.
-    function ready() {
+    // The worksheet is ready when every part is finished and (for online homework / preview) has a name.
+    // Paper print / Full print view allows untitled drafts.
+    function ready(opts = {}) {
       const c = clean(state);
-      if (!state.title.trim()) return { error: 'Give your worksheet a name first.', badTitle: true };
+      if (!opts.paper && !state.title.trim()) return { error: 'Give your worksheet a name first.', badTitle: true };
       if (c.errors.length) return { error: c.errors[0], badIndex: c.firstBadIndex };
-      if (!c.blocks.length) return { error: 'Add at least one question first.' };
+      if (!c.blocks.length) return { error: 'Add a question or lesson first.' };
       const sheet = { v: 1, gv: 2, blocks: c.blocks }, bad = WS.validate(sheet);
       if (bad.length) return { error: bad[0] };
-      if (!WS.expand(sheet, 'check').length) return { error: 'These settings make no questions. Try different options.' };
+      if (!opts.paper && !c.blocks.some(b => b.type === 'lesson') && !WS.expand(sheet, 'check').length) return { error: 'These settings make no questions. Try different options.' };
       return { sheet, c };
     }
     function revealError(r) {
+      const needRender = viewMode !== 'edit';
+      viewMode = 'edit';
       if (r.badTitle) {
+        if (needRender) render();
+        msg(r.error, true);
+        host.closest('.hwt-ws-modal')?.scrollTo({ top: 0, behavior: 'smooth' });
         const el = host.querySelector('.wb-title');
-        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         el?.classList.remove('wb-card-err'); void el?.offsetWidth; el?.classList.add('wb-card-err');
         el?.focus({ preventScroll: true });
         return;
@@ -636,16 +707,25 @@ WS.builder = (() => {
         sel = r.badIndex;
         if (state.blocks[r.badIndex].done) state.blocks[r.badIndex].done = false;
         render();
+        msg(r.error, true);
+        const main = host.querySelector('.wb-main');
+        if (main) main.scrollTop = 0;
+        host.closest('.hwt-ws-modal')?.scrollTo({ top: 0, behavior: 'smooth' });
         const card = host.querySelector(`.wb-card[data-i="${r.badIndex}"]`);
-        card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         card?.classList.remove('wb-card-err'); void card?.offsetWidth; card?.classList.add('wb-card-err');
         const empty = card && [...card.querySelectorAll('textarea, input[type="text"]')].find(x => !x.value.trim());
         (empty || card?.querySelector('textarea, input[type="text"]'))?.focus({ preventScroll: true });
+        return;
+      }
+      if (needRender) render();
+      if (r.error) {
+        msg(r.error, true);
+        host.closest('.hwt-ws-modal')?.scrollTo({ top: 0, behavior: 'smooth' });
       }
     }
 
     // One Preview window with two sides: Online (what a student sees and answers) and Paper (the printout).
-    // "Print / PDF…" opens it on the Paper side.
+    // "Full print view / PDF…" opens it on the Paper side.
     let picsChanged = false;   // the Symbol pictures switch was used while the Preview was open
     const PREVIEW = { preview: 'online', 'pv-online': 'online', print: 'paper', 'pv-paper': 'paper' };
     const PV_NOTE = { online: 'How a student sees it. You can answer and check. Each student gets their own questions when "own questions" is on.',
@@ -668,19 +748,21 @@ WS.builder = (() => {
         picsChanged = true;
         edited();
         state.blocks.forEach((b, i) => { if (picSets.includes(b)) drawSample(i); });
-        const r = ready(); if (!r.error) showPreview(mode, r.sheet);
+        const r = ready({ paper: mode === 'paper' }); if (!r.error) showPreview(mode, r.sheet);
       };
       const hasGen = sheet.blocks.some(b => b.type === 'gen');
+      const onlineBlocks = mode === 'online' ? WS.expand(sheet, 'preview-' + pvSeed) : [];
       const keyWrap = box.querySelector('.wb-pv-key'), keyBox = box.querySelector('[data-pv-key]'), reroll = box.querySelector('[data-a="pv-reroll"]');
-      keyWrap.hidden = mode !== 'online';
+      keyWrap.hidden = mode !== 'online' || !onlineBlocks.length;
       reroll.hidden = !(mode === 'online' && hasGen);
       keyBox.checked = pvShowKey;
       keyBox.onchange = () => { pvShowKey = keyBox.checked; pvCtrl?.setShowKey(pvShowKey); };
-      const o = { title: state.title.trim(), instructions: state.instructions.trim() };
+      const o = { title: state.title.trim() || 'Untitled worksheet', instructions: state.instructions.trim() };
       body.onchange = body.onclick = body.oninput = null; // each side sets its own handlers
       // The printout's layout (order, widths, page breaks) is kept with the draft, on this device only.
       if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; edited(); } })); }
-      else { pvCtrl = WS.mount(body, { title: o.title, instructions: o.instructions, blocks: WS.expand(sheet, 'preview-' + pvSeed), practice: true, showKey: pvShowKey }); }
+      else { pvCtrl = WS.mount(body, { title: o.title, instructions: o.instructions, blocks: onlineBlocks, trailingLessons: WS.trailingLessons ? WS.trailingLessons(sheet) : [], practice: true, showKey: pvShowKey }); }
+      if (!box.contains(document.activeElement)) box.querySelector('[data-a="close"]')?.focus();
     }
 
     // A made-up set can't have one question changed (it's remade from a number each time), so editing turns
@@ -756,7 +838,7 @@ WS.builder = (() => {
       msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
-    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; addOpen = false; edited(); render(); }
+    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; viewMode = 'edit'; addOpen = false; edited(); render(); }
 
     // Drag-to-reorder outline rows (.wb-out-row) or cards (.wb-card) by their handle (.wb-drag).
     let dragIdx = null;
@@ -799,21 +881,34 @@ WS.builder = (() => {
       const menu = host.querySelector('.wb-menu'), menuBtn = host.querySelector('[data-a="menu-toggle"]');
       if (menu && !e.target.closest('.wb-menu-wrap')) { menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); }
       if (e.target.classList?.contains('wb-assign-overlay') && !assigning) { e.target.hidden = true; return; }
+      if (e.target.classList?.contains('wb-add-overlay')) { addOpen = false; render(); return; }
+      if (e.target.classList?.contains('wb-drafts-overlay')) { panel = false; render(); return; }
+      if (e.target.classList?.contains('wb-pv-overlay')) {
+        e.target.hidden = true; pvCtrl = null;
+        if (picsChanged) { picsChanged = false; render(); }
+        return;
+      }
+      if (e.target.closest('.ws-sheet')) return;
       const t = e.target.closest('[data-a]'); if (!t) return;
       const a = t.dataset.a, i = Number(t.dataset.i), j = Number(t.dataset.j);
       if (a !== 'menu-toggle' && menu) { menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); }
       if (a !== 'undo-del') msg('');
       if (a === 'menu-toggle') { const open = menu.hidden; menu.hidden = !open; menuBtn?.setAttribute('aria-expanded', String(open)); return; }
-      if (a === 'sel') { sel = i; if (editing && state.blocks[i]?.id !== editing) editing = null; render(); return; }
-      if (a === 'toggle-add') { addOpen = true; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); return; }
+      if (a === 'mode-edit') { if (viewMode !== 'edit') { viewMode = 'edit'; render(); } return; }
+      if (a === 'mode-online') { if (viewMode !== 'online') { viewMode = 'online'; render(); } return; }
+      if (a === 'mode-preview') { if (viewMode !== 'preview') { viewMode = 'preview'; render(); } return; }
+      if (a === 'online-reroll') { pvSeed++; paintOnline(); return; }
+      if (a === 'online-fix') { const r = ready(); if (r.error) revealError(r); else { viewMode = 'edit'; render(); } return; }
+      if (a === 'sel') { sel = i; viewMode = 'edit'; render(); return; }
+      if (a === 'toggle-add') { addOpen = true; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); host.querySelector('.wb-add-overlay [data-pal-q]')?.focus(); return; }
       if (a === 'close-add') { addOpen = false; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
-        addAll: qs => { lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); edited(); render(); },
+        addAll: qs => { const first = state.blocks.length; lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); if (qs.length) sel = first; viewMode = 'edit'; addOpen = false; edited(); render(); },
       })) return;
-      if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); return; }
-      if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; editing = null; render(); return; }
+      if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); host.querySelector(`[data-a="add-tab"][data-t="${addTab}"]`)?.focus(); return; }
+      if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; render(); if (panel) host.querySelector('.wb-drafts-drawer [data-a="panel-close"]')?.focus(); return; }
       if (a === 'save') { commit(); return; }
       if (a === 'new-draft') {
         confirmLeave().then(ok => { if (!ok) return; switchTo(L.newId('d'), fresh()); stash(); render(); msg('New worksheet started. Your saved ones are under My worksheets.'); });
@@ -848,12 +943,11 @@ WS.builder = (() => {
         const first = state.blocks.length;
         lastDeleted = null;
         add.forEach(b => { b.id = 'b' + (++state.n); state.blocks.push(b); });
-        sel = first; addOpen = false;
+        sel = first; viewMode = 'edit'; addOpen = false;
         edited(); render();
         host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
       }
-      if (a === 'add') { editing = 'b' + (state.n + 1); } // a new set opens with its settings showing
       if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) });
       else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' });
       else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] });
@@ -905,8 +999,6 @@ WS.builder = (() => {
         card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         if (!b.done) card?.querySelector('textarea, input[type="text"]')?.focus({ preventScroll: true });
       }
-      else if (a === 'customize') { editing = state.blocks[i].id; render(); host.querySelector('.wb-pal')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-      else if (a === 'cust-done') { editing = null; render(); }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); edited(); render(); }
       else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; edited(); render(); }
       // Start over: a new blank worksheet. A saved copy stays in My worksheets (delete it there if it's not wanted).
@@ -914,26 +1006,29 @@ WS.builder = (() => {
         const was = !!L.getDraft(draftId);
         if (confirm(was ? 'Start a new blank worksheet? Your saved copy of this one stays in My worksheets; changes since you last saved are lost.' : 'Clear this worksheet and start over?')) { switchTo(L.newId('d'), fresh()); render(); }
       }
-      else if (a === 'pv-reroll') { pvSeed++; const r = ready(); if (!r.error) showPreview('online', r.sheet); else { msg(r.error, true); revealError(r); } }
+      else if (a === 'pv-reroll') { pvSeed++; const r = ready(); if (!r.error) showPreview('online', r.sheet); else { host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null; revealError(r); } }
       else if (PREVIEW[a]) {
-        const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
-        showPreview(PREVIEW[a], r.sheet);
+        const mode = PREVIEW[a], r = ready({ paper: mode === 'paper' });
+        if (r.error) { host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null; revealError(r); return; }
+        showPreview(mode, r.sheet);
       } else if (a === 'close') {
         host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null;
-        if (picsChanged) { picsChanged = false; render(); }   // the cards' summaries and Customize follow the switch
+        if (picsChanged) { picsChanged = false; render(); }   // the cards' summaries and inline settings follow the switch
       } else if (a === 'assign-close') {
         if (!assigning) host.querySelector('.wb-assign-overlay').hidden = true;
       } else if (a === 'assign') {
-        const r = ready(); if (r.error) { msg(r.error, true); revealError(r); return; }
+        const r = ready(); if (r.error) { revealError(r); return; }
         const ov = host.querySelector('.wb-assign-overlay'), st = sheetStats(state), am = ov.querySelector('.wb-assign-msg');
-        ov.querySelector('[data-assign-sub]').textContent = `${state.title.trim()} · ${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`;
+        ov.querySelector('[data-assign-sub]').textContent = st.count
+          ? `${state.title.trim()} · ${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`
+          : `${state.title.trim()} · ${st.lessons} lesson${st.lessons === 1 ? '' : 's'} (reading handout)`;
         if (am) { am.textContent = ''; am.classList.remove('bad'); }
         paintHint();
         ov.hidden = false;
         ov.querySelector('[data-s="instructions"]')?.focus();
       } else if (a === 'assign-confirm') {
         if (assigning) return;
-        const r = ready(); if (r.error) { host.querySelector('.wb-assign-overlay').hidden = true; msg(r.error, true); revealError(r); return; }
+        const r = ready(); if (r.error) { host.querySelector('.wb-assign-overlay').hidden = true; revealError(r); return; }
         if (!o.onAssign) {
           host.querySelector('.wb-assign-overlay').hidden = true;
           msg('Settings kept with this worksheet. Press Save to keep it in My worksheets, then assign it to a class from the Homework tab.');
@@ -962,6 +1057,7 @@ WS.builder = (() => {
 
     // Typing and choosing change the draft in place. Only things that change the layout redraw.
     const onEdit = e => {
+      if (e.target.closest('.ws-sheet')) return;
       const el = e.target, i = Number(el.dataset.i), b = state.blocks[i];
       // Typing already redrew the list; redrawing again on "change" (when the box loses focus) would swap out
       // the result the teacher is clicking, and that first click would do nothing.
@@ -1017,6 +1113,18 @@ WS.builder = (() => {
     ['keyup', 'mouseup', 'input'].forEach(t => host.addEventListener(t, keepCaret));
     // Enter in the new folder's name box saves, like pressing Save.
     host.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.svn !== undefined) { e.preventDefault(); host.querySelector(`[data-a="sv-save"][data-i="${e.target.dataset.svn}"]`)?.click(); } });
+    // Escape closes the topmost builder modal/drawer even when focus reset to document.body after a redraw.
+    const onEscape = e => {
+      if (!host.isConnected) { document.removeEventListener('keydown', onEscape, true); return; }
+      if (e.key !== 'Escape' || host.querySelector('.wb-ask')) return;
+      const pv = host.querySelector('.wb-pv-overlay');
+      if (pv && !pv.hidden) { e.stopPropagation(); pv.hidden = true; pvCtrl = null; if (picsChanged) { picsChanged = false; render(); } return; }
+      const asg = host.querySelector('.wb-assign-overlay');
+      if (asg && !asg.hidden && !assigning) { e.stopPropagation(); asg.hidden = true; return; }
+      if (addOpen && (state.blocks.length || viewMode !== 'edit')) { e.stopPropagation(); addOpen = false; render(); return; }
+      if (panel) { e.stopPropagation(); panel = false; render(); }
+    };
+    document.addEventListener('keydown', onEscape, true);
     // ⌘S / Ctrl+S saves the worksheet (instead of the browser's "save page").
     host.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); commit(); } });
 

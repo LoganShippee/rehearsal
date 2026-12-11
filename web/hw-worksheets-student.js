@@ -89,22 +89,24 @@ async function hwWsOpen(id) {
   $('#hw-ws-back').onclick = hwWsBack;
   const meta = $('#hw-ws-meta'), note = $('#hw-ws-note'), say = t => { note.hidden = !t; note.textContent = t || ''; };
   meta.textContent = hwWsMeta(w);
-  $('#hw-ws-when').textContent = hwWsWhenAnswers(w);
+  const hasQs = Array.isArray(res.questions) && res.questions.length > 0;
+  $('#hw-ws-when').hidden = !hasQs;
+  if (hasQs) $('#hw-ws-when').textContent = hwWsWhenAnswers(w);
 
   // Closed (no tries left, past due, or the answers are out): show the last try, marked as far as the teacher allows.
   if (w.closed) {
     say(w.closedReason || 'This worksheet is closed.');
     hwWsForget(id);
     if (!review) return;
-    const ro = WS.mount($('#hw-ws-sheet'), { blocks: res.questions, practice: false, server: true, initial: review.answers, onSubmit: () => { } });
-    ro.showResults(review.results, review.answerKey, `Try ${review.attemptNum}: ${review.scorePct}%`, true);
+    const ro = WS.mount($('#hw-ws-sheet'), { blocks: res.questions, trailingLessons: res.trailingLessons || [], practice: false, server: true, initial: review.answers, onSubmit: () => { } });
+    ro.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Try ${review.attemptNum}: ${review.scorePct}%` : 'Marked as read.', true);
     return;
   }
 
   // Coming back for another try: their saved answers, or the last try's, with its marks if the teacher shows them.
   const draft = hwWsDraft(id);
   const sheet = WS.mount($('#hw-ws-sheet'), {
-    blocks: res.questions, practice: false, server: true,
+    blocks: res.questions, trailingLessons: res.trailingLessons || [], practice: false, server: true,
     initial: draft || (review && review.answers) || null,
     onChange: answers => hwWsKeep(id, answers),
     onSubmit: async answers => {
@@ -119,12 +121,13 @@ async function hwWsOpen(id) {
       const more = lock ? (remaining === 0 ? ' No tries left.' : '')
         : remaining ? ` ${remaining} ${remaining === 1 ? 'try' : 'tries'} left, so you can fix your answers and turn it in again.`
           : ' You can fix your answers and turn it in again.';
-      sheet.showResults(r.results, r.answerKey, `Score: ${s.scorePct}% (${s.earned} of ${s.possible}).${s.late ? ' Turned in after the due date.' : ''}${more}`, lock);
+      const msg = hasQs ? `Score: ${s.scorePct}% (${s.earned} of ${s.possible}).${s.late ? ' Turned in after the due date.' : ''}${more}` : 'Marked as read.';
+      sheet.showResults(hasQs ? r.results : null, hasQs ? r.answerKey : null, msg, lock);
       meta.textContent = hwWsMeta(w);
       hwRefreshAssignments().catch(() => { });   // so the list shows it as done when you go back
     },
   });
   // The marks belong to the last try's answers, so they only go on when those are the answers showing.
-  if (review && !draft && (review.results || review.answerKey)) sheet.showResults(review.results, review.answerKey, `Last try: ${review.scorePct}%`, false);
-  else if (review) $('#hw-ws-sheet .ws-score').textContent = `Last try: ${review.scorePct}%`;
+  if (review && !draft && (review.results || review.answerKey)) sheet.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Last try: ${review.scorePct}%` : 'Marked as read.', false);
+  else if (review) $('#hw-ws-sheet .ws-score').textContent = hasQs ? `Last try: ${review.scorePct}%` : 'Marked as read.';
 }

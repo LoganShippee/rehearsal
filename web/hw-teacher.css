@@ -1588,8 +1588,21 @@
      and worksheet scroll */
   height: calc(100dvh - 104px);
 }
+.hwt-ws-modal.hwt-ws-modal-builder {
+  padding: 10px 12px;
+}
+.hwt-ws-box.hwt-ws-box-builder {
+  max-width: min(1840px, calc(100vw - 24px));
+  padding: 10px 14px 10px;
+}
+.hwt-ws-box.hwt-ws-box-builder .wb {
+  max-width: none;
+  padding: 6px 0 0;
+  height: calc(100dvh - 60px);
+}
 @media (max-width: 760px) {
-  .hwt-ws-box .wb { height: auto; }
+  .hwt-ws-box .wb,
+  .hwt-ws-box.hwt-ws-box-builder .wb { height: auto; }
 }
 
 /* ---------- Speed-grading queue & quick feedback chips */

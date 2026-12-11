@@ -234,7 +234,7 @@ function wsInputHTML(b) {
 }
 
 WS.mount = (host, o) => {
-  const blocks = o.blocks, answers = {}, practice = o.practice !== false;
+  const blocks = o.blocks, tail = Array.isArray(o.trailingLessons) ? o.trailingLessons : [], answers = {}, practice = o.practice !== false;
   host.classList.add('ws-sheet');   // added, not replaced: the homework page's host carries the colors (ws-page ws-embed)
   // A short question with no partner beside it (the next one is wide, or it's the last) takes the full row,
   // so there's no empty gap next to it.
@@ -244,17 +244,19 @@ WS.mount = (host, o) => {
     if (i + 1 < blocks.length && !wsWide(blocks[i + 1]) && !blocks[i + 1].lead) { i++; continue; }   // a pair (a lesson starts a new row)
     wide[i] = true;
   }
+  const goBtn = !blocks.length && practice ? '' : '<button type="button" class="ws-go">' + (practice ? 'Check all' : !blocks.length && o.server ? 'Mark as read' : 'Turn in') + '</button>';
   host.innerHTML = (o.title ? `<h2 class="ws-title">${WS.esc(o.title)}</h2>` : '') +
     (o.instructions ? `<p class="ws-instr">${WS.esc(WS.show(o.instructions))}</p>` : '') + '<div class="ws-qs">' +
     blocks.map((b, i) => (b.lead ? WS.lessonHTML(b.lead, b.id, 'ws-lesson wide') : '') + `<section class="ws-q${wide[i] ? ' wide' : ''}" data-id="${WS.esc(b.id)}"><div class="ws-qhead"><span class="ws-num">${i + 1}</span><span class="ws-prompt">${WS.esc(WS.show(b.prompt))}</span></div>` +
       (b.symbols ? WS.symsHTML(b.symbols) : '') +
       (b.notation ? '<div class="ws-staff"></div>' : '') + wsInputHTML(b) +
       '<div class="ws-fb" aria-live="polite"></div>' +
-      (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') + '</div>' +
-    '<div class="ws-foot"><button type="button" class="ws-go">' + (practice ? 'Check all' : 'Turn in') + '</button><span class="ws-score" aria-live="polite"></span></div>';
+      (practice ? '<button type="button" class="ws-check">Check</button>' : '') + '</section>').join('') +
+    (tail.length ? WS.lessonHTML(tail, 'tail', 'ws-lesson wide') : '') + '</div>' +
+    '<div class="ws-foot">' + goBtn + '<span class="ws-score" aria-live="polite"></span></div>';
   const card = id => host.querySelector(`.ws-q[data-id="${CSS.escape(id)}"]`);
   blocks.forEach(b => { if (b.notation) { const el = card(b.id).querySelector('.ws-staff'); WS.draw(el, b.notation, { width: Math.min(640, (el.clientWidth || 640) - 14) }); } });
-  WS.drawLessons(host, id => (blocks.find(b => b.id === id) || {}).lead);
+  WS.drawLessons(host, id => id === 'tail' ? tail : (blocks.find(b => b.id === id) || {}).lead);
 
   // Show what the student has picked so far on one question.
   const paint = b => {

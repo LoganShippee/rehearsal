@@ -1,26 +1,27 @@
 /* Worksheet builder (teacher). Reuses the colors and the white staff from ws.css. */
-/* The builder fills the window: the bar stays put, and the menu (left) and the worksheet (right) each scroll on
-   their own. On a narrow screen the two stack and the page scrolls as usual. */
-.wb { max-width: 1360px; margin: 0 auto; padding: 16px 16px 12px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+/* Option 1 studio: full-width 2-pane layout (left outline rail + wide main editor / print preview canvas).
+   The bar stays put, and the outline and editor each scroll on their own. */
+.wb { max-width: 1840px; margin: 0 auto; padding: 12px 16px 10px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 .wb-cols { flex: 1; min-height: 0; }
-.wb-pal, .wb-main, .wb-pv-pane { min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.wb-pal, .wb-main { min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
 .wb-main { padding-right: 4px; }
 .wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
 .wb-title { flex: 1 1 240px; min-width: 0; font-size: 20px; font-weight: 700; padding: 8px 12px; border: 1px solid var(--e-line); border-radius: 10px; background: var(--e-panel); }
-.wb-count { color: var(--e-muted); font-size: 14px; }
-/* Save: blue with a dot while there are unsaved changes; quiet "Saved" (with its icon) once everything is saved. */
+.wb-count { color: var(--e-muted); font-size: 14px; white-space: nowrap; }
+.wb-save-wrap:empty { display: none; }
+/* Save: blue with a dot while there are unsaved changes; hidden once auto-saved. */
 .ws-btn.wb-save { display: inline-flex; align-items: center; gap: 6px; position: relative; font-weight: 600; }
-.ws-btn.wb-save[aria-disabled="true"] { color: var(--e-muted); cursor: default; }
 .ws-btn.wb-save.dirty { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
 .wb-save-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--e-bad); border: 2px solid var(--e-bg); }
 /* "Save changes?" before closing or opening another worksheet */
-.wb-ask { z-index: 20; align-items: center; }
+.wb-ask { z-index: 35; align-items: center; }
 .wb-ask-box { max-width: 420px; }
 .wb-ask-box h3 { margin: 4px 0 6px; }
 .wb-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .wb-msg { min-height: 1.4em; margin-bottom: 8px; font-size: 14px; color: var(--e-muted); }
-.wb-msg.bad { color: var(--e-bad); font-weight: 600; }
-.wb-cols { display: grid; grid-template-columns: 260px minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.wb-msg:empty { min-height: 0; margin-bottom: 0; }
+.wb-msg.bad { color: var(--e-bad); font-weight: 600; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--e-bad) 10%, var(--e-panel)); border: 1px solid color-mix(in srgb, var(--e-bad) 45%, transparent); }
+.wb-cols { display: grid; grid-template-columns: clamp(230px, 19vw, 290px) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .wb-pal { display: flex; flex-direction: column; gap: 8px; }
 .wb-pal-list { display: flex; flex-direction: column; gap: 8px; }
 .wb-pal-search { width: 100%; padding: 7px 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text); font-size: 13px; }
@@ -110,23 +111,18 @@
 .wb-hint { color: var(--e-muted); font-size: 12px; }
 .wb-radios { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
 .wb-foot { display: flex; justify-content: space-between; align-items: center; }
-.wb-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; justify-content: center; align-items: flex-start; padding: 24px 12px; overflow-y: auto; z-index: 10; }
+.wb-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; justify-content: center; align-items: flex-start; padding: 24px 12px; overflow-y: auto; z-index: 25; }
 .wb-overlay[hidden] { display: none; }
 .wb-modal { background: var(--e-bg); border-radius: 14px; width: 100%; max-width: 760px; padding: 14px 16px 20px; }
 .wb-modal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .wb-modal-note { color: var(--e-muted); font-size: 13px; margin-bottom: 12px; }
 .wb-pv-pics, .wb-pv-key { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .wb-pv-pics[hidden], .wb-pv-key[hidden], [data-a="pv-reroll"][hidden] { display: none; }
-/* A question set's settings in the left menu (Customize) */
-.wb-cust { display: flex; flex-direction: column; gap: 12px; background: var(--e-panel); border: 1px solid var(--e-accent); border-radius: 12px; padding: 12px; }
-.wb-cust h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--e-text); }
-.wb-cust .wb-f select { width: 100%; }
-.wb-cust .ws-btn { align-self: flex-end; }
 .wb-card.on { border-color: var(--e-accent); }
 .wb-sumrow { display: flex; align-items: center; gap: 10px; }
 .wb-sum { flex: 1; min-width: 0; color: var(--e-muted); font-size: 13px; }
 /* Every question a question set makes */
-.wb-qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.wb-qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
 .wb-mini { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 8px; padding: 6px 8px; min-width: 0; font-size: 13px; }
 .wb-mini.wide { grid-column: 1 / -1; }
 .wb-mini-head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
@@ -201,18 +197,23 @@
 .wb-draft-open span { color: var(--e-muted); font-size: 12px; }
 .wb-anshint { margin-top: 8px; }
 
-/* Slide 9: 3-column studio outline, live printed page preview, auto-save status, Print or assign menu */
+/* Option 1 studio: outline rail, inline question-set controls, wide catalog modal, drafts drawer, and Print preview stage */
 .wb-status { font-size: 13px; color: var(--e-muted); white-space: nowrap; }
 .wb-status.ok { color: var(--e-ok); font-weight: 600; }
 .wb-menu-wrap { position: relative; }
-.wb-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 190px; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 4px; display: flex; flex-direction: column; z-index: 15; }
+.wb-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 205px; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 4px; display: flex; flex-direction: column; z-index: 15; }
 .wb-menu[hidden] { display: none; }
 .wb-menu-item { border: 0; background: none; color: var(--e-text); text-align: left; padding: 8px 10px; border-radius: 7px; font: inherit; font-size: 14px; cursor: pointer; }
 .wb-menu-item:hover { background: var(--e-soft); color: var(--e-accent); }
 
+.wb-mode .se-b { font-weight: 600; padding: 6px 12px; min-height: 36px; }
+.wb-head .wb-sum { flex: 1; min-width: 0; margin-left: 6px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-gen-opts { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; padding: 10px 12px; margin-bottom: 10px; background: var(--e-bg); border: 1px solid var(--e-line); border-radius: 10px; }
+
 .wb-outline { display: flex; flex-direction: column; gap: 8px; }
 .wb-out-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wb-out-list { display: flex; flex-direction: column; gap: 4px; }
+.wb-out-head h3 { margin: 0; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
+.wb-out-list { display: flex; flex-direction: column; gap: 5px; }
 .wb-out-row { position: relative; display: flex; align-items: center; gap: 4px; border: 1px solid var(--e-line); border-radius: 9px; background: var(--e-panel); padding: 4px 6px; }
 .wb-out-row.on { border-color: var(--e-accent); background: var(--e-soft); }
 .wb-out-row.wb-dragging { opacity: .45; }
@@ -223,41 +224,72 @@
 .wb-out-num { color: var(--e-muted); font-weight: 600; flex-shrink: 0; }
 .wb-out-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .wb-out-meta { color: var(--e-muted); font-size: 11px; flex-shrink: 0; }
-.wb-out-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
-.wb-add-drawer { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.wb-out-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 6px; }
+.wb-out-actions .wb-add-btn { width: 100%; text-align: center; }
+.wb-out-actions .wb-link { text-align: left; }
+
+/* Wide catalog (inline on blank sheet, or in the + Add part modal) */
+.wb-empty-studio { display: flex; flex-direction: column; gap: 10px; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 14px 16px; }
+.wb-empty-head h3 { margin: 0 0 2px; font-size: 17px; }
+.wb-empty-head p { margin: 0; }
+.wb-catalog { display: flex; flex-direction: column; gap: 10px; }
+.wb-catalog h3 { margin: 6px 0 2px; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
+.wb-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.wb-catalog .wb-group[open] > .wb-cat-grid,
+.wb-catalog .wb-group[open] > .wb-folder,
+.wb-catalog .wb-group[open] > .wb-add { margin-left: 0; }
+
+.wb-add-modal { max-width: 960px; max-height: calc(100dvh - 48px); display: flex; flex-direction: column; }
+.wb-add-modal-body { overflow-y: auto; padding-right: 4px; }
+
+/* Slide-over drawer for My worksheets */
+.wb-drafts-overlay { justify-content: flex-start; padding: 0; }
+.wb-drafts-drawer { width: min(360px, 92vw); height: 100%; background: var(--e-bg); padding: 16px; overflow-y: auto; box-shadow: 4px 0 24px rgba(0, 0, 0, .24); border-radius: 0 14px 14px 0; }
 
 .wb-fold { margin-top: 10px; border-top: 1px solid var(--e-line); padding-top: 8px; }
 .wb-fold > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--e-muted); margin-bottom: 8px; }
 
 .se-bar-compact { gap: 4px; }
 .se-bar-compact .se-b { padding: 3px 6px; min-height: 28px; font-size: 12px; }
-.se-bar-compact select, .se-bar-compact .se-mark { padding: 3px 5px; min-height: 28px; font-size: 12px; max-width: 96px; }
+.se-bar-compact select, .se-bar-compact .se-mark { padding: 3px 5px; min-height: 28px; font-size: 12px; max-width: 112px; }
 .se-help-pop { margin: 0 0 6px; padding: 6px 9px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-bg); }
 .se-help-pop[hidden] { display: none; }
 
-.wb-pv-pane { display: flex; flex-direction: column; gap: 8px; }
-.wb-pv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Full-width Print preview stage inside main canvas */
+.wb-pv-stage { display: flex; flex-direction: column; gap: 10px; max-width: 780px; width: 100%; margin: 0 auto; }
+.wb-pv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .wb-pv-head h3 { margin: 0; font-size: 13px; color: var(--e-muted); text-transform: uppercase; letter-spacing: .04em; }
-.wb-pv-empty { border: 1px dashed var(--e-line); border-radius: 10px; padding: 20px 14px; text-align: center; color: var(--e-muted); font-size: 13px; }
-.wb-pv-sheet { background: #fff; color: #111; border: 1px solid var(--e-line); border-radius: 10px; padding: 14px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
-.wb-pv-sheet-head { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #d4d4d8; padding-bottom: 6px; margin-bottom: 8px; font-size: 13px; }
-.wb-pv-inst { color: #52525b; font-size: 11px; margin-bottom: 8px; }
-.wb-pv-block { padding: 6px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; margin-bottom: 6px; }
+.wb-pv-head-btns { display: flex; align-items: center; gap: 8px; }
+.wb-pv-empty { border: 1px dashed var(--e-line); border-radius: 10px; padding: 28px 18px; text-align: center; color: var(--e-muted); font-size: 14px; background: var(--e-panel); }
+.wb-pv-sheet { background: #fff; color: #111; border: 1px solid var(--e-line); border-radius: 10px; padding: 22px 26px; font-size: 13px; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
+.wb-pv-sheet-head { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #d4d4d8; padding-bottom: 8px; margin-bottom: 10px; font-size: 15px; }
+.wb-pv-inst { color: #52525b; font-size: 12px; margin-bottom: 10px; }
+.wb-pv-block { padding: 8px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; margin-bottom: 8px; }
 .wb-pv-block:hover { background: #f4f4f5; }
 .wb-pv-block.on { border-color: var(--e-accent); background: rgba(37, 99, 235, .07); }
-.wb-pv-lesson p { margin: 3px 0 0; color: #3f3f46; white-space: pre-wrap; }
-.wb-pv-q { margin-bottom: 6px; }
+.wb-pv-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #52525b; }
+.wb-pv-lesson { border: 1px solid #d4d4d8; border-radius: 6px; padding: 8px 10px; background: #fafafa; }
+.wb-pv-lesson p { margin: 4px 0 0; color: #3f3f46; white-space: pre-wrap; }
+.wb-pv-lesson ul { margin: 4px 0 0; padding-left: 18px; color: #3f3f46; }
+.wb-pv-exs { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 6px; }
+.wb-pv-ex { margin: 0; }
+.wb-pv-ex figcaption { font-size: 11px; font-style: italic; color: #52525b; }
+.wb-pv-q { margin-bottom: 8px; }
 .wb-pv-q:last-child { margin-bottom: 0; }
-.wb-pv-qt { margin-bottom: 3px; }
-.wb-pv-opts { display: flex; flex-wrap: wrap; gap: 4px 10px; color: #27272a; }
-.wb-pv-line { border-bottom: 1px solid #a1a1aa; height: 14px; margin-top: 2px; }
+.wb-pv-qt { margin-bottom: 4px; }
+.wb-pv-opts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #27272a; }
+.wb-pv-line { border-bottom: 1px solid #a1a1aa; height: 16px; margin-top: 2px; }
 
-@media (max-width: 1080px) {
-  .wb-cols { grid-template-columns: 240px minmax(0, 1fr); }
-  .wb-pv-pane { grid-column: 1 / -1; max-height: none; overflow: visible; }
-}
+/* Inline Student Online preview inside main canvas */
+.wb-online-stage { max-width: 860px; }
+.wb-online-live { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 18px 22px; }
+.wb-online-live .ws-title { margin-top: 0; }
+.wb-online-err { text-align: center; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.wb-online-err p { margin: 0; max-width: 460px; }
+.wb-online-err-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
+
 @media (max-width: 760px) {
   .wb { height: auto; padding-bottom: 70px; display: block; }
-  .wb-pal, .wb-main, .wb-pv-pane { max-height: none; overflow: visible; }
+  .wb-pal, .wb-main { max-height: none; overflow: visible; }
   .wb-cols { grid-template-columns: 1fr; }
 }

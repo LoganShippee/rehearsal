@@ -91,7 +91,7 @@ WS.staffEdit = (() => {
       if (!gCur || nt.rhythm || isRest(sel) || gCur.length <= 1) selNote = -1;
       else if (selNote >= gCur.length) selNote = gCur.length - 1;
 
-      const w = Math.min(640, (staff.clientWidth || 640) - 14);
+      const w = Math.max(280, Math.min(900, (staff.clientWidth || 640) - 14));
       layout = WS.draw(staff, nt, { width: w, selected: sel, selectedNote: selNote, minWidth: w - 8 });
       host.querySelector('[data-k="clef"]').value = nt.rhythm ? 'rhythm' : (nt.clef || 'treble');
       host.querySelector('[data-k="keySig"]').value = nt.keySig || '';

@@ -168,7 +168,7 @@ export function cleanSheet(raw) {
   const problems = WS.validate(sheet);
   if (problems.length) return { error: problems[0] };
   const made = WS.expand(sheet, 'check');
-  if (!made.length) return { error: 'These settings make no questions. Try different options.' };
+  if (!made.length && !blocks.some(b => b.type === 'lesson')) return { error: 'These settings make no questions. Try different options.' };
   if (made.length > MAX_SHEET_QUESTIONS) return { error: `A worksheet can have up to ${MAX_SHEET_QUESTIONS} questions in all.` };
   const json = JSON.stringify(sheet);
   if (json.length > MAX_SHEET_BYTES) return { error: 'This worksheet is too big.' };
@@ -556,12 +556,14 @@ export async function handleStudentListWorksheets(request, env, auth) {
 export async function handleStudentGetWorksheet(request, env, auth, id) {
   const row = await getStudentWorksheet(env, id, auth.student.class_id);
   if (!row) return notFound(request, env);
+  const sheet = safeJsonParse(row.sheet_json, null);
   const att = await attemptsOf(env, id, auth.student.student_id), now = nowMs(env);
-  const state = studentState(row, att.list, now), questions = questionsFor(row, auth.student.student_id);
+  const state = studentState(row, att.list, now), questions = sheet ? WS.expand(sheet, seedFor(row, auth.student.student_id)) : [];
   return jsonResponse({
     ok: true,
     worksheet: formatWorksheet(row, state),
     questions: questions.map(publicQuestion),
+    trailingLessons: WS.trailingLessons ? WS.trailingLessons(sheet) : [],
     review: reviewOf(row, questions, att.last, state.attemptsRemaining, now),
   }, 200, request, env);
 }
@@ -590,7 +592,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
   const closed = closedReason(row, att.used, now, MAX_TRIES_EVER);
   if (closed) return errResponse(closed, 409, att.used >= MAX_TRIES_EVER || (row.max_attempts != null && att.used >= Number(row.max_attempts)) ? 'NO_TRIES_LEFT' : 'WORKSHEET_CLOSED', request, env);
 
-  const result = WS.gradeSheet(questions, answers);   // graded here, from the server's own copy of the questions
+  const result = questions.length ? WS.gradeSheet(questions, answers) : { earned: 0, possible: 0, pct: 100, per: {} };   // lesson-only handouts mark as 100% completed
   const attemptNum = att.used + 1, subId = makeId('wss');
   try {
     await env.DB.prepare(

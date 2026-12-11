@@ -118,6 +118,8 @@
     m = m || overlay('<div class="muted" style="padding:20px">Opening the builder…</div>', flushLibrary);
     try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
     await connectLibrary(c);
+    m.el.classList.add('hwt-ws-modal-builder');
+    m.el.querySelector('.hwt-ws-box')?.classList.add('hwt-ws-box-builder');
     m.body.innerHTML = `<div class="hwt-ws-for muted small">Assigning to <b>${c.escHtml(cls?.name || 'this class')}</b></div><div id="hwt-ws-builder"></div>`;
     const wb = WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), {
       startWith,

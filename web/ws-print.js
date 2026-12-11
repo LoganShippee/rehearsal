@@ -38,7 +38,7 @@ WS.print = (() => {
     for (let k = 0; k < n; k++) if (!order.includes(k)) order.push(k);
     const width = {}; Object.keys(L.width || {}).forEach(k => { if (ok(keyOf(k))) width[k] = L.width[k]; });
     // 'l3' = the size of the lesson box that opens question 3, set apart from the question's own size.
-    const fs = {}; Object.keys(L.fs || {}).forEach(k => { if ((ok(keyOf(k)) || (/^l\d+$/.test(k) && ok(Number(k.slice(1))))) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
+    const fs = {}; Object.keys(L.fs || {}).forEach(k => { if ((ok(keyOf(k)) || (/^l(?:t)?\d+$/.test(k) && (k.startsWith('lt') || ok(Number(k.slice(1)))))) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
     return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
       size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
       restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
@@ -74,6 +74,14 @@ WS.print = (() => {
       b('more', '⋯', true, 'More choices') + `<span class="wsp-more" hidden>${more}</span></span>`;
   }
   const sizeStyle = (L, k) => L.fs[k] ? ` style="font-size: ${STEP[L.fs[k]]}"` : '';
+  // Lessons that sit after the last question (or on a lesson-only handout) still print cleanly on paper.
+  const trailingLessons = sheet => (WS.trailingLessons ? WS.trailingLessons(sheet) : []);
+  const lessonToolsHTML = (lk, L) => {
+    const lstep = Number(L.fs[lk] || 0);
+    return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1]]
+      .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
+  };
+  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson')}</li>`;
   // num = the question's printed number (text boxes don't take one).
   function questionHTML(q, num, k, v, L, edit, at, count) {
     let ans;
@@ -83,10 +91,7 @@ WS.print = (() => {
     // A lesson prints full width above the question it opens (it moves with that question).
     // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
     // Its text size is its own (A− / A+ when pointed at), apart from the question's and the sheet's.
-    const lk = 'l' + k, lstep = Number(L.fs[lk] || 0);
-    const ltools = edit ? `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1]]
-      .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>` : '';
-    const lesson = q.lead ? `<li class="wsp-lesson"${sizeStyle(L, lk)}>${ltools}${WS.lessonHTML(q.lead, v + '-' + k, 'ws-lesson')}</li>` : '';
+    const lesson = q.lead ? lessonBoxHTML(q.lead, v + '-' + k, 'l' + k, L, edit) : '';
     return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
@@ -110,12 +115,14 @@ WS.print = (() => {
     const pages = [[]];
     const num = numbering(L, qs);
     items.forEach((k, at) => { if (at && brk.has(k)) pages.push([]); pages[pages.length - 1].push([k, at, isText(k) ? 0 : num[k]]); });
+    const tail = trailingLessons(o.sheet);
+    const tailHTML = tail.map((tl, ti) => lessonBoxHTML([tl], v + '-t' + ti, 'lt' + ti, L, o.edit)).join('');
     const one = ([k, at, n]) => isText(k) ? textHTML(k, L, o.edit, at, items.length) : questionHTML(qs[k], n, k, v, L, o.edit, at, items.length);
-    const list = items => `<ol class="wsp-qs wsp-space-${L.space}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${items.map(one).join('')}</ol>`;
-    return pages.map((items, p) => `<section class="wsp-page">${p ? '' : `
+    const list = (pageItems, isLast) => `<ol class="wsp-qs wsp-space-${L.space}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${pageItems.map(one).join('')}${isLast ? tailHTML : ''}</ol>`;
+    return pages.map((pageItems, p) => `<section class="wsp-page">${p ? '' : `
       <header class="wsp-head"><h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
         ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
-        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}</header>`}${list(items)}</section>`).join('');
+        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}</header>`}${list(pageItems, p === pages.length - 1)}</section>`).join('');
   }
   // The key is numbered like the sheet; where numbering starts again, a gap marks the new section.
   // Two columns, filled top to bottom (a grid with half the answers to a column: the Mac app's print window
@@ -129,17 +136,21 @@ WS.print = (() => {
 
   // The printed pages, built into `area` (the print area, or the paper preview).
   function build(area, o) {
-    const versions = o.ab ? ['A', 'B'] : ['A'], sets = versions.map(v => version(o.sheet, v));
-    const L = layoutFor(o.layout, sets[0].length);
-    area.innerHTML = sets.map((qs, v) => sheetHTML(o, qs, o.ab ? versions[v] : '', v, L)).join('') +
-      (o.key ? sets.map((qs, v) => keyHTML(o, qs, o.ab ? versions[v] : '', L)).join('') : '');
+    const versions = o.ab && o.sheet.blocks.some(b => b.type !== 'lesson') ? ['A', 'B'] : ['A'], sets = versions.map(v => version(o.sheet, v));
+    const L = layoutFor(o.layout, sets[0].length), tail = trailingLessons(o.sheet);
+    area.innerHTML = sets.map((qs, v) => sheetHTML(o, qs, o.ab && sets[0].length ? versions[v] : '', v, L)).join('') +
+      (o.key && sets[0].length ? sets.map((qs, v) => keyHTML(o, qs, o.ab ? versions[v] : '', L)).join('') : '');
     // Staves are drawn after the page is in place, as wide as their column. Then each is trimmed to what's
     // drawn, so every staff prints at the same size.
     area.querySelectorAll('.wsp-staff').forEach(el => {
       WS.draw(el, sets[el.dataset.v][el.dataset.k].notation, { width: el.closest('.wide') ? 620 : L.cols === 2 ? 400 : 300 });
       trim(el.querySelector('svg'));
     });
-    WS.drawLessons(area, key => { const [v, k] = key.split('-'); return sets[v] && sets[v][k] && sets[v][k].lead; }, 620);
+    WS.drawLessons(area, key => {
+      const [v, k] = key.split('-');
+      if (k && k.startsWith('t')) { const tl = tail[Number(k.slice(1))]; return tl ? [tl] : null; }
+      return sets[v] && sets[v][k] && sets[v][k].lead;
+    }, 620);
     area.querySelectorAll('.wsp-lesson svg').forEach(trim);
     paginate(area);
   }
@@ -156,7 +167,8 @@ WS.print = (() => {
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
     let cut = lis.findIndex((li, i) => i && li.getBoundingClientRect().bottom - top > PAGE_H);
     if (cut < 1) return null;   // fits (or one question taller than a sheet, which can't be helped)
-    while (cut > 1 && lis[cut - 1].classList.contains('wsp-lesson')) cut--;   // a lesson goes to the next page with its question
+    const hitLesson = lis[cut].classList.contains('wsp-lesson');
+    while (cut > 1 && lis[cut - 1].classList.contains('wsp-lesson') && !hitLesson) cut--;   // lessons before a question move to the next page with it
     const next = document.createElement('section'), rest = ol.cloneNode(false);
     next.className = 'wsp-page'; next.appendChild(rest);
     lis.slice(cut).forEach(li => rest.appendChild(li));
@@ -217,12 +229,12 @@ WS.print = (() => {
     const hasGen = o.sheet.blocks.some(b => b.type === 'gen'), n = WS.expand(o.sheet, 'print-A').length;
     let L = layoutFor(o.layout, n);
     box.innerHTML = `<div class="wsp-opts">
-      <label class="wb-f">Versions <select data-p="ab"><option value="" ${!L.ab ? 'selected' : ''}>One version</option><option value="1" ${L.ab ? 'selected' : ''}>A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
+      <label class="wb-f"${n === 0 ? ' hidden' : ''}>Versions <select data-p="ab"><option value="" ${!L.ab ? 'selected' : ''}>One version</option><option value="1" ${L.ab ? 'selected' : ''}>A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
       <label class="wb-f">Columns <select data-p="cols">${[1, 2, 3].map(c => `<option ${c === L.cols ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label class="wb-f">Question width <select data-p="fit">${Object.keys(FIT).map(s => `<option value="${s}" ${s === L.fit ? 'selected' : ''}>${FIT[s]}</option>`).join('')}</select></label>
       <label class="wb-f">Space to work <select data-p="space">${Object.keys(SPACE).map(s => `<option value="${s}" ${s === L.space ? 'selected' : ''}>${SPACE[s]}</option>`).join('')}</select></label>
       <label class="wb-f">Text size <select data-p="size">${Object.keys(SIZE).map(s => `<option value="${s}" ${s === L.size ? 'selected' : ''}>${SIZE[s][0]}</option>`).join('')}</select></label>
-      <label class="wb-f"><input type="checkbox" data-p="key" ${L.key ? 'checked' : ''}> Answer key page</label>
+      <label class="wb-f"${n === 0 ? ' hidden' : ''}><input type="checkbox" data-p="key" ${L.key ? 'checked' : ''}> Answer key page</label>
       <label class="wb-f"><input type="checkbox" data-p="name" ${L.nameLine ? 'checked' : ''}> Name and date lines</label>
       <button type="button" class="ws-btn" data-p="add-text">+ Add text</button>
       <button type="button" class="ws-btn primary" data-p="print">Print…</button></div>

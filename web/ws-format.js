@@ -72,6 +72,7 @@ WS.norm = s => {
   s = String(s == null ? '' : s).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, '').replace(/𝄪/g, '##').replace(/𝄫/g, 'bb').replace(/\s+/g, '');
   return s ? s[0].toUpperCase() + s.slice(1).replace(/B/g, 'b') : '';
 };
+WS.fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // ---------- worksheets
 // Worksheets made since gv: 2 never repeat a question within a set. Older ones keep their exact questions
@@ -114,6 +115,16 @@ WS.expand = (sheet, seed) => {
     made.forEach((q, i) => take(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
   }
   return out;
+};
+
+// Lessons after the last question (including a lesson-only sheet) don't ride on a following question,
+// so print, online preview, and student screens render them at the bottom via WS.trailingLessons(sheet).
+WS.trailingLessons = sheet => {
+  const bs = (sheet && sheet.blocks) || [];
+  let lastQ = -1;
+  bs.forEach((b, i) => { if (b.type !== 'lesson') lastQ = i; });
+  return bs.slice(lastQ + 1).filter(b => b.type === 'lesson')
+    .map(b => ({ title: b.title || '', text: b.text || '', examples: b.examples || [] }));
 };
 
 WS.validate = sheet => {
