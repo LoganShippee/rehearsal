@@ -134,6 +134,8 @@ async function hwJoinClaim(studentId) {
 
 function hwJoinWait(gen, ask) {
   hwJoinMore(false);
+  const sub = $('#hw-auth-sub');
+  if (sub) sub.textContent = 'Almost there.';
   hwJoinShow(`
     <div class="hw-join-wait" role="status">
       <div class="hw-join-spin" aria-hidden="true"></div>
