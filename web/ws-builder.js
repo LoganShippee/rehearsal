@@ -85,7 +85,7 @@ WS.builder = (() => {
       const prompt = String(b.prompt || '').trim();
       if (!prompt) { fail(i, at + ' needs its question text.'); return; }
       // A staff with only a key or time signature counts as music too (those questions made editable).
-      const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time || b.notation.clef) ?{ notation: b.notation } : {};
+      const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time || (b.notation.clef && b.notation.clef !== 'treble')) ?{ notation: b.notation } : {};
       const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
       if (syms) music.symbols = syms;
       if (b.type === 'choice') {
@@ -211,7 +211,7 @@ WS.builder = (() => {
   // to open it again. Anything still missing is said in plain words.
   function ownViewHTML(b, i) {
     const problem = (clean({ blocks: [b] }).errors[0] || '').replace(/^Part 1:?\s*/, '');
-    const music = b.notation && ((b.notation.notes || []).length || b.notation.keySig || b.notation.time || b.notation.mark);
+    const music = b.notation && ((b.notation.notes || []).length || b.notation.keySig || b.notation.time || b.notation.mark || (b.notation.clef && b.notation.clef !== 'treble'));
     const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
     const ans = b.type === 'choice'
       ? '<div class="wb-sample-opts">' + b.options.map((t, k) => String(t).trim() ? `<span class="${k === b.answer ? 'right' : ''}">${esc(WS.show(t))}</span>` : '').join('') + '</div>'
@@ -237,6 +237,7 @@ WS.builder = (() => {
     let viewMode = 'edit'; // 'edit' or 'preview' (main studio workspace)
     let addOpen = false; // the wide Add part catalog modal (inline when the worksheet is empty)
     let saveTimer = 0, savePending = false;   // auto-save (debounced)
+    let onlineTimer = 0;                      // redraw of the Online preview after the title or instructions change
     let panel = false;  // true while "My worksheets" slide-over drawer is open
     let addTab = 'q';   // which tab of the Add catalog is showing: 'q' (questions) or 'st' (starter worksheets)
     // Saving: changes stay "unsaved" until the teacher presses Save (or ⌘S / Ctrl+S). Only saved worksheets go
@@ -1113,7 +1114,7 @@ WS.builder = (() => {
       edited(); summary();
       const row = b && host.querySelector(`.wb-out-row[data-i="${i}"]`);   // keep the parts list in step with what is typed
       if (row) { row.querySelector('.wb-out-title').textContent = outlineRowTitle(b, i); row.querySelector('.wb-out-meta').textContent = outlineRowMeta(b); }
-      if (!b) paintOnline();   // worksheet-level words (title, instructions) show in the Online preview too
+      if (!b) { clearTimeout(onlineTimer); onlineTimer = setTimeout(paintOnline, 250); }   // not on every keystroke   // worksheet-level words (title, instructions) show in the Online preview too
     };
     host.oninput = onEdit;
     host.onchange = onEdit;

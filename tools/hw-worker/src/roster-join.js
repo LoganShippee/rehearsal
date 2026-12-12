@@ -12,7 +12,7 @@ import { assertTeacherWritable } from './billing.js';
 import { checkRateLimit } from './rate-limit.js';
 import { createStudentSession, enrollGoogleStudent, releaseArchivedGoogleSub } from './auth.js';
 import { publicGameHours } from './game-hours.js';
-import { boardName } from './leaderboard.js';
+import { boardName, boardNames } from './leaderboard.js';
 
 export const ROSTER_SESSION_TTL_MS = 7 * DAY_MS;   // renewed each time the student comes back
 const IP_FAIL_LIMIT = 20;                           // wrong codes per connection per 15 minutes
@@ -58,7 +58,9 @@ export async function listUnclaimedRoster(env, classId, { onlyUnclaimed = true }
      WHERE class_id = ? AND archived_at IS NULL AND is_test = 0 ${onlyUnclaimed ? 'AND google_sub IS NULL' : ''}
      ORDER BY LOWER(display_name) ASC LIMIT 500`
   ).bind(classId).all();
-  return (rows?.results || []).map(r => ({ id: r.id, name: shortName(r.display_name) }));
+  const list = rows?.results || [];
+  const names = boardNames(list.map(r => r.display_name));   // two "Maya R."s are told apart
+  return list.map((r, i) => ({ id: r.id, name: names[i] }));
 }
 
 async function ipGate(request, env) {

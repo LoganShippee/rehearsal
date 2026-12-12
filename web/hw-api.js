@@ -688,7 +688,7 @@
       return res;
     },
 
-    async loginWithCode({ joinCode, studentCode }) {
+    async loginWithCode({ joinCode, studentCode, name = '' }) {   // `name` was undeclared, so it quietly read window.name
       if (!isDemoMode()) {
         const res = await liveFetch('/api/auth/student/code', {
           method: 'POST',

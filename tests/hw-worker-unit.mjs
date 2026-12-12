@@ -2328,6 +2328,9 @@ async function main() {
     assertEq(rosterMod.shortName('Rivera, Maya'), 'Maya R.', 'shortName flips "Last, First" so no full last name is shown');
     assertEq(rosterMod.shortName('  '), 'Student', 'shortName: an empty name is just Student');
     assertEq(rosterMod.shortName('Cher'), 'Cher', 'shortName: a single name stays as it is');
+    const lbMod = await import('../tools/hw-worker/src/leaderboard.js');
+    assertEq(JSON.stringify(lbMod.boardNames(['Maya Rivera', 'Maya Ross', 'Sam Lee'])), JSON.stringify(['Maya R.', 'Maya R. (2)', 'Sam L.']), 'boardNames: two "Maya R." are told apart by a number, never more of the last name');
+    assertEq(JSON.stringify(lbMod.boardNames(['Maya Rivera', 'Rivera, Maya'])), JSON.stringify(['Maya R.', 'Maya R. (2)']), 'boardNames: identical names get a number');
 
     const authMod = await import('../tools/hw-worker/src/auth.js');
     const ran = [];

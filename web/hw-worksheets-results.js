@@ -158,7 +158,7 @@
       </form>`;
     const f = m.body.querySelector('[data-wsr-form]');
     const first = classes.find(x => x.id !== here);
-    if (!first) { f.innerHTML = '<div class="muted">You have no other classes yet. Make one under Classes first.</div>'; return; }
+    if (!first) { f.innerHTML = '<div class="muted">You have no other classes yet. Make one under Class setup first.</div>'; return; }
     f.classId.value = first.id;
     f.onsubmit = async ev => {
       ev.preventDefault();

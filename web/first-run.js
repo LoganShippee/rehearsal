@@ -11,7 +11,7 @@
     { name: 'General Music', label: 'General music', icon: 'ico:games', blurb: 'Rhythm, games, class tools' },
   ];
   // Window kinds that count as "a music tool" for the checklist.
-  const MUSIC_KINDS = new Set(['tuner', 'metro', 'piano', 'sight', 'score', 'rec', 'solboard', 'bandscales']);
+  const MUSIC_KINDS = new Set(['tuner', 'metro', 'piano', 'sight', 'score', 'rec', 'solboard', 'bandscales', 'rush', 'rocket', 'vocabgames', 'warmup', 'theory']);
   const NO_DAYS = () => ({ 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' });
   const planSig = c => JSON.stringify([c.agenda || [], c.warmup || '']);
   const schedSig = () => JSON.stringify([S.templates || [], S.weekdays || {}]);

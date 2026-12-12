@@ -2202,7 +2202,7 @@
       <div class="hwt-score-hero">
         <div class="hwt-score-big">${effective != null ? `${Math.round(Number(effective))}%` : '—'}</div>
         <div>
-          <b>${sub.teacherOverridePct != null ? 'Your score' : 'Score the computer gave'}</b>
+          <b>${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Score the computer gave' : 'No score yet'}</b>
           <div class="small muted">${sub.gradedAt ? `You graded this ${escHtml(formatDateTimeShort(sub.gradedAt))}` : 'Listen below, then save. You can change the score.'}</div>
         </div>
       </div>

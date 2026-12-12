@@ -106,6 +106,17 @@ export function boardName(full) {
   return `${first} ${initial}.`;
 }
 
+// Names for a whole class. Still only a first name and a last initial, so two students who would both show as
+// "Maya R." get a number ("Maya R.", "Maya R. (2)") so nobody is mistaken for someone else.
+export function boardNames(fulls) {
+  const seen = new Map();
+  return fulls.map(f => {
+    const n = boardName(f), k = (seen.get(n) || 0) + 1;
+    seen.set(n, k);
+    return k > 1 ? `${n} (${k})` : n;
+  });
+}
+
 // ---------- Day-by-day numbers for each student (the one place that decides what counts).
 // activity rows: { student_id, tool, started_at, duration_sec, opens }
 // turn-in rows:  { student_id, key, submitted_at, due_at }   (no grades: the SQL never asks for them)
@@ -169,7 +180,8 @@ export function weeklyPoints(byStudent, studentIds, win, tz) {
 // everyone else is listed in the teacher's own order (never by points), so nobody below 5th has a rank.
 export function shapeBoard(def, points, people, { showFull, meId }) {
   // `people` already comes in the teacher's own order (loadRoster), so ties and the unranked list keep that order.
-  const rows = people.map((p, order) => ({ id: p.id, name: boardName(p.name), points: points.get(p.id) || 0, order }));
+  const names = boardNames(people.map(p => p.name));
+  const rows = people.map((p, order) => ({ id: p.id, name: names[order], points: points.get(p.id) || 0, order }));
   const ranked = rows.filter(r => r.points > 0)
     .sort((a, b) => (b.points - a.points) || (a.order - b.order));
   const topRows = ranked.slice(0, TOP_COUNT);
@@ -311,7 +323,8 @@ export async function handleClassLeaderboard(request, env, auth, classId) {
   if (!cls) return errResponse('Class not found', 404, 'CLASS_NOT_FOUND', request, env);
   const { roster, body } = await buildForClass(env, cls);
   body.timezone = isValidTimeZone(cls.timezone) ? cls.timezone : DEFAULT_TZ;
-  body.students = roster.map(p => ({ id: p.id, name: boardName(p.name), hidden: p.hidden }));
+  const shown = boardNames(roster.map(p => p.name));
+  body.students = roster.map((p, i) => ({ id: p.id, name: shown[i], hidden: p.hidden }));
   return jsonResponse(body, 200, request, env);
 }
 

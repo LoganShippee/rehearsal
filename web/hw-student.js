@@ -15,6 +15,7 @@ const HW_MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const HW_DB_NAME = 'rehearsal-hw-takes';
 const HW_STORE = 'takes';
 const HW_SYNC_SESSION_KEY = 'rehearsal-hw-sync-ok';
+const HW_ROSTER_KEY = 'rehearsal-hw-roster-id';   // the student who last signed in by picking their name
 
 // ---------- Audio codec detection & 16 kHz mono WAV fallback
 function hwPickAudioMime() {
@@ -1167,7 +1168,7 @@ function hwRenderGoogleLinkOffer() {
   if (!box) return;
   const stu = HW_STATE.session?.student || {};
   let dismissed = false;
-  try { dismissed = localStorage.getItem('rehearsal-hw-glink-skip-' + stu.id) === '1'; } catch { }
+  try { dismissed = localStorage.getItem('rehearsal-hw-glink-skip-' + stu.id) === '1' || localStorage.getItem(HW_ROSTER_KEY) === stu.id; } catch { }
   const show = !HW_STATE.isTestSession && !!hwGoogleClientId() && !HW_API.isDemoMode() && HW_STATE.session?.authMethod === 'code' && stu.hasGoogle === false && !dismissed;
   box.hidden = !show;
   if (!show) { box.innerHTML = ''; return; }
@@ -1274,6 +1275,12 @@ function hwRenderAuthScreen() {
 
 async function hwEnterAuthenticated(sessionPayload) {
   if (typeof hwJoinReset === 'function') hwJoinReset();   // stop any approval wait; sign-out then lands on a fresh step 1
+  // The server keeps a picked-name sign-in as "code" after a reload; remember here that no code was typed,
+  // so "Skip the codes next time" isn't offered to a student who never used one.
+  try {
+    if (sessionPayload.authMethod === 'roster' && sessionPayload.student?.id) localStorage.setItem(HW_ROSTER_KEY, sessionPayload.student.id);
+    else if (sessionPayload.token) localStorage.removeItem(HW_ROSTER_KEY);
+  } catch { }
   HW_STATE.session = {
     authMethod: sessionPayload.authMethod || sessionPayload.student?.authMethod || '',
     student: sessionPayload.student,
@@ -1798,7 +1805,7 @@ async function hwOpenFreePractice(kind) {
   const base = srDefaults();
   const srKeys = HW_PROGRESS.keys.sight_reading, sid = hwFreeSrSid();
   const saved = await HW_PROGRESS.sync('sight_reading', sid, srKeys.local(sid), srKeys.legacy(sid));
-  if (moved()) { HW_STATE.freePractice = false; return; }
+  if (moved()) { if (HW_STATE.view !== 'runner') HW_STATE.freePractice = false; return; }
   const st = {
     ...base, ...(saved || {}),
     rhythm: { ...base.rhythm, ...(saved?.rhythm || {}) },

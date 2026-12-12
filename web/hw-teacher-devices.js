@@ -34,7 +34,7 @@
       ? `<details class="hwt-dev-approved"><summary class="small">Approved devices (${data.approved.length})</summary>
            <ul class="hwt-dev-list">${data.approved.map(d => row(d, btn(d, 'revoke', 'Remove'))).join('')}</ul></details>` : '';
     return `
-      <strong>Joining with just the Class Code</strong>
+      <strong>Signing in by picking a name</strong>
       <label class="small">New devices
         <select data-hwd-mode>
           <option value="approval" ${open ? '' : 'selected'}>Ask me first</option>

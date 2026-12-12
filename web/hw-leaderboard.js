@@ -10,6 +10,7 @@
 (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => Number(n || 0).toLocaleString();
+  const unitOf = (n, unit) => Number(n) === 1 ? String(unit).replace(/s$/, '') : unit;   // "1 round", "1 day"
   const TIP_NEW_CLASS = 'Pick a class first.';
   // "Our classroom" (class points, shop, room scene) is built but hidden until it has been improved.
   // Turn it on here; nothing else needs to change.
@@ -63,7 +64,7 @@
     const b = boards.find(x => x.key === st.cat) || boards[0];
     const max = Math.max(1, ...b.top.map(r => r.points), ...b.others.map(r => r.points));
     const bar = r => `<span class="hwb-bar" aria-hidden="true"><i style="width:${Math.max(r.points ? 4 : 0, Math.round(r.points / max * 100))}%"></i></span>`;
-    const pts = r => `<b class="hwb-pts">${num(r.points)} <small>${esc(b.unit)}</small></b>`;
+    const pts = r => `<b class="hwb-pts">${num(r.points)} <small>${esc(unitOf(r.points, b.unit))}</small></b>`;
     const topIsMe = b.top.some(r => r.isMe);
     const showAll = !!st.all;
     return `<div class="hwb-chips" role="tablist" aria-label="Leaderboard categories">${boards.map(x =>
@@ -71,7 +72,7 @@
       <div class="hwb-head"><h4>${esc(b.label)}</h4><span class="hwb-week">Week of ${esc(weekText(data.weekStart, data.weekEnd))}</span></div>
       ${b.top.length ? `<ol class="hwb-top">${b.top.map((r, i) => `<li class="${r.isMe ? 'me' : ''}"><span class="hwb-rank">${i + 1}</span><span class="hwb-name">${esc(r.name)}${r.isMe ? ' <em>you</em>' : ''}</span>${bar(r)}${pts(r)}</li>`).join('')}</ol>`
         : '<p class="hwb-empty">No points yet this week. Practice and turn in work to get on the board.</p>'}
-      ${b.me && !topIsMe ? `<div class="hwb-me">You: <b>${num(b.me.points)}</b> <small>${esc(b.unit)}</small></div>` : ''}
+      ${b.me && !topIsMe ? `<div class="hwb-me">You: <b>${num(b.me.points)}</b> <small>${esc(unitOf(b.me.points, b.unit))}</small></div>` : ''}
       ${data.showFull && b.others.length ? `<button type="button" class="hwb-more" data-hwb="all" aria-expanded="${showAll}">${showAll ? 'Hide everyone' : 'See everyone'}</button>
         ${showAll ? `<ul class="hwb-all">${b.others.map(r => `<li class="${r.isMe ? 'me' : ''}"><span class="hwb-name">${esc(r.name)}${r.isMe ? ' <em>you</em>' : ''}</span>${bar(r)}${pts(r)}</li>`).join('')}</ul>` : ''}` : ''}`;
   }

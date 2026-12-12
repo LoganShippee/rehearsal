@@ -38,10 +38,10 @@
   function checklistHTML({ escHtml, studentCount, joinCode }) {
     const rows = [
       { done: studentCount > 0, title: 'Add your students', note: studentCount > 0 ? `${studentCount} on the roster` : 'Paste a list or add them one at a time', act: `<button type="button" class="btn small" data-hwt="start-add-students">${studentCount > 0 ? 'Open roster' : 'Add students'}</button>` },
-      { done: false, title: 'Share the Class Code', note: `Students type <code>${escHtml(joinCode)}</code> on the homework page`, act: '<button type="button" class="btn small primary" data-hwt="start-see-code">Go to the code</button>' },
+      { tip: true, done: false, title: 'Share the Class Code', note: `Students type <code>${escHtml(joinCode)}</code> on the homework page`, act: '<button type="button" class="btn small primary" data-hwt="start-see-code">Go to the code</button>' },
     ];
     return `<div class="hwt-ready"><h3>Ready for students?</h3>${rows.map(r => `
-      <div class="hwt-ready-row ${r.done ? 'done' : ''}">
+      <div class="hwt-ready-row ${r.done ? 'done' : ''}${r.tip ? ' tip' : ''}">
         <span class="hwt-ready-dot" aria-hidden="true"></span>
         <div class="grow"><div class="hwt-ready-title">${r.title}${r.done ? ' <span class="hwt-pill ok">Done</span>' : ''}</div><div class="small muted">${r.note}</div></div>
         ${r.act}
