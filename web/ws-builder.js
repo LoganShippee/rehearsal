@@ -985,8 +985,11 @@ WS.builder = (() => {
         if (!st) return;
         // A blank worksheet becomes the starter (its title and settings too). Otherwise the starter's lessons and
         // questions go on the end of this worksheet, so teachers can stack several starters into one.
+        // Either way the catalog stays open on this tab (like adding question sets), so more starters can be stacked;
+        // Done closes it.
         if (isEmpty(state)) {
           switchTo(draftId, fromSheet(st.sheet, st.title, st.settings), false);
+          addOpen = true; addTab = 'st'; addedN = 1;
           edited(); render(); msg(`Opened the starter "${st.title}". Add another starter to stack it underneath, or change anything you like, then Assign.`); return;
         }
         const add = fromSheet(st.sheet, st.title, st.settings).blocks;
@@ -994,9 +997,10 @@ WS.builder = (() => {
         const first = state.blocks.length;
         lastDeleted = null;
         add.forEach(b => { b.id = 'b' + (++state.n); state.blocks.push(b); });
-        sel = first; viewMode = 'edit'; addOpen = false;
+        sel = first; viewMode = 'edit';
+        if (addOpen) addedN++;
         edited(); render();
-        host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (!addOpen) host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
       }
       if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) }, addOpen);
