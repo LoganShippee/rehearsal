@@ -101,6 +101,11 @@ function cleanLesson(raw, id, i) {
   const title = cleanText(raw.title, 100), text = typeof raw.text === 'string' ? raw.text.replace(/\r/g, '').slice(0, 1500).trim() : '';
   if (!title && !text) return { error: `Part ${i + 1} (a lesson) needs some words.` };
   const examples = (Array.isArray(raw.examples) ? raw.examples : []).slice(0, 3).map(x => {
+    // A drawn diagram (web/ws-diagrams.js) in place of a staff: only the name of a diagram we have, and a caption.
+    if (x && typeof x.diagram === 'string' && WS.DIAGRAMS && Object.hasOwn(WS.DIAGRAMS, x.diagram)) {
+      const cap = cleanText(x.caption, 200);
+      return cap ? { diagram: x.diagram, caption: cap } : { diagram: x.diagram };
+    }
     const notation = cleanNotation(x && x.notation);
     if (!notation) return null;
     // Labels follow the notes cleanNotation kept, so dropping a bad note doesn't shift the rest onto the wrong notes.

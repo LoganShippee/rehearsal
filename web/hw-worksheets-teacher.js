@@ -6,7 +6,7 @@
    (cardHTML also gets rosterCount, for "Turned in: 3 of 8"; its "Copy link" button is handled by hw-teacher.js).
    The builder (and the drawing code it needs) loads only when a teacher opens it. */
 (() => {
-  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js',
+  const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'notation-glyphs.js', 'ws-diagrams.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js',
     'ws-library.js', 'ws-saved.js', 'ws-symbols.js', 'ws-suggest.js', 'ws-lessons.js', 'ws-starters.js', 'ws-builder.js', 'hw-worksheets-results.js'];
   let loading = null;
 

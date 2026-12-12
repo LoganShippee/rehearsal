@@ -51,6 +51,8 @@ const jsFiles = [
   'web/ws-gens-pitch.js',
   'web/ws-gens-words.js',
   'web/ws-marks.js',
+  'web/notation-glyphs.js',
+  'web/ws-diagrams.js',
   'web/ws-grade.js',
   'web/ws-render.js',
   'web/ws-staff-edit.js',

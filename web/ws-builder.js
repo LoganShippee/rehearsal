@@ -197,13 +197,17 @@ WS.builder = (() => {
   function lessonCardHTML(b, i, drag, move, open) {
     const head = `<div class="wb-head">${drag}<b>${i + 1}. Lesson</b>${move}</div>`;
     const lead = [{ title: b.title, text: b.text, examples: b.examples || [] }];
-    if (b.done && !open) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}
+    // A chart can be taken out without opening the lesson for editing.
+    const charts = (b.examples || []).map((x, j) => x.diagram ? `<button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove chart: ${esc((WS.DIAGRAMS && WS.DIAGRAMS[x.diagram] && WS.DIAGRAMS[x.diagram].title) || 'diagram')}</button>` : '').join(' ');
+    if (b.done && !open) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}${charts ? `<div class="wb-sumrow">${charts}</div>` : ''}
       <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div></section>`;
     const list = b.examples || [];
-    const exs = list.map((x, j) => `<div class="wb-music wb-lx"><div class="wb-sample-head"><span>Example ${j + 1}</span><button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove</button></div>
-      <div class="wb-se" data-ex-se="${i}:${j}"></div>
-      <label class="wb-f wide">Caption <input type="text" value="${esc(x.caption || '')}" maxlength="160" data-i="${i}" data-ex-cap="${j}" placeholder="Short caption under the staff"></label></div>`).join('');
-    const addEx = list.length < 3 ? `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-ex" data-i="${i}">+ Add staff example</button><span class="wb-hint">Show a musical example inside this lesson (optional).</span></div>` : '';
+    const exs = list.map((x, j) => `<div class="wb-music wb-lx"><div class="wb-sample-head"><span>${x.diagram ? 'Diagram' : 'Example'} ${j + 1}</span><button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove</button></div>
+      ${x.diagram ? (WS.diagramHTML ? WS.diagramHTML(x.diagram, '') : '') : `<div class="wb-se" data-ex-se="${i}:${j}"></div>`}
+      <label class="wb-f wide">Caption <input type="text" value="${esc(x.caption || '')}" maxlength="160" data-i="${i}" data-ex-cap="${j}" placeholder="Short caption under the ${x.diagram ? 'chart' : 'staff'}"></label></div>`).join('');
+    const dgs = WS.DIAGRAMS ? Object.entries(WS.DIAGRAMS).map(([k, d]) => `<option value="${esc(k)}">${esc(d.title)}</option>`).join('') : '';
+    const addEx = list.length < 3 ? `<div class="wb-add-row"><button type="button" class="ws-btn wb-plus" data-a="add-ex" data-i="${i}">+ Add staff example</button>
+      ${dgs ? `<select data-i="${i}" data-add-dg aria-label="Add a diagram"><option value="">+ Add a diagram…</option>${dgs}</select>` : ''}<span class="wb-hint">Show a musical example or a ready-made diagram inside this lesson (optional).</span></div>` : '';
     return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Heading <input type="text" value="${esc(b.title || '')}" maxlength="100" data-i="${i}" data-s="title" placeholder="The treble clef"></label>
       <label class="wb-f wide">Explanation <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
@@ -509,7 +513,7 @@ WS.builder = (() => {
       const parts = state.blocks.map((b, bi) => {
         if (b.type === 'lesson') {
           const active = bi === sel ? ' on' : '';
-          const exs = (b.examples || []).map((ex, xi) => `<figure class="wb-pv-ex"><div class="ws-staff" data-pv-lex="${bi}:${xi}"></div>${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}</figure>`).join('');
+          const exs = (b.examples || []).map((ex, xi) => ex.diagram ? `<figure class="wb-pv-ex">${WS.diagramHTML ? WS.diagramHTML(ex.diagram, ex.caption ? WS.show(ex.caption) : '') : ''}</figure>` : `<figure class="wb-pv-ex"><div class="ws-staff" data-pv-lex="${bi}:${xi}"></div>${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}</figure>`).join('');
           return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">
             <div class="wb-pv-lesson"><div class="wb-pv-tag">Learn it</div><b>${esc(WS.show(b.title || 'Lesson'))}</b>${b.text ? WS.lessonText(b.text) : ''}${exs ? `<div class="wb-pv-exs">${exs}</div>` : ''}</div>
           </div>`;
@@ -1080,6 +1084,12 @@ WS.builder = (() => {
       if (el.dataset.svf !== undefined) { if (e.type === 'change') WS.saved.onPick(el, host); return; }
       if (el.dataset.symq !== undefined) { if (symOpen) { symOpen.q = el.value; WS.symbols.search(host, el.dataset.symq, el.value); } return; }
       if (el.dataset.symto !== undefined) { if (symOpen) symOpen.to = el.value; return; }
+      if (el.dataset.addDg !== undefined) {   // a ready-made diagram added to a lesson
+        if (e.type !== 'change' || !el.value || !b || b.type !== 'lesson' || !WS.DIAGRAMS || !WS.DIAGRAMS[el.value]) return;
+        const exs = (b.examples ||= []);
+        if (exs.length < 3) { exs.push({ diagram: el.value, caption: WS.DIAGRAMS[el.value].title }); edited(); render(); }
+        return;
+      }
       if (el.dataset.exCap !== undefined && b && b.examples && b.examples[Number(el.dataset.exCap)]) {
         b.examples[Number(el.dataset.exCap)].caption = el.value; edited(); return;
       }

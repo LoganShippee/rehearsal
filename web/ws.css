@@ -61,6 +61,9 @@
 .ws-lesson figure.wide { flex-basis: 100%; }   /* a chart of note values, one per bar, needs the whole row */
 .ws-lesson figure .ws-staff { margin-bottom: 4px; }
 .ws-lesson figcaption { font-size: 14px; color: var(--e-muted); }
+/* A drawn diagram (ws-diagrams.js): inline SVG in the page's text color, scaled down to fit a narrow screen */
+.ws-diagram { overflow-x: auto; text-align: center; color: var(--e-text, inherit); }
+.ws-diagram svg { max-width: 100%; height: auto; }
 .ws-accs { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The seven letters always fit on one row, even in a half-width card */
 .ws-letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }

@@ -171,11 +171,22 @@ ok(WS.gradeSheet(a1, {}).pct === 0, 'no answers scores 0');
     // Every starter opens with a lesson, kept by the server (examples and labels too) and sent with the first question.
     const sent = one.sheet.blocks.filter(b => b.type === 'lesson'), kept = r.sheet.blocks.filter(b => b.type === 'lesson');
     ok(sent.length >= 1 && kept.length === sent.length, `starter "${s.k}" keeps its lessons`);
-    const shape = bs => JSON.stringify(bs.map(b => b.examples.map(x => [x.notation.labels || [], !!x.notation.each])));
+    const shape = bs => JSON.stringify(bs.map(b => b.examples.map(x => x.diagram ? [x.diagram] : [x.notation.labels || [], !!x.notation.each])));
     ok(shape(kept) === shape(sent), `starter "${s.k}" keeps its example labels and note-value charts`);
     ok(qs[0].lead && qs[0].lead[0].title === sent[0].title && publicQuestion(qs[0]).lead === qs[0].lead, `starter "${s.k}" lesson rides on question 1 and goes to students`);
     ok(qs.filter(q => q.lead).length === sent.length, `starter "${s.k}" each lesson shows once`);
   }
+}
+
+// ---- Lesson diagrams (web/ws-diagrams.js): only a diagram we have, by name, with a short caption
+{
+  const mk = examples => cleanSheet({ v: 1, gv: 3, blocks: [{ id: 'l1', type: 'lesson', title: 'T', text: 'x', examples }, { id: 'b1', type: 'gen', gen: 'noteNames', points: 1, opts: { count: 3 } }] });
+  const a = mk([{ diagram: 'rhythmTree', caption: 'A tree', extra: '<script>' }, { diagram: 'nope' }, { diagram: 'circleOfFifths' }, { diagram: '__proto__' }]);
+  const ex = a.sheet && a.sheet.blocks[0].examples;
+  ok(ex && ex.length === 2 && ex[0].diagram === 'rhythmTree' && ex[0].caption === 'A tree' && !('extra' in ex[0]) && ex[1].diagram === 'circleOfFifths', 'a lesson keeps known diagrams (name and caption only) and drops unknown names');
+  ok(Object.keys(globalThis.WS.DIAGRAMS).every(k => /^<svg[\s\S]*<\/svg>$/.test(globalThis.WS.DIAGRAMS[k].svg()) && !/<script|onload|onclick/i.test(globalThis.WS.DIAGRAMS[k].svg())), 'every diagram is plain SVG with no scripts');
+  ok(globalThis.WS.diagramHTML('nope', 'x') === '' && globalThis.WS.diagramHTML('__proto__', 'x') === '', 'an unknown diagram name draws nothing');
+  ok(/&lt;b&gt;/.test(globalThis.WS.diagramHTML('keyboard', '<b>')), 'a caption is escaped');
 }
 
 // ---- Hints for wrong choices stay on the server until marks are shown; students are never sent them with the questions.

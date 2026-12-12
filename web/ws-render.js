@@ -70,7 +70,8 @@ WS.draw = (el, nt, o = {}) => {
   const systems = [[]];
   let rowW = head + timeW;
   measures.forEach((ms, k) => {
-    const w = Math.max(mw(ms), 70);
+    // A chart of one note per bar uses equal bars that shrink to share one row, not a lone last bar on a second row.
+    const w = nt.each ? Math.max(70, Math.min(90, (maxW - head) / measures.length)) : Math.max(mw(ms), 70);
     if (k && systems[systems.length - 1].length && rowW + w > maxW && durs) { systems.push([]); rowW = head; }
     systems[systems.length - 1].push({ ms, w }); rowW += w;
   });
@@ -142,6 +143,16 @@ WS.draw = (el, nt, o = {}) => {
           info.sn.addArticulation(0, new VF.Articulation(info.art).setPosition(info.art === 'a@a' || down ? P.ABOVE : P.BELOW));
         });
         new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, x + w - (m.fit ? m.w - m.fit : 0) - stave.getNoteStartX() - 20));
+        // Engraved bars sit their notes evenly between the barlines: the space before the first note matches the space
+        // after the last, so a lone whole note (or one note to a bar) is centered, not pushed against the left barline.
+        if (durs) {
+          notes.forEach(sn => sn.setStave(stave));   // positions are only known against a staff
+          const f = notes[0], l = notes[notes.length - 1], fm = f.getMetrics ? f.getMetrics() : {}, lm = l.getMetrics ? l.getMetrics() : {};
+          const left = f.getNoteHeadBeginX() - (fm.modLeftPx || 0) - (fm.leftDisplacedHeadPx || 0) - stave.getNoteStartX();
+          const right = stave.getNoteEndX() - (l.getNoteHeadEndX() + (lm.modRightPx || 0) + (lm.rightDisplacedHeadPx || 0));
+          const shift = (right - left) / 2;
+          if (Math.abs(shift) > 0.5) notes.forEach(sn => sn.setXShift((sn.x_shift || 0) + shift));
+        }
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());
         if (labels) wsLabelRow(el, notes, stave, m.ms.map(i => labels[i]));
@@ -200,7 +211,7 @@ const wsWideExample = nt => !!nt && (nt.each || (nt.notes || []).length > 5);
 // cls = the box's class; key = what ties each example's staff to its picture (data-lx="key:lesson:example").
 WS.lessonHTML = (lead, key, cls = 'ws-lesson') => (lead || []).map((l, li) => `<div class="${cls}"><div class="ws-lesson-tag">Learn it</div>
   ${l.title ? `<h3>${WS.esc(WS.show(l.title))}</h3>` : ''}${WS.lessonText(l.text)}
-  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}><div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>`).join('');
+  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => x.diagram ? `<figure class="wide ws-dgfig">${WS.diagramHTML ? WS.diagramHTML(x.diagram, x.caption ? WS.show(x.caption) : '') : ''}</figure>` : `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}><div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>`).join('');
 // Draws every lesson example inside box. find(key) gives back the lead the key was made from.
 WS.drawLessons = (box, find, width) => box.querySelectorAll('[data-lx]').forEach(el => {
   const [key, li, xi] = el.dataset.lx.split(':'), lead = find(key), x = lead && lead[li] && lead[li].examples[xi];
