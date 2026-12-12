@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Music Vocabulary Games — Rehearsal</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="vocab-games.css">
+<script src="hw-presence.js"></script>
+</head>
+<body>
+  <div id="vg-root" class="vg-standalone-host"></div>
+  <script src="icons.js"></script>
+  <script src="vendor/vexflow.js"></script>
+  <script src="ws-format.js"></script>
+  <script src="ws-marks.js"></script>
+  <script src="ws-render.js"></script>
+  <script src="band-audio.js"></script>
+  <script src="vocab-games.js"></script>
+  <script>
+    (function () {
+      var root = document.getElementById('vg-root');
+      if (root && window.VOCAB_GAMES) {
+        window.VOCAB_GAMES.mount(root, { standalone: true });
+      }
+      window.addEventListener('pagehide', function () {
+        if (window.VOCAB_GAMES) window.VOCAB_GAMES.stopAll();
+      });
+    })();
+  </script>
+</body>
+</html>

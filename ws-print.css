@@ -1,0 +1,105 @@
+/* Printed worksheets (ws-print.js). The page layout (.wsp-doc) is shared by the printout (#ws-print, which
+   only shows while printing) and the Paper side of the builder's Preview window (.wsp-paper). */
+/* Laid out off screen (not display:none) so the staves can be measured and trimmed before printing. */
+/* Page size: the Mac app's print window (WebKit) prints a letter page with half-inch margins as 675 × 900 CSS
+   pixels (measured), a little less than the 7.5 × 10 inches it is on paper. So the pages are laid out 675px wide
+   and filled to 880px tall (PAGE_H in ws-print.js): what prints there matches the preview, and other print
+   windows, which have more room, fit it too. */
+#ws-print { position: fixed; left: -10000px; top: 0; width: 675px; visibility: hidden; }
+/* A set line height, not the font's own: on paper the Mac app's print window measures fonts a little
+   differently from the screen, and "normal" line spacing then made printed pages taller than the preview. */
+.wsp-doc { font-family: "Rehearsal Symbols", Georgia, "Times New Roman", serif; font-size: 12pt; line-height: 1.3; color: #000; }
+.wsp-head { margin-bottom: 10pt; }
+.wsp-doc h1 { font-size: 18pt; margin: 0 0 6pt; }
+.wsp-doc h1 small { font-size: 11pt; font-weight: normal; margin-left: 6pt; }
+.wsp-name { display: flex; gap: 6pt; align-items: baseline; margin-bottom: 6pt; }
+.wsp-name span { display: inline-block; border-bottom: 1px solid #000; width: 2.4in; }
+.wsp-name span:last-child { width: 1.2in; }
+.wsp-instr { margin: 0; font-style: italic; }
+.wsp-qs { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10pt 18pt; }
+.wsp-space-none { row-gap: 6pt; }
+.wsp-space-lots .wsp-q { padding-bottom: 36pt; }
+.wsp-q { break-inside: avoid; min-width: 0; }
+.wsp-q.wide { grid-column: 1 / -1; }
+/* A lesson box above the questions it teaches (ws-render.js WS.lessonHTML), in plain ink for paper. */
+.wsp-lesson { grid-column: 1 / -1; break-inside: avoid; }
+.wsp-doc .ws-lesson { background: none; color: #000; border: 1.5pt solid #000; border-radius: 6pt; padding: 6pt 10pt; line-height: 1.35; }
+/* Sizes in em, so the lesson's own text size (and the sheet's) changes all of it together. */
+.wsp-doc .ws-lesson-tag { color: #000; font-size: .75em; font-weight: bold; text-transform: uppercase; letter-spacing: .06em; }
+.wsp-doc .ws-lesson h3 { margin: 1pt 0 3pt; font-size: 1.08em; }
+.wsp-doc .ws-lesson p, .wsp-doc .ws-lesson ul { margin: 0 0 4pt; }
+.wsp-doc .ws-lesson ul { padding-left: 1.2em; }
+.wsp-doc .ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 4pt 14pt; }
+.wsp-doc .ws-lesson figure { margin: 0; }
+.wsp-doc .ws-lesson figcaption { color: #000; font-size: .83em; font-style: italic; }
+.wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
+.wsp-q:not(.wide) .wsp-line span { width: 1in; }
+.wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */
+.ws-syms.wsp-syms { font-size: 3.6em; line-height: 1.3; margin: 0 0 4pt; color: #000; }   /* big symbols from the symbol bank */
+/* The teacher's own text boxes: directions, headings, a word bank. Line breaks print as typed. */
+.wsp-tb { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+.wsp-paper .wsp-tb[contenteditable] { cursor: text; outline: none; }
+.wsp-paper .wsp-tb[contenteditable]:empty::before { content: attr(data-ph); color: #8a90a0; }
+.wsp-paper .wsp-text { outline-color: #c4cad8; padding: 2px 4px; }
+.wsp-staff { margin: 2pt 0 4pt; }
+.wsp-staff svg { display: block; max-width: 100%; height: auto; }
+.wsp-choices { display: flex; flex-wrap: wrap; gap: 4pt 18pt; }
+.wsp-q:not(.wide) .wsp-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 10pt; }
+.wsp-q .wsp-choices.stack { display: grid; grid-template-columns: 1fr; gap: 2pt; }
+.wsp-q .wsp-choices.stack span { white-space: nowrap; }
+.wsp-line span { display: inline-block; border-bottom: 1px solid #000; width: 2in; }
+.wsp-key ol { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; column-gap: 24pt; padding-left: 0; list-style-position: inside; }
+.wsp-key li.wsp-restart { margin-top: 10pt; }   /* numbering starts again: a new section */
+
+/* Paper side of the Preview window: white letter-size sheets on the dark backdrop. */
+.wb-modal.paper { max-width: calc(8.5in + 40px); }
+.wsp-opts { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.wsp-opts .ws-btn { margin-left: auto; }
+.wsp-paper { overflow-x: auto; padding: 8px 0; }
+/* Rearranging on the preview: each question shows its buttons when pointed at, and can be dragged. */
+.wsp-paper .wsp-q { position: relative; cursor: grab; border-radius: 4px; outline: 1px dashed transparent; outline-offset: 3px; }
+.wsp-paper .wsp-q:hover, .wsp-paper .wsp-q:focus-within { outline-color: #9aa7c7; }
+.wsp-paper .wsp-q.dragging { opacity: .4; }
+/* Where a dragged item will land: a blue line on that side of the item under the pointer */
+.wsp-paper .wsp-q[class*="drop-"]::after { content: ''; position: absolute; background: #3b6cf6; border-radius: 2px; pointer-events: none; }
+.wsp-paper .wsp-q.drop-top::after { left: -6px; right: -6px; top: -8px; height: 4px; }
+.wsp-paper .wsp-q.drop-bottom::after { left: -6px; right: -6px; bottom: -8px; height: 4px; }
+.wsp-paper .wsp-q.drop-left::after { top: -4px; bottom: -4px; left: -9px; width: 4px; }
+.wsp-paper .wsp-q.drop-right::after { top: -4px; bottom: -4px; right: -9px; width: 4px; }
+/* What was just moved lights up for a moment, so its new place is easy to spot */
+@keyframes wsp-moved { 0%, 40% { background: #dbe6ff; outline-color: #3b6cf6; } 100% { background: transparent; } }
+.wsp-paper .wsp-q.moved { animation: wsp-moved 1.4s ease-out; }
+.wsp-paper .wsp-page.drop { box-shadow: inset 0 -60px 0 -56px #3b6cf6, 0 2px 10px rgba(0, 0, 0, .35); }   /* lands at the end of this page */
+.wsp-tools { position: absolute; bottom: 100%; right: 0; padding-bottom: 3px; display: none; gap: 3px; z-index: 1; font-family: -apple-system, "Segoe UI", sans-serif; }
+.wsp-q:hover .wsp-tools, .wsp-q:focus-within .wsp-tools, .wsp-q.tools-on .wsp-tools { display: flex; }
+/* A lesson box shows its own A− / A+ (its text size apart from the questions) when pointed at */
+.wsp-paper .wsp-lesson { position: relative; }
+.wsp-paper .wsp-lesson:hover .wsp-tools, .wsp-paper .wsp-lesson.tools-on .wsp-tools { display: flex; }
+.wsp-paper .wsp-q.tools-on { outline-color: #9aa7c7; }
+.wsp-tools button { border: 1px solid #c4cad8; background: #fff; color: #222; border-radius: 6px; padding: 2px 7px; font-size: 12px; cursor: pointer; }
+.wsp-tools button:disabled { opacity: .35; cursor: default; }
+/* The X on a lesson picture (editing view only) and the box a lesson's words are typed into */
+.wsp-paper .ws-lesson figure { position: relative; }
+.wsp-paper .picked { outline: 2px solid #3b6cf6; outline-offset: 3px; border-radius: 4px; }
+.wsp-xdel { position: absolute; top: 2px; right: 2px; z-index: 2; display: none; width: 22px; height: 22px; padding: 0; border: 1px solid #c4cad8; border-radius: 50%; background: #fff; color: #222; font: 12px/1 -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.wsp-paper .ws-lesson figure:hover .wsp-xdel { display: block; }
+.wsp-xdel:hover { background: #fde8e8; color: #b42318; }
+.wsp-lt { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.35; padding: 4px 6px; border: 1px solid #9aa7c7; border-radius: 4px; background: #fff; color: #000; }
+.wsp-tools > button { white-space: nowrap; min-width: 26px; }
+/* The ⋯ menu: the less-used choices, one per line, dropping down over the question */
+.wsp-more { position: absolute; top: 100%; right: 0; display: flex; flex-direction: column; min-width: 170px; padding: 4px; background: #fff; border: 1px solid #c4cad8; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.wsp-more[hidden] { display: none; }
+.wsp-tools .wsp-more button { border: 0; border-radius: 5px; text-align: left; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+.wsp-tools .wsp-more button:hover { background: #eef2fe; }
+.wsp-paper .wsp-page { background: #fff; width: 8.5in; min-height: 11in; box-sizing: border-box; padding: 0.5in calc((8.5in - 675px) / 2); margin: 0 auto 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+
+@media print {
+  body.ws-printing { background: #fff; color: #000; overflow: visible; height: auto; }
+  body.ws-printing > :not(#ws-print) { display: none; }
+  body:not(.ws-printing) #ws-print { display: none; }
+  /* The same width the preview's pages use (see the page size note at the top), so lines wrap where the
+     preview shows them and each page holds what the preview put on it. */
+  body.ws-printing #ws-print { position: static; width: 675px; visibility: visible; }
+  .wsp-page { break-after: page; }
+  .wsp-page:last-child { break-after: auto; }
+}

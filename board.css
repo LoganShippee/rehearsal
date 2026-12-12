@@ -1,0 +1,134 @@
+/* Present screen extras (web/board.js): the Text tab, the Agenda tab, and the side panel's text size. */
+
+/* ---------- Text tab (code name: board): the warm-up as a text box, like one in Canva. Students see only the text.
+   Hovering shows a faint outline; clicking the text shows the box and a floating toolbar at the bottom without moving
+   the text (Esc or a click outside puts them away). */
+.board { padding: 1.25em 2.1em 1.85em; justify-content: flex-start; }
+/* A bar like Canva's or Word's ribbon: floats at the bottom so popping it up never shifts the text. */
+.board-bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface, color-mix(in srgb, var(--bg) 90%, var(--text))); color: var(--text); box-shadow: 0 6px 22px rgb(0 0 0 / .14);
+  font-size: clamp(12px, 1vw, 15px); }
+.board:not(:focus-within) .board-bar { display: none; }
+.board-bar button { min-width: 2.2em; min-height: 2.2em; padding: 0 .5em; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
+  border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; }
+.board-bar button:hover { background: var(--line); }
+.board-bar button.on { background: var(--accent); color: var(--bg); }
+.board-bar .ico { width: 1.15em; height: 1.15em; }
+.board-bar select, .board-bar input { height: 2.2em; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+.board-bar select { padding: 0 .4em; max-width: 9.5em; }
+.board-size { display: inline-flex; align-items: center; gap: 2px; }
+.board-size input { width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.board-a { font-weight: 800; padding: 0 .1em; border-bottom: 3px solid currentColor; line-height: 1.1; }
+.board-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--line); }
+.board-popwrap { position: relative; display: inline-flex; }
+.board-pop { display: none; position: absolute; bottom: calc(100% + 6px); top: auto; left: 0; z-index: 3; grid-template-columns: repeat(6, 1.9em); gap: 6px; padding: 8px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface, color-mix(in srgb, var(--bg) 90%, var(--text))); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.board-pop.open { display: grid; }
+.board-bar .board-sw { min-width: 0; width: 1.9em; min-height: 0; height: 1.9em; padding: 0; border-radius: 50%; border: 1px solid var(--line); }
+.board-bar .board-sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.board-bar .board-sw.none { background: var(--bg); font-size: .8em; }
+/* The box hugs the text (so clicks on empty stage don't start typing) and is as tall as the stage at most. */
+.board .board-text { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 1.3em; max-height: 100%; overflow: auto; padding: .15em .3em; margin: 0; box-sizing: border-box; border-radius: 10px;
+  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; white-space: pre-wrap; overflow-wrap: break-word;
+  font-size: calc(2.6em * var(--board-size, 1) * var(--board-fit, 1)); column-count: auto; }
+.board[data-cols="2"] .board-text, .board[data-cols="3"] .board-text { width: 100%; column-count: var(--board-cols); column-gap: 1.4em; column-fill: balance; }
+.board .board-text b, .board .board-text strong { font-weight: 700; }
+.board .board-text[contenteditable="true"] { cursor: text; }
+.board .board-text[contenteditable="true"]:hover { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
+.board .board-text[contenteditable="true"]:focus { outline: 2px solid var(--accent); }
+.board .board-text:empty::before { content: attr(data-ph-off); }   /* what students see */
+.board .board-text:focus:empty::before { content: attr(data-ph); opacity: .4; font-weight: 500; }
+.board .board-text h1 { font-size: 1.6em; line-height: 1.15; margin: 0 0 .2em; }
+.board .board-text h2 { font-size: 1.25em; line-height: 1.2; margin: 0 0 .2em; }
+.board .board-text ul, .board .board-text ol { margin: .2em 0; padding-left: 1.2em; white-space: normal; }
+.board .board-text li { break-inside: avoid; }
+.win-body .board { padding: .85em 1.1em; }
+.win-body .board .board-text { font-size: calc(2em * var(--board-size, 1) * var(--board-fit, 1)); }
+
+/* ---------- Pictures floating in front of the Text tab / Text windows */
+.board-imgs { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.board-imgs.inking .board-img { pointer-events: none; }
+.board-img { position: absolute; pointer-events: auto; cursor: grab; border-radius: 8px; user-select: none; touch-action: none;
+  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; }
+.board-img:hover, .board-img.sel, .board-img.dragging { outline-color: var(--accent); }
+.board-img.dragging { cursor: grabbing; }
+.board-img img, .win-body .board-img img { position: static; inset: auto; display: block; width: 100%; height: auto; background: transparent; border-radius: 8px; pointer-events: none; box-shadow: 0 4px 16px rgb(0 0 0 / .16); }
+.board-img .bimg-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: none; border-radius: 99px;
+  display: grid; place-items: center; background: rgb(0 0 0 / .68); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.board-img .bimg-x .ico { width: 13px; height: 13px; }
+.board-img .bimg-rs { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .28); touch-action: none; opacity: 0; transition: opacity .15s; }
+.board-img .bimg-rs::after { content: ''; position: absolute; inset: -6px; }
+.board-img .bimg-rs.nw { top: -7px; left: -7px; cursor: nwse-resize; }
+.board-img .bimg-rs.ne { top: -7px; right: -7px; cursor: nesw-resize; }
+.board-img .bimg-rs.sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.board-img .bimg-rs.se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+.board-img:hover .bimg-x, .board-img:hover .bimg-rs, .board-img.sel .bimg-x, .board-img.sel .bimg-rs, .board-img.dragging .bimg-rs { opacity: 1; }
+@media (hover: none) { .board-img .bimg-x, .board-img .bimg-rs { opacity: .85; } }
+
+/* ---------- Agenda tab: the current step big, sized to the stage (container units), or the whole list */
+.ag-stage { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1.6em 2.4em 1.2em; container-type: size; }
+.ag-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: .3em; overflow: auto; }
+.ag-k { font-size: max(1em, min(3cqw, 5cqh)); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 800; }
+.ag-now { font-size: max(2em, min(9cqw, 18cqh)); font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+.ag-left { font-size: max(1.1em, min(3.6cqw, 7cqh)); opacity: .85; margin-top: .3em; font-variant-numeric: tabular-nums; }
+.ag-bar { height: max(6px, 1.4cqh); border-radius: 99px; background: var(--line); overflow: hidden; max-width: 60cqw; }
+.ag-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s linear; }
+.ag-next { font-size: max(1em, min(3cqw, 6cqh)); opacity: .7; margin-top: .6em; }
+.ag-all { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3em; font-size: max(1.1em, min(4cqw, 7cqh)); }
+.ag-all li { display: flex; align-items: center; gap: .6em; padding: .25em .5em; border-radius: .4em; }
+.ag-all li .n { width: 1.6em; height: 1.6em; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: .7em; font-weight: 700; background: var(--line); }
+.ag-all li .m { margin-left: auto; font-size: .6em; opacity: .7; }
+.ag-all li.done { opacity: .45; text-decoration: line-through; }
+.ag-all li.cur { background: var(--accent); color: var(--bg); font-weight: 700; }
+.ag-all li.cur .n { background: var(--bg); color: var(--accent); }
+.ag-ctl { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; padding-top: .6em; transition: opacity .2s; }
+.ag-stage:not(:hover) .ag-ctl { opacity: .25; }
+.ag-ctl button { display: inline-flex; align-items: center; gap: .4em; min-height: 2.4em; padding: 0 1em; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.ag-ctl button:hover { border-color: var(--accent); }
+.ag-ctl .ico { width: 1.1em; height: 1.1em; }
+
+/* Agenda card: ‹ › are what teachers reach for during class, so they're big and easy to hit;
+   the pin is used rarely, so it's a faint plain icon set apart from them until the pointer is on it */
+.mini-btns [data-action="agenda-prev"], .mini-btns [data-action="agenda-next"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; display: inline-grid; place-items: center; }
+.mini-btns [data-action="agenda-prev"] .ico, .mini-btns [data-action="agenda-next"] .ico { width: 1.25em; height: 1.25em; stroke-width: 2.5; }
+.mini-btns [data-action="agenda-prev"]:hover, .mini-btns [data-action="agenda-next"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+.mini-btns [data-action="agenda-big"] { background: transparent; opacity: .5; margin-left: .5em; }
+.mini-btns [data-action="agenda-big"]:hover { opacity: 1; background: var(--line); }
+.mini-btns [data-action="agenda-big"] .ico { width: 1em; height: 1em; }
+/* Edit (turns on editing for the class) comes first, then ＋ to add a step right in the list */
+.p-side .side-edit-btn { display: inline-flex; align-items: center; gap: .3em; height: 1.7em; min-height: 0; padding: 0 .6em; border-radius: 6px; font-weight: 700; text-transform: none; letter-spacing: 0; }
+.p-side .side-edit-btn .ico, .mini-btns [data-action="ag-add-here"] .ico { width: 1.1em; height: 1.1em; }
+.mini-btns [data-action="ag-add-here"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; display: inline-grid; place-items: center; }
+.side-edit-btn:hover, .mini-btns [data-action="ag-add-here"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+.side-edit-only { display: flex; justify-content: flex-end; }
+.side-edit-only .side-edit-btn { background: var(--line); border: none; color: var(--text); cursor: pointer; }
+/* A new step from ＋ starts empty: show what goes there */
+.agenda .ag-live:empty::before { content: attr(data-ph); opacity: .55; }
+/* A narrow side panel with big text: the card's buttons drop under its title and long steps wrap, instead of spilling out */
+.p-side .p-card h4 { flex-wrap: wrap; gap: .4em; }
+.p-side .agenda li > span:not(.n):not(.m) { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Side panel text size: a small bar at the bottom, faint until the pointer is over the panel */
+.side-size { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .35em; margin-top: auto; font-size: max(11px, .7em); opacity: .0; transition: opacity .2s; }
+.p-side:hover .side-size, .side-size:focus-within { opacity: .85; }
+@media (hover: none) { .side-size { opacity: .6; } }
+.side-size span { opacity: .7; text-transform: uppercase; letter-spacing: .08em; }
+.side-size b { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.side-size button { min-width: 2.4em; min-height: 2em; padding: 0 .5em; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.side-size button.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+/* ---------- Side panel widgets panel */
+.side-cfg-panel { z-index: 70; max-height: calc(100vh - 120px); overflow: auto; }
+.side-cfg-panel button { background: var(--e-panel, #fff); color: inherit; border-color: var(--e-line, #d8dce4); }
+.sw-list { display: flex; flex-direction: column; gap: 6px; }
+.sw-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--e-soft, #f3f4f8); border: 1px solid var(--e-line, #e3e6ec); }
+.sw-row.dragging { opacity: .45; }
+.sw-row.drop-before { box-shadow: 0 -2px 0 var(--e-accent, #3b6cf6); }
+.sw-row.drop-after { box-shadow: 0 2px 0 var(--e-accent, #3b6cf6); }
+.sw-grip { cursor: grab; user-select: none; padding: 2px 6px; opacity: .65; font-weight: 700; }
+.sw-lbl { flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.sw-lbl input { width: 16px; height: 16px; }
+.sw-mv { display: inline-flex; gap: 4px; }
+.sw-mv button { min-width: 28px; padding: 4px 6px; }
+.sw-mv button:disabled { opacity: .35; cursor: default; }

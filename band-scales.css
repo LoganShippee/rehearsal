@@ -1,0 +1,1286 @@
+/* Rehearsal Band Scales & Fingerings
+   Dedicated stylesheet — uses Rehearsal :root tokens (--e-*) and crisp #ffffff staves.
+   All selectors prefixed .bs-* with zero !important. */
+
+.bs-root {
+  --bs-ok: #1b7a2a;
+  --bs-ok-ink: #1b7a2a;
+  --bs-ok-bg: rgba(27, 122, 42, 0.12);
+  --bs-warn: #d9822b;
+  --bs-warn-ink: #92400e;
+  --bs-warn-bg: rgba(217, 130, 43, 0.14);
+  --bs-pitch: #7b3fbf;
+  --bs-pitch-ink: #7b3fbf;
+  --bs-pitch-bg: rgba(123, 63, 191, 0.14);
+  --bs-err: #c62828;
+  --bs-err-ink: #c62828;
+  --bs-err-bg: rgba(198, 40, 40, 0.12);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--e-bg, #f5f6f8);
+  color: var(--e-text, #1d2330);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  container-type: inline-size;
+  container-name: bsroot;
+}
+
+.bs-root *,
+.bs-root *::before,
+.bs-root *::after {
+  box-sizing: border-box;
+}
+
+.bs-root .bs-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-root .ico {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  vertical-align: -2px;
+}
+
+.bs-hidden {
+  display: none;
+}
+
+/* ---------- Tier 1 Header & Tabs ---------- */
+.bs-root .bs-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  background: var(--e-panel, #ffffff);
+  border-bottom: 1px solid var(--e-line, #e3e6ec);
+  flex: 0 0 auto;
+}
+
+.bs-root .bs-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--e-bg, #f5f6f8);
+  border: 1px solid var(--e-line, #e3e6ec);
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.bs-root .bs-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.bs-root .bs-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  height: 28px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--e-muted, #6b7385);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bs-root .bs-tab:hover {
+  color: var(--e-text, #1d2330);
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-tab.on {
+  background: var(--e-accent, #3b6cf6);
+  color: var(--e-accent-ink, #ffffff);
+}
+
+.bs-root .bs-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* ---------- Controls, Buttons, Steppers, Segmented ---------- */
+.bs-root .bs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 8px;
+  background: var(--e-panel, #ffffff);
+  color: var(--e-text, #1d2330);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bs-root .bs-btn:hover:not(:disabled) {
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bs-root .bs-btn.sm {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.bs-root .bs-btn.primary {
+  background: var(--e-accent, #3b6cf6);
+  color: var(--e-accent-ink, #ffffff);
+  border-color: transparent;
+}
+
+.bs-root .bs-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--e-accent, #3b6cf6);
+}
+
+.bs-root .bs-btn.danger {
+  background: var(--bs-err);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.bs-root .bs-btn.danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--bs-err);
+}
+
+.bs-root .bs-btn.on {
+  background: var(--e-soft, #eef2fe);
+  color: var(--e-accent, #3b6cf6);
+  border-color: var(--e-accent, #3b6cf6);
+}
+
+.bs-root .bs-btn.ok-on {
+  background: var(--bs-ok);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.bs-root .bs-select {
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 8px;
+  background: var(--e-panel, #ffffff);
+  color: var(--e-text, #1d2330);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.bs-root .bs-select:hover {
+  border-color: color-mix(in srgb, var(--e-accent, #3b6cf6) 45%, var(--e-line, #e3e6ec));
+}
+
+.bs-root .bs-select:focus {
+  outline: none;
+  border-color: var(--e-accent, #3b6cf6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--e-accent, #3b6cf6) 28%, transparent);
+}
+
+.bs-root .bs-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 2px 0 9px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 8px;
+  background: var(--e-panel, #ffffff);
+  color: var(--e-text, #1d2330);
+  font-size: 13px;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.bs-root .bs-field:hover {
+  border-color: color-mix(in srgb, var(--e-accent, #3b6cf6) 45%, var(--e-line, #e3e6ec));
+}
+
+.bs-root .bs-field:focus-within {
+  border-color: var(--e-accent, #3b6cf6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--e-accent, #3b6cf6) 28%, transparent);
+}
+
+.bs-root .bs-field-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--e-muted, #6b7385);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.bs-root .bs-field .bs-select {
+  min-height: 32px;
+  height: 32px;
+  padding: 2px 6px 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: var(--e-panel, #ffffff);
+  color: var(--e-text, #1d2330);
+  box-shadow: none;
+}
+
+.bs-root .bs-field .bs-select:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.bs-root .bs-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--e-bg, #f5f6f8);
+  border: 1px solid var(--e-line, #e3e6ec);
+}
+
+.bs-root .bs-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  height: 28px;
+  padding: 3px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--e-muted, #6b7385);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bs-root .bs-seg-btn:hover {
+  color: var(--e-text, #1d2330);
+}
+
+.bs-root .bs-seg-btn.on {
+  background: var(--e-panel, #ffffff);
+  color: var(--e-accent, #3b6cf6);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.bs-root .bs-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 8px;
+  background: var(--e-panel, #ffffff);
+  overflow: hidden;
+}
+
+.bs-root .bs-step-btn {
+  min-width: 28px;
+  min-height: 32px;
+  height: 32px;
+  padding: 2px 7px;
+  border: none;
+  background: transparent;
+  color: var(--e-text, #1d2330);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bs-root .bs-step-btn:hover {
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-step-val {
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- Tier 2 Sub-Toolbar ---------- */
+.bs-root .bs-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  background: var(--e-panel, #ffffff);
+  border-bottom: 1px solid var(--e-line, #e3e6ec);
+  flex: 0 0 auto;
+}
+
+.bs-root .bs-sub .bs-btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+}
+
+.bs-root .bs-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--e-muted, #6b7385);
+  white-space: nowrap;
+}
+
+.bs-root .bs-div {
+  width: 1px;
+  height: 22px;
+  background: var(--e-line, #e3e6ec);
+  flex: 0 0 auto;
+}
+
+/* ---------- Main Body (its two sides scroll on their own, see .bs-split) ---------- */
+.bs-root .bs-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+.bs-root .bs-card {
+  background: var(--e-panel, #ffffff);
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bs-root .bs-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bs-root .bs-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bs-root .bs-muted {
+  color: var(--e-muted, #6b7385);
+  font-size: 13px;
+}
+
+.bs-root .bs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--e-soft, #eef2fe);
+  color: var(--e-text, #1d2330);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bs-root .bs-badge.ok {
+  background: var(--bs-ok-bg);
+  color: var(--bs-ok-ink);
+}
+
+.bs-root .bs-badge.warn {
+  background: var(--bs-warn-bg);
+  color: var(--bs-warn-ink);
+}
+
+.bs-root .bs-badge.pitch {
+  background: var(--bs-pitch-bg);
+  color: var(--bs-pitch-ink);
+}
+
+.bs-root .bs-badge.err {
+  background: var(--bs-err-bg);
+  color: var(--bs-err-ink);
+}
+
+/* ---------- Crisp White Staff Canvas (Always #ffffff / #1d2330) ---------- */
+.bs-root .bs-staff-box {
+  background: #ffffff;
+  color: #1d2330;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 10px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.bs-root .bs-vex-host {
+  width: 100%;
+  min-height: 88px;
+}
+
+.bs-root .bs-staff-box svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Clickable Note Pill Strip */
+.bs-root .bs-note-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.bs-root .bs-note-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  padding: 3px 7px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 8px;
+  background: var(--e-bg, #f5f6f8);
+  color: var(--e-text, #1d2330);
+  cursor: pointer;
+  touch-action: manipulation;
+  flex: 0 0 auto;
+}
+
+.bs-root .bs-note-pill:hover {
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-note-pill.on {
+  background: var(--e-accent, #3b6cf6);
+  color: var(--e-accent-ink, #ffffff);
+  border-color: transparent;
+}
+
+.bs-root .bs-note-main {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bs-root .bs-note-sub {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+/* ---------- Fingering diagram box ---------- */
+.bs-root .bs-fing-stage {
+  background: #ffffff;
+  color: #1d2330;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+}
+
+.bs-root .bs-fing-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Under the big diagram the row is a fixed two lines tall, whether or not a tip shows, so moving from
+   note to note never makes the diagram jump in size. A tip too long for its line ends in "…" (full text on hover). */
+.bs-root .bs-pane-right .bs-fing-meta {
+  flex: 0 0 auto;
+  height: 52px;
+  align-content: flex-start;
+  overflow: hidden;
+}
+
+.bs-root .bs-pane-right .bs-fing-meta .bs-badge {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-root .bs-diff-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #475569;
+}
+
+.bs-root .bs-diff-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.bs-root .bs-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.bs-root .bs-swatch.keep {
+  background: #2563eb;
+  border: 1.5px solid #1d4ed8;
+}
+
+.bs-root .bs-swatch.press {
+  background: #15803d;
+  border: 1.5px solid #14532d;
+}
+
+.bs-root .bs-swatch.lift {
+  background: transparent;
+  border: 1.5px dashed #94a3b8;
+}
+
+.bs-root .bs-alt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bs-root .bs-alt-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 9px;
+  background: var(--e-bg, #f5f6f8);
+  color: var(--e-text, #1d2330);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-root .bs-alt-item:hover {
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-alt-item.on {
+  border-color: var(--e-accent, #3b6cf6);
+  background: var(--e-soft, #eef2fe);
+}
+
+.bs-root .bs-cue-box {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--e-soft, #eef2fe);
+  border: 1px solid var(--e-line, #e3e6ec);
+  font-size: 13px;
+}
+
+/* ---------- Both tabs: notes on the left, the fingering diagram on the right ----------
+   The right side takes the window's full height so the diagram can be as big as it fits. The bar
+   between them drags to resize (width kept in --bs-right-w), styled like the home screen's divider. */
+.bs-root .bs-split {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px max(260px, min(var(--bs-right-w, 42%), calc(100% - 334px)));
+}
+
+.bs-root .bs-split.resizing,
+.bs-root .bs-split.resizing * {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.bs-root .bs-pane-left {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+.bs-root .bs-split-bar {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.bs-root .bs-split-bar::before {
+  content: "";
+  position: absolute;
+  top: 12%;
+  bottom: 12%;
+  left: 5px;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--e-line, #e3e6ec);
+  transition: background 0.2s;
+}
+
+.bs-root .bs-split-bar:hover::before,
+.bs-root .bs-split.resizing .bs-split-bar::before {
+  background: var(--e-accent, #3b6cf6);
+}
+
+.bs-root .bs-pane-right {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.bs-root .bs-pane-note {
+  font-size: 20px;
+}
+
+.bs-root .bs-pane-opts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bs-root .bs-pane-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* The diagram box grows to fill the space the heading and labels leave; the diagram fills the box. */
+.bs-root .bs-stages {
+  flex: 1 1 auto;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bs-root .bs-stage-row {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.bs-root .bs-stages .bs-fing-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: stretch;
+}
+
+.bs-root .bs-fing-fit {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.bs-root .bs-fing-fit > svg {
+  position: absolute;
+  inset: 0;
+}
+
+.bs-root .bs-stage-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bs-root .bs-notice {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--e-soft, #eef2fe);
+  border: 1px solid var(--e-line, #e3e6ec);
+  font-size: 13px;
+}
+
+.bs-root .bs-notice.err {
+  background: var(--bs-err-bg);
+  color: var(--bs-err-ink);
+  border-color: var(--bs-err-ink);
+}
+
+.bs-root .bs-notice.ok {
+  background: var(--bs-ok-bg);
+  color: var(--bs-ok-ink);
+  border-color: var(--bs-ok-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  .bs-root {
+    --bs-ok-ink: #86efac;
+    --bs-ok-bg: rgba(34, 197, 94, 0.16);
+    --bs-warn-ink: #fcd34d;
+    --bs-warn-bg: rgba(245, 158, 11, 0.16);
+    --bs-pitch-ink: #d8b4fe;
+    --bs-pitch-bg: rgba(168, 85, 247, 0.18);
+    --bs-err-ink: #fca5a5;
+    --bs-err-bg: rgba(239, 68, 68, 0.16);
+  }
+}
+
+/* ---------- Stand Strip page: inside a printed-worksheet page (.wsp-page / .wsp-doc in ws-print.css), so it
+   uses the same fonts, title, name line and staff as printed worksheets. Only the fingering grid is ours. ---------- */
+/* Every size on the sheet is in em, set by the sheet's font size (12pt at full size). To fit one page, the
+   page shrinks that one font size (fitOnePage in band-scales.js), and everything shrinks evenly with it. It's
+   plain layout (no zoom or transform), so the print window splits pages the same way the preview shows. */
+.bs-strip-fit {
+  font-size: 12pt;
+}
+
+.bs-strip-fit .wsp-head {
+  margin-bottom: 0.6em;
+}
+
+.bs-strip-fit .wsp-head h1 {
+  font-size: 1.5em;
+  margin: 0 0 0.4em;
+}
+
+.bs-strip-fit .wsp-head h1 small {
+  font-size: 0.6em;
+}
+
+.bs-strip-fit .wsp-name {
+  margin-bottom: 0.5em;
+}
+
+.bs-strip-fit .wsp-name span {
+  width: 15em;
+}
+
+.bs-strip-fit .wsp-name span:last-child {
+  width: 7.5em;
+}
+
+/* The whole scale across the top, centered, as wide as the page */
+.bs-strip-staff {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.bs-strip-staff svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 6.6em;
+}
+
+/* Each box's own little staff with just its note on it. */
+.bs-strip-nstaff {
+  width: 100%;
+  max-width: 8em;
+}
+
+.bs-strip-nstaff svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bs-strip-grid {
+  display: grid;
+  gap: 0.5em;
+}
+
+.bs-strip-cell svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Each diagram fills its card cleanly, scaling proportionally with the card's width. */
+.bs-strip-cell > svg {
+  width: 100%;
+  max-width: 90%;
+  max-height: 18em;
+}
+
+.bs-strip-cell {
+  border: 1pt solid #000000;
+  border-radius: 0.5em;
+  padding: 0.4em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2em;
+  break-inside: avoid;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.bs-strip-note {
+  font-weight: 800;
+  font-size: calc(0.55em + 9cqi);
+  line-height: 1.15;
+}
+
+.bs-strip-keys {
+  font-size: 0.75em;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Key names chart at the bottom of the sheet */
+.bs-strip-keychart {
+  margin-top: 0;
+  border: 1pt solid #000000;
+  border-radius: 0.5em;
+  padding: 0.5em 0.8em 0.7em;
+  break-inside: avoid;
+}
+
+.bs-strip-keychart h2 {
+  font-size: 1.1em;
+  margin: 0 0 0.3em;
+}
+
+/* The labelled map on the left (clarinet, sax), the list beside it */
+.bs-kc-body {
+  display: flex;
+  gap: 1.4em;
+  align-items: flex-start;
+}
+
+.bs-strip-keychart.diagram-only .bs-kc-body {
+  justify-content: center;
+}
+
+.bs-kc-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bs-kc-map {
+  position: relative;
+  flex: 0 0 auto;
+  width: 14em;
+  height: 22em;
+}
+
+.bs-kc-map svg {
+  display: block;
+}
+
+.bs-kc-group + .bs-kc-group {
+  margin-top: 0.65em;
+}
+
+.bs-kc-group h3 {
+  font-size: 0.85em;
+  margin: 0 0 0.3em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.bs-kc-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.32em 1.2em;
+  font-size: 0.82em;
+  line-height: 1.35;
+}
+
+.bs-kc-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+}
+
+.bs-kc-code {
+  flex: 0 0 auto;
+  min-width: 2.6em;
+  padding: 0.05em 0.35em;
+  border: 1pt solid #a7b0c3;
+  border-radius: 0.3em;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-weight: 650;
+  font-size: 0.9em;
+  text-align: center;
+}
+
+.bs-strip-tip {
+  font-size: 0.75em;
+  font-style: italic;
+  text-align: center;
+}
+
+/* ---------- Responsive / Coarse Touch ---------- */
+@media (pointer: coarse) {
+  .bs-root .bs-tabs,
+  .bs-root .bs-seg,
+  .bs-root .bs-stepper {
+    height: auto;
+  }
+  .bs-root .bs-tab,
+  .bs-root .bs-btn,
+  .bs-root .bs-select,
+  .bs-root .bs-field,
+  .bs-root .bs-seg-btn,
+  .bs-root .bs-step-btn {
+    min-height: 40px;
+    height: auto;
+  }
+  .bs-root .bs-field .bs-select {
+    min-height: 38px;
+    height: auto;
+  }
+}
+
+@container bsroot (max-width: 780px) {
+  .bs-root .bs-sub-board .bs-div {
+    display: none;
+  }
+  /* Too narrow for two sides: the diagram goes under the notes and the whole body scrolls. */
+  .bs-root .bs-body {
+    overflow: auto;
+  }
+  .bs-root .bs-split {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .bs-root .bs-split-bar {
+    display: none;
+  }
+  .bs-root .bs-pane-left,
+  .bs-root .bs-pane-right {
+    overflow: visible;
+  }
+  .bs-root .bs-stages {
+    flex: 0 0 auto;
+    height: min(60vh, 460px);
+  }
+}
+
+@media (max-width: 720px) {
+  .bs-root .bs-top-right {
+    margin-left: 0;
+  }
+}
+
+/* In an app window, Scales fits the window exactly and its two sides scroll on their own, so the window's
+   own area never scrolls sideways (that shifted the whole view and hid one edge after a resize). */
+.wg-host:has(> .bs-root) {
+  overflow: hidden;
+}
+
+/* Print Stand Strip opens in the worksheet builder's print window (ws-builder.css, ws-print.css), on top of
+   the app's toolbar and windows. */
+.wb-overlay.bs-print-overlay {
+  z-index: 150;
+}
+
+.bs-sp-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bs-sp-head-btns .ws-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Editable stand-strip sections: same hover tools, drag-to-reorder and text boxes as Worksheet Editor,
+   plus direct edge/corner resize handles for reshaping sections and the key chart diagram. */
+.bs-sp-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+}
+
+.bs-sp-block {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.wsp-paper .bs-sp-block.editable {
+  cursor: grab;
+  border-radius: 4px;
+  outline: 1px dashed transparent;
+  outline-offset: 3px;
+}
+
+.wsp-paper .bs-sp-block.bs-sp-head.editable {
+  cursor: default;
+}
+
+.wsp-paper .bs-sp-block.editable:hover,
+.wsp-paper .bs-sp-block.editable:focus-within,
+.wsp-paper .bs-sp-block.tools-on {
+  outline-color: #9aa7c7;
+}
+
+.wsp-paper .bs-sp-block.editable:hover > .wsp-tools,
+.wsp-paper .bs-sp-block.editable:focus-within > .wsp-tools,
+.wsp-paper .bs-sp-block.tools-on > .wsp-tools {
+  display: flex;
+  z-index: 20;
+  bottom: calc(100% - 4px);
+  padding-bottom: 8px;
+}
+
+.wsp-paper .bs-sp-block.dragging {
+  opacity: 0.4;
+}
+
+.wsp-paper .bs-sp-block.drop-top::after,
+.wsp-paper .bs-sp-block.drop-bottom::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 4px;
+  background: #3b6cf6;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.wsp-paper .bs-sp-block.drop-top::after {
+  top: -8px;
+}
+
+.wsp-paper .bs-sp-block.drop-bottom::after {
+  bottom: -8px;
+}
+
+.wsp-paper .bs-sp-block.moved {
+  animation: wsp-moved 1.4s ease-out;
+}
+
+.bs-sp-text .wsp-tb {
+  padding: 0.2em 0.35em;
+  min-height: 1.5em;
+  line-height: 1.4;
+}
+
+.wsp-paper .bs-sp-text {
+  outline-color: #c4cad8;
+}
+
+/* Full Fingering Chart printout (Borderless Front & Back + Optional Page 3 Key Guide) */
+.bs-fc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  border-bottom: 1.5pt solid #000;
+  padding-bottom: 4px;
+  margin-bottom: 8px;
+}
+
+.bs-fc-head h1 {
+  font-size: 1.12em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.bs-fc-head h1 small {
+  font-size: 0.72em;
+  font-weight: 400;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.bs-fc-head .wsp-name {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 0.78em;
+}
+
+.bs-fc-head .wsp-name span {
+  width: 7em;
+}
+
+.bs-fc-grid {
+  display: grid;
+  gap: 6px 6px;
+  align-items: start;
+}
+
+.bs-fc-cell {
+  border: none;
+  border-bottom: 0.75pt solid #e2e8f0;
+  border-radius: 0;
+  background: transparent;
+  padding: 1px 2px 5px;
+  gap: 2px;
+  container-type: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bs-fc-nstaff {
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  line-height: 0;
+}
+
+.bs-fc-note {
+  font-size: 0.79em;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-align: center;
+  color: #0f172a;
+  margin-top: 1px;
+}
+
+.bs-fc-cell .bs-strip-keys {
+  font-size: 0.56em;
+  line-height: 1.2;
+  text-align: center;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.bs-fc-bells-guide {
+  border: 0.75pt solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 9px 7px;
+  margin-bottom: 8px;
+  background: #fafbfd;
+}
+
+.bs-fc-bells-guide h2 {
+  font-size: 0.84em;
+  margin: 0 0 4px;
+  color: #0f172a;
+}
+
+.bs-fc-bells-kb svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.bs-fc-bells-tips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 0.68em;
+  line-height: 1.3;
+  color: #334155;
+  margin-top: 5px;
+}
+
+.bs-fc-bells-grid {
+  gap: 4px 14px;
+}
+
+.bs-fc-bells-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-bottom: 0.75pt solid #e2e8f0;
+  border-radius: 0;
+  padding: 2px 2px 3px;
+  width: 100%;
+}
+
+.bs-fc-bells-row .bs-fc-nstaff {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.bs-fc-bells-row .bs-fc-note {
+  flex: 0 0 4.3em;
+  text-align: center;
+  margin-top: 0;
+}
+
+.bs-fc-bells-row .bs-fc-bdiag {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+}
+
+.bs-fc-bells-row .bs-fc-bdiag svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.bs-fc-keypage .bs-strip-keychart {
+  margin-top: 4px;
+  border: none;
+  padding: 0;
+}
+
+.bs-fc-keypage .bs-strip-keychart h2 {
+  display: none;
+}

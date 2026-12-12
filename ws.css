@@ -1,0 +1,91 @@
+/* Interactive worksheets (practice page and, later, homework). Uses the app's --e-* colors; the staff stays white with dark ink. */
+/* Music symbols from the symbol bank (ws-symbols.js) are characters in the Private Use Area. Only those
+   characters come from Bravura Text, so putting it first in a font list leaves every other letter alone. */
+@font-face { font-family: "Rehearsal Symbols"; src: url("vendor/bravura/BravuraText.woff2") format("woff2"); unicode-range: U+E000-F8FF; font-display: swap; }
+.ws-page { --e-bg: #f5f6f8; --e-panel: #ffffff; --e-text: #1d2330; --e-muted: #6b7385; --e-line: #e3e6ec; --e-accent: #3b6cf6; --e-accent-ink: #fff; --e-soft: #eef2fe; --e-ok: #1b7a2a; --e-bad: #c62828;
+  margin: 0; background: var(--e-bg); color: var(--e-text); font-family: "Rehearsal Symbols", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+.ws-symfont { font-family: "Rehearsal Symbols", serif; }
+/* The big symbols under a question */
+.ws-syms { font-family: "Rehearsal Symbols", serif; font-size: 64px; line-height: 1.8; margin: 0 0 6px; }   /* room for tall notes and clefs */
+.ws-syms > span { display: inline-block; margin-right: .25em; }   /* one box per symbol (WS.symsHTML) */
+@media (prefers-color-scheme: dark) {
+  .ws-page { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; --e-ok: #5fd37a; --e-bad: #ff7b7b; }
+}
+.ws-page * { box-sizing: border-box; }
+/* Inside the student homework page (always light, like the rest of that page) */
+.ws-page.ws-embed { --e-bg: #f5f6f8; --e-panel: #ffffff; --e-text: #182235; --e-muted: #5a6578; --e-line: #dce2ec; --e-soft: #eef2fe; --e-ok: #1b7a2a; --e-bad: #c62828; background: transparent; margin-top: 12px; }
+.ws-page button, .ws-page input, .ws-page select { font: inherit; color: inherit; }
+.ws-page textarea { font-family: inherit; }
+.ws-wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
+.ws-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.ws-top h1 { font-size: 20px; margin: 0; flex: 1; }
+.ws-btn { border: 1px solid var(--e-line); background: var(--e-panel); padding: 8px 14px; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+.ws-btn.primary { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+
+/* picker */
+.ws-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ws-set { text-align: left; border: 2px solid var(--e-line); background: var(--e-panel); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.ws-set b { display: block; font-size: 16px; }
+.ws-set span { color: var(--e-muted); font-size: 13px; }
+.ws-set.on { border-color: var(--e-accent); background: var(--e-soft); }
+.ws-opts { background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 12px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 14px; }
+.ws-opts label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ws-multi { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; flex-basis: 100%; }
+.ws-multi legend { float: left; margin-right: 6px; font-size: 14px; font-weight: 600; }
+.ws-opts select { padding: 5px 8px; border: 1px solid var(--e-line); border-radius: 6px; background: var(--e-panel); }
+
+/* worksheet */
+.ws-title { font-size: 18px; margin: 0 0 8px; }
+.ws-instr { margin: 0 0 12px; color: var(--e-muted); font-size: 14px; font-style: italic; }
+/* Short questions sit two across when there's room (a laptop, an iPad held sideways); a phone shows one column.
+   Long ones (.wide: lots of notes, a long question or long choices) take the full row. */
+.ws-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(300px, calc((100% - 10px) / 2))), 1fr)); gap: 10px; }   /* never more than 2 across */
+.ws-q { min-width: 0; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 10px; padding: 10px 12px; }
+.ws-q.wide { grid-column: 1 / -1; }
+/* Right or wrong shows as a thicker colored edge, drawn inside so nothing shifts */
+.ws-q.right { border-color: var(--e-ok); box-shadow: inset 0 0 0 1px var(--e-ok); }
+.ws-q.wrong { border-color: var(--e-bad); box-shadow: inset 0 0 0 1px var(--e-bad); }
+.ws-qhead { display: flex; gap: 8px; align-items: baseline; font-size: 16px; margin-bottom: 6px; }
+.ws-num { font-weight: 700; color: var(--e-muted); min-width: 1.4em; }
+.ws-staff { background: #fff; border: 1px solid var(--e-line); border-radius: 8px; padding: 2px 6px; margin-bottom: 8px; overflow-x: auto; }
+.ws-staff svg { display: block; max-width: 100%; height: auto; }
+/* A lesson (ws-render.js WS.lessonHTML): the explanation a part opens with, like a theory workbook page. */
+.ws-lesson { min-width: 0; background: var(--e-soft); border: 1px solid var(--e-line); border-left: 4px solid var(--e-accent); border-radius: 10px; padding: 12px 16px; line-height: 1.5; }
+.ws-lesson.wide { grid-column: 1 / -1; }
+.ws-lesson-tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--e-accent); }
+.ws-lesson h3 { margin: 2px 0 6px; font-size: 18px; }
+.ws-lesson p, .ws-lesson ul { margin: 0 0 8px; }
+.ws-lesson ul { padding-left: 1.3em; }
+.ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 10px; }
+.ws-lesson figure { margin: 0; flex: 1 1 260px; min-width: 0; }
+.ws-lesson figure.wide { flex-basis: 100%; }   /* a chart of note values, one per bar, needs the whole row */
+.ws-lesson figure .ws-staff { margin-bottom: 4px; }
+.ws-lesson figcaption { margin: 0 0 6px; font-size: 15px; }   /* the sentence that explains the picture sits above it */
+/* A drawn diagram (ws-diagrams.js): inline SVG in the page's text color, scaled down to fit a narrow screen */
+.ws-diagram { overflow-x: auto; text-align: center; color: var(--e-text, inherit); }
+.ws-diagram svg { max-width: 100%; height: auto; }
+.ws-accs { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The seven letters always fit on one row, even in a half-width card */
+.ws-letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.ws-letters .ws-letter { min-width: 0; padding: 10px 0; }
+/* Choices in a grid: short ones 2 to 4 across, long ones (.long) 1 or 2 across. Still big enough to tap. */
+.ws-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; }
+.ws-choices.long { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.ws-choice, .ws-letter, .ws-acc, .ws-check, .ws-go { border: 1px solid var(--e-line); background: var(--e-panel); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; touch-action: manipulation; }
+.ws-choice { padding: 8px 10px; }
+.ws-letter, .ws-acc { min-width: 44px; padding: 10px; font-weight: 600; }
+.ws-notepad { display: flex; flex-direction: column; gap: 8px; }
+.ws-choice.on, .ws-letter.on, .ws-acc.on { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; }
+.ws-choice.ws-key-right { border-color: var(--e-ok); box-shadow: inset 0 0 0 1px var(--e-ok); font-weight: 600; }
+.ws-key-ans { margin-top: 6px; padding: 5px 8px; border-radius: 6px; background: var(--e-soft); color: var(--e-ok); font-size: 13px; }
+.ws-yours { color: var(--e-muted); font-size: 14px; }
+.ws-yours b { color: var(--e-text); font-size: 16px; }
+.ws-text { width: 100%; max-width: 320px; padding: 10px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); }
+.ws-check { margin-top: 8px; padding: 6px 14px; min-height: 36px; font-size: 14px; }
+.ws-fb { min-height: 1.3em; margin-top: 6px; font-size: 14px; color: var(--e-muted); }
+.ws-fb:empty { min-height: 0; margin-top: 0; }   /* no blank line until there's something to say */
+.ws-q.right .ws-fb { color: var(--e-ok); font-weight: 600; }
+.ws-q.wrong .ws-fb { color: var(--e-bad); }
+.ws-foot { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+.ws-go { background: var(--e-accent); color: var(--e-accent-ink); border-color: transparent; font-weight: 600; }
+.ws-score { font-weight: 600; }
