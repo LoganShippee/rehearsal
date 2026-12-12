@@ -1288,6 +1288,9 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
   body.hw-page .hw-streak-pill { background: rgba(34, 197, 94, .18); color: #86efac; }
   body.hw-page .hw-btn.hw-next-btn { background: #ffffff; color: #1d4ed8; border-color: #ffffff; }
   body.hw-page .hw-practice-btn { background: var(--card); border-color: var(--line); color: var(--text); }
+  body.hw-page .hw-asgn-card.is-done { background: #1b273c; }
+  body.hw-page .hw-asgn-card.is-done h3 { color: #cbd5e1; }
+  body.hw-page .hw-section-title { color: #f1f5f9; }
   body.hw-page .hw-pre-card { background: #1e293b; border-color: #334155; color: #f1f5f9; }
   body.hw-page .hw-pre-meter { background: #334155; }
   body.hw-page .hw-pre-msg, body.hw-page .hw-pre-chk, body.hw-page .hw-sub-title,

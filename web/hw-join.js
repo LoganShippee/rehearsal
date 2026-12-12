@@ -96,6 +96,7 @@ async function hwJoinFind(e) {
 }
 
 function hwJoinPick(students, title) {
+  HW_JOIN.students = students; HW_JOIN.pickTitle = title;   // so a failed wait can come back to the names
   const googlePick = !!HW_JOIN.idToken;
   const none = googlePick && HW_JOIN.canEnroll
     ? `<button type="button" class="hw-btn hw-join-none" data-hwj="none">None of these</button>` : '';
@@ -150,7 +151,11 @@ function hwJoinWait(gen, ask) {
     const res = await ask();
     if (gen !== HW_JOIN.gen) return;
     if (res.ok && !res.pending) return hwJoinDone(res);
-    if (!res.ok && !res.networkError) return hwJoinErr(res.error || 'Could not sign you in.');
+    if (!res.ok && !res.networkError) {   // denied or otherwise refused: stop waiting and show the names again
+      HW_JOIN.gen++;
+      hwJoinPick(HW_JOIN.students || [], HW_JOIN.pickTitle || '');
+      return hwJoinErr(res.error || 'Could not sign you in.');
+    }
     setTimeout(poll, HW_JOIN_POLL_MS);
   };
   setTimeout(poll, HW_JOIN_POLL_MS);

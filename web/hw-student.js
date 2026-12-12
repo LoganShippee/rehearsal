@@ -1214,7 +1214,9 @@ function hwRenderAuthScreen() {
   if (gBox) gBox.hidden = !gEnabled;
   if (HW_STATE.codeOpen == null) HW_STATE.codeOpen = !!urlStudent;
   hwApplyCodeOpen();
-  if (authSub) authSub.textContent = 'Enter the Class Code from your teacher.';
+  // hw-join.js may already be on step 2 (its DOMContentLoaded runs before this slower boot finishes)
+  const namesShown = $('#hw-auth-more') && !$('#hw-auth-more').hidden;
+  if (authSub) authSub.textContent = namesShown ? 'Tap your name to sign in.' : 'Enter the Class Code from your teacher.';
   // Google's own button (a popup) where Google Sign-In is set up; our plain button in the sandbox
   const gBtn = $('#hw-google-btn'), gSlot = $('#hw-google-gsi');
   if (gEnabled && !HW_API.isDemoMode()) {
@@ -1271,6 +1273,7 @@ function hwRenderAuthScreen() {
 }
 
 async function hwEnterAuthenticated(sessionPayload) {
+  if (typeof hwJoinReset === 'function') hwJoinReset();   // stop any approval wait; sign-out then lands on a fresh step 1
   HW_STATE.session = {
     authMethod: sessionPayload.authMethod || sessionPayload.student?.authMethod || '',
     student: sessionPayload.student,
@@ -1327,7 +1330,7 @@ async function hwHandleGoogleSignIn(chosenClassId = '', cachedIdToken = '') {
     if (HW_API.isDemoMode()) {
       idToken = 'dev-google:demo-alex|alex.rivera@school.edu|Alex Rivera';
     } else {
-      const clientId = QS.get('googleClientId') || window.HW_GOOGLE_CLIENT_ID || '';
+      const clientId = hwGoogleClientId();
       const loaded = clientId ? await hwEnsureGsiLoaded() : false;
       if (!clientId || !loaded || !window.google?.accounts?.id) {
         hwShowAuthError('Sign in with your class code and student code.');
@@ -1422,7 +1425,7 @@ async function hwHandleRefresh() {
   btn.disabled = true;
   btn.textContent = 'Refreshing…';
   try {
-    await hwRefreshAssignments();
+    await hwRefreshAssignments({ strict: true });
     if (!HW_STATE.session || HW_STATE.view !== 'list') return;   // signed out meanwhile, or moved on
     window.HW_BOARD?.refresh?.();
     hwRenderAssignmentList();
@@ -1435,7 +1438,7 @@ async function hwHandleRefresh() {
   }
 }
 
-async function hwRefreshAssignments() {
+async function hwRefreshAssignments(opts = {}) {
   if (!HW_STATE.session) return;
   if (HW_STATE.session.guest) {   // Class Code guests (hw-guest.js) only get practice tracks, never homework
     try {
@@ -1450,6 +1453,8 @@ async function hwRefreshAssignments() {
   } else if (res.status === 401) {
     await hwSignOut();
     return;
+  } else if (opts.strict) {
+    throw new Error('refresh failed');   // HW_API answers {ok:false} instead of throwing; the Refresh button needs to know
   }
   // Practice tracks are optional: an older server (404) or a hiccup just leaves the list as it was.
   try {
@@ -1778,7 +1783,10 @@ async function hwOpenPracticeTrack(trackId) {
 const hwFreeSrSid = () => HW_STATE.session?.student?.id || 'guest';
 
 async function hwOpenFreePractice(kind) {
-  if (!(await hwNeedNotation())) return;
+  // Both awaits below can take a while: if the student signed out or went elsewhere meanwhile, don't open it.
+  const sess = HW_STATE.session, view = HW_STATE.view;
+  const moved = () => HW_STATE.session !== sess || HW_STATE.view !== view;
+  if (!(await hwNeedNotation()) || moved()) return;
   hwCleanupMediaAndMic();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
@@ -1790,6 +1798,7 @@ async function hwOpenFreePractice(kind) {
   const base = srDefaults();
   const srKeys = HW_PROGRESS.keys.sight_reading, sid = hwFreeSrSid();
   const saved = await HW_PROGRESS.sync('sight_reading', sid, srKeys.local(sid), srKeys.legacy(sid));
+  if (moved()) { HW_STATE.freePractice = false; return; }
   const st = {
     ...base, ...(saved || {}),
     rhythm: { ...base.rhythm, ...(saved?.rhythm || {}) },
@@ -3024,7 +3033,7 @@ async function hwBoot() {
   $('#hw-code-toggle').onclick = () => {
     HW_STATE.codeOpen = !HW_STATE.codeOpen;
     hwApplyCodeOpen();
-    if (HW_STATE.codeOpen) $('#hw-in-joincode')?.focus();
+    if (HW_STATE.codeOpen) $('#hw-in-stucode')?.focus();   // (#hw-in-joincode is the hidden Class Code copy)
   };
   $('#hw-google-btn').onclick = () => hwHandleGoogleSignIn();
   $('#hw-signout-btn').onclick = hwSignOut;

@@ -43,7 +43,7 @@
         const an = this.createAnalyser();
         an.fftSize = 1024;
         src.connect(an);
-        meters.push({ ctx: this, an, buf: new Float32Array(an.fftSize) });
+        meters.push({ ctx: this, an, src, stream, buf: new Float32Array(an.fftSize) });
       } catch { }
       return src;
     };
@@ -52,7 +52,11 @@
   function soundNow() {
     for (let i = meters.length - 1; i >= 0; i--) {
       const m = meters[i];
-      if (m.ctx.state === 'closed') { meters.splice(i, 1); continue; }
+      // A closed context or a stopped mic is done: let go of its analyser so they don't pile up.
+      if (m.ctx.state === 'closed' || m.stream?.active === false) {
+        try { m.src.disconnect(m.an); } catch { }
+        meters.splice(i, 1); continue;
+      }
       m.an.getFloatTimeDomainData(m.buf);
       let s = 0;
       for (let j = 0; j < m.buf.length; j++) s += m.buf[j] * m.buf[j];

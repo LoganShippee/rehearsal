@@ -64,6 +64,7 @@
       pre.stream = stream;
       const AC = window.AudioContext || window.webkitAudioContext;
       pre.ctx = new AC();
+      try { pre.ctx.resume?.().catch(() => { }); } catch { }   // iOS starts audio contexts suspended
       const an = pre.ctx.createAnalyser(); an.fftSize = 512;
       pre.ctx.createMediaStreamSource(pre.stream).connect(an);
       const buf = new Uint8Array(an.fftSize);
@@ -138,8 +139,7 @@
     if (!isFinite(it.due)) return 'NEXT UP';
     const d = new Date(it.due), t = new Date(); t.setHours(0, 0, 0, 0);
     const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - t.getTime()) / 864e5);
-    if (it.due < Date.now() && days <= 0 && days < 0) return 'NEXT UP · OVERDUE';
-    if (days < 0) return 'NEXT UP · OVERDUE';
+    if (it.due < Date.now()) return 'NEXT UP · OVERDUE';   // includes "was due earlier today"
     if (days === 0) return 'NEXT UP · DUE TODAY';
     if (days === 1) return 'NEXT UP · DUE TOMORROW';
     return 'NEXT UP · DUE ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase();
@@ -172,7 +172,8 @@
     const rowize = it => {
       const c = it.card, btn = c.querySelector('[data-open-asgn],[data-open-ws]'), pill = c.querySelector('.hw-pill.score,.hw-pill.queued,.hw-pill.locked');
       const title = (it.a || it.w).title;
-      const status = pill ? pill.outerHTML : `<span class="hw-due-date">${esc(dateText(it))}</span>`;
+      const flag = c.querySelector('.hw-pill.flag');   // worksheet "Late" / "Past due"
+      const status = (pill ? pill.outerHTML : `<span class="hw-due-date">${esc(dateText(it))}</span>`) + (flag ? flag.outerHTML : '');
       c.className = 'hw-asgn-card hw-due-row' + (it.done ? ' is-done' : '');
       c.innerHTML = `<span class="hw-due-ico" aria-hidden="true">${icon(it)}</span>
         <div class="hw-due-main"><h3>${esc(title)}</h3><p class="hw-due-sum">${esc(summary(it))}</p></div>
