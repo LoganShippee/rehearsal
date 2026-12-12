@@ -117,9 +117,10 @@ function makeEnv({ now, students, activity, subs = [], wsubs = [], cls = {}, led
     sql.push(text);
     if (/FROM classes WHERE id = \? AND teacher_id/.test(text)) return { first: klass };
     if (/FROM classes WHERE id = \?/.test(text)) return { first: klass };
-    if (/MAX\(day\)/.test(text)) {
-      const days = [...ledger.values()].filter(r => r.kind === 'earn').map(r => r.day).sort();
-      return { first: { d: days.length ? days[days.length - 1] : null } };
+    if (/SELECT 1 AS ok FROM class_points_ledger WHERE id = \?/.test(text)) return { first: ledger.has(args[0]) ? { ok: 1 } : null };
+    if (/_caughtup/.test(text)) {   // the zero-point "caught up through this day" marker, written last
+      if (!ledger.has(args[0])) ledger.set(args[0], { id: args[0], class_id: args[1], kind: 'earn', student_id: null, day: args[2], category: '_caughtup', points: 0 });
+      return { run: true };
     }
     if (/FROM students/.test(text)) return { all: students.map(s => ({ id: s.id, display_name: s.name, leaderboard_hidden: s.hidden ? 1 : 0 })) };
     if (/FROM student_activity/.test(text)) return { all: activity };
@@ -239,6 +240,45 @@ const jsonOf = async res => JSON.parse(await res.text());
   // students have no buy/place routes at all
   const none = cr.routeBoardAndClassroom(new Request('https://x.test/api/student/classroom/buy', { method: 'POST' }), env, 'POST', '/api/student/classroom/buy', {}, x => x);
   eq(none, null, 'No student buy route');
+}
+
+// ---------- Fixes: homework points once per assignment, a half-finished run is finished later, the teacher's own order
+{
+  const turn = (student_id, key, iso, due = null) => ({ student_id, key, submitted_at: at(iso), due_at: due });
+  const stats = lb.dailyStats([], [turn('a', 'asg1', '2026-03-03T18:00:00Z'), turn('a', 'asg1', '2026-03-02T18:00:00Z'), turn('a', 'asg2', '2026-03-03T19:00:00Z')], TZ);
+  eq([...stats.get('a')].map(([d, r]) => [d, r.onTime.size]), [['2026-03-02', 1], ['2026-03-03', 1]],
+    'An assignment counts once, on the first day it was turned in on time (not again when turned in again)');
+}
+{
+  const env = makeEnv({ now: NOW, students, activity: rows, subs: subRows });
+  const realBatch = env.DB.batch;
+  let fail = true;
+  env.DB.batch = async list => { if (fail) throw new Error('database hiccup'); return realBatch(list); };
+  let threw = false;
+  try { await lb.ensureEarned(env, 'cls1', TZ, NOW); } catch { threw = true; }
+  check(threw && ![...env.ledger.keys()].some(k => k.endsWith('_caughtup')), 'A failed batch leaves no "caught up" marker');
+  fail = false;
+  check(await lb.ensureEarned(env, 'cls1', TZ, NOW) > 0, 'The next run finishes the days that were missed');
+  check([...env.ledger.keys()].some(k => k.endsWith('_caughtup')), 'The marker is written once every batch went in');
+  eq(await lb.ensureEarned(env, 'cls1', TZ, NOW + 1000), 0, 'And after that it is caught up');
+  // A session that began just before midnight may still be growing: that day is not added until it has settled
+  const early = at('2026-03-05T05:30:00Z');   // 11:30pm Chicago on the 4th is 05:30Z on the 5th; 12:30am Chicago on the 5th
+  const env2 = makeEnv({ now: early, students, activity: rows, subs: subRows });
+  await lb.ensureEarned(env2, 'cls1', TZ, early);
+  check([...env2.ledger.values()].every(r => r.day < '2026-03-04'), 'Yesterday is held back until about 4am, so a late session is not cut off');
+}
+{
+  const people = [{ id: 'x', name: 'Zed Adams' }, { id: 'y', name: 'Amy Brown' }, { id: 'z', name: 'Bo Clark' }];
+  const board = lb.shapeBoard(lb.BOARDS[0], new Map([['z', 5], ['x', 5]]), people, { showFull: true, meId: null });
+  eq(board.top.map(r => r.name), ['Zed A.', 'Bo C.'], 'Tied points keep the teacher\'s own order');
+  eq(board.others.map(r => r.name), ['Amy B.'], 'The unranked list keeps the teacher\'s order too');
+}
+{
+  const ledger = new Map([['e1', { id: 'e1', kind: 'earn', points: 500 }]]);
+  const env = makeEnv({ now: NOW, students, activity: [], ledger });
+  const asTeacher = async plan => jsonOf(await cr.handleClassClassroom(new Request('https://x.test/c'), env, { teacher: { id: 't1', plan_status: plan, trial_ends_at: NOW + 864e5 * 5 } }, 'cls1'));
+  eq((await asTeacher('active')).canEdit, true, 'A teacher on a paid plan can edit the classroom');
+  eq((await asTeacher('expired')).canEdit, false, 'A read-only teacher is not offered edits');
 }
 
 (typeof print === 'function' ? print : console.log)(`hw-leaderboard-test: ALL ${passed} assertions passed`);

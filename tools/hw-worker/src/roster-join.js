@@ -7,7 +7,8 @@
 // stranger who knows the Class Code can't take over someone's row.
 
 import { DAY_MS, cleanText, errResponse, getClientIp, jsonResponse, nowMs, readJsonBody, requireOwnedClass } from './util.js';
-import { formatCode, hmacSha256Hex, getPepper, sha256Hex, verifyGoogleIdToken } from './crypto.js';
+import { formatCode, hmacSha256Hex, getPepper, getPreviousPeppers, sha256Hex, verifyGoogleIdToken } from './crypto.js';
+import { assertTeacherWritable } from './billing.js';
 import { checkRateLimit } from './rate-limit.js';
 import { createStudentSession, enrollGoogleStudent, releaseArchivedGoogleSub } from './auth.js';
 import { publicGameHours } from './game-hours.js';
@@ -26,8 +27,24 @@ function cleanDeviceId(raw) {
   return /^[A-Za-z0-9_-]{16,64}$/.test(s) ? s : '';
 }
 
-async function deviceHash(env, classId, deviceId) {
-  return hmacSha256Hex(getPepper(env), `hw-roster-dev:${classId}:${deviceId}`);
+// The keyed hash a device is stored under. After SESSION_PEPPER is rotated (old ones kept in
+// PREVIOUS_SESSION_PEPPERS), a device saved under an old pepper is moved to the new hash the first time it comes
+// back, so approved devices stay approved instead of all waiting for the teacher again.
+async function deviceHash(env, classId, deviceId, studentId = '') {
+  const msg = `hw-roster-dev:${classId}:${deviceId}`;
+  const primary = await hmacSha256Hex(getPepper(env), msg);
+  const olds = getPreviousPeppers(env);
+  if (!studentId || !olds.length) return primary;
+  const find = h => env.DB.prepare('SELECT 1 AS ok FROM student_devices WHERE student_id = ? AND device_hash = ?').bind(studentId, h).first();
+  if (await find(primary)) return primary;
+  for (const pepper of olds) {
+    const old = await hmacSha256Hex(pepper, msg);
+    if (!(await find(old))) continue;
+    await env.DB.prepare('UPDATE student_devices SET device_hash = ? WHERE student_id = ? AND device_hash = ?').bind(primary, studentId, old).run();
+    await env.DB.prepare('UPDATE student_sessions SET device_hash = ? WHERE student_id = ? AND device_hash = ?').bind(primary, studentId, old).run();
+    break;
+  }
+  return primary;
 }
 
 // "Maya Rivera" or "Rivera, Maya" -> "Maya R."  (classmates see this on the picker, so no full names).
@@ -107,9 +124,11 @@ export async function admitRosterDevice(env, cls, studentId, devHash, now, ipKey
          SELECT device_hash FROM student_devices WHERE student_id = ? AND status = 'pending' ORDER BY first_seen_at ASC LIMIT 1)`
     ).bind(studentId, studentId).run();
   }
+  // Two quick taps from the same device both reach here: the second must not fail on the primary key.
   await env.DB.prepare(
     `INSERT INTO student_devices (student_id, device_hash, status, first_seen_at, last_seen_at)
-     VALUES (?, ?, 'pending', ?, ?)`
+     VALUES (?, ?, 'pending', ?, ?)
+     ON CONFLICT(student_id, device_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at`
   ).bind(studentId, devHash, now, now).run();
   return 'pending';
 }
@@ -168,7 +187,7 @@ export async function handleRosterClaim(request, env) {
   if (!student) return errResponse('That name isn’t on the list any more. Pick again or ask your teacher.', 404, 'STUDENT_NOT_FOUND', request, env);
 
   const now = nowMs(env);
-  const devHash = await deviceHash(env, cls.id, deviceId);
+  const devHash = await deviceHash(env, cls.id, deviceId, student.id);
   const status = await admitRosterDevice(env, cls, student.id, devHash, now, gate.ipKey);
   if (status === 'pending') return jsonResponse({ ok: true, pending: true }, 200, request, env);
   if (status !== 'approved') return admitError(request, env, status);
@@ -214,7 +233,7 @@ export async function handleGoogleClaim(request, env) {
   if (!student || student.google_sub) {
     return errResponse('That name was already taken or isn’t on the list. Pick again or ask your teacher.', 409, 'STUDENT_TAKEN', request, env);
   }
-  const devHash = await deviceHash(env, cls.id, deviceId);
+  const devHash = await deviceHash(env, cls.id, deviceId, student.id);
   const status = await admitRosterDevice(env, cls, student.id, devHash, now, gate.ipKey);
   if (status === 'pending') return jsonResponse({ ok: true, pending: true }, 200, request, env);
   if (status !== 'approved') return admitError(request, env, status);
@@ -252,7 +271,7 @@ export async function handleListDevices(request, env, auth, classId) {
     `SELECT d.student_id, d.status, d.first_seen_at, d.last_seen_at, substr(d.device_hash, 1, 16) AS device_key, s.display_name
      FROM student_devices d JOIN students s ON s.id = d.student_id
      WHERE s.class_id = ? AND d.status IN ('pending', 'approved') AND s.archived_at IS NULL
-     ORDER BY d.status ASC, d.first_seen_at DESC LIMIT 400`
+     ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END ASC, d.first_seen_at DESC LIMIT 400`
   ).bind(classId).all();
   const toItem = r => ({ studentId: r.student_id, deviceKey: r.device_key, name: r.display_name, firstSeenAt: r.first_seen_at, lastSeenAt: r.last_seen_at });
   const all = rows?.results || [];
@@ -268,6 +287,8 @@ export async function handleListDevices(request, env, auth, classId) {
 export async function handleDecideDevice(request, env, auth, classId) {
   const owned = await requireOwnedClass(request, env, classId, auth.teacher.id);
   if (owned.error) return owned.error;
+  const readOnly = assertTeacherWritable(auth.teacher, request, env);
+  if (readOnly) return readOnly;
   const body = await readJsonBody(request, 4 * 1024);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
   const studentId = cleanText(body.data.studentId || '', 64);
@@ -299,6 +320,8 @@ export async function handleDecideDevice(request, env, auth, classId) {
 export async function handleSetJoinMode(request, env, auth, classId) {
   const owned = await requireOwnedClass(request, env, classId, auth.teacher.id);
   if (owned.error) return owned.error;
+  const readOnly = assertTeacherWritable(auth.teacher, request, env);
+  if (readOnly) return readOnly;
   const body = await readJsonBody(request, 1024);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
   const joinMode = String(body.data.joinMode || '');

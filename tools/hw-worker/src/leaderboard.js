@@ -126,10 +126,16 @@ export function dailyStats(activity, turnIns, tz) {
     if (a.tool === 'sight_reading') r.sightSec += sec;
     if (GAME_TOOLS.has(a.tool)) r.rounds += Math.max(0, Number(a.opens) || 0);
   }
-  for (const t of turnIns) {
+  // Earliest first, and each assignment counts once per student (the day they first got it in on time),
+  // so turning the same assignment in again tomorrow doesn't earn the homework points again.
+  const counted = new Set();
+  for (const t of [...turnIns].sort((a, b) => Number(a.submitted_at) - Number(b.submitted_at))) {
     const at = Number(t.submitted_at);
     const due = t.due_at == null ? null : Number(t.due_at);
     if (due != null && at > due) continue;               // late: not counted here
+    const once = `${t.student_id}|${t.key}`;
+    if (counted.has(once)) continue;
+    counted.add(once);
     day(t.student_id, localYmd(at, tz)).onTime.add(t.key);
   }
   return byStudent;
@@ -160,16 +166,17 @@ export function weeklyPoints(byStudent, studentIds, win, tz) {
 }
 
 // Turn one board's points into what the browser gets. Top 5 are numbered by position (the client numbers 1-5);
-// everyone else is alphabetical so nobody below 5th has a rank.
+// everyone else is listed in the teacher's own order (never by points), so nobody below 5th has a rank.
 export function shapeBoard(def, points, people, { showFull, meId }) {
-  const rows = people.map(p => ({ id: p.id, name: boardName(p.name), points: points.get(p.id) || 0 }));
+  // `people` already comes in the teacher's own order (loadRoster), so ties and the unranked list keep that order.
+  const rows = people.map((p, order) => ({ id: p.id, name: boardName(p.name), points: points.get(p.id) || 0, order }));
   const ranked = rows.filter(r => r.points > 0)
-    .sort((a, b) => (b.points - a.points) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    .sort((a, b) => (b.points - a.points) || (a.order - b.order));
   const topRows = ranked.slice(0, TOP_COUNT);
   const topIds = new Set(topRows.map(r => r.id));
   const clean = r => (r.id === meId ? { name: r.name, points: r.points, isMe: true } : { name: r.name, points: r.points });
   const others = showFull
-    ? rows.filter(r => !topIds.has(r.id)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(clean)
+    ? rows.filter(r => !topIds.has(r.id)).map(clean)
     : [];
   const mine = meId ? rows.find(r => r.id === meId) : null;
   return {
@@ -215,7 +222,7 @@ export async function loadRoster(env, classId) {
     `SELECT id, display_name, leaderboard_hidden
      FROM students
      WHERE class_id = ? AND archived_at IS NULL AND is_test = 0
-     ORDER BY LOWER(display_name) ASC, created_at ASC`
+     ORDER BY sort_order IS NULL ASC, sort_order ASC, LOWER(display_name) ASC, created_at ASC`
   ).bind(classId).all();
   return (res?.results || []).map(r => ({ id: r.id, name: r.display_name, hidden: !!r.leaderboard_hidden }));
 }
@@ -240,29 +247,37 @@ export async function loadStats(env, classId, tz, sinceMs) {
   return dailyStats(act?.results || [], turnIns, tz);
 }
 
-// Records any finished day (up to yesterday) that the bank has not seen. Safe to run twice: each row's id is
-// built from class, student, day and category, and INSERT OR IGNORE skips ones that already exist.
+// A day is only added to the bank once no practice session that began on it can still be growing: sessions run
+// at most 4 hours, so a session that started just before midnight has finished by 4 a.m.
+const EARN_SETTLE_MS = 4 * 60 * 60 * 1000;
+
+// Records any finished day that the bank has not seen. Safe to run twice: each row's id is built from class,
+// student, day and category, and INSERT OR IGNORE skips ones that already exist.
+// "Caught up" is remembered by a zero-point marker row written only AFTER every batch went in, so a run that
+// stopped halfway (a failed batch) is finished by the next one instead of being mistaken for done.
 export async function ensureEarned(env, classId, tz, now = nowMs(env), stats = null) {
-  const today = localYmd(now, tz);
-  const yesterday = addDaysYmd(today, -1);
-  const last = await env.DB.prepare(
-    `SELECT MAX(day) AS d FROM class_points_ledger WHERE class_id = ? AND kind = 'earn'`
-  ).bind(classId).first();
-  if (last?.d && last.d >= yesterday) return 0;                 // already caught up
+  const today = localYmd(now - EARN_SETTLE_MS, tz);
+  const through = addDaysYmd(today, -1);
+  const markerId = `earn:${classId}:_:${through}:_caughtup`;
+  const done = await env.DB.prepare('SELECT 1 AS ok FROM class_points_ledger WHERE id = ?').bind(markerId).first();
+  if (done) return 0;                                           // already caught up
   const fromYmd = addDaysYmd(today, -EARN_LOOKBACK_DAYS);
   const byStudent = stats || await loadStats(env, classId, tz, zonedMidnightMs(fromYmd, tz));
   const roster = new Set((await loadRoster(env, classId)).map(p => p.id));
-  const rows = earnRowsFor(classId, byStudent, yesterday, fromYmd, now).filter(r => roster.has(r.studentId));
-  if (!rows.length) return 0;
+  const rows = earnRowsFor(classId, byStudent, through, fromYmd, now).filter(r => roster.has(r.studentId));
   const stmt = env.DB.prepare(
     `INSERT OR IGNORE INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, ref, created_at)
      VALUES (?, ?, 'earn', ?, ?, ?, ?, NULL, ?)`
   );
-  rows.sort((a, b) => a.day.localeCompare(b.day));              // oldest first, so a stopped run resumes cleanly
+  rows.sort((a, b) => a.day.localeCompare(b.day));              // oldest first
   for (let i = 0; i < rows.length; i += 50) {
     await env.DB.batch(rows.slice(i, i + 50).map(r =>
       stmt.bind(r.id, r.classId, r.studentId, r.day, r.category, r.points, r.createdAt)));
   }
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, ref, created_at)
+     VALUES (?, ?, 'earn', NULL, ?, '_caughtup', 0, NULL, ?)`
+  ).bind(markerId, classId, through, now).run();
   return rows.length;
 }
 

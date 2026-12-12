@@ -349,3 +349,77 @@ CREATE TABLE IF NOT EXISTS student_activity (
 
 CREATE INDEX IF NOT EXISTS idx_student_activity_class_time ON student_activity(class_id, last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_student_activity_student ON student_activity(student_id, last_seen_at DESC);
+
+-- 0013: student game/practice progress that follows the student to any device (same as migrations/0013_student_progress.sql)
+CREATE TABLE IF NOT EXISTS student_progress (
+  student_id TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (student_id, kind),
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+);
+
+-- 0014: roster-pick join (same as migrations/0014_roster_join.sql)
+ALTER TABLE classes ADD COLUMN join_mode TEXT NOT NULL DEFAULT 'approval';
+
+CREATE TABLE IF NOT EXISTS student_devices (
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  device_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'revoked')),
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  approved_at INTEGER,
+  PRIMARY KEY (student_id, device_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_student_devices_status ON student_devices(status, student_id);
+
+ALTER TABLE student_sessions ADD COLUMN renew_ms INTEGER;
+ALTER TABLE student_sessions ADD COLUMN device_hash TEXT;
+CREATE INDEX IF NOT EXISTS idx_student_sessions_device ON student_sessions(student_id, device_hash);
+
+-- 0015: weekly leaderboards, class points bank and the decorated classroom (same as migrations/0015_leaderboard_classroom.sql)
+ALTER TABLE classes ADD COLUMN timezone TEXT NOT NULL DEFAULT 'America/Chicago';
+ALTER TABLE classes ADD COLUMN leaderboard_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE classes ADD COLUMN leaderboard_full INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE students ADD COLUMN leaderboard_hidden INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS class_points_ledger (
+  id TEXT PRIMARY KEY,
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('earn', 'spend')),
+  student_id TEXT,
+  day TEXT,
+  category TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  ref TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_earn
+  ON class_points_ledger(class_id, student_id, day, category) WHERE kind = 'earn';
+CREATE INDEX IF NOT EXISTS idx_ledger_class ON class_points_ledger(class_id, kind, day);
+
+CREATE TABLE IF NOT EXISTS classroom_items (
+  id TEXT PRIMARY KEY,
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  x REAL NOT NULL DEFAULT 0.5,
+  y REAL NOT NULL DEFAULT 0.5,
+  placed INTEGER NOT NULL DEFAULT 0,
+  price_paid INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_classroom_items_class ON classroom_items(class_id, placed);
+
+-- 0016: teachers can put their classes in their own order (same as migrations/0016_class_order.sql)
+ALTER TABLE classes ADD COLUMN sort_order INTEGER;
+
+-- 0017: teachers can put the students of a class in their own order (same as migrations/0017_student_order.sql)
+ALTER TABLE students ADD COLUMN sort_order INTEGER;
+
+-- 0018: worksheet results and the leaderboard read worksheet_submissions by class (same as migrations/0018_worksheet_submissions_class_index.sql)
+CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_class ON worksheet_submissions(class_id, submitted_at DESC);

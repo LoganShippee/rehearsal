@@ -5,6 +5,7 @@ import {
   DAY_MS, clamp, cleanText, errResponse, jsonResponse, makeId, nowMs,
   readJsonBody, requireOwnedClass,
 } from './util.js';
+import { DEFAULT_TZ, isValidTimeZone, localYmd, zonedMidnightMs } from './leaderboard.js';
 
 export const VALID_TOOLS = new Set([
   'band_scales',
@@ -21,18 +22,29 @@ const TOOL_LIST = [...VALID_TOOLS];
 const SESSION_MERGE_WINDOW_MS = 30 * 60 * 1000;
 const MAX_SESSION_DURATION_SEC = 14400; // 4 hours max per session row
 const MAX_DELTA_SEC = 180;
-const DAILY_CAP_SEC = 60 * 60; // 60 counted minutes per student per (UTC) day
+const DAILY_CAP_SEC = 60 * 60; // 60 counted minutes per student per day (the class's own day, see dayStartFor)
 const PING_SLACK_SEC = 10; // network and timer jitter
 const FIRST_PING_MAX_SEC = 60; // no earlier ping to measure against
 const ACTIVE_NOW_MS = 5 * 60 * 1000;
+const MIN_REOPEN_MS = 30 * 1000; // pings closer together than this don't count as another "open"
 
 // How many seconds a ping may add: never more than the 180s clamp, never more than the time that has really
 // passed since this student's last ping for the tool, and never past the daily cap.
-export function limitDelta({ claimedSec, lastSeenAt, now, usedTodaySec }) {
+// `roomSec` (optional) is what is left of the session's own allowance (time since it started + one slack), so
+// sending pings every second can't collect the 10 seconds of slack over and over.
+export function limitDelta({ claimedSec, lastSeenAt, now, usedTodaySec, roomSec = Infinity }) {
   let sec = clamp(Number.isFinite(claimedSec) ? Math.round(claimedSec) : 0, 0, MAX_DELTA_SEC);
   const passed = lastSeenAt ? Math.max(0, Math.floor((now - lastSeenAt) / 1000)) + PING_SLACK_SEC : FIRST_PING_MAX_SEC;
-  sec = Math.min(sec, passed);
+  sec = Math.min(sec, passed, Math.max(0, roomSec));
   return Math.max(0, Math.min(sec, DAILY_CAP_SEC - Math.max(0, usedTodaySec || 0)));
+}
+
+// When "today" began for this class (its own time zone, like the leaderboards), so the 60-minute cap resets at
+// the teacher's midnight and not at UTC midnight (which is the middle of the afternoon in the US Pacific zone).
+export async function dayStartFor(env, classId, now) {
+  const row = await env.DB.prepare('SELECT timezone FROM classes WHERE id = ?').bind(classId).first();
+  const tz = isValidTimeZone(row?.timezone) ? row.timezone : DEFAULT_TZ;
+  return zonedMidnightMs(localYmd(now, tz), tz);
 }
 
 // POST /api/student/activity (signed-in student OR Class Code guest)
@@ -65,7 +77,7 @@ export async function handleStudentActivityPing(request, env, actor) {
   let usedTodaySec = 0;
   let lastPingAt = 0;
   if (!isGuest) {
-    const dayStart = now - (now % DAY_MS);
+    const dayStart = await dayStartFor(env, classId, now);
     const used = await env.DB.prepare(
       `SELECT COALESCE(SUM(duration_sec), 0) AS sec FROM student_activity
        WHERE student_id = ? AND is_guest = 0 AND last_seen_at >= ?`
@@ -80,17 +92,25 @@ export async function handleStudentActivityPing(request, env, actor) {
   if (reqSessionId) {
     const existing = await env.DB.prepare(
       isGuest
-        ? `SELECT id, last_seen_at, duration_sec, opens, detail
+        ? `SELECT id, started_at, last_seen_at, duration_sec, opens, detail
            FROM student_activity
            WHERE id = ? AND class_id = ? AND student_id IS NULL AND is_guest = 1 AND tool = ? AND last_seen_at >= ?`
-        : `SELECT id, last_seen_at, duration_sec, opens, detail
+        : `SELECT id, started_at, last_seen_at, duration_sec, opens, detail
            FROM student_activity
            WHERE id = ? AND class_id = ? AND student_id = ? AND is_guest = 0 AND tool = ? AND last_seen_at >= ?`
     ).bind(...(isGuest ? [reqSessionId, classId, tool, cutoff] : [reqSessionId, classId, studentId, tool, cutoff])).first();
 
     if (existing) {
-      const deltaSec = limitDelta({ claimedSec, lastSeenAt: Math.max(existing.last_seen_at || 0, lastPingAt), now, usedTodaySec });
+      const lastSeen = Math.max(existing.last_seen_at || 0, lastPingAt);
+      // The whole session can never hold more than the time since it started plus ONE slack and one first-ping
+      // allowance (not a slack on every ping, which is what let rapid pings pile up extra seconds).
+      const roomSec = existing.started_at
+        ? Math.floor((now - existing.started_at) / 1000) + PING_SLACK_SEC + FIRST_PING_MAX_SEC - Number(existing.duration_sec || 0)
+        : Infinity;
+      const deltaSec = limitDelta({ claimedSec, lastSeenAt: lastSeen, now, usedTodaySec, roomSec });
       const nextDetail = detail || existing.detail || '';
+      // Another "open" only counts if the last ping was a while ago (a page reload), not a burst of pings.
+      const addOpen = isOpen && now - Number(existing.last_seen_at || 0) >= MIN_REOPEN_MS ? 1 : 0;
       await env.DB.prepare(
         `UPDATE student_activity
          SET last_seen_at = ?,
@@ -98,7 +118,7 @@ export async function handleStudentActivityPing(request, env, actor) {
              opens = opens + ?,
              detail = ?
          WHERE id = ?`
-      ).bind(now, deltaSec, MAX_SESSION_DURATION_SEC, isOpen, nextDetail, existing.id).run();
+      ).bind(now, deltaSec, MAX_SESSION_DURATION_SEC, addOpen, nextDetail, existing.id).run();
       return jsonResponse({ ok: true, sessionId: existing.id }, 200, request, env);
     }
   }
@@ -260,7 +280,8 @@ export async function handleClassActivity(request, env, auth, classId) {
     activeNow: st.activeNow,
     tools: [...st.toolMap.values()].sort((a, b) => (b.lastSeenAt - a.lastSeenAt) || (b.durationSec - a.durationSec)),
   })).sort((a, b) => {
-    if (a.lastSeenAt === null && b.lastSeenAt === null) return a.name.localeCompare(b.name);
+    // Most recently active first; ties (and everyone who hasn't been on) stay in the teacher's own order from the SQL.
+    if (a.lastSeenAt === null && b.lastSeenAt === null) return 0;
     if (a.lastSeenAt === null) return 1;
     if (b.lastSeenAt === null) return -1;
     return b.lastSeenAt - a.lastSeenAt;

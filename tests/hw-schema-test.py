@@ -34,6 +34,10 @@ EXPECTED_TABLES = {
     "worksheet_library",
     "visit_counts",
     "student_activity",
+    "student_progress",
+    "student_devices",
+    "class_points_ledger",
+    "classroom_items",
 }
 
 passed = 0
@@ -66,16 +70,37 @@ def main():
     fk_on = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
     check(fk_on == 1, "PRAGMA foreign_keys is ON")
 
-    # 1. Verify all 21 tables exist
+    # 1. Verify all 25 tables exist
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
     ).fetchall()
     actual_tables = {r[0] for r in rows}
     check(
         actual_tables == EXPECTED_TABLES,
-        f"Expected 21 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
+        f"Expected 25 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
     )
-    check(len(actual_tables) == 21, "Exactly 21 tables created")
+    check(len(actual_tables) == 25, "Exactly 25 tables created")
+
+    # 1b. schema.sql must match what the numbered migrations build (same tables, same columns, same indexes),
+    #     so a fresh database and a long-lived one behave alike. Migrations are applied in order, as wrangler does.
+    mig_dir = os.path.join(ROOT, "tools", "hw-worker", "migrations")
+    migrated = sqlite3.connect(":memory:")
+    migrated.execute("PRAGMA foreign_keys = ON;")
+    for name in sorted(os.listdir(mig_dir)):
+        if name.endswith(".sql"):
+            with open(os.path.join(mig_dir, name), "r", encoding="utf-8") as f:
+                migrated.executescript(f.read())
+
+    def shape(c):
+        out = {}
+        for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+            out[t] = sorted((r[1], r[2], r[3], r[4]) for r in c.execute(f"PRAGMA table_info({t})"))
+        return out
+
+    check(shape(conn) == shape(migrated), "schema.sql has the same tables and columns as migrations 0001-0018")
+    idx = lambda c: {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'")}
+    check(idx(conn) == idx(migrated), "schema.sql has the same indexes as migrations 0001-0018")
+    migrated.close()
 
     now = 1_700_000_000_000
     trial_end = now + 30 * 86_400_000
@@ -261,6 +286,61 @@ def main():
         "student_activity.class_id must reference a real class",
     )
 
+    # Roster-join devices, progress, leaderboard ledger and classroom (migrations 0013-0017)
+    check(conn.execute("SELECT join_mode FROM classes WHERE id = 'cls_1'").fetchone()[0] == "approval",
+          "classes.join_mode defaults to approval")
+    check(conn.execute("SELECT timezone, leaderboard_enabled, leaderboard_full FROM classes WHERE id = 'cls_1'").fetchone()
+          == ("America/Chicago", 0, 1), "classes timezone / leaderboard defaults")
+    check(conn.execute("SELECT sort_order FROM students WHERE id = 'stu_1'").fetchone()[0] is None,
+          "students.sort_order is NULL until a teacher orders them")
+    conn.execute(
+        "INSERT INTO student_devices (student_id, device_hash, first_seen_at, last_seen_at) VALUES ('stu_1', 'dh_1', ?, ?)",
+        (now, now),
+    )
+    check(conn.execute("SELECT status FROM student_devices WHERE device_hash = 'dh_1'").fetchone()[0] == "pending",
+          "A new device waits as pending")
+    expect_integrity_error(
+        conn,
+        "INSERT INTO student_devices (student_id, device_hash, first_seen_at, last_seen_at) VALUES ('stu_1', 'dh_1', ?, ?)",
+        (now, now),
+        "student_devices PRIMARY KEY(student_id, device_hash)",
+    )
+    expect_integrity_error(
+        conn,
+        "INSERT INTO student_devices (student_id, device_hash, status, first_seen_at, last_seen_at) VALUES ('stu_1', 'dh_2', 'maybe', ?, ?)",
+        (now, now),
+        "CHECK student_devices.status",
+    )
+    conn.execute("INSERT INTO student_progress (student_id, kind, data, updated_at) VALUES ('stu_1', 'rhythm_rush', '{}', ?)", (now,))
+    expect_integrity_error(
+        conn,
+        "INSERT INTO student_progress (student_id, kind, data, updated_at) VALUES ('stu_1', 'rhythm_rush', '{}', ?)",
+        (now,),
+        "student_progress PRIMARY KEY(student_id, kind)",
+    )
+    conn.execute(
+        "INSERT INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, created_at) VALUES ('e1', 'cls_1', 'earn', 'stu_1', '2026-01-05', 'practice', 10, ?)",
+        (now,),
+    )
+    expect_integrity_error(
+        conn,
+        "INSERT INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, created_at) VALUES ('e2', 'cls_1', 'earn', 'stu_1', '2026-01-05', 'practice', 10, ?)",
+        (now,),
+        "an earn row can be added only once per student, day and category",
+    )
+    expect_integrity_error(
+        conn,
+        "INSERT INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, created_at) VALUES ('e3', 'cls_1', 'gift', NULL, NULL, 'x', 1, ?)",
+        (now,),
+        "CHECK class_points_ledger.kind",
+    )
+    conn.execute(
+        "INSERT INTO classroom_items (id, class_id, item_id, created_at, updated_at) VALUES ('ci_1', 'cls_1', 'plant', ?, ?)",
+        (now, now),
+    )
+    check(conn.execute("SELECT placed FROM classroom_items WHERE id = 'ci_1'").fetchone()[0] == 0,
+          "A bought classroom item starts in storage (placed = 0)")
+
     # 5. ON DELETE CASCADE — deleting cls_1 wipes students, student_sessions, assignments, attempt_starts, submissions, student_activity
     conn.execute("DELETE FROM classes WHERE id = 'cls_1'")
     for table, where in [
@@ -271,6 +351,10 @@ def main():
         ("attempt_starts", "assignment_id = 'asgn_1'"),
         ("submissions", "class_id = 'cls_1'"),
         ("student_activity", "class_id = 'cls_1'"),
+        ("student_devices", "student_id = 'stu_1'"),
+        ("student_progress", "student_id = 'stu_1'"),
+        ("class_points_ledger", "class_id = 'cls_1'"),
+        ("classroom_items", "class_id = 'cls_1'"),
     ]:
         cnt = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
         check(cnt == 0, f"ON DELETE CASCADE wiped {table} for cls_1 (remaining={cnt})")

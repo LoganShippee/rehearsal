@@ -12,7 +12,8 @@ import {
   handleStudentLeaderboard, isValidTimeZone, loadRoster,
 } from './leaderboard.js';
 
-export const MAX_ITEMS_OWNED = 60;
+export const MAX_ITEMS_OWNED = 60;      // things placed in the room
+export const MAX_ITEMS_STORED = 200;    // everything bought, placed or in storage
 
 async function classroomBody(env, cls, canEdit) {
   const tz = isValidTimeZone(cls.timezone) ? cls.timezone : DEFAULT_TZ;
@@ -42,7 +43,9 @@ async function classroomBody(env, cls, canEdit) {
 export async function handleClassClassroom(request, env, auth, classId) {
   const cls = await getOwnedClass(env, classId, auth.teacher.id);
   if (!cls) return errResponse('Class not found', 404, 'CLASS_NOT_FOUND', request, env);
-  return jsonResponse(await classroomBody(env, cls, true), 200, request, env);
+  // A read-only (expired plan) teacher can look but not buy or place, so the page shouldn't offer to.
+  const canEdit = !assertTeacherWritable(auth.teacher, request, env);
+  return jsonResponse(await classroomBody(env, cls, canEdit), 200, request, env);
 }
 
 // GET /api/student/classroom (students only look)
@@ -66,9 +69,16 @@ export async function handleClassroomBuy(request, env, auth, classId) {
 
   const tz = isValidTimeZone(cls.timezone) ? cls.timezone : DEFAULT_TZ;
   await ensureEarned(env, classId, tz);
-  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM classroom_items WHERE class_id = ?').bind(classId).first();
-  if (Number(count?.n || 0) >= MAX_ITEMS_OWNED) {
+  // "Full" means 60 things in the room. Items put back into storage free up a spot, so removing one really does help;
+  // storage has its own (bigger) limit so it can't grow without end.
+  const count = await env.DB.prepare(
+    'SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN placed = 1 THEN 1 ELSE 0 END), 0) AS placed FROM classroom_items WHERE class_id = ?'
+  ).bind(classId).first();
+  if (Number(count?.placed || 0) >= MAX_ITEMS_OWNED) {
     return errResponse('Your classroom is full. Remove something first.', 400, 'CLASSROOM_FULL', request, env);
+  }
+  if (Number(count?.n || 0) >= MAX_ITEMS_STORED) {
+    return errResponse('Your storage is full. Place an item in the room or ask for help.', 400, 'STORAGE_FULL', request, env);
   }
 
   const price = itemPrice(item.base, (await loadRoster(env, classId)).length);

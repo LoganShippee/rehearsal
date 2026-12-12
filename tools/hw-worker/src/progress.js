@@ -18,39 +18,51 @@ function betterRun(a, b) {
   return num(b.score) > num(a.score) ? b : a;
 }
 
-function maxMap(a, b, pick) {
-  const out = {};
+// Merges two keyed maps. `clean` turns each raw value into what is kept (and drops it by returning undefined), so a
+// value that appears on only one side is checked too. Keys are compared as own properties, so a made-up key
+// such as "constructor" can't be mistaken for one that is already there.
+function maxMap(a, b, pick, clean = v => v) {
+  const out = Object.create(null);
   for (const src of [a, b]) {
     if (!isObj(src)) continue;
     for (const k of Object.keys(src).slice(0, MAX_KEYS)) {
       const key = cleanText(k, 40);
-      if (!key) continue;
-      out[key] = key in out ? pick(out[key], src[k]) : src[k];
+      if (!key || key === '__proto__') continue;
+      const v = clean(src[k]);
+      if (v === undefined) continue;
+      out[key] = key in out ? pick(out[key], v) : v;
     }
   }
-  return out;
+  return { ...out };
 }
 
+const hasNum = v => v != null && v !== '' && typeof v !== 'object' && Number.isFinite(Number(v));
+const cleanStars = v => (hasNum(v) ? Math.max(0, Math.min(99, Math.round(Number(v)))) : undefined);
+const cleanRun = v => (isObj(v) ? v : undefined);
+const FUTURE_SLACK_MS = 5 * 60 * 1000;   // a device clock a few minutes fast is fine; a date far ahead would win forever
+
 // stored/incoming are plain objects. Per field: higher level and best scores win, unlock lists are unioned,
-// and plain settings come from whichever side was saved last (savedAt, a client timestamp in ms).
-export function mergeProgress(kind, stored, incoming) {
+// and plain settings come from whichever side was saved last (savedAt, a client timestamp in ms, never later than now).
+export function mergeProgress(kind, stored, incoming, now = Date.now()) {
   const a = isObj(stored) ? stored : {};
   const b = isObj(incoming) ? incoming : {};
-  const newer = num(b.savedAt) >= num(a.savedAt) ? b : a;
+  const at = x => Math.min(num(x.savedAt), now + FUTURE_SLACK_MS);
+  const newer = at(b) >= at(a) ? b : a;
   const older = newer === b ? a : b;
   const out = { ...older, ...newer };
   if (kind === 'rhythm_rush') {
-    out.stars = maxMap(a.stars, b.stars, (x, y) => Math.max(num(x), num(y)));
-    out.bestByCat = maxMap(a.bestByCat, b.bestByCat, betterRun);
+    out.stars = maxMap(a.stars, b.stars, (x, y) => Math.max(x, y), cleanStars);
+    out.bestByCat = maxMap(a.bestByCat, b.bestByCat, betterRun, cleanRun);
     out.coopPortals = Math.max(num(a.coopPortals), num(b.coopPortals)) || undefined;
   }
-  if (Number.isFinite(Number(a.level)) || Number.isFinite(Number(b.level))) out.level = Math.max(num(a.level), num(b.level));
+  // Only a real number counts: a missing or null level must not turn into 0 and beat nothing.
+  if (hasNum(a.level) || hasNum(b.level)) out.level = Math.max(hasNum(a.level) ? Number(a.level) : 0, hasNum(b.level) ? Number(b.level) : 0);
   for (const k of ['unlocks', 'unlocked']) {
     if (Array.isArray(a[k]) || Array.isArray(b[k])) {
       out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])].map(x => cleanText(x, 40)).filter(Boolean))].slice(0, MAX_KEYS);
     }
   }
-  out.savedAt = Math.max(num(a.savedAt), num(b.savedAt));
+  out.savedAt = Math.max(at(a), at(b));
   return out;
 }
 
@@ -84,10 +96,10 @@ export async function handlePutProgress(request, env, auth, kind) {
 
   const studentId = auth.student.student_id;
   const stored = await readStored(env, studentId, kind);
-  const merged = mergeProgress(kind, stored?.data, incoming);
+  const now = nowMs(env);
+  const merged = mergeProgress(kind, stored?.data, incoming, now);
   const json = JSON.stringify(merged);
   if (json.length > MAX_BODY_BYTES) return errResponse('Progress is too large.', 413, 'TOO_LARGE', request, env);
-  const now = nowMs(env);
   await env.DB.prepare(
     `INSERT INTO student_progress (student_id, kind, data, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(student_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`

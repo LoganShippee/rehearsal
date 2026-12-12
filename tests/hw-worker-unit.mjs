@@ -2183,6 +2183,7 @@ async function main() {
 
     // Re-open within 30 min increments opens and updates non-empty detail; caps duration at 14400
     activityRows[0].duration_sec = 14350;
+    activityRows[0].started_at -= 4 * 3600 * 1000;   // pretend it began long ago, so the time-since-start limit isn't the one tested
     fakeNow += 120 * 1000;
     const p3 = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: 'Concert Bb', deltaSec: 120, isOpen: true });
     assertEq((await p3.json()).sessionId, b1.sessionId, 'Merges re-open within 30 min');
@@ -2190,10 +2191,19 @@ async function main() {
     assertEq(activityRows[0].duration_sec, 14400, 'Caps session duration at 14400s');
     assertEq(activityRows[0].detail, 'Concert Bb', 'Updates detail when non-empty');
 
+    // A burst of pings in the same second can't collect the 10s slack over and over, and doesn't count as many opens
+    const rb = await (await call('POST', '/api/student/activity', tokS1, { tool: 'vocab_games', deltaSec: 0, isOpen: true })).json();
+    for (let i = 0; i < 25; i++) await call('POST', '/api/student/activity', tokS1, { sessionId: rb.sessionId, tool: 'vocab_games', deltaSec: 180, isOpen: true });
+    const burst = activityRows.find(r => r.id === rb.sessionId);
+    assert(burst.duration_sec <= 70, `Rapid pings stay within one slack plus the first-ping allowance (got ${burst.duration_sec}s)`);
+    assertEq(burst.opens, 1, 'A burst of open pings counts as one open');
+    activityRows.splice(activityRows.indexOf(burst), 1);   // keep the totals below about the earlier rows only
+    assertEq(actMod.limitDelta({ claimedSec: 180, lastSeenAt: 1_000_000_000, now: 1_000_100_000, usedTodaySec: 0, roomSec: 3 }), 3, 'limitDelta respects the room left in the session');
+
     // Ping with another student's sessionId, different tool, or >30 min gap starts a new row
     const pOther = await call('POST', '/api/student/activity', tokS2, { sessionId: b1.sessionId, tool: 'band_scales', deltaSec: -5 });
     assert((await pOther.json()).sessionId !== b1.sessionId, 'Cannot merge into another student sessionId');
-    assertEq(activityRows[1].duration_sec, 0, 'Clamps negative deltaSec to 0');
+    assertEq(activityRows.find(r => r.student_id === 'stu_2').duration_sec, 0, 'Clamps negative deltaSec to 0');
 
     fakeNow += 31 * 60 * 1000;
     const pStale = await call('POST', '/api/student/activity', tokS1, { sessionId: b1.sessionId, tool: 'band_scales', detail: 'Concert F', deltaSec: 45, isOpen: true });
@@ -2270,6 +2280,45 @@ async function main() {
     assertEq(lv.level, 3, 'Merge: higher level wins');
     assertEq(lv.unlocks.join(','), 'a,b', 'Merge: unlocks are unioned');
     assert(progMod.PROGRESS_KINDS.has('rhythm_rush') && progMod.PROGRESS_KINDS.has('sight_reading') && progMod.PROGRESS_KINDS.size === 2, 'Progress kinds allowlist');
+
+    // Made-up keys, odd values, a null level and a far-future clock must not corrupt or freeze the merge
+    const odd = progMod.mergeProgress('rhythm_rush',
+      { savedAt: 100, stars: { constructor: 2 }, bestByCat: { toString: { score: 5 } } },
+      { savedAt: 200, stars: { constructor: 3, w1: '2', w2: { x: 1 }, w3: 'lots' }, bestByCat: { toString: { score: 9 }, bad: 7 } }, 1000);
+    assertEq(odd.stars.constructor, 3, 'A key named like an object method merges like any other');
+    assertEq(odd.stars.w1, 2, 'A star count sent as text is turned into a number');
+    assert(!('w2' in odd.stars) && !('w3' in odd.stars), 'Stars that are not numbers are dropped');
+    assertEq(odd.bestByCat.toString.score, 9, 'Best run still picked for a method-like key');
+    assert(!('bad' in odd.bestByCat), 'A best run that is not an object is dropped');
+    const noLevel = progMod.mergeProgress('sight_reading', { level: 4, savedAt: 1 }, { level: null, savedAt: 2 });
+    assertEq(noLevel.level, 4, 'A null level does not become 0 or erase a real one');
+    const future = progMod.mergeProgress('sight_reading', { skin: 'real', savedAt: 5000 }, { skin: 'fake', savedAt: 9e15 }, 6000);
+    assert(future.savedAt <= 6000 + 5 * 60 * 1000, 'A savedAt far in the future is capped near the server clock');
+    assertEq(progMod.mergeProgress('sight_reading', future, { skin: 'later', savedAt: 700000 }, 700000).skin, 'later', 'So a later honest save still wins after a bad clock');
+  }
+
+  // --- Roster devices: waiting ones are listed first; a read-only teacher can't approve or change the join mode
+  {
+    const rosterMod2 = await import('../tools/hw-worker/src/roster-join.js');
+    const seen = [];
+    const db = { prepare(sql) { const q = sql.replace(/\s+/g, ' ').trim(); seen.push(q); let p = []; const st = { bind(...a) { p = a; return st; }, async first() { return { id: 'cls_d', teacher_id: 't', join_mode: 'approval' }; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 1 } }; } }; return st; } };
+    const envD = { DB: db, APP_ORIGINS: '*' };
+    const req = (body) => new Request('https://hw.example.com/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+    await rosterMod2.handleListDevices(req(), envD, { teacher: { id: 't', plan_status: 'active' } }, 'cls_d');
+    const listSql = seen.find(q => q.includes('FROM student_devices d'));
+    assert(/ORDER BY CASE d\.status WHEN 'pending' THEN 0 ELSE 1 END/.test(listSql), 'Waiting devices are listed before approved ones, so they are never cut off by the 400 limit');
+    const ro = { teacher: { id: 't', plan_status: 'expired', trial_ends_at: 1 } };
+    assertEq((await rosterMod2.handleSetJoinMode(req({ joinMode: 'open' }), envD, ro, 'cls_d')).status, 402, 'A read-only teacher cannot change the join mode');
+    assertEq((await rosterMod2.handleDecideDevice(req({ studentId: 's', deviceKey: 'a'.repeat(16), action: 'approve' }), envD, ro, 'cls_d')).status, 402, 'A read-only teacher cannot approve a device');
+  }
+
+  // --- Activity: the 60-minute day follows the class's own midnight, not UTC
+  {
+    const actMod2 = await import('../tools/hw-worker/src/activity.js');
+    const envTz = tz => ({ DB: { prepare() { return { bind() { return { first: async () => ({ timezone: tz }) }; } }; } } });
+    const t = Date.parse('2026-03-04T03:00:00Z');   // 7pm on March 3 in Los Angeles
+    assertEq(new Date(await actMod2.dayStartFor(envTz('America/Los_Angeles'), 'c', t)).toISOString(), '2026-03-03T08:00:00.000Z', 'A Pacific class\'s day began at 8am UTC, not at UTC midnight');
+    assertEq(new Date(await actMod2.dayStartFor(envTz('Not/AZone'), 'c', t)).toISOString(), '2026-03-03T06:00:00.000Z', 'A bad time zone falls back to the default (Chicago)');
   }
 
   // --- Student names on the public roster picker, and re-signing in after being archived

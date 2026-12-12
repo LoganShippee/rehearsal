@@ -916,6 +916,13 @@ async function exportStudentActivity(env, studentId, classId) {
   }));
 }
 
+// Game and practice progress kept on the server (Rhythm Rush stars, free sight-reading settings) is student data too.
+async function exportStudentProgress(env, studentId) {
+  const res = await env.DB.prepare('SELECT kind, data, updated_at FROM student_progress WHERE student_id = ? ORDER BY kind ASC')
+    .bind(studentId).all();
+  return (res?.results || []).map(r => ({ kind: r.kind, progress: safeJsonParse(r.data, null), updatedAt: r.updated_at }));
+}
+
 // ALLOWED even in read-only mode (FERPA/COPPA right to access & export student data)
 export async function handleExportStudentData(request, env, auth, classId, studentId) {
   const cls = await getOwnedClass(env, classId, auth.teacher.id);
@@ -1027,6 +1034,7 @@ export async function handleExportStudentData(request, env, auth, classId, stude
     submissions,
     worksheetSubmissions: await exportWorksheetSubmissions(env, studentId, classId),
     activity: await exportStudentActivity(env, studentId, classId),
+    progress: await exportStudentProgress(env, studentId),
   };
 
   const filename = `student-data-${safeFileSlug(student.display_name, student.id)}.json`;
