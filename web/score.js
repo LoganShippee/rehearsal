@@ -80,7 +80,9 @@ async function spGetXml0(st, status) {
     return xml;
   }
   const buf = await tryId(st.fileId); if (!buf) throw new Error('this file is missing');
-  const head = new Uint8Array(buf, 0, 2);
+  const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  // Practice-track downloads are often MIDI files named .mxl; say so instead of "not valid MusicXML".
+  if (String.fromCharCode(...head) === 'MThd') throw new Error('This is a MIDI file, not sheet music. Open it in MuseScore, choose File → Export → MusicXML (.mxl), and add that file here.');
   if (head[0] === 0x50 && head[1] === 0x4b) return spMxlToXml(buf);   // "PK" = zipped .mxl
   return new TextDecoder().decode(buf);
 }
@@ -1522,7 +1524,7 @@ function mountScore(host, st, onChange0, key) {
           <span>${esc(compact ? short(p.name) : p.name)}</span>
         </label>
         ${showBell ? `<button type="button" class="sp-pitch-btn" data-sp="pitch" data-w="${i}" title="Play ${esc(p.name)}'s starting pitch">${IC('ico:bell')}</button>` : ''}
-        <input type="range" min="0" max="1.5" step="0.05" data-spvol="${i}" value="${vol}" title="Volume for ${esc(p.name)} (${Math.round(vol * 100)}%)">
+        <input type="range" min="0.1" max="1.5" step="0.05" data-spvol="${i}" value="${vol}" title="Volume for ${esc(p.name)}. Double-click for 100%. (Mute with the checkbox.)"><span class="sp-vol-n" data-spvoln="${i}">${Math.round(vol * 100)}%</span>
         <button type="button" class="sp-vfoc-btn ${isFoc ? 'on' : ''}" data-sp="focus" data-i="${i}" title="Focus ${esc(p.name)}: plays louder while other parts stay soft">Focus</button>
         <button type="button" class="sp-vfoc-btn solo ${isSolo ? 'on' : ''}" data-sp="solo" data-i="${i}" title="Solo ${esc(p.name)}: mute all non-soloed parts">Solo</button>
         ${hasRec ? `<span class="sp-vsrc-seg" role="group" aria-label="Audio source for ${esc(p.name)}">
@@ -2596,12 +2598,17 @@ function mountScore(host, st, onChange0, key) {
     const el = e.target, k = el.dataset.spk;
     if (k === 'avDelay') { setAvDelay(Number(el.value)); el.nextElementSibling.textContent = el.value + ' ms'; return; }
     if (el.dataset.spvol != null) {
-      const i = +el.dataset.spvol, v = Number(el.value);
-      (st.parts[i] ||= {}).vol = v;
-      root.querySelectorAll(`input[data-spvol="${i}"]`).forEach(inp => { if (inp !== el) inp.value = v; });
-      onChange();
+      spSyncVol(+el.dataset.spvol, Number(el.value), el);
     }
   });
+  // Every copy of a part's slider (the mixer can show in more than one place) and its % label stay in step.
+  const spSyncVol = (i, v, from) => {
+    (st.parts[i] ||= {}).vol = v;
+    root.querySelectorAll(`input[data-spvol="${i}"]`).forEach(inp => { if (inp !== from) inp.value = v; });
+    root.querySelectorAll(`[data-spvoln="${i}"]`).forEach(n => { n.textContent = Math.round(v * 100) + '%'; });
+    onChange();
+  };
+  root.addEventListener('dblclick', e => { const el = e.target.closest?.('input[data-spvol]'); if (el) { el.value = 1; spSyncVol(+el.dataset.spvol, 1, el); } });
   root.addEventListener('change', e => {
     if (typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
     const el = e.target, k = el.dataset.spk;
@@ -2692,11 +2699,15 @@ function mountScore(host, st, onChange0, key) {
     root.classList.add('sp-empty');
     status('');
     const scEl = $q('.sp-score'); if (!scEl) return;
+    // The top bar (with the score list) is hidden here, so offer the other saved scores in the box itself.
+    const others = spLibrary().filter(x => x.id !== st.fileId);
+    const pick = others.length ? `<select class="sp-empty-pick" data-spk="file" aria-label="Open a saved score"><option value="${esc(st.fileId || '')}">Open a saved score (${others.length})…</option>${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : '';
     scEl.innerHTML = `<div class="sp-empty-drop" data-sp-drop="1">
       <h4>${errMsg ? 'Could not open this score' : 'Open a Music Score'}</h4>
       <p>${errMsg ? esc(errMsg) : (HAS_SERVER
         ? 'Drop a MusicXML (.mxl, .musicxml, .xml) or MuseScore (.mscz) file here, or choose one from your computer.'
         : 'Drop a MusicXML (.mxl, .musicxml, .xml) file here, or choose one from your computer. Using MuseScore? Export via File → Export → MusicXML (.mxl).')}</p>
+      ${pick}
       <div class="sp-empty-acts">
         <button type="button" data-sp="addscore">${IC('ico:plus')} Choose score file…</button>
         <button type="button" class="sp-sample-btn" data-sp="sample">${IC('ico:music')} Try sample score (Ode to Joy)</button>
