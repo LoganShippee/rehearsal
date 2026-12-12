@@ -289,7 +289,7 @@ WS.print = (() => {
       if (e.target.closest('[data-p="print"]')) { printNow(now(false)); return; }
       if (e.target.closest('[data-p="add-text"]')) { addText(); return; }
       // Undo keeps the teacher's text boxes (their own words), moved to the top.
-      if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); keep(); return; }
+      if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); pick('ab').value = L.ab ? '1' : ''; pick('key').checked = L.key; pick('name').checked = L.nameLine; keep(); return; }
       const lb = e.target.closest('[data-ll]');
       if (lb) {   // a lesson box's own text size
         const lk = lb.dataset.lk, s = Number(L.fs[lk] || 0) + (lb.dataset.ll === 'bigger' ? 1 : -1);

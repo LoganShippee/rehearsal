@@ -39,6 +39,12 @@
     // Close after an assign: nothing left to ask about.
     m.close = close; m.closeNow = () => { el.remove(); if (onClose) onClose(); };
     el.querySelector('.hwt-ws-close').onclick = close;
+    // Esc closes the popup (the builder's own Esc, for its drawers and dialogs, stops the key before it gets here).
+    const onEsc = e => {
+      if (!el.isConnected) { document.removeEventListener('keydown', onEsc); return; }
+      if (e.key === 'Escape' && !e.defaultPrevented && !el.querySelector('.wb-ask')) close();
+    };
+    document.addEventListener('keydown', onEsc);
     el.addEventListener('click', e => { if (e.target === el) close(); });
     if (inner) m.body.innerHTML = inner;
     return m;
@@ -178,7 +184,8 @@
 
   // The results popup (hw-worksheets-results.js) and the screens it leads to share one popup; its buttons land here.
   async function popup(c, first) {
-    const m = overlay('<div class="muted" style="padding:20px">Loading…</div>', flushLibrary);
+    // "Open a copy" can save a new draft from inside this popup, so the saved list is refreshed when it closes.
+    const m = overlay('<div class="muted" style="padding:20px">Loading…</div>', () => { flushLibrary(); if (c.refreshDrafts) c.refreshDrafts(); });
     try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load this. Check your connection and try again.</div>'; return; }
     const R = window.HWT_WSR;
     let fromResults = false;

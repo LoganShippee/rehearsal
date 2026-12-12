@@ -98,8 +98,15 @@ WS.staffEdit = (() => {
       host.querySelector('[data-k="time"]').value = nt.time || '';
       host.querySelector('[data-k="keySig"]').hidden = !!nt.rhythm;
       host.querySelector('[data-acc-grp]').hidden = !!nt.rhythm;
+      // The length buttons show the picked note's length, and the next note added gets that same length.
+      const picked = /^(w|h|q|8|16)/.exec(nt.durs[sel] || '');
+      if (picked) len = picked[1];
       host.querySelectorAll('[data-len]').forEach(b => b.classList.toggle('on', b.dataset.len === len));
       const d = nt.durs[sel] || '', restNow = isRest(sel), nextRest = sel < 0 || sel >= nt.notes.length - 1 || isRest(sel + 1);
+      host.querySelector('[data-do="rest"]').disabled = sel < 0;
+      host.querySelector('[data-do="dot"]').disabled = sel < 0;
+      host.querySelector('[data-do="del"]').disabled = sel < 0;
+      host.querySelector('[data-do="undo"]').disabled = !undo.length;
       host.querySelector('[data-do="dot"]').classList.toggle('on', d.includes('d'));
       host.querySelector('[data-do="rest"]').classList.toggle('on', d.includes('r'));
 
@@ -125,8 +132,12 @@ WS.staffEdit = (() => {
     // Shift/prune ties, slurs, and articulations when inserting or deleting a column.
     function onInsertCol(at) {
       if (Array.isArray(nt.arts)) nt.arts.splice(at, 0, '');
-      if (Array.isArray(nt.ties)) nt.ties = nt.ties.map(x => x >= at ? x + 1 : x);
-      if (Array.isArray(nt.slurs)) nt.slurs = nt.slurs.map(x => x >= at ? x + 1 : x);
+      // A tie or slur that joined the two notes the new one lands between is no longer between them: drop it.
+      ['ties', 'slurs'].forEach(k => {
+        if (!Array.isArray(nt[k])) return;
+        nt[k] = nt[k].filter(x => x !== at - 1).map(x => x >= at ? x + 1 : x);
+        if (!nt[k].length) delete nt[k];
+      });
     }
     function clearMarksAt(idx) {
       if (Array.isArray(nt.arts)) { nt.arts[idx] = ''; if (!nt.arts.some(Boolean)) delete nt.arts; }
@@ -351,7 +362,12 @@ WS.staffEdit = (() => {
       const k = e.key;
       if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'z') back();
       else if (e.metaKey || e.ctrlKey || e.altKey) return;
-      else if (k === 'Tab' && sel >= 0 && !nt.rhythm && !isRest(sel) && nt.notes[sel].length > 1) { selNote = (selNote + 1) % nt.notes[sel].length; draw(); }
+      else if (k === 'Tab') {
+        // Tab walks through the notes of a chord, then lets go so the keyboard can leave the staff.
+        const g = sel >= 0 && !nt.rhythm && !isRest(sel) ? nt.notes[sel] : null, n = selNote + (e.shiftKey ? -1 : 1);
+        if (!g || g.length < 2 || n < 0 || n >= g.length) return;
+        selNote = n; draw();
+      }
       else if (KEY_LEN[k]) setLen(KEY_LEN[k]);
       else if (/^[a-g]$/i.test(k)) addLetter(k.toUpperCase());
       else if (k === 'ArrowUp' || k === 'ArrowDown') move(k === 'ArrowUp' ? 1 : -1);

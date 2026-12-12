@@ -22,7 +22,8 @@ WS.builder = (() => {
   const showFor = s => s.showAnswers || (s.maxAttempts === '' ? 'marks' : 'last_try');
   const isEmpty = s => !s.blocks.length && !String(s.title || '').trim() && !String(s.instructions || '').trim();
   const MAX_PARTS = 40;   // the most parts a worksheet can have (the server's MAX_SHEET_BLOCKS, tools/hw-worker/src/worksheets.js)
-  const UNSAVED_KEY = 'rehearsal-ws-unsaved';   // the open worksheet's unsaved changes, on this device only
+  const MAX_QUESTIONS = 60;   // the most questions a student can end up with (the server's MAX_SHEET_QUESTIONS)
+  const UNSAVED_KEY ='rehearsal-ws-unsaved';   // the open worksheet's unsaved changes, on this device only
 
   // What students will see, in plain words, with a warning when the choice could hand out the answers or hide them for good.
   function answersHint(s) {
@@ -84,7 +85,7 @@ WS.builder = (() => {
       const prompt = String(b.prompt || '').trim();
       if (!prompt) { fail(i, at + ' needs its question text.'); return; }
       // A staff with only a key or time signature counts as music too (those questions made editable).
-      const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time) ? { notation: b.notation } : {};
+      const music = b.notation && ((b.notation.notes && b.notation.notes.length) || b.notation.keySig || b.notation.time || b.notation.clef) ?{ notation: b.notation } : {};
       const syms = WS.symbols ? WS.symbols.clean(b.symbols) : '';
       if (syms) music.symbols = syms;
       if (b.type === 'choice') {
@@ -310,6 +311,7 @@ WS.builder = (() => {
       if (!state.title.trim()) { if (quiet) return false; msg('Give your worksheet a name, then Save.', true); host.querySelector('.wb-title')?.focus(); return false; }
       if (!L.getDraft(draftId) && !roomForAnother()) return false;
       if (L.putDraft(draftId, state) === false) { msg('Could not save: this device is out of space. Delete a worksheet under My worksheets and try again.', true); return false; }
+      clearTimeout(saveTimer); savePending = false;   // an explicit save (or ⌘S) makes the pending auto-save pointless
       savedSig = sigOf(state); stash(); paintSave();
       const drw = host.querySelector('.wb-drafts-drawer'); if (panel && drw) drw.innerHTML = draftsHTML();
       if (!quiet) msg(`Saved "${state.title.trim()}" to My worksheets.`);
@@ -331,7 +333,7 @@ WS.builder = (() => {
         const b = e.target.closest('[data-ask]');
         if (!b) { if (e.target === ask) end(false); return; }
         if (b.dataset.ask === 'cancel') end(false);
-        else if (b.dataset.ask === 'drop') { savedSig = sigOf(state); try { localStorage.removeItem(unsavedKey()); } catch (err) { /* nothing to clear */ } end(true); }
+        else if (b.dataset.ask === 'drop') { clearTimeout(saveTimer); savePending = false; savedSig = sigOf(state); try { localStorage.removeItem(unsavedKey()); } catch (err) { /* nothing to clear */ } end(true); }
         else { ask.remove(); done(commit()); }
       };
       ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } });
@@ -408,7 +410,8 @@ WS.builder = (() => {
       const st = sheetStats(state);
       const el = host.querySelector('.wb-count');
       if (!el) return;
-      el.textContent = st.count ? `${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`
+      el.textContent = st.count > MAX_QUESTIONS ? `${st.count} questions: too many (up to ${MAX_QUESTIONS})`
+        : st.count ? `${st.count} question${st.count === 1 ? '' : 's'} · ${st.points} pt${st.points === 1 ? '' : 's'}`
         : st.lessons ? `${st.lessons} lesson${st.lessons === 1 ? '' : 's'}`
         : state.blocks.length ? `${state.blocks.length} unfinished part${state.blocks.length === 1 ? '' : 's'}` : 'Empty';
     };
@@ -497,6 +500,7 @@ WS.builder = (() => {
         if (!arr) { arr = []; byBlock.set(bid, arr); }
         arr.push(q);
       }
+      let qn = 0;   // questions are numbered 1, 2, 3 … down the page (a question set counts each of its questions), as when printed
       const parts = state.blocks.map((b, bi) => {
         if (b.type === 'lesson') {
           const active = bi === sel ? ' on' : '';
@@ -508,10 +512,10 @@ WS.builder = (() => {
         const slice = byBlock.get(b.id) || [];
         const active = bi === sel ? ' on' : '';
         if (!slice.length) {
-          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}"><div class="wb-pv-q"><b>${bi + 1}.</b> <i>Finish this question to preview it</i></div></div>`;
+          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}"><div class="wb-pv-q"><b>${qn + 1}.</b> <i>Finish this question to preview it</i></div></div>`;
         }
         const items = slice.map((q, k) => `<div class="wb-pv-q">
-          <div class="wb-pv-qt"><b>${bi + 1}${slice.length > 1 ? String.fromCharCode(97 + k) : ''}.</b> ${esc(WS.show(q.prompt))}</div>
+          <div class="wb-pv-qt"><b>${++qn}.</b> ${esc(WS.show(q.prompt))}</div>
           ${q.notation ? `<div class="ws-staff" data-pv-staff="${bi}:${k}"></div>` : ''}
           ${q.options ? `<div class="wb-pv-opts">${q.options.map((t, oi) => `<span>${String.fromCharCode(65 + oi)}. ${esc(WS.show(t))}</span>`).join('')}</div>` : `<div class="wb-pv-line"></div>`}
         </div>`).join('');
@@ -612,7 +616,7 @@ WS.builder = (() => {
               <div class="wb-online-live"></div>
             </div>`
         : cur
-          ? `${cardHTML(cur, sel, sel === state.blocks.length - 1, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, true)}
+          ? `${cardHTML(cur, sel, sel === state.blocks.length - 1, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, false)}
             <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>`
           : `<div class="wb-empty-studio">
               <div class="wb-empty-head"><h3>Start building your worksheet</h3><p class="wb-hint">Pick a question set, write your own, or start from a ready-made sheet.</p></div>
@@ -693,6 +697,7 @@ WS.builder = (() => {
       const sheet = { v: 1, gv: 2, blocks: c.blocks }, bad = WS.validate(sheet);
       if (bad.length) return { error: bad[0] };
       if (!opts.paper && !c.blocks.some(b => b.type === 'lesson') && !WS.expand(sheet, 'check').length) return { error: 'These settings make no questions. Try different options.' };
+      if (!opts.paper) { const n = sheetStats(state).count; if (n > MAX_QUESTIONS) return { error: `A worksheet can have up to ${MAX_QUESTIONS} questions in all, and this one has ${n}. Lower the number in a question set, or remove a part.` }; }
       return { sheet, c };
     }
     function revealError(r) {
@@ -842,7 +847,8 @@ WS.builder = (() => {
       msg(got.right ? `Filled in the answer (${got.right}) and choices from the symbol. Check that they fit.` : 'Choices filled in. Check that they fit your question.');
     }
 
-    function addBlock(b) { lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; viewMode = 'edit'; addOpen = false; edited(); render(); }
+    const partsFull = n => { if (state.blocks.length + n <= MAX_PARTS) return false; msg(`A worksheet can have up to ${MAX_PARTS} parts. Remove some, or start a new worksheet.`, true); return true; };
+    function addBlock(b) { if (partsFull(1)) return; lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; viewMode = 'edit'; addOpen = false; edited(); render(); }
 
     // Drag-to-reorder outline rows (.wb-out-row) or cards (.wb-card) by their handle (.wb-drag).
     let dragIdx = null;
@@ -909,7 +915,7 @@ WS.builder = (() => {
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
-        addAll: qs => { const first = state.blocks.length; lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); if (qs.length) sel = first; viewMode = 'edit'; addOpen = false; edited(); render(); },
+        addAll: qs => { if (partsFull(qs.length)) return; const first = state.blocks.length; lastDeleted = null; qs.forEach(q => { q.id = 'b' + (++state.n); state.blocks.push(q); }); if (qs.length) sel = first; viewMode = 'edit'; addOpen = false; edited(); render(); },
       })) return;
       if (a === 'add-tab') { addTab = t.dataset.t === 'st' ? 'st' : 'q'; render(); host.querySelector(`[data-a="add-tab"][data-t="${addTab}"]`)?.focus(); return; }
       if (a === 'drafts' || a === 'panel-close') { panel = a === 'drafts' && !panel; render(); if (panel) host.querySelector('.wb-drafts-drawer [data-a="panel-close"]')?.focus(); return; }
@@ -1105,6 +1111,9 @@ WS.builder = (() => {
       const sum = b && b.type === 'gen' && host.querySelector(`[data-sum="${i}"]`);
       if (sum) sum.textContent = genSummary(b);
       edited(); summary();
+      const row = b && host.querySelector(`.wb-out-row[data-i="${i}"]`);   // keep the parts list in step with what is typed
+      if (row) { row.querySelector('.wb-out-title').textContent = outlineRowTitle(b, i); row.querySelector('.wb-out-meta').textContent = outlineRowMeta(b); }
+      if (!b) paintOnline();   // worksheet-level words (title, instructions) show in the Online preview too
     };
     host.oninput = onEdit;
     host.onchange = onEdit;
@@ -1130,7 +1139,12 @@ WS.builder = (() => {
     };
     document.addEventListener('keydown', onEscape, true);
     // ⌘S / Ctrl+S saves the worksheet (instead of the browser's "save page").
-    host.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); commit(); } });
+    // On the document, so it also works right after a redraw dropped the focus back to the page.
+    const onSaveKey = e => {
+      if (!host.isConnected) { document.removeEventListener('keydown', onSaveKey); return; }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); commit(); }
+    };
+    document.addEventListener('keydown', onSaveKey);
 
     render();
     stash();   // a copy opened from an assigned worksheet is unsaved work from the start
