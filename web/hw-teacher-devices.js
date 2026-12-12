@@ -12,7 +12,7 @@
   async function call(classId, kind, payload) {
     if (demo()) {
       const d = window.HW_DEMO_JOIN?.teacher;
-      if (kind === 'list') return d.list();
+      if (kind === 'list') return d.list(classId);
       if (kind === 'decide') return d.decide(payload);
       return d.setMode(payload.joinMode);
     }
@@ -22,7 +22,7 @@
     return api().liveFetch(`${base}/join-mode`, { method: 'PUT', json: payload });
   }
 
-  function html(data) {
+  function html(data, note = '') {
     const open = data.joinMode === 'open';
     const row = (d, acts) => `<li class="hwt-dev-row"><span><b>${esc(d.name)}</b></span><span class="row">${acts}</span></li>`;
     const btn = (d, act, label, cls = '') =>
@@ -42,20 +42,38 @@
         </select>
       </label>
       <span class="small muted">Students pick their name from the list. ${open ? 'Any device can join.' : 'A new device waits here until you approve it.'}</span>
+      ${note ? `<span class="small hwt-dev-error" role="alert">${esc(note)}</span>` : ''}
       <div class="hwt-dev-wait"><span class="small"><b>Devices waiting</b></span>${waiting}</div>
       ${approved}`;
   }
 
-  async function fill(box) {
+  // Redraws the panel only when something changed, and keeps the "Approved devices" list open if it was.
+  // A failed load never empties the panel: it keeps what is shown (or says so once), so the page-watching
+  // observer below doesn't see an empty box and ask again over and over.
+  async function fill(box, note = '') {
     const classId = box.dataset.hwtDevices;
-    const res = await call(classId, 'list');
+    if (box.__hwdBusy) { box.__hwdAgain = note || true; return; }   // draw again once the load in flight ends
+    box.__hwdBusy = true;
+    let res;
+    try { res = await call(classId, 'list'); } catch { res = null; } finally { box.__hwdBusy = false; }
+    const again = box.__hwdAgain; box.__hwdAgain = null;
+    if (again && box.isConnected) { box.__hwdSig = ''; return fill(box, again === true ? '' : again); }
     if (!box.isConnected) return;
-    if (!res?.ok) { box.innerHTML = ''; return; }
-    box.innerHTML = html(res);
+    if (!res?.ok) {
+      if (!box.hasChildNodes()) box.innerHTML = `<span class="small muted hwt-dev-error">Could not check for new devices. It will try again in a moment.</span>`;
+      else if (note) box.querySelector('.hwt-dev-error')?.replaceWith(Object.assign(document.createElement('span'), { className: 'small hwt-dev-error', textContent: note }));
+      return;
+    }
+    const sig = JSON.stringify([res, note]);
+    if (box.__hwdSig === sig && box.hasChildNodes()) return;
+    const wasOpen = box.querySelector('details')?.open;
+    box.__hwdSig = sig;
+    box.innerHTML = html(res, note);
+    if (wasOpen) { const d = box.querySelector('details'); if (d) d.open = true; }
   }
 
   const all = () => document.querySelectorAll('[data-hwt-devices]');
-  const refresh = () => all().forEach(fill);
+  const refresh = () => all().forEach(b => fill(b));
 
   // The class card is redrawn from scratch by hw-teacher.js; fill any new empty placeholder.
   let queued = false;
@@ -71,8 +89,7 @@
     if (!b || !box) return;
     b.disabled = true;
     const res = await call(box.dataset.hwtDevices, 'decide', { studentId: b.dataset.sid, deviceKey: b.dataset.dk, action: b.dataset.hwdAct });
-    if (!res?.ok) window.alert(res?.error || 'Could not do that. Try again.');
-    fill(box);
+    fill(box, res?.ok ? '' : (res?.error || 'Could not do that. Try again.'));
   });
 
   document.addEventListener('change', async e => {
@@ -80,8 +97,7 @@
     const box = sel?.closest('[data-hwt-devices]');
     if (!sel || !box) return;
     const res = await call(box.dataset.hwtDevices, 'mode', { joinMode: sel.value });
-    if (!res?.ok) window.alert(res?.error || 'Could not save that. Try again.');
-    fill(box);
+    fill(box, res?.ok ? '' : (res?.error || 'Could not save that. Try again.'));
   });
 
   // Teachers leave this open while students join, so check for new devices now and then.

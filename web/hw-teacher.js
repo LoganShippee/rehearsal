@@ -464,8 +464,16 @@
     await loadClassDetails(S_STATE.selectedClassId);
   }
 
+  // The "All classes" lists are copies of what was fetched earlier: forget them whenever class data is reloaded
+  // (an edit, a delete, Refresh, a class switch, sign-out) so they are fetched again instead of going stale.
+  function clearAllClassData() {
+    S_STATE.allData = {};
+    S_STATE.allGen = (S_STATE.allGen || 0) + 1;
+  }
+
   async function loadClassDetails(classId) {
     const api = API();
+    clearAllClassData();
     if (!api || !classId) {
       S_STATE.students = [];
       S_STATE.assignments = [];
@@ -513,6 +521,7 @@
     }
 
     if (errs.length) S_STATE.error = errs[0];
+    clearAllClassData();   // a redraw while this was loading may have cached the old data
   }
 
   async function loadClassActivity({ toastOnOk = '', silentRender = false } = {}) {
@@ -767,8 +776,12 @@
     S_STATE.rootEl = root;
     bindRootEvents(root);
 
+    // Let go of any height held by an earlier redraw (also on the early returns below, so it can't be left behind).
+    const release = () => { clearTimeout(root.__hwtHold); root.style.minHeight = ''; };
+
     const api = API();
     if (!api) {
+      release(); root.__hwtView = '';
       root.innerHTML = `<div class="card"><div class="empty">Online Homework API could not load.</div></div>`;
       return;
     }
@@ -777,27 +790,42 @@
     if (S_STATE.initialized && !S_STATE.classes.length && !['setup', 'account'].includes(S_STATE.subTab)) S_STATE.subTab = 'setup';
 
     if (S_STATE.loading && !S_STATE.me) {
+      release(); root.__hwtView = '';
       root.innerHTML = `<div class="card"><div class="empty">Loading Online Homework…</div></div>`;
       return;
     }
 
     if (!api.getToken() || !S_STATE.me?.teacher) {
+      release(); root.__hwtView = '';
+      // Signed out (by any route, including an expired sign-in): nothing from this teacher stays for the next one.
+      S_STATE.worksheets = []; S_STATE.wsDrafts = null; S_STATE.wsDraftsLoading = false;
+      S_STATE.allOpen = new Set(); clearAllClassData();
       root.innerHTML = renderSignInHTML();
       return;
     }
 
     // Rebuilding the page empties it for an instant, which makes the scroll position jump ("bounce").
-    // Hold the page height and put every scroll position back, so an edit leaves you where you were.
-    const keep = [];
-    for (let n = root; n; n = n.parentElement) if (n.scrollTop) keep.push([n, n.scrollTop]);
-    const winY = window.scrollY, h = root.offsetHeight;
-    if (h) root.style.minHeight = h + 'px';
-    root.innerHTML = renderWorkspaceHTML();
-    keep.forEach(([n, y]) => { n.scrollTop = y; });
-    if (winY) window.scrollTo(0, winY);
-    // Let parts that fill in a moment later (like the devices list) arrive before the page may shrink.
-    clearTimeout(root.__hwtHold);
-    root.__hwtHold = setTimeout(() => { root.style.minHeight = ''; }, 800);
+    // When this is the same page being refreshed after an edit, hold the page height and put every scroll position
+    // back, so you stay where you were. Switching tab or class is a different page: no holding (it would leave
+    // blank space and then snap).
+    const view = `${S_STATE.subTab}|${S_STATE.selectedClassId || ''}|${S_STATE.asgnOpen ? 'open' : ''}|${S_STATE.gbFilter.assignmentId || ''}`;
+    const sameView = root.__hwtView === view && !!root.firstElementChild;
+    root.__hwtView = view;
+    if (!sameView) {
+      release();
+      root.innerHTML = renderWorkspaceHTML();
+    } else {
+      const keep = [];
+      for (let n = root; n; n = n.parentElement) if (n.scrollTop) keep.push([n, n.scrollTop]);
+      const winY = window.scrollY, h = root.offsetHeight;
+      if (h) root.style.minHeight = h + 'px';
+      root.innerHTML = renderWorkspaceHTML();
+      keep.forEach(([n, y]) => { n.scrollTop = y; });
+      if (winY) window.scrollTo(0, winY);
+      // Let parts that fill in a moment later (like the devices list) arrive before the page may shrink.
+      clearTimeout(root.__hwtHold);
+      root.__hwtHold = setTimeout(() => { root.style.minHeight = ''; }, 800);
+    }
     if (S_STATE.subTab === 'activity') ensureActivityEventsBound(root);
     if (S_STATE.subTab === 'board') window.HW_BOARD?.bindTeacher(root, boardCtx());
   }
@@ -1110,11 +1138,33 @@
     return out.join('');
   }
 
+  // "All classes": fetch the assignments and worksheets of every open class that has none yet. Anything that edits
+  // the data clears S_STATE.allData (loadClassDetails), so an open class is simply fetched again here.
+  // A failed fetch is remembered as 'error' (with a Try again button) instead of as an empty list.
+  function ensureAllClassData() {
+    const api = API();
+    for (const id of S_STATE.allOpen) {
+      if (S_STATE.allData[id] !== undefined || !api) continue;
+      if (id === S_STATE.selectedClassId && S_STATE.gradebook) {
+        S_STATE.allData[id] = assignmentListItems().filter(a => !a.archivedAt);
+        continue;
+      }
+      S_STATE.allData[id] = null;   // loading
+      const gen = S_STATE.allGen;
+      Promise.all([api.listAssignments(id, false), api.listWorksheets?.(id, false)]).then(([r, ws]) => {
+        if (gen !== S_STATE.allGen) return;   // cleared while this was loading: the next draw fetches fresh
+        const sheets = (ws?.ok ? ws.worksheets || [] : []).map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
+        S_STATE.allData[id] = r?.ok ? [...(r.assignments || []), ...sheets] : 'error';
+      }, () => { if (gen === S_STATE.allGen) S_STATE.allData[id] = 'error'; })
+        .then(() => { if (gen === S_STATE.allGen && S_STATE.subTab === 'allclasses') renderMain(); });
+    }
+  }
+
   function renderActiveSubTabHTML() {
     switch (S_STATE.subTab) {
       case 'assignments': return renderAssignmentsSubTabHTML();
       case 'worksheets': return renderWorksheetsSubTabHTML();
-      case 'allclasses': return window.HWT_ASGN.allClassesHTML({
+      case 'allclasses': ensureAllClassData(); return window.HWT_ASGN.allClassesHTML({
         classes: S_STATE.classes, open: S_STATE.allOpen, data: S_STATE.allData, selectedId: S_STATE.selectedClassId,
         escHtml, typeLabel, formatDateTimeShort,
       });
@@ -1455,6 +1505,7 @@
   };
   // Which choice the dropdown shows: whichever sort the roster already matches, otherwise "my own order".
   function studentOrderMode() {
+    if (S_STATE.orderCustom && S_STATE.orderCustom === S_STATE.selectedClassId) return 'custom';
     const ids = movableStudents().map(s => s.id).join();
     for (const k of ['first', 'last']) if (movableStudents().sort(STUDENT_SORTS[k]).map(s => s.id).join() === ids) return k;
     return 'custom';
@@ -1462,13 +1513,22 @@
   async function saveStudentOrder(list) {
     if (S_STATE.orderSaving) return;   // one save at a time, so quick clicks can't cross each other
     S_STATE.orderSaving = true;
+    const before = S_STATE.students;   // what was on screen, to put back if the save doesn't go through
     try {
       const rest = S_STATE.students.filter(s => !list.includes(s));
       S_STATE.students = [...rest.filter(s => s.isTest), ...list, ...rest.filter(s => !s.isTest)];
       renderAll();
-      const saved = await API().reorderStudents(S_STATE.selectedClassId, list.map(s => s.id));
-      if (!saved?.ok) showToast(saved?.error || 'Could not save the new order.');
-      await loadClassDetails(S_STATE.selectedClassId);
+      let saved = null;
+      try { saved = await API().reorderStudents(S_STATE.selectedClassId, list.map(s => s.id)); } catch { /* offline: handled below */ }
+      if (!saved?.ok) {
+        // Not saved (offline or a server error): keep the roster the teacher was looking at, in its old order,
+        // instead of reloading it (a failed reload would leave an empty list).
+        S_STATE.students = before;
+        showToast(saved?.error || 'Could not save the new order. Check your connection and try again.');
+      } else {
+        await loadClassDetails(S_STATE.selectedClassId);
+        if (!S_STATE.students.length && list.length) S_STATE.students = before;   // the reload itself failed: keep the list
+      }
     } finally {
       S_STATE.orderSaving = false;
       renderAll();
@@ -1487,6 +1547,7 @@
     if (from < 0 || !list.some(s => s.id === toId)) return;
     const [moved] = list.splice(from, 1);
     list.splice(list.findIndex(s => s.id === toId) + (after ? 1 : 0), 0, moved);
+    if (list.every((s, i) => s.id === movableStudents()[i].id)) return;   // dropped back where it was: nothing to save
     await saveStudentOrder(list);
   }
   async function stepStudent(id, dir) {
@@ -1583,7 +1644,8 @@
     const sheets = (S_STATE.worksheets || [])
       .filter(w => S_STATE.showArchivedAssignments || !w.archivedAt)
       .map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
-    return [...(S_STATE.assignments || []), ...sheets];
+    // Newest first across both kinds (the server sorts each kind this way), so worksheets don't all sink to the bottom.
+    return [...(S_STATE.assignments || []), ...sheets].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   }
 
   function renderAssignmentsSubTabHTML() {
@@ -1608,7 +1670,7 @@
           students: Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [],
           escHtml, typeLabel, formatDateTimeShort, cellNeedsReview,
           menuHTML: a => a.isWs
-            ? `<button type="button" class="btn small" data-hwt="ws-results" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Results</button>`
+            ? `<button type="button" class="btn small" data-hwt="ws-results" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Results</button>${window.HWT_WS?.menuHTML ? window.HWT_WS.menuHTML(a, { escHtml, writable, online }) : ''}`
             : renderAsgnMenuHTML(a, writable, online),
         }) : `
           <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
@@ -1747,6 +1809,8 @@
     const focusedAsgn = S_STATE.gbFilter.assignmentId
       ? (gb.assignments || []).find(a => a.id === S_STATE.gbFilter.assignmentId)
       : null;
+    // The grid doesn't list archived assignments: a focus on one would hide every column and the way back out.
+    if (S_STATE.gbFilter.assignmentId && !focusedAsgn) S_STATE.gbFilter.assignmentId = '';
     const reviewQueue = getReviewQueueItems();
 
     return `
@@ -2826,7 +2890,10 @@
         renderAll();
         break;
       case 'sort-students':
+        // "My own order" changes nothing by itself (drag the ⋮⋮ handles); it just stays selected for this class.
+        S_STATE.orderCustom = t.value === 'custom' ? S_STATE.selectedClassId : '';
         if (STUDENT_SORTS[t.value]) await saveStudentOrder(movableStudents().sort(STUDENT_SORTS[t.value]));
+        else renderAll();
         break;
       case 'toggle-archived-students':
         S_STATE.showArchivedStudents = !!t.checked;
@@ -2839,8 +2906,13 @@
       case 'toggle-archived-assignments':
         S_STATE.showArchivedAssignments = !!t.checked;
         if (S_STATE.selectedClassId) {
-          const res = await api.listAssignments(S_STATE.selectedClassId, S_STATE.showArchivedAssignments);
+          // Worksheets are in the same list, so they follow the same switch.
+          const [res, ws] = await Promise.all([
+            api.listAssignments(S_STATE.selectedClassId, S_STATE.showArchivedAssignments),
+            Promise.resolve(api.listWorksheets?.(S_STATE.selectedClassId, S_STATE.showArchivedAssignments)).catch(() => null),
+          ]);
           if (res?.ok) S_STATE.assignments = res.assignments || [];
+          if (ws?.ok && Array.isArray(ws.worksheets)) S_STATE.worksheets = ws.worksheets;
         }
         renderAll();
         break;
@@ -2913,6 +2985,7 @@
       case 'select-class-dropdown':
         S_STATE.selectedClassId = t.value;
         S_STATE.gbFilter.assignmentId = '';
+        S_STATE.gbFilter.part = '';   // another class has other parts
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
         break;
@@ -3188,6 +3261,7 @@
       case 'select-class':
         S_STATE.selectedClassId = btn.dataset.id || '';
         S_STATE.gbFilter.assignmentId = '';
+        S_STATE.gbFilter.part = '';   // another class has other parts
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
         break;
@@ -3450,23 +3524,20 @@
         renderMain();
         break;
       case 'allclass-toggle': {
-        // Closed by default. The first time a class opens, fetch its assignments (the current class already has them).
+        // Closed by default. Opening a class fetches its assignments (see ensureAllClassData, which also
+        // refetches any open class after the data was cleared by an edit).
         const id = btn.dataset.id;
-        if (S_STATE.allOpen.has(id)) { S_STATE.allOpen.delete(id); renderMain(); break; }
-        S_STATE.allOpen.add(id);
-        if (id === S_STATE.selectedClassId) S_STATE.allData[id] = assignmentListItems();
+        if (S_STATE.allOpen.has(id)) S_STATE.allOpen.delete(id); else S_STATE.allOpen.add(id);
         renderMain();
-        if (S_STATE.allData[id] === undefined) {
-          S_STATE.allData[id] = null;
-          const [r, ws] = await Promise.all([api.listAssignments(id, false), api.listWorksheets(id, false)]);
-          const sheets = (ws?.ok ? ws.worksheets || [] : []).map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
-          S_STATE.allData[id] = [...(r?.ok ? (r.assignments || []) : []), ...sheets];
-          if (S_STATE.subTab === 'allclasses') renderMain();
-        }
         break;
       }
+      case 'allclass-retry':
+        delete S_STATE.allData[btn.dataset.id];
+        renderMain();
+        break;
       case 'allclass-open':
         // Jump to that class with the assignment already chosen.
+        if (btn.dataset.cls && btn.dataset.cls !== S_STATE.selectedClassId) S_STATE.gbFilter.part = '';
         S_STATE.selectedClassId = btn.dataset.cls || S_STATE.selectedClassId;
         S_STATE.asgnSel = btn.dataset.id || '';
         S_STATE.asgnOpen = true;
@@ -3930,6 +4001,11 @@
     S_STATE.students = [];
     S_STATE.assignments = [];
     S_STATE.practiceTracks = [];
+    S_STATE.worksheets = [];
+    S_STATE.wsDrafts = null;
+    S_STATE.wsDraftsLoading = false;
+    S_STATE.allOpen = new Set();
+    clearAllClassData();
     S_STATE.gradebook = null;
     S_STATE.activity = null;
     S_STATE.activityError = '';

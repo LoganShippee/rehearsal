@@ -449,6 +449,26 @@
 .hwt-guest-cap { display: flex; align-items: center; gap: 8px; }
 .hwt-guest-cap input { width: 5.5em; }
 
+/* New devices: the Ask me / Open switch, devices waiting for approval, and approved ones (hw-teacher-devices.js) */
+.hwt-devices {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--e-line);
+}
+.hwt-devices:empty { display: none; }
+.hwt-devices label { display: flex; align-items: center; gap: 8px; }
+.hwt-dev-wait { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--e-soft); border: 1px solid var(--e-line); border-radius: 10px; }
+.hwt-dev-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.hwt-dev-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 8px; }
+.hwt-dev-row .row { display: flex; gap: 6px; }
+.hwt-dev-approved summary { cursor: pointer; color: var(--e-muted); padding: 2px 0; }
+.hwt-dev-approved summary:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; border-radius: 4px; }
+.hwt-dev-approved .hwt-dev-list { margin-top: 6px; }
+.hwt-dev-error { color: var(--hwt-warn-fg); }
+
 /* When students can play games: same row look, with day toggles and times under it */
 .hwt-games-times { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .hwt-games-days { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1513,7 +1533,7 @@
 /* Pages that live inside a tab (Grades under Assignments, Leaderboard under Activity) */
 .hwt-views { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 12px; background: var(--e-soft); border-radius: 10px; }
 .hwt-view { padding: 6px 14px; font-size: 13px; color: var(--e-muted); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
-.hwt-view.on { color: var(--e-text); background: var(--e-card, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.hwt-view.on { color: var(--e-text); background: var(--e-panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .hwt-view:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
 
 /* Roster drag handle: the row fades while moving and a blue line shows where it will land */
@@ -1569,7 +1589,7 @@
 .hwt-allc-head:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; border-radius: 10px; }
 .hwt-allc-caret { width: 14px; color: var(--e-muted); }
 .hwt-allc-body { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 8px; }
-.hwt-allc-body .hwt-arow { background: var(--bg); }
+.hwt-allc-body .hwt-arow { background: var(--e-panel); }
 .hwt-gb-back { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 @media (max-width: 900px) {
   .hwt-asplit { grid-template-columns: 1fr; }

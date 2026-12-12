@@ -44,6 +44,22 @@
     return m;
   }
 
+  // The "⋯" actions for one assigned worksheet; shared by the Worksheets tab and the Assignments detail pane.
+  function menuHTML(w, c) {
+    const e = c.escHtml, live = w.published !== false && !w.archivedAt;
+    return `<details class="hwt-more">
+            <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
+            <div class="hwt-more-menu">
+              ${live ? `<button type="button" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
+              <button type="button" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
+              <button type="button" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
+              <button type="button" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
+              <button type="button" data-hwt="${w.archivedAt ? 'ws-restore' : 'ws-archive'}" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>${w.archivedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" class="danger" data-hwt="ws-delete" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Delete</button>
+            </div>
+          </details>`;
+  }
+
   function cardHTML(list, c) {
     const e = c.escHtml;
     const SHOW = { after_try: 'answers after every try', marks: 'right/wrong after every try', last_try: 'answers after the last try', due: 'answers after the due date', never: 'answers never shown' };
@@ -55,7 +71,6 @@
       const doneN = c.rosterCount ? Math.min(w.studentsDone || 0, c.rosterCount) : (w.studentsDone || 0);
       const pct = c.rosterCount > 0 ? Math.min(100, Math.round((doneN / c.rosterCount) * 100)) : 0;
       const avg = w.studentsDone ? ` · Avg ${w.avgPct}%${w.lateCount ? ` · ${w.lateCount} late` : ''}` : '';
-      const live = w.published !== false && !w.archivedAt;
       const extra = [SHOW[w.showAnswers], w.latePolicy === 'lock' ? 'closes at the due date' : '', w.published === false ? 'hidden from students' : ''].filter(Boolean).join(' · ');
       const meta = [due, tries, w.perStudent ? 'Own questions each' : 'Same for everyone', extra].filter(Boolean).join(' · ');
       return `<div class="hwt-asgn-card hwt-ws-row">
@@ -67,17 +82,7 @@
             </div>
             <div class="small muted">${e(meta)}</div>
           </div>
-          <details class="hwt-more">
-            <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
-            <div class="hwt-more-menu">
-              ${live ? `<button type="button" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
-              <button type="button" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
-              <button type="button" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
-              <button type="button" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
-              <button type="button" data-hwt="${w.archivedAt ? 'ws-restore' : 'ws-archive'}" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>${w.archivedAt ? 'Restore' : 'Archive'}</button>
-              <button type="button" class="danger" data-hwt="ws-delete" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Delete</button>
-            </div>
-          </details>
+          ${menuHTML(w, c)}
         </div>
         <div class="hwt-prog-row">
           <div class="hwt-prog-bar"><i style="width:${pct}%"></i></div>
@@ -220,5 +225,5 @@
     }
   }
 
-  window.HWT_WS = { cardHTML, tabHTML, loadDrafts, act };
+  window.HWT_WS = { cardHTML, tabHTML, menuHTML, loadDrafts, act };
 })();

@@ -1688,7 +1688,7 @@ function hwOpenRhythmRush() {
       const d = ev.data;
       if (!d || d.type !== 'rd-prog-save' || !d.prog) return;
       const sid = d.studentId || HW_STATE.session?.student?.id;
-      if (!sid) return;
+      if (!sid || sid !== HW_STATE.session?.student?.id) return;   // a late message from a game left open by someone else
       HW_PROGRESS.save('rhythm_rush', sid, HW_PROGRESS.keys.rhythm_rush.local(sid), d.prog);
     });
   }

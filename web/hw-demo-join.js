@@ -19,8 +19,12 @@
   }
   function save(st) { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { } }
 
+  // Same rule as the server: "Maya Rivera" or "Rivera, Maya" -> "Maya R."
   const shortName = full => {
-    const p = String(full || '').trim().split(/\s+/).filter(Boolean);
+    let s = String(full || '').replace(/\s+/g, ' ').trim();
+    const comma = s.indexOf(',');
+    if (comma > 0) s = `${s.slice(comma + 1).trim()} ${s.slice(0, comma).trim()}`;
+    const p = s.split(' ').filter(Boolean);
     return p.length < 2 ? (p[0] || 'Student') : `${p[0]} ${p[p.length - 1][0].toUpperCase()}.`;
   };
   const roster = (db, onlyUnclaimed) => db.students
@@ -33,11 +37,11 @@
   }
 
   // Same rule as the server: approved devices walk in, open classes approve at once, otherwise wait.
-  function admit(st, student, deviceKey) {
+  function admit(st, student, deviceKey, classId) {
     let d = st.devices.find(x => x.studentId === student.id && x.deviceKey === deviceKey);
     if (d?.status === 'revoked') return 'denied';
     if (!d) {
-      d = { studentId: student.id, deviceKey, name: student.displayName, status: 'pending', firstSeenAt: Date.now() };
+      d = { studentId: student.id, classId, deviceKey, name: student.displayName, status: 'pending', firstSeenAt: Date.now() };
       st.devices.push(d);
     }
     if (d.status === 'pending' && st.joinMode === 'open') d.status = 'approved';
@@ -74,7 +78,7 @@
       if (bad) return bad;
       const stu = ctx.db.students.find(s => s.id === studentId);
       if (!stu) return ctx.demoErr(404, 'STUDENT_NOT_FOUND', 'That name isn’t on the list any more. Pick again or ask your teacher.');
-      const status = admit(load(), stu, String(deviceId).slice(0, 16));
+      const status = admit(load(), stu, String(deviceId).slice(0, 16), ctx.db.cls.id);
       if (status === 'pending') return { ok: true, pending: true };
       return denied(ctx, status) || session(ctx, stu, 'code', 'roster');
     },
@@ -101,7 +105,7 @@
       } else if (!stu) {
         const pick = db.students.find(s => s.id === studentId && !s.googleSub);
         if (!pick) return ctx.demoErr(409, 'STUDENT_TAKEN', 'That name was already taken or isn’t on the list. Pick again or ask your teacher.');
-        const status = admit(load(), pick, String(deviceId).slice(0, 16));
+        const status = admit(load(), pick, String(deviceId).slice(0, 16), db.cls.id);
         if (status === 'pending') return { ok: true, pending: true };
         const no = denied(ctx, status);
         if (no) return no;
@@ -113,14 +117,16 @@
   };
 
   const teacher = {
-    list() {
+    // Only this class's devices (older saved ones with no class are shown everywhere, as before).
+    list(classId) {
       const st = load();
+      const mine = d => !classId || !d.classId || d.classId === classId;
       const item = d => ({ studentId: d.studentId, deviceKey: d.deviceKey, name: d.name, firstSeenAt: d.firstSeenAt, lastSeenAt: d.lastSeenAt });
       return {
         ok: true,
         joinMode: st.joinMode,
-        pending: st.devices.filter(d => d.status === 'pending').map(item),
-        approved: st.devices.filter(d => d.status === 'approved').map(item),
+        pending: st.devices.filter(d => mine(d) && d.status === 'pending').map(item),
+        approved: st.devices.filter(d => mine(d) && d.status === 'approved').map(item),
       };
     },
     decide({ studentId, deviceKey, action }) {

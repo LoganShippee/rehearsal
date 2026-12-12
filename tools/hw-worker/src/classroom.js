@@ -126,6 +126,12 @@ export async function handleClassroomPlace(request, env, auth, classId) {
     await env.DB.prepare('UPDATE classroom_items SET placed = 0, updated_at = ? WHERE id = ?').bind(now, id).run();
   } else {
     const x = clamp01(Number(body.data.x)), y = clamp01(Number(body.data.y));
+    // Moving an item already in the room is always fine; bringing one out of storage needs a free spot.
+    const placedNow = await env.DB.prepare('SELECT placed FROM classroom_items WHERE id = ?').bind(id).first();
+    if (!Number(placedNow?.placed || 0)) {
+      const inRoom = await env.DB.prepare('SELECT COUNT(*) AS n FROM classroom_items WHERE class_id = ? AND placed = 1').bind(classId).first();
+      if (Number(inRoom?.n || 0) >= MAX_ITEMS_OWNED) return errResponse('Your classroom is full. Remove something first.', 400, 'CLASSROOM_FULL', request, env);
+    }
     await env.DB.prepare('UPDATE classroom_items SET placed = 1, x = ?, y = ?, updated_at = ? WHERE id = ?')
       .bind(x, y, now, id).run();
   }

@@ -71,15 +71,20 @@
     delete pending[id];
     clearTimeout(timers[id]);
     delete timers[id];
-    const data = await request('PUT', p.kind, p.studentId, readLocal(p.localKey) || p.stamped, p.tok, keepalive);
-    if (data?.progress) writeLocal(p.localKey, data.progress);
+    const sent = readLocal(p.localKey) || p.stamped;
+    const data = await request('PUT', p.kind, p.studentId, sent, p.tok, keepalive);
+    // A newer save made while this was uploading must not be replaced by the older merged reply.
+    const now = readLocal(p.localKey);
+    if (data?.progress && !(now && Number(now.savedAt) > Number(sent.savedAt))) writeLocal(p.localKey, data.progress);
   }
   function save(kind, studentId, localKey, progress) {
     const stamped = { ...progress, savedAt: Date.now() };
     writeLocal(localKey, stamped);
     const id = kind + ':' + studentId;
     clearTimeout(timers[id]);
-    pending[id] = { kind, studentId, localKey, stamped, tok: window.HW_API.getToken() };
+    const tok = window.HW_API.getToken();
+    if (!tok && !window.HW_API.isDemoMode()) { delete pending[id]; return stamped; }   // not signed in: keep it on this device only
+    pending[id] = { kind, studentId, localKey, stamped, tok };
     timers[id] = setTimeout(() => send(id), SAVE_DELAY_MS);
     return stamped;
   }

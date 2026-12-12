@@ -48,7 +48,12 @@
     const review = rows.filter(r => r.s.rank === 0).length;
     const missing = rows.filter(r => r.s.rank === 1).length;
     const done = rows.length - missing;
-    const policy = a.gradePolicy === 'last' ? 'last try counts' : 'best try counts';
+    // Before the due date, someone who hasn't turned it in yet isn't "missing" (the rows say "Not turned in").
+    const overdue = !!a.dueAt && Number(a.dueAt) < Date.now();
+    // The gradebook leaves archived assignments out, so there are no per-student rows to show for them.
+    const archived = !!a.archivedAt;
+    const turnedCount = Math.min(rows.length || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
+    const policy = ({ last: 'last try counts', avg: 'average of all tries counts' })[a.gradePolicy] || 'best try counts';
     const tries = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : policy;
     return `<section class="hwt-adetail card">
       <div class="hwt-adetail-head">
@@ -62,12 +67,14 @@
       </div>
       ${a.instructions ? `<p class="small muted" style="margin:8px 0 0">${e(a.instructions)}</p>` : ''}
       <div class="hwt-adetail-stats">
-        <span><b>${done}</b> of ${rows.length} turned in</span>
-        ${missing ? `<span><b>${missing}</b> missing</span>` : ''}
-        ${review ? `<span><b>${review}</b> to grade</span>` : ''}
+        ${archived
+          ? `<span><b>${turnedCount}</b> of ${rows.length} turned in</span>`
+          : `<span><b>${done}</b> of ${rows.length} turned in</span>
+        ${missing ? `<span><b>${missing}</b> ${overdue ? 'missing' : 'not turned in yet'}</span>` : ''}
+        ${review ? `<span><b>${review}</b> to grade</span>` : ''}`}
         ${a.avgPct != null ? `<span>Average <b>${num(a.avgPct)}%</b></span>` : ''}
       </div>
-      <table class="hwt-adetail-tbl">
+      ${archived ? `<p class="small muted" style="margin:10px 0 0">This assignment is archived, so the class grid doesn't list it. Restore it from the ⋯ menu to see who has turned it in.</p>` : `<table class="hwt-adetail-tbl">
         <tbody>${rows.map(({ st, s }) => `<tr>
           <td><b>${e(st.displayName)}</b>${st.part ? ` <span class="small muted">${e(st.part)}</span>` : ''}</td>
           <td><span class="hwt-astatus ${s.cls}">${e(s.label)}</span></td>
@@ -75,7 +82,7 @@
           <td style="text-align:right">${s.open ? `<button type="button" class="btn small" data-hwt="${a.isWs ? 'ws-student' : 'open-sub'}" ${a.isWs ? `data-id="${e(a.id)}"` : `data-asgn="${e(a.id)}"`} data-stu="${e(st.id)}">Open</button>` : ''}</td>
         </tr>`).join('')}</tbody>
       </table>
-      <div class="row" style="margin-top:10px"><button type="button" class="btn small" data-hwt="review-asgn" data-id="${e(a.id)}">Open in the whole-class grid</button></div>
+      <div class="row" style="margin-top:10px"><button type="button" class="btn small" data-hwt="review-asgn" data-id="${e(a.id)}">Open in the whole-class grid</button></div>`}
     </section>`;
   }
 
@@ -98,7 +105,11 @@
       const isOpen = c.open.has(cl.id);
       const list = c.data[cl.id];
       const roster = Number(cl.studentCount || 0);
-      const body = !isOpen ? '' : (list === undefined || list === null
+      // Recordings and worksheets both count; once the list is fetched, its length is the truest number.
+      const count = Array.isArray(list) ? list.length : Number(cl.assignmentCount || 0) + Number(cl.worksheetCount || 0);
+      const body = !isOpen ? '' : (list === 'error'
+        ? `<div class="small" style="padding:10px 14px">Could not load this class's assignments. <button type="button" class="btn small" data-hwt="allclass-retry" data-id="${e(cl.id)}">Try again</button></div>`
+        : list === undefined || list === null
         ? '<div class="muted small" style="padding:10px 14px">Loading…</div>'
         : (list.length ? list.map(a => {
           const turned = Math.min(roster || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
@@ -113,7 +124,7 @@
         <button type="button" class="hwt-allc-head" data-hwt="allclass-toggle" data-id="${e(cl.id)}" aria-expanded="${isOpen}">
           <span class="hwt-allc-caret" aria-hidden="true">${isOpen ? '▾' : '▸'}</span>
           <span class="grow"><b>${e(cl.name)}</b>${cl.id === c.selectedId ? ' <span class="hwt-pill info">Current</span>' : ''}</span>
-          <span class="small muted">${Number(cl.assignmentCount || 0)} assignment${Number(cl.assignmentCount || 0) === 1 ? '' : 's'} · ${roster} student${roster === 1 ? '' : 's'}</span>
+          <span class="small muted">${count} assignment${count === 1 ? '' : 's'} · ${roster} student${roster === 1 ? '' : 's'}</span>
         </button>
         ${isOpen ? `<div class="hwt-allc-body">${body}</div>` : ''}
       </div>`;
