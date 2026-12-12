@@ -136,7 +136,23 @@ WS.draw = (el, nt, o = {}) => {
         const voice = new VF.Voice({ num_beats: beats * 4, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
         // In 3/8, 6/8, 9/8 and 12/8 the beat is a dotted quarter, so eighths beam in threes, not pairs (VexFlow's default).
         const compound = /^(3|6|9|12)\/8$/.test(nt.time || '');
-        const beams = durs ? VF.Beam.generateBeams(notes, Object.assign(rhythm ? { stem_direction: 1 } : {}, compound ? { groups: [new VF.Fraction(3, 8)] } : {})) : [];
+        // Beams join only the eighths and sixteenths inside one beat, counted from the start of the bar, so the beat
+        // always shows (beat preservation). VexFlow's own grouping loses count after a dotted note and beams across beats.
+        const beams = [];
+        if (durs) {
+          const beat = compound ? 1.5 : 1;
+          let at = 0, run = [], runBeat = -1;
+          // (Pitched notes let the beam pick one stem direction for the group, as VexFlow's grouping did.)
+          const close = () => { if (run.length > 1) beams.push(new VF.Beam(run, !rhythm)); run = []; };
+          m.ms.forEach((i, k) => {
+            const d = durs[i] || 'w', len = WS.durBeats(d), b = Math.floor(at / beat + 1e-6);
+            const short = !d.includes('r') && /^(8|16)/.test(d) && Math.floor((at + len) / beat - 1e-6) === b;
+            if (!short || b !== runBeat) close();
+            if (short) { run.push(notes[k]); runBeat = b; }
+            at += len;
+          });
+          close();
+        }
         // Attach per-note articulations after beaming so stem direction (beamed or unbeamed) is final.
         m.ms.forEach((idx, k) => {
           const info = rendered[idx];

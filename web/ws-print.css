@@ -81,8 +81,8 @@
 /* The X on a lesson picture (editing view only) and the box a lesson's words are typed into */
 .wsp-paper .ws-lesson figure { position: relative; }
 .wsp-paper .picked { outline: 2px solid #3b6cf6; outline-offset: 3px; border-radius: 4px; }
-.wsp-xdel { position: absolute; top: 2px; right: 2px; z-index: 2; display: none; width: 22px; height: 22px; padding: 0; border: 1px solid #c4cad8; border-radius: 50%; background: #fff; color: #222; font: 12px/1 -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
-.wsp-paper .ws-lesson figure:hover .wsp-xdel { display: block; }
+.wsp-xdel { position: absolute; top: 2px; right: 2px; z-index: 2; opacity: .55; width: 22px; height: 22px; padding: 0; border: 1px solid #c4cad8; border-radius: 50%; background: #fff; color: #222; font: 12px/1 -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.wsp-paper .ws-lesson figure:hover .wsp-xdel { opacity: 1; }   /* always shown (faint), since the picture can sit far from the box's right edge */
 .wsp-xdel:hover { background: #fde8e8; color: #b42318; }
 .wsp-lt { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.35; padding: 4px 6px; border: 1px solid #9aa7c7; border-radius: 4px; background: #fff; color: #000; }
 .wsp-tools > button { white-space: nowrap; min-width: 26px; }

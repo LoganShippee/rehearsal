@@ -25,7 +25,8 @@ WS.print = (() => {
 
   // ---------- the teacher's layout: { cols, space, size, fit, order: [question number from 0, or a text box's
   // key 't1'], width: { n: 'wide'|'half' }, brk: [n], fs: { n: size step }, texts: { t1: 'words' }, restart: [n],
-  // cont: [n] (keep counting after a Learn it box), lx: { l3: { text, hide: [picture #] } } (a lesson box's own words and pictures) }
+  // cont: [n] (keep counting after a Learn it box) }. Only how the paper looks lives here: a lesson's words and
+  // pictures belong to the lesson part, so changing them on the paper changes them online too (o.onContent).
   // Question numbers are positions in the sheet, so one layout fits both versions and survives a new set.
   // Anything that no longer fits (a question removed) is dropped, and new questions go at the end.
   // Text boxes (directions, a section heading) are the teacher's own words placed among the questions.
@@ -44,17 +45,25 @@ WS.print = (() => {
       size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
       restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
       cont: [...new Set((L.cont || []).filter(k => Number.isInteger(k) && ok(k)))],
-      lx: lessonEdits(L.lx),
       ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false, mc: L.mc !== false };
   }
-  // The lesson edits kept in a layout: only a lesson's text (as long as a lesson may be) and which pictures are out.
-  function lessonEdits(lx) {
-    const out = {};
-    Object.keys(lx || {}).filter(k => /^l(?:t)?\d+$/.test(k)).slice(0, 60).forEach(k => {
-      const e = lx[k] || {}, o = {};
-      if (typeof e.text === 'string') o.text = e.text.slice(0, 1500);
-      if (Array.isArray(e.hide)) o.hide = [...new Set(e.hide.filter(i => Number.isInteger(i) && i >= 0 && i < 3))];
-      if (o.text !== undefined || (o.hide && o.hide.length)) out[k] = o;
+  // Older drafts kept a lesson's reworded text and removed pictures in the print layout (layout.lx), so those
+  // showed on paper only. This turns them into changes to the lesson parts themselves: [{ id, text }] and
+  // [{ id, drop: [picture #] }]. (A picture number there counted every picture in the box, across its lessons.)
+  function oldLessonEdits(sheet, layout) {
+    const lx = layout && layout.lx; if (!lx || typeof lx !== 'object') return [];
+    const first = WS.expand(sheet, 'print-A'), tail = trailingLessons(sheet), out = [];
+    Object.keys(lx).forEach(k => {
+      const m = /^l(t?)(\d+)$/.exec(k), e = lx[k] || {};
+      const lead = !m ? null : m[1] ? (tail[m[2]] ? [tail[m[2]]] : null) : first[m[2]] && first[m[2]].lead;
+      if (!lead || !lead[0]) return;
+      if (typeof e.text === 'string' && e.text.trim()) out.push({ id: lead[0].id, text: e.text.slice(0, 1500) });
+      let base = 0;
+      lead.forEach(l => {
+        const n = (l.examples || []).length, drop = (Array.isArray(e.hide) ? e.hide : []).filter(i => Number.isInteger(i) && i >= base && i < base + n).map(i => i - base);
+        if (drop.length) out.push({ id: l.id, drop });
+        base += n;
+      });
     });
     return out;
   }
@@ -73,9 +82,15 @@ WS.print = (() => {
   // Text size for the whole sheet, and one question's size next to it (as a step, so it follows the sheet's size).
   const SIZE = { small: ['Small', '10pt'], normal: ['Normal', '12pt'], large: ['Large', '14pt'], huge: ['Extra large', '17pt'] };
   const STEP = { '-2': '75%', '-1': '87%', 1: '115%', 2: '135%', 3: '160%' };
-  // Short questions (a few notes, short answers) sit side by side unless the teacher says otherwise.
-  const autoWide = q => (q.notation && (q.notation.notes || []).length > 3) || String(q.prompt).length > 60 || (q.options || []).join('').length > 24;
-  const isWide = (q, k, L) => L.cols === 1 || (L.width[k] ? L.width[k] === 'wide' : L.fit === 'auto' ? autoWide(q) : L.fit === 'wide');
+  // Short questions (a few notes, short answers) sit side by side unless the teacher says otherwise. What counts
+  // as short follows how much fits across one column at the sheet's text size: the limits below are for two
+  // columns at 12pt, and every other size and column count scales them (3 columns at Extra large is about half).
+  const across = L => (720 - 24 * (L.cols - 1)) / L.cols / (parseFloat(SIZE[L.size][1]) * 4 / 3) / 21.75;
+  const autoWide = (q, L) => {
+    const c = across(L);
+    return (q.notation && (q.notation.notes || []).length > Math.max(1, Math.round(3 * c))) || String(q.prompt).length > 60 * c || (q.options || []).join('').length > 24 * c;
+  };
+  const isWide = (q, k, L) => L.cols === 1 || (L.width[k] ? L.width[k] === 'wide' : L.fit === 'auto' ? autoWide(q, L) : L.fit === 'wide');
 
   // The buttons a question or text box shows when pointed at: the quick ones in a row, the rest in a ⋯ menu
   // so the row stays short. at = its place among everything on the sheet.
@@ -85,7 +100,8 @@ WS.print = (() => {
       (at ? b('brk', L.brk.includes(k) ? 'No new page here' : 'Start a new page here') : '') +
       (at && !isText(k) ? b('restart', (lead ? !L.cont.includes(k) : L.restart.includes(k)) ? 'Keep counting from before' : 'Restart numbers at 1 here') : '') +
       (isText(k) ? b('del-text', 'Remove this text') : b('add-text', 'Add text above'));
-    return '<span class="wsp-tools">' + b('up', '↑', at > 0, 'Move earlier') + b('down', '↓', at < count - 1, 'Move later') +
+    // Edit opens the question's part in the editor: its words belong to the worksheet, not to this paper.
+    return '<span class="wsp-tools">' + (isText(k) ? '' : b('edit-q', 'Edit', true, 'Change this question (on paper and online)')) + b('up', '↑', at > 0, 'Move earlier') + b('down', '↓', at < count - 1, 'Move later') +
       b('smaller', 'A−', !!STEP[step - 1] || step === 1, 'Smaller text') + b('bigger', 'A+', !!STEP[step + 1] || step === -1, 'Bigger text') +
       b('more', '⋯', true, 'More choices') + `<span class="wsp-more" hidden>${more}</span></span>`;
   }
@@ -94,20 +110,20 @@ WS.print = (() => {
   const trailingLessons = sheet => (WS.trailingLessons ? WS.trailingLessons(sheet) : []);
   const lessonToolsHTML = (lk, L) => {
     const lstep = Number(L.fs[lk] || 0);
-    return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1], ['edit', 'Edit text', 'Change the words in this lesson', true]]
+    return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1], ['edit', 'Edit text', 'Change the words in this lesson (on paper and online)', true]]
       .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
   };
-  // The teacher's own changes to one lesson box: reworded text, and pictures taken out (L.lx[lk] = { text, hide: [example #] }).
-  const lessonWords = (lead, lk, L) => { const t = L.lx[lk] && L.lx[lk].text; return t === undefined ? lead : lead.map(l => Object.assign({}, l, { text: t })); };
-  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}" data-raw="${esc((lead[0] && lead[0].text) || '')}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lessonWords(lead, lk, L), key, 'ws-lesson')}</li>`;
-  // Takes out the pictures the teacher removed (after they are drawn, so the rest keep their places), and in the
-  // editing view gives each remaining one an X.
-  function lessonPictures(area, L, edit) {
+  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson')}</li>`;
+  // In the editing view each lesson in a box learns which lesson part it is (and its words, for Edit text), and
+  // each of its pictures gets an X. Both change the lesson part itself (o.onContent), so online matches paper.
+  function lessonTools(area, sets, tail) {
     area.querySelectorAll('.wsp-lesson').forEach(li => {
-      const lk = li.dataset.lkBox, hide = (L.lx[lk] && L.lx[lk].hide) || [];
-      li.querySelectorAll('.ws-lesson-exs > figure').forEach((fig, xi) => {
-        if (hide.includes(xi)) { fig.remove(); return; }
-        if (edit) fig.insertAdjacentHTML('afterbegin', `<button type="button" class="wsp-xdel" data-lk="${lk}" data-xi="${xi}" aria-label="Remove this picture" title="Remove this picture">✕</button>`);
+      const lk = li.dataset.lkBox, lead = lk.startsWith('lt') ? [tail[Number(lk.slice(2))]] : (sets[0][Number(lk.slice(1))] || {}).lead || [];
+      li.querySelectorAll(':scope > .ws-lesson').forEach((box, i) => {
+        const l = lead[i]; if (!l || !l.id) return;
+        box.dataset.bid = l.id; box.dataset.raw = l.text || '';
+        box.querySelectorAll('.ws-lesson-exs > figure').forEach((fig, xi) => fig.insertAdjacentHTML('afterbegin',
+          `<button type="button" class="wsp-xdel" data-bid="${esc(l.id)}" data-xi="${xi}" aria-label="Remove this picture (on paper and online)" title="Remove this picture (on paper and online)">✕</button>`));
       });
     });
   }
@@ -182,7 +198,8 @@ WS.print = (() => {
       if (k && k.startsWith('t')) { const tl = tail[Number(k.slice(1))]; return tl ? [tl] : null; }
       return sets[v] && sets[v][k] && sets[v][k].lead;
     }, 620);
-    lessonPictures(area, L, o.edit);
+    if (o.edit && o.onContent) lessonTools(area, sets, tail);
+    else area.querySelectorAll('[data-l="edit-q"], [data-ll="edit"]').forEach(b => b.remove());   // nowhere to make the change
     area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, LESSON_SCALE));   // pictures in a lesson print smaller, so a lesson leaves room for questions
     paginate(area);
   }
@@ -194,18 +211,79 @@ WS.print = (() => {
   function paginate(area) {
     area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => { let p = page; while (p) p = overflow(p); });
   }
+  // A lesson only moves to the next page whole if that leaves less than this much of the page empty;
+  // otherwise it is split, and the rest goes on at the top of the next page.
+  const SPLIT_ROOM = 220;
   function overflow(page) {
     const ol = page.querySelector('.wsp-qs'), lis = ol ? [...ol.children] : [];
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
-    let cut = lis.findIndex((li, i) => i && li.getBoundingClientRect().bottom - top > PAGE_H);
-    if (cut < 1) return null;   // fits (or one question taller than a sheet, which can't be helped)
-    const hitLesson = lis[cut].classList.contains('wsp-lesson');
-    while (cut > 1 && lis[cut - 1].classList.contains('wsp-lesson') && !hitLesson) cut--;   // lessons before a question move to the next page with it
+    const room = li => PAGE_H - (li.getBoundingClientRect().top - top), isLesson = li => li.classList.contains('wsp-lesson');
+    let cut = lis.findIndex(li => li.getBoundingClientRect().bottom - top > PAGE_H);
+    if (cut < 0) return null;   // fits
+    let more = null;   // the part of a split lesson that goes on the next page
+    if (isLesson(lis[cut]) && (cut === 0 || room(lis[cut]) >= SPLIT_ROOM)) more = splitLesson(lis[cut], room(lis[cut]), cut === 0, false);
+    else if (cut > 0 && !isLesson(lis[cut]) && isLesson(lis[cut - 1]) && room(lis[cut - 1]) >= SPLIT_ROOM) {
+      // A long lesson whose first question doesn't fit: the end of the lesson goes over with the question.
+      more = splitLesson(lis[cut - 1], room(lis[cut - 1]), false, true);
+      if (more) cut--;
+    }
+    if (more) { lis[cut].after(more); lis.splice(cut + 1, 0, more); cut++; }
+    else {
+      if (cut < 1) return null;   // one question taller than a sheet, which can't be helped
+      const hitLesson = isLesson(lis[cut]);
+      while (cut > 1 && isLesson(lis[cut - 1]) && !hitLesson) cut--;   // lessons before a question move to the next page with it
+    }
     const next = document.createElement('section'), rest = ol.cloneNode(false);
     next.className = 'wsp-page'; next.appendChild(rest);
     lis.slice(cut).forEach(li => rest.appendChild(li));
     page.after(next);
     return next;
+  }
+  // Splits a lesson box between its lessons or its pictures (never inside its words), keeping what fits in
+  // `room` and returning a new box with the rest, or null if there's nowhere good to split. force: split even
+  // if the first part doesn't fit (a lesson at the top of a page, taller than the page). tail: the whole lesson
+  // fits, but its end should go on with the question after it, so split at the last place that fits.
+  let splits = 0;
+  function splitLesson(li, room, force, tail) {
+    const top = li.getBoundingClientRect().top, cuts = [];
+    li.querySelectorAll(':scope > .ws-lesson').forEach((les, i) => {
+      if (i) cuts.push({ les });
+      // A lesson's first picture can start the next page only if its words stay behind (so no box is left empty).
+      les.querySelectorAll('.ws-lesson-exs > figure').forEach((fig, j) => { if (j || les.querySelector(':scope > p, :scope > ul')) cuts.push({ les, fig }); });
+    });
+    // Where each split point ends: a whole later lesson counts only its words, so if they fit but its pictures
+    // don't, the split falls between its pictures instead of moving all of it.
+    const y = c => {
+      if (c.fig) return c.fig.getBoundingClientRect();
+      const words = [...c.les.querySelectorAll(':scope > :not(.ws-lesson-exs)')].map(x => x.getBoundingClientRect().bottom);
+      return { top: c.les.getBoundingClientRect().top, bottom: Math.max(...words) };
+    };
+    let at = cuts.findIndex(c => y(c).bottom - top > room);
+    if (at < 0) at = tail ? cuts.length - 1 : -1;
+    else if (tail) at = Math.max(0, at - 1);
+    if (at < 0 || (!force && y(cuts[at]).top - top > room)) return null;
+    const { les: from, fig } = cuts[at];
+    const more = li.cloneNode(false);
+    more.removeAttribute('data-lk-box'); more.classList.remove('picked');
+    more.dataset.lkPart = li.dataset.lkBox || li.dataset.lkPart;
+    // Edit text on the first part edits its later parts too. The split number keeps version A's parts apart
+    // from version B's, which have the same lesson key.
+    if (!li.dataset.splitOf) li.dataset.splitOf = String(++splits);
+    more.dataset.splitOf = li.dataset.splitOf;
+    let moving = false;
+    li.querySelectorAll(':scope > .ws-lesson').forEach(les => {
+      if (les === from && !fig) moving = true;
+      if (moving) { more.appendChild(les); return; }
+      if (les !== from) return;
+      // This lesson splits at a picture: that picture and the ones after it go on in a "continued" box.
+      const figs = [...les.querySelectorAll('.ws-lesson-exs > figure')], exs = les.querySelector('.ws-lesson-exs').cloneNode(false), cont = les.cloneNode(false);
+      delete cont.dataset.bid; delete cont.dataset.raw;
+      cont.innerHTML = '<div class="ws-lesson-tag">Learn it (continued)</div>';
+      figs.slice(figs.indexOf(fig)).forEach(f => exs.appendChild(f));
+      cont.appendChild(exs); more.appendChild(cont);
+      moving = true;
+    });
+    return more;
   }
   // VexFlow leaves room above and below the staff for ledger lines; on paper that's just a gap.
   const STAFF_SCALE = 0.75, LESSON_SCALE = 0.62;
@@ -327,11 +405,31 @@ WS.print = (() => {
       else if (p === 'mc') { L.mc = e.target.checked; keep(); }   // off: choice questions print an answer line instead
       else if (p) show();
     };
+    // Edit text: each lesson in the box becomes a box of its words. Leaving them all saves the changed ones to
+    // their lesson parts (moving between two lessons of one box saves nothing yet, so neither box is lost).
+    // A box split across pages (splitLesson) is edited as one: its later parts carry data-lk-part.
+    const editLessons = li => {
+      const parts = [li, ...(li.dataset.splitOf ? paperEl.querySelectorAll(`[data-lk-part][data-split-of="${li.dataset.splitOf}"]`) : [])], tas = () => parts.flatMap(p => [...p.querySelectorAll('.wsp-lt')]);
+      if (tas().length) return;
+      parts.forEach(p => p.querySelectorAll(':scope > .ws-lesson[data-bid]').forEach(les => {
+        les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
+        (les.querySelector(':scope > h3') || les.querySelector('.ws-lesson-tag')).insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" aria-label="Lesson text">${esc(les.dataset.raw || '')}</textarea>`);
+      }));
+      tas()[0]?.focus();
+      const out = e => {
+        if (parts.some(p => p.contains(e.relatedTarget))) return;
+        parts.forEach(p => p.removeEventListener('focusout', out));
+        const changes = tas().map(ta => ({ id: ta.closest('.ws-lesson').dataset.bid, text: ta.value.trim().slice(0, 1500), was: ta.closest('.ws-lesson').dataset.raw || '' }))
+          .filter(c => c.text !== c.was.trim()).map(({ id, text }) => ({ id, text }));
+        if (changes.length) o.onContent(changes); else show();
+      };
+      parts.forEach(p => p.addEventListener('focusout', out));
+    };
     box.onclick = e => {
       if (e.shiftKey) {   // pick or un-pick (the page keeps its place; only the outline changes)
         const t = e.target.closest('.wsp-q, .wsp-lesson');
         if (t && !e.target.closest('button, textarea, [contenteditable]')) {
-          const key = t.dataset.k ?? t.dataset.lkBox;
+          const key = t.dataset.k ?? t.dataset.lkBox ?? t.dataset.lkPart;
           picked.has(key) ? picked.delete(key) : picked.add(key); t.classList.toggle('picked', picked.has(key)); e.preventDefault(); return;
         }
       }
@@ -340,21 +438,9 @@ WS.print = (() => {
       // Undo keeps the teacher's text boxes (their own words), moved to the top.
       if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); pick('ab').value = L.ab ? '1' : ''; pick('key').checked = L.key; pick('name').checked = L.nameLine; pick('mc').checked = L.mc; keep(); return; }
       const xd = e.target.closest('.wsp-xdel');
-      if (xd) {   // take one picture out of a lesson
-        const lk = xd.dataset.lk, cur = L.lx[lk] || {};
-        L.lx[lk] = Object.assign({}, cur, { hide: (cur.hide || []).concat(Number(xd.dataset.xi)) });
-        keep(); return;
-      }
+      if (xd) { o.onContent([{ id: xd.dataset.bid, drop: [Number(xd.dataset.xi)] }]); return; }   // take one picture out of its lesson
       const lb = e.target.closest('[data-ll]');
-      if (lb && lb.dataset.ll === 'edit') {   // the lesson's words, in a box that saves when you click away
-        const lk = lb.dataset.lk, li = lb.closest('.wsp-lesson'), les = li.querySelector('.ws-lesson'); if (li.querySelector('.wsp-lt')) return;
-        const raw = (L.lx[lk] && L.lx[lk].text) ?? li.dataset.raw ?? '';
-        les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
-        les.querySelector('h3, .ws-lesson-tag:last-of-type').insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" aria-label="Lesson text">${esc(raw)}</textarea>`);
-        const ta = les.querySelector('.wsp-lt'); ta.focus();
-        ta.onblur = () => { L.lx[lk] = Object.assign({}, L.lx[lk], { text: ta.value.trim().slice(0, 1500) }); keep(); };
-        return;
-      }
+      if (lb && lb.dataset.ll === 'edit') { editLessons(lb.closest('.wsp-lesson')); return; }
       if (lb) {   // a lesson box's own text size
         const lk = lb.dataset.lk;
         resize(lk, lb.dataset.ll === 'bigger' ? 1 : -1);
@@ -370,6 +456,7 @@ WS.print = (() => {
         if (open) b.closest('.wsp-q').addEventListener('mouseleave', () => { m.hidden = true; }, { once: true });   // closes when the pointer moves on
         return;
       }
+      if (b.dataset.l === 'edit-q') { o.onEditPart(String(b.closest('.wsp-q').dataset.qid).split('.')[0]); return; }   // a set's questions are "<part id>.<n>"
       const k = keyOf(b.closest('.wsp-q').dataset.k), pos = L.order.indexOf(k), what = b.dataset.l;
       if (what === 'add-text') { addText(pos); return; }
       if (what === 'del-text') { lift(k); delete L.texts[k]; delete L.fs[k]; keep(); return; }
@@ -507,5 +594,5 @@ WS.print = (() => {
     return 'Saved the picture as question.png.';
   });
 
-  return { paper, copyImage, printWith, trim };
+  return { paper, copyImage, printWith, trim, oldLessonEdits };
 })();

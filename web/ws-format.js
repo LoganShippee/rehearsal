@@ -109,7 +109,8 @@ WS.expand = (sheet, seed) => {
   let lead = null;
   const take = q => { if (lead) { q = Object.assign({}, q, { lead }); lead = null; } out.push(q); };
   for (const b of sheet.blocks || []) {
-    if (b.type === 'lesson') { (lead ||= []).push({ title: b.title || '', text: b.text || '', examples: b.examples || [] }); continue; }
+    // (id = the lesson part's own id, so the print preview can change that part when a teacher edits it there.)
+    if (b.type === 'lesson') { (lead ||= []).push({ id: b.id, title: b.title || '', text: b.text || '', examples: b.examples || [] }); continue; }
     if (b.type !== 'gen') { take(b); continue; }
     const gen = WS.GENS && WS.GENS[b.gen];
     if (!gen) continue;
@@ -130,7 +131,7 @@ WS.trailingLessons = sheet => {
   let lastQ = -1;
   bs.forEach((b, i) => { if (b.type !== 'lesson') lastQ = i; });
   return bs.slice(lastQ + 1).filter(b => b.type === 'lesson')
-    .map(b => ({ title: b.title || '', text: b.text || '', examples: b.examples || [] }));
+    .map(b => ({ id: b.id, title: b.title || '', text: b.text || '', examples: b.examples || [] }));
 };
 
 WS.validate = sheet => {

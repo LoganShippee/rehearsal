@@ -51,6 +51,16 @@ const wsOrder = (q, rank) => {
   return q;
 };
 
+// A question answered with a note name: typed, or (o.pick, "Pick from choices") the same question as multiple
+// choice. The wrong choices are the right note moved by [letters, sharps or flats] for each entry of `near`.
+function wsNoteQ(r, o, q, note, near) {
+  if (!o.pick) return q;
+  const i = WS.LETTERS.indexOf(note.l), wrongs = near.map(([d, a]) => ({ l: WS.LETTERS[((i + d) % 7 + 7) % 7], acc: note.acc + a, oct: note.oct }))
+    .filter(n => Math.abs(n.acc) <= 1 && !wsOdd(n)).map(WS.name);
+  const { type, accidentals, prompt, answer, ...rest } = q;
+  return wsChoice(r, prompt, answer, wrongs, rest);
+}
+
 // ---------- note names: "Name this note."
 function wsGenNoteNames(r, o) {
   const out = [], n = wsCount(o, 8), v3 = o.gv >= 3, letter = v3 ? wsDeck(r, WS.LETTERS) : null;
@@ -70,8 +80,8 @@ function wsGenNoteNames(r, o) {
     const key = clef + WS.name(note) + note.oct;
     if (key === last) continue;
     last = key;
-    out.push({ type: 'noteName', accidentals: !!o.accidentals, prompt: 'Name this note.', notation: { clef, notes: [[note]] },
-      answer: WS.name(note), explain: 'It is ' + WS.name(note) + '.' });
+    out.push(wsNoteQ(r, o, { type: 'noteName', accidentals: !!o.accidentals, prompt: 'Name this note.', notation: { clef, notes: [[note]] },
+      answer: WS.name(note), explain: 'It is ' + WS.name(note) + '.' }, note, [-1, 1, -2, 2, 3].map(d => [d, 0])));
   }
   return out;
 }
@@ -125,8 +135,9 @@ function wsGenIntervals(r, o) {
       out.push(wsChoice(r, 'Name this interval.', label, names.map(p => WS.ivWords(p[0], p[1])),
         { notation: { clef, notes: style }, explain: WS.name(low) + ' up to ' + WS.name(high) + ' is a ' + mid + '.' }));
     } else {
-      out.push({ type: 'noteName', accidentals: true, prompt: 'Write the note a ' + mid + ' above ' + WS.name(low) + '.',
-        notation: { clef, notes: [[low]] }, answer: WS.name(high), explain: 'A ' + mid + ' above ' + WS.name(low) + ' is ' + WS.name(high) + '.' });
+      // (Picking: the wrong notes are a step off, or the right letter with the wrong sharp or flat.)
+      out.push(wsNoteQ(r, o, { type: 'noteName', accidentals: true, prompt: 'Write the note a ' + mid + ' above ' + WS.name(low) + '.',
+        notation: { clef, notes: [[low]] }, answer: WS.name(high), explain: 'A ' + mid + ' above ' + WS.name(low) + ' is ' + WS.name(high) + '.' }, high, [[0, -1], [0, 1], [-1, 0], [1, 0], [1, -1], [-1, 1]]));
     }
     i++;
   }
@@ -179,15 +190,17 @@ WS.GEN_INFO = {
 // choices = drop-down of [value, label]; no choices = tick box. A tick box with on/off swaps a whole list.
 const WS_CLEFS = [['treble', 'Treble'], ['bass', 'Bass'], ['alto', 'Alto'], ['tenor', 'Tenor'], ['mixed', 'Treble + bass']];
 // multi = several tick boxes that make one list (at least one stays ticked).
+// Every set whose answers are typed note names offers the same switch to make them multiple choice instead.
+const WS_PICK = { k: 'pick', label: 'Pick from choices (instead of typing)' };
 WS.GEN_FIELDS = {
-  noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }, { k: 'ledgerOnly', label: 'Only notes off the staff' }],
+  noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }, { k: 'ledgerOnly', label: 'Only notes off the staff' }, WS_PICK],
   keySigs: [{ k: 'kinds', label: 'Questions', multi: [['key', 'Name the key from the signature'], ['count', 'How many sharps or flats']] },
     { k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'minor', label: 'Minor keys' },
     { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] }],
   intervals: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the interval'], ['build', 'Write the note above']] },
     { k: 'numbers', label: 'Sizes', num: true, multi: [[2, '2nds'], [3, '3rds'], [4, '4ths'], [5, '5ths'], [6, '6ths'], [7, '7ths'], [8, 'Octaves']] },
     { k: 'qualities', label: 'Major, minor or perfect', multi: [['M', 'Major'], ['m', 'Minor'], ['P', 'Perfect']] },
-    { k: 'clef', label: 'Clef', choices: WS_CLEFS }],
+    { k: 'clef', label: 'Clef', choices: WS_CLEFS }, WS_PICK],
   triads: [{ k: 'kinds', label: 'Questions', multi: [['identify', 'Name the triad'], ['spell', 'Spell the triad']] },
     { k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'qualities', label: 'Include diminished and augmented', on: ['major', 'minor', 'diminished', 'augmented'], off: ['major', 'minor'] }],
 };

@@ -257,9 +257,29 @@ WS.builder = (() => {
     const sigOf = s => JSON.stringify(s);
     const useDraft = (id, s, saved = true) => {
       draftId = id; state = Object.assign(fresh(), s); L.setCurrent(id);
+      carryOldLessonEdits();
       const was = L.getDraft(id);
       savedSig = saved ? sigOf(state) : was ? sigOf(Object.assign(fresh(), was)) : sigOf(fresh());
     };
+    // A lesson's words or pictures changed (on the paper, or a picture removed in Edit). They belong to the lesson
+    // part, so the change shows on paper, in Edit and online alike. Returns the lessons as they were, for Undo.
+    function lessonChange(changes) {
+      const was = [];
+      changes.forEach(ch => {
+        const b = state.blocks.find(x => x.id === ch.id && x.type === 'lesson'); if (!b) return;
+        if (!was.some(w => w.id === b.id)) was.push(JSON.parse(JSON.stringify(b)));
+        if (typeof ch.text === 'string') b.text = ch.text.slice(0, 1500);
+        if (ch.drop) b.examples = (b.examples || []).filter((_, j) => !ch.drop.includes(j));
+      });
+      return was;
+    }
+    // Older drafts kept those changes in the print layout only (paper, not online): move them into the lessons.
+    function carryOldLessonEdits() {
+      if (!state.print || !state.print.lx || !WS.print) return;
+      const c = clean(state);
+      lessonChange(WS.print.oldLessonEdits({ v: 1, gv: WS.GV, blocks: c.blocks }, state.print));
+      state.print = Object.assign({}, state.print); delete state.print.lx;
+    }
     const isDirty = () => sigOf(state) !== savedSig && !(isEmpty(state) && !L.getDraft(draftId));
     // Kept per signed-in teacher, so a shared computer never opens someone else's unsaved worksheet.
     const unsavedKey = () => UNSAVED_KEY + (L.owner && L.owner() ? ':' + L.owner() : '');
@@ -282,10 +302,11 @@ WS.builder = (() => {
     let symOpen = null;  // the symbol search that's open: { id, q, to }, or null
     let palQuery = '';
     let lastDeleted = null;
+    let lastContent = null;   // the lessons as they were before the last change to their words or pictures (Undo)
     let pvSeed = 0, pvShowKey = false, pvCtrl = null, assigning = false;
     const carets = {};   // where the cursor last was in a question's words or choices ("b3:prompt", "b3:opt1")
     // A fresh worksheet numbers its parts from b1 again, so nothing open or remembered may carry over.
-    const forget = () => { symOpen = null; Object.keys(carets).forEach(k => delete carets[k]); };
+    const forget = () => { symOpen = null; lastContent = null; Object.keys(carets).forEach(k => delete carets[k]); };
     const openGroups = new Set(); // which groups of the Add menu are open, so a redraw keeps them that way
     host.classList.add('wb');
     // <details> toggles don't bubble, so listen on the way down.
@@ -505,7 +526,7 @@ WS.builder = (() => {
       // The real print pages with every print option (columns, sizes, drag to move, add text), so what shows here is
       // what comes out of the printer. A layout change is saved but not redrawn: the pages already show it.
       const saved = () => { stash(); paintSave(); scheduleSave(); };
-      WS.print.paper(box, { title, instructions: state.instructions.trim(), sheet: { v: 1, gv: WS.GV, blocks: c.blocks }, layout: state.print, onLayout: L => { state.print = L; saved(); } });
+      WS.print.paper(box, Object.assign(paperHooks(), { title, instructions: state.instructions.trim(), sheet: { v: 1, gv: WS.GV, blocks: c.blocks }, layout: state.print, onLayout: L => { state.print = L; saved(); } }));
     }
 
     // Main-canvas Online preview: interactive student view right inside the workspace.
@@ -720,10 +741,37 @@ WS.builder = (() => {
 
     // One Preview window with two sides: Online (what a student sees and answers) and Paper (the printout).
     // "Full print view / PDF…" opens it on the Paper side.
-    let picsChanged = false;   // the Symbol pictures switch was used while the Preview was open
+    let cardsStale = false;   // a part changed while the Preview was open (Symbol pictures, a lesson's words): redraw on close
     const PREVIEW = { preview: 'online', 'pv-online': 'online', print: 'paper', 'pv-paper': 'paper' };
     const PV_NOTE = { online: 'How a student sees it. You can answer and check. Each student gets their own questions when "own questions" is on.',
       paper: 'Exactly what prints. Change the options and the pages update.' };
+    // What the printed pages may change besides their own layout (WS.print.paper): a lesson's words and pictures,
+    // and a jump to a question's part in Edit.
+    const paperHooks = () => ({ onContent: changes => { const was = lessonChange(changes); if (was.length) { lastContent = was; lastDeleted = null; afterContent(changes.some(c => c.drop) ? 'Picture removed from the lesson.' : 'Lesson words changed.', true); } },
+      onEditPart: id => openPart(state.blocks.findIndex(b => b.id === id)) });
+    // After a lesson changes: every view shows it, and the message offers Undo (in the Preview window while it's open).
+    function afterContent(text, undo) {
+      edited();
+      const pv = host.querySelector('.wb-pv-overlay'), html = esc(text) + (undo ? ' Online changes too. <button type="button" class="wb-link" data-a="undo-content">Undo</button>' : '');
+      if (!pv.hidden && pv.querySelector('.wb-modal.paper')) {
+        cardsStale = true;
+        const r = ready({ paper: true }); if (!r.error) showPreview('paper', r.sheet);
+        pv.querySelector('.wb-modal-note').innerHTML = html;
+        return;
+      }
+      if (viewMode === 'edit') render();
+      msg(html, false, true);
+    }
+    function openPart(i) {
+      const b = state.blocks[i]; if (!b) return;
+      host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null; cardsStale = false;
+      sel = i; viewMode = 'edit';
+      if (b.done) { b.done = false; edited(); }   // an own question folded as finished opens for editing
+      render();
+      const card = host.querySelector(`.wb-card[data-i="${i}"]`);
+      card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      card?.querySelector('textarea, input[type="text"]')?.focus({ preventScroll: true });
+    }
     function showPreview(mode, sheet) {
       const box = host.querySelector('.wb-pv-overlay'), body = box.querySelector('[data-pv-body]');
       box.hidden = false;
@@ -739,7 +787,7 @@ WS.builder = (() => {
       pics.checked = picSets.some(b => b.opts.pics);
       pics.onchange = () => {
         picSets.forEach(b => { b.opts.pics = pics.checked; });
-        picsChanged = true;
+        cardsStale = true;
         edited();
         state.blocks.forEach((b, i) => { if (picSets.includes(b)) drawSample(i); });
         const r = ready({ paper: mode === 'paper' }); if (!r.error) showPreview(mode, r.sheet);
@@ -754,7 +802,7 @@ WS.builder = (() => {
       const o = { title: state.title.trim() || 'Untitled worksheet', instructions: state.instructions.trim() };
       body.onchange = body.onclick = body.oninput = null; // each side sets its own handlers
       // The printout's layout (order, widths, page breaks) is kept with the draft, on this device only.
-      if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, { sheet, layout: state.print, onLayout: L => { state.print = L; edited(); } })); }
+      if (mode === 'paper') { pvCtrl = null; WS.print.paper(body, Object.assign(o, paperHooks(), { sheet, layout: state.print, onLayout: L => { state.print = L; edited(); } })); }
       else { pvCtrl = WS.mount(body, { title: o.title, instructions: o.instructions, blocks: onlineBlocks, trailingLessons: WS.trailingLessons ? WS.trailingLessons(sheet) : [], practice: true, showKey: pvShowKey }); }
       if (!box.contains(document.activeElement)) box.querySelector('[data-a="close"]')?.focus();
     }
@@ -888,14 +936,14 @@ WS.builder = (() => {
       if (e.target.classList?.contains('wb-drafts-overlay')) { panel = false; render(); return; }
       if (e.target.classList?.contains('wb-pv-overlay')) {
         e.target.hidden = true; pvCtrl = null;
-        if (picsChanged) { picsChanged = false; render(); }
+        if (cardsStale) { cardsStale = false; render(); }
         return;
       }
       if (e.target.closest('.ws-sheet')) return;
       const t = e.target.closest('[data-a]'); if (!t) return;
       const a = t.dataset.a, i = Number(t.dataset.i), j = Number(t.dataset.j);
       if (a !== 'menu-toggle' && menu) { menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); }
-      if (a !== 'undo-del') msg('');
+      if (a !== 'undo-del' && a !== 'undo-content') msg('');
       if (a === 'menu-toggle') { const open = menu.hidden; menu.hidden = !open; menuBtn?.setAttribute('aria-expanded', String(open)); return; }
       if (a === 'mode-edit') { if (viewMode !== 'edit') { viewMode = 'edit'; render(); } return; }
       if (a === 'mode-online') { if (viewMode !== 'online') { viewMode = 'online'; render(); } return; }
@@ -955,7 +1003,11 @@ WS.builder = (() => {
       else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' }, addOpen);
       else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, addOpen);
       else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); edited(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
-      else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); edited(); render(); }
+      else if (a === 'del-ex') { lastContent = lessonChange([{ id: state.blocks[i].id, drop: [j] }]); lastDeleted = null; afterContent('Picture removed.', true); }
+      else if (a === 'undo-content' && lastContent) {
+        lastContent.forEach(w => { const k = state.blocks.findIndex(x => x.id === w.id); if (k >= 0) state.blocks[k] = w; });
+        lastContent = null; afterContent('Restored.');
+      }
       else if (a === 'dup') {
         const copy = JSON.parse(JSON.stringify(state.blocks[i]));
         copy.id = 'b' + (++state.n);
@@ -1016,7 +1068,7 @@ WS.builder = (() => {
         showPreview(mode, r.sheet);
       } else if (a === 'close') {
         host.querySelector('.wb-pv-overlay').hidden = true; pvCtrl = null;
-        if (picsChanged) { picsChanged = false; render(); }   // the cards' summaries and inline settings follow the switch
+        if (cardsStale) { cardsStale = false; render(); }   // the cards' summaries and inline settings follow the change
       } else if (a === 'assign-close') {
         if (!assigning) host.querySelector('.wb-assign-overlay').hidden = true;
       } else if (a === 'assign') {
@@ -1130,7 +1182,7 @@ WS.builder = (() => {
       if (!host.isConnected) { document.removeEventListener('keydown', onEscape, true); return; }
       if (e.key !== 'Escape' || host.querySelector('.wb-ask')) return;
       const pv = host.querySelector('.wb-pv-overlay');
-      if (pv && !pv.hidden) { e.stopPropagation(); pv.hidden = true; pvCtrl = null; if (picsChanged) { picsChanged = false; render(); } return; }
+      if (pv && !pv.hidden) { e.stopPropagation(); pv.hidden = true; pvCtrl = null; if (cardsStale) { cardsStale = false; render(); } return; }
       const asg = host.querySelector('.wb-assign-overlay');
       if (asg && !asg.hidden && !assigning) { e.stopPropagation(); asg.hidden = true; return; }
       if (addOpen && (state.blocks.length || viewMode !== 'edit')) { e.stopPropagation(); addOpen = false; render(); return; }
