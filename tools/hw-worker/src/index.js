@@ -85,6 +85,7 @@ import {
   handleWorksheetStudent,
 } from './worksheets.js';
 import { handleGetWsLibrary, handlePutWsLibrary } from './ws-library.js';
+import { handleCreateShare, handleListShares, handleGetShare, handleStopShare } from './ws-share.js';
 import {
   handleDeleteSubmission,
   handleDeleteSubmissionAudio,
@@ -397,6 +398,14 @@ async function route(request, env) {
   }
   if (method === 'POST' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/copy$/))) {
     return withTeacher(request, env, auth => handleCopyWorksheet(request, env, auth, decodeSeg(m[1])));
+  }
+  if (path === '/api/teacher/worksheet-shares') {
+    if (method === 'POST') return withTeacher(request, env, auth => handleCreateShare(request, env, auth));
+    if (method === 'GET') return withTeacher(request, env, auth => handleListShares(request, env, auth));
+  }
+  if ((m = path.match(/^\/api\/teacher\/worksheet-shares\/([^/]+)$/))) {
+    if (method === 'GET') return withTeacher(request, env, auth => handleGetShare(request, env, auth, decodeSeg(m[1])));
+    if (method === 'DELETE') return withTeacher(request, env, auth => handleStopShare(request, env, auth, decodeSeg(m[1])));
   }
   if (path === '/api/teacher/worksheet-library') {
     if (method === 'GET') return withTeacher(request, env, auth => handleGetWsLibrary(request, env, auth));

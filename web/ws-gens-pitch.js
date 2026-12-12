@@ -54,20 +54,30 @@ var WS = globalThis.WS || (globalThis.WS = {});
   // ---------- major and minor scales: name one from the staff, or pick its spelling
   const FORMS = { major: [MAJ, 'major', false], natural: [NAT, 'natural minor', true], harmonic: [HARM, 'harmonic minor', true], melodic: [MEL, 'melodic minor', true] };
   function genScales(r, o) {
-    const forms = o.forms && o.forms.length ? o.forms : ['major', 'natural', 'harmonic'], kinds = kindsOf(o, ['identify', 'spell']), max = maxAcc(o);
+    const forms = o.forms && o.forms.length ? o.forms : ['major', 'natural', 'harmonic'], kinds = kindsOf(o, ['identify', 'spell']), max = maxAcc(o), v3 = o.gv >= 3;
+    // gv 3: every form and every key comes up before any repeats.
+    const nextForm = v3 ? K.deck(r, forms) : () => r.pick(forms), nextF = v3 ? K.deck(r, Array.from({ length: 2 * max + 1 }, (_, k) => k - max)) : () => r.int(-max, max);
     return fill(o, 6, i => {
-      const form = r.pick(forms), [steps, word, minor] = FORMS[form], f = r.int(-max, max), clef = K.clefFor(r, o), tName = WS.keyOf(f, minor);
+      const form = nextForm(), [steps, word, minor] = FORMS[form], f = nextF(), clef = K.clefFor(r, o), tName = WS.keyOf(f, minor);
       const sc = scale(place(parse(tName), clef), steps), right = tName + ' ' + word;
-      if (!sc) return null;
+      if (!sc) { if (v3) { nextForm.back(form); nextF.back(f); } return null; }
       if (kinds[i % kinds.length] === 'identify') {
         // Wrong answers: the same starting note in another form (only real keys), and the keys next door.
         const same = Object.keys(FORMS).filter(k => k !== form && (FORMS[k][2] ? WS.MINOR_KEYS : WS.MAJOR_KEYS).includes(tName)).map(k => tName + ' ' + FORMS[k][1]);
         const near = [f - 1, f + 1, f + 2, f - 2].filter(x => x >= -7 && x <= 7).map(x => WS.keyOf(x, minor) + ' ' + word);
-        return K.choice(r, 'Which scale is this (going up)?', right, same.concat(near), { notation: { clef, notes: sc.map(n => [n]), durs: sc.map(() => 'q') }, explain: 'It is ' + right + ': ' + names(sc.slice(0, 7)) + '.' });
+        return K.choice(r, 'Which scale is this?', right, same.concat(near), { notation: { clef, notes: sc.map(n => [n]), durs: sc.map(() => 'q') }, explain: 'It is ' + right + ': ' + names(sc.slice(0, 7)) + '.' });
       }
       // Wrong answers: the right spelling with one note (not the first) moved a half step.
-      const wrongs = r.shuffle([1, 2, 3, 4, 5, 6]).map(k => { const m = sc.slice(0, 7).map(n => Object.assign({}, n)); m[k].acc += m[k].acc ? -m[k].acc : r.pick([-1, 1]); return names(m); });
-      return K.choice(r, 'Which notes spell the ' + right + ' scale (going up)?', names(sc.slice(0, 7)), wrongs, { explain: right + ': ' + names(sc.slice(0, 7)) + '.' });
+      let wrongs = r.shuffle([1, 2, 3, 4, 5, 6]).map(k => { const m = sc.slice(0, 7).map(n => Object.assign({}, n)); m[k].acc += m[k].acc ? -m[k].acc : r.pick([-1, 1]); return names(m); });
+      if (v3) {
+        // Four near-copies of one spelling give it away: the right one is the one closest to all the others. So the
+        // copies cluster around a "hub" that is the right spelling only one time in four; otherwise it is a wrong one.
+        const base = sc.slice(0, 7), order = r.shuffle([1, 2, 3, 4, 5, 6]), hubIsRight = r() < 0.25;
+        const tweak = (ns, k) => ns.map((n, j) => j !== k ? n : Object.assign({}, n, { acc: n.acc ? 0 : r.pick([-1, 1]) }));
+        const hub = hubIsRight ? base : tweak(base, order[0]);
+        wrongs = (hubIsRight ? [tweak(base, order[0]), tweak(base, order[1]), tweak(base, order[2])] : [hub, tweak(hub, order[1]), tweak(hub, order[2])]).map(names);
+      }
+      return K.choice(r, 'Which notes spell the ' + right + ' scale?', names(sc.slice(0, 7)), wrongs, { explain: right + ': ' + names(sc.slice(0, 7)) + '.' });
     });
   }
 
@@ -80,29 +90,43 @@ var WS = globalThis.WS || (globalThis.WS = {});
       if (kinds[i % kinds.length] === 'relative') {
         const right = keyWords(f, toMinor), par = (toMinor ? WS.MINOR_KEYS : WS.MAJOR_KEYS).includes(tName) ? tName + ' ' + mode : null;
         return K.choice(r, 'What is the relative ' + mode + ' of ' + from + '?', right, [par, keyWords(f - 1, toMinor), keyWords(f + 1, toMinor), keyWords(f + 2, toMinor), keyWords(f - 2, toMinor)].filter(Boolean),
-          { explain: 'Relative keys share a key signature (' + WS.sigWords(f) + '): ' + from + ' and ' + right + '.' });
+          { explain: 'Relative keys share a key signature (' + WS.sigWords(f) + '): ' + from + ' and ' + right + '.',
+            why: o.gv >= 3 ? t => t === par ? 'That one starts on the same note as ' + from + ' (a parallel key). Relative keys share the key signature.'
+              : 'That key has a different key signature from ' + from + '.' : null });
       }
       const idx = (toMinor ? WS.MINOR_KEYS : WS.MAJOR_KEYS).indexOf(tName);
       if (idx < 0) return null;
       const pf = idx - 7, right = tName + ' ' + mode;
       return K.choice(r, 'What is the parallel ' + mode + ' of ' + from + '?', right, [keyWords(f, toMinor), keyWords(pf - 1, toMinor), keyWords(pf + 1, toMinor), keyWords(pf + 2, toMinor), keyWords(pf - 2, toMinor)].filter(Boolean),
-        { explain: 'Parallel keys start on the same note: ' + from + ' and ' + right + '.' });
+        { explain: 'Parallel keys start on the same note: ' + from + ' and ' + right + '.',
+          why: o.gv >= 3 ? t => t === keyWords(f, toMinor) ? 'That one shares the key signature with ' + from + ' (a relative key). Parallel keys start on the same note.'
+            : 'That key starts on ' + t.split(' ')[0] + ', but a parallel key starts on ' + tName + '.' : null });
     });
   }
 
   // ---------- circle of fifths and the order of sharps and flats
   const ORDER = { sharps: 'FCGDAEB', flats: 'BEADGCF' }, NTH = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
   function genCircle(r, o) {
-    const kinds = kindsOf(o, ['next', 'order']);
+    const kinds = kindsOf(o, ['next', 'order']), v3 = o.gv >= 3, lim = o.maxAccidentals ? maxAcc(o) : 6;
+    // gv 3: every step (key and direction) and every place in the order comes up before any repeats, and the
+    // keys stop at 6 sharps or flats unless more were asked for (C♯ and C♭ major are rarely taught).
+    const steps = [], places = [];
+    for (let f = -lim; f <= lim; f++) [1, -1].forEach(dir => { if (Math.abs(f + dir) <= lim) steps.push([f, dir]); });
+    ['sharps', 'flats'].forEach(w => { for (let k = 0; k < 7; k++) places.push([w, k]); });
+    const nextStep = v3 ? K.deck(r, steps) : null, nextPlace = v3 ? K.deck(r, places) : null;
     return fill(o, 6, i => {
       if (kinds[i % kinds.length] === 'next') {
-        const dir = r.pick([1, -1]), f = r.int(-7, 7), to = f + dir;
+        let f, dir;
+        if (v3) [f, dir] = nextStep(); else { dir = r.pick([1, -1]); f = r.int(-7, 7); }
+        const to = f + dir;
         if (to < -7 || to > 7) return null;
-        const right = WS.keyOf(to, false) + ' major', way = dir > 0 ? 'clockwise around the circle of fifths (up a 5th)' : 'counterclockwise around the circle of fifths (down a 5th)';
-        return K.choice(r, 'Going ' + way + ', which key comes after ' + WS.keyOf(f, false) + ' major?', right,
-          [f - dir, f + 2 * dir, f - 2 * dir, f + 3 * dir].map(x => keyWords(x, false)).filter(Boolean), { explain: 'After ' + WS.keyOf(f, false) + ' major comes ' + right + '.' });
+        const right = WS.keyOf(to, false) + ' major', way = dir > 0 ? 'clockwise' : 'counterclockwise';
+        const away = [f - dir, f + 2 * dir, f - 2 * dir, f + 3 * dir].concat(v3 ? [f + 4 * dir] : []);
+        return K.choice(r, 'Going ' + way + ' on the circle of fifths, which key comes after ' + WS.keyOf(f, false) + ' major?', right,
+          away.map(x => keyWords(x, false)).filter(Boolean), { explain: 'After ' + WS.keyOf(f, false) + ' major comes ' + right + '.',
+            why: v3 ? t => t === keyWords(f - dir, false) ? 'That is the key before ' + WS.keyOf(f, false) + ', the other way round the circle.' : 'That is more than one step away on the circle.' : null });
       }
-      const which = r.pick(['sharps', 'flats']), k = r.int(0, 6), sign = which === 'sharps' ? '#' : 'b', list = ORDER[which].split('').map(l => l + sign);
+      const [which, k] = v3 ? nextPlace() : [r.pick(['sharps', 'flats']), r.int(0, 6)], sign = which === 'sharps' ? '#' : 'b', list = ORDER[which].split('').map(l => l + sign);
       return K.choice(r, 'In the order of ' + which + ', which ' + which.slice(0, -1) + ' comes ' + NTH[k] + '?', list[k], list,
         { explain: 'The order of ' + which + ' is ' + list.join(' ') + '.' });
     });
@@ -111,9 +135,21 @@ var WS = globalThis.WS || (globalThis.WS = {});
   // ---------- enharmonics: another name for the same sound
   const BLACK = [1, 3, 6, 8, 10];
   function genEnharmonics(r, o) {
+    // gv 3: every sound (the five black keys, or all twelve with "white-key" spellings) comes up before any repeats.
+    const v3 = o.gv >= 3, nextPc = v3 ? K.deck(r, o.naturals ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : BLACK) : null;
     return fill(o, 6, () => {
-      const clef = K.clefFor(r, o), lo = lowAbs(clef), note = K.fromAbs(r.int(lo, lo + 7));
-      note.acc = o.naturals ? r.pick([-1, 0, 1]) : r.pick([-1, 1]);
+      const clef = K.clefFor(r, o), lo = lowAbs(clef);
+      let note;
+      if (v3) {   // that sound, written one of the ways it can be spelled, at a height that fits the staff
+        const pc = nextPc(), ways = [];
+        WS.LETTERS.forEach(l => [-1, 0, 1].forEach(acc => { if (WS.pc({ l, acc }) === pc && (o.naturals || acc)) ways.push({ l, acc }); }));
+        const w = r.pick(ways), spots = [];
+        for (let a = lo; a <= lo + 7; a++) if (K.fromAbs(a).l === w.l) spots.push(a);
+        note = K.fromAbs(r.pick(spots)); note.acc = w.acc;
+      } else {
+        note = K.fromAbs(r.int(lo, lo + 7));
+        note.acc = o.naturals ? r.pick([-1, 0, 1]) : r.pick([-1, 1]);
+      }
       const pc = WS.pc(note), spell = [];
       WS.LETTERS.forEach(l => [-1, 0, 1].forEach(acc => { const x = { l, acc }; if (l !== note.l && WS.pc(x) === pc) spell.push(x); }));
       // Without "white-key" spellings (E♯, F♭, B♯, C♭), only the black keys' sharp/flat pairs are used.
@@ -121,9 +157,9 @@ var WS = globalThis.WS || (globalThis.WS = {});
       if (!ok.length) return null;
       const ans = r.pick(ok), wrongs = [];
       [note.l, ans.l, WS.LETTERS[(WS.LETTERS.indexOf(ans.l) + 1) % 7], WS.LETTERS[(WS.LETTERS.indexOf(note.l) + 6) % 7]].forEach(l => [-1, 0, 1].forEach(acc => {
-        const x = { l, acc }; if (WS.pc(x) !== pc) wrongs.push(WS.name(x));
+        const x = { l, acc }; if (WS.pc(x) !== pc && !(v3 && !o.naturals && K.odd(x))) wrongs.push(WS.name(x));   // gv 3: no E♯, B♯, F♭, C♭ choices unless white-key spellings are on
       }));
-      return K.choice(r, 'Which note sounds the same as this one (an enharmonic)?', WS.name(ans), wrongs,
+      return K.choice(r, 'Which note is an enharmonic of this one?', WS.name(ans), wrongs,
         { notation: { clef, notes: [[note]] }, explain: WS.name(note) + ' and ' + WS.name(ans) + ' are the same key on the piano.' });
     });
   }
@@ -132,10 +168,12 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const MIDDLE_C = { treble: 'One ledger line below the staff', bass: 'One ledger line above the staff', alto: 'The middle line', tenor: 'The 4th line from the bottom' };
   function genClefs(r, o) {
     const clefs = o.clefs && o.clefs.length ? o.clefs : ['treble', 'bass', 'alto', 'tenor'], kinds = kindsOf(o, ['octave', 'middleC']);
+    // gv 3: every clef comes up before any repeats, and "where is middle C" no longer names the clef (the staff shows it).
+    const v3 = o.gv >= 3, nextClef = v3 ? K.deck(r, clefs) : () => r.pick(clefs);
     return fill(o, 6, i => {
-      const clef = r.pick(clefs), [lo, hi] = WS.CLEF_RANGE[clef];
+      const clef = nextClef(), [lo, hi] = WS.CLEF_RANGE[clef];
       if (kinds[i % kinds.length] === 'middleC') {
-        return K.choice(r, 'Where is middle C on this staff (' + clef + ' clef)?', MIDDLE_C[clef], Object.values(MIDDLE_C).concat(['The bottom line', 'The top line']),
+        return K.choice(r, v3 ? 'Where is middle C on this staff?' : 'Where is middle C on this staff (' + clef + ' clef)?', MIDDLE_C[clef], Object.values(MIDDLE_C).concat(['The bottom line', 'The top line']),
           { notation: { clef, notes: [] }, explain: 'In ' + clef + ' clef, middle C is ' + MIDDLE_C[clef].toLowerCase() + '.' });
       }
       const a = r.int(K.abs(lo[0], lo[1]), K.abs(hi[0], hi[1])), n = K.fromAbs(a), nm = x => x.l + x.oct;
@@ -148,18 +186,23 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const POS = ['Root position', '1st inversion', '2nd inversion'], FIG = ['5/3', '6', '6/4'];
   function genInversions(r, o) {
     const kinds = kindsOf(o, ['position', 'figure', 'root']), quals = o.qualities && o.qualities.length ? o.qualities : ['major', 'minor'];
+    const v3 = o.gv >= 3, nextInv = v3 ? K.deck(r, [0, 1, 2]) : () => r.int(0, 2);   // gv 3: every position before any repeats
     return fill(o, 6, i => {
       const clef = K.clefFor(r, o), lo = lowAbs(clef), root = K.fromAbs(r.int(lo - 1, lo + 3));
-      if (r() < 0.3) root.acc = r.pick([-1, 1]);
+      if (r() < 0.3) root.acc = v3 ? K.pickAcc(r, root) : r.pick([-1, 1]);
       const t = WS.triad(root, r.pick(quals));
       if (!t) return null;
-      const inv = r.int(0, 2), chord = [t, [t[1], t[2], up(t[0])], [t[2], up(t[0]), up(t[1])]][inv], nt = { clef, notes: [chord] };
+      const inv = nextInv(), chord = [t, [t[1], t[2], up(t[0])], [t[2], up(t[0]), up(t[1])]][inv], nt = { clef, notes: [chord] };
       const why = 'The chord is ' + names(t) + ' with ' + WS.name(chord[0]) + ' on the bottom, so it is in ' + POS[inv].toLowerCase() + '.';
       const kind = kinds[i % kinds.length];
-      if (kind === 'position') return K.choice(r, 'Which position is this chord in?', POS[inv], POS, { notation: nt, explain: why });
-      if (kind === 'figure') return K.choice(r, 'Which figured-bass numbers go with this chord?', FIG[inv], FIG.concat(['7', '4/2']), { notation: nt, explain: why + ' Its figures are ' + FIG[inv] + '.' });
+      if (kind === 'position') { const q = K.choice(r, 'Which position is this chord in?', POS[inv], POS, { notation: nt, explain: why }); return v3 ? K.order(q, s => POS.indexOf(s)) : q; }
+      if (kind === 'figure') {
+        // gv 3 offers only the three triad figures (7 and 4/2 belong to seventh chords, so they were easy to rule out).
+        const q = K.choice(r, 'Which figured-bass numbers go with this chord?', FIG[inv], v3 ? FIG : FIG.concat(['7', '4/2']), { notation: nt, explain: why + ' Its figures are ' + FIG[inv] + '.' });
+        return v3 ? K.order(q, s => FIG.indexOf(s)) : q;
+      }
       const next = { l: WS.LETTERS[(WS.LETTERS.indexOf(root.l) + 1) % 7], acc: root.acc };
-      return K.choice(r, 'What is the root of this chord?', WS.name(root), [WS.name(t[1]), WS.name(t[2]), WS.name(next)], { notation: nt, explain: 'Stacked in 3rds it is ' + names(t) + ', so the root is ' + WS.name(root) + '.' });
+      return K.choice(r, 'What is the root of this chord?', WS.name(root), [WS.name(t[1]), WS.name(t[2])].concat(v3 && K.odd(next) ? [] : [WS.name(next)]), { notation: nt, explain: 'Stacked in 3rds it is ' + names(t) + ', so the root is ' + WS.name(root) + '.' });
     });
   }
 
@@ -168,11 +211,12 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const seventh = (root, q) => { const s = SEV[q][1], ns = [root, WS.above(root, 2, s[0]), WS.above(root, 4, s[1]), WS.above(root, 6, s[2])]; return ns.every(Boolean) ? ns : null; };
   function genSevenths(r, o) {
     const quals = o.sevenths && o.sevenths.length ? o.sevenths : Object.keys(SEV), kinds = kindsOf(o, ['identify', 'spell']);
+    const v3 = o.gv >= 3, nextQ = v3 ? K.deck(r, quals) : () => r.pick(quals);   // gv 3: every kind of 7th before any repeats
     return fill(o, 6, i => {
-      const clef = K.clefFor(r, o), lo = lowAbs(clef), root = K.fromAbs(r.int(lo - 1, lo + 2)), q = r.pick(quals);
-      if (r() < 0.3) root.acc = r.pick([-1, 1]);
+      const clef = K.clefFor(r, o), lo = lowAbs(clef), root = K.fromAbs(r.int(lo - 1, lo + 2)), q = nextQ();
+      if (r() < 0.3) root.acc = v3 ? K.pickAcc(r, root) : r.pick([-1, 1]);
       const ch = seventh(root, q), label = SEV[q][0];
-      if (!ch) return null;
+      if (!ch) { if (o.gv >= 3) nextQ.back(q); return null; }
       if (kinds[i % kinds.length] === 'identify') {
         return K.choice(r, 'What kind of 7th chord is this?', label, Object.values(SEV).map(s => s[0]), { notation: { clef, notes: [ch] }, explain: names(ch) + ' is a ' + label.toLowerCase() + ' chord.' });
       }
@@ -186,11 +230,11 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const RN = { major: ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'], minor: ['i', 'ii°', 'III', 'iv', 'V', 'VI', 'vii°'] };
   const chordOn = (tonic, minor, d) => [d, d + 2, d + 4].map(i => WS.above(tonic, i, (minor ? NAT : MAJ)[i % 7] + 12 * Math.floor(i / 7) + (minor && i % 7 === 6 && (d === 4 || d === 6) ? 1 : 0)));
   function genRoman(r, o) {
-    const kinds = kindsOf(o, ['name', 'build']), max = maxAcc(o);
+    const kinds = kindsOf(o, ['name', 'build']), max = maxAcc(o), nextD = o.gv >= 3 ? K.deck(r, [0, 1, 2, 3, 4, 5, 6]) : () => r.int(0, 6);   // gv 3: every chord of the key before any repeats
     return fill(o, 6, i => {
       const f = keyFifths(r, o, max), minor = !!o.minor && r() < 0.5, clef = K.clefFor(r, o), tName = WS.keyOf(f, minor), tonic = place(parse(tName), clef);
-      const key = keyWords(f, minor), rn = RN[minor ? 'minor' : 'major'], d = r.int(0, 6), raw = chordOn(tonic, minor, d);
-      if (!raw.every(Boolean)) return null;
+      const key = keyWords(f, minor), rn = RN[minor ? 'minor' : 'major'], d = nextD(), raw = chordOn(tonic, minor, d);
+      if (!raw.every(Boolean)) { if (o.gv >= 3) nextD.back(d); return null; }
       const ch = fit(raw, clef);
       if (kinds[i % kinds.length] === 'name') {
         return K.choice(r, 'In ' + key + ', what Roman numeral is this chord?', rn[d], rn, { notation: { clef, keySig: WS.keyOf(f, false), notes: [ch] }, explain: names(ch) + ' is built on degree ' + (d + 1) + ' of ' + key + ': ' + rn[d] + '.' });
@@ -205,14 +249,18 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const CAD_NAMES = ['Authentic', 'Plagal', 'Half', 'Deceptive'];
   function genCadences(r, o) {
     const kinds = kindsOf(o, ['numerals', 'chords']), max = maxAcc(o);
+    // gv 3: the four cadences come up evenly (Half has three chord pairs, so picking a pair gave it half the questions).
+    const nextName = o.gv >= 3 ? K.deck(r, CAD_NAMES) : null;
     return fill(o, 6, i => {
-      const c = r.pick(CADS), why = c[0] + ' → ' + c[1] + ' is a ' + c[2].toLowerCase() + ' cadence.';
-      if (kinds[i % kinds.length] === 'numerals') return K.choice(r, 'A phrase ends with the chords ' + c[0] + ' → ' + c[1] + '. What kind of cadence is it?', c[2], CAD_NAMES, { explain: why });
+      const c = nextName ? (name => r.pick(CADS.filter(x => x[2] === name)))(nextName()) : r.pick(CADS), why = c[0] + ' → ' + c[1] + ' is ' + K.art(c[2]) + c[2].toLowerCase() + ' cadence.';
+      // gv 3: a wrong cadence name comes with what that cadence really is.
+      const hint = o.gv >= 3 ? t => ({ Authentic: 'An authentic cadence is V → I.', Plagal: 'A plagal cadence is IV → I.', Half: 'A half cadence ends on V.', Deceptive: 'A deceptive cadence is V → vi.' }[t] + ' This one is ' + c[0] + ' → ' + c[1] + '.') : null;
+      if (kinds[i % kinds.length] === 'numerals') return K.choice(r, 'A phrase ends with the chords ' + c[0] + ' → ' + c[1] + '. What kind of cadence is it?', c[2], CAD_NAMES, { explain: why, why: hint });
       const f = r.int(-max, max), clef = K.clefFor(r, o), tName = WS.keyOf(f, false), tonic = place(parse(tName), clef);
       const chords = c.slice(0, 2).map(x => chordOn(tonic, false, RN.major.indexOf(x)));
       if (!chords.every(ch => ch.every(Boolean))) return null;
       return K.choice(r, 'This phrase in ' + tName + ' major ends with these two chords. What kind of cadence is it?', c[2], CAD_NAMES,
-        { notation: { clef, keySig: tName, notes: chords.map(ch => fit(ch, clef)) }, explain: names(chords[0]) + ' (' + c[0] + ') → ' + names(chords[1]) + ' (' + c[1] + '): ' + why });
+        { notation: { clef, keySig: tName, notes: chords.map(ch => fit(ch, clef)) }, explain: names(chords[0]) + ' (' + c[0] + ') → ' + names(chords[1]) + ' (' + c[1] + '): ' + why, why: hint });
     });
   }
 

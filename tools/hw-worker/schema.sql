@@ -313,6 +313,18 @@ CREATE TABLE IF NOT EXISTS worksheet_library (
   updated_at INTEGER NOT NULL
 );
 
+-- 0019: worksheets shared with colleagues by a short code (a snapshot of the worksheet, nothing about people).
+CREATE TABLE IF NOT EXISTS shared_worksheets (
+  code TEXT PRIMARY KEY,
+  teacher_id TEXT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  copies INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_shared_worksheets_teacher ON shared_worksheets(teacher_id, created_at);
+
 -- 0008: guest practice devices (Class Code only, no homework). Hashed random device ID, nothing about the student.
 CREATE TABLE IF NOT EXISTS guest_devices (
   class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,

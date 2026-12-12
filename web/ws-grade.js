@@ -16,6 +16,19 @@ WS.gradeBlock = (b, ans) => {
   return false;
 };
 
+// Why the choice a student picked is wrong, when the question has a reason for it (gv 3 sets). '' otherwise.
+WS.hintFor = (b, ans) => {
+  if (b.type !== 'choice' || !b.hints || ans == null || String(ans).trim() === '') return '';
+  const n = Number(ans);
+  return Number.isInteger(n) && n !== b.answer ? String(b.hints[n] || '') : '';
+};
+// The reasons for every wrong choice picked: { questionId: hint }. Only call this when right/wrong may be shown.
+WS.hintsFor = (blocks, answers) => {
+  const out = {};
+  for (const b of blocks) { const h = WS.hintFor(b, answers && answers[b.id]); if (h) out[b.id] = h; }
+  return out;
+};
+
 // Whole worksheet: answers is { questionId: answer }. Unanswered questions score 0.
 WS.gradeSheet = (blocks, answers) => {
   let earned = 0, possible = 0;

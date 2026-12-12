@@ -798,7 +798,7 @@
     if (!api.getToken() || !S_STATE.me?.teacher) {
       release(); root.__hwtView = '';
       // Signed out (by any route, including an expired sign-in): nothing from this teacher stays for the next one.
-      S_STATE.worksheets = []; S_STATE.wsDrafts = null; S_STATE.wsDraftsLoading = false;
+      S_STATE.worksheets = []; S_STATE.wsDrafts = null; S_STATE.wsDraftsLoading = false; S_STATE.wsShares = [];
       S_STATE.allOpen = new Set(); clearAllClassData();
       root.innerHTML = renderSignInHTML();
       return;
@@ -1635,6 +1635,7 @@
     if (!window.HWT_WS) return '<div class="card"><div class="empty">Worksheets are still loading.</div></div>';
     return window.HWT_WS.tabHTML(S_STATE.worksheets || [], {
       escHtml, formatDateTimeShort, writable: canWrite(), online: canDeleteOrExport(), rosterCount: Number(cls.studentCount || 0),
+      shares: S_STATE.wsShares || [],
     }, S_STATE.wsDrafts ?? null);
   }
 
@@ -3624,6 +3625,10 @@
       case 'ws-delete':
       case 'ws-draft-open':
       case 'ws-draft-del':
+      case 'ws-share':
+      case 'ws-share-copy':
+      case 'ws-share-stop':
+      case 'ws-import':
       case 'ws-student':
       case 'ws-settings':
       case 'ws-copy':
@@ -4003,6 +4008,7 @@
     S_STATE.practiceTracks = [];
     S_STATE.worksheets = [];
     S_STATE.wsDrafts = null;
+    S_STATE.wsShares = [];
     S_STATE.wsDraftsLoading = false;
     S_STATE.allOpen = new Set();
     clearAllClassData();

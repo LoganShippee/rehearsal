@@ -32,6 +32,7 @@ EXPECTED_TABLES = {
     "worksheet_submissions",
     "guest_devices",
     "worksheet_library",
+    "shared_worksheets",
     "visit_counts",
     "student_activity",
     "student_progress",
@@ -70,16 +71,16 @@ def main():
     fk_on = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
     check(fk_on == 1, "PRAGMA foreign_keys is ON")
 
-    # 1. Verify all 25 tables exist
+    # 1. Verify all 26 tables exist
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
     ).fetchall()
     actual_tables = {r[0] for r in rows}
     check(
         actual_tables == EXPECTED_TABLES,
-        f"Expected 25 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
+        f"Expected 26 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
     )
-    check(len(actual_tables) == 25, "Exactly 25 tables created")
+    check(len(actual_tables) == 26, "Exactly 26 tables created")
 
     # 1b. schema.sql must match what the numbered migrations build (same tables, same columns, same indexes),
     #     so a fresh database and a long-lived one behave alike. Migrations are applied in order, as wrangler does.
@@ -97,9 +98,9 @@ def main():
             out[t] = sorted((r[1], r[2], r[3], r[4]) for r in c.execute(f"PRAGMA table_info({t})"))
         return out
 
-    check(shape(conn) == shape(migrated), "schema.sql has the same tables and columns as migrations 0001-0018")
+    check(shape(conn) == shape(migrated), "schema.sql has the same tables and columns as migrations 0001-0019")
     idx = lambda c: {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'")}
-    check(idx(conn) == idx(migrated), "schema.sql has the same indexes as migrations 0001-0018")
+    check(idx(conn) == idx(migrated), "schema.sql has the same indexes as migrations 0001-0019")
     migrated.close()
 
     now = 1_700_000_000_000

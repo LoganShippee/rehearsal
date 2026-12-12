@@ -99,7 +99,7 @@ async function hwWsOpen(id) {
     hwWsForget(id);
     if (!review) return;
     const ro = WS.mount($('#hw-ws-sheet'), { blocks: res.questions, trailingLessons: res.trailingLessons || [], practice: false, server: true, initial: review.answers, onSubmit: () => { } });
-    ro.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Try ${review.attemptNum}: ${review.scorePct}%` : 'Marked as read.', true);
+    ro.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Try ${review.attemptNum}: ${review.scorePct}%` : 'Marked as read.', true, review.hints);
     return;
   }
 
@@ -122,12 +122,12 @@ async function hwWsOpen(id) {
         : remaining ? ` ${remaining} ${remaining === 1 ? 'try' : 'tries'} left, so you can fix your answers and turn it in again.`
           : ' You can fix your answers and turn it in again.';
       const msg = hasQs ? `Score: ${s.scorePct}% (${s.earned} of ${s.possible}).${s.late ? ' Turned in after the due date.' : ''}${more}` : 'Marked as read.';
-      sheet.showResults(hasQs ? r.results : null, hasQs ? r.answerKey : null, msg, lock);
+      sheet.showResults(hasQs ? r.results : null, hasQs ? r.answerKey : null, msg, lock, r.hints);
       meta.textContent = hwWsMeta(w);
       hwRefreshAssignments().catch(() => { });   // so the list shows it as done when you go back
     },
   });
   // The marks belong to the last try's answers, so they only go on when those are the answers showing.
-  if (review && !draft && (review.results || review.answerKey)) sheet.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Last try: ${review.scorePct}%` : 'Marked as read.', false);
+  if (review && !draft && (review.results || review.answerKey)) sheet.showResults(hasQs ? review.results : null, hasQs ? review.answerKey : null, hasQs ? `Last try: ${review.scorePct}%` : 'Marked as read.', false, review.hints);
   else if (review) $('#hw-ws-sheet .ws-score').textContent = hasQs ? `Last try: ${review.scorePct}%` : 'Marked as read.';
 }

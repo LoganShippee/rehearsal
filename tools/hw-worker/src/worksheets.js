@@ -163,8 +163,9 @@ export function cleanSheet(raw) {
     if (seen.has(r.block.id)) return { error: `Question ${i + 1} repeats an id.` };
     seen.add(r.block.id); blocks.push(r.block);
   }
-  // gv 2 = no repeated questions within a set (see WS.noRepeats). Sheets saved before it stay as they were.
-  const sheet = raw.gv === 2 ? { v: 1, gv: 2, blocks } : { v: 1, blocks };
+  // gv 2 = no repeated questions within a set (see WS.noRepeats). gv 3 = answers spread out, bigger pools and fairer
+  // choices (see ws-gens*.js, o.gv). Sheets saved before them stay as they were, so assigned homework never changes.
+  const sheet = raw.gv === 3 ? { v: 1, gv: 3, blocks } : raw.gv === 2 ? { v: 1, gv: 2, blocks } : { v: 1, blocks };
   const problems = WS.validate(sheet);
   if (problems.length) return { error: problems[0] };
   const made = WS.expand(sheet, 'check');
@@ -534,7 +535,7 @@ function reviewOf(row, questions, last, remaining, now) {
   if (!last) return null;
   const fb = feedbackFor(row, remaining, now), answers = safeJsonParse(last.answers_json, {}) || {};
   const out = { attemptNum: Number(last.attempt_num), scorePct: Number(last.score_pct), answers };
-  if (fb.marks) out.results = Object.fromEntries(questions.map(q => [q.id, WS.gradeBlock(q, answers[q.id])]));
+  if (fb.marks) { out.results = Object.fromEntries(questions.map(q => [q.id, WS.gradeBlock(q, answers[q.id])])); out.hints = WS.hintsFor(questions, answers); }
   if (fb.key) out.answerKey = Object.fromEntries(questions.map(q => [q.id, { answer: answerText(q), explain: q.explain || '' }]));
   return out;
 }
@@ -616,7 +617,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
   // Which questions were right, and the right answers, follow the teacher's "Show answers" setting (worksheets-rules.js).
   // By default a student sees just the score until their last try, so a retry can't be won by copying answers.
   const fb = feedbackFor(row, remaining, now);
-  if (fb.marks) out.results = result.per;
+  if (fb.marks) { out.results = result.per; out.hints = WS.hintsFor(questions, answers); }   // why a wrong choice was wrong (gv 3 sets)
   if (fb.key) {
     out.answerKey = {};
     for (const q of questions) out.answerKey[q.id] = { answer: answerText(q), explain: q.explain || '' };

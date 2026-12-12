@@ -123,6 +123,7 @@
           <div class="small muted">${d.parts} part${d.parts === 1 ? '' : 's'} · edited ${e(when(d.updated))} · not assigned yet</div></div>
         <div class="row">
           <button type="button" class="btn small primary" data-hwt="ws-draft-open" data-id="${e(d.id)}" ${c.writable ? '' : 'disabled'}>Open and assign</button>
+          <button type="button" class="btn small" data-hwt="ws-share" data-id="${e(d.id)}" ${c.online && c.writable ? '' : 'disabled'} title="Get a code a colleague can use to add their own copy of this worksheet">Share</button>
           <button type="button" class="btn small danger" data-hwt="ws-draft-del" data-id="${e(d.id)}">Delete</button>
         </div></div></div>`;
     const saved = drafts === null
@@ -131,12 +132,65 @@
     return `${cardHTML(list, c)}
       <div class="card hwt-ws-card"><h3 style="margin:0 0 4px">My saved worksheets</h3>
         <div class="muted small">Started in the builder, kept on your account, and not given to a class yet.</div>
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">${saved}</div></div>`;
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">${saved}</div></div>
+      ${sharingHTML(c)}`;
+  }
+
+  // Sharing with colleagues: add a worksheet by its code, and the ones this teacher is sharing (with Stop sharing).
+  // A share is a copy of the worksheet's parts and suggested settings. It holds no class, student or teacher information.
+  function sharingHTML(c) {
+    const e = c.escHtml, shares = c.shares || [];
+    const day = t => { try { return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); } catch (x) { return ''; } };
+    const mine = shares.map(s => `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="min-width:0"><b>${e(s.title)}</b>
+        <div class="small muted">Code <b>${e(s.code)}</b> · added by ${s.copies} teacher${s.copies === 1 ? '' : 's'} · works until ${e(day(s.expiresAt))}</div></div>
+        <div class="row"><button type="button" class="btn small" data-hwt="ws-share-copy" data-code="${e(s.code)}">Copy code</button>
+        <button type="button" class="btn small danger" data-hwt="ws-share-stop" data-code="${e(s.code)}">Stop sharing</button></div></div>`).join('');
+    return `<div class="card hwt-ws-card"><h3 style="margin:0 0 4px">Share with other teachers</h3>
+      <div class="muted small">Press <b>Share</b> on a saved worksheet to get a code. A colleague types it here to get their own copy. They never see your classes or students, and you stay in charge: <b>Stop sharing</b> ends the code. Codes work for 90 days.</div>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><input type="text" id="hwt-ws-code" class="input" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Code, like ABCD-EFGH" style="max-width:220px" ${c.online ? '' : 'disabled'}>
+        <button type="button" class="btn small primary" data-hwt="ws-import" ${c.online ? '' : 'disabled'}>Add this worksheet</button></div>
+      ${mine ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px"><div class="small muted">Shared by you</div>${mine}</div>` : ''}</div>`;
   }
 
   // Loads the builder files once (they hold the saved-worksheet store), syncs, and returns the saved list.
   async function loadDrafts(c) {
-    try { await loadAssets(); await connectLibrary(c); return WS.library.drafts(); } catch (x) { return []; }
+    try { await loadAssets(); await connectLibrary(c); } catch (x) { return []; }
+    if (c.online && c.api.listWsShares) { try { const r = await c.api.listWsShares(); if (r?.ok) c.S_STATE.wsShares = r.shares || []; } catch (x) { /* sharing list is optional */ } }
+    return WS.library.drafts();
+  }
+
+  // Share a saved worksheet: its parts and suggested settings go up as a copy, and the teacher gets a code.
+  async function shareDraft(c, id) {
+    await loadDrafts(c);
+    const st = WS.library.getDraft(id);
+    if (!st) { c.showToast('Could not find that worksheet.'); return; }
+    if (!String(st.title || '').trim()) { c.showToast('Open it and give it a name before sharing.'); return; }
+    const cl = WS.builder.clean(st);
+    if (cl.errors.length) { c.showToast('Finish this worksheet before sharing it: ' + cl.errors[0]); return; }
+    const settings = { perStudent: st.perStudent !== false, maxAttempts: st.maxAttempts === '' || st.maxAttempts == null ? null : Number(st.maxAttempts), latePolicy: st.latePolicy, gradePolicy: st.gradePolicy };
+    if (st.showAnswers) settings.showAnswers = st.showAnswers;
+    const res = await c.api.createWsShare({ title: st.title, instructions: st.instructions || '', sheet: { v: 1, gv: WS.GV, blocks: cl.blocks }, settings });
+    if (!res?.ok) { c.showToast(res?.error || 'Could not share this worksheet.'); return; }
+    let copied = false;
+    try { await navigator.clipboard.writeText(res.code); copied = true; } catch (x) { /* the code is in the message anyway */ }
+    c.showToast(`Share code ${res.code}${copied ? ' (copied)' : ''}. Send it to a colleague; it works for 90 days.`);
+    await loadDrafts(c);
+    return c.reload();
+  }
+
+  // Add a colleague's worksheet by code: it lands in My saved worksheets as a copy the teacher can change.
+  async function importShare(c) {
+    const input = document.getElementById('hwt-ws-code'), code = String(input?.value || '').trim();
+    if (!code) { c.showToast('Type the code your colleague sent you.'); input?.focus(); return; }
+    const res = await c.api.getWsShare(code);
+    if (!res?.ok) { c.showToast(res?.error || 'Could not add that worksheet.'); return; }
+    await loadDrafts(c);
+    const sh = res.share;
+    WS.library.putDraft(WS.library.newId('d'), WS.builder.fromSheet(sh.sheet, sh.title, Object.assign({ instructions: sh.instructions }, sh.settings)));
+    await flushLibrary();
+    c.S_STATE.wsDrafts = WS.library.drafts();
+    c.showToast(`Added “${sh.title}” to My saved worksheets.`);
+    return c.reload();
   }
 
   // WS only exists once the builder files have loaded, which closing the popup early can beat.
@@ -207,6 +261,17 @@
     const id = btn.dataset.id;
     if (name === 'ws-build') return openBuilder(c);
     if (name === 'ws-draft-open') { await loadDrafts(c); WS.library.setCurrent(id); return openBuilder(c); }
+    if (name === 'ws-share') return shareDraft(c, id);
+    if (name === 'ws-import') return importShare(c);
+    if (name === 'ws-share-copy') { try { await navigator.clipboard.writeText(btn.dataset.code); c.showToast('Code copied.'); } catch (x) { c.showToast('Code: ' + btn.dataset.code); } return; }
+    if (name === 'ws-share-stop') {
+      if (!confirm('Stop sharing this worksheet? The code will stop working. Copies colleagues already added stay theirs.')) return;
+      const res = await c.api.stopWsShare(btn.dataset.code);
+      if (!res?.ok) { c.showToast(res?.error || 'Could not stop sharing.'); return; }
+      await loadDrafts(c);
+      c.showToast('Sharing stopped.');
+      return c.reload();
+    }
     if (name === 'ws-draft-del') {
       if (!confirm('Delete this saved worksheet? This can’t be undone.')) return;
       await loadDrafts(c);

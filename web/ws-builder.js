@@ -16,8 +16,8 @@ WS.builder = (() => {
   // showAnswers '' = best fit: right/wrong after each try when tries are unlimited, otherwise after the last try.
   const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '', dueAt: '', showAnswers: '', latePolicy: 'accept', gradePolicy: 'best', blocks: [], n: 0 });
   const SHOW = [['', 'Best fit for the tries (recommended)'], ['after_try', 'After every try'], ['marks', 'Right/wrong after every try, answers at the end'],
-    ['last_try', 'Score only, then everything after the last try'], ['due', 'Score only, then everything after the due date'], ['never', 'Never (score only)']];
-  const LATE = [['accept', 'Take it, marked late'], ['lock', 'Stop taking it']];
+    ['last_try', 'Score only, then right/wrong and answers after the last try'], ['due', 'Score only, then right/wrong and answers after the due date'], ['never', 'Never (score only)']];
+  const LATE = [['accept', 'Accept late work, marked late'], ['lock', 'Don’t accept late work']];
   const KEPT = [['best', 'Best try'], ['last', 'Last try'], ['avg', 'Average']];
   const showFor = s => s.showAnswers || (s.maxAttempts === '' ? 'marks' : 'last_try');
   const isEmpty = s => !s.blocks.length && !String(s.title || '').trim() && !String(s.instructions || '').trim();
@@ -26,7 +26,7 @@ WS.builder = (() => {
   const UNSAVED_KEY ='rehearsal-ws-unsaved';   // the open worksheet's unsaved changes, on this device only
 
   // What students will see, in plain words, with a warning when the choice could hand out the answers or hide them for good.
-  function answersHint(s) {
+  function answersHint(s, small = 0) {
     const mode = showFor(s), due = !!s.dueAt, shared = !s.perStudent, unlimited = s.maxAttempts === '';
     // Matches worksheets-rules.js feedbackFor: with their own questions, the due date shows answers only when late work isn't taken.
     const lock = s.latePolicy === 'lock', atDue = due && (shared || lock);
@@ -41,9 +41,11 @@ WS.builder = (() => {
     }[mode];
     const warn = [];
     if (shared && !due && ['after_try', 'marks', 'last_try', 'due'].includes(mode)) warn.push('Everyone has the same questions, so the first student to see the answers could share them. Add a due date to hold the answers until then, or give each student their own questions.');
-    if (shared && mode === 'after_try') warn.push('With the same questions for everyone and answers after every try, students can copy answers from each other.');
-    if (unlimited && ((mode === 'last_try' && !atDue) || (mode === 'due' && !due))) warn.push('With unlimited tries there is no last try, so students will only see their score.' + (due ? ' Choose "Stop taking it" after the due date to show the answers then.' : ''));
-    if (s.latePolicy === 'lock' && !due) warn.push('"Stop taking it" needs a due date to do anything.');
+    if (shared && due && mode === 'after_try') warn.push('With the same questions for everyone and answers after every try, students can copy answers from each other.');
+    if (unlimited && ((mode === 'last_try' && !atDue) || (mode === 'due' && !due))) warn.push('With unlimited tries there is no last try, so students will only see their score.' + (due ? ' Choose "Don’t accept late work" after the due date to show the answers then.' : ''));
+    if (s.latePolicy === 'lock' && !due) warn.push('"Don’t accept late work" needs a due date to do anything.');
+    const tries = s.maxAttempts === '' ? 99 : Number(s.maxAttempts);
+    if (small >= 2 && tries > 1 && ['after_try', 'marks'].includes(mode)) warn.push(`${small} questions have only 2 or 3 choices. With right/wrong shown after every try, a student can find the answer by trying each choice. Show the score only until the last try to avoid that.`);
     return { words, warn };
   }
 
@@ -109,8 +111,10 @@ WS.builder = (() => {
   function sheetStats(state) {
     const { blocks } = clean(state);
     if (!blocks.length) return { count: 0, points: 0, lessons: 0 };
-    const qs = WS.expand({ v: 1, gv: 2, blocks }, 'count');
-    return { count: qs.length, points: qs.reduce((s, q) => s + (Number(q.points) || 1), 0), lessons: blocks.filter(b => b.type === 'lesson').length };
+    const qs = WS.expand({ v: 1, gv: WS.GV, blocks }, 'count');
+    // small = questions with 3 or fewer choices: with right/wrong shown after a try, a second try is a free guess.
+    return { count: qs.length, points: qs.reduce((s, q) => s + (Number(q.points) || 1), 0), lessons: blocks.filter(b => b.type === 'lesson').length,
+      small: qs.filter(q => q.type === 'choice' && q.options && q.options.length <= 3).length };
   }
 
   function fieldHTML(f, i, opts) {
@@ -359,7 +363,7 @@ WS.builder = (() => {
     const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; viewMode = 'edit'; addOpen = false; useDraft(id, s, saved); stash(); forget(); savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
-      const h = answersHint(state);
+      const h = answersHint(state, sheetStats(state).small);
       el.innerHTML = `<div class="wb-hint">${esc(h.words)}</div>` + h.warn.map(w => `<div class="wb-warn">${esc(w)}</div>`).join('');
     };
 
@@ -422,7 +426,7 @@ WS.builder = (() => {
       const b = state.blocks[i], box = host.querySelector(`[data-sample="${i}"]`);
       if (!b || b.type !== 'gen' || !box) return;
       const one = { id: 's', type: 'gen', gen: b.gen, opts: Object.assign({}, b.opts) };
-      const qs = WS.expand({ v: 1, gv: 2, blocks: [one] }, 'sample' + (seeds[b.id] || 0));
+      const qs = WS.expand({ v: 1, gv: WS.GV, blocks: [one] }, 'sample' + (seeds[b.id] || 0));
       samples[b.id] = qs;
       const title = host.querySelector(`[data-stitle="${i}"]`);
       if (title) title.textContent = `Example set: ${qs.length} question${qs.length === 1 ? '' : 's'}` + (state.perStudent ? ' (each student gets a different set like this)' : '');
@@ -492,7 +496,7 @@ WS.builder = (() => {
         return;
       }
       const title = state.title.trim() || 'Untitled worksheet';
-      const qs = WS.expand({ v: 1, gv: 2, blocks: c.blocks }, 'live');
+      const qs = WS.expand({ v: 1, gv: WS.GV, blocks: c.blocks }, 'live');
       // Group expanded questions by block id so incomplete or short blocks never shift later previews.
       const byBlock = new Map();
       for (const q of qs) {
@@ -695,7 +699,7 @@ WS.builder = (() => {
       if (!opts.paper && !state.title.trim()) return { error: 'Give your worksheet a name first.', badTitle: true };
       if (c.errors.length) return { error: c.errors[0], badIndex: c.firstBadIndex };
       if (!c.blocks.length) return { error: 'Add a question or lesson first.' };
-      const sheet = { v: 1, gv: 2, blocks: c.blocks }, bad = WS.validate(sheet);
+      const sheet = { v: 1, gv: WS.GV, blocks: c.blocks }, bad = WS.validate(sheet);
       if (bad.length) return { error: bad[0] };
       if (!opts.paper && !c.blocks.some(b => b.type === 'lesson') && !WS.expand(sheet, 'check').length) return { error: 'These settings make no questions. Try different options.' };
       if (!opts.paper) { const n = sheetStats(state).count; if (n > MAX_QUESTIONS) return { error: `A worksheet can have up to ${MAX_QUESTIONS} questions in all, and this one has ${n}. Lower the number in a question set, or remove a part.` }; }

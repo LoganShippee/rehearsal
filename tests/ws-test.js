@@ -71,7 +71,7 @@ for (let s = 1; s <= SEEDS; s++) {
       check(!!m, `interval build prompt parses: ${q.prompt}`);
       if (!m) continue;
       const low = q.notation.notes[0][0];
-      const [num, quality] = (() => { for (let n = 1; n <= 8; n++) for (const ql of ['P', 'M', 'm']) if (WS.ivWords(n, ql) === m[1]) return [n, ql]; return [0, '']; })();
+      const [num, quality] = (() => { for (let n = 1; n <= 8; n++) for (const ql of ['P', 'M', 'm']) if (WS.ivWords(n, ql).toLowerCase() === m[1]) return [n, ql]; return [0, '']; })();
       // answer letter is the right number of letters up, and the pitch is the right size
       const aL = q.answer[0], aAcc = q.answer.length === 1 ? 0 : q.answer[1] === '#' ? 1 : -1;
       check(((WS.LETTERS.indexOf(aL) - WS.LETTERS.indexOf(low.l) + 7) % 7) === (num - 1) % 7, `${q.id}: answer ${q.answer} is a ${num}th above ${WS.name(low)}`);
@@ -147,13 +147,16 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
 // with students changes under them, and their saved answers stop matching. So a changed fingerprint here
 // means: leave the old generator alone and add the change as a new option or a new generator instead.
 {
-  const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 1314274857, triads: 378611258,
+  const FROZEN = { noteNames: 3050977729, keySigs: 3689496778, intervals: 238650217, triads: 378611258,
     // The rhythm sets changed in wording and staff only (4/4 wording, one-line rhythm staff), and scale degrees, Roman
     // numerals and cadences gained a key signature on the staff; prompts, options and answers are unchanged.
     // Beats "total" then dropped "In 4/4 time"; next, beats excluded off-beat qd/mid-bar hd fills, and instruments fixed "a string instrument".
-    noteValues: 1926631835, beats: 4270860794, counting: 733423524, timeSigs: 125609586, scaleDegrees: 859070369, scales: 1603052108,
-    relKeys: 939017036, circle: 2047834617, enharmonics: 4059832564, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
-    roman: 4273337555, cadences: 3844912044, terms: 3439160929, instruments: 2030131176, transposition: 1763455214, voices: 1672155580 };
+    // gv 3 then reworded prompts and explanations only ("a perfect 5th", "an eighth note", "an authentic cadence", plainer prompts for
+    // intervals, note values, beats, counting, scales, circle, enharmonics, terms, instruments, transposition, choir parts). Options,
+    // answers and notation of sheets saved before gv 3 are unchanged: the gv 3 draws run only when a sheet says gv: 3 (see the gv 3 test below).
+    noteValues: 1761849949, beats: 3718933924, counting: 2536032760, timeSigs: 125609586, scaleDegrees: 859070369, scales: 346454540,
+    relKeys: 939017036, circle: 2518217560, enharmonics: 1666343710, clefReading: 1560152703, inversions: 181264871, sevenths: 2260942752,
+    roman: 4273337555, cadences: 2274671544, terms: 1495214895, instruments: 217891950, transposition: 618864028, voices: 1672155580 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: { count: 12 } }] }, 'frozen-1')));
     check(FROZEN[g] !== undefined, `generator ${g} has a frozen fingerprint (add it to FROZEN)`);
@@ -162,10 +165,10 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   // Again with every option turned on, so a change to how options are handled is caught too.
   const ALL = { count: 12, clef: 'alto', accidentals: true, ledger: true, minor: true, maxAccidentals: 7, kinds: ['identify', 'build', 'spell', 'key', 'count'], numbers: [2, 3, 4, 5, 6, 7, 8], pics: true };
   // scaleDegrees updated its minor-key explanation to omit major-mode solfege syllables when la-based minor is off.
-  const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 1162536164, triads: 1538186339,
-    noteValues: 1503810392, beats: 2709565072, counting: 1415112509, timeSigs: 3876395130, scaleDegrees: 2904835596, scales: 798317830,
-    relKeys: 3145513418, circle: 830338280, enharmonics: 2617282085, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
-    roman: 1607390177, cadences: 3923755583, terms: 181768671, instruments: 2223130147, transposition: 901654794, voices: 909322957 };
+  const FROZEN_ALL = { noteNames: 3485584687, keySigs: 4098247467, intervals: 2403350596, triads: 1538186339,
+    noteValues: 1360290776, beats: 850939198, counting: 1260245905, timeSigs: 3876395130, scaleDegrees: 2904835596, scales: 1030103252,
+    relKeys: 3145513418, circle: 4042390003, enharmonics: 3665359147, clefReading: 1626681991, inversions: 2168660989, sevenths: 1150234468,
+    roman: 1607390177, cadences: 3907566479, terms: 181768671, instruments: 3424222887, transposition: 1614432056, voices: 2564732176 };
   for (const g of Object.keys(WS.GENS)) {
     const got = WS.hash(J(WS.expand({ v: 1, blocks: [{ id: 'g', type: 'gen', gen: g, opts: ALL }] }, 'frozen-2')));
     check(FROZEN_ALL[g] === got, `generator ${g} with all options still makes the same questions (got ${got})`);
@@ -232,6 +235,74 @@ for (let s = 1; s <= SEEDS; s++) for (const minor of [false, true]) {
   WS.fieldSet(f, o, true); check(WS.fieldGet(f, o) === true && o.qualities.length === 4, 'tick turns on all four triad kinds');
   WS.fieldSet(f, o, false); check(WS.fieldGet(f, o) === false && o.qualities.length === 2, 'untick goes back to major and minor');
   const ka = {}; WS.fieldSet(field('keySigs', 'maxAccidentals'), ka, '7'); check(ka.maxAccidentals === 7, 'drop-down numbers are stored as numbers');
+}
+
+// ---- gv 3: answers spread out, bigger pools, fairer choices. Sheets without gv: 3 never see any of this (the fingerprints above).
+{
+  const run = (gen, opts, seed, gv = 3) => WS.expand({ v: 1, gv, blocks: [{ id: 'g', type: 'gen', gen, opts }] }, seed);
+  const right = q => q.options ? q.options[q.answer] : q.answer;
+  const odd = /^(E#|B#|Fb|Cb)$/;
+  let hubRight = 0, hubTotal = 0;
+  const ST = { oldCad: 0, newCad: 0 };
+  for (let s = 1; s <= 60; s++) {
+    // Cadences: each of the four kinds comes up (Half used to be right for half of all the questions).
+    const cad = run('cadences', { count: 8 }, 'cd' + s).map(right);
+    check(['Authentic', 'Plagal', 'Half', 'Deceptive'].every(n => cad.includes(n)) && cad.filter(x => x === 'Half').length <= 3, `gv 3 cadences cover every kind: ${cad}`);
+    ST.oldCad += run('cadences', { count: 8 }, 'cd' + s, 2).filter(q => right(q) === 'Half').length; ST.newCad += cad.filter(x => x === 'Half').length;
+    // Note names: every letter before any repeats, and no E♯, B♯, F♭ or C♭.
+    const nn = run('noteNames', { count: 7, accidentals: true, ledger: true, clef: 'mixed' }, 'nn' + s);
+    check(new Set(nn.map(q => q.answer[0])).size === 7, `gv 3 note names use all seven letters in seven questions: ${nn.map(q => q.answer)}`);
+    run('noteNames', { count: 20, accidentals: true, clef: 'bass' }, 'na' + s).forEach(q => check(!odd.test(q.answer), `gv 3 note names skip E♯, B♯, F♭, C♭: ${q.answer}`));
+    // "What kind of triad" always offers all four kinds (never a coin flip) and the kinds take turns.
+    const tk = run('triads', { count: 6, kinds: ['identify'] }, 'tr' + s);
+    check(tk.every(q => q.options.length === 4) && new Set(tk.map(right)).size === 2 && tk.filter(q => right(q) === 'Major').length >= 2 && tk.filter(q => right(q) === 'Major').length <= 4, `gv 3 triad kinds: ${tk.map(right)}`);
+    // Time signatures: the bottom number is never asked when every signature ends in 4 (the answer was always "quarter note").
+    run('timeSigs', { count: 9 }, 'ts' + s).forEach(q => check(!/bottom number of \d+\/4 stand/.test(q.prompt), `gv 3 time signatures: ${q.prompt}`));
+    // Instruments: all four families in four questions; clefs only for instruments with one main clef.
+    const fam = run('instruments', { count: 4, kinds: ['family'] }, 'if' + s).map(right);
+    check(new Set(fam).size === 4, `gv 3 instrument families: ${fam}`);
+    run('instruments', { count: 8, kinds: ['clef'] }, 'ic' + s).forEach(q => check(!/trombone|bassoon|cello|French horn/.test(q.prompt), `gv 3 clef questions skip instruments with two clefs: ${q.prompt}`));
+    // How many fit: 2, 4 and 8 each come up in six questions.
+    const eq = run('noteValues', { count: 6, kinds: ['equal'] }, 'eq' + s).map(right);
+    check(['2', '4', '8'].every(n => eq.includes(n)), `gv 3 how-many-fit answers spread out: ${eq}`);
+    // Scales: the right spelling is the "hub" of the four (closest to all the others) only about one time in four.
+    for (const q of run('scales', { count: 6, kinds: ['spell'], forms: ['major', 'natural'] }, 'sc' + s)) {
+      const o = q.options.map(x => x.split(' ')), dist = (a, b) => a.filter((n, i) => n !== b[i]).length;
+      const tot = o.map(a => o.reduce((t, b) => t + dist(a, b), 0)), min = Math.min(...tot), hubs = tot.map((t, i) => t === min ? i : -1).filter(i => i >= 0);
+      hubTotal++; if (hubs.length === 1 && hubs[0] === q.answer) hubRight++;
+    }
+  }
+  check(ST.newCad < ST.oldCad * 0.7, `gv 3 uses Half cadences less (${ST.newCad} vs ${ST.oldCad} of 480)`);
+  check(hubRight / hubTotal > 0.1 && hubRight / hubTotal < 0.4, `gv 3 scale spellings: the right one is the hub ${hubRight} of ${hubTotal} times (about 1 in 4)`);
+  check(WS.GV === 3, 'new worksheets are saved as gv 3');
+  // Wrong-answer hints: gv 3 sets only, one per wrong choice, never on the right choice, and they say something about the choice.
+  let hinted = 0;
+  for (const g of ['cadences', 'keySigs', 'relKeys', 'circle', 'noteValues']) {
+    for (let s = 1; s <= 12; s++) {
+      for (const q of run(g, { count: 6 }, 'hn' + s)) {
+        if (!q.hints) continue;
+        hinted++;
+        check(q.hints.length === q.options.length && !q.hints[q.answer] && q.hints.every((h, i) => i === q.answer || h.length > 10), `gv 3 hints line up with choices: ${g} ${q.prompt}`);
+        const wrong = q.options.findIndex((_, i) => i !== q.answer);
+        check(WS.hintFor(q, wrong) === q.hints[wrong] && WS.hintFor(q, q.answer) === '' && WS.hintFor(q, '') === '', `hintFor: ${g}`);
+      }
+      check(run(g, { count: 6 }, 'hn' + s, 2).every(q => !q.hints), `gv 2 ${g} never has hints`);
+    }
+  }
+  check(hinted > 150, `gv 3 questions carry hints (${hinted})`);
+  // Answer length: in the wordy sets the right choice must not be the longest one much more often than chance (25% with 4 choices).
+  for (const g of ['terms', 'voices', 'instruments', 'cadences', 'relKeys']) {
+    let n = 0, longest = 0;
+    for (let s = 1; s <= 60; s++) run(g, { count: 8 }, 'ln' + s).forEach(q => {
+      const L = q.options.map(o => String(o).length), mx = Math.max(...L);
+      if (L.every(x => x === mx)) return;
+      n++; if (L[q.answer] === mx && L.filter(x => x === mx).length === 1) longest++;
+    });
+    check(longest / n < 0.38, `gv 3 ${g}: the right choice is the unique longest ${Math.round(100 * longest / n)}% of the time`);
+  }
+  // Ordering keeps hints with their choices.
+  const oq = WS.expand({ v: 1, gv: 3, blocks: [{ id: 'n', type: 'gen', gen: 'noteValues', opts: { count: 12, kinds: ['name'] } }] }, 'ord');
+  oq.forEach(q => { const h = q.hints[q.options.findIndex(t => t !== q.options[q.answer])]; check(!!h && /beat/.test(h), `hint stays with its choice: ${q.options}`); });
 }
 
 print(`${passed} passed, ${failed} failed`);

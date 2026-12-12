@@ -35,7 +35,7 @@ WS.starters = (() => {
       parts: [['triads', { count: 8 }], ['inversions', { count: 4, kinds: ['position'] }]] },
     { k: 'harmony', group: 'Intervals and chords', title: 'Roman numerals and cadences', blurb: 'Chords in a key and the four main cadences.',
       parts: [['roman', { count: 6 }], ['cadences', { count: 4 }]] },
-    { k: 'sevenths', group: 'Intervals and chords', title: 'Seventh chords', blurb: 'Major, dominant and minor 7ths.',
+    { k: 'sevenths', group: 'Intervals and chords', title: 'Seventh chords', blurb: 'Name and spell major, dominant, minor, half-diminished and diminished 7ths.',
       parts: [['sevenths', { count: 8 }]] },
     { k: 'terms', group: 'Terms and instruments', title: 'Dynamics and tempo', blurb: 'Common Italian terms with their symbols.',
       parts: [['terms', { count: 10, kinds: ['dynamics', 'tempo'] }]] },
@@ -91,7 +91,7 @@ WS.starters = (() => {
       blocks.push({ id: 'b' + (blocks.length + 1), type: 'gen', gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[gen].opts, o) });
     });
     return {
-      title: s.title, sheet: { v: 1, gv: 2, blocks },
+      title: s.title, sheet: { v: 1, gv: WS.GV, blocks },
       settings: { perStudent: true, maxAttempts: 2, showAnswers: 'marks', latePolicy: 'accept', gradePolicy: 'best' },
     };
   }

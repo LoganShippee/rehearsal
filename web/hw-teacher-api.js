@@ -1100,6 +1100,24 @@
       return liveFetch('/api/teacher/worksheet-library', { method: 'PUT', json: { data, baseRev } });
     },
 
+    // Worksheets shared with other teachers by a short code (a copy of the worksheet only; tools/hw-worker/src/ws-share.js).
+    async createWsShare(payload) {
+      if (isDemoMode()) return { ok: false, error: 'Sharing needs a signed-in Online Homework account.' };
+      return liveFetch('/api/teacher/worksheet-shares', { method: 'POST', json: payload });
+    },
+    async listWsShares() {
+      if (isDemoMode()) return { ok: true, shares: [] };
+      return liveFetch('/api/teacher/worksheet-shares');
+    },
+    async getWsShare(code) {
+      if (isDemoMode()) return { ok: false, error: 'Adding a shared worksheet needs a signed-in Online Homework account.' };
+      return liveFetch(`/api/teacher/worksheet-shares/${encodeURIComponent(code)}`);
+    },
+    async stopWsShare(code) {
+      if (isDemoMode()) return { ok: false, error: 'Needs a signed-in Online Homework account.' };
+      return liveFetch(`/api/teacher/worksheet-shares/${encodeURIComponent(code)}`, { method: 'DELETE' });
+    },
+
     // ---------- Practice tracks: free-practice files shared with a whole class (not graded)
     async listPracticeTracks(classId, includeArchived = false) {
       if (isDemoMode()) return demo.listPracticeTracks(classId, includeArchived);

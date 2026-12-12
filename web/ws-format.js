@@ -77,6 +77,9 @@ WS.fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 // ---------- worksheets
 // Worksheets made since gv: 2 never repeat a question within a set. Older ones keep their exact questions
 // (the server rebuilds them from the seed to grade, so changing them would change assigned homework).
+// gv: 3 also spreads the right answers out (every answer comes up before any repeats), draws from bigger
+// pools and leaves out choices that gave the answer away. WS.GV is what new worksheets are saved as.
+WS.GV = 3;
 // It asks the generator for more until it has enough different questions; if the options allow fewer
 // different questions than asked for (say 15 notes from 9 possible), the rest repeat, never back to back.
 // Rhythm questions all sit on one pitch, so their note lengths and time signature count too (pitch-only
@@ -111,7 +114,10 @@ WS.expand = (sheet, seed) => {
     const gen = WS.GENS && WS.GENS[b.gen];
     if (!gen) continue;
     const r = WS.rng(String(seed) + ':' + b.id);
-    const made = sheet.gv >= 2 ? WS.noRepeats(gen, r, b.opts || {}) : gen(r, b.opts || {});
+    // gv 3 sets get o.gv, which turns on the newer draws (answers spread out, larger pools, fairer choices).
+    // Older sheets get the options exactly as saved, so their questions never change.
+    const o = sheet.gv >= 3 ? Object.assign({}, b.opts || {}, { gv: sheet.gv }) : (b.opts || {});
+    const made = sheet.gv >= 2 ? WS.noRepeats(gen, r, o) : gen(r, o);
     made.forEach((q, i) => take(Object.assign({ points: b.points || 1 }, q, { id: b.id + '.' + (i + 1) })));
   }
   return out;

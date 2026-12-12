@@ -5,9 +5,9 @@
    c = the Homework tab's ctx (api, escHtml, formatDateTimeShort, showToast, reload, S_STATE, writable)
    and m = an open popup from overlay() ({ body, close }). */
 (() => {
-  const SHOW = { after_try: 'After every try', marks: 'Right/wrong after every try, answers at the end', last_try: 'Score only, then everything after the last try',
-    due: 'Score only, then everything after the due date', never: 'Never (score only)' };
-  const LATE = { accept: 'Take it, marked late', lock: 'Stop taking it' };
+  const SHOW = { after_try: 'After every try', marks: 'Right/wrong after every try, answers at the end', last_try: 'Score only, then right/wrong and answers after the last try',
+    due: 'Score only, then right/wrong and answers after the due date', never: 'Never (score only)' };
+  const LATE = { accept: 'Accept late work, marked late', lock: 'Don’t accept late work' };
   const KEPT = { best: 'Best try', last: 'Last try', avg: 'Average' };
   const opts = (map, v, e) => Object.keys(map).map(k => `<option value="${k}" ${k === v ? 'selected' : ''}>${e(map[k])}</option>`).join('');
   const pct = (r, t) => (t ? Math.round(r * 100 / t) : null);

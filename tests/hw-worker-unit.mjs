@@ -2340,6 +2340,63 @@ async function main() {
       'An archived student lets go of their Google account (only archived rows) so signing back in does not hit UNIQUE(class_id, google_sub)');
   }
 
+  // --- Worksheets shared between teachers by a code (ws-share.js): a copy of the worksheet only, never anything about people
+  {
+    const sh = await import('../tools/hw-worker/src/ws-share.js');
+    const code = sh.newCode();
+    assert(/^[A-HJ-NP-Z2-9]{8}$/.test(code), `share codes are 8 letters and digits without 0/O/1/I (${code})`);
+    assertEq(sh.normalizeCode(' abcd-efgh '), 'ABCDEFGH', 'a typed code ignores case, spaces and the dash');
+    assertEq(sh.normalizeCode('ABCD-EFG0'), '', 'a code with a 0 is not a code');
+    assertEq(sh.normalizeCode('ABC'), '', 'a short code is not a code');
+    assertEq(sh.showCode('ABCDEFGH'), 'ABCD-EFGH', 'codes are shown in two halves');
+    assertEq(JSON.stringify(sh.cleanShareSettings({ perStudent: false, maxAttempts: 3, showAnswers: 'marks', latePolicy: 'lock', gradePolicy: 'last', dueAt: 123, classId: 'c1' })),
+      JSON.stringify({ perStudent: false, maxAttempts: 3, showAnswers: 'marks', latePolicy: 'lock', gradePolicy: 'last' }), 'shared settings keep only the worksheet rules (no due date, no class)');
+    assertEq(JSON.stringify(sh.cleanShareSettings({ showAnswers: 'sure', maxAttempts: 500 })), '{}', 'unknown settings are dropped');
+
+    const rows = [], teacher = { id: 't1', plan_status: 'active', plan_ends_at: null };
+    const env = { DB: { prepare(sql) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      const run = p => {
+        if (/^SELECT COUNT/.test(q)) return { n: rows.filter(r => r.teacher_id === p[0] && r.expires_at > p[1]).length };
+        if (/^INSERT INTO shared_worksheets/.test(q)) { if (rows.some(r => r.code === p[0])) return { meta: { changes: 0 } }; rows.push({ code: p[0], teacher_id: p[1], title: p[2], payload_json: p[3], created_at: p[4], expires_at: p[5], copies: 0 }); return { meta: { changes: 1 } }; }
+        if (/^SELECT payload_json/.test(q)) return rows.find(r => r.code === p[0]) || null;
+        if (/^UPDATE shared_worksheets SET copies/.test(q)) { rows.find(r => r.code === p[0]).copies++; return { meta: { changes: 1 } }; }
+        if (/^DELETE FROM shared_worksheets/.test(q)) { const i = rows.findIndex(r => r.code === p[0] && r.teacher_id === p[1]); if (i >= 0) rows.splice(i, 1); return { meta: { changes: i >= 0 ? 1 : 0 } }; }
+        if (/^SELECT code, title/.test(q)) return { results: rows.filter(r => r.teacher_id === p[0] && r.expires_at > p[1]) };
+        return null;   // the rate limiter: no row yet, and its writes go nowhere
+      };
+      return { bind: (...p) => ({ first: async () => run(p), all: async () => run(p), run: async () => run(p) || { meta: { changes: 1 } } }) };
+    } } };
+    const req = body => new Request('https://x.test/api/teacher/worksheet-shares', { method: 'POST', body: JSON.stringify(body) });
+    const sheet = { v: 1, gv: 3, blocks: [{ id: 'b1', type: 'gen', gen: 'cadences', points: 1, opts: { count: 4 } }] };
+    const auth = { teacher };
+
+    let r = await sh.handleCreateShare(req({ title: '  Cadences  ', instructions: 'Do all', sheet, settings: { maxAttempts: 2, dueAt: 5 } }), env, auth);
+    const made = await r.json();
+    assert(r.status === 201 && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(made.code), 'a worksheet can be shared and gets a code');
+    assert(rows.length === 1 && !/t1|teacher/i.test(rows[0].payload_json), 'the stored copy holds no teacher information');
+    assertEq((await (await sh.handleCreateShare(req({ title: '', sheet }), env, auth)).json()).code, 'INVALID_TITLE', 'a share needs a name');
+    assertEq((await (await sh.handleCreateShare(req({ title: 'x', sheet: { blocks: [] } }), env, auth)).json()).code, 'INVALID_WORKSHEET', 'an empty worksheet cannot be shared');
+
+    r = await sh.handleGetShare(new Request('https://x.test/'), env, { teacher: { id: 't2', plan_status: 'active' } }, made.code.toLowerCase());
+    const got = (await r.json()).share;
+    assert(r.status === 200 && got.title === 'Cadences' && got.sheet.gv === 3 && got.settings.maxAttempts === 2 && !('dueAt' in got.settings), 'a colleague adds it by code, with its version and suggested settings but no due date');
+    assertEq(rows[0].copies, 1, 'adding it counts one copy');
+    r = await sh.handleGetShare(new Request('https://x.test/'), env, auth, 'ZZZZ-ZZZZ');
+    assert(r.status === 404, 'a wrong code is not found');
+    rows[0].expires_at = 1;
+    r = await sh.handleGetShare(new Request('https://x.test/'), env, auth, made.code);
+    assert(r.status === 404, 'an expired share stops working');
+    rows[0].expires_at = Date.now() + 1e9;
+    r = await sh.handleStopShare(new Request('https://x.test/', { method: 'DELETE' }), env, { teacher: { id: 't2' } }, made.code);
+    assert(r.status === 404 && rows.length === 1, 'only the teacher who shared it can stop it');
+    r = await sh.handleStopShare(new Request('https://x.test/', { method: 'DELETE' }), env, auth, made.code);
+    assert(r.status === 200 && rows.length === 0, 'the owner can stop sharing');
+    for (let i = 0; i < sh.MAX_ACTIVE_SHARES; i++) rows.push({ code: 'C' + i, teacher_id: 't1', title: 'x', payload_json: '{}', created_at: 1, expires_at: Date.now() + 1e9, copies: 0 });
+    r = await sh.handleCreateShare(req({ title: 'One more', sheet }), env, auth);
+    assert(r.status === 409, `a teacher can share up to ${sh.MAX_ACTIVE_SHARES} worksheets at once`);
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

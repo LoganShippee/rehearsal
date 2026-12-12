@@ -25,7 +25,7 @@
 
   function start() {
     const opts = Object.assign({}, WS.GEN_INFO[cfg.set].opts, cfg.opts, { count: cfg.count });
-    const sheet = { v: 1, gv: 2, title: WS.GEN_INFO[cfg.set].label, blocks: [{ id: 'q', type: 'gen', gen: cfg.set, opts }] };
+    const sheet = { v: 1, gv: WS.GV, title: WS.GEN_INFO[cfg.set].label, blocks: [{ id: 'q', type: 'gen', gen: cfg.set, opts }] };
     const blocks = WS.expand(sheet, 'practice-' + Math.random());   // practice is always a fresh set
     app.innerHTML = '<div class="ws-top"><h1>' + WS.esc(sheet.title) + '</h1><button class="ws-btn" id="ws-new">New questions</button><button class="ws-btn" id="ws-back">Change topic</button></div><div id="ws-sheet"></div>';
     WS.mount(document.getElementById('ws-sheet'), { blocks, practice: true });

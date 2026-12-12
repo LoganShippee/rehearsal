@@ -178,6 +178,25 @@ ok(WS.gradeSheet(a1, {}).pct === 0, 'no answers scores 0');
   }
 }
 
+// ---- Hints for wrong choices stay on the server until marks are shown; students are never sent them with the questions.
+{
+  const qs = questionsFor({ id: 'w', per_student: 1, sheet_json: JSON.stringify(cleanSheet({ v: 1, gv: 3, blocks: [{ id: 'b1', type: 'gen', gen: 'cadences', points: 1, opts: { count: 6 } }] }).sheet) }, 's1');
+  ok(qs.some(q => q.hints), 'gv 3 cadences have hints on the server');
+  ok(qs.every(q => !('hints' in publicQuestion(q))), 'hints are not sent with the questions');
+  const q = qs[0], wrong = q.options.findIndex((_, i) => i !== q.answer);
+  ok(globalThis.WS.hintsFor(qs, { [q.id]: wrong })[q.id] === q.hints[wrong] && !Object.keys(globalThis.WS.hintsFor(qs, { [q.id]: q.answer })).length, 'only a wrong pick gets its hint');
+}
+
+// ---- Generator versions: the server keeps the version a worksheet was made with, so assigned homework never changes.
+{
+  const blocks = [{ id: 'b1', type: 'gen', gen: 'cadences', points: 1, opts: { count: 8 } }];
+  const gvOf = raw => { const r = cleanSheet(raw); return r.error ? r.error : r.sheet.gv; };
+  ok(gvOf({ v: 1, gv: 3, blocks }) === 3 && gvOf({ v: 1, gv: 2, blocks }) === 2 && gvOf({ v: 1, blocks }) === undefined, 'gv 3, gv 2 and no gv are each kept as they were saved');
+  const qs = v => questionsFor({ id: 'w', per_student: 1, sheet_json: JSON.stringify(cleanSheet(v).sheet) }, 's1').map(q => q.options[q.answer]);
+  ok(JSON.stringify(qs({ v: 1, gv: 3, blocks })) !== JSON.stringify(qs({ v: 1, gv: 2, blocks })), 'a gv 3 worksheet draws its own questions');
+  ok(JSON.stringify(qs({ v: 1, gv: 2, blocks })) === JSON.stringify(qs({ v: 1, gv: 2, blocks })), 'a gv 2 worksheet draws the same questions every time');
+}
+
 // ---- Lessons: not questions. Adding one changes no question, id, count or score.
 {
   const base = { v: 1, gv: 2, blocks: [{ id: 'b1', type: 'gen', gen: 'noteNames', points: 1, opts: { count: 5 } }] };

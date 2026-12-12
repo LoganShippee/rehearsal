@@ -273,7 +273,7 @@ WS.mount = (host, o) => {
   const mark = (b, ok) => {
     const c = card(b.id);
     c.classList.toggle('right', ok); c.classList.toggle('wrong', !ok);
-    c.querySelector('.ws-fb').textContent = ok ? '✓ Correct!' : '✗ Not quite. ' + WS.show(b.explain || '');
+    c.querySelector('.ws-fb').textContent = ok ? '✓ Correct!' : '✗ Not quite. ' + (WS.hintFor(b, answers[b.id]) ? WS.show(WS.hintFor(b, answers[b.id])) + ' ' : '') + WS.show(b.explain || '');
   };
   const checkOne = b => {
     if (answers[b.id] === undefined || answers[b.id] === '') { card(b.id).querySelector('.ws-fb').textContent = 'Pick an answer first.'; return; }
@@ -296,11 +296,12 @@ WS.mount = (host, o) => {
 
   // Homework results from the server: mark each question, show the answers when the server sends them, and optionally lock the sheet.
   // Before the last try the server sends only the score (no per), so nothing is marked right or wrong.
-  const showResults = (per, key, text, lock) => {
+  // hints = { questionId: why the picked choice is wrong }, sent with the marks (never before).
+  const showResults = (per, key, text, lock, hints) => {
     if (per) blocks.forEach(b => {
-      const ok = !!per[b.id], c = card(b.id), k = key && key[b.id];
+      const ok = !!per[b.id], c = card(b.id), k = key && key[b.id], hint = !ok && hints && hints[b.id];
       c.classList.toggle('right', ok); c.classList.toggle('wrong', !ok);
-      c.querySelector('.ws-fb').textContent = ok ? '✓ Correct' : '✗ Not quite.' + (k ? ' Answer: ' + WS.show(k.answer) + (k.explain ? ' — ' + WS.show(k.explain) : '') : '');
+      c.querySelector('.ws-fb').textContent = ok ? '✓ Correct' : '✗ Not quite.' + (hint ? ' ' + WS.show(hint) : '') + (k ? ' Answer: ' + WS.show(k.answer) + (k.explain ? ' — ' + WS.show(k.explain) : '') : '');
     });
     host.querySelector('.ws-score').textContent = text || '';
     if (lock) { locked = true; host.querySelectorAll('button, input, textarea').forEach(el => { el.disabled = true; }); }

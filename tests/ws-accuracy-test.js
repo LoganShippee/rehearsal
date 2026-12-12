@@ -37,13 +37,30 @@ const fracNum = s => { const m = /^(\d*)([¼½¾]?)$/.exec(s); return m ? Number
 // One check per question set. Each gets a finished question and its options; throws nothing, just counts.
 const CHECK = {
   noteValues(q) {
+    if (!q.notation) {   // gv 3: "How many eighth notes equal one half note?"
+      const m = /^How many (\w+) notes equal one (\w+) note\?$/.exec(q.prompt), up = s => s[0].toUpperCase() + s.slice(1);
+      ok(!!m, 'noteValues equal: prompt parses: ' + q.prompt);
+      if (m) onlyRight(q, s => Number(s) * NAME16[up(m[1]) + ' note'] === NAME16[up(m[2]) + ' note'], 'noteValues equal');
+      return;
+    }
     const d = q.notation.durs[0];
-    if (/called/.test(q.prompt)) onlyRight(q, s => nameToDur(s) === d, 'noteValues name');
+    if (/^Name this/.test(q.prompt)) onlyRight(q, s => nameToDur(s) === d, 'noteValues name');
     else onlyRight(q, s => fracNum(s) * 4 === len16(d), 'noteValues beats');
   },
   beats(q) {
     const have = total16(q.notation.durs);
-    if (q.notation.time) { const top = Number(q.notation.time.split('/')[0]); onlyRight(q, s => have + NAME16[s] === top * 4, 'beats finish'); }
+    if (/^These two notes are tied/.test(q.prompt)) {   // gv 3: tied notes add up
+      ok(q.notation.ties && q.notation.ties.length === 1 && q.notation.ties[0] === 0 && q.notation.durs.length === 2, 'beats tied: one tie joining two notes');
+      onlyRight(q, s => { const m = /^(\d*)([¼½¾]?)$/.exec(s); return (Number(m[1] || 0) + ({ '¼': 0.25, '½': 0.5, '¾': 0.75 }[m[2]] || 0)) * 4 === have; }, 'beats tied');
+      return;
+    }
+    if (/where does the quarter note between the two eighth notes start/.test(q.prompt)) {   // gv 3: the quarter starts half a beat after the eighth
+      const d = q.notation.durs, at = d.indexOf('8'), startsAt = total16(d.slice(0, at + 1)) / 4;   // beats from the start of the measure
+      ok(d[at + 1] === 'q' && d[at + 2] === '8' && have === 16, 'beats offbeat: shape ' + d);
+      onlyRight(q, s => s === 'Halfway between beats ' + (Math.floor(startsAt) + 1) + ' and ' + (Math.floor(startsAt) + 2), 'beats offbeat');
+      return;
+    }
+    if (q.notation.time) { const top = Number(q.notation.time.split('/')[0]); onlyRight(q, s => have + NAME16[s.replace(' rest', ' note')] === top * 4, 'beats finish'); }
     else onlyRight(q, s => Number(s) * 4 === have, 'beats total');
   },
   counting(q) {
@@ -62,7 +79,11 @@ const CHECK = {
     onlyRight(q, s => s === words.join(' '), 'counting');
   },
   timeSigs(q) {
-    if (/bottom number of (\d+)\/(\d+)/.test(q.prompt)) { const b = Number(RegExp.$2); onlyRight(q, s => NAME16[s] === 16 / b, 'timeSigs bottom'); }
+    const pulse = /^When you count (\d+)\/8 with the main beats/.exec(q.prompt);   // gv 3: compound time is felt in threes
+    if (pulse) { onlyRight(q, s => Number(s) * 3 === Number(pulse[1]), 'timeSigs pulse'); return; }
+    const tell = /^What does the (top|bottom) number of .* tell you\?$/.exec(q.prompt);   // gv 3
+    if (tell) onlyRight(q, s => s === (tell[1] === 'top' ? 'How many beats are in each measure' : 'Which kind of note gets one beat'), 'timeSigs what a number tells you');
+    else if (/bottom number of (\d+)\/(\d+)/.test(q.prompt)) { const b = Number(RegExp.$2); onlyRight(q, s => NAME16[s] === 16 / b, 'timeSigs bottom'); }
     else if (/fill one measure of (\d+)\/(\d+)/.test(q.prompt)) { const t = Number(RegExp.$1); onlyRight(q, s => Number(s) === t, 'timeSigs top'); }
     else { const have = total16(q.notation.durs); onlyRight(q, s => { const [t, b] = s.split('/').map(Number); return t * 16 / b === have; }, 'timeSigs which'); }
   },
@@ -172,7 +193,7 @@ const CHECK = {
       onlyRight(q, s => { const w = parse(s.split(' ')[0]); return pcOf(w) === mod(pcOf(c) + semis, 12) && step(c, w) === letters && WS.MAJOR_KEYS.includes(s.split(' ')[0]); }, 'transposition key');
       return;
     }
-    const n = notesOf(q)[0], written = /written note/.test(q.prompt) && /concert pitch\./.test(q.prompt);
+    const n = notesOf(q)[0], written = /want to hear/.test(q.prompt);   // "This is the note you want to hear. Which note name does the … read?"
     onlyRight(q, s => { const x = parse(s); return written ? pcOf(x) === mod(pcOf(n) + semis, 12) && step(n, x) === letters : pcOf(x) === mod(pcOf(n) - semis, 12) && step(x, n) === letters; }, 'transposition note');
   },
 };
@@ -192,10 +213,11 @@ function settings(gen) {
   return out.concat([all]);
 }
 const seen = {};
-for (const gen of Object.keys(WS.GENS)) {
+// Both generations: gv 2 (sheets already out with students) and gv 3 (new draws: decks, bigger pools, fairer choices).
+for (const gv of [2, 3]) for (const gen of Object.keys(WS.GENS)) {
   for (const opts of settings(gen)) for (let s = 1; s <= SEEDS; s++) {
     const want = Math.max(1, opts.count || 6);
-    const sheet = { v: 1, gv: 2, title: 't', blocks: [{ id: 'g', type: 'gen', gen, opts: Object.assign({}, opts) }] };
+    const sheet = { v: 1, gv, title: 't', blocks: [{ id: 'g', type: 'gen', gen, opts: Object.assign({}, opts) }] };
     const qs = WS.expand(sheet, 'seed' + s);
     ok(qs.length === want, gen + ': asked for ' + want + ' questions, got ' + qs.length + ' with ' + JSON.stringify(opts));
     for (const q of qs) {
