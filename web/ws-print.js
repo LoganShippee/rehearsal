@@ -24,7 +24,8 @@ WS.print = (() => {
   }
 
   // ---------- the teacher's layout: { cols, space, size, fit, order: [question number from 0, or a text box's
-  // key 't1'], width: { n: 'wide'|'half' }, brk: [n], fs: { n: size step }, texts: { t1: 'words' }, restart: [n] }
+  // key 't1'], width: { n: 'wide'|'half' }, brk: [n], fs: { n: size step }, texts: { t1: 'words' }, restart: [n],
+  // cont: [n] (keep counting after a Learn it box), lx: { l3: { text, hide: [picture #] } } (a lesson box's own words and pictures) }
   // Question numbers are positions in the sheet, so one layout fits both versions and survives a new set.
   // Anything that no longer fits (a question removed) is dropped, and new questions go at the end.
   // Text boxes (directions, a section heading) are the teacher's own words placed among the questions.
@@ -42,13 +43,28 @@ WS.print = (() => {
     return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
       size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
       restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
-      ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false };
+      cont: [...new Set((L.cont || []).filter(k => Number.isInteger(k) && ok(k)))],
+      lx: lessonEdits(L.lx),
+      ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false, mc: L.mc !== false };
+  }
+  // The lesson edits kept in a layout: only a lesson's text (as long as a lesson may be) and which pictures are out.
+  function lessonEdits(lx) {
+    const out = {};
+    Object.keys(lx || {}).filter(k => /^l(?:t)?\d+$/.test(k)).slice(0, 60).forEach(k => {
+      const e = lx[k] || {}, o = {};
+      if (typeof e.text === 'string') o.text = e.text.slice(0, 1500);
+      if (Array.isArray(e.hide)) o.hide = [...new Set(e.hide.filter(i => Number.isInteger(i) && i >= 0 && i < 3))];
+      if (o.text !== undefined || (o.hide && o.hide.length)) out[k] = o;
+    });
+    return out;
   }
   // Each question's printed number. Numbering starts again at 1 on any question the teacher marked
   // (a new section such as "Part B"), and the answer key uses the same numbers.
   function numbering(L, qs) {
     const num = {}; let n = 0;
-    L.order.forEach(k => { if (!isText(k) && qs[k]) num[k] = L.restart.includes(k) ? (n = 1) : ++n; });
+    // A new Learn it box starts a new section, so the numbers start again at 1 unless the teacher chose to keep counting.
+    const starts = k => L.restart.includes(k) || (qs[k].lead && !L.cont.includes(k));
+    L.order.forEach(k => { if (!isText(k) && qs[k]) num[k] = starts(k) ? (n = 1) : ++n; });
     return num;
   }
   const SPACE = { none: 'Little', some: 'Some', lots: 'Lots' };
@@ -63,11 +79,11 @@ WS.print = (() => {
 
   // The buttons a question or text box shows when pointed at: the quick ones in a row, the rest in a ⋯ menu
   // so the row stays short. at = its place among everything on the sheet.
-  function toolsHTML(k, at, count, L, wide) {
+  function toolsHTML(k, at, count, L, wide, lead) {
     const step = Number(L.fs[k] || 0), b = (l, label, on = true, aria = '') => `<button type="button" data-l="${l}" ${on ? '' : 'disabled'}${aria ? ` aria-label="${aria}" title="${aria}"` : ''}>${label}</button>`;
     const more = (L.cols > 1 ? b('width', wide ? 'Make half width' : 'Make full width') : '') +
       (at ? b('brk', L.brk.includes(k) ? 'No new page here' : 'Start a new page here') : '') +
-      (at && !isText(k) ? b('restart', L.restart.includes(k) ? 'Keep counting from before' : 'Restart numbers at 1 here') : '') +
+      (at && !isText(k) ? b('restart', (lead ? !L.cont.includes(k) : L.restart.includes(k)) ? 'Keep counting from before' : 'Restart numbers at 1 here') : '') +
       (isText(k) ? b('del-text', 'Remove this text') : b('add-text', 'Add text above'));
     return '<span class="wsp-tools">' + b('up', '↑', at > 0, 'Move earlier') + b('down', '↓', at < count - 1, 'Move later') +
       b('smaller', 'A−', !!STEP[step - 1] || step === 1, 'Smaller text') + b('bigger', 'A+', !!STEP[step + 1] || step === -1, 'Bigger text') +
@@ -78,21 +94,36 @@ WS.print = (() => {
   const trailingLessons = sheet => (WS.trailingLessons ? WS.trailingLessons(sheet) : []);
   const lessonToolsHTML = (lk, L) => {
     const lstep = Number(L.fs[lk] || 0);
-    return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1]]
+    return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1], ['edit', 'Edit text', 'Change the words in this lesson', true]]
       .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
   };
-  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson')}</li>`;
+  // The teacher's own changes to one lesson box: reworded text, and pictures taken out (L.lx[lk] = { text, hide: [example #] }).
+  const lessonWords = (lead, lk, L) => { const t = L.lx[lk] && L.lx[lk].text; return t === undefined ? lead : lead.map(l => Object.assign({}, l, { text: t })); };
+  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}" data-raw="${esc((lead[0] && lead[0].text) || '')}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lessonWords(lead, lk, L), key, 'ws-lesson')}</li>`;
+  // Takes out the pictures the teacher removed (after they are drawn, so the rest keep their places), and in the
+  // editing view gives each remaining one an X.
+  function lessonPictures(area, L, edit) {
+    area.querySelectorAll('.wsp-lesson').forEach(li => {
+      const lk = li.dataset.lkBox, hide = (L.lx[lk] && L.lx[lk].hide) || [];
+      li.querySelectorAll('.ws-lesson-exs > figure').forEach((fig, xi) => {
+        if (hide.includes(xi)) { fig.remove(); return; }
+        if (edit) fig.insertAdjacentHTML('afterbegin', `<button type="button" class="wsp-xdel" data-lk="${lk}" data-xi="${xi}" aria-label="Remove this picture" title="Remove this picture">✕</button>`);
+      });
+    });
+  }
   // num = the question's printed number (text boxes don't take one).
   function questionHTML(q, num, k, v, L, edit, at, count) {
     let ans;
-    if (q.type === 'choice') ans = '<div class="wsp-choices">' + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
+    // Long choices (a run of note names, a full phrase) get a line each, so none wraps into the one beside it.
+    const longest = q.type === 'choice' ? Math.max(...q.options.map(t => String(WS.show(t)).length)) : 0;
+    if (q.type === 'choice' && L.mc) ans = `<div class="wsp-choices${longest > 14 ? ' stack' : ''}">` + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
     else ans = '<div class="wsp-line">Answer: <span></span></div>';
     const wide = isWide(q, k, L);
     // A lesson prints full width above the question it opens (it moves with that question).
     // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
     // Its text size is its own (A− / A+ when pointed at), apart from the question's and the sheet's.
     const lesson = q.lead ? lessonBoxHTML(q.lead, v + '-' + k, 'l' + k, L, edit) : '';
-    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
+    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}" data-qid="${esc(q.id)}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide, !!q.lead) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
   // On the preview it's typed into right on the page.
@@ -131,7 +162,7 @@ WS.print = (() => {
     const num = numbering(L, qs);
     const ks = L.order.filter(k => !isText(k) && qs[k]);
     return `<section class="wsp-page wsp-key"><h1>${esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
-    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(answerOf(qs[k])))}</li>`).join('')}</ol></section>`;
+    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(L.mc || qs[k].type !== 'choice' ? answerOf(qs[k]) : qs[k].options[qs[k].answer]))}</li>`).join('')}</ol></section>`;
   }
 
   // The printed pages, built into `area` (the print area, or the paper preview).
@@ -151,7 +182,8 @@ WS.print = (() => {
       if (k && k.startsWith('t')) { const tl = tail[Number(k.slice(1))]; return tl ? [tl] : null; }
       return sets[v] && sets[v][k] && sets[v][k].lead;
     }, 620);
-    area.querySelectorAll('.wsp-lesson svg').forEach(trim);
+    lessonPictures(area, L, o.edit);
+    area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, LESSON_SCALE));   // pictures in a lesson print smaller, so a lesson leaves room for questions
     paginate(area);
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
@@ -176,8 +208,8 @@ WS.print = (() => {
     return next;
   }
   // VexFlow leaves room above and below the staff for ledger lines; on paper that's just a gap.
-  const STAFF_SCALE = 0.75;
-  function trim(svg) {
+  const STAFF_SCALE = 0.75, LESSON_SCALE = 0.62;
+  function trim(svg, scale = STAFF_SCALE) {
     let b;
     try { b = svg && svg.getBBox(); } catch (e) { return; }   // not on screen: leave it as drawn
     if (!b || !b.width) return;
@@ -185,7 +217,7 @@ WS.print = (() => {
     svg.setAttribute('viewBox', `${b.x - pad} ${b.y - pad} ${w} ${h}`);
     svg.removeAttribute('width'); svg.removeAttribute('height');
     // In em (12pt text is 16px), so a staff grows and shrinks with its question's text size.
-    svg.style.width = (w * STAFF_SCALE / 16) + 'em'; svg.style.height = 'auto';
+    svg.style.width = (w * scale / 16) + 'em'; svg.style.height = 'auto';
   }
 
   function printNow(o) { printWith(area => build(area, o)); }
@@ -226,7 +258,8 @@ WS.print = (() => {
   // can drag questions (or use each one's buttons) to rearrange them; o.onLayout(layout) keeps the result.
   // Changing anything redraws the pages; Print… prints what's shown.
   function paper(box, o) {
-    const hasGen = o.sheet.blocks.some(b => b.type === 'gen'), n = WS.expand(o.sheet, 'print-A').length;
+    const first = WS.expand(o.sheet, 'print-A'), hasGen = o.sheet.blocks.some(b => b.type === 'gen'), n = first.length;
+    const leadKeys = new Set(first.map((q, i) => q.lead ? i : -1).filter(i => i >= 0));   // the questions a Learn it box opens
     let L = layoutFor(o.layout, n);
     box.innerHTML = `<div class="wsp-opts">
       <label class="wb-f"${n === 0 ? ' hidden' : ''}>Versions <select data-p="ab"><option value="" ${!L.ab ? 'selected' : ''}>One version</option><option value="1" ${L.ab ? 'selected' : ''}>A and B (${hasGen ? 'different questions' : 'choices in a different order'})</option></select></label>
@@ -236,16 +269,24 @@ WS.print = (() => {
       <label class="wb-f">Text size <select data-p="size">${Object.keys(SIZE).map(s => `<option value="${s}" ${s === L.size ? 'selected' : ''}>${SIZE[s][0]}</option>`).join('')}</select></label>
       <label class="wb-f"${n === 0 ? ' hidden' : ''}><input type="checkbox" data-p="key" ${L.key ? 'checked' : ''}> Answer key page</label>
       <label class="wb-f"><input type="checkbox" data-p="name" ${L.nameLine ? 'checked' : ''}> Name and date lines</label>
+      <label class="wb-f"><input type="checkbox" data-p="mc" ${L.mc ? 'checked' : ''}> Show multiple-choice options</label>
       <button type="button" class="ws-btn" data-p="add-text">+ Add text</button>
       <button type="button" class="ws-btn primary" data-p="print">Print…</button></div>
       <p class="wb-hint">Drag a question to move it, or point at it for more choices. <button type="button" class="wb-link" data-p="reset">Undo all layout changes</button> · To make a PDF, choose “Save as PDF” in the print window.</p>
       <div class="wsp-paper wsp-doc"></div>`;
     const pick = k => box.querySelector(`[data-p="${k}"]`), paperEl = box.querySelector('.wsp-paper');
+    // Shift-click picks questions, text boxes and lesson boxes; a size button on any picked one resizes them all.
+    const picked = new Set();
+    const resize = (k, dir) => (picked.has(String(k)) ? [...picked] : [k]).forEach(x => {
+      const s = Number(L.fs[x] || 0) + dir; if (s && !STEP[s]) return;
+      if (s) L.fs[x] = s; else delete L.fs[x];
+    });
     const now = edit => Object.assign({}, o, { ab: !!pick('ab').value, key: pick('key').checked, nameLine: pick('name').checked, layout: L, edit });
     let typed = false;   // a text box changed since the pages were last split
     let flash = null;    // the item that was just moved: it lights up once on the redrawn pages so it can be found
     const show = () => {
       typed = false; const y = box.closest('.wb-overlay')?.scrollTop; build(paperEl, now(true)); if (y !== undefined) box.closest('.wb-overlay').scrollTop = y;
+      picked.forEach(key => paperEl.querySelector(`[data-k="${key}"], [data-lk-box="${key}"]`)?.classList.add('picked'));
       if (flash !== null) { const li = paperEl.querySelector(`.wsp-q[data-k="${flash}"]`); flash = null; li?.classList.add('moved'); li?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     };
     const keep = () => { if (o.onLayout) o.onLayout(L); show(); };
@@ -283,17 +324,40 @@ WS.print = (() => {
       else if (p === 'ab') { L.ab = !!e.target.value; keep(); }
       else if (p === 'key') { L.key = e.target.checked; keep(); }
       else if (p === 'name') { L.nameLine = e.target.checked; keep(); }
+      else if (p === 'mc') { L.mc = e.target.checked; keep(); }   // off: choice questions print an answer line instead
       else if (p) show();
     };
     box.onclick = e => {
+      if (e.shiftKey) {   // pick or un-pick (the page keeps its place; only the outline changes)
+        const t = e.target.closest('.wsp-q, .wsp-lesson');
+        if (t && !e.target.closest('button, textarea, [contenteditable]')) {
+          const key = t.dataset.k ?? t.dataset.lkBox;
+          picked.has(key) ? picked.delete(key) : picked.add(key); t.classList.toggle('picked', picked.has(key)); e.preventDefault(); return;
+        }
+      }
       if (e.target.closest('[data-p="print"]')) { printNow(now(false)); return; }
       if (e.target.closest('[data-p="add-text"]')) { addText(); return; }
       // Undo keeps the teacher's text boxes (their own words), moved to the top.
-      if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); pick('ab').value = L.ab ? '1' : ''; pick('key').checked = L.key; pick('name').checked = L.nameLine; keep(); return; }
+      if (e.target.closest('[data-p="reset"]')) { L = layoutFor({ texts: L.texts, order: Object.keys(L.texts) }, n); ['cols', 'space', 'size', 'fit'].forEach(x => { pick(x).value = L[x]; }); pick('ab').value = L.ab ? '1' : ''; pick('key').checked = L.key; pick('name').checked = L.nameLine; pick('mc').checked = L.mc; keep(); return; }
+      const xd = e.target.closest('.wsp-xdel');
+      if (xd) {   // take one picture out of a lesson
+        const lk = xd.dataset.lk, cur = L.lx[lk] || {};
+        L.lx[lk] = Object.assign({}, cur, { hide: (cur.hide || []).concat(Number(xd.dataset.xi)) });
+        keep(); return;
+      }
       const lb = e.target.closest('[data-ll]');
+      if (lb && lb.dataset.ll === 'edit') {   // the lesson's words, in a box that saves when you click away
+        const lk = lb.dataset.lk, li = lb.closest('.wsp-lesson'), les = li.querySelector('.ws-lesson'); if (li.querySelector('.wsp-lt')) return;
+        const raw = (L.lx[lk] && L.lx[lk].text) ?? li.dataset.raw ?? '';
+        les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
+        les.querySelector('h3, .ws-lesson-tag:last-of-type').insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" aria-label="Lesson text">${esc(raw)}</textarea>`);
+        const ta = les.querySelector('.wsp-lt'); ta.focus();
+        ta.onblur = () => { L.lx[lk] = Object.assign({}, L.lx[lk], { text: ta.value.trim().slice(0, 1500) }); keep(); };
+        return;
+      }
       if (lb) {   // a lesson box's own text size
-        const lk = lb.dataset.lk, s = Number(L.fs[lk] || 0) + (lb.dataset.ll === 'bigger' ? 1 : -1);
-        if (s) L.fs[lk] = s; else delete L.fs[lk];
+        const lk = lb.dataset.lk;
+        resize(lk, lb.dataset.ll === 'bigger' ? 1 : -1);
         keep();
         setTimeout(() => { const li = paperEl.querySelector(`[data-lk="${lk}"]`)?.closest('.wsp-lesson'); if (li) { li.classList.add('tools-on'); li.addEventListener('mouseleave', () => li.classList.remove('tools-on'), { once: true }); } });
         return;
@@ -317,12 +381,15 @@ WS.print = (() => {
       if (what === 'up' || what === 'down') move(k, pos + (what === 'up' ? -1 : 1));
       else if (what === 'width') { L.width[k] = b.closest('.wsp-q').classList.contains('wide') ? 'half' : 'wide'; keep(); }
       else if (what === 'smaller' || what === 'bigger') {
-        const s = Number(L.fs[k] || 0) + (what === 'bigger' ? 1 : -1);
-        if (s) L.fs[k] = s; else delete L.fs[k];
+        resize(k, what === 'bigger' ? 1 : -1);
         keep();
       }
       else if (what === 'brk') { L.brk = L.brk.includes(k) ? L.brk.filter(x => x !== k) : L.brk.concat(k); keep(); }
-      else if (what === 'restart') { L.restart = L.restart.includes(k) ? L.restart.filter(x => x !== k) : L.restart.concat(k); flash = k; keep(); }
+      else if (what === 'restart') {
+        // After a Learn it box the numbers restart on their own, so this choice is "keep counting" instead.
+        const key = leadKeys.has(k) ? 'cont' : 'restart';
+        L[key] = L[key].includes(k) ? L[key].filter(x => x !== k) : L[key].concat(k); flash = k; keep();
+      }
     };
     // Drag and drop: a blue line shows where the item will land, before or after the one under the pointer
     // (above/below for a full-width item, left/right for one in a column), or at the end of a page when

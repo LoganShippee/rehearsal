@@ -14,7 +14,7 @@ WS.starters = (() => {
     { k: 'bass-notes', group: 'Beginning', title: 'Bass clef note names', blurb: 'Lines and spaces, no sharps or flats.',
       parts: [['noteNames', { count: 12, clef: 'bass' }]] },
     { k: 'ledger-notes', group: 'Beginning', title: 'Ledger lines and accidentals', blurb: 'Treble and bass notes above and below the staff, with sharps and flats.',
-      parts: [['noteNames', { count: 10, clef: 'mixed', ledger: true, accidentals: true }], ['enharmonics', { count: 4 }]] },
+      parts: [['noteNames', { count: 10, clef: 'mixed', ledger: true, ledgerOnly: true, accidentals: true }], ['enharmonics', { count: 4 }]] },
     { k: 'note-values', group: 'Rhythm', title: 'Note and rest values', blurb: 'Name notes and rests and how many beats they get.',
       parts: [['noteValues', { count: 8, rests: true }], ['beats', { count: 4, kinds: ['total'] }]] },
     { k: 'counting-44', group: 'Rhythm', title: 'Counting in 4/4', blurb: 'Match rhythms to their counts, then finish measures.',

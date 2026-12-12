@@ -244,6 +244,8 @@ WS.builder = (() => {
     let sel = 0;        // the question or part open in the main editor
     let viewMode = 'edit'; // 'edit' or 'preview' (main studio workspace)
     let addOpen = false; // the wide Add part catalog modal (inline when the worksheet is empty)
+    let addedN = 0;      // parts added since that window was opened
+    let lastHere = null, hereTick = 0;   // the parts-list row last marked as "you are here", and a scroll redraw waiting its turn
     let saveTimer = 0, savePending = false;   // auto-save (debounced)
     let onlineTimer = 0;                      // redraw of the Online preview after the title or instructions change
     let panel = false;  // true while "My worksheets" slide-over drawer is open
@@ -601,7 +603,7 @@ WS.builder = (() => {
           <aside class="wb-pal">${outlineHTML()}</aside>
           <main class="wb-main">${mainBody}</main>
         </div>
-        <div class="wb-overlay wb-add-overlay"${addOpen && (state.blocks.length || viewMode !== 'edit') ? '' : ' hidden'}><div class="wb-modal wb-add-modal"><div class="wb-modal-head"><b>Add to your worksheet</b><button type="button" class="ws-btn" data-a="close-add">Close</button></div><div class="wb-catalog wb-add-modal-body">${addOpen && (state.blocks.length || viewMode !== 'edit') ? addHTML() : ''}</div></div></div>
+        <div class="wb-overlay wb-add-overlay"${addOpen && (state.blocks.length || viewMode !== 'edit') ? '' : ' hidden'}><div class="wb-modal wb-add-modal"><div class="wb-modal-head"><b>Add to your worksheet</b>${addedN ? `<span class="wb-hint" role="status">${addedN} added. Pick more, or press Done.</span>` : ''}<button type="button" class="ws-btn${addedN ? ' primary' : ''}" data-a="close-add">${addedN ? 'Done' : 'Close'}</button></div><div class="wb-catalog wb-add-modal-body">${addOpen && (state.blocks.length || viewMode !== 'edit') ? addHTML() : ''}</div></div></div>
         <div class="wb-overlay wb-drafts-overlay"${panel ? '' : ' hidden'}><div class="wb-drafts-drawer">${panel ? draftsHTML() : ''}</div></div>
         <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview and print</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
@@ -631,7 +633,31 @@ WS.builder = (() => {
       const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main');
       if (pal && keep.pal) pal.scrollTop = keep.pal;
       if (main && keep.main) main.scrollTop = keep.main;
+      paintHere();
     }
+    // Position indicator: the parts-list row for whatever is at the top of the worksheet as you scroll it. In the
+    // editing view that is the card; in the print preview, the question (or the lesson box that opens it).
+    function paintHere() {
+      const main = host.querySelector('.wb-main'); if (!main) return;
+      const line = main.getBoundingClientRect().top + 60, blockAt = id => state.blocks.findIndex(b => b.id === id);
+      let at = null;
+      if (viewMode === 'edit') main.querySelectorAll('.wb-card[data-i]').forEach(c => { if (c.getBoundingClientRect().top <= line) at = Number(c.dataset.i); });
+      else if (viewMode === 'preview') {
+        const lis = [...main.querySelectorAll('.wsp-page:not(.wsp-key) .wsp-qs > li')];
+        for (let j = 0; j < lis.length && lis[j].getBoundingClientRect().top <= line; j++) {
+          const own = lis[j].dataset.qid;
+          if (own) { at = blockAt(own.split('.')[0]); continue; }
+          if (!lis[j].classList.contains('wsp-lesson')) continue;
+          const next = lis.slice(j + 1).find(x => x.dataset.qid), nb = next ? blockAt(next.dataset.qid.split('.')[0]) : -1;
+          if (nb > 0 && state.blocks[nb - 1].type === 'lesson') at = nb - 1;   // a lesson sits just before the questions it opens
+        }
+      }
+      let row = null;
+      host.querySelectorAll('.wb-out-row').forEach(r => { const on = at !== null && Number(r.dataset.i) === at; r.classList.toggle('here', on); if (on) row = r; });
+      if (row && row !== lastHere) row.scrollIntoView({ block: 'nearest' });
+      lastHere = row;
+    }
+    host.addEventListener('scroll', e => { if (e.target.classList?.contains('wb-main') && !hereTick) hereTick = requestAnimationFrame(() => { hereTick = 0; paintHere(); }); }, true);
 
     const unwatch = L.watch(() => {
       if (!host.isConnected) { unwatch(); return; }
@@ -807,7 +833,15 @@ WS.builder = (() => {
     }
 
     const partsFull = n => { if (state.blocks.length + n <= MAX_PARTS) return false; msg(`A worksheet can have up to ${MAX_PARTS} parts. Remove some, or start a new worksheet.`, true); return true; };
-    function addBlock(b) { if (partsFull(1)) return; lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; viewMode = 'edit'; addOpen = false; edited(); render(); }
+    // keep: added from the open Add part window, which stays open (at the same place) so several parts can go in one after another.
+    function addBlock(b, keep) {
+      if (partsFull(1)) return; lastDeleted = null; b.id = 'b' + (++state.n); state.blocks.push(b); sel = state.blocks.length - 1; viewMode = 'edit'; addOpen = !!keep;
+      const body = host.querySelector('.wb-add-modal-body'), top = body ? body.scrollTop : 0, open = [...host.querySelectorAll('.wb-add-modal-body details')].map(d => d.open);
+      if (keep) addedN++;
+      edited(); render();
+      const now = host.querySelector('.wb-add-modal-body');
+      if (keep && now) { now.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; }); now.scrollTop = top; }
+    }
 
     // Drag-to-reorder outline rows (.wb-out-row) or cards (.wb-card) by their handle (.wb-drag).
     let dragIdx = null;
@@ -869,7 +903,7 @@ WS.builder = (() => {
       if (a === 'online-reroll') { pvSeed++; paintOnline(); return; }
       if (a === 'online-fix') { const r = ready(); if (r.error) revealError(r); else { viewMode = 'edit'; render(); } return; }
       if (a === 'sel') { sel = i; viewMode = 'edit'; render(); return; }
-      if (a === 'toggle-add') { addOpen = true; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); host.querySelector('.wb-add-overlay [data-pal-q]')?.focus(); return; }
+      if (a === 'toggle-add') { addOpen = true; addedN = 0; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); host.querySelector('.wb-add-overlay [data-pal-q]')?.focus(); return; }
       if (a === 'close-add') { addOpen = false; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
@@ -917,9 +951,9 @@ WS.builder = (() => {
         host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
       }
-      if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) });
-      else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' });
-      else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] });
+      if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) }, addOpen);
+      else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' }, addOpen);
+      else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, addOpen);
       else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); edited(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
       else if (a === 'del-ex') { state.blocks[i].examples.splice(j, 1); edited(); render(); }
       else if (a === 'dup') {

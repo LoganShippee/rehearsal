@@ -216,6 +216,8 @@
 .wb-out-list { display: flex; flex-direction: column; gap: 5px; }
 .wb-out-row { position: relative; display: flex; align-items: center; gap: 4px; border: 1px solid var(--e-line); border-radius: 9px; background: var(--e-panel); padding: 4px 6px; }
 .wb-out-row.on { border-color: var(--e-accent); background: var(--e-soft); }
+.wb-out-row.here:not(.on) { border-color: var(--e-accent); box-shadow: inset 3px 0 0 var(--e-accent); }   /* where you are as you scroll the worksheet */
+.wb-out-row.here.on { box-shadow: inset 3px 0 0 var(--e-accent); }
 .wb-out-row.wb-dragging { opacity: .45; }
 .wb-out-row.drop-top::before, .wb-out-row.drop-bottom::after { content: ''; position: absolute; left: 4px; right: 4px; height: 3px; background: var(--e-accent); border-radius: 2px; pointer-events: none; }
 .wb-out-row.drop-top::before { top: -4px; }

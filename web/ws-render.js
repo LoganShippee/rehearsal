@@ -291,7 +291,7 @@ WS.mount = (host, o) => {
   const mark = (b, ok) => {
     const c = card(b.id);
     c.classList.toggle('right', ok); c.classList.toggle('wrong', !ok);
-    c.querySelector('.ws-fb').textContent = ok ? '✓ Correct!' : '✗ Not quite. ' + (WS.hintFor(b, answers[b.id]) ? WS.show(WS.hintFor(b, answers[b.id])) + ' ' : '') + WS.show(b.explain || '');
+    c.querySelector('.ws-fb').textContent = ok ? '✓ Correct!' : '✗ Not quite. ' + (WS.hintFor(b, answers[b.id]) ? WS.show(WS.hintFor(b, answers[b.id])) : 'Try again.');   // the explanation names the answer, so it waits for the answer key
   };
   const checkOne = b => {
     if (answers[b.id] === undefined || answers[b.id] === '') { card(b.id).querySelector('.ws-fb').textContent = 'Pick an answer first.'; return; }

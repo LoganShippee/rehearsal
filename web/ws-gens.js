@@ -56,13 +56,16 @@ function wsGenNoteNames(r, o) {
   const out = [], n = wsCount(o, 8), v3 = o.gv >= 3, letter = v3 ? wsDeck(r, WS.LETTERS) : null;
   let last = '';
   for (let tries = 0; out.length < n && tries < n * 20; tries++) {
-    const clef = wsClefFor(r, o), [lo, hi] = WS.CLEF_RANGE[clef], pad = o.ledger ? 2 : 0;
+    const clef = wsClefFor(r, o), [lo, hi] = WS.CLEF_RANGE[clef], bot = wsAbs(lo[0], lo[1]), top = wsAbs(hi[0], hi[1]);
+    // "Only off the staff" (practice after a ledger-line lesson) reaches three ledger lines out and skips every note on the staff.
+    const pad = o.ledgerOnly ? 6 : o.ledger ? 2 : 0, ok = a => !o.ledgerOnly || a < bot || a > top;
     let note;
     if (v3) {   // every letter once before any repeats, at whatever height fits the staff
       const L = letter(), spots = [];
-      for (let a = wsAbs(lo[0], lo[1]) - pad; a <= wsAbs(hi[0], hi[1]) + pad; a++) if (wsFromAbs(a).l === L) spots.push(a);
+      for (let a = bot - pad; a <= top + pad; a++) if (wsFromAbs(a).l === L && ok(a)) spots.push(a);
+      if (!spots.length) continue;
       note = wsFromAbs(r.pick(spots));
-    } else note = wsFromAbs(r.int(wsAbs(lo[0], lo[1]) - pad, wsAbs(hi[0], hi[1]) + pad));
+    } else { const all = []; for (let a = bot - pad; a <= top + pad; a++) if (ok(a)) all.push(a); note = wsFromAbs(r.pick(all)); }
     if (o.accidentals && r() < 0.5) note.acc = v3 ? wsPickAcc(r, note) : r.pick([-1, 1]);
     const key = clef + WS.name(note) + note.oct;
     if (key === last) continue;
@@ -177,7 +180,7 @@ WS.GEN_INFO = {
 const WS_CLEFS = [['treble', 'Treble'], ['bass', 'Bass'], ['alto', 'Alto'], ['tenor', 'Tenor'], ['mixed', 'Treble + bass']];
 // multi = several tick boxes that make one list (at least one stays ticked).
 WS.GEN_FIELDS = {
-  noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }],
+  noteNames: [{ k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'accidentals', label: 'Include sharps and flats' }, { k: 'ledger', label: 'Ledger lines' }, { k: 'ledgerOnly', label: 'Only notes off the staff' }],
   keySigs: [{ k: 'kinds', label: 'Questions', multi: [['key', 'Name the key from the signature'], ['count', 'How many sharps or flats']] },
     { k: 'clef', label: 'Clef', choices: WS_CLEFS }, { k: 'minor', label: 'Minor keys' },
     { k: 'maxAccidentals', label: 'Most sharps or flats', num: true, choices: [[2, '2'], [4, '4'], [7, 'All 7']] }],

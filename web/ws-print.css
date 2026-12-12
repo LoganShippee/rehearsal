@@ -45,6 +45,8 @@
 .wsp-staff svg { display: block; max-width: 100%; height: auto; }
 .wsp-choices { display: flex; flex-wrap: wrap; gap: 4pt 18pt; }
 .wsp-q:not(.wide) .wsp-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 10pt; }
+.wsp-q .wsp-choices.stack { display: grid; grid-template-columns: 1fr; gap: 2pt; }
+.wsp-q .wsp-choices.stack span { white-space: nowrap; }
 .wsp-line span { display: inline-block; border-bottom: 1px solid #000; width: 2in; }
 .wsp-key ol { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; column-gap: 24pt; padding-left: 0; list-style-position: inside; }
 .wsp-key li.wsp-restart { margin-top: 10pt; }   /* numbering starts again: a new section */
@@ -76,6 +78,13 @@
 .wsp-paper .wsp-q.tools-on { outline-color: #9aa7c7; }
 .wsp-tools button { border: 1px solid #c4cad8; background: #fff; color: #222; border-radius: 6px; padding: 2px 7px; font-size: 12px; cursor: pointer; }
 .wsp-tools button:disabled { opacity: .35; cursor: default; }
+/* The X on a lesson picture (editing view only) and the box a lesson's words are typed into */
+.wsp-paper .ws-lesson figure { position: relative; }
+.wsp-paper .picked { outline: 2px solid #3b6cf6; outline-offset: 3px; border-radius: 4px; }
+.wsp-xdel { position: absolute; top: 2px; right: 2px; z-index: 2; display: none; width: 22px; height: 22px; padding: 0; border: 1px solid #c4cad8; border-radius: 50%; background: #fff; color: #222; font: 12px/1 -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.wsp-paper .ws-lesson figure:hover .wsp-xdel { display: block; }
+.wsp-xdel:hover { background: #fde8e8; color: #b42318; }
+.wsp-lt { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.35; padding: 4px 6px; border: 1px solid #9aa7c7; border-radius: 4px; background: #fff; color: #000; }
 .wsp-tools > button { white-space: nowrap; min-width: 26px; }
 /* The ⋯ menu: the less-used choices, one per line, dropping down over the question */
 .wsp-more { position: absolute; top: 100%; right: 0; display: flex; flex-direction: column; min-width: 170px; padding: 4px; background: #fff; border: 1px solid #c4cad8; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
