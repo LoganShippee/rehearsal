@@ -662,16 +662,21 @@ function spRange(ctl) {
     return { a: M[a].start, b: M[b].start + M[b].len, loop: true, written: true };
   }
   const from = Math.max(0, Math.min(ctl.startAt || 0, M.length - 1)), j = P.findIndex(x => x.w === from);
-  return { a: j >= 0 ? P[j].start : 0, b: sc.ptotal, loop: false };
+  // a selected note (like MuseScore) starts every part right at that note, not at the top of its measure
+  const n = ctl.selNote, into = j >= 0 && n && n.m === from ? Math.max(0, Math.min(n.q - M[from].start, P[j].len - 1e-6)) : 0;
+  return { a: j >= 0 ? P[j].start + into : 0, b: sc.ptotal, loop: false };
 }
 // focus & solo can be several lines; stored as arrays (older saves have a single number for focus)
 const spFoc = st => st.focus == null ? [] : Array.isArray(st.focus) ? st.focus : [st.focus];
 const spSolo = st => st.solo == null ? [] : Array.isArray(st.solo) ? st.solo : [st.solo];
+// Like MuseScore: a measure picked on one staff plays only that staff's part(s) (ctl.selLines, not saved);
+// otherwise the mixer's Solo buttons decide.
+const spSoloNow = ctl => ctl.selLines?.length ? ctl.selLines : spSolo(ctl.st);
 // muted or non-soloed parts drop to 0; focused lines play out while other voices drop down
 function spLineVol(ctl, i) {
   const st = ctl.st, L = ctl.sc.lines[i];
   if (st.parts[i]?.on === false) return 0;
-  const S0 = spSolo(st).filter(s => ctl.sc.lines[s]);
+  const S0 = spSoloNow(ctl).filter(s => ctl.sc.lines[s]);
   if (S0.length && !S0.includes(i)) return 0;
   const base = st.parts[i]?.vol ?? 1;
   const F = spFoc(st).filter(f => ctl.sc.lines[f]); if (!F.length) return base;
@@ -905,7 +910,7 @@ function spPlay(ctl, playOpts = null) {
               }
             } else {
               if (st.parts[e.line]?.on === false) continue;
-              const soloSet = spSolo(st).filter(x => sc.lines[x]);
+              const soloSet = spSoloNow(ctl).filter(x => sc.lines[x]);
               if (soloSet.length && !soloSet.includes(e.line)) continue;
             }
             // Skip MIDI notes when this part is in Sung mode with a valid recording
@@ -1540,7 +1545,7 @@ function mountScore(host, st, onChange0, key) {
     if (!box || !sc) return;
     box.hidden = !st.voicesOpen;
     if (box.hidden) return;
-    const isAll = !spFoc(st).length && !spSolo(st).length;
+    const isAll = !spFoc(st).length && !spSoloNow(ctl).length;
     const isRecNow = SP_VREC.on && SP_VREC.ctl === ctl;
     const anySungMetro = !!(sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro));
     const opt = (v, l) => `<option value="${v}" ${(st.view || 'all') === v ? 'selected' : ''}>${l}</option>`;
@@ -1552,7 +1557,7 @@ function mountScore(host, st, onChange0, key) {
       <span class="sp-vbar-end">
         <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>
         <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : spSvg('mic') + ' Record vocals ▾'}</button>
-        <label data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts !== false ? 'checked' : ''}> Colour</label>
+        <label data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts === true ? 'checked' : ''}> Colour</label>
         <select data-spk="view" data-ctl="show" title="Choose which staves are visible">${opt('all', 'All staves')}${opt('voices', 'Voices only')}${opt('focus', 'Focus only')}</select>
       </span>`;
     ctl.applyCtl?.();
@@ -1929,7 +1934,7 @@ function mountScore(host, st, onChange0, key) {
   };
   ctl.goSpot = (i, play) => {
     const x = (st.spots || [])[i]; if (!x) return;
-    ctl.curSpot = x.id;
+    ctl.curSpot = x.id; ctl.setSelParts(null); ctl.selNote = null;   // a spot brings its own focus
     Object.assign(st.loop, { on: true, a: x.a, b: x.b }); st.focus = x.focus == null ? null : spFoc({ focus: x.focus }).slice(); st.tempo = x.tempo;
     onChange(); ctl.updateBar(); ctl.drawSel(); ctl.drawChoir(); ctl.drawVoices(); ctl.paint(); ctl.drawSpots();
     if ((st.view || 'all') === 'focus') ctl.applyView();
@@ -2079,16 +2084,18 @@ function mountScore(host, st, onChange0, key) {
       const knots = [...kn.entries()].map(([k, x]) => [k / 1000, base.x + x * U()]).sort((a, b) => a[0] - b[0]);
       // Top line of top visible staff through bottom line of bottom visible staff (gm.PositionAndShape.AbsolutePosition.y is the exact staff top line)
       let st0 = 1e9, sb0 = -1e9, topClear = 1e9;
+      const staves = [], insts = ctl.osmd.Sheet?.Instruments || [];   // each staff's part and top/bottom line, for picking one staff
       for (const gm of staffs || []) {
         const ps = gm?.PositionAndShape;
         if (!ps || gm.ParentStaff?.ParentInstrument?.Visible === false) continue;
         const sy = ps.AbsolutePosition.y;
+        staves.push({ pi: insts.indexOf(gm.ParentStaff?.ParentInstrument), top: base.y + sy * U(), bot: base.y + (sy + 4) * U() });
         st0 = Math.min(st0, sy);
         sb0 = Math.max(sb0, sy + 4);
         topClear = Math.min(topClear, sy + Math.min(ps.BorderTop ?? 0, -1.2));
       }
       out[i] = x1 > x0 ? {
-        x: base.x + x0 * U(), y: base.y + y0 * U(), w: (x1 - x0) * U(), h: (y1 - y0) * U(), knots,
+        x: base.x + x0 * U(), y: base.y + y0 * U(), w: (x1 - x0) * U(), h: (y1 - y0) * U(), knots, staves,
         sysTop: base.y + st0 * U(), sysBot: base.y + sb0 * U(), pillTop: base.y + topClear * U(),
       } : null;
     });
@@ -2119,11 +2126,14 @@ function mountScore(host, st, onChange0, key) {
     const groups = [];
     for (let i = a; i <= b; i++) {
       const r = BOX[i]; if (!r) continue;
+      // only the picked staves when a measure was picked on one staff, else the whole system
+      const pk = ctl.selParts ? (r.staves || []).filter(s => ctl.selParts.has(s.pi)) : [];
+      const top = pk.length ? Math.min(...pk.map(s => s.top)) : r.sysTop, bot = pk.length ? Math.max(...pk.map(s => s.bot)) : r.sysBot;
       const g = groups[groups.length - 1];
-      if (g && Math.abs(g.top - r.sysTop) < 2 && r.x >= g.right - 2) {
-        g.right = r.x + r.w; g.last = i; g.pillTop = Math.min(g.pillTop, r.pillTop);
+      if (g && Math.abs(g.sys - r.sysTop) < 2 && r.x >= g.right - 2) {
+        g.right = r.x + r.w; g.last = i; g.pillTop = Math.min(g.pillTop, r.pillTop); g.top = Math.min(g.top, top); g.bot = Math.max(g.bot, bot);
       } else {
-        groups.push({ left: r.x, right: r.x + r.w, top: r.sysTop, bot: r.sysBot, pillTop: r.pillTop, first: i, last: i });
+        groups.push({ left: r.x, right: r.x + r.w, sys: r.sysTop, top, bot, pillTop: r.pillTop, first: i, last: i });
       }
     }
     const pad = 12;
@@ -2135,11 +2145,12 @@ function mountScore(host, st, onChange0, key) {
       if (k === 0) {
         const t = document.createElement('b');
         t.textContent = labelTxt;
-        t.style.bottom = `calc(100% + ${Math.max(4, Math.round(topY - g.pillTop))}px)`;
+        t.style.bottom = `calc(100% + ${ctl.selParts ? 4 : Math.max(4, Math.round(topY - g.pillTop))}px)`;   // a picked staff's band: right on it
         d.appendChild(t);
       }
       sel.appendChild(d);
     });
+    ctl.drawNote();
     // Hide the score's printed measure number right where the selection starts (already shown by the pill)
     const g0 = groups[0], scoreEl = $q('.sp-score');
     if (g0 && osmdEl && scoreEl) {
@@ -2238,13 +2249,15 @@ function mountScore(host, st, onChange0, key) {
   // colour what you're hearing: playing parts in their colour (the focused one strongest), muted/non-soloed parts grey
   ctl.paint = () => {
     const sc = ctl.sc; if (!sc) return;
-    const on = st.colorParts !== false;
+    const on = st.colorParts === true;                // black notes unless Colour is ticked
     $q('.sp-osmd').classList.toggle('sp-colored', on);
-    const F = spFoc(st), S0 = spSolo(st);
+    const F = spFoc(st), S0 = spSoloNow(ctl);
     for (const g of root.querySelectorAll('.sp-osmd [data-line]')) {
       const i = +g.getAttribute('data-line'), L = sc.lines[i];
-      if (!on || !L) { g.style.removeProperty('--c'); g.style.opacity = ''; continue; }
+      if (!L) { g.style.removeProperty('--c'); g.style.opacity = ''; continue; }
       const muted = st.parts[i]?.on === false || (S0.length > 0 && !S0.includes(i));
+      // black notes: parts you aren't hearing still fade
+      if (!on) { g.style.removeProperty('--c'); g.style.opacity = muted ? '0.35' : ''; continue; }
       const dim = !muted && F.length && !F.includes(i);
       g.style.setProperty('--c', muted ? '#9aa0ad' : L.acc ? '#333a48' : ctl.lineColor(i));
       g.style.opacity = muted ? '0.35' : dim ? '0.55' : '';
@@ -2349,7 +2362,7 @@ function mountScore(host, st, onChange0, key) {
       lastEnd.set(k, { end: px + half, drop });
       const y = (tops.get(it.gkey) + 0.5 + row * 1.8 + drop * 1.15) * u + by;
       const d = document.createElement('span'); d.textContent = it.txt;
-      d.style.cssText = `left:${px}px;top:${y}px;font-size:${fs}px;color:${st.colorParts !== false ? ctl.lineColor(it.li) : '#1d2330'}`;
+      d.style.cssText = `left:${px}px;top:${y}px;font-size:${fs}px;color:${st.colorParts === true ? ctl.lineColor(it.li) : '#1d2330'}`;
       frag.appendChild(d);
     }
     box.appendChild(frag);
@@ -2387,7 +2400,7 @@ function mountScore(host, st, onChange0, key) {
     BOX = boxes(); ctl.drawSel(); ctl.tagNotes(); ctl.drawLabels(); ctl.drawGradeMarks(); ctl._paintPlayhead?.();
   };
   // ----- events
-  root.addEventListener('pointerdown', () => { SP_ACTIVE = ctl; window.__spaceTarget = 'sp'; });
+  root.addEventListener('pointerdown', () => { SP_ACTIVE = ctl; window.__spaceTarget = 'sp'; ctl.keysOff = false; });
   root.addEventListener('click', e => {
     const b = e.target.closest('[data-sp]');
     if (b) {
@@ -2432,7 +2445,7 @@ function mountScore(host, st, onChange0, key) {
       if (k === 'zoom') { st.zoom = Math.max(0.3, Math.min(2.5, +(st.zoom + Number(b.dataset.d)).toFixed(2))); ctl.updateBar(); onChange(); if (ctl.osmd) { ctl.osmd.zoom = st.zoom; ctl.lastW = 0; ctl.relayout(); } }
       if (k === 'zoom-reset') { st.zoom = 1; ctl.updateBar(); onChange(); if (ctl.osmd) { ctl.osmd.zoom = st.zoom; ctl.lastW = 0; ctl.relayout(); } }
       if (k === 'focus-all') {
-        st.focus = null; st.solo = null;
+        st.focus = null; st.solo = null; ctl.setSelParts(null); ctl.drawSel();
         onChange(); ctl.refreshVoicesUI(); ctl.drawLabels(); if ((st.view || 'all') === 'focus') ctl.applyView();
       }
       if (k === 'focus') {
@@ -2444,6 +2457,7 @@ function mountScore(host, st, onChange0, key) {
         const S0 = new Set(spSolo(st)), i = +b.dataset.i;
         S0.has(i) ? S0.delete(i) : S0.add(i);
         st.solo = S0.size ? [...S0].sort((x, y) => x - y) : null;
+        ctl.setSelParts(null); ctl.drawSel();              // the mixer's Solo takes over from a staff pick
         onChange(); ctl.refreshVoicesUI(); ctl.drawLabels(); if ((st.view || 'all') === 'focus') ctl.applyView();
       }
       if (k === 'voices') { st.voicesOpen = !st.voicesOpen; onChange(); ctl.drawVoices(); ctl.updateBar(); return; }
@@ -2554,7 +2568,7 @@ function mountScore(host, st, onChange0, key) {
     }
     // clicking the music: choose where to play from / the loop's first and last measure
     const sc = e.target.closest('.sp-score'); if (!sc || !BOX.length) return;
-    e.stopPropagation(); SP_ACTIVE = ctl;
+    e.stopPropagation(); SP_ACTIVE = ctl; ctl.keysOff = false;
     const r = $q('.sp-ov').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const i = BOX.findIndex(bx => bx && x >= bx.x && x <= bx.x + bx.w && y >= bx.y && y <= bx.y + bx.h); if (i < 0) return;
     if (ctl.holdMode) {
@@ -2564,15 +2578,123 @@ function mountScore(host, st, onChange0, key) {
       return;
     }
     if (ctl.dragged) { ctl.dragged = false; return; }              // a drag already chose the measures
+    // Like MuseScore: a note head selects that note (you hear it, ← → step through its part, Play starts every part there);
+    // an empty spot on a staff picks the measure on that staff only, and playback plays just that part.
+    const hit = !e.shiftKey && ctl.headAt(i, x, y);
+    if (hit) { ctl.setSelParts(null); if (hit.ev) ctl.selectNote(hit.ev); else ctl.selectTo(i); return; }
+    ctl.pickStaff(i, y, e.shiftKey);
     ctl.selectTo(i, e.shiftKey);
   });
   // click = select one measure, Shift-click = extend to here, drag across measures = select them all
-  ctl.selectTo = (i, extend) => {
+  ctl.selectTo = (i, extend, keepNote) => {
+    if (!keepNote) ctl.selNote = null;
     if (extend && ctl.anchor != null) { st.loop.a = Math.min(ctl.anchor, i); st.loop.b = Math.max(ctl.anchor, i); }
     else { ctl.anchor = i; st.loop.a = st.loop.b = i; }
     ctl.startAt = Math.min(st.loop.a, st.loop.b); ctl.pick = null;
     onChange(); ctl.updateBar(); ctl.drawSel();
     if (ctl.playing) spPlay(ctl);
+  };
+  // Every drawn note head in measure mi: its centre (relative to .sp-ov, like BOX), line, time (quarters) and pitch.
+  const eachHead = (mi, fn) => {
+    const o = ctl.osmd, sc = ctl.sc, m = sc?.measures[mi], svg = $q('.sp-osmd svg'); if (!o || !m || !svg) return;
+    const ov = $q('.sp-ov').getBoundingClientRect(), sr = svg.getBoundingClientRect(), bx = sr.left - ov.left, by = sr.top - ov.top, u = U();
+    const insts = o.Sheet?.Instruments || [];
+    for (const gm of o.GraphicSheet?.MeasureList?.[mi] || []) {
+      if (!gm || gm.ParentStaff?.ParentInstrument?.Visible === false) continue;
+      const pi = insts.indexOf(gm.ParentStaff?.ParentInstrument);
+      for (const se of gm.staffEntries || []) for (const gve of se.graphicalVoiceEntries || []) for (const n of gve.notes || []) {
+        const sn = n.sourceNote; if (!sn || sn.isRest?.() || !sn.Pitch) continue;
+        const p = n.PositionAndShape?.AbsolutePosition; if (!p) continue;
+        const vid = String(gve.parentVoiceEntry?.ParentVoice?.VoiceId ?? '1');
+        let li = sc.lines.findIndex(L => L.part === pi && L.voice === vid); if (li < 0) li = sc.lines.findIndex(L => L.part === pi);
+        // a note head is about one staff space wide and tall, drawn from its x to the right
+        fn({ x: bx + (p.x + 0.6) * u, y: by + p.y * u, li, q: m.start + (se.relInMeasureTimestamp?.RealValue ?? 0) * 4, half: sn.Pitch.getHalfTone?.() });
+      }
+    }
+  };
+  // The note head right under x, y: { ev } with the parsed note (the same pitch playback uses), or { ev: null } for a head
+  // that has no note of its own (the tied-over half of a tie); null if no head is there.
+  ctl.headAt = (mi, x, y) => {
+    const u = U(); let best = null;
+    eachHead(mi, h => {
+      const dx = x - h.x, dy = y - h.y;
+      if (Math.abs(dx) > 0.9 * u || Math.abs(dy) > 0.7 * u) return;
+      const d = dx * dx + dy * dy; if (!best || d < best.d) best = { ...h, d };
+    });
+    if (!best) return null;
+    // in a chord, the note nearest the clicked head
+    const at = ctl.sc.events.filter(ev => Math.abs(ev.q - best.q) < 1e-3 && (best.li < 0 || ev.line === best.li));
+    const want = best.half != null ? best.half + 12 : null;
+    return { ev: at.sort((a, b) => want == null ? 0 : Math.abs(a.midi - want) - Math.abs(b.midi - want))[0] || null };
+  };
+  // no piano note into the microphone while a grading take or a sung-part recording is listening
+  ctl.quiet = () => (typeof GR !== 'undefined' && (GR.on || GR.starting || performance.now() < (GR.quietUntil || 0))) || (SP_VREC.on && SP_VREC.ctl === ctl);
+  ctl.playEv = async ev => {
+    if (ctl.quiet()) return;
+    const c = ac(); c.resume && c.resume();
+    await spPianoReady([ev.midi]).catch(() => {});
+    spPianoNote(musicOut(c), c.currentTime + 0.01, ev.midi, 1.2, 0.75);
+  };
+  // Select one note, like MuseScore: hear it (unless the score is playing: then playback jumps to it), ring it, and
+  // Play starts every part from there (spRange).
+  ctl.selectNote = (ev, scroll) => {
+    ctl.selNote = ev;
+    ctl.selectTo(ev.m, false, true);                  // selects its measure; drawSel rings the note
+    if (!ctl.playing) ctl.playEv(ev);
+    if (scroll) ctl.noteIntoView();
+  };
+  // ← → : the next / previous note in the selected note's part (in a chord, the one closest in pitch)
+  ctl.stepNote = dir => {
+    const n = ctl.selNote, E = ctl.sc?.events; if (!n || !E) return;
+    const next = E.filter(e => e.line === n.line && (dir > 0 ? e.q > n.q + 1e-6 : e.q < n.q - 1e-6)); if (!next.length) return;
+    const q = dir > 0 ? Math.min(...next.map(e => e.q)) : Math.max(...next.map(e => e.q));
+    ctl.selectNote(next.filter(e => Math.abs(e.q - q) < 1e-6).sort((a, b) => Math.abs(a.midi - n.midi) - Math.abs(b.midi - n.midi))[0], true);
+  };
+  // the selected note's head turns blue (redone with the selection, so it follows zoom and re-layout)
+  ctl.drawNote = () => {
+    root.querySelectorAll('.sp-osmd .sp-note-on').forEach(el => el.classList.remove('sp-note-on'));
+    const n = ctl.selNote, ov = $q('.sp-ov'); if (!n || !ov || st.loop.a !== st.loop.b || st.loop.a !== n.m) return;
+    let best = null;
+    eachHead(n.m, h => { if (h.li === n.line && Math.abs(h.q - n.q) < 1e-3) { const d = h.half == null ? 0 : Math.abs(h.half + 12 - n.midi); if (!best || d < best.d) best = { ...h, d }; } });
+    if (!best) return;
+    // the drawn head nearest that spot
+    const o = ov.getBoundingClientRect(); let pick = null, pd = 1.5 * U();
+    for (const el of root.querySelectorAll('.sp-osmd .vf-notehead')) {
+      const b = el.getBoundingClientRect(), d = Math.hypot(b.left + b.width / 2 - o.left - best.x, b.top + b.height / 2 - o.top - best.y);
+      if (d < pd) { pd = d; pick = el; }
+    }
+    if (pick) pick.classList.add('sp-note-on');
+  };
+  // keep the selected note on screen while stepping with the arrow keys
+  ctl.noteIntoView = () => {
+    const r = root.querySelector('.sp-osmd .sp-note-on'), box = $q('.sp-score'); if (!r || !box) return;
+    const a = r.getBoundingClientRect(), b = box.getBoundingClientRect(), m = 40;
+    if (a.left < b.left + m) box.scrollLeft -= b.left + m - a.left; else if (a.right > b.right - m) box.scrollLeft += a.right - (b.right - m);
+    if (a.top < b.top + m) box.scrollTop -= b.top + m - a.top; else if (a.bottom > b.bottom - m) box.scrollTop += a.bottom - (b.bottom - m);
+  };
+  // Which parts a staff pick plays (null = all). Kept on ctl only, so it's never saved and never changes the mixer's Solo.
+  ctl.setSelParts = P => {
+    const sc = ctl.sc, had = !!ctl.selParts;
+    ctl.selParts = P && sc ? P : null;
+    ctl.selLines = ctl.selParts ? sc.lines.map((L, k) => k).filter(k => ctl.selParts.has(sc.lines[k].part)) : null;
+    if (!ctl.selParts) ctl.partAnchor = null;
+    if (had || ctl.selParts) { ctl.paint(); ctl.drawVoices(); }   // grey the parts you won't hear, update "All"
+  };
+  ctl.pickStaff = (mi, y, extend) => {
+    const S = BOX[mi]?.staves || [];
+    if (new Set(S.map(s => s.pi)).size < 2) { ctl.setSelParts(null); return; }   // one part: nothing to single out
+    const mid = s => (s.top + s.bot) / 2, near = S.reduce((p, s) => Math.abs(y - mid(s)) < Math.abs(y - mid(p)) ? s : p);
+    if (extend && !ctl.selParts) return;                  // extending a whole-score pick keeps every part
+    // well above / below every staff (lyrics, the measure pill): the whole system, every part
+    if (!extend && Math.abs(y - mid(near)) > (near.bot - near.top) / 2 + 1.5 * U()) { ctl.setSelParts(null); return; }
+    if (!extend || ctl.partAnchor == null) ctl.partAnchor = near.pi;
+    const lo = Math.min(ctl.partAnchor, near.pi), hi = Math.max(ctl.partAnchor, near.pi);
+    const before = [...(ctl.selParts || [])].join();
+    ctl.setSelParts(new Set(S.map(s => s.pi).filter(p => p >= lo && p <= hi)));
+    if ([...ctl.selParts].join() !== before) {
+      const names = [...new Set(ctl.selLines.map(k => ctl.sc.lines[k].name))].join(', ');
+      toast(`Playing only ${names}. Click a note to hear every part again.`, 3000);
+    }
   };
   const measureAt = e => {
     const r = $q('.sp-ov').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -2612,7 +2734,7 @@ function mountScore(host, st, onChange0, key) {
   root.addEventListener('change', e => {
     if (typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
     const el = e.target, k = el.dataset.spk;
-    if (k === 'from' || k === 'to') { const i = mIdx(el.value); if (k === 'from') st.loop.a = i; else st.loop.b = i; if (st.loop.a > st.loop.b) [st.loop.a, st.loop.b] = [st.loop.b, st.loop.a]; st.loop.on = true; ctl.pick = null; }
+    if (k === 'from' || k === 'to') { const i = mIdx(el.value); if (k === 'from') st.loop.a = i; else st.loop.b = i; if (st.loop.a > st.loop.b) [st.loop.a, st.loop.b] = [st.loop.b, st.loop.a]; st.loop.on = true; ctl.pick = null; ctl.selNote = null; }
     else if (k === 'file') {
       if (el.value === '__add') { el.value = st.fileId; ctl.addScore(); return; }
       if (el.value === '__remove') { el.value = st.fileId; ctl.removeScore(); return; }
@@ -2742,6 +2864,7 @@ function mountScore(host, st, onChange0, key) {
       status('Opening the score…');
       const xml = await spGetXml(st, status);
       ctl.sc = spParse(xml);
+      ctl.setSelParts(null); ctl.selNote = null;       // a staff pick or note belongs to the score it was made on
       if (!ctl.sc.measures.length) throw new Error('no measures found');
       await spLoadVocalRecs(ctl);
       status('Drawing the music…');
@@ -2770,6 +2893,20 @@ function mountScore(host, st, onChange0, key) {
   ctl.updateBar();
   return ctl;
 }
+// With a note selected (MuseScore-style): ← → step through its part, Esc clears the note / staff pick.
+document.addEventListener('keydown', e => {
+  const c = SP_ACTIVE;
+  // like Space: only while the score is the thing last used (clicking the agenda, a PDF… hands the arrows back)
+  if (e.defaultPrevented || (window.__spaceTarget && window.__spaceTarget !== 'sp')) return;
+  if (!c?.sc || c.keysOff || !(c.selNote || c.selParts) || !c.root.isConnected || !c.root.getClientRects().length || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+  if (document.querySelector('#bug-modal, #wn-modal, #av-cal, #sr-ws-modal, #gr-card, .modal:not([hidden])')) return;
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && c.selNote) c.stepNote(e.key === 'ArrowRight' ? 1 : -1);
+  else if (e.key === 'Escape') { c.selNote = null; c.setSelParts(null); c.drawSel(); }
+  else return;
+  e.preventDefault(); e.stopImmediatePropagation();      // the app's own arrow / Esc keys don't also act
+}, true);
+// clicking anywhere outside the score gives ← → / Esc back to the rest of the app (agenda, PDFs, menus)
+document.addEventListener('pointerdown', e => { const c = SP_ACTIVE; if (c && !c.root.contains(e.target)) c.keysOff = true; }, true);
 // Space bar plays / stops the score you used last (unless you're typing).
 document.addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.repeat || (window.__spaceTarget && window.__spaceTarget !== 'sp') || !SP_ACTIVE || !SP_ACTIVE.root.isConnected || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;

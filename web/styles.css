@@ -802,6 +802,8 @@ body.dock-dragging iframe { pointer-events: none; }
 .sp-sel i { position: absolute; background: rgba(231,111,81,.09); border: 1.5px solid rgba(231,111,81,.55); border-left-width: 0; border-right-width: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
 .sp-sel i.start { border-left-width: 3px; border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
 .sp-sel i.end { border-right-width: 1.5px; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+/* the selected note turns blue, like MuseScore (click a note head; ← → move it) */
+.sp-osmd .vf-notehead.sp-note-on path, .sp-osmd.sp-colored [data-line] .vf-notehead.sp-note-on path { fill: #1f6fd1; stroke: #1f6fd1; }
 .sp-sel i b { position: absolute; left: 6px; top: -11px; font: 700 11px/1 -apple-system, system-ui, sans-serif; color: #fff; background: #e76f51; padding: 3px 7px; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,.18); white-space: nowrap; }
 .sp-ph { position: absolute; left: 0; top: 0; width: 3px; margin-left: -1px; border-radius: 3px; background: #e76f51; box-shadow: 0 0 10px rgba(231,111,81,.6); will-change: transform; }
 
