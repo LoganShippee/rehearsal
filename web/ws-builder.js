@@ -249,11 +249,15 @@ WS.builder = (() => {
       savedSig = saved ? sigOf(state) : was ? sigOf(Object.assign(fresh(), was)) : sigOf(fresh());
     };
     const isDirty = () => sigOf(state) !== savedSig && !(isEmpty(state) && !L.getDraft(draftId));
-    const readUnsaved = () => { try { return JSON.parse(localStorage.getItem(UNSAVED_KEY) || 'null'); } catch (e) { return null; } };
-    const stash = () => { try { if (isDirty()) localStorage.setItem(UNSAVED_KEY, JSON.stringify({ id: draftId, state })); else localStorage.removeItem(UNSAVED_KEY); } catch (e) { /* no room or no storage: Save still works */ } };
+    // Kept per signed-in teacher, so a shared computer never opens someone else's unsaved worksheet.
+    const unsavedKey = () => UNSAVED_KEY + (L.owner && L.owner() ? ':' + L.owner() : '');
+    const readUnsaved = () => { try { return JSON.parse(localStorage.getItem(unsavedKey()) || 'null'); } catch (e) { return null; } };
+    const stash = () => { try { if (isDirty()) localStorage.setItem(unsavedKey(), JSON.stringify({ id: draftId, state })); else localStorage.removeItem(unsavedKey()); } catch (e) { /* no room or no storage: Save still works */ } };
     // Open where the teacher left off: unsaved changes from last time, else the worksheet they last had open,
-    // else a new one.
-    const leftover = o.startWith ? null : readUnsaved();
+    // else a new one. A worksheet the teacher just chose to open (it is now the "current" one) wins over
+    // unsaved changes belonging to a different worksheet.
+    let leftover = o.startWith ? null : readUnsaved();
+    if (leftover && L.current() && leftover.id !== L.current() && L.getDraft(L.current())) leftover = null;
     if (o.startWith) useDraft(L.newId('d'), fromSheet(o.startWith.sheet, o.startWith.title, o.startWith.settings), false);
     else if (leftover && leftover.id && leftover.state) useDraft(leftover.id, leftover.state, false);
     else {
@@ -327,7 +331,7 @@ WS.builder = (() => {
         const b = e.target.closest('[data-ask]');
         if (!b) { if (e.target === ask) end(false); return; }
         if (b.dataset.ask === 'cancel') end(false);
-        else if (b.dataset.ask === 'drop') { savedSig = sigOf(state); try { localStorage.removeItem(UNSAVED_KEY); } catch (err) { /* nothing to clear */ } end(true); }
+        else if (b.dataset.ask === 'drop') { savedSig = sigOf(state); try { localStorage.removeItem(unsavedKey()); } catch (err) { /* nothing to clear */ } end(true); }
         else { ask.remove(); done(commit()); }
       };
       ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } });

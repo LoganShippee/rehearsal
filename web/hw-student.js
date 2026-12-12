@@ -1085,7 +1085,8 @@ function hwCleanupMediaAndMic() {
 function hwSetView(view) {
   if (view !== 'runner') {
     hwCleanupMediaAndMic();
-    if ($('#hw-band-frame, #hw-vocab-frame')) { const rb = $('#hw-runner-body'); if (rb) rb.innerHTML = ''; }
+    // Removing the frame also stops a game's microphone and sound (Solfege Rocket / Rhythm Rush).
+    if ($('#hw-band-frame, #hw-vocab-frame, #hw-rocket-frame, #hw-rush-frame')) { const rb = $('#hw-runner-body'); if (rb) rb.innerHTML = ''; }
     document.getElementById('gr-card')?.remove();   // the grade card belongs to the assignment just left
     HW_STATE.freePractice = false;
     HW_STATE.teacherOpen = false;
@@ -1397,6 +1398,8 @@ async function hwSignOut() {
     HW_STATE.takes = await hwIdbAll();
   } catch { HW_STATE.takes = []; }
   try { sessionStorage.removeItem(HW_SYNC_SESSION_KEY); localStorage.removeItem(HW_SYNC_SESSION_KEY); } catch { }
+  window.HW_PROGRESS?.flush();   // send this student's last game progress while their sign-in still exists
+  window.HW_BOARD?.resetStudent?.();
   await HW_API.logout();
   HW_STATE.session = null;
   HW_STATE.assignments = [];
@@ -1646,8 +1649,9 @@ function hwOpenRhythmRush() {
   const body = $('#hw-runner-body');
   if (!body) return;
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
-  const stu = HW_STATE.session?.student;
-  const qs = stu && stu.id ? `?studentId=${encodeURIComponent(stu.id)}&studentName=${encodeURIComponent(stu.name || '')}` : '';
+  // Class Code guests have no account, so the game must not say it is saving to one.
+  const stu = HW_STATE.session?.guest ? null : HW_STATE.session?.student;
+  const qs = stu && stu.id ? `?studentId=${encodeURIComponent(stu.id)}&studentName=${encodeURIComponent(stu.displayName || '')}` : '';
   body.innerHTML = `<div class="hw-card" style="padding:0;overflow:hidden;background:#0d111d"><iframe id="hw-rush-frame" title="Rhythm Rush" src="rhythm-rush.html${qs}" style="width:100%;height:calc(100vh - 150px);min-height:520px;max-height:760px;border:0;display:block" allow="autoplay"></iframe></div>`;
   hwActivityStart('rhythm_rush', '');
   const fr = $('#hw-rush-frame');
@@ -1659,7 +1663,7 @@ function hwOpenRhythmRush() {
           // this device's stars merged with the ones saved on the server (offline: this device's alone)
           const k = HW_PROGRESS.keys.rhythm_rush;
           const prog = await HW_PROGRESS.sync('rhythm_rush', stu.id, k.local(stu.id), k.legacy(stu.id));
-          fr.contentWindow?.postMessage({ type: 'rd-account', studentId: stu.id, studentName: stu.name || '', prog: prog || null }, '*');
+          fr.contentWindow?.postMessage({ type: 'rd-account', studentId: stu.id, studentName: stu.displayName || '', prog: prog || null }, '*');
         }
       } catch {}
     });

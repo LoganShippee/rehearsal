@@ -22,13 +22,15 @@
     } catch { }
   }
   function daysThisWeek() {
-    const sun = new Date(); sun.setHours(0, 0, 0, 0); sun.setDate(sun.getDate() - sun.getDay());
+    // The week runs Monday to Sunday, the same as the class leaderboard.
+    const sun = new Date(); sun.setHours(0, 0, 0, 0); sun.setDate(sun.getDate() - ((sun.getDay() + 6) % 7));
     const set = new Set(readDays().filter(d => d >= ymd(sun)));
     const stamp = v => { const n = Number(v); if (n && n >= sun.getTime()) set.add(ymd(new Date(n))); };
-    const S = st();
+    const S = st(), me = S.session?.student?.id;
     for (const a of S.assignments || []) { stamp(a.bestSubmission?.submittedAt); stamp(a.latestSubmission?.submittedAt); }
     for (const w of S.worksheets || []) { stamp(w.submittedAt); stamp(w.lastSubmittedAt); }
-    for (const t of S.takes || []) stamp(t.createdAt || t.submittedAt);
+    // Recordings kept on this device belong to whoever made them, not to whoever is signed in now.
+    for (const t of S.takes || []) if (t.studentId === me) stamp(t.createdAt || t.submittedAt);
     return set.size;
   }
 

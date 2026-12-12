@@ -9,8 +9,9 @@
 import { DAY_MS, cleanText, errResponse, getClientIp, jsonResponse, nowMs, readJsonBody, requireOwnedClass } from './util.js';
 import { formatCode, hmacSha256Hex, getPepper, sha256Hex, verifyGoogleIdToken } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
-import { createStudentSession, enrollGoogleStudent } from './auth.js';
+import { createStudentSession, enrollGoogleStudent, releaseArchivedGoogleSub } from './auth.js';
 import { publicGameHours } from './game-hours.js';
+import { boardName } from './leaderboard.js';
 
 export const ROSTER_SESSION_TTL_MS = 7 * DAY_MS;   // renewed each time the student comes back
 const IP_FAIL_LIMIT = 20;                           // wrong codes per connection per 15 minutes
@@ -29,12 +30,9 @@ async function deviceHash(env, classId, deviceId) {
   return hmacSha256Hex(getPepper(env), `hw-roster-dev:${classId}:${deviceId}`);
 }
 
-// "Maya Rivera" -> "Maya R."  (classmates see this on the picker, so no full names)
-export function shortName(full) {
-  const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return parts[0] || 'Student';
-  return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
-}
+// "Maya Rivera" or "Rivera, Maya" -> "Maya R."  (classmates see this on the picker, so no full names).
+// Same rule as the leaderboards, so a roster typed "Last, First" never shows a last name to strangers.
+export const shortName = boardName;
 
 // Students nobody has claimed with Google yet. Used by the Google flow and the roster picker.
 export async function listUnclaimedRoster(env, classId, { onlyUnclaimed = true } = {}) {
@@ -221,6 +219,7 @@ export async function handleGoogleClaim(request, env) {
   if (status === 'pending') return jsonResponse({ ok: true, pending: true }, 200, request, env);
   if (status !== 'approved') return admitError(request, env, status);
 
+  await releaseArchivedGoogleSub(env, cls.id, verified.sub);
   const bound = await env.DB.prepare(
     'UPDATE students SET google_sub = ?, email = COALESCE(email, ?), updated_at = ? WHERE id = ? AND google_sub IS NULL'
   ).bind(verified.sub, verified.email || null, now, student.id).run();

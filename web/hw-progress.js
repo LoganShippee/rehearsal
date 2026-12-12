@@ -3,7 +3,7 @@
    localStorage stays as the offline cache. After sign-in and after saves, the progress is sent to the server
    (PUT /api/student/progress/:kind), which keeps the best of both and sends the merged result back.
    Local preview (demo) uses web/hw-demo-progress.js, loaded only when needed.
-   window.HW_PROGRESS = { sync, save, syncAll } */
+   window.HW_PROGRESS = { sync, save, syncAll, flush } */
 (function () {
   const SAVE_DELAY_MS = 3000;
   const SYNC_TIMEOUT_MS = 4000;
@@ -29,17 +29,21 @@
   }
 
   // One call for both worlds: the live server, or the local-preview store. Returns the parsed reply or null.
-  async function request(method, kind, studentId, progress) {
+  // `useToken` is the sign-in the progress was saved under, so a save that fires after a sign-out
+  // (or after the next student signs in on a shared device) can never land in the wrong account.
+  async function request(method, kind, studentId, progress, useToken, keepalive) {
     try {
       if (window.HW_API.isGuest?.() || !studentId) return null;
       if (window.HW_API.isDemoMode()) {
         await loadDemo();
         return window.HW_DEMO_PROGRESS ? window.HW_DEMO_PROGRESS.request(method, kind, studentId, progress) : null;
       }
-      const tok = window.HW_API.getToken();
-      if (!tok || navigator.onLine === false) return null;
+      const current = window.HW_API.getToken();
+      const tok = useToken || current;
+      if (!tok || (useToken && useToken !== current) || navigator.onLine === false) return null;
       const res = await fetch(`${window.HW_API.getApiBase()}/api/student/progress/${kind}`, {
         method,
+        keepalive: !!keepalive,
         headers: { Authorization: `Bearer ${tok}`, ...(progress ? { 'Content-Type': 'application/json' } : {}) },
         body: progress ? JSON.stringify({ progress }) : undefined,
       });
@@ -60,17 +64,31 @@
   }
 
   // Cache on this device right away; send to the server a moment later (one send per burst of saves).
+  const pending = {};   // id -> what to send, remembered with the sign-in it was saved under
+  async function send(id, keepalive) {
+    const p = pending[id];
+    if (!p) return;
+    delete pending[id];
+    clearTimeout(timers[id]);
+    delete timers[id];
+    const data = await request('PUT', p.kind, p.studentId, readLocal(p.localKey) || p.stamped, p.tok, keepalive);
+    if (data?.progress) writeLocal(p.localKey, data.progress);
+  }
   function save(kind, studentId, localKey, progress) {
     const stamped = { ...progress, savedAt: Date.now() };
     writeLocal(localKey, stamped);
     const id = kind + ':' + studentId;
     clearTimeout(timers[id]);
-    timers[id] = setTimeout(async () => {
-      const data = await request('PUT', kind, studentId, readLocal(localKey) || stamped);
-      if (data?.progress) writeLocal(localKey, data.progress);
-    }, SAVE_DELAY_MS);
+    pending[id] = { kind, studentId, localKey, stamped, tok: window.HW_API.getToken() };
+    timers[id] = setTimeout(() => send(id), SAVE_DELAY_MS);
     return stamped;
   }
+  // Send anything still waiting now (sign-out, closing the tab) instead of after the 3-second pause.
+  function flush() {
+    for (const id of Object.keys(pending)) send(id, true);
+  }
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
   // At sign-in: upload and merge every kind in the background.
   function syncAll(studentId) {
@@ -81,7 +99,7 @@
   }
 
   window.HW_PROGRESS = {
-    sync, save, syncAll,
+    sync, save, syncAll, flush,
     // where each kind lives on this device (one place, so the game and sign-in agree)
     keys: {
       rhythm_rush: {

@@ -2272,6 +2272,22 @@ async function main() {
     assert(progMod.PROGRESS_KINDS.has('rhythm_rush') && progMod.PROGRESS_KINDS.has('sight_reading') && progMod.PROGRESS_KINDS.size === 2, 'Progress kinds allowlist');
   }
 
+  // --- Student names on the public roster picker, and re-signing in after being archived
+  {
+    const rosterMod = await import('../tools/hw-worker/src/roster-join.js');
+    assertEq(rosterMod.shortName('Maya Rivera'), 'Maya R.', 'shortName: first name and last initial');
+    assertEq(rosterMod.shortName('Rivera, Maya'), 'Maya R.', 'shortName flips "Last, First" so no full last name is shown');
+    assertEq(rosterMod.shortName('  '), 'Student', 'shortName: an empty name is just Student');
+    assertEq(rosterMod.shortName('Cher'), 'Cher', 'shortName: a single name stays as it is');
+
+    const authMod = await import('../tools/hw-worker/src/auth.js');
+    const ran = [];
+    const env = { DB: { prepare(sql) { const q = sql.replace(/\s+/g, ' ').trim(); return { bind(...p) { return { async run() { ran.push({ q, p }); return { meta: { changes: 1 } }; } }; } }; } } };
+    await authMod.releaseArchivedGoogleSub(env, 'cls_1', 'sub_9');
+    assert(ran.length === 1 && /SET google_sub = NULL/.test(ran[0].q) && /archived_at IS NOT NULL/.test(ran[0].q) && ran[0].p.join() === 'cls_1,sub_9',
+      'An archived student lets go of their Google account (only archived rows) so signing back in does not hit UNIQUE(class_id, google_sub)');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

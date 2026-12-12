@@ -77,7 +77,7 @@
   }
 
   // ---------- Student card
-  const stu = { loaded: 0, view: '', cat: 'practice', all: false, lb: null, room: null, bound: false };
+  const stu = { loaded: 0, view: '', cat: 'practice', all: false, lb: null, room: null, bound: false, gen: 0 };
   function studentInner() {
     const lbOn = !!stu.lb?.enabled;
     if (!stu.lb && !stu.room) return '<p class="hwb-empty">Loading your class…</p>';
@@ -97,11 +97,20 @@
   }
   async function loadStudent() {
     stu.loaded = Date.now();
+    const gen = stu.gen;
     const [lb, room] = await Promise.all([call('student', 'GET', '/api/student/leaderboard'),
       CLASSROOM_ON ? call('student', 'GET', '/api/student/classroom') : { ok: false }]);
+    if (gen !== stu.gen) return;   // the student signed out while this was loading: never show it to the next person
     stu.lb = lb.ok ? lb : null;
     stu.room = room.ok ? room : null;
-    if ((!stu.lb && !stu.room) || (!CLASSROOM_ON && !stu.lb?.enabled)) { stu.loaded = 0; const host = document.getElementById('hwb-student'); if (host) host.hidden = true; return; }
+    if ((!stu.lb && !stu.room) || (!CLASSROOM_ON && !stu.lb?.enabled)) {
+      // Boards are off (or could not load): hide the card and don't ask again on every redraw.
+      // A failed load tries again in about 15 seconds; "off" waits the normal minute.
+      if (!lb.ok) stu.loaded = Date.now() - 45000;
+      stu.lb = null; stu.room = null;
+      const h = document.getElementById('hwb-student'); if (h) h.hidden = true;
+      return;
+    }
     const host = document.getElementById('hwb-student');
     if (host) host.hidden = false;
     paintStudent();
@@ -219,5 +228,12 @@
   // The student's Refresh button: forget the age of the card so the next paint fetches fresh points.
   const refresh = () => { stu.loaded = 0; };
 
-  window.HW_BOARD = { teacherHTML, bindTeacher, mountStudent, call, refresh };
+  // Sign-out: forget everything about the last student so the next student (or a Guest) never sees their board.
+  function resetStudent() {
+    Object.assign(stu, { loaded: 0, view: '', cat: 'practice', all: false, lb: null, room: null, gen: stu.gen + 1 });
+    const host = document.getElementById('hwb-student');
+    if (host) { host.hidden = true; host.innerHTML = ''; }
+  }
+
+  window.HW_BOARD = { teacherHTML, bindTeacher, mountStudent, call, refresh, resetStudent };
 })();

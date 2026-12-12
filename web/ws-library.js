@@ -169,5 +169,5 @@ WS.library = (() => {
   function watch(fn) { watchers.add(fn); return () => watchers.delete(fn); }
   const state = () => ({ status, problem, synced: !!remote });
 
-  return { connect, flush, watch, state, drafts, getDraft, putDraft, removeDraft, current, setCurrent, folders, putFolder, removeFolder, newId, merge, MAX_LIVE };
+  return { connect, flush, watch, state, drafts, getDraft, putDraft, removeDraft, current, setCurrent, folders, putFolder, removeFolder, newId, merge, MAX_LIVE, owner: () => owner };
 })();

@@ -666,6 +666,14 @@ export async function handleStudentCodeLogin(request, env) {
   }, 200, request, env);
 }
 
+// students has UNIQUE(class_id, google_sub), and archived rows count. A student the teacher archived (and who
+// signs back in later) would hit that wall as a 500, so the old archived row lets go of the Google account first.
+export async function releaseArchivedGoogleSub(env, classId, googleSub) {
+  await env.DB.prepare(
+    'UPDATE students SET google_sub = NULL WHERE class_id = ? AND google_sub = ? AND archived_at IS NOT NULL'
+  ).bind(classId, googleSub).run();
+}
+
 // Adds a brand-new student for a Google account when the class is unlocked and the teacher's plan allows it.
 // Returns { student } or { error } (a ready-to-send response).
 export async function enrollGoogleStudent(request, env, cls, verified, now) {
@@ -678,6 +686,7 @@ export async function enrollGoogleStudent(request, env, cls, verified, now) {
   }
   const id = makeId('stu');
   const displayName = cleanText(verified.name || verified.email.split('@')[0] || 'Student', 120);
+  await releaseArchivedGoogleSub(env, cls.id, verified.sub);
   await env.DB.prepare(
     `INSERT INTO students (id, class_id, display_name, email, google_sub, part, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, '', ?, ?)`
@@ -699,10 +708,20 @@ export async function handleStudentGoogleLogin(request, env) {
 
   // Path A: Joining / signing into a specific class via Join Code
   if (rawJoin) {
+    // Wrong Class Codes are rate limited like the other sign-in doors, so this one can't be used to guess codes.
+    // Only misses use up the budget; a whole class on one school network signing in is fine.
+    const gKey = `stugoogle_ip:${await sha256Hex(getClientIp(request))}`;
+    const gLimit = await checkRateLimit(env, gKey, STUDENT_IP_LIMIT, STUDENT_IP_WINDOW_MS, { increment: false });
+    if (!gLimit.allowed) {
+      return errResponse('Too many tries from this connection. Wait 15 minutes or ask your teacher.', 429, 'RATE_LIMITED', request, env, { retryAfterSec: gLimit.retryAfterSec });
+    }
     const cls = await env.DB.prepare(
       'SELECT * FROM classes WHERE join_code = ? AND archived_at IS NULL'
     ).bind(rawJoin).first();
-    if (!cls) return errResponse('Class code not found. Double-check with your teacher.', 404, 'CLASS_NOT_FOUND', request, env);
+    if (!cls) {
+      await checkRateLimit(env, gKey, STUDENT_IP_LIMIT, STUDENT_IP_WINDOW_MS);
+      return errResponse('Class code not found. Double-check with your teacher.', 404, 'CLASS_NOT_FOUND', request, env);
+    }
 
     // 1. Existing student bound by immutable google_sub
     let student = await env.DB.prepare(
@@ -715,6 +734,7 @@ export async function handleStudentGoogleLogin(request, env) {
         'SELECT * FROM students WHERE class_id = ? AND LOWER(email) = ? AND google_sub IS NULL AND archived_at IS NULL'
       ).bind(cls.id, verified.email).first();
       if (byEmail) {
+        await releaseArchivedGoogleSub(env, cls.id, verified.sub);
         await env.DB.prepare(
           'UPDATE students SET google_sub = ?, updated_at = ? WHERE id = ?'
         ).bind(verified.sub, now, byEmail.id).run();
@@ -819,11 +839,12 @@ export async function handleStudentLinkGoogle(request, env, auth) {
     return errResponse('This student is already linked to a different Google account. Ask your teacher for help.', 409, 'GOOGLE_ALREADY_LINKED', request, env);
   }
   const other = await env.DB.prepare(
-    'SELECT id FROM students WHERE class_id = ? AND google_sub = ? AND id != ?'
+    'SELECT id FROM students WHERE class_id = ? AND google_sub = ? AND id != ? AND archived_at IS NULL'
   ).bind(st.class_id, verified.sub, st.student_id).first();
   if (other) {
     return errResponse('That Google account is already used by another student in this class. Ask your teacher for help.', 409, 'GOOGLE_IN_USE', request, env);
   }
+  await releaseArchivedGoogleSub(env, st.class_id, verified.sub);
   await env.DB.prepare(
     'UPDATE students SET google_sub = ?, email = COALESCE(email, ?), updated_at = ? WHERE id = ? AND google_sub IS NULL'
   ).bind(verified.sub, verified.email || null, nowMs(env), st.student_id).run();
