@@ -500,60 +500,10 @@ WS.builder = (() => {
         return;
       }
       const title = state.title.trim() || 'Untitled worksheet';
-      const qs = WS.expand({ v: 1, gv: WS.GV, blocks: c.blocks }, 'live');
-      // Group expanded questions by block id so incomplete or short blocks never shift later previews.
-      const byBlock = new Map();
-      for (const q of qs) {
-        const bid = String(q.id || '').split('.')[0];
-        let arr = byBlock.get(bid);
-        if (!arr) { arr = []; byBlock.set(bid, arr); }
-        arr.push(q);
-      }
-      let qn = 0;   // questions are numbered 1, 2, 3 … down the page (a question set counts each of its questions), as when printed
-      const parts = state.blocks.map((b, bi) => {
-        if (b.type === 'lesson') {
-          const active = bi === sel ? ' on' : '';
-          const exs = (b.examples || []).map((ex, xi) => ex.diagram ? `<figure class="wb-pv-ex">${WS.diagramHTML ? WS.diagramHTML(ex.diagram, ex.caption ? WS.show(ex.caption) : '') : ''}</figure>` : `<figure class="wb-pv-ex">${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}<div class="ws-staff" data-pv-lex="${bi}:${xi}"></div></figure>`).join('');
-          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">
-            <div class="wb-pv-lesson"><div class="wb-pv-tag">Learn it</div><b>${esc(WS.show(b.title || 'Lesson'))}</b>${b.text ? WS.lessonText(b.text) : ''}${exs ? `<div class="wb-pv-exs">${exs}</div>` : ''}</div>
-          </div>`;
-        }
-        const slice = byBlock.get(b.id) || [];
-        const active = bi === sel ? ' on' : '';
-        if (!slice.length) {
-          return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}"><div class="wb-pv-q"><b>${qn + 1}.</b> <i>Finish this question to preview it</i></div></div>`;
-        }
-        const items = slice.map((q, k) => `<div class="wb-pv-q">
-          <div class="wb-pv-qt"><b>${++qn}.</b> ${esc(WS.show(q.prompt))}</div>
-          ${q.notation ? `<div class="ws-staff" data-pv-staff="${bi}:${k}"></div>` : ''}
-          ${q.options ? `<div class="wb-pv-opts">${q.options.map((t, oi) => `<span>${String.fromCharCode(65 + oi)}. ${esc(WS.show(t))}</span>`).join('')}</div>` : `<div class="wb-pv-line"></div>`}
-        </div>`).join('');
-        return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">${items}</div>`;
-      }).join('');
-      box.innerHTML = `<div class="wb-pv-sheet">
-        <div class="wb-pv-sheet-head"><b>${esc(title)}</b><span>Name: _______________</span></div>
-        ${state.instructions.trim() ? `<div class="wb-pv-inst">${esc(state.instructions.trim())}</div>` : ''}
-        ${parts}
-      </div>`;
-      // Draw staves in the live preview (questions + lesson examples)
-      const qW = Math.min(600, Math.max(260, (box.clientWidth || 600) - 48));
-      const lW = Math.min(520, Math.max(220, (box.clientWidth || 520) - 64));
-      state.blocks.forEach((b, bi) => {
-        if (b.type === 'lesson') {
-          (b.examples || []).forEach((ex, xi) => {
-            if (!ex || !ex.notation) return;
-            const el = box.querySelector(`[data-pv-lex="${bi}:${xi}"]`);
-            if (el) WS.draw(el, ex.notation, { width: lW });
-          });
-          return;
-        }
-        const slice = byBlock.get(b.id) || [];
-        slice.forEach((q, k) => {
-          if (!q.notation) return;
-          const el = box.querySelector(`[data-pv-staff="${bi}:${k}"]`);
-          if (el) WS.draw(el, q.notation, { width: qW });
-        });
-      });
+      // The real print pages with every print option (columns, sizes, drag to move, add text), so what shows here is
+      // what comes out of the printer. A layout change is saved but not redrawn: the pages already show it.
+      const saved = () => { stash(); paintSave(); scheduleSave(); };
+      WS.print.paper(box, { title, instructions: state.instructions.trim(), sheet: { v: 1, gv: WS.GV, blocks: c.blocks }, layout: state.print, onLayout: L => { state.print = L; saved(); } });
     }
 
     // Main-canvas Online preview: interactive student view right inside the workspace.
@@ -609,7 +559,7 @@ WS.builder = (() => {
       const cur = state.blocks[sel];
       const mainBody = viewMode === 'preview'
         ? `<div class="wb-pv-stage">
-            <div class="wb-pv-head"><div><h3>Printed page</h3><span class="wb-hint">Live preview. Click any part to edit it.</span></div>
+            <div class="wb-pv-head"><div><h3>Printed page</h3><span class="wb-hint">Live preview, exactly as it prints.</span></div>
               <div class="wb-pv-head-btns"><button type="button" class="ws-btn" data-a="mode-edit">Back to editing</button><button type="button" class="ws-btn primary" data-a="print">Full print view</button></div></div>
             <div class="wb-pv-live"></div>
           </div>`

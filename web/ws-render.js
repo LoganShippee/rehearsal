@@ -153,7 +153,8 @@ WS.draw = (el, nt, o = {}) => {
           const left = f.getNoteHeadBeginX() - (fm.modLeftPx || 0) - (fm.leftDisplacedHeadPx || 0) - stave.getNoteStartX();
           const right = stave.getNoteEndX() - (l.getNoteHeadEndX() + (lm.modRightPx || 0) + (lm.rightDisplacedHeadPx || 0));
           const shift = (right - left) / 2;
-          if (Math.abs(shift) > 0.5) notes.forEach(sn => sn.setXShift((sn.x_shift || 0) + shift));
+          // Moved with the note's own position (not setXShift, which leaves its sharps and flats behind on the head).
+          if (Math.abs(shift) > 0.5) notes.forEach(sn => { const tc = sn.getTickContext(); tc.setX(tc.getX() + shift); });
         }
         voice.draw(ctx, stave);
         beams.forEach(b => b.setContext(ctx).draw());
@@ -220,14 +221,14 @@ WS.drawLessons = (box, find, width) => box.querySelectorAll('[data-lx]').forEach
   const [key, li, xi] = el.dataset.lx.split(':'), lead = find(key), x = lead && lead[li] && lead[li].examples[xi];
   if (!x) return;
   // Every example is drawn the same width, so a lesson's pictures match; a chart with one note per bar sizes itself.
-  const room = (el.parentElement || el).clientWidth, full = width || Math.min(680, (room || 700) - 24);
+  const room = (el.parentElement || el).clientWidth, full = width || Math.min(540, (room || 700) - 24);
   WS.draw(el, x.notation, { width: full, minWidth: x.notation.each ? 0 : full, fit: full });
   // An example has no answer to leave room for, so cut the empty space VexFlow keeps above and below the staff.
   const svg = el.querySelector('svg'); let b;
   try { b = svg && svg.getBBox(); } catch (e) { return; }
   if (!b || !b.width) return;
   // A standard height, with the staff in the middle, so a bass staff is not shorter than a treble one beside it.
-  const w = b.width + 12, h = Math.max(b.height + 12, x.notation.rhythm ? 100 : 120), pad = (h - (b.height + 12)) / 2;
+  const w = b.width + 12, h = Math.max(b.height + 12, x.notation.rhythm ? 84 : 100), pad = (h - (b.height + 12)) / 2;
   svg.setAttribute('viewBox', `${b.x - 6} ${b.y - 6 - pad} ${w} ${h}`);
   svg.setAttribute('width', w); svg.setAttribute('height', h);
   svg.style.width = svg.style.height = '';   // VexFlow's own fixed size would keep the old height
