@@ -513,7 +513,7 @@ WS.builder = (() => {
       const parts = state.blocks.map((b, bi) => {
         if (b.type === 'lesson') {
           const active = bi === sel ? ' on' : '';
-          const exs = (b.examples || []).map((ex, xi) => ex.diagram ? `<figure class="wb-pv-ex">${WS.diagramHTML ? WS.diagramHTML(ex.diagram, ex.caption ? WS.show(ex.caption) : '') : ''}</figure>` : `<figure class="wb-pv-ex"><div class="ws-staff" data-pv-lex="${bi}:${xi}"></div>${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}</figure>`).join('');
+          const exs = (b.examples || []).map((ex, xi) => ex.diagram ? `<figure class="wb-pv-ex">${WS.diagramHTML ? WS.diagramHTML(ex.diagram, ex.caption ? WS.show(ex.caption) : '') : ''}</figure>` : `<figure class="wb-pv-ex">${ex.caption ? `<figcaption>${esc(WS.show(ex.caption))}</figcaption>` : ''}<div class="ws-staff" data-pv-lex="${bi}:${xi}"></div></figure>`).join('');
           return `<div class="wb-pv-block${active}" data-a="sel" data-i="${bi}">
             <div class="wb-pv-lesson"><div class="wb-pv-tag">Learn it</div><b>${esc(WS.show(b.title || 'Lesson'))}</b>${b.text ? WS.lessonText(b.text) : ''}${exs ? `<div class="wb-pv-exs">${exs}</div>` : ''}</div>
           </div>`;
