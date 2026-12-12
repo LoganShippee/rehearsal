@@ -60,7 +60,7 @@
 .ws-lesson figure { margin: 0; flex: 1 1 260px; min-width: 0; }
 .ws-lesson figure.wide { flex-basis: 100%; }   /* a chart of note values, one per bar, needs the whole row */
 .ws-lesson figure .ws-staff { margin-bottom: 4px; }
-.ws-lesson figcaption { font-size: 14px; color: var(--e-muted); }
+.ws-lesson figcaption { margin: 0 0 6px; font-size: 15px; }   /* the sentence that explains the picture sits above it */
 /* A drawn diagram (ws-diagrams.js): inline SVG in the page's text color, scaled down to fit a narrow screen */
 .ws-diagram { overflow-x: auto; text-align: center; color: var(--e-text, inherit); }
 .ws-diagram svg { max-width: 100%; height: auto; }

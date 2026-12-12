@@ -65,7 +65,9 @@ WS.draw = (el, nt, o = {}) => {
   const keyAcc = l => WS.keyAcc(nt.keySig, l);
   const measures = wsMeasures(nt), head = 60 + (nt.keySig ? 14 * 7 : 0), timeW = nt.time ? 30 : 0;
   // How wide each measure wants to be; old-style whole notes keep their roomy spacing.
-  const mw = ms => durs ? 40 + ms.reduce((s, i) => s + (WS.durBeats(durs[i]) >= 2 ? 50 : 36), 0) : 30 + ms.length * 80;
+  // o.fit (lesson pictures) squeezes a long run of notes into that width, so every example comes out the same size.
+  const fitW = o.fit ? Math.max(70, o.fit - head - timeW - 6) : Infinity;
+  const mw = ms => durs ? 40 + ms.reduce((s, i) => s + (WS.durBeats(durs[i]) >= 2 ? 50 : 36), 0) : Math.min(30 + ms.length * 80, fitW);
   const maxW = o.width || 640;
   const systems = [[]];
   let rowW = head + timeW;
@@ -207,22 +209,26 @@ WS.lessonText = text => String(text || '').split(/\n\s*\n/).map(p => {
     : `<p>${r.lines.map(s => WS.esc(WS.show(s))).join('<br>')}</p>`).join('');
 }).join('');
 // A chart of note values, or more than 5 notes, is too small to read half-width, so it takes the whole row.
-const wsWideExample = nt => !!nt && (nt.each || (nt.notes || []).length > 5);
+// Every staff example takes the whole row and is drawn at one width, so the pictures in a lesson all match.
+const wsWideExample = nt => !!nt;
 // cls = the box's class; key = what ties each example's staff to its picture (data-lx="key:lesson:example").
 WS.lessonHTML = (lead, key, cls = 'ws-lesson') => (lead || []).map((l, li) => `<div class="${cls}"><div class="ws-lesson-tag">Learn it</div>
   ${l.title ? `<h3>${WS.esc(WS.show(l.title))}</h3>` : ''}${WS.lessonText(l.text)}
-  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => x.diagram ? `<figure class="wide ws-dgfig">${WS.diagramHTML ? WS.diagramHTML(x.diagram, x.caption ? WS.show(x.caption) : '') : ''}</figure>` : `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}><div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>`).join('');
+  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => x.diagram ? `<figure class="wide ws-dgfig">${WS.diagramHTML ? WS.diagramHTML(x.diagram, x.caption ? WS.show(x.caption) : '') : ''}</figure>` : `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}<div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div></figure>`).join('')}</div>` : ''}</div>`).join('');
 // Draws every lesson example inside box. find(key) gives back the lead the key was made from.
 WS.drawLessons = (box, find, width) => box.querySelectorAll('[data-lx]').forEach(el => {
   const [key, li, xi] = el.dataset.lx.split(':'), lead = find(key), x = lead && lead[li] && lead[li].examples[xi];
   if (!x) return;
-  WS.draw(el, x.notation, { width: width || Math.min(640, (el.clientWidth || 640) - 14) });
+  // Every example is drawn the same width, so a lesson's pictures match; a chart with one note per bar sizes itself.
+  const room = (el.parentElement || el).clientWidth, full = width || Math.min(680, (room || 700) - 24);
+  WS.draw(el, x.notation, { width: full, minWidth: x.notation.each ? 0 : full, fit: full });
   // An example has no answer to leave room for, so cut the empty space VexFlow keeps above and below the staff.
   const svg = el.querySelector('svg'); let b;
   try { b = svg && svg.getBBox(); } catch (e) { return; }
   if (!b || !b.width) return;
-  const w = b.width + 12, h = b.height + 12;
-  svg.setAttribute('viewBox', `${b.x - 6} ${b.y - 6} ${w} ${h}`);
+  // A standard height, with the staff in the middle, so a bass staff is not shorter than a treble one beside it.
+  const w = b.width + 12, h = Math.max(b.height + 12, x.notation.rhythm ? 100 : 120), pad = (h - (b.height + 12)) / 2;
+  svg.setAttribute('viewBox', `${b.x - 6} ${b.y - 6 - pad} ${w} ${h}`);
   svg.setAttribute('width', w); svg.setAttribute('height', h);
   svg.style.width = svg.style.height = '';   // VexFlow's own fixed size would keep the old height
 });

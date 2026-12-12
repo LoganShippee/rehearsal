@@ -69,7 +69,7 @@ WS.starters = (() => {
   const LEARN = {
     'treble-notes': ['treble'], 'bass-notes': ['bass'], 'ledger-notes': ['ledger', 'enharmonic'],
     'note-values': ['noteValues'], 'counting-44': ['counting'], 'time-sigs': ['timeSigs'],
-    'major-keys': ['majorKeys', 'orderOf'], 'minor-keys': ['minorKeys'], 'major-scales': ['majorScales'], circle: ['circle'],
+    'major-keys': ['majorKeys'], 'minor-keys': ['minorKeys'], 'major-scales': ['majorScales'], circle: ['circle'],
     intervals: ['intervals'], triads: ['triads', 'inversions'], harmony: ['roman'], sevenths: ['sevenths'],
     terms: ['dynamicsTempo'], articulation: ['articulation'], instruments: ['instruments'], transposing: ['transposing'],
     'review-pitch': ['reviewPitch'], 'review-rhythm': ['reviewRhythm'],
