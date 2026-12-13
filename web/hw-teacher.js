@@ -18,7 +18,7 @@
     error: '',
     me: null,
     capabilities: { googleSignInEnabled: false, billingEnabled: false },
-    subTab: 'gradebook', // 'gradebook' (the Assignments landing page) | 'assignments' | 'allclasses' | 'worksheets' | 'activity' | 'board' | 'setup'
+    subTab: 'gradebook', // 'gradebook' | 'assignments' | 'allclasses' | 'worksheets' | 'students' | 'activity' | 'board' | 'setup'
     panel: '',      // '' | 'account'
 
     classes: [],
@@ -440,7 +440,7 @@
     S_STATE.me = meRes;
     if (!preserveTab && !S_STATE.subTab) S_STATE.subTab = 'gradebook';
     await loadClassesAndActiveData();
-    // A teacher with no class yet starts on Class setup, where the first class is made.
+    // A teacher with no class yet starts on Class settings, where the first class is made.
     if (!S_STATE.classes.length && !preserveTab) S_STATE.subTab = 'setup';
     S_STATE.loading = false;
     S_STATE.initialized = true;
@@ -786,8 +786,8 @@
       return;
     }
 
-    // With no class yet, every page but Class setup would be empty: show Class setup, where the first class is made.
-    if (S_STATE.initialized && !S_STATE.classes.length && !['setup', 'account'].includes(S_STATE.subTab)) S_STATE.subTab = 'setup';
+    // With no class yet, every page other than Class settings or Students would be empty: show Class settings, where the first class is made.
+    if (S_STATE.initialized && !S_STATE.classes.length && !['setup', 'students', 'account'].includes(S_STATE.subTab)) S_STATE.subTab = 'setup';
 
     if (S_STATE.loading && !S_STATE.me) {
       release(); root.__hwtView = '';
@@ -979,7 +979,8 @@
               <select class="hwt-cls-select" data-hwt-change="select-class-dropdown" aria-label="Select class">
                 ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
               </select>
-            ` : `<h2 style="margin:0;font-size:17px">Online Homework</h2>`}
+            ` : `<h2 style="margin:0">Online Homework</h2>`}
+            ${cls ? `<button type="button" class="hwt-pill hwt-trial-btn" data-hwt="project-big" title="Show class code large on screen" style="border-color:var(--e-line)">Code: <code style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;letter-spacing:0.05em">${escHtml(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
             ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
             ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
           </div>
@@ -1004,7 +1005,7 @@
     `;
   }
 
-  // The Class setup page: first-day steps and the class list, then join and sign-in rules, with archive and delete last.
+  // The Class settings page: first-day steps and the class list, then join and sign-in rules, with archive and delete last.
   function renderClassSetupHTML() {
     const cls = getSelectedClass();
     if (!cls) return renderClassesSubTabHTML();   // no class yet: the "Get started" card and the class list
@@ -1015,7 +1016,7 @@
     const portalUrl = api.getStudentPortalUrl(cls.joinCode);
     return `
         <div class="hwt-setup-head">
-          <div><h2 style="margin:0;font-size:19px">Class setup</h2><div class="small muted">${escHtml(cls.name)}</div></div>
+          <div><h2 style="margin:0;font-size:19px">Class settings</h2><div class="small muted">${escHtml(cls.name)}</div></div>
         </div>
         <div class="hwt-split">
           <aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>
@@ -1050,8 +1051,6 @@
                 ${renderGameHoursHTML(cls)}
               </div>
             </div>
-            <h2 class="hwt-sect">Students</h2>
-            ${renderClassesSubTabHTML()}
             <h2 class="hwt-sect">Archive or delete</h2>
             <div class="hwt-danger-bar">
               <div class="small"><b>Class Controls:</b> Sign out shared Chromebooks, archive finished terms, or permanently erase all class data &amp; audio.</div>
@@ -1168,6 +1167,7 @@
         classes: S_STATE.classes, open: S_STATE.allOpen, data: S_STATE.allData, selectedId: S_STATE.selectedClassId,
         escHtml, typeLabel, formatDateTimeShort,
       });
+      case 'students': return renderClassesSubTabHTML();
       case 'setup': return renderClassSetupHTML();
       case 'gradebook': return renderGradebookSubTabHTML();
       case 'activity': return renderActivitySubTabHTML();
@@ -1210,8 +1210,8 @@
     `;
   }
 
-  // ---------- Sub-tab 1: Classes & Roster
-  // The class list with its "+ New Class" form. Lives on the Class setup page, and on Students only before a first class exists.
+  // ---------- Sub-tab: Classes & Roster
+  // The class list with its "+ New Class" form. Lives on the Class settings page, and on Students before a first class exists.
   function renderClassListCardHTML() {
     const cf = S_STATE.classForm;
     const writable = canWrite();
@@ -1261,11 +1261,11 @@
         <div class="hwt-split">
           ${sidebarHTML}
           <div class="hwt-main">
-            <div class="hwt-banner hwt-no-class">Make your first class to unlock Assignments, Worksheets and Activity.</div>
+            <div class="hwt-banner hwt-no-class">Make your first class to unlock Gradebook, Assignments, Worksheets, Students and Activity.</div>
             <div class="card">
               <h2 style="margin-top:0">Get Started in 3 Easy Steps</h2>
               <p class="desc">Set up your first Online Homework class in under 2 minutes — students sign in with simple 6-character codes (no student email addresses required).</p>
-              <ol style="margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13.5px">
+              <ol style="margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14.5px">
                 <li><strong>Create a class</strong> (or copy the roster from one of your Rehearsal classroom periods).</li>
                 <li><strong>Add students &amp; print Student Code slips</strong> so everyone has their 6-character sign-in code.</li>
                 <li><strong>Assign Sight Reading, Score Practice, or Audio Check-Ins</strong> and listen to recordings in the Assignments grid.</li>
@@ -1631,7 +1631,7 @@
     // Reached some other way than a tab click (a link inside the page, or from outside): start the load now.
     if (S_STATE.wsDrafts == null && !S_STATE.wsDraftsLoading) { S_STATE.wsDraftsLoading = true; refreshWsDrafts(); }
     const cls = getSelectedClass();
-    if (!cls) return `<div class="card"><div class="empty">Create a class first in Class setup to assign worksheets.</div></div>`;
+    if (!cls) return `<div class="card"><div class="empty">Create a class first in Class settings to assign worksheets.</div></div>`;
     if (!window.HWT_WS) return '<div class="card"><div class="empty">Worksheets are still loading.</div></div>';
     return window.HWT_WS.tabHTML(S_STATE.worksheets || [], {
       escHtml, formatDateTimeShort, writable: canWrite(), online: canDeleteOrExport(), rosterCount: Number(cls.studentCount || 0),
@@ -1664,7 +1664,7 @@
         </div>
       </div>
 
-      ${!cls ? `<div class="card"><div class="empty">Create a class first in Class setup to assign homework.</div></div>` : `
+      ${!cls ? `<div class="card"><div class="empty">Create a class first in Class settings to assign homework.</div></div>` : `
         ${assignmentListItems().length && window.HWT_ASGN ? window.HWT_ASGN.pageHTML({
           list: assignmentListItems(), selId: S_STATE.asgnSel, open: S_STATE.asgnOpen,
           roster: Number(cls.studentCount || 0),
@@ -1713,27 +1713,26 @@
               <input type="checkbox" data-hwt-change="toggle-archived-tracks" ${S_STATE.showArchivedTracks ? 'checked' : ''}>
               Show archived tracks
             </label>
-            <label class="btn small primary" ${writable ? '' : 'style="opacity:.5;pointer-events:none"'}>Upload practice track
+            <label class="btn small" ${writable ? '' : 'style="opacity:.5;pointer-events:none"'}>Upload practice track
               <input type="file" accept=".mxl,.musicxml,.xml" hidden data-hwt-change="practice-upload" ${writable ? '' : 'disabled'}>
             </label>
           </div>
         </div>
+        <p class="small muted" style="margin:6px 0 8px">Share scores for ungraded student practice — nothing is graded or saved. Accepts MusicXML (.mxl, .musicxml, .xml) up to 10 MB (in MuseScore, choose File &gt; Export &gt; MusicXML).</p>
         ${(() => {
           // Scores already in Rehearsal (MusicXML only: MuseScore files can't be sent as they are).
           const lib = (typeof spLibrary === 'function' ? spLibrary() : []).filter(x => practiceXmlFile(x.id));
           return lib.length ? `
-            <label class="fld" style="margin:8px 0 0">
-              <span class="small muted">Or add a score that's already in Rehearsal</span>
+            <label class="fld" style="margin:4px 0 8px">
+              <span class="small muted">Or add a score already in Rehearsal</span>
               <select data-hwt-change="practice-from-library" ${writable ? '' : 'disabled'}>
                 <option value="">Choose a score…</option>
                 ${lib.map(x => `<option value="${escHtml(x.id)}">${escHtml(x.name)}</option>`).join('')}
               </select>
             </label>` : '';
         })()}
-        <div class="muted small">Students can play these any time. Nothing is graded or saved.</div>
-        <div class="muted small">MusicXML only. Max 10 MB. In MuseScore, use File &gt; Export &gt; MusicXML.</div>
         ${tracks.length ? tracks.map(t => `
-          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25)">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--e-line)">
             <div>
               <b>${escHtml(t.title)}</b>${t.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
               <div class="muted small">${escHtml(t.scoreFilename || '')} · ${escHtml(practiceSizeLabel(t.scoreBytes))}</div>
@@ -3216,7 +3215,7 @@
         break;
       case 'start-add-students':
         S_STATE.panel = '';
-        S_STATE.subTab = 'setup';
+        S_STATE.subTab = 'students';
         renderMain();
         {
           const name = S_STATE.rootEl?.querySelector('[data-hwt-input="stu-name"]');
@@ -4402,7 +4401,7 @@
   function openHomeworkTab(subTab) {
     if (subTab === 'account') {
       S_STATE.panel = 'account';
-    } else if (subTab && ['assignments', 'worksheets', 'gradebook', 'allclasses', 'activity', 'board', 'setup'].includes(subTab)) {
+    } else if (subTab && ['assignments', 'worksheets', 'gradebook', 'allclasses', 'students', 'activity', 'board', 'setup'].includes(subTab)) {
       S_STATE.panel = '';
       S_STATE.subTab = subTab;
     }

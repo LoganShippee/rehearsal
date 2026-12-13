@@ -88,21 +88,40 @@
 .ag-ctl button:hover { border-color: var(--accent); }
 .ag-ctl .ico { width: 1.1em; height: 1.1em; }
 
-/* Agenda card: ‹ › are what teachers reach for during class, so they're big and easy to hit;
-   the pin is used rarely, so it's a faint plain icon set apart from them until the pointer is on it */
+/* Agenda card: ‹ › sit snugly right above the list; + sits in a fixed-height hover zone below */
+.p-side .p-card-agenda { padding: .85em 1.1em .55em; }
+.p-side .p-card-agenda .ag-head { margin: 0 0 4px; font-size: 17px; font-weight: 700; line-height: 1.2; text-transform: none; letter-spacing: -0.01em; opacity: 1; flex-wrap: nowrap; gap: 8px; }
+.p-side .p-card-agenda .ag-nav { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin: 0 0 5px; }
 .mini-btns [data-action="agenda-prev"], .mini-btns [data-action="agenda-next"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; display: inline-grid; place-items: center; }
+.p-side .p-card-agenda .ag-nav button { width: 26px; height: 22px; font-size: 13px; border-radius: 6px; }
 .mini-btns [data-action="agenda-prev"] .ico, .mini-btns [data-action="agenda-next"] .ico { width: 1.25em; height: 1.25em; stroke-width: 2.5; }
 .mini-btns [data-action="agenda-prev"]:hover, .mini-btns [data-action="agenda-next"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
-.mini-btns [data-action="agenda-big"] { background: transparent; opacity: .5; margin-left: .5em; }
-.mini-btns [data-action="agenda-big"]:hover { opacity: 1; background: var(--line); }
-.mini-btns [data-action="agenda-big"] .ico { width: 1em; height: 1em; }
-/* Edit (turns on editing for the class) comes first, then ＋ to add a step right in the list */
-.p-side .side-edit-btn { display: inline-flex; align-items: center; gap: .3em; height: 1.7em; min-height: 0; padding: 0 .6em; border-radius: 6px; font-weight: 700; text-transform: none; letter-spacing: 0; }
-.p-side .side-edit-btn .ico, .mini-btns [data-action="ag-add-here"] .ico { width: 1.1em; height: 1.1em; }
-.mini-btns [data-action="ag-add-here"] { width: 2em; height: 1.7em; min-width: 0; min-height: 0; padding: 0; display: inline-grid; place-items: center; }
-.side-edit-btn:hover, .mini-btns [data-action="ag-add-here"]:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+/* Clean text-only Edit button on Agenda header (and top of side panel when Agenda is hidden) */
+.p-side .side-edit-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 26px; min-height: 0; padding: 0 10px; border-radius: 6px; border: none; background: var(--line); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.p-side .side-edit-btn .ico { width: 1.1em; height: 1.1em; }
+.side-edit-btn:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
 .side-edit-only { display: flex; justify-content: flex-end; }
 .side-edit-only .side-edit-btn { background: var(--line); border: none; color: var(--text); cursor: pointer; }
+/* Fixed-height hover zone for + below the agenda list so revealing it never shifts card height */
+.ag-hover-add { height: 1.85em; margin-top: .3em; display: flex; align-items: center; justify-content: center; flex: none; }
+.ag-hover-add .ag-add-btn { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px dashed color-mix(in srgb, var(--text) 24%, transparent); background: transparent; color: var(--text); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .15s ease, background .15s ease, border-color .15s ease; }
+.ag-hover-add .ag-add-btn .ico { width: 1em; height: 1em; }
+.p-card-agenda:hover .ag-hover-add .ag-add-btn,
+.ag-hover-add:hover .ag-add-btn,
+.p-card-agenda:focus-within .ag-hover-add .ag-add-btn { opacity: .75; pointer-events: auto; }
+.ag-hover-add .ag-add-btn:hover,
+.ag-hover-add .ag-add-btn:focus-visible { opacity: 1; background: color-mix(in srgb, var(--text) 12%, transparent); border-color: color-mix(in srgb, var(--text) 42%, transparent); }
+@media (hover: none) { .ag-hover-add .ag-add-btn { opacity: .65; pointer-events: auto; } }
+/* Condensed calm Edit menu card in the side panel */
+.p-side .ie-card { padding: 11px 12px; font-size: 13.5px; line-height: 1.35; }
+.p-side .ie-card h4 { margin: 0 0 8px; gap: 8px; align-items: center; }
+.p-side .ie-card .ie-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.p-side .ie-card .ie-done { margin-left: auto; flex: none; padding: 5px 12px; border-radius: 7px; font-size: 13.5px; line-height: 1.2; background: var(--accent); color: var(--bg); font-weight: 700; }
+.p-side .ie-card .ie-done:hover { filter: brightness(1.06); }
+.p-side .ie-card .ie-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-side .ie-card .ie-btns button { font-size: 13.5px; line-height: 1.25; font-weight: 600; padding: 5px 10px; border-radius: 7px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); border: 1px solid var(--line); cursor: pointer; }
+.p-side .ie-card .ie-btns button:hover { background: color-mix(in srgb, var(--text) 18%, transparent); border-color: color-mix(in srgb, var(--text) 32%, transparent); }
+.p-side .ie-card .ie-tip { margin-top: 7px; font-size: 12.5px; opacity: .68; }
 /* A new step from ＋ starts empty: show what goes there */
 .agenda .ag-live:empty::before { content: attr(data-ph); opacity: .55; }
 /* A narrow side panel with big text: the card's buttons drop under its title and long steps wrap, instead of spilling out */

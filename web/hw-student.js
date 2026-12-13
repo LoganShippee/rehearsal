@@ -198,36 +198,34 @@ function hwCloseSyncModal(force = false) {
   hwSyncSpaceSuppression();
   if (cb && force) cb();
 }
+function hwNeedMicSyncGate() {
+  return !HW_STATE.previewMode && !HW_STATE.teacherOpen && !hwSyncIsDone();
+}
 function hwOpenSyncModal(mandatory = false, onComplete = null) {
   hwClearSyncTimers();
   HW_SYNC.mandatory = mandatory;
   HW_SYNC.onComplete = typeof onComplete === 'function' ? onComplete : null;
   const overlay = $('#hw-sync-overlay'), dotsEl = $('#hw-sync-dots'), padBtn = $('#hw-sync-pad'),
     statusEl = $('#hw-sync-status'), startBtn = $('#hw-sync-start'), cancelBtn = $('#hw-sync-cancel'),
-    outBtn = $('#hw-sync-signout');
+    xBtn = $('#hw-sync-x'), titleEl = $('#hw-sync-title');
   if (!overlay) return;
+  if (titleEl) titleEl.textContent = 'Mic check';
   dotsEl.innerHTML = Array.from({ length: HW_SYNC_LEAD + HW_SYNC_TAPS }, (_, i) => `<span class="hw-sync-dot ${i < HW_SYNC_LEAD ? 'lead' : 'tap'}" data-sdot="${i}"></span>`).join('');
   padBtn.disabled = true;
   startBtn.disabled = false;
   startBtn.textContent = 'Start';
   startBtn.onclick = () => hwRunSyncTest();
   hwSyncMicStart();
-  cancelBtn.hidden = mandatory;
-  if (outBtn) {
-    outBtn.hidden = !HW_STATE.session;
-    outBtn.onclick = async () => {
-      hwCloseSyncModal(false);
-      await hwSignOut();
-    };
-  }
+  cancelBtn.hidden = true;
   statusEl.textContent = 'Wait for the 4 yellow clicks, then press Space.';
   overlay.hidden = false;
   hwSyncSpaceSuppression();
-  cancelBtn.onclick = () => { if (!HW_SYNC.mandatory) hwCloseSyncModal(false); };
-  overlay.onclick = e => { if (e.target === overlay && !HW_SYNC.mandatory) hwCloseSyncModal(false); };
+  if (xBtn) xBtn.onclick = () => hwCloseSyncModal(false);
+  cancelBtn.onclick = () => hwCloseSyncModal(false);
+  overlay.onclick = e => { if (e.target === overlay) hwCloseSyncModal(false); };
   HW_SYNC.keyHandler = e => {
     if (overlay.hidden) return;
-    if (e.key === 'Escape' && !HW_SYNC.mandatory) {
+    if (e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
       hwCloseSyncModal(false);
@@ -274,7 +272,7 @@ async function hwSyncMicStart() {
     if (!HW_SYNC_MIC.heard && rms > 0.04) {
       HW_SYNC_MIC.heard = true;
       fill.classList.add('ok');
-      msg.innerHTML = '✓ Your mic works.';
+      msg.textContent = 'Your mic works.';
     }
     HW_SYNC_MIC.raf = requestAnimationFrame(tickMeter);
   };
@@ -291,6 +289,7 @@ async function hwRunSyncTest() {
   if (HW_SYNC.running) return;
   hwClearSyncTimers();
   HW_SYNC.running = true;
+  try { sessionStorage.removeItem(HW_SYNC_SESSION_KEY); localStorage.removeItem(HW_SYNC_SESSION_KEY); } catch { }
   const overlay = $('#hw-sync-overlay'), dots = $$('#hw-sync-dots .hw-sync-dot'),
     padBtn = $('#hw-sync-pad'), statusEl = $('#hw-sync-status'), startBtn = $('#hw-sync-start');
   dots.forEach(d => d.classList.remove('active', 'done'));
@@ -348,7 +347,7 @@ async function hwRunSyncTest() {
   HW_SYNC.keyHandler = e => {
     if (overlay.hidden) return;
     if (e.code === 'Space' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); recordTap(e); }
-    if (e.key === 'Escape' && !HW_SYNC.mandatory) { e.preventDefault(); e.stopImmediatePropagation(); hwCloseSyncModal(false); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); hwCloseSyncModal(false); }
   };
   document.addEventListener('keydown', HW_SYNC.keyHandler, true);
 
@@ -364,7 +363,7 @@ async function hwRunSyncTest() {
     const ms = setAvDelay(medianSec * 1000);
     try { sessionStorage.setItem(HW_SYNC_SESSION_KEY, '1'); localStorage.setItem(HW_SYNC_SESSION_KEY, '1'); } catch { }
     hwRenderHeaderChips();
-    statusEl.innerHTML = '✓ Done. You’re ready!';
+    statusEl.textContent = 'Done. You’re ready!';
     statusEl.title = `${ms} ms on this ${DEVICE}`;
     startBtn.disabled = false; startBtn.textContent = 'Continue';
     startBtn.onclick = () => hwCloseSyncModal(true);
@@ -608,7 +607,7 @@ function hwInstallEngineHooks(onTakeSaved) {
               if (msgEl) {
                 msgEl.innerHTML = `<strong>Preview complete!</strong>${take.overallPct != null ? ` Score: ${take.overallPct}% —` : ''} Nothing was saved to your Gradebook. Click <strong>Reset Preview</strong> above to try again.`;
               }
-              if (pWrap) pWrap.innerHTML = `<span class="hw-pill submitted">✓ Preview Complete</span>`;
+              if (pWrap) pWrap.innerHTML = `<span class="hw-pill submitted">Preview Complete</span>`;
             }
             toast(`Preview take graded (${take.overallPct != null ? take.overallPct + '%' : 'audio'}) — sandbox only, not saved to Gradebook`);
           } else if (ctx.autoSubmit && HW_STATE.session && !HW_STATE.teacherOpen) {
@@ -806,7 +805,7 @@ async function hwUploadTake(id) {
       const studyMsg = $('#hw-study-msg'), pWrap = $('#hw-study-pitches');
       if (take.autoSubmitted && studyMsg && pWrap) {
         studyMsg.innerHTML = `<strong>Done!</strong> Turned in${take.overallPct != null ? ` (${take.overallPct}%)` : ''}.`;
-        pWrap.innerHTML = `<span class="hw-pill submitted">✓ Turned in</span>`;
+        pWrap.innerHTML = `<span class="hw-pill submitted">Turned in</span>`;
       }
     }
     await hwRefreshTakes();
@@ -904,7 +903,7 @@ function hwRenderLatestBanner() {
     if (rbtn) rbtn.onclick = () => hwUploadTake(t.id);
   } else if (t.status === 'submitted') {
     host.innerHTML = `<div class="hw-submit-banner">
-      <span><strong>✓ Turned in:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
+      <span><strong>Turned in:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
       <span class="small">Saved on this ${esc(DEVICE)}</span>
     </div>`;
   } else {
@@ -980,6 +979,15 @@ function hwRenderHeaderChips() {
       const mime = hwPickAudioMime();
       devChip.textContent = `${DEVICE} · ${mime ? mime.split(';')[0] : 'WAV fallback'}`;
     }
+  }
+
+  const menu = $('#hw-hdr-menu');
+  if (menu) {
+    const lbl = menu.querySelector('.hw-hdr-menu-lbl');
+    if (lbl && stuChip) lbl.hidden = !stuChip.hidden;
+    const anyVisible = loggedIn || preview || (demo && !document.body.classList.contains('hw-auto-demo'));
+    menu.hidden = !anyVisible;
+    if (menu.hidden) menu.open = false;
   }
 }
 
@@ -1075,6 +1083,12 @@ function hwCleanupMediaAndMic() {
   window.HW_STUDENT_HOME?.stopPreMic();
   hwActivityStop();
   hwStopStudyTimer();
+  if (typeof srStop === 'function') try { srStop(); } catch { }
+  if (typeof spStop === 'function') try { spStop(); } catch { }
+  if (typeof grStopListen === 'function') try { grStopListen(); } catch { }
+  try {
+    document.querySelectorAll('audio').forEach(a => { a.pause(); a.currentTime = 0; });
+  } catch { }
   if (HW_STATE.aud.recording) hwCleanupAudioOnly();
   hwAbortParallelRecorder();
   if (typeof GR !== 'undefined' && (GR.on || GR.starting)) try { grStop(false); } catch { }
@@ -1109,7 +1123,7 @@ function hwSetView(view) {
 function hwSyncRunnerViewClass() {
   const runner = $('#hw-runner-body');
   if (!runner) return;
-  runner.classList.remove('hw-free');
+  runner.classList.remove('hw-free', 'hw-more-tools');
   runner.classList.toggle('hw-student-view', !HW_STATE.teacherOpen);
   runner.classList.toggle('hw-teacher-mode', HW_STATE.teacherOpen);
 }
@@ -1529,7 +1543,7 @@ function hwRenderAssignmentList() {
       statusPill = `<span class="hw-pill queued">Saved, sending…</span>`;
     } else if (best) {
       const shownPct = best.effectivePct != null ? best.effectivePct : best.overallPct;
-      statusPill = `<span class="hw-pill score">Done ✓${shownPct != null ? ` ${shownPct}%` : ''}</span>`;
+      statusPill = `<span class="hw-pill score">Done${shownPct != null ? ` · ${shownPct}%` : ''}</span>`;
     }
 
     // only what changes what the student does: one try, or how many tries are left
@@ -1577,12 +1591,12 @@ function hwRenderPracticeButtons() {
   const box = $('#hw-practice');
   if (!box) return;
   box.innerHTML = `
-    <button type="button" class="hw-practice-btn" id="hw-practice-sr"><b>Sight reading</b><span class="hw-practice-hint">Read new music and hear it back.</span></button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-band"><b>Scales</b><span class="hw-practice-hint">Play scales with a guide.</span></button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-vocab"><b>Vocab games</b><span class="hw-practice-hint">Quick music word games.</span></button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-rush"><b>Rhythm Rush</b><span class="hw-practice-hint">Tap rhythms to the beat.</span></button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-rocket"><b>Solfege Rocket</b><span class="hw-practice-hint">Sing the right note to fly.</span></button>
-    <button type="button" class="hw-practice-btn" id="hw-practice-tracks"><b>Practice tracks</b><span class="hw-practice-hint">Play along with shared music.</span></button>`;
+    <button type="button" class="hw-practice-btn" id="hw-practice-sr"><b>Sight reading</b><span class="hw-practice-hint">Read and hear music</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-band"><b>Scales</b><span class="hw-practice-hint">Play scales with guide</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-vocab"><b>Vocab games</b><span class="hw-practice-hint">Music word games</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-rush"><b>Rhythm Rush</b><span class="hw-practice-hint">Tap along to beats</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-rocket"><b>Solfege Rocket</b><span class="hw-practice-hint">Sing notes to fly</span></button>
+    <button type="button" class="hw-practice-btn" id="hw-practice-tracks"><b>Practice tracks</b><span class="hw-practice-hint">Play shared class music</span></button>`;
   $('#hw-practice-sr').onclick = () => hwOpenFreePractice('rhythm');
   $('#hw-practice-band').onclick = () => hwOpenBandScales();
   $('#hw-practice-vocab').onclick = () => hwOpenVocabGames();
@@ -1724,9 +1738,25 @@ async function hwOpenPracticeTracks() {
   body.classList.remove('hw-student-view', 'hw-teacher-mode', 'hw-free');
   const draw = () => {
     const tracks = Array.isArray(HW_STATE.practiceTracks) ? HW_STATE.practiceTracks : [];
-    body.innerHTML = `<div class="hw-card">${tracks.length
-      ? `<div class="hw-practice">${tracks.map(t => `<button type="button" class="hw-practice-btn" data-open-track="${esc(t.id)}">${esc(t.title)}</button>`).join('')}</div>`
-      : `<div class="hw-empty" style="padding:48px 20px">Your teacher hasn’t shared any practice tracks yet.</div>`}</div>`;
+    const iconHtml = typeof IC === 'function' ? IC('ico:music') : '';
+    body.innerHTML = `<div class="hw-card">
+      <div class="hw-card-head">
+        <div>
+          <h2>Practice tracks</h2>
+          <div class="hw-submeta">Practice only — not graded</div>
+        </div>
+      </div>
+      ${tracks.length
+        ? `<div class="hw-tracks-list">${tracks.map(t => `<div class="hw-track-row">
+            <span class="hw-due-ico" aria-hidden="true">${iconHtml}</span>
+            <div class="hw-track-main">
+              <h3>${esc(t.title)}</h3>
+              ${t.scoreFilename ? `<div class="hw-track-sub">${esc(t.scoreFilename)}</div>` : ''}
+            </div>
+            <button type="button" class="hw-btn" data-open-track="${esc(t.id)}">Open</button>
+          </div>`).join('')}</div>`
+        : `<div class="hw-empty" style="padding:48px 20px">Your teacher hasn’t shared any practice tracks yet.</div>`}
+    </div>`;
     body.querySelectorAll('[data-open-track]').forEach(b => { b.onclick = () => hwOpenPracticeTrack(b.dataset.openTrack); });
   };
   draw();
@@ -1752,6 +1782,7 @@ async function hwOpenPracticeTrack(trackId) {
   const t = (HW_STATE.practiceTracks || []).find(x => x.id === trackId);
   if (!t) return;
   if (!(await hwNeedNotation())) return;
+  hwCleanupMediaAndMic();
   const key = 'track:' + trackId;
   let fid = HW_STATE.scoreFileIds.get(key);
   if (!fid) {
@@ -1771,7 +1802,7 @@ async function hwOpenPracticeTrack(trackId) {
   HW_STATE.tab = 'score';
   HW_STATE.spFileId = fid;
   HW_STATE.spGradeMode = 'mic';
-  HW_STATE.spState = { fileId: fid, name: t.title, gradeMode: 'mic', layout: 'v' };
+  HW_STATE.spState = { fileId: fid, name: t.title, gradeMode: 'mic', layout: 'v', focus: null };
   // practice always grades at Standard
   S.settings.gradeStrictRhythm = 25; S.settings.gradeStrictPitch = 25; S.settings.gradeStrictness = 25;
   const takesCard = $('#hw-takes-card'); if (takesCard) takesCard.hidden = true;
@@ -1997,7 +2028,11 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
   }
 
   const takesCard = $('#hw-takes-card');
-  if (takesCard) takesCard.hidden = false;
+  if (takesCard) {
+    takesCard.hidden = false;
+    const acc = takesCard.querySelector('details.hw-takes-acc');
+    if (acc) acc.open = !!HW_STATE.teacherOpen;
+  }
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   document.querySelectorAll('.hw-tab').forEach(b => b.classList.toggle('on', b.dataset.hwTab === HW_STATE.tab));
@@ -2125,8 +2160,8 @@ function hwRenderTeacherOptions() {
     const presets = typeof srSavedPresets === 'function' ? srSavedPresets() : [];
     box.innerHTML = `
       <label>Assign Preset:
-        <select id="hw-t-preset" ${presets.length ? '' : 'title="Save presets in Sight Reading ⚙ Settings below or in the main Rehearsal app — they carry over automatically"'}>
-          <option value="">${presets.length ? '— Pick a saved preset —' : 'No saved presets yet (save one in ⚙ below)'}</option>
+        <select id="hw-t-preset" ${presets.length ? '' : 'title="Save presets in Sight Reading Settings below or in the main Rehearsal app — they carry over automatically"'}>
+          <option value="">${presets.length ? '— Pick a saved preset —' : 'No saved presets yet (save one in Settings below)'}</option>
           ${presets.map(p => `<option value="${esc(p.id || p.name)}">${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Solfege'})</option>`).join('')}
         </select>
       </label>
@@ -2260,6 +2295,10 @@ function hwSightViewState(st) {
 }
 
 function hwStartSightGradingDirect(host, st, actionBtn, inputMode) {
+  if (inputMode === 'mic' && hwNeedMicSyncGate()) {
+    hwOpenSyncModal(true, () => hwStartSightGradingDirect(host, st, actionBtn, inputMode));
+    return;
+  }
   if (typeof grStart !== 'function') return toast('Grading engine not loaded.');
   const tl = host?.__timeline;
   if (!tl || !tl.length) return toast('Notation is still loading — try again.');
@@ -2332,7 +2371,7 @@ function hwMountSightRunner() {
               <button type="button" class="hw-btn pitch" id="hw-pitch-chord">Chord</button>
               <button type="button" class="hw-btn pitch" id="hw-pitch-scale">Scale</button>
             ` : `
-              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Hear the beat</button>
+              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Metronome</button>
             `}
             <button type="button" class="hw-btn danger" id="hw-study-now">${isPitch ? 'Start recording now' : 'Start tapping now'}</button>
           </div>
@@ -2340,20 +2379,19 @@ function hwMountSightRunner() {
       ` : `
         <div class="hw-student-bar">
           <div class="hw-student-actions">
-            <span class="hw-step">1</span>
-            <button type="button" class="hw-btn" id="hw-sr-hear">Hear it</button>
+            <button type="button" class="hw-btn" id="hw-sr-hear">Play example</button>
             ${isPitch ? `
               <button type="button" class="hw-btn pitch" id="hw-pitch-start" title="${esc(pitchInfo.startSyl)} · ${esc(pitchInfo.startName)}">Starting pitch</button>
               <button type="button" class="hw-btn pitch" id="hw-pitch-chord">Chord</button>
               <button type="button" class="hw-btn pitch" id="hw-pitch-scale">Scale</button>
             ` : `
-              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Hear the beat</button>
+              <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Metronome</button>
             `}
           </div>
           <div class="hw-student-actions">
             ${lockedByLimit
-              ? `<span class="hw-pill score">✓ ${esc(exhaustedMsg)}</span>`
-              : `<span class="hw-step">2</span><button type="button" class="hw-btn primary hw-btn-go" id="hw-sr-record">${isPitch ? '● Sing it' : 'Tap it'}</button>`}
+              ? `<span class="hw-pill score">${esc(exhaustedMsg)}</span>`
+              : `<button type="button" class="hw-btn primary hw-btn-go" id="hw-sr-record">${isPitch ? 'Record' : 'Start tapping'}</button>`}
           </div>
         </div>
       `) : ''}
@@ -2364,9 +2402,8 @@ function hwMountSightRunner() {
           <div class="hw-study-cover" id="hw-study-cover">
             <h3>Sight-read</h3>
             <p>
-              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study the music.
-              ${isPitch ? 'Then recording starts' : 'Then you tap the rhythm'} and your take is turned in automatically.
-              ${HW_STATE.previewMode ? '<br><span class="small muted">Preview Sandbox: nothing is submitted to your Gradebook and you can click Reset Preview anytime.</span>' : ''}
+              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study, then ${isPitch ? 'recording starts' : 'tap the rhythm'}.
+              ${HW_STATE.previewMode ? '<br><span class="small muted">Preview only — not saved to Gradebook.</span>' : ''}
             </p>
             <button type="button" class="hw-btn primary" id="hw-study-begin" style="padding:11px 20px;font-size:15px">
               Show the music
@@ -2374,7 +2411,7 @@ function hwMountSightRunner() {
           </div>
         ` : (trueMode && lockedByLimit ? `
           <div class="hw-submit-banner" style="position:relative;z-index:26">
-            <span><strong>✓ Completed:</strong> ${esc(exhaustedMsg)}</span>
+            <span><strong>Completed:</strong> ${esc(exhaustedMsg)}</span>
           </div>
         ` : '')}
       </div>
@@ -2419,6 +2456,10 @@ function hwMountSightRunner() {
   const beginBtn = $('#hw-study-begin');
   if (beginBtn) {
     beginBtn.onclick = async () => {
+      if (isPitch && hwNeedMicSyncGate()) {
+        hwOpenSyncModal(true, () => beginBtn.click());
+        return;
+      }
       beginBtn.disabled = true;
       beginBtn.textContent = isPitch ? 'Checking your mic…' : 'Loading…';
       try {
@@ -2574,39 +2615,38 @@ function hwMountScoreRunner() {
     : '';
   const canSub = HW_STATE.freePractice || hwCanSubmitActive();   // free practice has no tries to run out
 
+  const isPracticeTrack = !!HW_STATE.practiceTrackId;
+  const studentInstr = hwStudentInstr(HW_STATE.activeAssignment);
+  const showGuideHp = !isPracticeTrack && HW_STATE.spState.guidePiano && HW_STATE.spGradeMode === 'mic';
   body.innerHTML = `
     <div class="hw-card">
-      <div class="hw-card-head">
-        ${HW_STATE.teacherOpen ? `<div>
+      ${HW_STATE.teacherOpen ? `<div class="hw-card-head">
+        <div>
           <h2>Configure Score Practice Assignment (All Rehearsal Options)</h2>
           <div class="hw-submeta">${esc(modeLabel)}${esc(strictDesc)}</div>
-        </div>` : hwStudentInstr(HW_STATE.activeAssignment)}
-        ${!HW_STATE.teacherOpen ? `<div class="hw-controls">
-          <span class="hw-zoom-pill">
-            <button type="button" id="hw-sp-zout">−</button>
-            <button type="button" id="hw-sp-zreset">${Math.round((HW_STATE.spState.zoom || 0.8) * 100)}%</button>
-            <button type="button" id="hw-sp-zin">+</button>
-          </span>
-        </div>` : ''}
-      </div>
+        </div>
+      </div>` : (HW_STATE.activeAssignment?.instructions?.trim() ? `<div class="hw-card-head">${studentInstr}</div>` : '')}
 
       <div id="hw-latest-banner"></div>
 
       ${!HW_STATE.teacherOpen ? `<div class="hw-student-bar">
         <div class="hw-student-actions">
-          <span class="hw-step">1</span>
           <label class="hw-part-lbl">My part
             <select id="hw-sp-part" class="hw-part-select"></select>
           </label>
           <button type="button" class="hw-btn pitch" id="hw-sp-pitch">Starting pitch</button>
-          ${HW_STATE.spState.guidePiano && HW_STATE.spGradeMode === 'mic' ? `<label class="hw-guide-hp" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="hw-sp-hp"> <span>I'm wearing headphones (plays a quiet piano guide). No headphones? Leave it off and you'll sing without the piano.</span></label>` : ''}
+          <button type="button" class="hw-btn ${isPracticeTrack ? 'primary' : ''}" id="hw-sp-play">Play</button>
         </div>
         <div class="hw-student-actions">
-          ${canSub
-            ? `<span class="hw-step">2</span><button type="button" class="hw-btn primary hw-btn-go" id="hw-sp-grade">${HW_STATE.spGradeMode === 'tap' ? 'Tap it' : '● Sing it'}</button>`
-            : `<span class="hw-pill score">✓ All tries used</span>`}
+          <button type="button" class="hw-btn" id="hw-sp-more" aria-expanded="false">More tools</button>
+          ${isPracticeTrack ? '' : (canSub
+            ? `<button type="button" class="hw-btn primary hw-btn-go" id="hw-sp-grade">${HW_STATE.spGradeMode === 'tap' ? 'Start tapping' : 'Record'}</button>`
+            : `<span class="hw-pill score">All tries used</span>`)}
         </div>
-      </div>` : ''}
+      </div>
+      ${showGuideHp ? `<div class="hw-sp-more-bar">
+        <label class="hw-guide-hp"><input type="checkbox" id="hw-sp-hp"> <span>Headphones on (piano guide)</span></label>
+      </div>` : ''}` : ''}
 
       <div class="hw-stage hw-stage-score">
         <div class="score-host" id="hw-sp-host"></div>
@@ -2625,27 +2665,38 @@ function hwMountScoreRunner() {
   const populateParts = () => {
     const sel = $('#hw-sp-part');
     if (!sel || !ctl?.sc?.lines?.length) return false;
-    sel.innerHTML = ctl.sc.lines.map((l, i) => `<option value="${i}" ${(HW_STATE.spState.focus ?? 0) === i ? 'selected' : ''}>${esc(l.name || `Part ${i + 1}`)}</option>`).join('');
-    sel.onchange = () => { HW_STATE.spState.focus = Number(sel.value); ctl.updateBar?.(); };
+    const focusVal = HW_STATE.spState.focus;
+    const curVal = focusVal == null ? 'all' : String(focusVal);
+    sel.innerHTML = `<option value="all" ${curVal === 'all' ? 'selected' : ''}>All parts</option>`
+      + ctl.sc.lines.map((l, i) => `<option value="${i}" ${curVal === String(i) ? 'selected' : ''}>${esc(l.name || `Part ${i + 1}`)}</option>`).join('');
+    sel.onchange = () => {
+      HW_STATE.spState.focus = sel.value === 'all' ? null : Number(sel.value);
+      ctl.updateBar?.();
+      ctl.paint?.();
+    };
     return true;
   };
   let tries = 0;
   const partPoll = setInterval(() => { if (populateParts() || ++tries > 40) clearInterval(partPoll); }, 150);
 
-  const setSpZoom = next => {
-    HW_STATE.spState.zoom = clamp(Math.round(next * 100) / 100, 0.4, 2.2);
-    if (ctl.osmd) { ctl.osmd.zoom = HW_STATE.spState.zoom; ctl.lastW = 0; ctl.relayout(); }
-    const zEl = $('#hw-sp-zreset'); if (zEl) zEl.textContent = `${Math.round(HW_STATE.spState.zoom * 100)}%`;
-  };
-  $('#hw-sp-zout').onclick = () => setSpZoom((HW_STATE.spState.zoom || 0.8) - 0.1);
-  $('#hw-sp-zin').onclick = () => setSpZoom((HW_STATE.spState.zoom || 0.8) + 0.1);
-  $('#hw-sp-zreset').onclick = () => setSpZoom(1);
-
   $('#hw-sp-pitch').onclick = async () => {
     if (!ctl?.sc) return;
     const c = ac(); await c.resume();
-    const li = typeof spGradeLine === 'function' ? spGradeLine(ctl) : 0;
+    const selVal = $('#hw-sp-part')?.value;
     const R = typeof spGradeRange === 'function' ? spGradeRange(ctl) : { a: 0, b: 999 };
+    if (selVal === 'all') {
+      const vocalLines = ctl.sc.lines.map((l, i) => (l && !l.acc ? i : -1)).filter(i => i >= 0);
+      const targets = vocalLines.length ? vocalLines : ctl.sc.lines.map((_, i) => i);
+      const t0 = c.currentTime + 0.04;
+      let played = 0;
+      targets.forEach(li => {
+        const first = ctl.sc.events?.find(e => e.line === li && e.q >= R.a - 1e-6 && e.midi != null);
+        if (first) { hwPlayMidi(c, t0, first.midi, 1.25, 0.72); played++; }
+      });
+      if (!played) toast('No starting pitch found for this score.');
+      return;
+    }
+    const li = selVal != null ? Number(selVal) : (typeof spGradeLine === 'function' ? spGradeLine(ctl) : 0);
     const first = ctl.sc.events?.find(e => e.line === li && e.q >= R.a - 1e-6 && e.midi != null);
     if (first) hwPlayMidi(c, c.currentTime + 0.04, first.midi, 1.2, 0.95);
     else toast('No starting pitch found for this part.');
@@ -2657,8 +2708,38 @@ function hwMountScoreRunner() {
     HW_STATE.spState.gradeGuide = false;
     hp.onchange = () => { HW_STATE.spState.gradeGuide = hp.checked; };
   }
+  const playBtn = $('#hw-sp-play');
+  if (playBtn) {
+    playBtn.onclick = () => host.querySelector('[data-sp="play"]')?.click();
+    const engPlay = host.querySelector('[data-sp="play"]');
+    if (engPlay && typeof MutationObserver === 'function') {
+      const syncPlay = () => {
+        const stop = /\bStop\b/i.test(engPlay.textContent || '');
+        playBtn.textContent = stop ? 'Stop' : 'Play';
+        playBtn.classList.toggle('on', stop);
+      };
+      syncPlay();
+      new MutationObserver(syncPlay).observe(engPlay, { childList: true, characterData: true, subtree: true });
+    }
+  }
+  const moreBtn = $('#hw-sp-more');
+  if (moreBtn) {
+    moreBtn.onclick = () => {
+      const on = body.classList.toggle('hw-more-tools');
+      moreBtn.classList.toggle('on', on);
+      moreBtn.setAttribute('aria-expanded', String(on));
+    };
+  }
   const gBtn = $('#hw-sp-grade');
-  if (gBtn) gBtn.onclick = () => spGradeStart(ctl, gBtn, HW_STATE.spGradeMode);
+  if (gBtn) {
+    gBtn.onclick = () => {
+      if (HW_STATE.spGradeMode !== 'tap' && hwNeedMicSyncGate()) {
+        hwOpenSyncModal(true, () => spGradeStart(ctl, gBtn, HW_STATE.spGradeMode));
+        return;
+      }
+      spGradeStart(ctl, gBtn, HW_STATE.spGradeMode);
+    };
+  }
 }
 
 // ---------- Audio-Only Recorder Runner
@@ -2691,7 +2772,7 @@ function hwMountAudioRunner() {
           <div class="hw-level-bar"><div class="hw-level-fill" id="hw-aud-lvl"></div></div>
         </div>
         <div class="row">
-          <button class="hw-btn danger" id="hw-aud-rec" ${canSub || a.recording ? '' : 'disabled'}>${a.recording ? 'Stop and save' : (canSub ? 'Start recording' : 'No tries left')}</button>
+          <button class="hw-btn ${a.recording ? 'danger' : 'primary'}" id="hw-aud-rec" ${canSub || a.recording ? '' : 'disabled'}>${a.recording ? 'Stop and save' : (canSub ? 'Start recording' : 'No tries left')}</button>
           <span class="muted small" id="hw-aud-status">Ready.</span>
         </div>
       </div>
@@ -2703,6 +2784,10 @@ function hwMountAudioRunner() {
 }
 
 async function hwStartAudioOnly() {
+  if (hwNeedMicSyncGate()) {
+    hwOpenSyncModal(true, () => hwStartAudioOnly());
+    return;
+  }
   const a = HW_STATE.aud;
   const btn = $('#hw-aud-rec'), statusEl = $('#hw-aud-status'), timeEl = $('#hw-aud-time'), lvlEl = $('#hw-aud-lvl'), canvas = $('#hw-aud-canvas');
   if (a.recording) return;
@@ -2711,7 +2796,7 @@ async function hwStartAudioOnly() {
     if (statusEl) statusEl.textContent = 'Requesting microphone…';
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     a.stream = stream; a.recording = true; a.chunks = []; a.pcmChunks = []; a.pcmSr = c.sampleRate || 44100;
-    if (btn) btn.textContent = 'Stop and save';
+    if (btn) { btn.textContent = 'Stop and save'; btn.classList.remove('primary'); btn.classList.add('danger'); }
 
     if (a.countIn) {
       const beatSec = 60 / a.bpm;
@@ -2767,7 +2852,7 @@ async function hwStartAudioOnly() {
     drawWave();
   } catch (err) {
     hwCleanupAudioOnly();
-    if (btn) btn.textContent = 'Start recording';
+    if (btn) { btn.textContent = 'Start recording'; btn.classList.remove('danger'); btn.classList.add('primary'); }
     if (statusEl) statusEl.textContent = `Microphone error: ${err?.message || err}`;
     toast('Could not access microphone.');
   }
@@ -2847,8 +2932,39 @@ async function hwRefreshTakes() {
   if (HW_STATE.view === 'list') hwRenderAssignmentList();
 }
 
+function hwEnsureTakesAccordion() {
+  const card = $('#hw-takes-card');
+  if (!card) return null;
+  let acc = card.querySelector('details.hw-takes-acc');
+  if (!acc) {
+    const countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes'), listEl = $('#hw-takes-list');
+    acc = document.createElement('details');
+    acc.className = 'hw-takes-acc';
+    const sum = document.createElement('summary');
+    sum.className = 'hw-takes-summary';
+    const titleWrap = document.createElement('span');
+    titleWrap.className = 'hw-takes-summary-title';
+    titleWrap.append('My takes ');
+    if (countEl) titleWrap.appendChild(countEl);
+    sum.appendChild(titleWrap);
+    const body = document.createElement('div');
+    body.className = 'hw-takes-acc-body';
+    const acts = document.createElement('div');
+    acts.className = 'hw-takes-acc-actions';
+    if (clearBtn) acts.appendChild(clearBtn);
+    body.appendChild(acts);
+    if (listEl) body.appendChild(listEl);
+    acc.appendChild(sum);
+    acc.appendChild(body);
+    card.innerHTML = '';
+    card.appendChild(acc);
+  }
+  return acc;
+}
+
 function hwRenderTakes() {
-  const host = $('#hw-takes-list'), countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes');
+  const acc = hwEnsureTakesAccordion();
+  const card = $('#hw-takes-card'), host = $('#hw-takes-list'), countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes');
   if (!host) return;
   const isTeacher = !!HW_STATE.teacherOpen;
   const isPreview = !!HW_STATE.previewMode;
@@ -2856,6 +2972,8 @@ function hwRenderTakes() {
   if (clearBtn) {
     clearBtn.hidden = !(isTeacher || (isPreview && list.length > 0));
     clearBtn.textContent = 'Clear my takes';
+    const acts = clearBtn.closest('.hw-takes-acc-actions');
+    if (acts) acts.hidden = clearBtn.hidden;
   }
 
   const serverSubs = Array.isArray(HW_STATE.activeSubmissions) ? HW_STATE.activeSubmissions : [];
@@ -2864,15 +2982,17 @@ function hwRenderTakes() {
   const remoteOnlySubs = serverSubs.filter(s => !localServerIds.has(s.id));
 
   const bestId = list.filter(hwIsPracticeTake).length > 1 ? hwBestTakeId(list) : null;
+  const nPractice = list.filter(hwIsPracticeTake).length, nLocalSub = list.filter(t => t.status === 'submitted').length;
+  const nSubmitted = Math.max(serverSubs.length, nLocalSub);
   if (countEl) {
-    const nPractice = list.filter(hwIsPracticeTake).length, nOther = list.filter(t => t.status === 'submitted').length;
-    const kept = `${nPractice} of ${HW_KEEP_TAKES}`;
     countEl.textContent = isPreview
-      ? `${list.length} preview take${list.length === 1 ? '' : 's'} (sandbox only)`
-      : (remoteOnlySubs.length || nOther
-        ? `${kept} · ${Math.max(serverSubs.length, nOther)} turned in`
-        : kept);
+      ? `(${list.length} preview ${list.length === 1 ? 'take' : 'takes'})`
+      : `(${nSubmitted} turned in${nSubmitted === 0 && nPractice > 0 ? ` · ${nPractice} saved` : ''})`;
   }
+  if (card && !HW_STATE.freePractice) {
+    card.hidden = !isTeacher && !isPreview && !list.length && !remoteOnlySubs.length;
+  }
+  if (acc && isTeacher) acc.open = true;
   if (!list.length && !remoteOnlySubs.length) {
     host.innerHTML = `<div class="hw-empty">${isPreview
       ? 'No preview takes recorded yet. Record or tap above to test grading and audio playback — takes stay local and are never saved to your Gradebook.'
@@ -2890,8 +3010,8 @@ function hwRenderTakes() {
       <div class="hw-take-top">
         <div><strong>Try ${Number(s.attemptNum || 1)}</strong> ${when ? `<span class="muted small">· ${esc(when)}</span>` : ''}</div>
         <div class="hw-take-meta">
-          ${eff != null ? `<span class="hw-pill score">Score ${eff}%${s.teacherOverridePct != null && s.teacherOverridePct !== s.overallPct ? ` (teacher changed from ${s.overallPct}%)` : (s.rhythmPct != null ? ` (Rhythm ${s.rhythmPct}%${s.pitchPct != null ? ` · Pitch ${s.pitchPct}%` : ''})` : '')}</span>` : ''}
-          <span class="hw-pill submitted">✓ Turned in</span>
+          ${eff != null ? `<span class="hw-take-score">Score ${eff}%${s.teacherOverridePct != null && s.teacherOverridePct !== s.overallPct ? ` (teacher changed from ${s.overallPct}%)` : (s.rhythmPct != null ? ` (Rhythm ${s.rhythmPct}%${s.pitchPct != null ? ` · Pitch ${s.pitchPct}%` : ''})` : '')}</span>` : ''}
+          <span class="hw-pill submitted">Turned in</span>
         </div>
       </div>
       ${s.teacherComment ? `<div class="hw-teacher-feedback"><strong>Teacher comment:</strong> ${esc(s.teacherComment)}</div>` : ''}
@@ -2920,16 +3040,16 @@ function hwRenderTakes() {
       integrity_flags: t.integrityFlags, results_json: t.resultsJson, meta: t.meta,
     };
 
-    let pillHtml = `<span class="hw-pill draft">Not turned in</span>${t.id === bestId ? ' <span class="hw-pill submitted" title="Best score">★ Best</span>' : ''}`;
+    let pillHtml = `<span class="hw-pill draft">Not turned in</span>${t.id === bestId ? ' <span class="hw-take-best">Best score</span>' : ''}`;
     if (isUploading) pillHtml = `<span class="hw-pill draft">Uploading…</span>`;
     else if (isQueued) pillHtml = `<span class="hw-pill queued">Saved offline</span>`;
-    else if (isSubmitted) pillHtml = `<span class="hw-pill submitted">✓ Turned in</span>`;
+    else if (isSubmitted) pillHtml = `<span class="hw-pill submitted">Turned in</span>`;
 
     return `<div class="hw-take-item" data-take="${esc(t.id)}">
       <div class="hw-take-top">
         <div><strong>${esc(t.label)}</strong> <span class="muted small">· ${esc(when)}</span></div>
         <div class="hw-take-meta">
-          ${shownOverall != null ? `<span class="hw-pill score">Score ${shownOverall}%${srv?.teacherOverridePct != null && srv.teacherOverridePct !== t.overallPct ? ` (Teacher override)` : ` (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})`}</span>` : ''}
+          ${shownOverall != null ? `<span class="hw-take-score">Score ${shownOverall}%${srv?.teacherOverridePct != null && srv.teacherOverridePct !== t.overallPct ? ` (Teacher override)` : ` (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})`}</span>` : ''}
           ${isTeacher && t.integrityFlags?.length ? `<span class="hw-pill flag">Flags: ${esc(t.integrityFlags.join(', '))}</span>` : ''}
           ${pillHtml}
         </div>
@@ -3046,6 +3166,18 @@ async function hwBoot() {
   $('#hw-signout-btn').onclick = hwSignOut;
   $('#hw-refresh-btn').onclick = hwHandleRefresh;
   $('#hw-sync-btn').onclick = () => hwOpenSyncModal(false);
+  const hdrMenu = $('#hw-hdr-menu');
+  if (hdrMenu) {
+    hdrMenu.querySelector('.hw-hdr-menu-pop')?.addEventListener('click', e => {
+      if (e.target.closest('button')) hdrMenu.open = false;
+    });
+    document.addEventListener('click', e => {
+      if (hdrMenu.open && !hdrMenu.contains(e.target)) hdrMenu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && hdrMenu.open) hdrMenu.open = false;
+    });
+  }
   $('#hw-retry-all').onclick = () => hwRetryQueuedUploads(false);
   $('#hw-back-list').onclick = async () => {
     hwCleanupMediaAndMic();
@@ -3120,6 +3252,7 @@ async function hwBoot() {
     closePreviewBtn.onclick = hwClosePreviewWindow;
   }
 
+  window.addEventListener('pagehide', hwCleanupMediaAndMic);
   window.addEventListener('online', () => {
     if (!HW_STATE.previewMode) hwRetryQueuedUploads(true);
   });

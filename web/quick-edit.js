@@ -16,8 +16,8 @@ function ieSide(ctx, step, evs) {
     <button class="ie-add" data-action="ag-add">${IC('ico:plus')} Add step</button>`;
   const todays = evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''} <span class="ev-where">${e.classes?.length ? '· this class' : '· all classes'}</span><button class="ag-x" data-action="ie-ev-del" data-id="${e.id}" title="Remove">${IC('ico:close')}</button></li>`).join('');
   return `
-    <div class="p-card ie-card"><h4>${IC('ico:quickedit')} Editing ${esc(cls.name)} <button class="ie-done" data-action="edit-mode">Done</button></h4>
-      <div class="ie-btns"><button data-action="look-open">${IC('ico:look')} Look & background</button><button data-action="auto-open">${IC('ico:auto')} Automations</button><button data-action="clip-open">${IC('ico:clip')} Copy / paste</button><button data-action="icons-open">${IC('ico:icons')} Icons</button><button data-action="side-cfg">${IC('ico:agenda')} Side widgets</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">${IC('ico:warmup')} Show Text tab</button>` : ''}</div>
+    <div class="p-card ie-card"><h4><span class="ie-title">Editing ${esc(cls.name)}</span><button class="ie-done" data-action="edit-mode">Done</button></h4>
+      <div class="ie-btns"><button data-action="look-open">Look &amp; background</button><button data-action="auto-open">Automations</button><button data-action="clip-open">Copy / paste</button><button data-action="icons-open">Icons</button><button data-action="side-cfg">Side widgets</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">Pin agenda</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">Show Text tab</button>` : ''}</div>
       <div class="ie-tip">Click any text to change it.</div></div>
     <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></span></h4>${agenda}</div>
     <div class="p-card"><h4>Today</h4><ul class="ev-list">${todays || '<li style="opacity:.6">Nothing today.</li>'}</ul>
@@ -652,7 +652,7 @@ function syncNative() {
   let blockers = [];
   if (pass && items.length) {
     const TOP = 1e9;
-    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .dock-more-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar, .fr-list').map(el => [...rectOf(el), TOP]);
+    blockers = $$('.tool, .p-timer, .p-dock:not(.hidden), .p-signal.on, .win-menu, .dock-more-menu, .snap-menu, .bm-menu, .web-mode-menu, .dock-custom, .sound-chip, .toast, .group-menu, .look-panel, .auto-drawer, .rename-inline, .ink-bar').map(el => [...rectOf(el), TOP]);
     for (const el of $$('.win')) {
       const w = findWin(el.dataset.win); if (!w) continue;
       // an embedded window blocks with its whole frame; a native one only with its title bar

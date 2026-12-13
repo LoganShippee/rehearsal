@@ -1,18 +1,20 @@
-/* Teacher homework: the five main tabs, the two "view" switches inside them, and the class-setup checklist.
+/* Teacher homework: the six main tabs, the two "view" switches inside them, and the class-settings checklist.
    Kept out of hw-teacher.js so that file stops growing. Pure string builders; hw-teacher.js owns state and clicks. */
 (function () {
   'use strict';
 
-  // Each tab, in order. "views" are pages that live inside a tab: Grades sits with Assignments, Leaderboard with Activity.
+  // Each tab, in order. "views" are pages that live inside a tab: All classes sits with Assignments, Leaderboard with Activity.
   const TABS = [
-    { id: 'assignments', label: 'Assignments', land: 'gradebook', views: ['gradebook', 'assignments', 'allclasses'] },
+    { id: 'gradebook', label: 'Gradebook', views: ['gradebook'] },
+    { id: 'assignments', label: 'Assignments', views: ['assignments', 'allclasses'] },
     { id: 'worksheets', label: 'Worksheets', views: ['worksheets'] },
+    { id: 'students', label: 'Students', views: ['students'] },
     { id: 'activity', label: 'Activity', views: ['activity', 'board'] },
-    { id: 'setup', label: 'Class setup', views: ['setup'] },
+    { id: 'setup', label: 'Class settings', views: ['setup'] },
   ];
 
   const VIEWS = {
-    assignments: [['gradebook', 'Whole-class grid'], ['assignments', 'Assignment list'], ['allclasses', 'All classes']],
+    assignments: [['assignments', 'Assignment list'], ['allclasses', 'All classes']],
     activity: [['activity', 'Practice activity'], ['board', 'Leaderboard']],
   };
 
@@ -34,7 +36,7 @@
     ).join('')}</div>`;
   }
 
-  // "Ready for students?" steps for the top of the Class setup page. Each step says what is done and what to do next.
+  // "Ready for students?" steps for the top of the Class settings page. Each step says what is done and what to do next.
   function checklistHTML({ escHtml, studentCount, joinCode }) {
     const rows = [
       { done: studentCount > 0, title: 'Add your students', note: studentCount > 0 ? `${studentCount} on the roster` : 'Paste a list or add them one at a time', act: `<button type="button" class="btn small" data-hwt="start-add-students">${studentCount > 0 ? 'Open roster' : 'Add students'}</button>` },

@@ -1,0 +1,96 @@
+#!/bin/zsh
+# Fast, diff-aware check for iterating on comments and small changes (~1-2s).
+# Runs invariants, syntax-checks changed web/*.js files, runs ONLY test suites
+# matching changed areas (skips Scan & Fix / OMR, worksheets, etc. unless touched),
+# and audits protected zones with check-diff.sh.
+# Usage: tests/quick.sh [--allow zone1,zone2] [--only file1,file2]
+cd "$(dirname "$0")/.."
+J=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
+
+echo "== invariants-test"
+"$J" tests/invariants-test.js || exit 1
+
+changed=("${(@f)$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u )}")
+
+echo "== web-js-syntax (changed only)"
+js_checked=0
+for f in $changed; do
+  [[ -z "$f" ]] && continue
+  if [[ "$f" == web/*.js && -f "$f" ]]; then
+    "$J" -e "new Function(readFile('$f'))" || { echo "FAIL: syntax error in $f"; exit 1; }
+    ((js_checked++))
+  fi
+done
+(( js_checked == 0 )) && echo "  (no web/*.js modified)"
+
+run_edit_guard=0
+run_grader=0
+run_migrate=0
+run_sight=0
+run_perc=0
+run_band=0
+run_ws=0
+run_hw=0
+run_scan=0
+run_omr=0
+
+for f in $changed; do
+  [[ -z "$f" ]] && continue
+  case "$f" in
+    tests/edit-guard-test.py|tests/protected-zones.json|.claude/hooks/*|.agents/*) run_edit_guard=1 ;;
+    web/music.js|web/grade.js|tests/grader-*|tests/tap-test.js) run_grader=1 ;;
+    web/app.js|tests/migrate-test.js) run_migrate=1 ;;
+    web/sight.js|tests/sight-test.js) run_sight=1 ;;
+    web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
+    web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;
+    web/ws-*|tests/ws-*) run_ws=1 ;;
+    tools/hw-worker/*|tests/hw-*) run_hw=1 ;;
+    web/scan-*|tests/scan-test.js) run_scan=1 ;;
+    tools/omr-service/*|tests/omr-*) run_omr=1 ;;
+  esac
+done
+
+ran_any=0
+if (( run_edit_guard )); then
+  ran_any=1; echo "== edit-guard-test"; /usr/bin/python3 tests/edit-guard-test.py || exit 1
+fi
+if (( run_grader )); then
+  ran_any=1
+  for t in grader-test grader-test2 tap-test; do
+    echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
+  done
+fi
+if (( run_migrate )); then
+  ran_any=1; echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1
+fi
+if (( run_sight )); then
+  ran_any=1; echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
+fi
+if (( run_perc )); then
+  ran_any=1; echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1
+fi
+if (( run_band )); then
+  ran_any=1; echo "== band-fingerings-test"; "$J" tests/band-fingerings-test.js -- web/band-fingerings.js band-fingerings-test || exit 1
+fi
+if (( run_ws )); then
+  ran_any=1
+  echo "== ws-test"; "$J" tests/ws-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-marks.js web/ws-grade.js web/ws-builder.js ws-test || exit 1
+  echo "== ws-suggest-test"; "$J" tests/ws-suggest-test.js -- web/ws-format.js web/ws-gens.js web/ws-gens-rhythm.js web/ws-gens-pitch.js web/ws-gens-words.js web/ws-render.js web/ws-symbols.js web/ws-suggest.js ws-suggest-test || exit 1
+  echo "== ws-worker-test"; "$J" -m tests/ws-worker-test.mjs || exit 1
+fi
+if (( run_hw )); then
+  ran_any=1
+  echo "== hw-worker-unit"; "$J" -m tests/hw-worker-unit.mjs || exit 1
+  echo "== hw-schema-test"; /usr/bin/python3 tests/hw-schema-test.py || exit 1
+fi
+if (( run_scan )); then
+  ran_any=1; echo "== scan-test"; "$J" tests/scan-test.js || exit 1
+fi
+if (( run_omr )); then
+  ran_any=1
+  echo "== omr-service-test"; /usr/bin/python3 tests/omr-service-test.py || exit 1
+  echo "== omr-bench-test"; /usr/bin/python3 tests/omr-bench-test.py || exit 1
+fi
+(( ran_any == 0 )) && echo "== targeted tests: none needed (skipped untouched suites)"
+
+zsh tests/check-diff.sh "$@"

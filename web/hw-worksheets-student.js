@@ -32,7 +32,7 @@ function hwWsAppendCards(grid) {
   const html = list.map(w => {
     const left = w.attemptsRemaining, score = w.scorePct ?? w.bestPct;
     const done = score != null, closed = !!w.closed || (left != null && left <= 0);
-    const pills = [done ? `<span class="hw-pill score">Done ✓ ${score}%</span>` : (closed ? '<span class="hw-pill locked">Closed</span>' : '<span class="hw-pill draft">To do</span>'),
+    const pills = [done ? `<span class="hw-pill score">Done · ${score}%</span>` : (closed ? '<span class="hw-pill locked">Closed</span>' : '<span class="hw-pill draft">To do</span>'),
       w.late ? '<span class="hw-pill flag">Late</span>' : (!done && w.pastDue && !closed ? '<span class="hw-pill flag">Past due</span>' : '')].join('');
     const tries = w.maxAttempts != null && w.maxAttempts > 1 && !closed ? `${left} ${left === 1 ? 'try' : 'tries'} left` : '';
     const cta = closed || (readOnly && done) ? 'View' : (done ? 'Try again' : (hwWsDraft(w.id) ? 'Keep going' : 'Open'));
@@ -79,13 +79,17 @@ async function hwWsOpen(id) {
   }
   let w = res.worksheet;
   const review = res.review;
-  host.innerHTML = `<div class="hw-back-bar"><button type="button" class="hw-btn primary hw-back-btn" id="hw-ws-back"><span class="hw-back-arrow" aria-hidden="true">←</span> All assignments</button>
+  host.innerHTML = `<div class="hw-back-bar"><button type="button" class="hw-btn hw-back-btn" id="hw-ws-back"><span class="hw-back-arrow" aria-hidden="true">←</span> All assignments</button>
       <span class="hw-back-title">${esc(w.title)}</span></div>
-    ${w.instructions ? `<p class="hw-asgn-desc">${esc(w.instructions)}</p>` : ''}
-    <div class="hw-submeta" id="hw-ws-meta"></div>
-    <div class="hw-submeta" id="hw-ws-when"></div>
-    <div id="hw-ws-note" class="hw-auth-err" hidden role="alert"></div>
-    <div class="ws-page ws-embed" id="hw-ws-sheet"></div>`;
+    <div class="hw-card hw-ws-card">
+      <div class="hw-ws-head">
+        ${w.instructions ? `<p class="hw-instr">${esc(w.instructions)}</p>` : ''}
+        <div class="hw-submeta" id="hw-ws-meta"></div>
+        <div class="hw-submeta" id="hw-ws-when"></div>
+        <div id="hw-ws-note" class="hw-auth-err" hidden role="alert"></div>
+      </div>
+      <div class="ws-page ws-embed" id="hw-ws-sheet"></div>
+    </div>`;
   $('#hw-ws-back').onclick = hwWsBack;
   const meta = $('#hw-ws-meta'), note = $('#hw-ws-note'), say = t => { note.hidden = !t; note.textContent = t || ''; };
   meta.textContent = hwWsMeta(w);

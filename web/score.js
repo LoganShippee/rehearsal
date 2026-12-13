@@ -636,7 +636,7 @@ function spStop() {
   if (typeof grStopListen === 'function') grStopListen();
 }
 function spDefaults(st) {
-  st.tempo ??= 100; st.countIn ??= 1; st.metronome ??= true; st.pitches ??= 'none'; st.playhead ??= 'beat'; st.nums ??= true;
+  st.tempo ??= 100; st.countIn ??= 1; st.metronome ??= true; st.pitches ??= 'none'; st.playhead ??= 'beat'; st.nums ??= true; st.colorParts ??= false;
   st.loop ||= { on: false, a: 0, b: 0 }; st.speed ||= { on: false, start: 70, step: 5 }; st.parts ||= {}; st.zoom ??= 0.8;
   st.recMode ??= false; st.recHeadphones ??= false;
   st.recGuide ??= true; st.recMetro ??= false; st.recSelfGuide ??= false; st.gradeGuide ??= false;
@@ -1322,33 +1322,19 @@ function mountScore(host, st, onChange0, key) {
     file: () => `<span class="sp-grp" data-ctl="file"><select class="sp-file" data-spk="file" title="Switch score"></select><button data-sp="addscore" title="${HAS_SERVER ? 'Add a score file (MusicXML / MuseScore)' : 'Add a score file (MusicXML)'}" aria-label="Add a score file">${IC('ico:plus')}</button><button data-sp="remscore" title="Remove this score from the list" aria-label="Remove this score from the list" hidden>${IC('ico:trash')}</button></span>`,
     play: () => `<button data-sp="play" data-ctl="play" class="sp-primary">${IC('ico:play')} Play</button>`,
     tempo: () => `<span class="sp-step" data-ctl="tempo" title="Tempo (BPM &amp; percent of original score tempo)"><button data-sp="tempo-step" data-d="-5" title="Slower (-5%)" aria-label="Slower">${IC('ico:minus')}</button><output class="sp-bpm" data-sp="tempo-edit" title="Click to type a BPM"></output><button data-sp="tempo-step" data-d="5" title="Faster (+5%)" aria-label="Faster">${IC('ico:plus')}</button><button class="sp-treset" data-sp="tempo-reset" title="Reset to 100% original score tempo" aria-label="Reset tempo to 100%" hidden>${IC('ico:reload')}</button></span>`,
-    metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">${IC('ico:metro')} Metronome</button>`,
-    loop: () => `<button data-sp="loop" data-ctl="loop" title="Loop the selected measures (click or drag on the music to choose them)">${IC('ico:repeat')} <span class="sp-looplbl">Loop</span></button>`,
+    metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">Metronome</button>`,
+    loop: () => `<button data-sp="loop" data-ctl="loop" title="Loop the selected measures (click or drag on the music to choose them)"><span class="sp-looplbl">Loop</span></button>`,
     range: () => `<span class="sp-range" data-ctl="range">m. <input type="number" min="1" data-spk="from" title="First measure"> – <input type="number" min="1" data-spk="to" title="Last measure"></span>`,
-    spots: () => `<button data-sp="spots" data-ctl="spots" title="Rehearsal list: saved spots to step through">${IC('ico:agenda')} Spots</button>`,
-    grade: () => `<span class="sp-grp sp-grade-ctl" data-ctl="grade"><button data-sp="grade" title="Grade your performance of the selected voice part over the active loop (or full score)">${IC('ico:mic')} <span class="sp-grlbl">Grade</span></button><button data-sp="grade-menu" title="Choose which voice part to grade and grading mode" aria-label="Grading options">▾</button></span>`,
-    voices: () => `<button data-sp="voices" data-ctl="voices" title="Voice parts mixer: per-part volume, Focus, Solo, Record sung voice, and Sung vs MIDI toggle">${IC('ico:users')} <span class="sp-voicelbl">Voices</span></button>`,
-    nums: () => `<button data-sp="nums" data-ctl="nums" title="Number every measure">${IC('ico:hash')} Measure #</button>`,
-    solfege: () => `<button data-sp="lbl" data-v="solfege" data-ctl="solfege" title="Solfege syllables above the notes (movable do)">${IC('ico:music')} Solfege</button>`,
-    counts: () => `<button data-sp="lbl" data-v="counts" data-ctl="counts" title="Rhythm counting above the notes">${IC('ico:list')} Counts</button>`,
-    layout: () => `<button data-sp="layout" data-ctl="layout" title="Switch between scrolling down the page and one long line scrolling sideways"></button>`,
-    playhead: () => `<button data-sp="playhead" data-ctl="playhead" class="sp-phbtn" title="Playhead: glides on the beat, jumps from note to note, or is off. Click to switch."></button>`,
-    zoom: () => `<span class="sp-zoom" data-ctl="zoom"><button data-sp="zoom" data-d="-0.1" title="Smaller">${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sp="zoom-reset" title="Reset zoom to 100%">100%</button><button data-sp="zoom" data-d="0.1" title="Bigger">${IC('ico:plus')}</button></span>`,
-    settings: () => `<button data-sp="settings" title="Settings: count-in, voices, speed-up, and which buttons show here">${IC('ico:sliders')} Settings</button>`,
+    spots: () => `<button data-sp="spots" data-ctl="spots" class="sp-drop-btn" title="Rehearsal list: saved spots to step through">Spots <span class="sp-caret" aria-hidden="true">▾</span></button>`,
+    grade: () => `<span class="sp-grp sp-grade-ctl" data-ctl="grade"><button data-sp="grade" title="Grade your performance of the selected voice part over the active loop (or full score)"><span class="sp-grlbl">Grade</span></button><button data-sp="grade-menu" title="Choose which voice part to grade and grading mode" aria-label="Grading options">▾</button></span>`,
+    voices: () => `<button data-sp="voices" data-ctl="voices" class="sp-drop-btn" title="Voice parts mixer: per-part volume, Focus, and Solo"><span class="sp-voicelbl">Voices</span> <span class="sp-caret" aria-hidden="true">▾</span></button>`,
+    zoom: () => `<span class="sp-zoom" data-ctl="zoom"><button data-sp="zoom" data-d="-0.1" title="Smaller" aria-label="Zoom out">${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sp="zoom-reset" title="Reset zoom to 100%">100%</button><button data-sp="zoom" data-d="0.1" title="Bigger" aria-label="Zoom in">${IC('ico:plus')}</button></span>`,
+    settings: () => `<button data-sp="settings" class="sp-drop-btn" title="Settings: count-in, display, vocal recording, speed-up, and which buttons show here">Settings <span class="sp-caret" aria-hidden="true">▾</span></button>`,
   };
   const spBarHTML = () => `<div class="sp-top">
       ${BAR.file()}<span class="tb-div" aria-hidden="true"></span>${BAR.play()}${BAR.loop()}${BAR.range()}${BAR.tempo()}${BAR.metronome()}${BAR.spots()}
       <span class="sr-sp"></span>
-      ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">${IC('ico:fileUp')} Assign</button>` : ''}${BAR.voices()}${BAR.settings()}
-    </div>
-    <div class="sp-sub">
-      <span class="tb-lbl" data-subgrp="show">Show</span>${BAR.nums()}${BAR.solfege()}${BAR.counts()}
-      <span class="tb-div" data-subgrp="layout" aria-hidden="true"></span>
-      <span class="tb-lbl" data-subgrp="layout">Layout</span>${BAR.layout()}
-      <span class="tb-div" data-subgrp="playhead" aria-hidden="true"></span>
-      <span class="tb-lbl" data-subgrp="playhead">Playhead</span>${BAR.playhead()}
-      <span class="sr-sp"></span>
-      <span class="tb-lbl" data-subgrp="zoom">Zoom</span>${BAR.zoom()}${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}
+      ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">Assign</button>` : ''}${BAR.voices()}${BAR.settings()}
     </div>`;
   root.innerHTML = `${spBarHTML()}
     <div class="sp-custom" hidden></div>
@@ -1358,12 +1344,15 @@ function mountScore(host, st, onChange0, key) {
     <div class="sp-choir" hidden></div>
     <div class="sp-hint"></div>
     <div class="sp-body-wrap">
-      <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>
+      <div class="sp-main-col">
+        <div class="sp-score-tools">${BAR.zoom()}${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}</div>
+        <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>
+      </div>
       <div class="sp-settings" hidden></div>
     </div>`;
   host.innerHTML = ''; host.appendChild(root);
   const $q = s => root.querySelector(s);
-  const ctl = { st, host, root, sc: null, osmd: null, playing: false, marks: [], startAt: 0, iter: 0, pick: null, vocalRecs: {}, vocalNodes: [], onChange, __accOpen: { play: true } };
+  const ctl = { st, host, root, sc: null, osmd: null, playing: false, marks: [], startAt: 0, iter: 0, pick: null, vocalRecs: {}, vocalNodes: [], onChange, __accOpen: { play: true, labels: true } };
   root.__spCtl = ctl;
   SP_CACHE[ck] = ctl;
   host.__grRedraw = () => ctl.drawGradeMarks?.();
@@ -1373,9 +1362,8 @@ function mountScore(host, st, onChange0, key) {
   const mNum = i => ctl.sc?.measures[i]?.num ?? String(i + 1);
   const mIdx = txt => { const M = ctl.sc?.measures || []; const i = M.findIndex(m => m.num === String(txt).trim()); return i >= 0 ? i : Math.max(0, Math.min(M.length - 1, (parseInt(txt) || 1) - 1)); };
   const SP_CTLS = [
-    ['Top bar', [['file', 'Score list'], ['play', 'Play'], ['tempo', 'Tempo'], ['metronome', 'Metronome'], ['loop', 'Loop'], ['range', 'Measure range boxes'], ['spots', 'Spots'], ['grade', 'Grade'], ['voices', 'Voices & vocal recording']]],
-    ['Display strip', [['nums', 'Measure #'], ['solfege', 'Solfege'], ['counts', 'Counts'], ['layout', 'Down / Sideways'], ['playhead', 'Playhead'], ['zoom', 'Zoom − ＋']]],
-    ['Choir row', [['pitches', 'Starting pitch buttons'], ['colour', 'Colour parts'], ['show', 'Show (staves)']]],
+    ['Top bar', [['file', 'Score list'], ['play', 'Play'], ['tempo', 'Tempo'], ['metronome', 'Metronome'], ['loop', 'Loop'], ['range', 'Measure range boxes'], ['spots', 'Spots'], ['grade', 'Grade'], ['voices', 'Voices']]],
+    ['Display & Zoom', [['nums', 'Measure #'], ['solfege', 'Solfege'], ['counts', 'Counts'], ['layout', 'Down / Sideways'], ['playhead', 'Playhead'], ['colour', 'Colour parts'], ['show', 'Show (staves)'], ['zoom', 'Zoom − ＋']]],
     ['Settings', [['countin', 'Count-in'], ['countevery', 'Count in every repeat'], ['startpitch', 'Starting pitches'], ['solminor', 'Minor: do- / la-based'], ['speedup', 'Speed up each repeat'], ['mixer', 'Metronome volume'], ['sync', 'Sound / playhead sync'], ['help', 'Help text']]],
   ];
   const SP_DEFAULT_HIDDEN = ['help', 'range'];
@@ -1386,18 +1374,8 @@ function mountScore(host, st, onChange0, key) {
     root.querySelectorAll('[data-ctl]').forEach(el => { el.hidden = hid.has(el.dataset.ctl); });
     const ch = $q('.sp-choir');                                      // hide the choir row if everything in it is hidden
     if (ch && ctl.sc) ch.classList.toggle('sp-empty', ['pitches', 'colour', 'show'].every(k => hid.has(k)));
-    const sub = $q('.sp-sub');
-    if (sub) {
-      const showHid = ['nums', 'solfege', 'counts'].every(k => hid.has(k));
-      const layHid = hid.has('layout');
-      const phHid = hid.has('playhead');
-      const zoomHid = hid.has('zoom');
-      sub.querySelectorAll('[data-subgrp="show"]').forEach(el => { el.hidden = showHid; });
-      sub.querySelectorAll('[data-subgrp="layout"]').forEach(el => { el.hidden = layHid; });
-      sub.querySelectorAll('[data-subgrp="playhead"]').forEach(el => { el.hidden = phHid; });
-      sub.querySelectorAll('[data-subgrp="zoom"]').forEach(el => { el.hidden = zoomHid; });
-      sub.hidden = showHid && layHid && phHid && zoomHid;
-    }
+    const tools = $q('.sp-score-tools');
+    if (tools) tools.hidden = hid.has('zoom') && !$q('[data-sp="fullscreen"]');
   };
   ctl.rebuildBar = () => {
     ctl.fillFiles?.(); ctl.updateBar?.(); ctl.applyCtl();
@@ -1546,20 +1524,11 @@ function mountScore(host, st, onChange0, key) {
     box.hidden = !st.voicesOpen;
     if (box.hidden) return;
     const isAll = !spFoc(st).length && !spSoloNow(ctl).length;
-    const isRecNow = SP_VREC.on && SP_VREC.ctl === ctl;
-    const anySungMetro = !!(sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro));
-    const opt = (v, l) => `<option value="${v}" ${(st.view || 'all') === v ? 'selected' : ''}>${l}</option>`;
     box.innerHTML = `<button type="button" class="sp-vfoc-btn ${isAll ? 'on' : ''}" data-sp="focus-all" title="Clear Focus and Solo so all active parts play at normal volume">All</button>
-      <button type="button" class="sp-pitch-grp" data-sp="pitch" data-w="order" title="Play each section's starting pitch from lowest to highest">${IC('ico:bell')} Low → high</button>
-      <button type="button" class="sp-pitch-grp" data-sp="pitch" data-w="together" title="Play all sections' starting pitches together">${IC('ico:bell')} Chord</button>
+      <button type="button" class="sp-pitch-grp" data-sp="pitch" data-w="order" title="Play each section's starting pitch from lowest to highest">Low → high</button>
+      <button type="button" class="sp-pitch-grp" data-sp="pitch" data-w="together" title="Play all sections' starting pitches together">Chord</button>
       <span class="sp-vbar-sep" aria-hidden="true"></span>
-      <div class="sp-parts">${ctl.partMixerHTML(true)}</div>
-      <span class="sp-vbar-end">
-        <button type="button" class="sp-metro-btn ${st.metronome || anySungMetro ? 'on' : ''}" data-sp="metro" data-ctl="metronome" title="${anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing'}">${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}</button>
-        <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : spSvg('mic') + ' Record vocals ▾'}</button>
-        <label data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts === true ? 'checked' : ''}> Colour</label>
-        <select data-spk="view" data-ctl="show" title="Choose which staves are visible">${opt('all', 'All staves')}${opt('voices', 'Voices only')}${opt('focus', 'Focus only')}</select>
-      </span>`;
+      <div class="sp-parts">${ctl.partMixerHTML(true)}</div>`;
     ctl.applyCtl?.();
   };
   const renderSettingsKeep = () => {
@@ -1944,9 +1913,10 @@ function mountScore(host, st, onChange0, key) {
   ctl.updateBar = () => {
     $q('[data-sp="play"]').innerHTML = ctl.playing ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play';
     $q('[data-sp="loop"]').classList.toggle('on', !!st.loop.on);
-    $q('[data-sp="layout"]').innerHTML = st.layout === 'h' ? IC('ico:movehoriz') + ' Sideways' : IC('ico:movevert') + ' Down';
+    const layBtn = $q('[data-sp="layout"]');
+    if (layBtn) layBtn.innerHTML = st.layout === 'h' ? 'Sideways' : 'Down';
 
-    $q('[data-sp="nums"]').classList.toggle('on', !!st.nums);
+    $q('[data-sp="nums"]')?.classList.toggle('on', !!st.nums);
     root.querySelectorAll('[data-sp="lbl"]').forEach(b => b.classList.toggle('on', st.labels === b.dataset.v));
     if (ctl.sc) {
       const NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'], keys = [];
@@ -1958,7 +1928,7 @@ function mountScore(host, st, onChange0, key) {
     if (gBtn && !(typeof GR !== 'undefined' && GR.on && GR.host === ctl.host)) {
       const gli = ctl.sc ? spGradeLine(ctl) : 0;
       const gName = ctl.sc && ctl.sc.lines.length > 1 ? short(ctl.sc.lines[gli]?.name || '') : '';
-      gBtn.innerHTML = `${IC('ico:mic')} <span class="sp-grlbl">Grade${gName ? ': ' + esc(gName) : ''}</span>`;
+      gBtn.innerHTML = `<span class="sp-grlbl">Grade${gName ? ': ' + esc(gName) : ''}</span>`;
       gBtn.classList.remove('on');
     }
     const vBtn = $q('[data-sp="voices"]');
@@ -1998,14 +1968,24 @@ function mountScore(host, st, onChange0, key) {
     if (phBtn) {
       const pm = st.playhead ?? 'beat';
       phBtn.classList.toggle('on', pm !== 'off');
-      phBtn.innerHTML = `${IC('ico:playhead')} <b>${({ beat: 'Beat', notes: 'Note', off: 'Off' })[pm] || 'Off'}</b>`;
+      phBtn.innerHTML = `<b>${({ beat: 'Beat', notes: 'Note', off: 'Off' })[pm] || 'Off'}</b>`;
     }
     const anySungMetro = !!(ctl.sc && ctl.sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro));
     root.querySelectorAll('[data-sp="metro"]').forEach(mBtn => {
       mBtn.classList.toggle('on', !!st.metronome || anySungMetro);
-      mBtn.innerHTML = `${IC('ico:metro')} ${anySungMetro ? 'Metronome (rec)' : 'Metronome'}`;
+      mBtn.innerHTML = `${anySungMetro ? 'Metronome (rec)' : 'Metronome'}`;
       mBtn.title = anySungMetro ? 'Click track is coming from your recorded sung voice' : 'Metronome clicks while playing';
     });
+    const rBtn = $q('[data-sp="rec-menu"]');
+    if (rBtn) {
+      const isRecNow = SP_VREC.on && SP_VREC.ctl === ctl;
+      rBtn.classList.toggle('rec-on', isRecNow);
+      rBtn.innerHTML = isRecNow ? spSvg('stop') + ' Stop rec' : 'Record vocals ▾';
+      rBtn.title = isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)';
+    }
+    const lblSum = $q('.sp-acc[data-acc="labels"] > .sp-acc-sum small');
+    if (lblSum) lblSum.textContent = st.labels === 'solfege' ? 'Solfege' : st.labels === 'counts' ? 'Counts' : (st.nums ? 'Measure #' : 'Plain');
+    const spBox = $q('.sp-spots'); $q('[data-sp="spots"]')?.classList.toggle('on', !!(spBox && !spBox.hidden));
     const open = !!st.settingsOpen; root.classList.toggle('sp-closed', !open); root.classList.toggle('has-settings', open); $q('[data-sp="settings"]').classList.toggle('on', open);
     const la = Math.min(st.loop.a, st.loop.b), lb = Math.max(st.loop.a, st.loop.b);
     $q('.sp-looplbl').textContent = st.loop.on ? (la === lb ? `Loop m. ${mNum(la)}` : `Loop m. ${mNum(la)}–${mNum(lb)}`) : 'Loop';
@@ -2027,6 +2007,9 @@ function mountScore(host, st, onChange0, key) {
   const settingsHTML = () => {
     const opt = (v, cur, l) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`;
     const acc = k => !!(ctl.__accOpen && ctl.__accOpen[k]);
+    const isRecNow = SP_VREC.on && SP_VREC.ctl === ctl;
+    const pm = st.playhead ?? 'beat';
+    const lblSum = st.labels === 'solfege' ? 'Solfege' : st.labels === 'counts' ? 'Counts' : (st.nums ? 'Measure #' : 'Plain');
     return `<div class="sp-drawer-hd"><span>Settings</span><button type="button" class="sp-drawer-x" data-sp="settings" title="Close settings" aria-label="Close settings">${IC('ico:close')}</button></div>
     <details class="sp-acc" data-acc="play" ${acc('play') ? 'open' : ''}>
       <summary class="sp-acc-sum"><span>Playback &amp; Loop</span><small>${st.countIn ? st.countIn + ' bar' : 'No count-in'}</small></summary>
@@ -2037,14 +2020,20 @@ function mountScore(host, st, onChange0, key) {
         <span class="sp-grp" data-ctl="speedup"><label class="srchk"><input type="checkbox" data-spk="speedOn" ${st.speed.on ? 'checked' : ''}> Speed up each repeat (requires Loop)</label>
         <label>start at <input type="number" min="30" max="100" step="5" data-spk="speedStart" value="${st.speed.start}">%</label>
         <label>+<input type="number" min="1" max="25" data-spk="speedStep" value="${st.speed.step}">% per loop</label></span>
+        <label>Vocal recording <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : 'Record vocals ▾'}</button></label>
       </div>
     </details>
     <details class="sp-acc" data-acc="labels" ${acc('labels') ? 'open' : ''}>
-      <summary class="sp-acc-sum"><span>Labels &amp; Buttons</span><small>${(S.settings.solMinor || 'do') === 'la' ? 'la-minor' : 'do-minor'}</small></summary>
+      <summary class="sp-acc-sum"><span>Display &amp; Labels</span><small>${lblSum}</small></summary>
       <div class="sp-form">
+        <div class="sp-set-toggles"><button type="button" data-sp="nums" data-ctl="nums" class="${st.nums ? 'on' : ''}" title="Number every measure">Measure #</button><button type="button" data-sp="lbl" data-v="solfege" data-ctl="solfege" class="${st.labels === 'solfege' ? 'on' : ''}" title="Solfege syllables above the notes (movable do)">Solfege</button><button type="button" data-sp="lbl" data-v="counts" data-ctl="counts" class="${st.labels === 'counts' ? 'on' : ''}" title="Rhythm counting above the notes">Counts</button></div>
+        <label data-ctl="layout">Layout <button type="button" data-sp="layout" title="Switch between scrolling down the page and one long line scrolling sideways">${st.layout === 'h' ? 'Sideways' : 'Down'}</button></label>
+        <label data-ctl="playhead">Playhead <button type="button" data-sp="playhead" class="sp-phbtn ${pm !== 'off' ? 'on' : ''}" title="Playhead: glides on the beat, jumps from note to note, or is off. Click to switch."><b>${({ beat: 'Beat', notes: 'Note', off: 'Off' })[pm] || 'Off'}</b></button></label>
+        <label data-ctl="show" title="Choose which staves are visible">Staves <select data-spk="view">${opt('all', st.view || 'all', 'All staves')}${opt('voices', st.view || 'all', 'Voices only')}${opt('focus', st.view || 'all', 'Focus only')}</select></label>
+        <label class="srchk" data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts === true ? 'checked' : ''}> Colour parts</label>
         <label data-ctl="solminor" title="How minor keys are sung">Minor <select data-spk="solMinor">${opt('do', S.settings.solMinor || 'do', 'do-based (do = tonic)')}${opt('la', S.settings.solMinor || 'do', 'la-based (la = tonic)')}</select></label>
         <label data-ctl="rhysys" title="Syllables used when Counts is turned on">Counts <select data-spk="rhythmSystem">${(typeof RHYTHM_SYSTEMS !== 'undefined' ? RHYTHM_SYSTEMS : [['numbers', 'Numbers (1 e & a)']]).map(([v, l]) => opt(v, S.settings.rhythmSystem || 'numbers', l)).join('')}</select></label>
-        <div class="sp-acc-acts"><button data-sp="custom">${IC('ico:eye')} Buttons to show…</button>${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? `<button data-sp="editscore" title="Open this score in Scan &amp; Fix to edit notes, rhythms, lyrics, or markings">${IC('ico:quickedit')} Edit score…</button>` : ''}</div>
+        <div class="sp-acc-acts"><button type="button" data-sp="custom">${IC('ico:eye')} Buttons to show…</button>${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? `<button type="button" data-sp="editscore" title="Open this score in Scan &amp; Fix to edit notes, rhythms, lyrics, or markings">${IC('ico:quickedit')} Edit score…</button>` : ''}</div>
         <div class="sp-note" data-ctl="help">Speed-up starts at that percentage of the tempo slider and adds the step each time the loop repeats, until it reaches the full tempo. Repeat signs and 1st / 2nd endings are followed (D.C. / D.S. / Coda are not yet).</div>
       </div>
     </details>
@@ -2537,7 +2526,7 @@ function mountScore(host, st, onChange0, key) {
       if (k === 'custom') { const c = $q('.sp-custom'); c.hidden = !c.hidden; ctl.drawCustom(); }
       if (k === 'barreset') { mbarReset(SP_BARCFG); ctl.rebuildBar(); return; }
       if (k === 'custom-all') { S.settings.spHidden = []; save(); ctl.drawCustom(); spApplyAll(); }
-      if (k === 'spots') { const sp = $q('.sp-spots'); sp.hidden = !sp.hidden; ctl.drawSpots(); }
+      if (k === 'spots') { const sp = $q('.sp-spots'); sp.hidden = !sp.hidden; ctl.drawSpots(); ctl.updateBar(); }
       if (k === 'spot-add') {
         const a = Math.min(st.loop.a, st.loop.b), bb = Math.max(st.loop.a, st.loop.b), L = spFoc(st).map(f => ctl.sc?.lines[f]?.name).filter(Boolean).join(' + ') || null;
         const def = `m. ${mNum(a)}–${mNum(bb)}${L ? ' · ' + L : ''}${st.tempo !== 100 ? ' · ' + st.tempo + '%' : ''}`;
@@ -2648,12 +2637,17 @@ function mountScore(host, st, onChange0, key) {
     const n = ctl.selNote, E = ctl.sc?.events; if (!n || !E) return;
     const next = E.filter(e => e.line === n.line && (dir > 0 ? e.q > n.q + 1e-6 : e.q < n.q - 1e-6)); if (!next.length) return;
     const q = dir > 0 ? Math.min(...next.map(e => e.q)) : Math.max(...next.map(e => e.q));
-    ctl.selectNote(next.filter(e => Math.abs(e.q - q) < 1e-6).sort((a, b) => Math.abs(a.midi - n.midi) - Math.abs(b.midi - n.midi))[0], true);
+    const nextEv = next.filter(e => Math.abs(e.q - q) < 1e-6).sort((a, b) => Math.abs(a.midi - n.midi) - Math.abs(b.midi - n.midi))[0];
+    if (!nextEv) return;
+    ctl.selNote = nextEv;
+    ctl.drawNote();
+    if (!ctl.playing) ctl.playEv(nextEv);
+    ctl.noteIntoView();
   };
   // the selected note's head turns blue (redone with the selection, so it follows zoom and re-layout)
   ctl.drawNote = () => {
     root.querySelectorAll('.sp-osmd .sp-note-on').forEach(el => el.classList.remove('sp-note-on'));
-    const n = ctl.selNote, ov = $q('.sp-ov'); if (!n || !ov || st.loop.a !== st.loop.b || st.loop.a !== n.m) return;
+    const n = ctl.selNote, ov = $q('.sp-ov'); if (!n || !ov) return;
     let best = null;
     eachHead(n.m, h => { if (h.li === n.line && Math.abs(h.q - n.q) < 1e-3) { const d = h.half == null ? 0 : Math.abs(h.half + 12 - n.midi); if (!best || d < best.d) best = { ...h, d }; } });
     if (!best) return;

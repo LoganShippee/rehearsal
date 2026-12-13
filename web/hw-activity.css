@@ -5,7 +5,9 @@
 .hwa-wrap {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  font-size: 14.5px;
+  line-height: 1.5;
   color: var(--e-text);
   min-width: 0;
 }
@@ -14,7 +16,7 @@
   background: var(--e-panel);
   border: 1px solid var(--e-line);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 13px 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -43,9 +45,9 @@
   border: 0;
   background: transparent;
   color: var(--e-muted);
-  padding: 5px 11px;
+  padding: 6px 13px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -84,7 +86,7 @@
   background: var(--e-panel);
   border: 1px solid var(--e-line);
   border-radius: var(--radius);
-  padding: 13px 15px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -92,7 +94,7 @@
 }
 
 .hwa-kpi-lbl {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--e-muted);
 }
@@ -109,7 +111,7 @@
 }
 
 .hwa-kpi-sub {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--e-muted);
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
@@ -120,13 +122,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--hwt-info-fg);
   background: var(--hwt-info-bg);
   border: 1px solid var(--hwt-info-border);
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 4px 10px;
   align-self: flex-start;
   font-variant-numeric: tabular-nums;
 }
@@ -135,7 +137,7 @@
   background: var(--e-panel);
   border: 1px solid var(--e-line);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -152,7 +154,7 @@
 
 .hwa-card-title {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -180,12 +182,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 11px;
+  padding: 6px 12px;
   border-radius: 9px;
   background: var(--hwt-ok-bg);
   color: var(--hwt-ok-fg);
   border: 1px solid var(--hwt-ok-border);
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.3;
 }
 
@@ -198,7 +200,7 @@
 }
 
 .hwa-active-time {
-  font-size: 11.5px;
+  font-size: 13px;
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
 }
@@ -231,7 +233,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   min-width: 0;
 }
@@ -264,7 +266,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--e-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -300,13 +302,13 @@
 .hwa-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .hwa-table th {
   text-align: left;
-  padding: 9px 12px;
-  font-size: 12px;
+  padding: 10px 13px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--e-muted);
   background: var(--e-bg);
@@ -322,7 +324,7 @@
 }
 
 .hwa-table td {
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-top: 1px solid var(--e-line);
   vertical-align: middle;
 }
@@ -348,7 +350,7 @@
 }
 
 .hwa-last-active {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--e-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -364,9 +366,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.35;
   background: var(--e-soft);
   color: var(--e-text);
@@ -395,7 +397,7 @@
   padding: 24px 16px;
   text-align: center;
   color: var(--e-muted);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .hwa-error {
@@ -403,11 +405,11 @@
   color: var(--hwt-danger-fg);
   border: 1px solid var(--hwt-danger-border);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 13px 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: 14.5px;
 }

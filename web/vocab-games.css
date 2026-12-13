@@ -38,8 +38,8 @@
   background: var(--e-bg);
   color: var(--e-text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 14.5px;
+  line-height: 1.45;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -106,7 +106,7 @@
 }
 
 .vg-brand-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--e-text);
   margin: 0;
@@ -124,7 +124,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--e-muted);
 }
@@ -135,9 +135,9 @@
   color: var(--e-text);
   border-radius: 8px;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
-  min-height: 34px;
+  min-height: 36px;
   cursor: pointer;
 }
 
@@ -161,10 +161,10 @@
   background: transparent;
   color: var(--e-muted);
   border-radius: 7px;
-  padding: 5px 10px;
-  font-size: 12.5px;
+  padding: 5px 11px;
+  font-size: 14px;
   font-weight: 600;
-  min-height: 28px;
+  min-height: 30px;
   cursor: pointer;
   touch-action: manipulation;
   display: inline-flex;
@@ -202,14 +202,14 @@
   color: var(--e-muted);
   border-radius: 8px;
   padding: 7px 12px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 36px;
   touch-action: manipulation;
   flex: none;
 }
@@ -275,7 +275,7 @@
   background: var(--e-soft);
   border: 1px solid var(--e-line);
   color: var(--e-text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -302,10 +302,10 @@
   background: var(--e-panel);
   color: var(--e-text);
   border-radius: 8px;
-  padding: 7px 12px;
-  font-size: 13px;
+  padding: 7px 13px;
+  font-size: 14.5px;
   font-weight: 600;
-  min-height: 36px;
+  min-height: 38px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -360,14 +360,14 @@
 }
 
 .vg-root .vg-btn.sm {
-  min-height: 30px;
+  min-height: 32px;
   padding: 4px 10px;
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .vg-muted {
   color: var(--e-muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* ---------- Crisp White Music Notation Canvases ---------- */
@@ -478,13 +478,13 @@
 }
 
 .vg-sym-cap {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #475569;
 }
 
 .vg-staff-box.sm .vg-sym-cap {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .vg-satb-grid {
@@ -500,13 +500,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #1d2330;
 }
 
 .vg-staff-box.sm .vg-satb-item {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .vg-staff-box.sm .vg-sym-sm {
@@ -524,21 +524,21 @@
 }
 
 .vg-concept-title {
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 800;
   color: #1d2330;
   line-height: 1.25;
 }
 
 .vg-concept-sub {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #525d73;
   line-height: 1.25;
 }
 
 .vg-staff-box.sm .vg-concept-title {
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 /* ---------- Mode 1: Smart Flash & Adaptive Learn ---------- */
@@ -619,7 +619,7 @@
 }
 
 .vg-flash-tip {
-  font-size: 13.5px;
+  font-size: 14.5px;
   color: var(--e-muted);
   max-width: 520px;
   margin: 0;
@@ -654,7 +654,7 @@
   color: var(--e-text);
   border-radius: 10px;
   padding: 12px 14px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   min-height: 48px;
   text-align: left;
@@ -694,7 +694,7 @@
 .vg-feedback {
   border-radius: 10px;
   padding: 10px 14px;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   display: flex;
   flex-wrap: wrap;
@@ -744,7 +744,7 @@
   justify-content: center;
   gap: 6px;
   text-align: center;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   touch-action: manipulation;
   transition: transform 100ms ease, border-color 120ms ease, background-color 120ms ease;
@@ -775,7 +775,7 @@
 }
 
 .vg-tile-kind {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--e-muted);
 }
@@ -840,7 +840,7 @@
   background: var(--e-soft);
   color: var(--e-text);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -867,12 +867,12 @@
 }
 
 .vg-sort-title {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .vg-sort-sub {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--e-muted);
 }
 
@@ -937,7 +937,7 @@
 }
 
 .vg-rush-measure-label {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: #1d2330;
   text-align: center;
@@ -972,7 +972,7 @@
   border-radius: 6px;
   background: var(--e-soft);
   border: 1px solid var(--e-line);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   flex: none;
 }
@@ -1005,7 +1005,7 @@
   background: var(--vg-ok-bg);
   color: var(--vg-ok-ink);
   font-weight: 800;
-  font-size: 13px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1014,7 +1014,7 @@
 /* Concert Hall */
 .vg-hall-card { padding: 0; overflow: hidden; }
 .vg-hall-stage { display: block; width: 100%; height: auto; }
-.vg-hall-title { margin: 0 0 8px; font-size: 14px; }
+.vg-hall-title { margin: 0 0 8px; font-size: 15px; }
 .vg-hall-shop {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -1036,11 +1036,11 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
-.vg-hall-item-name { font-size: 13px; font-weight: 700; }
+.vg-hall-item-name { font-size: 14.5px; font-weight: 700; }
 .vg-hall-item-btns { display: flex; gap: 6px; flex: none; }
-.vg-hall-hint { margin: 8px 0 0; font-size: 13px; }
+.vg-hall-hint { margin: 8px 0 0; font-size: 14px; }
 /* Performers bob along while the concert plays. */
 .vg-hall-stage .vg-perf { transform-box: fill-box; transform-origin: 50% 100%; }
 .vg-hall-stage.playing .vg-perf { animation: vg-perf-bob 0.5s ease-in-out infinite alternate; }

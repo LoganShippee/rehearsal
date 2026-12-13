@@ -58,7 +58,7 @@
     const f = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
     return a && b ? `${f(a)} – ${f(b)}` : '';
   }
-  function boardHTML(data, st) {
+  function boardHTML(data, st, allowFull = true) {
     const boards = data.boards || [];
     if (!boards.length) return '';
     const b = boards.find(x => x.key === st.cat) || boards[0];
@@ -73,7 +73,7 @@
       ${b.top.length ? `<ol class="hwb-top">${b.top.map((r, i) => `<li class="${r.isMe ? 'me' : ''}"><span class="hwb-rank">${i + 1}</span><span class="hwb-name">${esc(r.name)}${r.isMe ? ' <em>you</em>' : ''}</span>${bar(r)}${pts(r)}</li>`).join('')}</ol>`
         : '<p class="hwb-empty">No points yet this week. Practice and turn in work to get on the board.</p>'}
       ${b.me && !topIsMe ? `<div class="hwb-me">You: <b>${num(b.me.points)}</b> <small>${esc(unitOf(b.me.points, b.unit))}</small></div>` : ''}
-      ${data.showFull && b.others.length ? `<button type="button" class="hwb-more" data-hwb="all" aria-expanded="${showAll}">${showAll ? 'Hide everyone' : 'See everyone'}</button>
+      ${allowFull && data.showFull && b.others.length ? `<button type="button" class="hwb-more" data-hwb="all" aria-expanded="${showAll}">${showAll ? 'Hide everyone' : 'See everyone'}</button>
         ${showAll ? `<ul class="hwb-all">${b.others.map(r => `<li class="${r.isMe ? 'me' : ''}"><span class="hwb-name">${esc(r.name)}${r.isMe ? ' <em>you</em>' : ''}</span>${bar(r)}${pts(r)}</li>`).join('')}</ul>` : ''}` : ''}`;
   }
 
@@ -82,13 +82,13 @@
   function studentInner() {
     const lbOn = !!stu.lb?.enabled;
     if (!stu.lb && !stu.room) return '<p class="hwb-empty">Loading your class…</p>';
-    if (!CLASSROOM_ON) return `<div class="hwb-card-head"><h3>Our class</h3></div>${boardHTML(stu.lb, stu)}`;
+    if (!CLASSROOM_ON) return `<div class="hwb-card-head"><h3>Our class</h3></div>${boardHTML(stu.lb, stu, false)}`;
     const view = lbOn ? (stu.view || 'board') : 'room';
     const seg = lbOn ? `<div class="hwb-seg" role="tablist">
         <button type="button" class="${view === 'board' ? 'on' : ''}" data-hwb="view" data-view="board">Leaderboard</button>
         <button type="button" class="${view === 'room' ? 'on' : ''}" data-hwb="view" data-view="room">Our classroom</button></div>` : '';
     const body = view === 'board'
-      ? boardHTML(stu.lb, stu)
+      ? boardHTML(stu.lb, stu, false)
       : (stu.room && window.HW_CLASSROOM ? window.HW_CLASSROOM.studentHTML(stu.room) : '<p class="hwb-empty">Our classroom is not ready yet.</p>');
     return `<div class="hwb-card-head"><h3>Our class</h3>${seg}</div>${body}`;
   }

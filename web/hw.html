@@ -23,13 +23,21 @@
       <span class="hw-badge" id="hw-mode-badge">Student Portal</span>
     </div>
     <div class="hw-header-right">
-      <span class="hw-chip" id="hw-student-chip" hidden></span>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-refresh-btn" hidden title="Check for new homework">Refresh</button>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-sync-btn" hidden title="Check your mic and timing on this device">Set up mic</button>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-offline-btn" hidden title="Simulate Wi-Fi drop to test local save & Retry upload">Offline Test: Off</button>
       <button type="button" class="hw-chip hw-chip-btn" id="hw-teacher-toggle" hidden title="Preview & configure assignment settings (Preview only)">Teacher Setup ▾</button>
-      <button type="button" class="hw-chip hw-chip-btn" id="hw-signout-btn" hidden>Sign out</button>
-      <span class="hw-chip" id="hw-dev-chip" hidden></span>
+      <details class="hw-hdr-menu" id="hw-hdr-menu" hidden>
+        <summary class="hw-hdr-menu-btn">
+          <span id="hw-student-chip" hidden></span>
+          <span class="hw-hdr-menu-lbl">Menu</span>
+          <span aria-hidden="true">▾</span>
+        </summary>
+        <div class="hw-hdr-menu-pop">
+          <button type="button" class="hw-hdr-menu-item" id="hw-refresh-btn" hidden title="Check for new homework">Refresh</button>
+          <button type="button" class="hw-hdr-menu-item" id="hw-sync-btn" hidden title="Check your mic and timing on this device">Set up mic</button>
+          <button type="button" class="hw-hdr-menu-item" id="hw-offline-btn" hidden title="Simulate Wi-Fi drop to test local save & Retry upload">Offline Test: Off</button>
+          <button type="button" class="hw-hdr-menu-item danger" id="hw-signout-btn" hidden>Sign out</button>
+          <div class="hw-hdr-menu-meta" id="hw-dev-chip" hidden></div>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -107,7 +115,7 @@
       <section class="hw-teacher-drawer" id="hw-teacher-drawer" hidden>
         <div class="hw-teacher-drawer-title">
           <span>Teacher Assignment Setup (Preview Only — Students Never See This)</span>
-          <button type="button" class="hw-btn primary" id="hw-teacher-close" style="padding:6px 13px;font-size:13px">Preview Assignment as Student →</button>
+          <button type="button" class="hw-btn primary" id="hw-teacher-close">Preview Assignment as Student →</button>
         </div>
         <div class="hw-tabs" aria-label="Assignment type preview">
           <button class="hw-tab on" data-hw-tab="sight">1. Sight Reading</button>
@@ -118,7 +126,7 @@
       </section>
 
       <div class="hw-back-bar" id="hw-back-bar">
-        <button type="button" class="hw-btn primary hw-back-btn" id="hw-back-list"><span class="hw-back-arrow" aria-hidden="true">←</span> <span id="hw-back-label">All assignments</span></button>
+        <button type="button" class="hw-btn hw-back-btn" id="hw-back-list"><span class="hw-back-arrow" aria-hidden="true">←</span> <span id="hw-back-label">All assignments</span></button>
         <span class="hw-back-title" id="hw-back-title"></span>
         <span class="hw-pill" id="hw-runner-attempts"></span>
       </div>
@@ -144,13 +152,14 @@
     <section id="hw-ws-view" hidden></section>
   </main>
 
-  <footer style="text-align:center;padding:18px 12px;font-size:12px;color:var(--muted,#6b7385)">
+  <footer style="text-align:center;padding:18px 12px;font-size:13px;color:var(--muted,#6b7385)">
     <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Privacy &amp; Student Data Policy</a> · Recordings auto-delete after 90 days
   </footer>
 
   <!-- Mandatory Session Audio Sync Check Modal -->
   <div class="hw-sync-overlay" id="hw-sync-overlay" hidden>
     <div class="hw-sync-card" role="dialog" aria-modal="true" aria-labelledby="hw-sync-title">
+      <button type="button" class="hw-sync-x" id="hw-sync-x" aria-label="Close" title="Close">×</button>
       <h2 id="hw-sync-title">Get ready</h2>
       <div class="hw-sync-step">
         <div class="hw-sync-step-head"><span class="hw-step">1</span><strong>Microphone</strong></div>
@@ -169,7 +178,6 @@
       <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
         <button type="button" class="hw-btn primary" id="hw-sync-start">Start</button>
         <button type="button" class="hw-btn" id="hw-sync-cancel" hidden>Close</button>
-        <button type="button" class="hw-btn" id="hw-sync-signout" hidden>Sign out</button>
       </div>
     </div>
   </div>
@@ -186,10 +194,10 @@
   <script src="music.js?v=11"></script>
   <script src="grade.js?v=13"></script>
   <script src="hw-notation.js?v=1"></script>
-  <script src="hw-student-home.js?v=3"></script>
-  <script src="hw-leaderboard.js"></script>
+  <script src="hw-student-home.js?v=4"></script>
+  <script src="hw-leaderboard.js?v=2"></script>
   <script src="hw-classroom.js"></script>
-  <script src="hw-student.js?v=23"></script>
+  <script src="hw-student.js?v=24"></script>
   <script src="ws-format.js"></script>
   <script src="notation-glyphs.js"></script>
   <script src="ws-diagrams.js"></script>

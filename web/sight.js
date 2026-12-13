@@ -2184,20 +2184,18 @@ function mountSight(host, st, onChange) {
     const multiPart = st.mode === 'solfege' && !st.solRhythm && (st.solfege?.parts || 1) > 1;
     const gradingHere = typeof GR !== 'undefined' && (GR.on || GR.starting) && GR.host === host;
     const prevAct = document.activeElement && topEl.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-    topEl.innerHTML = `<div class="sr-tabs"><button data-sr="mode" data-v="rhythm" class="${st.mode === 'rhythm' ? 'on' : ''}">${IC('ico:hand')} Rhythm</button><button data-sr="mode" data-v="solfege" class="${st.mode === 'solfege' ? 'on' : ''}">${IC('ico:music')} Solfege</button><button data-sr="mode" data-v="build" class="${isBuild() ? 'on' : ''}" title="Build your own example by clicking">${IC('ico:annotate')} Build</button></div>
-      <button data-sr="new" ${isBuild() ? 'disabled title="Not used when building"' : ''}>${IC('ico:random')} New</button>
-      ${!isBuild() && host.__prevEx ? `<button data-sr="undo-ex" title="Return to previous example">${IC('ico:undo')}</button>` : ''}
-      <span class="tb-div" aria-hidden="true"></span>
+    topEl.innerHTML = `<div class="sr-tabs"><button data-sr="mode" data-v="rhythm" class="${st.mode === 'rhythm' ? 'on' : ''}">Rhythm</button><button data-sr="mode" data-v="solfege" class="${st.mode === 'solfege' ? 'on' : ''}">Solfege</button><button data-sr="mode" data-v="build" class="${isBuild() ? 'on' : ''}" title="Build your own example by clicking">Build</button></div>
+      <button data-sr="new" ${isBuild() ? 'disabled title="Not used when building"' : ''}>New</button>
+      ${!isBuild() && host.__prevEx ? `<button data-sr="undo-ex" title="Return to previous example" aria-label="Return to previous example">${IC('ico:undo')}</button>` : ''}
+      <span class="sr-sp"></span>
       <button data-sr="play" class="sr-primary">${SR_PLAY.master && SR_PLAY.host === host ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play'}</button>
       <span class="sr-step sr-tempo" title="Tempo (beats per minute): type a number or use − / +"><button type="button" data-sr="step" data-f="tempo" data-d="-5" title="Slower" aria-label="Slower">${IC('ico:minus')}</button><label><input type="number" min="30" max="200" data-k="tempo" value="${st[st.mode].tempo}"><small>BPM</small></label><button type="button" data-sr="step" data-f="tempo" data-d="5" title="Faster" aria-label="Faster">${IC('ico:plus')}</button></span>
-      <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Count-in and beat click for this example">${IC('ico:metro')} Click</button>
-      <button data-sr="grade" class="${gradingHere ? 'on' : ''}" ${!gradingHere && multiPart ? 'disabled title="Grading works on 1-line examples — switch Parts to 1 line in Settings"' : 'title="Grade a performance of this example: sing into the microphone, or tap the rhythm (Space / touch)"'}>${gradingHere && typeof grBtnHTML === 'function' ? grBtnHTML(GR.input) : IC('ico:mic') + ' Grade ▾'}</button>
-      ${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sr="grrecent" title="View recent grading attempts">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}
+      <button data-sr="metro" class="${st[st.mode].metronome ? 'on' : ''}" title="Count-in and beat click for this example">Metronome</button>
       <span class="sr-sp"></span>
-      ${typeof currentClass === 'function' ? `<button data-sr="save" title="Save this example to the current class as a tab">${IC('ico:save')} Save</button>` : ''}
-      ${typeof window.HW_TEACHER?.openAssignFromSight === 'function' ? `<button data-sr="assign" title="Assign this exercise as Online Homework">${IC('ico:fileUp')} Assign</button>` : ''}
-      <button data-sr="print" title="Print this example or make a worksheet with an answer key">${IC('ico:print')} Worksheet</button>
-      <button data-sr="settings" class="${st.settingsOpen ? 'on' : ''}" title="Show or hide settings">${IC('ico:sliders')} Settings</button>`;
+      <button data-sr="grade" class="${gradingHere ? 'on' : 'sp-drop-btn'}" ${!gradingHere && multiPart ? 'disabled title="Grading works on 1-line examples — switch Parts to 1 line in Settings"' : 'title="Grade a performance of this example: sing into the microphone, or tap the rhythm (Space / touch)"'}>${gradingHere && typeof grBtnHTML === 'function' ? grBtnHTML(GR.input) : 'Grade <span class="sp-caret" aria-hidden="true">▾</span>'}</button>
+      ${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sr="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}
+      <details class="sr-menu"><summary data-sr-menu="1" title="Save to class, assign as homework, or print worksheet">Save <span class="sp-caret" aria-hidden="true">▾</span></summary><div class="sr-menu-pop">${typeof currentClass === 'function' ? `<button type="button" data-sr="save" title="Save this example to the current class as a tab">Save to class</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromSight === 'function' ? `<button type="button" data-sr="assign" title="Assign this exercise as Online Homework">Assign as homework</button>` : ''}<button type="button" data-sr="print" title="Print this example or make a worksheet with an answer key">Print worksheet</button></div></details>
+      <button data-sr="settings" class="sp-drop-btn${st.settingsOpen ? ' on' : ''}" title="Show or hide settings">Settings <span class="sp-caret" aria-hidden="true">▾</span></button>`;
     if (prevAct) topEl.querySelector(`[data-k="${prevAct}"]`)?.focus({ preventScroll: true });
   };
   const renderSub = () => {
@@ -2206,12 +2204,12 @@ function mountSight(host, st, onChange) {
     subEl.innerHTML = `<button type="button" class="sr-sumchip" data-sr="settings" title="Current settings — click to open Settings">${esc(summaryChip())}</button>
       <span class="tb-div" aria-hidden="true"></span>
       <span class="tb-lbl">Show</span>
-      ${st.mode === 'rhythm' ? '' : `<button data-sr="show" class="${st.show && kindNow !== 'rhythm' ? 'on' : ''}" ${kindNow === 'rhythm' ? 'disabled title="Turn off Rhythm only to show solfege syllables"' : 'title="Write the solfege syllables under the notes"'}>${IC('ico:music')} Syllables</button>`}
-      <button data-sr="counts" class="${curShowCounts() ? 'on' : ''}" title="Write the rhythm counts under the notes">${IC('ico:list')} Counts</button>
-      ${st.mode === 'rhythm' ? '' : `<button data-sr="rhyonly" class="${kindNow === 'rhythm' ? 'on' : ''}" title="Show and play just the rhythm (one line)">${IC('ico:hand')} Rhythm only</button>`}
+      ${st.mode === 'rhythm' ? '' : `<button data-sr="show" class="${st.show && kindNow !== 'rhythm' ? 'on' : ''}" ${kindNow === 'rhythm' ? 'disabled title="Turn off Rhythm only to show solfege syllables"' : 'title="Write the solfege syllables under the notes"'}>Syllables</button>`}
+      <button data-sr="counts" class="${curShowCounts() ? 'on' : ''}" title="Write the rhythm counts under the notes">Counts</button>
+      ${st.mode === 'rhythm' ? '' : `<button data-sr="rhyonly" class="${kindNow === 'rhythm' ? 'on' : ''}" title="Show and play just the rhythm (one line)">Rhythm only</button>`}
       <span class="tb-div" aria-hidden="true"></span>
       <span class="tb-lbl">Playhead</span>
-      <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, jumps from note to note, or is off. Click to switch.">${srTog([`${IC('ico:playhead')} <b>Beat</b>`, `${IC('ico:playhead')} <b>Note</b>`, `${IC('ico:playhead')} <b>Off</b>`], ({ beat: 0, notes: 1 })[st.playhead] ?? 2)}</button>
+      <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, jumps from note to note, or is off. Click to switch.">${srTog(['<b>Beat</b>', '<b>Note</b>', '<b>Off</b>'], ({ beat: 0, notes: 1 })[st.playhead] ?? 2)}</button>
       <span class="sr-zoom-grp"><span class="tb-lbl">Zoom</span><span class="sr-zoom" title="Make the music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button data-sr="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.5 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sr="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button data-sr="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.5 ? 'disabled' : ''}>${IC('ico:plus')}</button></span>${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sr-fs-btn" data-sr="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}</span>`;
   };
   const syncSettingsInPlace = () => {
@@ -2479,10 +2477,27 @@ function mountSight(host, st, onChange) {
     host.__grMenuAway = ev => { if (!m.contains(ev.target) && !btn.contains(ev.target)) closeGradeMenu(); };
     document.addEventListener('pointerdown', host.__grMenuAway, true);
   };
+  const closeSrMenu = () => {
+    topEl.querySelectorAll('.sr-menu[open]').forEach(d => { d.open = false; });
+  };
+  const onDocMenuDown = ev => {
+    const openMenu = topEl.querySelector('.sr-menu[open]');
+    if (openMenu && !openMenu.contains(ev.target)) openMenu.open = false;
+  };
+  document.addEventListener('pointerdown', onDocMenuDown, true);
+  topEl.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    const openMenu = topEl.querySelector('.sr-menu[open]');
+    if (!openMenu) return;
+    ev.stopPropagation();
+    openMenu.open = false;
+    openMenu.querySelector('summary')?.focus();
+  });
   host.onclick = e => {
     if (host.__buildClearOpen && !e.target.closest('.sb-clear-wrap')) closeBuildClear();
     const b = e.target.closest('[data-sr]');
     if (!b) {                                                     // clicked the music: start from that measure
+      if (!e.target.closest('.sr-menu')) closeSrMenu();
       if (!e.target.closest('.sr-staff')) return;
       if (typeof GR !== 'undefined' && (GR.on || GR.starting || performance.now() < (GR.quietUntil || 0))) return;
       if (isBuild()) {
@@ -2504,6 +2519,7 @@ function mountSight(host, st, onChange) {
       return;
     }
     e.stopPropagation();
+    closeSrMenu();
     const k = b.dataset.sr;
     if (k !== 'grade' && k !== 'gradego' && k !== 'playhead' && typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
     const B = st.build;
@@ -2705,6 +2721,7 @@ function mountSight(host, st, onChange) {
   const cleanupResize = () => {
     clearTimeout(rt);
     closeBuildClear();
+    document.removeEventListener('pointerdown', onDocMenuDown, true);
     ro.disconnect();
     window.removeEventListener('resize', onWinResize);
     window.removeEventListener('rehearsal-resize', onNativeResize);

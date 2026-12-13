@@ -52,7 +52,7 @@
       return `
         <button type="button" class="nfs-primary" data-nfs="play" title="Play / Stop (Space)">${playing ? ic('ico:stop') + ' Stop' : ic('ico:play') + ' Play'}</button>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Tempo (BPM)">
+        <span class="nfs-lbl">Tempo</span><span class="nfs-grp" title="Tempo (BPM)">
           <button type="button" data-nfs="bpm" data-d="-5" aria-label="Slower">${ic('ico:minus')}</button>
           <span class="nfs-val">${o.tempo || 72} <small>BPM</small></span>
           <button type="button" data-nfs="bpm" data-d="5" aria-label="Faster">${ic('ico:plus')}</button>
@@ -61,7 +61,7 @@
         ${st.mode !== 'build' ? `<button type="button" data-nfs="new" title="New example (N)">${ic('ico:random')} New</button>` : ''}
         <button type="button" class="${lblOn ? 'on' : ''}" data-nfs="lbl" title="${lblTitle}">${ic('ico:music')} ${lblText}</button>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Zoom (+ / − / 0)">
+        <span class="nfs-lbl">Zoom</span><span class="nfs-grp" title="Zoom (+ / − / 0)">
           <button type="button" data-nfs="zoom" data-d="-1" aria-label="Zoom out">${ic('ico:minus')}</button>
           <button type="button" class="nfs-zpct" data-nfs="zoom-reset" title="Reset zoom (0)">${zoomPct}%</button>
           <button type="button" data-nfs="zoom" data-d="1" aria-label="Zoom in">${ic('ico:plus')}</button>
@@ -81,7 +81,7 @@
       return `
         <button type="button" class="nfs-primary" data-nfs="play" title="Play / Stop (Space)">${playing ? ic('ico:stop') + ' Stop' : ic('ico:play') + ' Play'}</button>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Tempo (%)">
+        <span class="nfs-lbl">Tempo</span><span class="nfs-grp" title="Tempo (%)">
           <button type="button" data-nfs="tempo" data-d="-5" aria-label="Slower">${ic('ico:minus')}</button>
           <span class="nfs-val">${st.tempo || 100}%</span>
           <button type="button" data-nfs="tempo" data-d="5" aria-label="Faster">${ic('ico:plus')}</button>
@@ -90,7 +90,7 @@
         <button type="button" class="${loopOn ? 'on' : ''}" data-nfs="loop" title="Toggle loop (L)">${ic('ico:repeat')} ${escHtml(loopLbl)}</button>
         <button type="button" data-nfs="pitch" title="Play starting pitches">${ic('ico:bell')}</button>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Zoom (+ / − / 0)">
+        <span class="nfs-lbl">Zoom</span><span class="nfs-grp" title="Zoom (+ / − / 0)">
           <button type="button" data-nfs="zoom" data-d="-1" aria-label="Zoom out">${ic('ico:minus')}</button>
           <button type="button" class="nfs-zpct" data-nfs="zoom-reset" title="Reset zoom (0)">${zoomPct}%</button>
           <button type="button" data-nfs="zoom" data-d="1" aria-label="Zoom in">${ic('ico:plus')}</button>
@@ -107,13 +107,13 @@
         <button type="button" data-nfs="next" title="Next key (N)" ${playing ? '' : 'disabled'}>Next key ${ic('ico:chevright')}</button>
         <span class="nfs-badge">${escHtml(info.keyLabel || 'C Maj')}</span>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Tempo (BPM)">
+        <span class="nfs-lbl">Tempo</span><span class="nfs-grp" title="Tempo (BPM)">
           <button type="button" data-nfs="bpm" data-d="-4" aria-label="Slower">${ic('ico:minus')}</button>
           <span class="nfs-val">${st.tempo || 104} <small>BPM</small></span>
           <button type="button" data-nfs="bpm" data-d="4" aria-label="Faster">${ic('ico:plus')}</button>
         </span>
         <span class="nfs-sep" aria-hidden="true"></span>
-        <span class="nfs-grp" title="Zoom (+ / − / 0)">
+        <span class="nfs-lbl">Zoom</span><span class="nfs-grp" title="Zoom (+ / − / 0)">
           <button type="button" data-nfs="zoom" data-d="-1" aria-label="Zoom out">${ic('ico:minus')}</button>
           <button type="button" class="nfs-zpct" data-nfs="zoom-reset" title="Reset zoom (0)">${zoomPct}%</button>
           <button type="button" data-nfs="zoom" data-d="1" aria-label="Zoom in">${ic('ico:plus')}</button>

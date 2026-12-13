@@ -2,6 +2,26 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Standing Rules (Read First — All Agents)
+
+1. **The one job:** Rehearsal's job is to run a calm, reliable, teacher-friendly classroom rehearsal screen and music practice toolkit that works smoothly on school computers (including offline) with zero tech headaches. If a proposed change makes that worse — slower, less reliable, harder to use offline, or more cluttered/confusing — **stop and flag it**, even if the user asked for it.
+2. **Wait for "go" on non-trivial work:** Before writing code for any new feature, UI/layout change, desktop shell edit (`native/` or `windows/`), Online Homework data/auth/migration change, or ambiguous request, explain in plain language what you understand the goal is and your planned approach, and **wait for the user's "go."** (Skip the wait for obvious typo/copy fixes, clear single-cause bugs, or when the user already said "go ahead.")
+3. **List files before editing & split big scopes:** Before touching files, list every file you plan to create or modify. If the task modifies **more than 3 existing core files** or spans multiple platforms (e.g., `web/` + `native/`/`windows/` + `tools/hw-worker/`), stop and propose splitting it into smaller, independently testable steps. *(Creating new modular `web/<feature>.js`/`.css` files plus registering them in `web/index.html`, `web/sw.js`, `README.md`, and `tests/` does not count against modularity.)*
+4. **Allowed stack only:** Do not introduce new libraries, frameworks, runtime CDNs, analytics/tracking scripts, build tools, or external services without asking first. This project uses only:
+   - `web/`: plain browser JS (classic `<script>` tags, no framework/bundler), HTML, CSS, and existing vendored offline libs in `web/vendor/`.
+   - Desktop shells: Swift + WKWebView (`native/`), C# / .NET 8 + WebView2 + Inno Setup (`windows/`).
+   - Online Homework & site: Cloudflare Workers, D1, R2, and Cloudflare Pages (`tools/hw-worker/`, `site/`).
+   - Optional OMR tool: Python stdlib + Audiveris CLI (`tools/omr-service/`).
+   - Tests: macOS `jsc`, Python (`tests/`), and Playwright/WebKit (`tools/ui-tests/`).
+5. **Three-strike stop rule:** If **three consecutive fix attempts fail**, **STOP** editing. Report: **(a)** a clean revert option, **(b)** what we know vs. don't know (with evidence), and **(c)** a genuinely different approach. Prove the root cause before attempts #2 and #3 — no blind guessing.
+6. **Protect live users' data & production:** Never rename persistent IDs/keys, never make destructive DB migrations, and always migrate existing saved teacher/student data forward gracefully. Never deploy to production, run a live DB migration, or run `./release.sh` without the user's explicit permission — test locally or on staging (`tools/staging.sh`) first.
+7. **Save states (rollback points):** Make a local git commit before any risky or multi-file change (`git commit -m "Save: <what's about to change>"` — stage only your files; never sweep in another assistant's uncommitted work), and another once verified. Never push or run `git reset --hard` without asking the user first.
+8. **Honest verification + 3-step manual test:** The user is a non-coder and will not read source code to verify work. After any code change, end your response with:
+   - **What changed** (plain English),
+   - **Tested vs. Not tested** (explicitly state what was actually run/checked vs. not checked — e.g., Windows, iPad, live mic, staging/prod), and
+   - **3-step manual test** the user can run in the browser or Mac app (exact place/button to click, what "working" looks like, and what would mean it's broken).
+9. **Keep `README.md` scannable:** After each user-facing feature, update `README.md`'s "What's in it" section for someone reading it 3 months from now — **edit or tighten** the relevant bullet rather than bolting on long walls of text. Put operational/developer notes ("how to deploy, rotate secrets, or fix this in 3 months") in `CLAUDE.md` or `docs/`.
+
 ## What this is
 
 Rehearsal is a classroom-display and music-rehearsal app for teachers. It ships three ways from the same `web/` folder:
@@ -25,7 +45,8 @@ There is no package manager, bundler or Node: the web code is plain browser Java
 ```bash
 ./build.sh                 # build build/Rehearsal.app (universal: compiles native/*.swift with swiftc, copies web/, stamps sw.js)
 ./build.sh --install       # build and copy into /Applications
-tests/run.sh               # invariants (JS syntax, SW cache, zoom/scroll, stacking, IDs) + grader tests
+tests/quick.sh             # fast smart loop (~1–2s): invariants, changed JS syntax, only tests for changed areas (skips OMR/Scan & Fix/worksheets unless touched), check-diff
+tests/run.sh               # full test suite (all JS syntax, invariants, grader, sight, worksheets, hw-worker, scan, OMR)
 tests/check-diff.sh        # audit every touched file/section and fail if a Protected Zone changed unapproved
 npm --prefix tools/ui-tests test   # headless WebKit UI tests (~1.5 min): boot, Text editor, window isolation, student homework & embeds, every ＋ Open item, Annotate, teacher Homework (Local Preview), stand-alone pages, Getting-started checklist + Local Preview worksheets, turned-in counts and homework links
 ./release.sh --dry-run     # run tests, check-diff, build, zip & sign manifest locally without pushing
@@ -46,9 +67,15 @@ npm --prefix tools/ui-tests test   # headless WebKit UI tests (~1.5 min): boot, 
 - The homework server has Workers Logs on (`[observability]` in both wrangler configs) for its own `console.error` lines only; per-request logs stay off because they would record sign-in tokens. Never log names, emails or student codes.
 
 ### Guarding against accidental regressions & unrelated edits (mandatory)
-1. **Independent Regression & UI Reviewer Agent (mandatory before finishing/committing)** — Instead of blocking every file edit with pre-edit approval popups, run a **fresh-context read-only Reviewer Agent** (`.claude/agents/regression-reviewer.md` in Claude Code; `research` or swarm reviewer in Antigravity) after any multi-file edit, refactor, or UI change. Its sole job is to audit `git diff` against existing working code, `tests/protected-zones.json`, script load order, and UI contracts (plus live browser visual inspection for UI changes) to ensure nothing interferes with existing features.
+1. **Two-tier smart regression & review (avoid slowing down comment loops):**
+   - **Fast smart loop (while iterating / addressing user comments / small edits):** run `tests/quick.sh` (~1–2s; checks invariants, changed JS syntax, `tests/check-diff.sh`, and **only** the test suites for changed files — skips untouched subsystems like Scan & Fix / OMR) and **skip** the Reviewer Agent.
+   - **Independent Regression & UI Reviewer Agent (`.claude/agents/regression-reviewer.md` / `.agents/agents/regression-reviewer.md`):**
+     - **Run automatically** when `tests/check-diff.sh` flags a Protected Zone, or when changes touch Online Homework auth/DB/migrations (`tools/hw-worker/`), desktop shells (`native/` or `windows/`), or a broad refactor.
+     - **Check with the user first** when wrapping up a low-risk or isolated UI/multi-file change where a full reviewer pass may seem unnecessary (ask: *"Want a Regression Reviewer pass, or skip it?"*).
+     - **Skip** during back-and-forth comment tweaks, copy-only fixes, and docs-only edits.
+     - The reviewer must stay scoped to `git diff` (don't audit or re-test untouched subsystems like Scan & Fix / OMR).
 2. **Do not touch unrelated code** — only edit files/sections directly required to fulfill the user's request or fix the reported bug. Never mutate source files through shell redirection (`sed -i`, `python -c`, `>`).
-3. **Run `tests/run.sh` before every commit** — runs `tests/invariants-test.js` (syntax-checks all `web/*.js`, checks `index.html` ↔ `sw.js` parity, anti-bloat file-size ratchets, and zoom/scrolling, stacking z-index, persistent ID, and iPad shell contracts), `tests/edit-guard-test.py`, and all music/homework/OMR suites. (`release.sh` runs this automatically.)
+3. **Run `tests/run.sh` before committing a finished feature** — runs `tests/invariants-test.js` (syntax-checks all `web/*.js`, checks `index.html` ↔ `sw.js` parity, anti-bloat file-size ratchets, and zoom/scrolling, stacking z-index, persistent ID, and iPad shell contracts), `tests/edit-guard-test.py`, and all music/homework/OMR suites. (Use `tests/quick.sh` during active iteration; `./release.sh` always runs full `tests/run.sh` automatically.)
 4. **Run `tests/check-diff.sh` before every commit** — audits every changed file and feature section against `HEAD` and flags any touched Protected Zone (`tests/protected-zones.json`) so the Reviewer Agent verifies no regression occurred.
 5. **Keep new features modular** — when building large new features (e.g., paid features), put new code in dedicated `web/*.js` / `web/*.css` files (and register them in `web/index.html` and `web/sw.js`) instead of weaving large blocks into fragile sections of `web/app.js` or `web/styles.css`.
 
@@ -121,8 +148,9 @@ Classic `<script>` files loaded in order by `index.html` (icons → vexflow → 
 
 ## Conventions
 - User-facing text is for teachers: plain language, short, no jargon. Comments explain *why*, in the same plain style as the existing code.
+- **Limit visual busyness & skip emojis:** keep new UI calm — one primary button per view, plain text instead of emojis, colored pills only for exceptions needing attention (see `docs/ui-conventions.md`).
 - See `docs/ui-conventions.md` for Rehearsal's UI, theming, layout, and component conventions.
-- The README's "What's in it" section doubles as the feature reference. Update it when adding or changing a feature.
+- The README's "What's in it" section doubles as the feature reference. Update it when adding or changing a feature (keep bullets concise and scannable — see Standing Rule 9).
 
 ## Working with Antigravity (`GEMINI.md`)
 - Antigravity (Gemini) also works in this repository and follows `GEMINI.md`, which treats this file (`CLAUDE.md`) as the single source of truth for commands, architecture, and conventions.

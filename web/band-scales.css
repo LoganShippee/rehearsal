@@ -26,8 +26,8 @@
   background: var(--e-bg, #f5f6f8);
   color: var(--e-text, #1d2330);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 14.5px;
+  line-height: 1.45;
   container-type: inline-size;
   container-name: bsroot;
 }
@@ -70,7 +70,7 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  height: 34px;
+  height: 36px;
   border-radius: 9px;
   background: var(--e-bg, #f5f6f8);
   border: 1px solid var(--e-line, #e3e6ec);
@@ -87,14 +87,14 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
-  height: 28px;
-  padding: 3px 10px;
+  min-height: 30px;
+  height: 30px;
+  padding: 3px 11px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--e-muted, #6b7385);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -126,13 +126,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 11px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: 1px solid var(--e-line, #e3e6ec);
   border-radius: 8px;
   background: var(--e-panel, #ffffff);
   color: var(--e-text, #1d2330);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -150,9 +150,9 @@
 }
 
 .bs-root .bs-btn.sm {
-  min-height: 28px;
-  padding: 4px 9px;
-  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13.5px;
 }
 
 .bs-root .bs-btn.primary {
@@ -190,14 +190,14 @@
 }
 
 .bs-root .bs-select {
-  min-height: 34px;
-  height: 34px;
-  padding: 4px 8px;
+  min-height: 36px;
+  height: 36px;
+  padding: 4px 9px;
   border: 1px solid var(--e-line, #e3e6ec);
   border-radius: 8px;
   background: var(--e-panel, #ffffff);
   color: var(--e-text, #1d2330);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.12s, box-shadow 0.12s;
@@ -217,14 +217,14 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 34px;
-  height: 34px;
+  min-height: 36px;
+  height: 36px;
   padding: 0 2px 0 9px;
   border: 1px solid var(--e-line, #e3e6ec);
   border-radius: 8px;
   background: var(--e-panel, #ffffff);
   color: var(--e-text, #1d2330);
-  font-size: 13px;
+  font-size: 14.5px;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
 
@@ -238,7 +238,7 @@
 }
 
 .bs-root .bs-field-lbl {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -248,8 +248,8 @@
 }
 
 .bs-root .bs-field .bs-select {
-  min-height: 32px;
-  height: 32px;
+  min-height: 34px;
+  height: 34px;
   padding: 2px 6px 2px 4px;
   border: none;
   border-radius: 6px;
@@ -266,7 +266,7 @@
 .bs-root .bs-seg {
   display: inline-flex;
   align-items: center;
-  height: 34px;
+  height: 36px;
   padding: 2px;
   border-radius: 9px;
   background: var(--e-bg, #f5f6f8);
@@ -277,14 +277,14 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
-  height: 28px;
-  padding: 3px 9px;
+  min-height: 30px;
+  height: 30px;
+  padding: 3px 10px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--e-muted, #6b7385);
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -304,7 +304,7 @@
 .bs-root .bs-stepper {
   display: inline-flex;
   align-items: center;
-  height: 34px;
+  height: 36px;
   border: 1px solid var(--e-line, #e3e6ec);
   border-radius: 8px;
   background: var(--e-panel, #ffffff);
@@ -312,14 +312,14 @@
 }
 
 .bs-root .bs-step-btn {
-  min-width: 28px;
-  min-height: 32px;
-  height: 32px;
-  padding: 2px 7px;
+  min-width: 30px;
+  min-height: 34px;
+  height: 34px;
+  padding: 2px 8px;
   border: none;
   background: transparent;
   color: var(--e-text, #1d2330);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
@@ -330,8 +330,8 @@
 }
 
 .bs-root .bs-step-val {
-  padding: 0 8px;
-  font-size: 13px;
+  padding: 0 9px;
+  font-size: 14.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -350,13 +350,13 @@
 }
 
 .bs-root .bs-sub .bs-btn {
-  min-height: 34px;
-  height: 34px;
+  min-height: 36px;
+  height: 36px;
   padding: 4px 10px;
 }
 
 .bs-root .bs-lbl {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -403,24 +403,24 @@
 
 .bs-root .bs-card-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
 }
 
 .bs-root .bs-muted {
   color: var(--e-muted, #6b7385);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .bs-root .bs-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 99px;
   background: var(--e-soft, #eef2fe);
   color: var(--e-text, #1d2330);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -504,13 +504,13 @@
 }
 
 .bs-root .bs-note-main {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 700;
 }
 
 .bs-root .bs-note-sub {
-  font-size: 12px;
-  opacity: 0.78;
+  font-size: 13px;
+  opacity: 0.82;
 }
 
 /* ---------- Fingering diagram box ---------- */
@@ -540,7 +540,7 @@
    note to note never makes the diagram jump in size. A tip too long for its line ends in "…" (full text on hover). */
 .bs-root .bs-pane-right .bs-fing-meta {
   flex: 0 0 auto;
-  height: 52px;
+  height: 58px;
   align-content: flex-start;
   overflow: hidden;
 }
@@ -557,7 +557,7 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
   color: #475569;
 }
 
@@ -627,7 +627,7 @@
   border-radius: 9px;
   background: var(--e-soft, #eef2fe);
   border: 1px solid var(--e-line, #e3e6ec);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 /* ---------- Both tabs: notes on the left, the fingering diagram on the right ----------
@@ -744,7 +744,7 @@
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
 }
 
@@ -753,7 +753,7 @@
   border-radius: 9px;
   background: var(--e-soft, #eef2fe);
   border: 1px solid var(--e-line, #e3e6ec);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .bs-root .bs-notice.err {

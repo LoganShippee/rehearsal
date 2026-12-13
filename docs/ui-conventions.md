@@ -7,6 +7,7 @@ A practical reference for building and styling UI across Rehearsal's **web app**
 ## 1. Design Principles & Voice
 
 - **Teacher-friendly plain language.** Labels are short, concrete, and jargon-free (e.g., *“Open a Music Score”*, *“Choose score file…”*, *“Steps only”*, *“Tap rhythm (Space / Touch)”*). Never expose internal state names, error codes, or developer terms in UI copy.
+- **Calm, low-noise UI (no emojis).** Limit visual busyness on every new screen and component: use plain text (or monochrome `web/icons.js` glyphs) instead of emojis, keep **one** clear primary action per view, render normal values/scores as plain readable text (reserve colored pills only for exceptions needing action, such as *Grade*, *Missing*, or *Waiting*), and avoid stacking competing banners, extra sub-bars, or loud boxes above the main content.
 - **Actionable error & empty-state messages.** Tell the teacher what happened and what to do next (e.g., in `web/score.js`: *“MuseScore (.mscz) files need the desktop app — export MusicXML (.mxl) from MuseScore to use in a browser.”*).
 - **Classroom & projector legibility.** The Present stage scales fluidly (`font-size: clamp(14px, 1.25vw, 22px)` on `.present`) with bold hierarchy (`2.6em` clock, `2.1em` class title) and `tabular-nums` on all live numbers so nothing jitters from the back of the room. Music notation canvases (`.sr-staff`, `.sp-score`, `.pq-staff-wrap`) stay crisp white (`#ffffff`) with dark ink (`#1d2330`) regardless of room theme.
 - **Mobile-first & iPad touch ergonomics.**

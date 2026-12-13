@@ -586,9 +586,11 @@ function setSideShown(cls, id, on) {
 function sideCardsHTML(ctx, step, evs, pubNote) {
   const cls = ctx.cls;
   const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
-  const editBtn = `<button class="side-edit-btn" data-action="edit-mode" title="Edit this class: name, agenda, announcements, notes and period times">${IC('ico:quickedit')}<span>Edit</span></button>`;
+  const editBtn = `<button class="side-edit-btn" data-action="edit-mode" title="Edit this class: name, agenda, announcements, notes and period times">Edit</button>`;
+  const agendaNav = cls.agenda.length ? `<div class="ag-nav mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></div>` : '';
+  const agendaAdd = `<div class="ag-hover-add"><button class="ag-add-btn" data-action="ag-add-here" title="Add a step" aria-label="Add a step">${IC('ico:plus')}</button></div>`;
   const card = {
-    agenda: () => `<div class="p-card"><h4>Agenda <span class="mini-btns">${editBtn}<button data-action="ag-add-here" title="Add a step" aria-label="Add a step">${IC('ico:plus')}</button><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">${IC('ico:pin')}</button></span></h4>${agenda}</div>`,
+    agenda: () => `<div class="p-card p-card-agenda"><h4 class="ag-head"><span>Agenda</span>${editBtn}</h4>${agendaNav}${agenda}${agendaAdd}</div>`,
     today: () => evs.length ? `<div class="p-card"><h4>Today</h4><ul class="ev-list">${evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''}</li>`).join('')}</ul></div>` : '',
     notes: () => pubNote ? `<div class="p-card"><h4>Notes</h4><div class="pub-note">${esc(pubNote)}</div></div>` : '',
     progress: () => sideProgCard(cls),
