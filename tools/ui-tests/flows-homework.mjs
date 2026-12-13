@@ -76,7 +76,7 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   assert.match(copied, /hw\.html\?code=[A-Z0-9-]+&hw=wsa_/, `Worksheet link looks wrong: ${copied}`);
 
   // The Assignments list shows the worksheet too, not only recordings.
-  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await root.locator('.hwt-view[data-subtab="assignments"]').click();
   await root.locator('.hwt-arow', { hasText: 'Treble clef note names' }).waitFor({ timeout: 5000 });
 
@@ -108,9 +108,9 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await dismissModals(page);
   const root = await openTeacherHomework(page);
 
-  // The Assignments tab opens on the whole-class grid; the list is one click away.
-  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
-  await root.locator('.hwt-view.on[data-subtab="gradebook"]').waitFor();
+  // The Assignments tab opens on the assignment list (the whole-class grid is the Gradebook tab).
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
+  await root.locator('.hwt-view.on[data-subtab="assignments"]').waitFor();
   await root.locator('.hwt-view[data-subtab="assignments"]').click();
   // The list is on the left; the chosen assignment is on the right. Pick the first one with someone missing.
   const card = root.locator('.hwt-adetail');
@@ -139,12 +139,12 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   // Who hasn't? → Gradebook for this assignment, showing only those students.
   await card.locator('.hwt-more summary').click();
   await card.locator('[data-hwt="asgn-missing"]').click();
-  await root.locator('.hwt-view.on[data-subtab="gradebook"]').waitFor();
+  await root.locator('.hwt-subtab.on[data-subtab="gradebook"]').waitFor();
   assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'missing', 'Gradebook should filter to missing');
   await page.waitForTimeout(300);
   assert.equal(await root.locator('table tbody tr').count(), missing, `Gradebook should list the ${missing} students who haven't turned it in`);
   // "Review Submissions" afterwards shows everyone again.
-  await root.locator('.hwt-view[data-subtab="assignments"]').click();
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await card.locator('[data-hwt="review-asgn"]').click();
   assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'all', 'Review Submissions should not keep the missing filter');
   await ctx.close();

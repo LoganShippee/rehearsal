@@ -179,8 +179,8 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
 
   const root = await openTeacherHomework(page);
 
-  // Students live on the Class setup tab: move one down (the order sticks), then add one to the roster.
-  await root.locator('.hwt-subtab[data-subtab="setup"]').click();
+  // Students live on the Students tab: move one down (the order sticks), then add one to the roster.
+  await root.locator('.hwt-subtab[data-subtab="students"]').click();
   const stuNames = () => root.locator('.hwt-stu-tbl tbody tr:not(.hwt-test-row) td:first-child b, .hwt-stu-tbl tbody tr:not(.hwt-test-row) td:first-child div[style*="600"]').allInnerTexts();
   const order0 = await stuNames();
   // Drag the first student below the second by their ⋮⋮ handle (the same events a real drag sends).
@@ -232,16 +232,16 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
     assert.deepEqual(errors.slice(errBefore), [], `Errors on Homework "${t}" tab`);
   }
 
-  // Pages that live inside a tab: Grades under Assignments, Leaderboard under Activity, and the Class setup page.
-  for (const [tab, view] of [['assignments', 'gradebook'], ['activity', 'board']]) {
-    await root.locator(`.hwt-subtab[data-subtab="${tab === 'assignments' ? 'gradebook' : tab}"]`).click();
+  // Pages that live inside a tab: Assignment list under Assignments, Leaderboard under Activity, and the Class setup page.
+  for (const [tab, view] of [['assignments', 'assignments'], ['activity', 'board']]) {
+    await root.locator(`.hwt-subtab[data-subtab="${tab}"]`).click();
     await root.locator(`.hwt-view[data-subtab="${view}"]`).click();
     await page.waitForTimeout(300);
-    assert.equal(await root.locator(`.hwt-subtab.on[data-subtab="${tab === 'assignments' ? 'gradebook' : tab}"]`).count(), 1, `"${view}" should keep the ${tab} tab lit`);
+    assert.equal(await root.locator(`.hwt-subtab.on[data-subtab="${tab}"]`).count(), 1, `"${view}" should keep the ${tab} tab lit`);
     assert.equal(await root.locator(`.hwt-view.on[data-subtab="${view}"]`).count(), 1, `"${view}" view did not become active`);
   }
   // All classes: closed rows that open to that class's assignments; a row jumps to it. The grid has a Back button.
-  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await root.locator('.hwt-view[data-subtab="allclasses"]').click();
   const heads = root.locator('.hwt-allc-head');
   assert.ok((await heads.count()) >= 1, 'All classes should list the classes');
@@ -261,7 +261,7 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissModals(page);
   await openTeacherHomework(page);
-  await root.locator('.hwt-subtab[data-subtab="setup"]').click({ timeout: 5000 });
+  await root.locator('.hwt-subtab[data-subtab="students"]').click({ timeout: 5000 });
   await page.waitForTimeout(400);
   assert.match(await root.innerText(), /Avery Testpupil/, 'Added student lost after reload');
 
