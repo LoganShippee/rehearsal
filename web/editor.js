@@ -567,9 +567,10 @@ function tourRemoveTempWins() {
   }
   if (changed) { WIN.sig = ''; renderWins(context(now()), true); }
 }
+let tourDemoLoad = null;
 function tourFindOrOpenScore() {
   const cls = currentClass(), ctx = context(now());
-  const scoreRes = cls?.resources?.find(r => r.score);
+  const scoreRes = cls?.resources?.find(r => r.score && r.score.fileId);
   if (scoreRes) {
     P.stageSel[ctx.key] = scoreRes.id; P.stageKey = ''; tick();
     return;
@@ -579,8 +580,25 @@ function tourFindOrOpenScore() {
     const [fid, f] = scoreFile;
     const saved = S.scoreSettings?.[fid];
     tourEnsureTempWin('__tour_score', { kind: 'score', score: saved ? JSON.parse(JSON.stringify(saved)) : { fileId: fid, name: f.name } });
-  } else {
-    tourEnsureTempWin('__tour_score', { kind: 'score', score: { name: 'Score Practice' } });
+    return;
+  }
+  const w = tourEnsureTempWin('__tour_score', { kind: 'score', score: { name: 'Score Practice' } });
+  if (!tourDemoLoad) {
+    tourDemoLoad = (async () => {
+      try {
+        // Kept out of the teacher's Library (hiddenScore) and stored only once, however often the tour runs.
+        const name = 'Ode to Joy (Sample).musicxml';
+        let id = Object.keys(S.files || {}).find(k => S.files[k]?.hiddenScore && S.files[k].name === name && S.files[k].tourSample);
+        if (!id) {
+          const r = await fetch('demo/ode-to-joy.musicxml');
+          if (!r.ok) return;
+          id = await storeFile(new File([await r.text()], name, { type: 'application/xml' }));
+          Object.assign(S.files[id], { hiddenScore: true, tourSample: true }); save();
+        }
+        w.score = { fileId: id, name };
+        WIN.sig = ''; tick();
+      } catch { }
+    })();
   }
 }
 function tourClosePopovers() {
