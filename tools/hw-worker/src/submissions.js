@@ -647,7 +647,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
   const students = studentsRes?.results || [];
 
   const assignmentsRes = await env.DB.prepare(
-    `SELECT id, title, type, mode, due_at, max_attempts, grade_policy, published, created_at
+    `SELECT id, title, type, mode, config_json, due_at, max_attempts, grade_policy, published, created_at
      FROM assignments
      WHERE class_id = ? AND archived_at IS NULL
      ORDER BY COALESCE(due_at, created_at) ASC, created_at ASC`
@@ -656,7 +656,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
 
   const subsRes = await env.DB.prepare(
     `SELECT id, assignment_id, student_id, attempt_num, overall_pct, rhythm_pct, pitch_pct,
-            integrity_flags_json, teacher_override_pct, teacher_comment, graded_at,
+            detail_json, integrity_flags_json, teacher_override_pct, teacher_comment, graded_at,
             audio_r2_key, audio_expires_at, audio_deleted_at, submitted_at
      FROM submissions
      WHERE class_id = ?
@@ -720,6 +720,8 @@ export async function handleGetGradebook(request, env, auth, classId) {
         (!chosen.audio_expires_at || Number(chosen.audio_expires_at) > now)
       );
 
+      const chosenDetail = chosen.detail_json ? safeJsonParse(chosen.detail_json, null) : null;
+      const pg = chosenDetail?.practiceGoal || null;
       cells[a.id] = {
         status: score === null ? 'submitted' : 'graded',
         score,
@@ -735,6 +737,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
         submittedAt: chosen.submitted_at,
         audioAvailable,
         hasComment: !!chosen.teacher_comment,
+        ...(pg ? { practicedSec: Number(pg.practicedSec || 0), goalSec: Number(pg.goalSec || 0) } : {}),
       };
     }
 
@@ -756,6 +759,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
       title: a.title,
       type: a.type,
       mode: a.mode,
+      practiceGoal: safeJsonParse(a.config_json, {})?.practiceGoal || null,
       dueAt: a.due_at,
       maxAttempts: a.max_attempts,
       gradePolicy: a.grade_policy,
@@ -930,6 +934,76 @@ export async function handleDeleteSubmission(request, env, auth, submissionId) {
 
   await env.DB.prepare('DELETE FROM submissions WHERE id = ?').bind(sub.id).run();
   return jsonResponse({ ok: true, deleted: true, submissionId: sub.id }, 200, request, env);
+}
+
+// ---------- POST /api/student/assignments/:id/practice-progress (accumulate active practice time toward goal)
+export async function handleLogPracticeGoalProgress(request, env, auth, assignmentId) {
+  const student = auth.student;
+  const writable = await assertClassTeacherWritable(student.class_id, request, env);
+  if (writable.error) return writable.error;
+
+  const { assignment, error: aErr } = await requirePublishedAssignment(request, env, assignmentId, student.class_id);
+  if (aErr) return aErr;
+
+  const cfg = safeJsonParse(assignment.config_json, {});
+  const pg = cfg?.practiceGoal;
+  const goalMinutes = Number(pg?.goalMinutes || 0);
+  if (!pg || !Number.isFinite(goalMinutes) || goalMinutes <= 0) {
+    return errResponse('This assignment does not have a practice time goal.', 400, 'NOT_PRACTICE_GOAL', request, env);
+  }
+
+  const body = await readJsonBody(request, 8 * 1024);
+  if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
+  const deltaSec = clamp(Math.round(Number(body.data?.deltaSec || 0)), 0, 180);
+  const goalSec = Math.round(clamp(goalMinutes, 1, 600) * 60);
+  const now = nowMs(env);
+
+  const existing = await env.DB.prepare(
+    `SELECT id, detail_json, overall_pct, teacher_override_pct
+     FROM submissions
+     WHERE assignment_id = ? AND student_id = ? AND attempt_num = 1`
+  ).bind(assignment.id, student.student_id).first();
+
+  const prevDetail = existing?.detail_json ? safeJsonParse(existing.detail_json, {}) : {};
+  const prevSec = Math.max(0, Number(prevDetail?.practiceGoal?.practicedSec || 0));
+  const practicedSec = Math.min(prevSec + deltaSec, goalSec * 10);
+  const overallPct = Math.min(100, Math.round((practicedSec / goalSec) * 100));
+  const completedAt = prevDetail?.practiceGoal?.completedAt || (practicedSec >= goalSec ? now : null);
+  const nextDetail = JSON.stringify({
+    practiceGoal: {
+      trackId: pg.trackId || null,
+      trackKind: pg.trackKind || 'score',
+      practicedSec,
+      goalSec,
+      completedAt,
+    },
+  });
+
+  let subId = existing?.id;
+  if (existing) {
+    await env.DB.prepare(
+      `UPDATE submissions
+       SET overall_pct = ?, detail_json = ?, submitted_at = ?
+       WHERE id = ? AND student_id = ?`
+    ).bind(overallPct, nextDetail, now, existing.id, student.student_id).run();
+  } else {
+    subId = makeId('sub');
+    await env.DB.prepare(
+      `INSERT INTO submissions
+        (id, assignment_id, student_id, class_id, attempt_num, overall_pct, rhythm_pct, pitch_pct,
+         detail_json, integrity_flags_json, submitted_at)
+       VALUES (?, ?, ?, ?, 1, ?, NULL, NULL, ?, '[]', ?)`
+    ).bind(subId, assignment.id, student.student_id, student.class_id, overallPct, nextDetail, now).run();
+  }
+
+  return jsonResponse({
+    ok: true,
+    submissionId: subId,
+    practicedSec,
+    goalSec,
+    overallPct,
+    completed: practicedSec >= goalSec,
+  }, 200, request, env);
 }
 
 // ---------- POST /api/submissions/:id/unsubmit (student withdraws their own ungraded take)

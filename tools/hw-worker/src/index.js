@@ -93,6 +93,7 @@ import {
   handleGetGradebook,
   handleGradeSubmission,
   handleListAssignmentSubmissions,
+  handleLogPracticeGoalProgress,
   handleStartAttempt,
   handleStreamSubmissionAudio,
   handleSubmitAttempt,
@@ -517,6 +518,11 @@ async function route(request, env) {
   if (method === 'POST' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)\/submissions$/))) {
     const assignmentId = decodeSeg(m[1]);
     return withStudent(request, env, auth => handleSubmitAttempt(request, env, auth, assignmentId));
+  }
+
+  if (method === 'POST' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)\/practice-progress$/))) {
+    const assignmentId = decodeSeg(m[1]);
+    return withStudent(request, env, auth => handleLogPracticeGoalProgress(request, env, auth, assignmentId));
   }
 
   // ---------- Submission Audio & Teacher Grading

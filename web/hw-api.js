@@ -1192,6 +1192,52 @@
       });
     },
 
+    async logPracticeGoalProgress(assignmentId, deltaSec) {
+      const sec = Math.max(0, Math.min(180, Math.round(Number(deltaSec || 0))));
+      if (!isDemoMode()) {
+        return apiFetch(`/api/student/assignments/${encodeURIComponent(assignmentId)}/practice-progress`, {
+          method: 'POST',
+          body: { deltaSec: sec },
+        });
+      }
+      const db = loadDemoDb();
+      const auth = demoAuthStudent(db);
+      if (!auth) return { ok: false, status: 401, error: 'Please sign in again.' };
+      const asgn = (db.assignments || []).find(a => a.id === assignmentId);
+      const pg = asgn?.config?.practiceGoal;
+      if (!pg || !pg.goalMinutes) return { ok: false, status: 400, error: 'Not a practice goal assignment.' };
+      const goalSec = Math.round(Number(pg.goalMinutes) * 60);
+      db.submissions ||= [];
+      let sub = db.submissions.find(s => s.assignmentId === assignmentId && s.studentId === auth.stu.id && Number(s.attemptNum) === 1);
+      const prevSec = Number(sub?.practicedSec || 0);
+      const practicedSec = prevSec + sec;
+      const overallPct = Math.min(100, Math.round((practicedSec / goalSec) * 100));
+      const now = Date.now();
+      if (sub) {
+        sub.practicedSec = practicedSec;
+        sub.goalSec = goalSec;
+        sub.overallPct = overallPct;
+        sub.effectivePct = sub.teacherOverridePct != null ? sub.teacherOverridePct : overallPct;
+        sub.submittedAt = now;
+      } else {
+        sub = {
+          id: 'sub_' + Math.random().toString(36).slice(2, 10),
+          assignmentId,
+          studentId: auth.stu.id,
+          attemptNum: 1,
+          overallPct,
+          effectivePct: overallPct,
+          practicedSec,
+          goalSec,
+          submittedAt: now,
+          audioAvailable: false,
+        };
+        db.submissions.push(sub);
+      }
+      saveDemoDb();
+      return { ok: true, submissionId: sub.id, practicedSec, goalSec, overallPct, completed: practicedSec >= goalSec };
+    },
+
     async recordActivity(payload, opts = {}) {
       try {
         const VALID = new Set([

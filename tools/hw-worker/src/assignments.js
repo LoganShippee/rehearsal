@@ -102,6 +102,8 @@ function formatStudentSubmissionSummary(sub, now) {
     !sub.audio_deleted_at &&
     (!sub.audio_expires_at || Number(sub.audio_expires_at) > now)
   );
+  const detail = sub.detail_json ? safeJsonParse(sub.detail_json, null) : null;
+  const pg = detail?.practiceGoal || null;
   return {
     id: sub.id,
     attemptNum: Number(sub.attempt_num),
@@ -114,6 +116,7 @@ function formatStudentSubmissionSummary(sub, now) {
     gradedAt: sub.graded_at != null ? Number(sub.graded_at) : null,
     submittedAt: Number(sub.submitted_at),
     audioAvailable,
+    ...(pg ? { practicedSec: Number(pg.practicedSec || 0), goalSec: Number(pg.goalSec || 0) } : {}),
   };
 }
 

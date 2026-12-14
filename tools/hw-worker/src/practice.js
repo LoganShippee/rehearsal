@@ -1,14 +1,41 @@
-// Practice tracks: MusicXML files a teacher shares with a whole class for free practice.
-// Not graded, never saved as a submission. Zero external dependencies.
+// Practice tracks: MusicXML (.mxl/.musicxml/.xml) or audio backing tracks (.mp3/.m4a/.wav/.ogg/.aac)
+// a teacher shares with a whole class for free practice or practice-time goal assignments.
+// Zero external dependencies.
 
-import { bestEffortDeleteR2Key, cleanText, errResponse, getBearerToken, jsonResponse, makeId, nowMs, readJsonBody, requireOwnedClass } from './util.js';
+import { bestEffortDeleteR2Key, cleanText, corsHeaders, errResponse, getBearerToken, jsonResponse, makeId, nowMs, parseRangeHeader, readJsonBody, requireOwnedClass } from './util.js';
 import { assertTeacherWritable } from './billing.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { readValidatedScoreUpload, streamAssignmentScoreResponse } from './assignments.js';
 import { isGuestToken, requireGuest } from './guest.js';
 
-// Each track can be up to 10 MB, so cap how many one class can hold.
+// Each track can be up to 10 MB (MusicXML) or 20 MB (audio), so cap how many one class can hold.
 export const MAX_TRACKS_PER_CLASS = 40;
+const MAX_PRACTICE_AUDIO_BYTES = 20 * 1024 * 1024;
+const AUDIO_EXT_MIME = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  aac: 'audio/aac',
+};
+
+function audioExtOf(filename) {
+  const m = /\.([a-z0-9]+)$/i.exec(String(filename || '').trim());
+  const ext = m ? m[1].toLowerCase() : '';
+  return AUDIO_EXT_MIME[ext] ? ext : '';
+}
+
+function isAudioFilename(filename) {
+  return !!audioExtOf(filename);
+}
+
+function sanitizePracticeAudioName(rawName, ext) {
+  let decoded = String(rawName || '');
+  try { decoded = decodeURIComponent(decoded); } catch {}
+  const base = decoded.split(/[/\\]/).pop() || '';
+  const cleaned = base.trim().replace(/[^A-Za-z0-9._-]/g, '_').replace(/_+/g, '_').replace(/^\.+/, '');
+  return (cleaned || `track.${ext}`).slice(0, 120);
+}
 
 // Never includes score_r2_key (storage path stays on the server).
 function formatTrack(row) {
@@ -16,6 +43,7 @@ function formatTrack(row) {
     id: row.id,
     classId: row.class_id,
     title: row.title,
+    kind: isAudioFilename(row.score_filename) ? 'audio' : 'score',
     scoreFilename: row.score_filename,
     scoreBytes: Number(row.score_bytes || 0),
     createdAt: row.created_at,
@@ -53,16 +81,81 @@ export async function handleUploadPracticeTrack(request, env, auth, classId) {
     );
   }
 
-  const up = await readValidatedScoreUpload(request, env);
-  if (up.error) return up.error;
-  const { bytes, baseName, safeFilename, isMxl, mime, form } = up;
+  const ct = String(request.headers.get('content-type') || '').toLowerCase();
+  const xFile = request.headers.get('x-filename') || '';
+  let bytes, baseName, safeFilename, ext, mime, rawTitle;
 
-  const rawTitle = form ? form.get('title') : request.headers.get('x-title');
+  if (ct.includes('multipart/form-data')) {
+    let form;
+    try { form = await request.formData(); } catch {
+      return errResponse('Could not read uploaded file.', 400, 'BAD_REQUEST', request, env);
+    }
+    const file = form.get('file') || form.get('score');
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      return errResponse('Attach a MusicXML or audio file.', 400, 'MISSING_FILE', request, env);
+    }
+    rawTitle = form.get('title');
+    const fn = String(file.name || xFile || '');
+    const aExt = audioExtOf(fn);
+    if (aExt) {
+      if (Number(file.size || 0) > MAX_PRACTICE_AUDIO_BYTES) {
+        return errResponse('Audio file is too large (20 MB maximum).', 413, 'AUDIO_TOO_LARGE', request, env);
+      }
+      bytes = new Uint8Array(await file.arrayBuffer());
+      if (!bytes.byteLength) return errResponse('Uploaded audio file is empty.', 400, 'EMPTY_FILE', request, env);
+      if (bytes.byteLength > MAX_PRACTICE_AUDIO_BYTES) {
+        return errResponse('Audio file is too large (20 MB maximum).', 413, 'AUDIO_TOO_LARGE', request, env);
+      }
+      if (!env.BUCKET) return errResponse('File storage is not configured.', 503, 'STORAGE_UNAVAILABLE', request, env);
+      baseName = fn.split(/[/\\]/).pop() || `track.${aExt}`;
+      safeFilename = sanitizePracticeAudioName(baseName, aExt);
+      ext = aExt;
+      mime = AUDIO_EXT_MIME[aExt];
+    } else {
+      // Rebuild a synthetic request or validate via existing MusicXML helper by checking headers/bytes.
+      const synthetic = new Request(request.url, {
+        method: 'POST',
+        headers: { 'x-filename': encodeURIComponent(fn), 'content-type': 'application/octet-stream' },
+        body: await file.arrayBuffer(),
+      });
+      const up = await readValidatedScoreUpload(synthetic, env);
+      if (up.error) return up.error;
+      bytes = up.bytes; baseName = up.baseName; safeFilename = up.safeFilename;
+      ext = up.isMxl ? 'mxl' : 'xml'; mime = up.mime;
+    }
+  } else {
+    rawTitle = request.headers.get('x-title');
+    let decodedHeader = xFile;
+    try { decodedHeader = decodeURIComponent(xFile); } catch {}
+    const aExt = audioExtOf(decodedHeader);
+    if (aExt) {
+      const contentLen = Number(request.headers.get('content-length') || 0);
+      if (Number.isFinite(contentLen) && contentLen > MAX_PRACTICE_AUDIO_BYTES) {
+        return errResponse('Audio file is too large (20 MB maximum).', 413, 'AUDIO_TOO_LARGE', request, env);
+      }
+      bytes = new Uint8Array(await request.arrayBuffer());
+      if (!bytes.byteLength) return errResponse('Uploaded audio file is empty.', 400, 'EMPTY_FILE', request, env);
+      if (bytes.byteLength > MAX_PRACTICE_AUDIO_BYTES) {
+        return errResponse('Audio file is too large (20 MB maximum).', 413, 'AUDIO_TOO_LARGE', request, env);
+      }
+      if (!env.BUCKET) return errResponse('File storage is not configured.', 503, 'STORAGE_UNAVAILABLE', request, env);
+      baseName = decodedHeader.split(/[/\\]/).pop() || `track.${aExt}`;
+      safeFilename = sanitizePracticeAudioName(baseName, aExt);
+      ext = aExt;
+      mime = AUDIO_EXT_MIME[aExt];
+    } else {
+      const up = await readValidatedScoreUpload(request, env);
+      if (up.error) return up.error;
+      bytes = up.bytes; baseName = up.baseName; safeFilename = up.safeFilename;
+      ext = up.isMxl ? 'mxl' : 'xml'; mime = up.mime;
+    }
+  }
+
   let title = cleanText(typeof rawTitle === 'string' ? rawTitle : '', 120);
   if (!title) title = cleanText(baseName.replace(/\.[^.]+$/, ''), 120) || 'Practice track';
 
   const id = makeId('pt');
-  const r2Key = `practice/${classId}/${id}.${isMxl ? 'mxl' : 'xml'}`;
+  const r2Key = `practice/${classId}/${id}.${ext}`;
   const now = nowMs(env);
 
   await env.BUCKET.put(r2Key, bytes, { httpMetadata: { contentType: mime } });
@@ -169,6 +262,54 @@ export async function handleDownloadPracticeTrackScore(request, env, trackId) {
       ).bind(trackId, actor.student.class_id).first();
   // Same answer whether the track is missing or belongs to another class.
   if (!track) return trackNotFound(request, env);
+
+  const aExt = audioExtOf(track.score_filename);
+  if (aExt) {
+    if (!env.BUCKET) return errResponse('File storage is not configured.', 503, 'STORAGE_UNAVAILABLE', request, env);
+    const rangeHeader = request.headers.get('range');
+    const contentType = AUDIO_EXT_MIME[aExt];
+    const safeName = (track.score_filename || `track.${aExt}`).replace(/["\\\r\n]/g, '_');
+    const head = await env.BUCKET.head(track.score_r2_key);
+    if (!head) return trackNotFound(request, env);
+    const totalSize = Number(head.size || track.score_bytes || 0);
+    if (rangeHeader && totalSize > 0) {
+      const range = parseRangeHeader(rangeHeader, totalSize);
+      if (!range) {
+        return new Response('Range Not Satisfiable', {
+          status: 416,
+          headers: { ...corsHeaders(request, env), 'Content-Range': `bytes */${totalSize}` },
+        });
+      }
+      const len = range.end - range.start + 1;
+      const obj = await env.BUCKET.get(track.score_r2_key, { range: { offset: range.start, length: len } });
+      if (!obj) return trackNotFound(request, env);
+      return new Response(obj.body, {
+        status: 206,
+        headers: {
+          ...corsHeaders(request, env),
+          'Content-Type': contentType,
+          'Content-Disposition': `inline; filename="${safeName}"`,
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${range.start}-${range.end}/${totalSize}`,
+          'Content-Length': String(len),
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
+    }
+    const obj = await env.BUCKET.get(track.score_r2_key);
+    if (!obj) return trackNotFound(request, env);
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        ...corsHeaders(request, env),
+        'Content-Type': contentType,
+        'Content-Disposition': `inline; filename="${safeName}"`,
+        'Accept-Ranges': 'bytes',
+        ...(totalSize > 0 ? { 'Content-Length': String(totalSize) } : {}),
+        'Cache-Control': 'private, max-age=300',
+      },
+    });
+  }
 
   return streamAssignmentScoreResponse(request, env, track, 'private, max-age=300', 'practice track');
 }
