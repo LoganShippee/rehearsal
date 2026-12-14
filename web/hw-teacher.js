@@ -1007,6 +1007,7 @@
         </div>
         <div class="hwt-header-actions">
           ${planNeedsAttention(plan, badge) ? `<button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>` : ''}
+          <button type="button" class="btn small" data-hwt="refresh" title="Get the latest turned-in work and changes" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
           <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>
           <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${escHtml((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${escHtml(teacherInitials(teacher))}</button>
         </div>
@@ -1100,7 +1101,6 @@
                 <div class="small muted">${escHtml(teacher.email || '')}</div>
               </div>
               <div class="row">
-                <button type="button" class="btn small" data-hwt="refresh" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
                 <button type="button" class="btn small" data-hwt="close-panel">Close</button>
               </div>
             </div>
