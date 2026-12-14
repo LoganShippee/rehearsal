@@ -274,7 +274,7 @@ export async function handleDownloadPracticeTrackScore(request, env, trackId) {
     const totalSize = Number(head.size || track.score_bytes || 0);
     if (rangeHeader && totalSize > 0) {
       const range = parseRangeHeader(rangeHeader, totalSize);
-      if (!range) {
+      if (!range || range.invalid) {
         return new Response('Range Not Satisfiable', {
           status: 416,
           headers: { ...corsHeaders(request, env), 'Content-Range': `bytes */${totalSize}` },

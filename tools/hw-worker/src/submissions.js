@@ -963,14 +963,14 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
   const now = nowMs(env);
 
   const existing = await env.DB.prepare(
-    `SELECT id, ${PRACTICE_JSON_SQL}, results_json IS NOT NULL AS has_results, audio_r2_key, submitted_at
+    `SELECT id, ${PRACTICE_JSON_SQL}, submitted_at
      FROM submissions
      WHERE assignment_id = ? AND student_id = ? AND attempt_num = 1`
   ).bind(assignment.id, student.student_id).first();
 
   // A recorded take already sits in attempt 1 (e.g. the teacher switched a recording assignment to a
   // practice goal): never overwrite its results or recording with practice time.
-  if (existing && !existing.practice_json && (Number(existing.has_results) || existing.audio_r2_key)) {
+  if (existing && !existing.practice_json) {
     return errResponse('This assignment already has a recording turned in.', 409, 'NOT_PRACTICE_ROW', request, env);
   }
 
@@ -981,6 +981,10 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
     ? Math.max(0, Math.floor((now - Number(existing.submitted_at || 0)) / 1000)) + PRACTICE_CLOCK_SLACK_SEC
     : PRACTICE_FIRST_CHUNK_MAX_SEC;
   const deltaSec = Math.min(askedSec, sinceLastSec);
+  // Opening the page without practicing must not show the student as "turned in" at 0%.
+  if (!existing && deltaSec <= 0) {
+    return jsonResponse({ ok: true, submissionId: null, practicedSec: 0, goalSec, overallPct: 0, completed: false, countedSec: 0 }, 200, request, env);
+  }
 
   const prevGoal = practiceGoalOf(existing?.practice_json) || {};
   const prevSec = Math.max(0, Number(prevGoal.practicedSec || 0));

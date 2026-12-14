@@ -177,6 +177,15 @@ async function send(t, deltaSec, asgn = 'asgn_1') {
   const r3 = await send(v, 30);
   eq([r3.status, r3.body.code], [409, 'NOT_PRACTICE_ROW'], 'A recorded take is not turned into practice time');
   eq(v.st.row.results_json, '{"notes":[{"s":"ok"}]}', 'The recorded take\'s results are untouched');
+  // ...even a take saved without any results.
+  const w = makeEnv();
+  w.st.row = { id: 'sub_plain', results_json: null, submitted_at: T0 - 60_000 };
+  const r4 = await send(w, 30);
+  eq([r4.status, w.st.row.results_json], [409, null], 'A take with no results is not overwritten either');
+  // Opening the page without practicing doesn't create a "turned in" row.
+  const z = makeEnv();
+  const r5 = await send(z, 0);
+  eq([r5.status, r5.body.countedSec, z.st.row], [200, 0, null], 'A 0-second first save writes nothing');
 }
 
 // 7. Lists (Gradebook, student homework) read practice time with the shared helper.
