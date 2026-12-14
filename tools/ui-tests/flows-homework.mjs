@@ -148,13 +148,13 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await card.locator('.hwt-more summary').click();
   await card.locator('[data-hwt="asgn-missing"]').click();
   await root.locator('.hwt-subtab.on[data-subtab="gradebook"]').waitFor();
-  assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'missing', 'Gradebook should filter to missing');
+  assert.equal(await root.locator('[data-gb-status]').getAttribute('data-gb-status'), 'missing', 'Gradebook should filter to missing');
   await page.waitForTimeout(300);
   assert.equal(await root.locator('table tbody tr').count(), missing, `Gradebook should list the ${missing} students who haven't turned it in`);
   // "Review Submissions" afterwards shows everyone again.
   await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await card.locator('[data-hwt="review-asgn"]').click();
-  assert.equal(await root.locator('[data-hwt-change="gb-status"]').inputValue(), 'all', 'Review Submissions should not keep the missing filter');
+  assert.equal(await root.locator('[data-gb-status]').getAttribute('data-gb-status'), 'all', 'Review Submissions should not keep the missing filter');
   await ctx.close();
 
   // A student opening the link lands on that assignment after signing in (the one-time mic check already done here).

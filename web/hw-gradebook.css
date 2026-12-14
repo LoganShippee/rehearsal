@@ -1,0 +1,173 @@
+/* Gradebook tab (hw-gradebook.js). Builds on the .hwt-gb-* table rules in hw-teacher.css
+   and the --hwt-* color tokens defined there, so light and dark mode follow automatically. */
+
+/* "Needs you" line */
+.hwgb-needs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--e-panel);
+  border: 1px solid var(--e-line);
+  border-radius: var(--radius);
+}
+.hwgb-needs-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.hwgb-need {
+  font: inherit;
+  font-weight: 600;
+  color: var(--e-accent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.hwgb-need:hover { background: var(--e-soft); }
+.hwgb-need.on {
+  background: var(--e-soft);
+  border-color: var(--e-accent);
+}
+.hwgb-dot { color: var(--e-muted); }
+.hwgb-showing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--e-muted);
+  margin-left: 6px;
+}
+
+/* Toolbar: search, part, compact, key, export */
+.hwgb-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+.hwgb-tools input[type="search"] { min-width: 170px; }
+.hwgb-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.hwgb-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-left: auto;
+}
+.hwgb-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.hwgb-sw {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.hwgb-sw.hwgb-hi { background: var(--hwt-ok-bg); border: 1px solid var(--hwt-ok-border); }
+.hwgb-sw.hwgb-mid { background: var(--hwt-warn-bg); border: 1px solid var(--hwt-warn-border); }
+.hwgb-sw.hwgb-lo { background: var(--hwt-danger-bg); border: 1px solid var(--hwt-danger-border); }
+.hwgb-sw.hwgb-wait { background: var(--e-panel); border: 2px solid var(--e-accent); }
+.hwgb-export { flex: none; }
+.hwgb-export > summary { list-style: none; }
+.hwgb-export > summary::-webkit-details-marker { display: none; }
+
+/* Column headers */
+.hwgb-tbl th { vertical-align: top; }
+.hwgb-th-title { color: var(--e-text); }
+.hwgb-th-sub { font-weight: 400; }
+.hwgb-th-sum {
+  font-weight: 500;
+  color: var(--e-text);
+  margin-top: 4px;
+}
+.hwgb-grade-link {
+  margin-top: 4px;
+  font: inherit;
+  font-size: calc(12px * var(--hwt-gb-s));
+  font-weight: 600;
+  color: var(--e-accent);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.hwgb-name { font-weight: 600; }
+
+/* Cells: one chip style for every state */
+.hwgb-chip {
+  width: 100%;
+  min-height: calc(40px * var(--hwt-gb-s));
+  border-radius: 8px;
+  border: 1px solid transparent;
+  padding: calc(5px * var(--hwt-gb-s)) calc(10px * var(--hwt-gb-s));
+  font: inherit;
+  font-size: calc(14.5px * var(--hwt-gb-s));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-sizing: border-box;
+}
+button.hwgb-chip { cursor: pointer; }
+button.hwgb-chip:hover { filter: brightness(0.96); }
+.hwgb-sub {
+  font-size: calc(11.5px * var(--hwt-gb-s));
+  font-weight: 500;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.hwgb-hi { background: var(--hwt-ok-bg); color: var(--hwt-ok-fg); }
+.hwgb-mid { background: var(--hwt-warn-bg); color: var(--hwt-warn-fg); }
+.hwgb-lo { background: var(--hwt-danger-bg); color: var(--hwt-danger-fg); }
+.hwgb-goal { background: var(--hwt-info-bg); color: var(--hwt-info-fg); }
+.hwgb-wait {
+  background: var(--hwt-info-bg);
+  color: var(--hwt-info-fg);
+  border: 2px solid var(--e-accent);
+}
+.hwgb-missing {
+  background: transparent;
+  color: var(--hwt-danger-fg);
+  border: 1px dashed var(--hwt-danger-border);
+}
+.hwgb-notin {
+  background: transparent;
+  color: var(--e-muted);
+  border: 1px dashed var(--e-line);
+  font-weight: 500;
+}
+.hwgb-notdue {
+  background: transparent;
+  color: var(--e-muted);
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+/* Average column and class average row */
+.hwgb-miss {
+  color: var(--hwt-danger-fg);
+  font-weight: 600;
+}
+.hwgb-tbl tfoot td {
+  border-top: 2px solid var(--e-line);
+  font-weight: 600;
+  color: var(--e-muted);
+}
+.hwgb-tbl tfoot .hwt-gb-sticky { color: var(--e-text); }

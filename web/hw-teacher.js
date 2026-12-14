@@ -1836,11 +1836,30 @@
       if (status === 'missing') {
         return asgns.some(a => !st.cells?.[a.id] || st.cells[a.id].status === 'missing');
       }
+      if (status === 'pastdue') {
+        return asgns.some(a => window.HWT_GB?.isPastDueMissing(st.cells?.[a.id], a));
+      }
       if (status === 'review') {
         return asgns.some(a => cellNeedsReview(st.cells?.[a.id]));
       }
       return true;
     });
+  }
+
+  // What hw-gradebook.js needs from here to draw the Gradebook tab and run its buttons.
+  function gbCtx() {
+    return {
+      S_STATE, escHtml, typeLabel, formatDateShort, showToast, renderMain,
+      now: Date.now(),
+      students: getFilteredGradebookStudents(),
+      reviewQueue: getReviewQueueItems(),
+      setScale: n => {
+        S_STATE.gbScale = n;
+        try { localStorage.setItem('rehearsal-hwt-gb-scale', String(n)); } catch { }
+        renderMain();
+      },
+      openQueue: items => openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items }),
+    };
   }
 
   function renderGradebookSubTabHTML() {
@@ -1850,152 +1869,18 @@
       return `<div class="card"><div class="empty">${cls ? 'Loading gradebook…' : 'Select or create a class to view its gradebook.'}</div></div>`;
     }
 
-    const parts = [...new Set((gb.students || []).map(s => s.part).filter(Boolean))].sort();
     const focusedAsgn = S_STATE.gbFilter.assignmentId
       ? (gb.assignments || []).find(a => a.id === S_STATE.gbFilter.assignmentId)
       : null;
     // The grid doesn't list archived assignments: a focus on one would hide every column and the way back out.
     if (S_STATE.gbFilter.assignmentId && !focusedAsgn) S_STATE.gbFilter.assignmentId = '';
-    const reviewQueue = getReviewQueueItems();
-
-    return `
-      <div class="hwt-gb-back">
-        ${S_STATE.gbBack ? `<button type="button" class="btn small" data-hwt="gb-back">← Back to assignments</button>` : ''}
-        ${focusedAsgn ? `<span class="small muted">Showing only <b>${escHtml(focusedAsgn.title)}</b></span><button type="button" class="btn small" data-hwt="gb-show-all">Show all assignments</button>` : ''}
-      </div>
-      <div class="hwt-gb-controls">
-        <div class="row">
-          <input type="search" placeholder="Search student…" value="${escHtml(S_STATE.gbFilter.search)}" data-hwt-input="gb-search" style="min-width:170px">
-          <label class="small muted">Part
-            <select data-hwt-change="gb-part" title="Show only one part">
-              <option value="">All parts</option>
-              ${parts.map(p => `<option value="${escHtml(p)}" ${S_STATE.gbFilter.part === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
-            </select>
-          </label>
-          <label class="small muted">Show
-            <select data-hwt-change="gb-status" title="Show only some students">
-              <option value="all" ${S_STATE.gbFilter.status === 'all' ? 'selected' : ''}>Everyone</option>
-              <option value="review" ${S_STATE.gbFilter.status === 'review' ? 'selected' : ''}>Needs grading</option>
-              <option value="flagged" ${S_STATE.gbFilter.status === 'flagged' ? 'selected' : ''}>Has a heads-up</option>
-              <option value="missing" ${S_STATE.gbFilter.status === 'missing' ? 'selected' : ''}>Missing work</option>
-            </select>
-          </label>
-        </div>
-        <div class="row">
-          <div class="hwt-gb-zoom" role="group" aria-label="Gradebook size">
-            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="-10" ${S_STATE.gbScale <= 60 ? 'disabled' : ''} title="Make gradebook smaller to fit more">−</button>
-            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="0" title="Reset gradebook size to 100%">${S_STATE.gbScale}%</button>
-            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="10" ${S_STATE.gbScale >= 130 ? 'disabled' : ''} title="Make gradebook larger">+</button>
-          </div>
-          ${reviewQueue.length ? `<button type="button" class="btn small primary hwt-review-btn" data-hwt="gb-start-review">Start grading (${reviewQueue.length})</button>` : ''}
-          <button type="button" class="btn small" data-hwt="copy-gb-grid" title="Copies the grid as it is shown, ready to paste into a spreadsheet or your school gradebook">Copy for gradebook</button>
-          ${focusedAsgn ? `<button type="button" class="btn small" data-hwt="export-asgn-csv">Export Assignment CSV</button>` : ''}
-          <button type="button" class="btn small" data-hwt="export-class-csv">Export Class CSV</button>
-        </div>
-      </div>
-
-      <div id="hwt-gb-table-wrap" class="hwt-gb-wrap" style="--hwt-gb-s:${(S_STATE.gbScale || 100) / 100}">
-        ${renderGradebookTableInnerHTML()}
-      </div>
-    `;
+    // The page and grid are drawn by hw-gradebook.js.
+    return window.HWT_GB.pageHTML(gbCtx());
   }
 
   function renderGradebookTableInnerHTML() {
-    const gb = S_STATE.gradebook;
-    if (!gb) return '';
-    const allAsgns = gb.assignments || [];
-    const asgns = S_STATE.gbFilter.assignmentId
-      ? allAsgns.filter(a => a.id === S_STATE.gbFilter.assignmentId)
-      : allAsgns;
-    const students = getFilteredGradebookStudents();
-
-    if (!allAsgns.length) {
-      return `<div class="empty" style="padding:16px">No assignments in this class yet.</div>`;
-    }
-    if (!students.length) {
-      return `<div class="empty" style="padding:16px">No matching students found.</div>`;
-    }
-
-    return `
-      <div class="hwt-gb-legend small muted">
-        <span><b class="lg hi"></b> 85% or more</span><span><b class="lg mid"></b> 65–84%</span><span><b class="lg lo"></b> under 65%</span>
-        <span>♪ recording saved</span><span>✎ you changed the score</span><span>×2 number of tries</span><span>— not turned in</span>
-      </div>
-      <table class="hwt-gb-tbl">
-        <thead>
-          <tr>
-            <th class="hwt-gb-sticky">Student</th>
-            ${asgns.map(a => `
-              <th title="${escHtml(a.title)}">
-                <div>${escHtml(a.title)}</div>
-                <div class="small muted" style="font-weight:400">${escHtml(typeLabel(a.type, a))}${a.dueAt ? ` · due ${escHtml(formatDateShort(a.dueAt))}` : ''}</div>
-              </th>
-            `).join('')}
-            <th title="Average of the scores turned in. Work not turned in is left out.">Average</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${students.map(st => `
-            <tr>
-              <td class="hwt-gb-sticky">
-                <div style="font-weight:600">${escHtml(st.displayName)}</div>
-                ${st.part ? `<div class="small muted">${escHtml(st.part)}</div>` : ''}
-                ${st.isTest ? `<span class="hwt-test-tag">Test</span>` : ''}
-              </td>
-              ${asgns.map(a => renderGradebookCellHTML(st, a)).join('')}
-              <td class="hwt-gb-cell"><b>${st.averagePct != null ? `${Math.round(Number(st.averagePct))}%` : '—'}</b></td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    `;
-  }
-
-  function renderGradebookCellHTML(st, asgn) {
-    const cell = st.cells?.[asgn.id];
-    if (!cell || cell.status === 'missing' || !cell.attempts) {
-      return `<td class="hwt-gb-cell"><button type="button" class="hwt-cell-btn score-miss" disabled title="No submission yet">—</button></td>`;
-    }
-
-    let clsName = 'score-sub';
-    let label = 'Submitted';
-    if (cell.score != null) {
-      const n = Math.round(Number(cell.score));
-      label = `${n}%`;
-      clsName = n >= 85 ? 'score-hi' : (n >= 65 ? 'score-mid' : 'score-lo');
-    }
-
-    // Practice time goal: minutes practiced out of the goal. There is no recording to open.
-    if (cell.goalSec > 0) {
-      const done = Number(cell.practicedSec || 0) >= cell.goalSec;
-      const goalLabel = `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min`;
-      return `
-      <td class="hwt-gb-cell">
-        <span class="hwt-cell-btn ${done ? 'score-hi' : 'score-sub'}" style="cursor:default" title="${done ? 'Practice goal met' : 'Minutes practiced so far'}">
-          <span style="white-space:nowrap">${escHtml(goalLabel)}</span>
-          ${cell.late ? '<span class="hwt-cell-badges"><span title="Turned in after the due date">Late</span></span>' : ''}
-        </span>
-      </td>
-    `;
-    }
-
-    const badges = [];
-    if (cell.hasFlags) badges.push(`<span class="hwt-flag-dot" title="Integrity review note"></span>`);
-    if (cell.attempts > 1) badges.push(`<span>×${cell.attempts}</span>`);
-    if (cell.overridden) badges.push(`<span title="Teacher override">✎</span>`);
-    if (cell.audioAvailable) badges.push(`<span title="Audio recording saved">♪</span>`);
-    if (cell.late) badges.push(`<span title="Turned in after the due date">Late</span>`);
-    // A worksheet cell opens that student's answers (hw-worksheets-results.js) instead of a recording.
-    const open = cell.worksheet ? `data-hwt="ws-student" data-id="${escHtml(asgn.id)}"` : `data-hwt="open-sub" data-asgn="${escHtml(asgn.id)}"`;
-
-    return `
-      <td class="hwt-gb-cell">
-        <button type="button" class="hwt-cell-btn ${clsName}" ${open} data-stu="${escHtml(st.id)}">
-          <span>${escHtml(label)}</span>
-          ${badges.length ? `<span class="hwt-cell-badges">${badges.join('')}</span>` : ''}
-        </button>
-      </td>
-    `;
+    if (!S_STATE.gradebook) return '';
+    return window.HWT_GB.tableHTML(gbCtx());
   }
 
   // ---------- Sub-tab 4: Activity
@@ -3213,10 +3098,6 @@
         S_STATE.gbFilter.part = t.value;
         renderMain();
         break;
-      case 'gb-status':
-        S_STATE.gbFilter.status = t.value;
-        renderMain();
-        break;
       case 'sub-show-solfege':
         S_STATE.subModal.showSolfege = !!t.checked;
         renderSubModal();
@@ -3259,6 +3140,8 @@
     const act = btn.dataset.hwt;
     const api = API();
     const drawer = DRAWER();
+    // Gradebook-only actions live in hw-gradebook.js.
+    if (act.startsWith('gbx-')) { await window.HWT_GB?.act(act, btn, gbCtx()); return; }
 
     switch (act) {
       // ----- Settings card actions
@@ -3909,14 +3792,6 @@
       }
 
       // ----- Gradebook actions
-      case 'gb-zoom': {
-        const delta = Number(btn.dataset.val || 0);
-        const next = delta === 0 ? 100 : Math.max(60, Math.min(130, (S_STATE.gbScale || 100) + delta));
-        S_STATE.gbScale = next;
-        try { localStorage.setItem('rehearsal-hwt-gb-scale', String(next)); } catch { }
-        renderMain();
-        break;
-      }
       case 'gb-start-review': {
         const items = getReviewQueueItems();
         if (!items.length) { showToast('Nothing left to grade.'); break; }
