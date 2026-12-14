@@ -233,7 +233,7 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   }
 
   // Pages that live inside a tab: Assignment list under Assignments, Leaderboard under Activity, and the Class setup page.
-  for (const [tab, view] of [['assignments', 'assignments'], ['activity', 'board']]) {
+  for (const [tab, view] of [['assignments', 'allclasses'], ['activity', 'board']]) {
     await root.locator(`.hwt-subtab[data-subtab="${tab}"]`).click();
     await root.locator(`.hwt-view[data-subtab="${view}"]`).click();
     await page.waitForTimeout(300);
@@ -255,7 +255,7 @@ export async function runFlow7TeacherHomework(browser, baseUrl) {
   await root.locator('.hwt-view.on[data-subtab="assignments"]').waitFor({ timeout: 5000 });
   await root.locator('.hwt-subtab[data-subtab="setup"]').click();
   await root.locator('.hwt-ready').waitFor({ timeout: 5000 });
-  assert.equal(await root.locator('.hwt-subtab.on[data-subtab="setup"]').count(), 1, 'Class setup should be a lit tab');
+  assert.equal(await root.locator('.hwt-subtab.on[data-subtab="setup"]').count(), 1, 'Class settings should be a lit tab');
 
   // The preview roster is saved on this device: still there after a reload.
   await page.reload({ waitUntil: 'domcontentloaded' });
