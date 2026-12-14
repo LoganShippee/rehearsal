@@ -2641,6 +2641,7 @@ function hwMountSightRunner() {
   if ($('#hw-tempo-pulse')) $('#hw-tempo-pulse').onclick = () => hwPlayTempoPulse(tempoNow);
 
   const fingWrap = $('#hw-cur-fing-wrap');
+  const adapted = HW_STATE.curriculumAdapted;   // must be declared here: an undeclared name threw and left Record unwired
   if (fingWrap) {
     const bindFingClicks = () => {
       fingWrap.querySelectorAll('.cur-fing-card[data-cur-fing-midi]').forEach(btn => {
