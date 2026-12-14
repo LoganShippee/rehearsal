@@ -880,18 +880,37 @@ function hwRenderOfflineBanner() {
   }
 }
 
+// One object URL per take, shared by the banner and the My takes list (revoked when the take is pruned).
+function hwTakeAudioUrl(t) {
+  let url = HW_STATE.takeUrls.get(t.id);
+  if (!url && t.audioBlob instanceof Blob && t.audioBlob.size > 0) {
+    url = URL.createObjectURL(t.audioBlob);
+    HW_STATE.takeUrls.set(t.id, url);
+  }
+  return url || '';
+}
+
+// The take just recorded shows right under Record, with a player and a reminder that older takes are below.
 function hwRenderLatestBanner() {
   const host = $('#hw-latest-banner');
   if (!host) return;
   const takeList = hwCurrentTakesForAssignment();
   const t = takeList.find(x => x.id === HW_STATE.latestTakeId && x.type === HW_STATE.tab) || null;
   if (!t) { host.innerHTML = ''; return; }
+  const audioUrl = hwTakeAudioUrl(t);
+  // Player and reminder go inside the status box (one quiet box, not two stacked ones).
+  const tail = `<div class="hw-latest-take">
+      ${audioUrl ? `<audio class="hw-take-audio" controls preload="metadata" src="${audioUrl}"></audio>` : ''}
+      <span class="hw-latest-note">Your last ${HW_KEEP_TAKES} takes are saved below in My takes.</span>
+    </div>`;
+  const addTail = () => host.firstElementChild?.insertAdjacentHTML('beforeend', tail);
 
   if (HW_STATE.previewMode) {
     host.innerHTML = `<div class="hw-submit-banner draft">
       <span><strong>Preview Take Graded:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
       <span class="hw-pill preview">Sandbox Only · Not Sent to Gradebook</span>
     </div>`;
+    addTail();
     return;
   }
 
@@ -914,7 +933,7 @@ function hwRenderLatestBanner() {
   } else {
     const canSub = hwCanSubmitActive();
     host.innerHTML = `<div class="hw-submit-banner draft">
-      <span><strong>Take ready:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}%` : ''} ${t.lastUploadError ? `(${esc(t.lastUploadError)})` : '(Not turned in yet. Listen below or record again.)'}</span>
+      <span><strong>Take ready:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}%` : ''} ${t.lastUploadError ? `(${esc(t.lastUploadError)})` : '(Not turned in yet. Listen, then turn it in or record again.)'}</span>
       <button type="button" class="hw-btn good" id="hw-banner-submit" ${canSub ? '' : 'disabled'}>Turn in this take</button>
     </div>`;
     const btn = $('#hw-banner-submit');
@@ -923,6 +942,7 @@ function hwRenderLatestBanner() {
       hwUploadTake(t.id);
     };
   }
+  addTail();
 }
 
 // ---------- Header chips & View Navigation
@@ -2520,8 +2540,6 @@ function hwMountSightRunner() {
         </div>` : ''}
       </div>
 
-      <div id="hw-latest-banner"></div>
-
       ${!HW_STATE.teacherOpen ? (trueMode ? `
         <div class="hw-study-bar" id="hw-study-bar" hidden>
           <div class="hw-study-left">
@@ -2558,6 +2576,8 @@ function hwMountSightRunner() {
           </div>
         </div>
       `) : ''}
+
+      <div id="hw-latest-banner"></div>
 
       ${HW_STATE.curriculumUnit && HW_STATE.curriculumAdapted && !HW_STATE.teacherOpen && !excerptLocked ? (() => {
         const isChoir = HW_STATE.curriculumUnit.kind === 'choir';
@@ -2848,8 +2868,6 @@ function hwMountScoreRunner() {
         </div>
       </div>` : (HW_STATE.activeAssignment?.instructions?.trim() ? `<div class="hw-card-head">${studentInstr}</div>` : '')}
 
-      <div id="hw-latest-banner"></div>
-
       ${!HW_STATE.teacherOpen ? `<div class="hw-student-bar">
         <div class="hw-student-actions">
           <label class="hw-part-lbl">My part
@@ -2868,6 +2886,8 @@ function hwMountScoreRunner() {
       ${showGuideHp ? `<div class="hw-sp-more-bar">
         <label class="hw-guide-hp"><input type="checkbox" id="hw-sp-hp"> <span>Headphones on (piano guide)</span></label>
       </div>` : ''}` : ''}
+
+      <div id="hw-latest-banner"></div>
 
       <div class="hw-stage hw-stage-score">
         <div class="score-host" id="hw-sp-host"></div>
@@ -2981,7 +3001,6 @@ function hwMountAudioRunner() {
 
   body.innerHTML = `
     <div class="hw-card">
-      <div id="hw-latest-banner"></div>
       <div class="hw-audio-body">
         <div class="hw-audio-prompt">${esc(a.prompt)}</div>
         <div class="hw-wave-box">
@@ -2997,6 +3016,7 @@ function hwMountAudioRunner() {
           <span class="muted small" id="hw-aud-status">Ready.</span>
         </div>
       </div>
+      <div id="hw-latest-banner"></div>
     </div>`;
 
   hwRenderLatestBanner();
@@ -3224,11 +3244,7 @@ function hwRenderTakes() {
   const localItems = list.map(t => ({ at: t.createdAt || 0, html: (() => {
     const srv = t.serverSubmissionId ? serverSubById.get(t.serverSubmissionId) : null;
     const shownOverall = srv?.effectivePct != null ? srv.effectivePct : t.overallPct;
-    let audioUrl = HW_STATE.takeUrls.get(t.id);
-    if (!audioUrl && t.audioBlob instanceof Blob && t.audioBlob.size > 0) {
-      audioUrl = URL.createObjectURL(t.audioBlob);
-      HW_STATE.takeUrls.set(t.id, audioUrl);
-    }
+    const audioUrl = hwTakeAudioUrl(t);
     const when = new Date(t.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     const showJson = isTeacher && HW_STATE.expandedJson.has(t.id);
     const isSubmitted = t.status === 'submitted';

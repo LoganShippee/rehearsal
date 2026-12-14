@@ -420,6 +420,16 @@ body.hw-page .small {
   color: #1e3a8a;
 }
 
+/* Latest take: player + quiet reminder on their own line inside the status box.
+   Text inherits the box color so it stays readable (the box is light in dark mode too). */
+.hw-latest-take {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hw-latest-note { font-size: 13px; }
+
 .hw-pill.submitted {
   background: #15803d;
   color: #ffffff;
