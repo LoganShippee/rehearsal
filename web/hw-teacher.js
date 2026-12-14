@@ -44,13 +44,14 @@
     gbScale: (() => {
       try {
         const n = Number(localStorage.getItem('rehearsal-hwt-gb-scale'));
-        return Number.isFinite(n) && n >= 60 && n <= 130 ? Math.round(n / 10) * 10 : 100;
+        // Only full size or Compact rows now; an older saved bigger size goes back to full size.
+        return Number.isFinite(n) && n >= 60 && n < 100 ? 80 : 100;
       } catch { return 100; }
     })(),
     gbFilter: {
       search: '',
       part: '',
-      status: 'all', // 'all' | 'flagged' | 'missing'
+      status: 'all', // 'all' | 'review' | 'flagged' | 'missing' | 'pastdue'
       assignmentId: '',
     },
     activity: null,
@@ -1852,7 +1853,7 @@
       S_STATE, escHtml, typeLabel, formatDateShort, showToast, renderMain,
       now: Date.now(),
       students: getFilteredGradebookStudents(),
-      reviewQueue: getReviewQueueItems(),
+      reviewQueue: getReviewQueueItems({ unfiltered: true }),
       setScale: n => {
         S_STATE.gbScale = n;
         try { localStorage.setItem('rehearsal-hwt-gb-scale', String(n)); } catch { }

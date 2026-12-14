@@ -43,8 +43,9 @@
   }
 
   // Not turned in, and the due day is over. Used by the "missing" count and the hw-teacher.js filter.
+  // A draft isn't missing: students can't see it yet.
   function isPastDueMissing(cell, asgn, now) {
-    if (turnedIn(cell) || !asgn?.dueAt) return false;
+    if (turnedIn(cell) || !asgn?.dueAt || asgn.published === false) return false;
     const due = Number(asgn.dueAt);
     const t = now || Date.now();
     return t > due && !sameDay(t, due);
@@ -62,6 +63,9 @@
   function describeCell(cell, asgn, ctx) {
     const { now, formatDateShort } = ctx;
     if (!turnedIn(cell)) {
+      if (asgn?.published === false) {
+        return { kind: 'notdue', label: '—', sub: 'draft', title: 'Not assigned yet: students can\'t see this' };
+      }
       if (isPastDueMissing(cell, asgn, now)) {
         return { kind: 'missing', label: 'Missing', sub: `due ${shortDate(asgn.dueAt, now)}`, title: 'Not turned in, and the due date has passed' };
       }
@@ -144,16 +148,20 @@
   function counts(ctx) {
     const gb = ctx.S_STATE.gradebook;
     const asgns = visibleAssignments(ctx);
+    // Counted in students (not cells), because clicking one shows those students.
     let pastdue = 0;
     let flagged = 0;
     for (const st of realStudents(gb)) {
-      for (const a of asgns) {
-        const c = st.cells?.[a.id];
-        if (isPastDueMissing(c, a, ctx.now)) pastdue++;
-        if (c?.hasFlags) flagged++;
-      }
+      if (asgns.some(a => isPastDueMissing(st.cells?.[a.id], a, ctx.now))) pastdue++;
+      if (asgns.some(a => st.cells?.[a.id]?.hasFlags)) flagged++;
     }
-    return { review: ctx.reviewQueue.length, pastdue, flagged };
+    return { review: needsQueue(ctx).length, pastdue, flagged };
+  }
+
+  // Takes waiting for a score, whole class (search and Part don't hide any), in the assignments on show.
+  function needsQueue(ctx) {
+    const ids = new Set(visibleAssignments(ctx).map(a => a.id));
+    return ctx.reviewQueue.filter(q => ids.has(q.assignmentId));
   }
 
   function visibleAssignments(ctx) {
@@ -181,7 +189,7 @@
           ${chips || '<span class="muted">Nothing right now. Every take is graded.</span>'}
           ${status !== 'all' ? `<span class="hwgb-showing small">Showing: ${escHtml(STATUS_LABELS[status] || status)} <button type="button" class="btn small" data-hwt="gbx-needs" data-val="all">Show everyone</button></span>` : ''}
         </div>
-        ${n.review ? `<button type="button" class="btn primary hwt-review-btn" data-hwt="gb-start-review">Start grading (${n.review})</button>` : ''}
+        ${n.review ? `<button type="button" class="btn primary hwt-review-btn" data-hwt="gbx-start">Start grading (${n.review})</button>` : ''}
       </div>`;
   }
 
@@ -230,7 +238,7 @@
       </div>` : '';
     return `
       ${back}
-      ${needsHTML(ctx)}
+      ${(gb.assignments || []).length ? needsHTML(ctx) : ''}
       ${toolbarHTML(ctx)}
       <div id="hwt-gb-table-wrap" class="hwt-gb-wrap hwgb-wrap" style="--hwt-gb-s:${(S_STATE.gbScale || 100) / 100}">
         ${tableHTML(ctx)}
@@ -313,8 +321,11 @@
         ctx.setScale(btn.checked ? 80 : 100);
         return;
       }
+      case 'gbx-start':
       case 'gbx-grade-asgn': {
-        const items = ctx.reviewQueue.filter(q => q.assignmentId === btn.dataset.id);
+        const items = name === 'gbx-start'
+          ? needsQueue(ctx)
+          : ctx.reviewQueue.filter(q => q.assignmentId === btn.dataset.id);
         if (!items.length) { ctx.showToast('Nothing left to grade.'); return; }
         await ctx.openQueue(items);
         return;
