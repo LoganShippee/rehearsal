@@ -247,6 +247,11 @@ for (const bid of ['euph', 'tuba']) {
   const svg5 = BF.renderFingeringSVG('bassguitar', ['B0'], { strings: 5 });
   check(svg4.startsWith('<svg') && svg4.includes('4-String Bass') && svg4.includes('#15803d') && svg4.includes('stroke-dasharray="4 3"'), 'Bass guitar 4-string fretboard SVG + showDiff');
   check(svg5.startsWith('<svg') && svg5.includes('5-String Bass') && BF.keyLegendFor('bassguitar', { strings: 5 }).length === BF.keyLegendFor('bassguitar', { strings: 4 }).length + 1, 'Bass guitar 5-string fretboard SVG + legend');
+  // Octave selector & ascendingUnique checks
+  const clarOcts = BF.octavesFor('clarinet', 'Bb', 'major', 'oct1');
+  check(clarOcts.length >= 2 && clarOcts.some(o => o.shift === 0), 'octavesFor returns multiple playable octaves for Clarinet Concert Bb');
+  const asc8 = BF.ascendingUnique(BF.scaleFor('clarinet', 'Bb', 'major', 'oct1'));
+  check(asc8.length === 8 && asc8[7].writtenMidi === asc8[0].writtenMidi + 12, 'ascendingUnique returns 8 ascending notes (1 -> 8) without descending duplicates');
 }
 
 // 4. Helper APIs, SVGs

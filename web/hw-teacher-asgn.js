@@ -13,11 +13,11 @@
       const late = a.dueAt && Number(a.dueAt) < Date.now();
       return { rank: 1, cls: late ? 'lo' : 'none', label: late ? 'Missing' : 'Not turned in', open: false };
     }
-    if (c.cellNeedsReview(cell)) return { rank: 0, cls: 'sub', label: 'Needs grading', open: true };
     if (cell.score != null) {
       const n = num(cell.score);
       return { rank: 2, cls: n >= 85 ? 'hi' : (n >= 65 ? 'mid' : 'lo'), label: `${n}%`, open: true };
     }
+    if (c.cellNeedsReview(cell)) return { rank: 0, cls: 'sub', label: 'Needs grading', open: true };
     return { rank: 2, cls: 'sub', label: 'Submitted', open: true };
   }
 

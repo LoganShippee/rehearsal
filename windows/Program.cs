@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
@@ -14,6 +15,12 @@ internal static class Program
     private static Task<CoreWebView2Environment>? _webEnvTask;
     private static System.Threading.Timer? _updateTimer;
     private static Control? _uiSync;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint esFlags);
+    private const uint ES_CONTINUOUS = 0x80000000;
+    private const uint ES_SYSTEM_REQUIRED = 0x00000001;
+    private const uint ES_DISPLAY_REQUIRED = 0x00000002;
 
     [STAThread]
     private static void Main()
@@ -47,9 +54,18 @@ internal static class Program
             TimeSpan.FromSeconds(8),
             TimeSpan.FromHours(4));
 
-        Application.Run();
-        _updateTimer?.Dispose();
-        Server.Stop();
+        // Keep the display awake like a fullscreen presentation while Rehearsal is open.
+        try { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); } catch { }
+        try
+        {
+            Application.Run();
+        }
+        finally
+        {
+            try { SetThreadExecutionState(ES_CONTINUOUS); } catch { }
+            _updateTimer?.Dispose();
+            Server.Stop();
+        }
     }
 
     public static Task<CoreWebView2Environment> GetWebEnvAsync()

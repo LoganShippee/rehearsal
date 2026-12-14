@@ -117,7 +117,12 @@
         </div>
         <label class="wsr-check"><input type="checkbox" name="published" ${w.published ? 'checked' : ''}> Students can see it</label>
         <div class="wsr-hint" data-wsr-hint></div>
-        <div class="wsr-tools"><button type="submit" class="btn primary" ${c.writable ? '' : 'disabled'}>Save</button><button type="button" class="btn" data-wsr="results" data-id="${e(id)}">Cancel</button><span class="wsr-msg" role="status"></span></div>
+        <div class="wsr-tools">
+          <button type="submit" class="btn primary" ${c.writable ? '' : 'disabled'}>Save</button>
+          <button type="button" class="btn" data-wsr-reopen ${c.writable ? '' : 'disabled'} title="Allow students to complete or retry this worksheet even after answers were shown or the due date passed">Reopen for students</button>
+          <button type="button" class="btn" data-wsr="results" data-id="${e(id)}">Cancel</button>
+          <span class="wsr-msg" role="status"></span>
+        </div>
       </form>`;
     const f = m.body.querySelector('[data-wsr-form]');
     const read = () => ({
@@ -132,12 +137,31 @@
       el.innerHTML = `<div class="muted small">${e(h.words)}</div>` + h.warn.map(x => `<div class="wsr-warn">${e(x)}</div>`).join('');
     };
     f.oninput = f.onchange = hint; hint();
+    const reopenBtn = m.body.querySelector('[data-wsr-reopen]');
+    if (reopenBtn) {
+      reopenBtn.onclick = () => {
+        f.latePolicy.value = 'accept';
+        f.showAnswers.value = 'after_try';
+        f.published.checked = true;
+        if (f.maxAttempts.value !== '' && Number(f.maxAttempts.value) < 3) f.maxAttempts.value = '';
+        hint();
+        const out = m.body.querySelector('.wsr-msg');
+        if (out) out.textContent = 'Ready to reopen — click Save to apply.';
+      };
+    }
     f.onsubmit = async ev => {
       ev.preventDefault();
       const out = m.body.querySelector('.wsr-msg'), v = read();
       if (!v.title) { out.textContent = 'Give the worksheet a name.'; return; }
       out.textContent = 'Saving…';
-      const r = await c.api.updateWorksheet(id, v);
+      let r = await c.api.updateWorksheet(id, v);
+      if (!r?.ok && r?.code === 'TRIES_LOCKED') {
+        if (!confirm('Some students already used every try and saw the answers. Raise tries anyway so students can keep working on this worksheet?')) {
+          out.textContent = '';
+          return;
+        }
+        r = await c.api.updateWorksheet(id, { ...v, allowAfterAnswers: true });
+      }
       if (!r?.ok) { out.textContent = r?.error || 'Could not save.'; return; }
       c.showToast('Worksheet settings saved.');
       await c.reload();

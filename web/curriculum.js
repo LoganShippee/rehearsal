@@ -520,33 +520,40 @@ window.CURRICULUM = (() => {
     };
   }
 
-  // Larger, high-contrast SVG fingering chart cards shared by Teacher preview and Student runner.
-  function renderFingeringChartHTML(ad, pitches, escFn) {
+  // Clean, interactive SVG fingering chart cards shared by Teacher preview and Student runner.
+  // Matches the Scale Board: ascending-only notes, letter above diagram, click-to-hear data attrs.
+  function renderFingeringChartHTML(ad, pitches, escFn, opts = {}) {
     if (!ad || ad.kind !== 'band' || typeof BAND_FING === 'undefined' || !BAND_FING.BY_ID?.[ad.partId]) return '';
     const esc = escFn || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const showLabels = !!opts?.labels;
     try {
-      const seq = BAND_FING.scaleFor(ad.partId, ad.concertKey || 'Bb', ad.scale || 'major', 'oct1');
+      const pat = opts?.pattern || 'oct1';
+      const seq = BAND_FING.scaleFor(ad.partId, ad.concertKey || 'Bb', ad.scale || 'major', pat);
+      const asc = BAND_FING.ascendingUnique ? BAND_FING.ascendingUnique(seq) : seq;
       const usedDegs = Array.isArray(pitches) && pitches.length
         ? new Set(pitches.map(p => ((p % 7) + 7) % 7 + 1))
         : null;
       const seen = new Set();
       const cards = [];
-      for (const item of seq) {
+      for (const item of asc) {
         if (!item?.entry || seen.has(item.note)) continue;
         if (usedDegs && usedDegs.size && !usedDegs.has(item.degree) && item.degree !== 8) continue;
         seen.add(item.note);
         const svg = BAND_FING.renderFingeringSVG(ad.partId, item.entry.keys, {
           size: 'md',
-          labels: true,
+          labels: showLabels,
           stick: item.entry.stick || '',
         });
         if (!svg) continue;
-        const lbl = BAND_FING.prettyNote(item.note) + (item.entry.stick ? ` (${item.entry.stick})` : '');
-        cards.push(`<div class="cur-fing-card"><div class="cur-fing-svg">${svg}</div><div class="cur-fing-note">${esc(lbl)}</div></div>`);
-        if (cards.length >= 8) break;
+        const noteShort = BAND_FING.prettyNote(item.note).replace(/-?\d+$/, '');
+        const lbl = noteShort + (item.entry.stick ? ` (${item.entry.stick})` : '');
+        cards.push(`<button type="button" class="cur-fing-card" data-cur-fing-midi="${item.soundingMidi}" data-cur-fing-inst="${esc(ad.partId)}" title="Click to hear ${esc(noteShort)}"><span class="cur-fing-note">${esc(lbl)}</span><span class="cur-fing-svg">${svg}</span></button>`);
+        if (cards.length >= 15) break;
       }
       if (!cards.length) return '';
-      return `<div class="cur-fing-grid">${cards.join('')}</div>`;
+      const isWide = ad.partId === 'bells' || ad.partId === 'bassguitar';
+      const isCompact = !isWide && cards.length > 8;
+      return `<div class="cur-fing-grid${isWide ? ' wide' : ''}${isCompact ? ' compact' : ''}">${cards.join('')}</div>`;
     } catch {
       return '';
     }

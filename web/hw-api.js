@@ -1084,6 +1084,28 @@
       };
     },
 
+    async unsubmitSubmission(submissionId) {
+      if (!isDemoMode()) {
+        return liveFetch(`/api/submissions/${encodeURIComponent(submissionId)}/unsubmit`, { method: 'POST' });
+      }
+      const db = loadDemoDb();
+      const auth = demoAuthStudent(db);
+      if (!auth) return demoErr(401, 'UNAUTHORIZED', 'Please sign in first.');
+      const idx = db.submissions.findIndex(s => s.id === submissionId && s.studentId === auth.stu.id);
+      if (idx < 0) return demoErr(404, 'SUBMISSION_NOT_FOUND', 'Submission not found.');
+      const sub = db.submissions[idx];
+      const asgn = db.assignments.find(a => a.id === sub.assignmentId);
+      if (asgn?.mode === 'true_sight_read') {
+        return demoErr(409, 'CANNOT_UNSUBMIT', 'True Sight-Reading tests cannot be unsubmitted.');
+      }
+      if (sub.teacherOverridePct != null || (sub.teacherComment && String(sub.teacherComment).trim() !== '')) {
+        return demoErr(409, 'ALREADY_GRADED', 'Your teacher has already graded or commented on this take.');
+      }
+      db.submissions.splice(idx, 1);
+      saveDemoDb();
+      return { ok: true, unsubmitted: true, submissionId };
+    },
+
     async downloadScoreBlob(assignmentId) {
       if (!isDemoMode()) {
         return liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/score`, {

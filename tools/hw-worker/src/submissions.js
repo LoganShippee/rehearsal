@@ -932,6 +932,37 @@ export async function handleDeleteSubmission(request, env, auth, submissionId) {
   return jsonResponse({ ok: true, deleted: true, submissionId: sub.id }, 200, request, env);
 }
 
+// ---------- POST /api/submissions/:id/unsubmit (student withdraws their own ungraded take)
+export async function handleUnsubmitSubmission(request, env, auth, submissionId) {
+  const student = auth.student;
+  const writable = await assertClassTeacherWritable(student.class_id, request, env);
+  if (writable.error) return writable.error;
+
+  const sub = await env.DB.prepare(
+    `SELECT s.id, s.assignment_id, s.student_id, s.class_id, s.audio_r2_key,
+            s.teacher_override_pct, s.teacher_comment,
+            a.mode, a.published, a.archived_at
+     FROM submissions s
+     JOIN assignments a ON a.id = s.assignment_id
+     WHERE s.id = ? AND s.student_id = ? AND s.class_id = ?`
+  ).bind(submissionId, student.student_id, student.class_id).first();
+  if (!sub) return errResponse('Submission not found.', 404, 'SUBMISSION_NOT_FOUND', request, env);
+
+  if (sub.mode === 'true_sight_read') {
+    return errResponse('True Sight-Reading tests cannot be unsubmitted.', 409, 'CANNOT_UNSUBMIT', request, env);
+  }
+  if (!sub.published || sub.archived_at) {
+    return errResponse('This assignment is closed and cannot be unsubmitted.', 409, 'ASSIGNMENT_CLOSED', request, env);
+  }
+  if (sub.teacher_override_pct != null || (sub.teacher_comment && String(sub.teacher_comment).trim() !== '')) {
+    return errResponse('Your teacher has already graded or commented on this take.', 409, 'ALREADY_GRADED', request, env);
+  }
+
+  await bestEffortDeleteR2Key(env, sub.audio_r2_key);
+  await env.DB.prepare('DELETE FROM submissions WHERE id = ? AND student_id = ?').bind(sub.id, student.student_id).run();
+  return jsonResponse({ ok: true, unsubmitted: true, submissionId: sub.id }, 200, request, env);
+}
+
 // ---------- GET /api/classes/:classId/gradebook.csv (allowed in read-only mode)
 export async function handleExportGradebookCsv(request, env, auth, classId) {
   const { cls, error: clsErr } = await requireOwnedClass(request, env, classId, auth.teacher.id);

@@ -470,7 +470,8 @@ function hwStartParallelRecorder(stream) {
   try {
     const mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 });
     mr.ondataavailable = e => { if (e.data && e.data.size > 0) HW_GRADE_CAP.chunks.push(e.data); };
-    mr.start(250); HW_GRADE_CAP.mr = mr;
+    // No timeslice: avoids 4x/sec encoder-flush stalls that stutter metronome/playback on school laptops.
+    mr.start(); HW_GRADE_CAP.mr = mr;
   } catch { HW_GRADE_CAP.mr = null; }
 }
 function hwAbortParallelRecorder() {
@@ -917,7 +918,10 @@ function hwRenderLatestBanner() {
       <button type="button" class="hw-btn good" id="hw-banner-submit" ${canSub ? '' : 'disabled'}>Turn in this take</button>
     </div>`;
     const btn = $('#hw-banner-submit');
-    if (btn) btn.onclick = () => hwUploadTake(t.id);
+    if (btn) btn.onclick = () => {
+      if (!confirm('Turn in this take to your teacher?')) return;
+      hwUploadTake(t.id);
+    };
   }
 }
 
@@ -1651,7 +1655,18 @@ function hwOpenPracticeIframe(title, frameId, src, allow, activityTool = '') {
   }
   if (activityTool) hwActivityStart(activityTool, '');
 }
-const hwOpenBandScales = () => hwOpenPracticeIframe('Scales & fingerings', 'hw-band-frame', 'band-scales.html', 'autoplay', 'band_scales');
+function hwOpenBandScales(opts = null) {
+  const qs = new URLSearchParams();
+  qs.set('student', '1');
+  const partStr = opts?.inst || (typeof CURRICULUM?.matchBandPart === 'function' && HW_STATE.session?.student?.part
+    ? CURRICULUM.matchBandPart(HW_STATE.session.student.part)?.id
+    : '');
+  if (partStr) qs.set('inst', partStr);
+  if (opts?.key) qs.set('key', opts.key);
+  if (opts?.mode) qs.set('mode', opts.mode);
+  if (opts?.pattern) qs.set('pattern', opts.pattern);
+  hwOpenPracticeIframe('Scales & fingerings', 'hw-band-frame', `band-scales.html?${qs.toString()}`, 'autoplay', 'band_scales');
+}
 const hwOpenVocabGames = () => hwOpenPracticeIframe('Vocab games', 'hw-vocab-frame', 'vocab-games.html', 'autoplay', 'vocab_games');
 
 function hwOpenSolfegeRocket() {
@@ -2416,9 +2431,18 @@ function hwCurriculumReminderHTML(curUnit, adapted, st) {
   if (!curUnit || !adapted) return '';
   const bits = [];
   if (adapted.kind === 'band' && typeof CURRICULUM?.renderFingeringChartHTML === 'function') {
-    const chartHTML = CURRICULUM.renderFingeringChartHTML(adapted, st?.ex?.solfege?.pitches, esc);
+    const chartHTML = CURRICULUM.renderFingeringChartHTML(adapted, st?.ex?.solfege?.pitches, esc, { labels: false });
     if (chartHTML) {
-      bits.push(`<div><div class="cur-rem-lbl">Fingering chart — ${esc(adapted.partLabel)} (${esc(CURRICULUM.prettyKey(adapted.writtenKey, adapted.scale || 'major'))}):</div>${chartHTML}</div>`);
+      bits.push(`<div>
+        <div class="cur-rem-top">
+          <div class="cur-rem-lbl">${esc(adapted.partLabel)} &middot; ${esc(CURRICULUM.prettyKey(adapted.writtenKey, adapted.scale || 'major'))} <span style="font-weight:500;color:var(--muted,#5a6578)">&mdash; click any note to hear it</span></div>
+          <div class="cur-rem-tools">
+            <label><input type="checkbox" id="hw-cur-fing-labels"> Show key labels</label>
+            <button type="button" class="cur-rem-link" id="hw-cur-open-scales">Open full fingering chart &rarr;</button>
+          </div>
+        </div>
+        <div id="hw-cur-fing-wrap">${chartHTML}</div>
+      </div>`);
     }
   } else if (adapted.kind === 'perc') {
     const levels = typeof PERC_LESSONS?.tempoLevels === 'function' ? PERC_LESSONS.tempoLevels(adapted.percId) : [];
@@ -2615,6 +2639,35 @@ function hwMountSightRunner() {
   if ($('#hw-pitch-chord')) $('#hw-pitch-chord').onclick = () => hwPlayTonicChord(st);
   if ($('#hw-pitch-scale')) $('#hw-pitch-scale').onclick = () => hwPlayScale(st);
   if ($('#hw-tempo-pulse')) $('#hw-tempo-pulse').onclick = () => hwPlayTempoPulse(tempoNow);
+
+  const fingWrap = $('#hw-cur-fing-wrap');
+  if (fingWrap) {
+    const bindFingClicks = () => {
+      fingWrap.querySelectorAll('.cur-fing-card[data-cur-fing-midi]').forEach(btn => {
+        btn.onclick = () => {
+          const midi = Number(btn.dataset.curFingMidi);
+          const instId = btn.dataset.curFingInst || '';
+          fingWrap.querySelectorAll('.cur-fing-card.playing').forEach(b => b.classList.remove('playing'));
+          btn.classList.add('playing');
+          setTimeout(() => btn.classList.remove('playing'), 650);
+          if (window.BAND_AUDIO?.playNote) window.BAND_AUDIO.playNote(midi, { dur: 0.72, inst: instId, gain: 0.8, mono: true });
+          else if (typeof toolPlayNote === 'function') toolPlayNote(midi, 0.72, 0.75, 'piano');
+        };
+      });
+    };
+    bindFingClicks();
+    const lblChk = $('#hw-cur-fing-labels');
+    if (lblChk && adapted) {
+      lblChk.onchange = () => {
+        fingWrap.innerHTML = CURRICULUM.renderFingeringChartHTML(adapted, st?.ex?.solfege?.pitches, esc, { labels: !!lblChk.checked });
+        bindFingClicks();
+      };
+    }
+    const openScalesBtn = $('#hw-cur-open-scales');
+    if (openScalesBtn && adapted) {
+      openScalesBtn.onclick = () => hwOpenBandScales({ inst: adapted.partId, key: adapted.concertKey || 'Bb', mode: adapted.scale || 'major' });
+    }
+  }
 
   if ($('#hw-sr-hear')) $('#hw-sr-hear').onclick = () => host.querySelector('[data-sr="play"]')?.click();
   if ($('#hw-sr-record')) {
@@ -2984,7 +3037,8 @@ async function hwStartAudioOnly() {
       try {
         const mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 });
         mr.ondataavailable = e => { if (e.data && e.data.size > 0) a.chunks.push(e.data); };
-        mr.start(250); a.mr = mr;
+        // No timeslice: avoids periodic main-thread Blob flushes that cause audio stutter while recording.
+        mr.start(); a.mr = mr;
       } catch { a.mr = null; }
     }
     if (!a.mr && typeof c.createScriptProcessor === 'function') {
@@ -2996,15 +3050,23 @@ async function hwStartAudioOnly() {
 
     a.startedAt = performance.now();
     if (statusEl) statusEl.textContent = 'Recording…';
+    let lastSecStr = '';
     a.timer = setInterval(() => {
       if (!a.recording) return;
-      if (timeEl) timeEl.innerHTML = `<span class="hw-rec-dot"></span>${hwFmtTime((performance.now() - a.startedAt) / 1000)}`;
-    }, 200);
+      const nextStr = hwFmtTime((performance.now() - a.startedAt) / 1000);
+      if (timeEl && nextStr !== lastSecStr) {
+        lastSecStr = nextStr;
+        timeEl.innerHTML = `<span class="hw-rec-dot"></span>${nextStr}`;
+      }
+    }, 250);
 
     const buf = new Uint8Array(analyser.fftSize), ctx2d = canvas ? canvas.getContext('2d') : null;
-    const drawWave = () => {
+    let lastDrawAt = 0;
+    const drawWave = (ts) => {
       if (!a.recording || !a.analyser) return;
       a.raf = requestAnimationFrame(drawWave);
+      if (ts && ts - lastDrawAt < 50) return; // ~20fps keeps Chromebook audio thread smooth
+      lastDrawAt = ts || performance.now();
       a.analyser.getByteTimeDomainData(buf);
       let sumSq = 0;
       for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sumSq += v * v; }
@@ -3014,11 +3076,11 @@ async function hwStartAudioOnly() {
         ctx2d.fillStyle = '#0f172a'; ctx2d.fillRect(0, 0, W, H);
         ctx2d.strokeStyle = '#38bdf8'; ctx2d.lineWidth = 2.5; ctx2d.beginPath();
         const step = W / buf.length;
-        for (let i = 0; i < buf.length; i++) { const y = (buf[i] / 255) * H; if (i === 0) ctx2d.moveTo(0, y); else ctx2d.lineTo(i * step, y); }
+        for (let i = 0; i < buf.length; i += 2) { const y = (buf[i] / 255) * H; if (i === 0) ctx2d.moveTo(0, y); else ctx2d.lineTo(i * step, y); }
         ctx2d.stroke();
       }
     };
-    drawWave();
+    drawWave(0);
   } catch (err) {
     hwCleanupAudioOnly();
     if (btn) { btn.textContent = 'Start recording'; btn.classList.remove('danger'); btn.classList.add('primary'); }
@@ -3175,6 +3237,7 @@ function hwRenderTakes() {
     const eff = s.effectivePct != null ? s.effectivePct : s.overallPct;
     const when = s.submittedAt ? new Date(s.submittedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     const cachedAudio = HW_STATE.serverAudioUrls.get(s.id);
+    const canUnsubmitRemote = !isPreview && !HW_STATE.srTrueMode && !s.teacherComment && s.teacherOverridePct == null;
     return `<div class="hw-take-item" data-srv-sub="${esc(s.id)}">
       <div class="hw-take-top">
         <div><strong>Try ${Number(s.attemptNum || 1)}</strong> ${when ? `<span class="muted small">· ${esc(when)}</span>` : ''}</div>
@@ -3184,7 +3247,11 @@ function hwRenderTakes() {
         </div>
       </div>
       ${s.teacherComment ? `<div class="hw-teacher-feedback"><strong>Teacher comment:</strong> ${esc(s.teacherComment)}</div>` : ''}
-      ${cachedAudio ? `<audio class="hw-take-audio" controls preload="metadata" src="${cachedAudio}"></audio>` : (s.audioAvailable ? `<div><button type="button" class="hw-btn" data-hw-load-audio="${esc(s.id)}">Listen</button></div>` : '')}
+      ${cachedAudio ? `<audio class="hw-take-audio" controls preload="metadata" src="${cachedAudio}"></audio>` : ''}
+      <div class="row">
+        ${!cachedAudio && s.audioAvailable ? `<button type="button" class="hw-btn" data-hw-load-audio="${esc(s.id)}">Listen</button>` : ''}
+        ${canUnsubmitRemote ? `<button type="button" class="hw-btn" data-hw-unsubmit="${esc(s.id)}" style="margin-left:auto">Unsubmit</button>` : ''}
+      </div>
     </div>`;
   }).join('');
 
@@ -3235,13 +3302,16 @@ function hwRenderTakes() {
         ${isPreview
           ? `<span class="hw-pill preview">Sandbox Only · Not Sent to Gradebook</span>`
           : (isQueued
-            ? `<button class="hw-btn primary" data-hw-submit="${esc(t.id)}">Retry upload</button>`
+            ? `<button type="button" class="hw-btn primary" data-hw-submit="${esc(t.id)}">Retry upload</button>`
             : (!isSubmitted && !isUploading
-              ? `<button class="hw-btn good" data-hw-submit="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>`
+              ? `<button type="button" class="hw-btn good" data-hw-submit="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>`
               : ''))}
-        ${(!isSubmitted || isTeacher || isPreview) && !isUploading ? `<button class="hw-btn" data-hw-del="${esc(t.id)}">Delete</button>` : ''}
-        ${isTeacher ? `<button class="hw-btn" data-hw-json="${esc(t.id)}">${showJson ? 'Hide' : 'Inspect'} Submission JSON</button>` : ''}
+        ${isSubmitted && !isPreview && !HW_STATE.srTrueMode && t.serverSubmissionId && !srv?.teacherComment && srv?.teacherOverridePct == null
+          ? `<button type="button" class="hw-btn" data-hw-unsubmit="${esc(t.serverSubmissionId)}" data-local-take="${esc(t.id)}">Unsubmit</button>`
+          : ''}
+        ${isTeacher ? `<button type="button" class="hw-btn" data-hw-json="${esc(t.id)}">${showJson ? 'Hide' : 'Inspect'} Submission JSON</button>` : ''}
         ${(isTeacher || isPreview) && audioUrl ? `<a class="hw-btn" href="${audioUrl}" download="${esc(t.id)}.${(t.audioMime || '').includes('mp4') ? 'm4a' : (t.audioMime || '').includes('wav') ? 'wav' : 'webm'}">Download Audio</a>` : ''}
+        ${(!isSubmitted || isTeacher || isPreview) && !isUploading ? `<button type="button" class="hw-btn" data-hw-del="${esc(t.id)}" style="margin-left:auto">Delete</button>` : ''}
       </div>
       ${showJson ? `<pre class="hw-json-pre">${esc(JSON.stringify(packetPreview, null, 2))}</pre>` : ''}
     </div>`;
@@ -3261,7 +3331,50 @@ function hwRenderTakes() {
       }
     };
   });
-  host.querySelectorAll('[data-hw-submit]').forEach(b => { b.onclick = () => hwUploadTake(b.dataset.hwSubmit); });
+  host.querySelectorAll('[data-hw-submit]').forEach(b => {
+    b.onclick = () => {
+      const id = b.dataset.hwSubmit;
+      const take = HW_STATE.takes.find(t => t.id === id);
+      if (take && take.uploadState !== 'queued_offline') {
+        if (!confirm('Turn in this take to your teacher?')) return;
+      }
+      hwUploadTake(id);
+    };
+  });
+  host.querySelectorAll('[data-hw-unsubmit]').forEach(b => {
+    b.onclick = async () => {
+      const subId = b.dataset.hwUnsubmit;
+      const localId = b.dataset.localTake || '';
+      if (!subId) return;
+      if (!confirm('Unsubmit this take? It will be removed from your teacher’s gradebook so you can record again or turn in a different take.')) return;
+      b.disabled = true;
+      b.textContent = 'Unsubmitting…';
+      const r = await HW_API.unsubmitSubmission(subId);
+      if (!r?.ok) {
+        b.disabled = false;
+        b.textContent = 'Unsubmit';
+        toast(r?.error || 'Could not unsubmit this take.');
+        return;
+      }
+      const localTake = (localId && HW_STATE.takes.find(t => t.id === localId))
+        || HW_STATE.takes.find(t => t.serverSubmissionId === subId);
+      if (localTake) {
+        localTake.status = 'draft';
+        localTake.uploadState = 'local';
+        localTake.serverSubmissionId = null;
+        localTake.submittedAt = null;
+        await hwIdbPut(localTake);
+      }
+      await hwRefreshAssignments();
+      if (HW_STATE.activeAssignment?.id) {
+        const fresh = await HW_API.getAssignment(HW_STATE.activeAssignment.id);
+        if (fresh?.ok && fresh.assignment) HW_STATE.activeAssignment = fresh.assignment;
+        hwRenderRunnerHeaderBar();
+      }
+      await hwRefreshTakes();
+      toast('Take unsubmitted.');
+    };
+  });
   host.querySelectorAll('[data-hw-json]').forEach(b => {
     b.onclick = () => {
       const id = b.dataset.hwJson;

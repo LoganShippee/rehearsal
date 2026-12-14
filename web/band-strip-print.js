@@ -44,21 +44,16 @@
     return L;
   }
 
-  // When the teacher enlarges the fingering grid (A+ or corner drag) or narrows its width,
-  // reduce columns so each card (staff + note + diagram) actually grows and wraps onto more rows
-  // instead of getting squeezed inside the same narrow column track.
+  // A+ (step > 0) reduces columns so each card box + diagram grows noticeably larger;
+  // A− (step < 0) adds columns so everything shrinks to fit more across.
   function gridColsFor(s, L, baseCols) {
     const step = Number(L.fs?.grid || 0);
     const wPct = (L.w?.grid && L.w.grid < 100) ? L.w.grid : 100;
-    let c = baseCols;
-    if (step > 0) {
-      const div = step === 1 ? 1.25 : step === 2 ? 1.55 : 1.95;
-      c = Math.max(2, Math.round(c / div));
-    }
+    let c = baseCols - step;
     if (wPct < 98) {
-      c = Math.max(2, Math.round(c * (wPct / 100)));
+      c = Math.max(1, Math.round(c * (wPct / 100)));
     }
-    return clamp(c, 2, 8);
+    return clamp(c, 1, 8);
   }
   function wsNote(name) {
     const m = /^([A-G])(#{1,2}|b{1,2})?(-?\d+)$/.exec(String(name || '').replace(/♯/g, '#').replace(/♭/g, 'b'));
@@ -104,13 +99,15 @@
     if (hasCustom) more += btn('reset-one', 'Reset size');
     if (!isHead && !isText(k)) more += btn('add-text', 'Add text above');
     const moveBtns = isHead ? '' : btn('up', '↑', at > 0, 'Move earlier') + btn('down', '↓', at < count - 1, 'Move later');
+    // Only text/heading/keyChart blocks use A+/A−; staff fills full width and grid is sized via Columns / Fit on 1 page.
+    const sizeBtns = (k === 'staff' || k === 'grid') ? '' :
+      btn('smaller', 'A−', STEP[step - 1] !== undefined, 'Smaller') +
+      btn('bigger', 'A+', STEP[step + 1] !== undefined, 'Bigger');
     return `<span class="wsp-tools">` +
       moveBtns +
-      btn('smaller', 'A−', STEP[step - 1] !== undefined, 'Smaller') +
-      btn('bigger', 'A+', STEP[step + 1] !== undefined, 'Bigger') +
-      btn('more', '⋯', true, 'More choices') +
-      `<span class="wsp-more" hidden>${more}</span>` +
-      btn('remove', '×', true, 'Delete this section') + `</span>`;
+      sizeBtns +
+      (k === 'grid' ? '' : btn('more', '⋯', true, 'More choices') + `<span class="wsp-more" hidden>${more}</span>`) +
+      (k === 'grid' ? '' : btn('remove', '×', true, 'Delete this section')) + `</span>`;
   }
 
   function blockStyle(L, k) {
@@ -176,15 +173,24 @@
         return wrap(k, at, '<div class="wsp-staff bs-strip-staff"></div>');
       }
       if (k === 'grid') {
-        const cells = notes.map((n, i) => `
-          <div class="bs-strip-cell">
-            <div class="bs-strip-nstaff" data-i="${i}"></div>
-            <div class="bs-strip-note">${h.esc(bf.prettyNote(n.note).replace(/-?\d+$/, ''))}</div>
-            ${h.renderFingeringSafe(s, s.instId, n.norm.keys, { size: 'md', labels: false })}
-            ${o.keyText ? `<div class="bs-strip-keys">${h.esc(h.formatKeysLabel(s.instId, n.norm.keys))}</div>` : ''}
-            ${o.tips && (n.norm.cue || n.norm.tendency) ? `<div class="bs-strip-tip">${h.esc(n.norm.cue || n.norm.tendency)}</div>` : ''}
-          </div>`).join('');
-        return wrap(k, at, `<div class="bs-strip-grid" style="grid-template-columns:repeat(${clamp(Number(o.cols) || 5, 2, 8)}, minmax(0, 1fr))">${cells}</div>`);
+        const ascNotes = bf.ascendingUnique ? bf.ascendingUnique(notes) : notes;
+        const maxPerRow = (s.instId === 'bells' || s.instId === 'bassguitar') ? 2 : 4;
+        const autoCols = ascNotes.length <= maxPerRow ? ascNotes.length : maxPerRow;
+        const cols = clamp(Number(o.cols) || autoCols, 2, 8);
+        const cells = ascNotes.map((n, i) => {
+          const alt0 = o.alts && n.norm.alts && n.norm.alts[0];
+          const altText = alt0 ? (alt0.label || h.formatKeysLabel(s.instId, alt0.keys)) : '';
+          return `
+          <div class="bs-strip-cell" style="border:none;border-bottom:1px solid #cbd5e1;border-radius:0;padding:2px 2px 4px">
+            ${o.noteStaff !== false ? `<div class="bs-strip-nstaff" data-i="${i}"></div>` : ''}
+            <div class="bs-strip-note" style="color:#000000;font-weight:800">${h.esc(bf.prettyNote(n.note).replace(/-?\d+$/, ''))}</div>
+            ${h.renderFingeringSafe(s, s.instId, n.norm.keys, { size: 'md', labels: false, print: true })}
+            ${altText ? `<div class="bs-strip-alt">Alt: ${h.esc(altText)}</div>` : ''}
+            ${o.keyText ? `<div class="bs-strip-keys" style="color:#000000">${h.esc(h.formatKeysLabel(s.instId, n.norm.keys))}</div>` : ''}
+            ${o.tips && (n.norm.cue || n.norm.tendency) ? `<div class="bs-strip-tip" style="color:#000000">${h.esc(n.norm.cue || n.norm.tendency)}</div>` : ''}
+          </div>`;
+        }).join('');
+        return wrap(k, at, `<div class="bs-strip-grid" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr));gap:6px 4px">${cells}</div>`);
       }
       if (k === 'keyChart') {
         return wrap(k, at, keyChartInnerHTML(s, L, edit, h));
@@ -197,13 +203,16 @@
     }).join('');
 
     const modeName = bf.scaleLabel ? bf.scaleLabel(s.mode) : (s.mode === 'minor' ? 'Minor' : 'Major');
+    const showEnh = s.prefs ? !!s.prefs.showEnharmonicKeys : true;
+    const wKeyLbl = h.keyDisplay ? h.keyDisplay(bf, wk.written, showEnh) : bf.prettyKey(wk.written);
+    const cKeyLbl = h.keyDisplay ? h.keyDisplay(bf, s.concertKey, showEnh) : bf.prettyKey(s.concertKey);
     const headInner = `<div class="wsp-head">
-        <h1>${h.esc(inst.name)} — Written ${h.esc(bf.prettyKey(wk.written))} ${h.esc(modeName)} <small>${h.esc(pattern)} · Concert ${h.esc(bf.prettyKey(s.concertKey))}</small></h1>
+        <h1>${h.esc(inst.name)} — Written ${h.esc(wKeyLbl)} ${h.esc(modeName)} <small>${h.esc(pattern)} · Concert ${h.esc(cKeyLbl)}</small></h1>
         ${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
       </div>`;
     const headHTML = L.hidden?.head ? '' : `<div class="bs-sp-block bs-sp-head${edit ? ' editable' : ''}" data-sk="head"${blockStyle(L, 'head')}>${edit ? toolsHTML('head', 0, 1, L, o, s.instId) : ''}${headInner}</div>`;
 
-    return `<section class="wsp-page"><div class="bs-strip-fit">
+    return `<section class="wsp-page bs-tight-page"><div class="bs-strip-fit">
       ${headHTML}
       <div class="bs-sp-blocks">${blocksHTML}</div>
     </div></section>`;
@@ -237,7 +246,9 @@
         const pad = 4;
         const vx = fixedW ? 0 : (b.x - pad);
         const vw = fixedW ? W : (b.width + 2 * pad);
-        svg.setAttribute('viewBox', `${vx} ${b.y - pad} ${vw} ${b.height + 2 * pad}`);
+        const vy = fixedW ? Math.min(18, b.y - pad) : (b.y - pad);
+        const vbot = fixedW ? Math.max(114, b.y + b.height + pad) : (b.y + b.height + pad);
+        svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vbot - vy}`);
         svg.removeAttribute('width');
         svg.removeAttribute('height');
       } else {
@@ -249,6 +260,38 @@
     return true;
   }
 
+  // Apply optional Repeat Top Note and Arpeggio toggles to a scale sequence for printed staves.
+  function applyPrintScaleOpts(seq, bf, instId, ck, mode, fo, opts) {
+    if (!Array.isArray(seq) || !seq.length) return [];
+    let out = seq.slice();
+    if (opts?.repeatTop && out.length > 2) {
+      let peakIdx = 0;
+      for (let i = 1; i < out.length; i++) {
+        if (out[i].writtenMidi > out[peakIdx].writtenMidi) peakIdx = i;
+      }
+      if (out[peakIdx + 1]?.writtenMidi !== out[peakIdx].writtenMidi) {
+        out.splice(peakIdx + 1, 0, out[peakIdx]);
+      }
+    }
+    if (opts?.arpeggio && bf?.scaleFor) {
+      const arp = bf.scaleFor(instId, ck, mode, 'arp', fo);
+      if (arp && arp.length > 1) out = out.concat(arp.slice(1));
+    }
+    return out;
+  }
+
+  // Build quarter-note durations that close the final bar cleanly for the chosen time signature.
+  function scaleDursFor(count, time) {
+    const durs = Array.from({ length: count }, () => 'q');
+    const bpb = time === '3/4' ? 3 : (time === '2/4' ? 2 : (time === '4/4' ? 4 : 0));
+    if (!bpb || !count) return durs;
+    const rem = count % bpb;
+    if (rem === 0) return durs;
+    const need = bpb - rem + 1; // total beats the final note should hold to complete the bar
+    durs[count - 1] = need === 4 ? 'w' : (need === 3 ? 'hd' : (need === 2 ? 'h' : 'q'));
+    return durs;
+  }
+
   function drawStripStaves(box, s, h) {
     if (!window.WS?.draw) return;
     const bf = h.FING();
@@ -257,20 +300,46 @@
     const ks = wk.keySig || wk.written;
     const clef = inst.clef === 'bass' ? 'bass' : 'treble';
     const keySig = ks && ks !== 'C' ? ks : undefined;
-    const ns = h.getScaleList(s).map(n => wsNote(n.note));
+    const time = (!s.printOpts.timeSig || s.printOpts.timeSig === 'none') ? undefined : s.printOpts.timeSig;
+    const rawScale = h.getScaleList(s);
+    const staffScale = applyPrintScaleOpts(rawScale, bf, s.instId, s.concertKey, s.mode, h.fingOpts(s, s.instId), s.printOpts);
+    const ns = staffScale.map(n => wsNote(n.note));
+    const ascNs = (bf.ascendingUnique ? bf.ascendingUnique(rawScale) : rawScale).map(n => wsNote(n.note));
     const draw = (el, nt, width) => {
       WS.draw(el, nt, { width });
       const svg = el.querySelector('svg');
       WS.print.trim?.(svg);
-      if (svg) svg.style.width = '100%';
+      if (svg) { svg.style.width = '100%'; svg.style.height = 'auto'; }
     };
     const top = box.querySelector('.bs-strip-staff');
     const ok = ns.filter(Boolean);
-    if (top && ok.length) draw(top, { clef, keySig, notes: ok.map(n => [n]), durs: ok.map(() => 'q') }, 690);
+    if (top && ok.length) draw(top, { clef, keySig, time, notes: ok.map(n => [n]), durs: scaleDursFor(ok.length, time) }, Math.max(1400, ok.length * 64 + 340));
     box.querySelectorAll('.bs-strip-nstaff').forEach(el => {
-      const n = ns[Number(el.dataset.i)];
+      const n = ascNs[Number(el.dataset.i)];
       if (!n) return;
-      if (!drawMiniStaff(el, clef, [n])) draw(el, { clef, notes: [[n]] }, 120);
+      if (!drawMiniStaff(el, clef, [n], 102)) draw(el, { clef, notes: [[n]] }, 120);
+    });
+    // Crop empty padding from all fingering SVGs so all 8 diagrams fit cleanly on Page 1 without blank gaps.
+    const isWideInst = ['trumpet', 'euph', 'tuba', 'horn', 'trombone', 'bells', 'bassguitar'].includes(s.instId);
+    const diagMaxH = s.instId === 'bells' ? 110 : (s.instId === 'bassguitar' ? 185 : (isWideInst ? 150 : (s.printOpts.keyChart ? 190 : 225)));
+    box.querySelectorAll('.bs-strip-cell > svg').forEach(svg => {
+      trimChartDiagramSvg(svg, s.instId, diagMaxH);
+      // For woodwinds, tighten any leftover SVG margin via getBBox() and keep width:auto so tall diagrams
+      // don't stretch to 340px tall and push Row 2 off Page 1.
+      if (!isWideInst) {
+        try {
+          const b = svg.getBBox();
+          if (b && b.width > 0 && b.height > 0) {
+            const p = 2;
+            svg.setAttribute('viewBox', `${(b.x - p).toFixed(1)} ${(b.y - p).toFixed(1)} ${(b.width + 2 * p).toFixed(1)} ${(b.height + 2 * p).toFixed(1)}`);
+          }
+        } catch {}
+        svg.style.width = 'auto';
+        svg.style.maxWidth = '100%';
+      } else {
+        svg.style.width = '100%';
+        svg.style.maxWidth = '100%';
+      }
     });
     fitOrPaginate(box, s);
   }
@@ -278,7 +347,7 @@
   // Split trailing sections (and overflowing rows of the fingering grid) onto a new letter page whenever
   // content exceeds 880px (same PAGE_H as ws-print.js), so Page 1 stays full instead of leaving a big gap.
   function paginateStrip(box) {
-    const PAGE_H = 880;
+    const PAGE_H = box.querySelector('.bs-tight-page') ? 960 : 880;
     let page = box.querySelector('.wsp-page');
     while (page) {
       const fit = page.querySelector('.bs-strip-fit');
@@ -308,7 +377,7 @@
       }
       if (!spill.length) { page = page.nextElementSibling; continue; }
       const next = document.createElement('section');
-      next.className = 'wsp-page';
+      next.className = page.classList.contains('bs-tight-page') ? 'wsp-page bs-tight-page' : 'wsp-page';
       const nextFit = document.createElement('div');
       nextFit.className = 'bs-strip-fit';
       nextFit.style.fontSize = fit.style.fontSize || '12pt';
@@ -329,9 +398,16 @@
     const L = ensureLayout(s);
     const cols = s.printOpts.cols;
     const lockOne = s.printOpts.fitOnePage !== false;
-    // When "Fit on 1 page" is on (default), auto-fit everything cleanly onto one letter page.
-    if (lockOne) {
-      const max = 880;
+    const step = Number(L.fs?.grid || 0);
+    const isWide = s.instId === 'bells' || s.instId === 'bassguitar';
+    const isWW = !!window.BAND_WW_ART?.has(s.instId);
+    const cellCount = grid.children.length;
+    const maxPerRow = isWide ? 2 : (cellCount === 5 ? 5 : (cellCount >= 12 ? 5 : 4));
+    const defaultCols = cols === 'auto' ? maxPerRow : clamp(Number(cols) || maxPerRow, 1, 8);
+    // When "Fit on 1 page" is on, pick a balanced column count (never 6+2 orphans or squished 4-col bass/bells)
+    // and maximize diagram size inside the 960px printable height.
+    if (lockOne && step === 0) {
+      const max = box.querySelector('.bs-tight-page') ? 960 : 880;
       const fits = k => { fit.style.fontSize = (12 * k).toFixed(2) + 'pt'; return fit.scrollHeight <= max; };
       const sizeFor = c => {
         grid.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
@@ -340,21 +416,25 @@
         for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
         return lo;
       };
-      let best = clamp(Number(cols) || 4, 2, 8);
+      let best = defaultCols;
       if (cols === 'auto') {
+        const candidates = isWide
+          ? [2]
+          : (cellCount === 8 ? (isWW ? [4, 8] : [4]) : (cellCount <= 5 ? [cellCount] : [4, 5]));
         let bestK = 0;
-        for (let c = 3; c <= 8; c++) { const k = sizeFor(c); if (k > bestK + 0.01) { bestK = k; best = c; } }
+        for (const c of candidates) {
+          const k = sizeFor(c);
+          if (k > bestK + 0.02) { bestK = k; best = c; }
+        }
       }
       L._baseCols = best;
       fits(sizeFor(best));
-      // If content still exceeds one printable page at the legibility floor, paginate cleanly
-      // so nothing ever crosses the "End of printable page" line.
       if (fit.scrollHeight > max) paginateStrip(box);
       return;
     }
-    // Multi-page mode: keep enlarged elements full size and let overflowing rows/sections spill cleanly.
+    // User scaled with A+/A− or turned off Fit on 1 page: honor their exact column/size choice.
     fit.style.fontSize = '12pt';
-    const baseCols = cols === 'auto' ? (L._baseCols || 8) : clamp(Number(cols) || 5, 2, 8);
+    const baseCols = cols === 'auto' ? (L._baseCols || maxPerRow) : defaultCols;
     grid.style.gridTemplateColumns = `repeat(${gridColsFor(s, L, baseCols)}, minmax(0, 1fr))`;
     paginateStrip(box);
   }
@@ -363,18 +443,45 @@
     if (ctx.printEl) { ctx.printEl.remove(); ctx.printEl = null; }
   }
 
+  function printTabsHTML(active, hasAlts = true, studentMode = false) {
+    const tab = (id, lbl) => `<button type="button" class="bs-pm-tab${active === id ? ' on' : ''}" data-pm-tab="${id}">${lbl}</button>`;
+    return `<div class="bs-pm-tabs" role="tablist" aria-label="Print layout">
+      ${tab('strip', 'Stand Strip')}
+      ${studentMode ? '' : tab('sheet', 'Scale Sheet')}
+      ${tab('chart', 'Full Chart')}
+      ${hasAlts ? tab('alts', 'Alternates') : ''}
+    </div>`;
+  }
+
+  function instHasAlts(ctx, h) {
+    const notes = h.getAllNotesList ? h.getAllNotesList(ctx.state) : [];
+    return notes.some(n => n.norm?.alts?.length > 0);
+  }
+
+  function handlePrintTabClick(e, ctx, h) {
+    const t = e.target.closest('[data-pm-tab]')?.dataset.pmTab;
+    if (!t) return false;
+    if (t === 'strip') open(ctx, h);
+    else if (t === 'sheet') openScaleSheet(ctx, h);
+    else if (t === 'chart') openChart(ctx, h);
+    else if (t === 'alts') openAlternatesPrint(ctx, h);
+    return true;
+  }
+
   function open(ctx, h) {
     close(ctx);
     const s = ctx.state;
     const o = s.printOpts;
+    if (o.noteStaff === undefined) o.noteStaff = true;
     ensureLayout(s);
     const sel = (k, opts) => `<select data-sp="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(o[k]) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const chk = (k, label) => `<label class="wb-f"><input type="checkbox" data-sp="${k}" ${o[k] ? 'checked' : ''}> ${label}</label>`;
+    const hasKeyMap = !!window.BAND_WW_ART?.has(s.instId);
     const ov = document.createElement('div');
     ov.className = 'wb-overlay bs-print-overlay';
     ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="Print Stand Strip">
       <div class="wb-modal-head">
-        <b>Print Stand Strip</b>
+        ${printTabsHTML('strip', instHasAlts(ctx, h), !!s.studentMode)}
         <div class="bs-sp-head-btns">
           <button type="button" class="ws-btn" data-sp="undo" title="Undo (⌘Z / Ctrl+Z)" disabled>Undo</button>
           <button type="button" class="ws-btn" data-sp="redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>Redo</button>
@@ -383,19 +490,28 @@
         </div>
       </div>
       <div class="wsp-opts">
-        <label class="wb-f">Columns ${sel('cols', [['auto', 'Best fit'], ...[3, 4, 5, 6, 7, 8].map(c => [c, c])])}</label>
-        <label class="wb-f">Key names <select data-sp="spelling">${[['', 'Usual names'], ['sharp', '♯ Sharps (G♯)'], ['flat', '♭ Flats (A♭)']].map(([v, l]) => `<option value="${v}" ${v === (s.spelling || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        ${chk('staff', 'Scale on a staff')}
-        ${chk('keyText', 'Fingering text')}
-        ${chk('tips', 'Tuning tips')}
-        ${chk('keyChart', 'Key names chart')}
-        ${chk('keyChartText', 'Key explanations')}
+        <label class="wb-f">Columns ${sel('cols', [['auto', 'Auto'], ...[2, 3, 4, 5, 6, 8].map(c => [c, c])])}</label>
+        ${chk('noteStaff', 'Note on each card')}
         ${chk('fitOnePage', 'Fit on 1 page')}
-        ${chk('name', 'Name and date lines')}
-        <button type="button" class="ws-btn" data-sp="add-text">+ Add text</button>
-        <button type="button" class="ws-btn primary" data-sp="print">Print…</button>
+        <details class="bs-pm-more">
+          <summary>Options ▾</summary>
+          <div class="bs-pm-more-body">
+            <label class="wb-f">Time ${sel('timeSig', [['none', 'None'], ['4/4', '4/4'], ['3/4', '3/4'], ['2/4', '2/4']])}</label>
+            ${chk('staff', 'Scale staff')}
+            ${chk('repeatTop', 'Repeat top note')}
+            ${chk('arpeggio', 'Arpeggio')}
+            ${chk('alts', 'Alternates')}
+            ${chk('keyText', 'Fingering text')}
+            ${chk('tips', 'Tuning tips')}
+            ${chk('keyChart', 'Key guide')}
+            ${hasKeyMap ? `<label class="wb-f" data-sp-dep="keyChart"${o.keyChart ? '' : ' hidden'}><input type="checkbox" data-sp="keyChartText" ${o.keyChartText ? 'checked' : ''}> Key guide text</label>` : ''}
+            ${chk('name', 'Name & date')}
+            <button type="button" class="ws-btn" data-sp="add-text">+ Add note box</button>
+          </div>
+        </details>
+        <button type="button" class="ws-btn primary" data-sp="print">Print / Save PDF</button>
       </div>
-      <p class="wb-hint">Drag a section to move it, or click it to resize, delete, or adjust choices. To make a PDF, choose “Save as PDF” in the print window.</p>
+      <p class="wb-hint">Drag a section to reorder it, or click it to adjust. Choose “Save as PDF” in the print window to export.</p>
       <div class="wsp-paper wsp-doc"></div>
     </div>`;
     document.body.appendChild(ov);
@@ -426,10 +542,10 @@
     const syncControls = () => {
       ov.querySelectorAll('[data-sp]').forEach(el => {
         const k = el.dataset.sp;
-        if (k === 'spelling') { el.value = s.spelling || ''; return; }
         if (el.tagName === 'INPUT' && el.type === 'checkbox' && k in s.printOpts) el.checked = !!s.printOpts[k];
         else if (el.tagName === 'SELECT' && k in s.printOpts) el.value = String(s.printOpts[k]);
       });
+      ov.querySelectorAll('[data-sp-dep="keyChart"]').forEach(el => { el.hidden = !s.printOpts.keyChart; });
     };
     const restore = json => {
       const data = JSON.parse(json);
@@ -510,18 +626,20 @@
     ov.addEventListener('change', e => {
       const k = e.target.dataset.sp;
       if (!k) return;
-      if (k === 'spelling') {
-        s.spelling = e.target.value;
-        h.saveSpell(s.spelling);
-        h.rerender(ctx);
-      } else {
-        pushSnap();
-        o[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      pushSnap();
+      o[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      if (['timeSig', 'noteStaff', 'repeatTop', 'arpeggio', 'name'].includes(k)) {
+        h.savePrintPref?.(ctx, k, o[k]);
+        if (s.sheetOpts && k !== 'noteStaff') s.sheetOpts[k] = o[k];
+        if (s.altPrintOpts && k === 'name') s.altPrintOpts.name = o[k];
+        if (s.chartPrintOpts && k === 'name') s.chartPrintOpts.name = o[k];
       }
+      syncControls();
       show();
     });
 
     ov.addEventListener('click', e => {
+      if (handlePrintTabClick(e, ctx, h)) return;
       if (e.target === ov || e.target.closest('[data-sp="close"]')) { close(ctx); return; }
       if (e.target.closest('[data-sp="undo"]')) { doUndo(); return; }
       if (e.target.closest('[data-sp="redo"]')) { doRedo(); return; }
@@ -537,7 +655,7 @@
       if (e.target.closest('[data-sp="reset"]')) {
         pushSnap();
         s.stripLayout = defaultLayout();
-        Object.assign(o, { cols: 'auto', staff: true, keyText: false, tips: false, name: true, keyChart: true, keyChartText: true, fitOnePage: true });
+        Object.assign(o, { cols: 'auto', timeSig: 'none', staff: true, noteStaff: true, repeatTop: false, arpeggio: false, alts: false, keyText: false, tips: false, name: true, keyChart: true, keyChartText: true, fitOnePage: true });
         syncControls();
         show();
         return;
@@ -699,7 +817,12 @@
     });
 
     ov.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { close(ctx); return; }
+      if (e.key === 'Escape') {
+        const openOpt = ov.querySelector('details.bs-pm-more[open]');
+        if (openOpt) { openOpt.open = false; return; }
+        close(ctx);
+        return;
+      }
       if (e.target.closest?.('[data-stb]')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.target.closest?.('input, select, textarea')) {
         const pinned = paper.querySelector('.bs-sp-block.tools-on');
@@ -732,13 +855,12 @@
     euph:     { cols: 4, maxH: 88 },
     tuba:     { cols: 4, maxH: 88 },
     trombone: { cols: 4, maxH: 88 },
-    horn:       { cols: 4, maxH: 68 },
+    horn:       { cols: 4, maxH: 88 },
     bells:      { cols: 2, maxH: 42 },
-    bassguitar: { cols: 3, maxH: 64 },
+    bassguitar: { cols: 2, maxH: 105 },
   };
 
   const CHART_DEFAULTS = () => ({
-    pages: '2',
     cols: 'auto',
     spelling: 'both',
     keyText: false,
@@ -825,10 +947,13 @@
     if (hasCustom) more += btn('reset-one', 'Reset size');
     if (!isHead && !isText(k)) more += btn('add-text', 'Add text above');
     const moveBtns = (isHead || k === 'keyChart') ? '' : btn('up', '↑', at > 0, 'Move earlier') + btn('down', '↓', at < count - 1, 'Move later');
+    // Grids are sized via Columns in Options; keep A−/A+ for text, headings, and key guide blocks.
+    const sizeBtns = (k === 'grid1' || k === 'grid2') ? '' :
+      btn('smaller', 'A−', STEP[step - 1] !== undefined, 'Smaller') +
+      btn('bigger', 'A+', STEP[step + 1] !== undefined, 'Bigger');
     return `<span class="wsp-tools">` +
       moveBtns +
-      btn('smaller', 'A−', STEP[step - 1] !== undefined, 'Smaller') +
-      btn('bigger', 'A+', STEP[step + 1] !== undefined, 'Bigger') +
+      sizeBtns +
       btn('more', '⋯', true, 'More choices') +
       `<span class="wsp-more" hidden>${more}</span>` +
       btn('remove', '×', true, 'Delete this section') + `</span>`;
@@ -876,9 +1001,9 @@
       const w = (vb[2] && !Number.isNaN(vb[2])) ? vb[2] : 185;
       svg.setAttribute('viewBox', `12 36 ${w - 24} 78`);
     } else if (instId === 'horn') {
-      svg.setAttribute('viewBox', '10 34 205 100');
+      svg.setAttribute('viewBox', '10 34 205 66');
     } else if (instId === 'trombone') {
-      svg.setAttribute('viewBox', '8 10 274 100');
+      svg.setAttribute('viewBox', '8 14 274 94');
     } else if (instId === 'bells') {
       svg.setAttribute('viewBox', '6 10 512 102');
     } else if (instId === 'bassguitar') {
@@ -988,7 +1113,7 @@
     const isBells = s.instId === 'bells';
     const isBass = s.instId === 'bassguitar';
     const notes = h.getAllNotesList(s);
-    const twoPages = co.pages !== '1';
+    const twoPages = co.cols === 'auto';
     const L = ensureChartLayout(s, twoPages);
     const splitAt = twoPages
       ? (isBells ? Math.min(16, Math.ceil(notes.length / 2) + 1) : Math.ceil(notes.length / 2))
@@ -1065,7 +1190,7 @@
       const cells = list.map((n, j) => {
         const pair = chartNotePair(n, co.spelling);
         const lbl = pair.map(x => bf.prettyNote(x).replace(/-?\d+$/, '')).join(' / ');
-        const diag = h.renderFingeringSafe(s, s.instId, n.norm.keys, { size: 'md', labels: false });
+        const diag = h.renderFingeringSafe(s, s.instId, n.norm.keys, { size: 'md', labels: false, print: true });
         if (isBells) {
           return `<div class="bs-strip-cell bs-fc-cell bs-fc-bells-row">
             <div class="bs-fc-nstaff" data-ci="${offset + j}" data-reg="${reg}"></div>
@@ -1109,7 +1234,7 @@
         ${co.name && pageIdx === 0 ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
       </div>`;
       const headHTML = L.hidden?.[pg.hk] ? '' : `<div class="bs-sp-block bs-sp-head${edit ? ' editable' : ''}" data-sk="${pg.hk}"${blockStyle(L, pg.hk)}>${edit ? chartToolsHTML(pg.hk, 0, 1, L, co, s.instId) : ''}${headInner}</div>`;
-      const pageCls = `wsp-page bs-fc-page${pg.isKeyPage ? ' bs-fc-keypage' : ''}`;
+      const pageCls = `wsp-page bs-tight-page bs-fc-page${pg.isKeyPage ? ' bs-fc-keypage' : ''}`;
       return `<section class="${pageCls}"><div class="bs-strip-fit bs-fc-fit">
         ${headHTML}
         <div class="bs-sp-blocks">${pg.blocks.map(k => renderBlock(k, pg.reg)).join('')}</div>
@@ -1123,10 +1248,13 @@
     const isBells = s.instId === 'bells';
     const clef = inst.clef === 'bass' ? 'bass' : 'treble';
     const notes = h.getAllNotesList(s);
-    const twoPages = co.pages !== '1';
+    const twoPages = co.cols === 'auto';
     const L = ensureChartLayout(s, twoPages);
     const preset = CHART_PRESETS[s.instId] || { cols: 6, maxH: 150 };
-    const maxH = twoPages ? preset.maxH : Math.round(preset.maxH * 0.65);
+    const baseCols = co.cols === 'auto' ? preset.cols : clamp(Number(co.cols) || preset.cols, 2, 10);
+    // Scale diagrams and mini-staves up proportionally when the teacher chooses fewer columns.
+    const colScale = co.cols === 'auto' ? 1 : clamp(preset.cols / baseCols, 0.85, 1.95);
+    const maxH = Math.round(preset.maxH * colScale);
 
     box.querySelectorAll('.bs-fc-nstaff').forEach(el => {
       const n = notes[Number(el.dataset.ci)];
@@ -1139,23 +1267,17 @@
     });
 
     const grids = [...box.querySelectorAll('.bs-fc-grid')];
-    const defaultCols = twoPages
-      ? preset.cols
-      : (isBells ? 3 : clamp(Math.max(preset.cols, Math.ceil(Math.sqrt(notes.length * 1.4))), 5, 10));
-    const baseCols = co.cols === 'auto' ? defaultCols : clamp(Number(co.cols) || preset.cols, 2, 10);
     grids.forEach(g => {
       const gk = g.closest('.bs-sp-block')?.dataset.sk || 'grid1';
-      const step = Number(L.fs?.[gk] || 0);
       const wPct = (L.w?.[gk] && L.w[gk] < 100) ? L.w[gk] : 100;
       let gc = baseCols;
-      if (step > 0) gc = Math.max(isBells ? 1 : 2, Math.round(gc / (step === 1 ? 1.2 : step === 2 ? 1.45 : 1.75)));
       if (wPct < 98) gc = Math.max(isBells ? 1 : 2, Math.round(gc * (wPct / 100)));
       g.style.gridTemplateColumns = `repeat(${clamp(gc, isBells ? 1 : 2, 10)}, minmax(0, 1fr))`;
     });
 
-    // Scale Front & Back note pages identically from 12pt down only if needed to fit 880px.
-    // Keep any optional Page 3 Key Reference Guide independent so checking it never shrinks notes.
-    const max = 880;
+    // When Columns is Auto, scale Front & Back identically from 12pt down only if needed to fit 960px.
+    // When the teacher chooses fewer columns explicitly, scale font/staves up and let pages flow naturally.
+    const max = 960;
     const fitGroup = els => {
       if (!els.length) return;
       const allFit = k => {
@@ -1169,7 +1291,12 @@
     };
     const noteFits = [...box.querySelectorAll('.bs-fc-page:not(.bs-fc-keypage) .bs-fc-fit')];
     const keyFits = [...box.querySelectorAll('.bs-fc-keypage .bs-fc-fit')];
-    fitGroup(noteFits);
+    if (co.cols === 'auto') {
+      fitGroup(noteFits);
+    } else {
+      const fsPt = (12 * clamp(Math.sqrt(colScale), 0.9, 1.45)).toFixed(2) + 'pt';
+      noteFits.forEach(f => { f.style.fontSize = fsPt; });
+    }
     fitGroup(keyFits);
 
     if ([...noteFits, ...keyFits].some(f => f.scrollHeight > max)) paginateStrip(box);
@@ -1180,14 +1307,14 @@
     const s = ctx.state;
     const co = s.chartPrintOpts || (s.chartPrintOpts = CHART_DEFAULTS());
     if (!co.cols) co.cols = 'auto';
-    ensureChartLayout(s, co.pages !== '1');
+    ensureChartLayout(s, co.cols === 'auto');
     const sel = (k, opts) => `<select data-fc="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(co[k]) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const chk = (k, label) => `<label class="wb-f"><input type="checkbox" data-fc="${k}" ${co[k] ? 'checked' : ''}> ${label}</label>`;
     const ov = document.createElement('div');
     ov.className = 'wb-overlay bs-print-overlay';
     ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="Print Full Fingering Chart">
       <div class="wb-modal-head">
-        <b>Print Full Fingering Chart</b>
+        ${printTabsHTML('chart', instHasAlts(ctx, h), !!s.studentMode)}
         <div class="bs-sp-head-btns">
           <button type="button" class="ws-btn" data-fc="undo" title="Undo (⌘Z / Ctrl+Z)" disabled>Undo</button>
           <button type="button" class="ws-btn" data-fc="redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>Redo</button>
@@ -1196,17 +1323,21 @@
         </div>
       </div>
       <div class="wsp-opts">
-        <label class="wb-f">Layout ${sel('pages', [['2', 'Front & back (2 pages)'], ['1', 'Single page (compact)']])}</label>
-        <label class="wb-f">Columns ${sel('cols', [['auto', 'Standard'], ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map(c => [c, c])])}</label>
-        <label class="wb-f">Note spelling ${sel('spelling', [['both', 'Both (♯ / ♭)'], ['sharp', '♯ Sharps only'], ['flat', '♭ Flats only']])}</label>
-        ${chk('keyText', 'Fingering text')}
-        ${chk('keyChart', 'Key reference page')}
-        ${chk('keyChartText', 'Key explanations')}
-        ${chk('name', 'Name line')}
-        <button type="button" class="ws-btn" data-fc="add-text">+ Add text</button>
-        <button type="button" class="ws-btn primary" data-fc="print">Print…</button>
+        <label class="wb-f">Columns ${sel('cols', [['auto', 'Auto (2 pages)'], ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map(c => [c, c])])}</label>
+        <label class="wb-f">Accidentals ${sel('spelling', [['both', 'Both (♯ / ♭)'], ['sharp', '♯ Only'], ['flat', '♭ Only']])}</label>
+        <details class="bs-pm-more">
+          <summary>Options ▾</summary>
+          <div class="bs-pm-more-body">
+            ${chk('keyText', 'Fingering text')}
+            ${chk('keyChart', 'Key guide page')}
+            ${window.BAND_WW_ART?.has(s.instId) ? `<label class="wb-f" data-fc-dep="keyChart"${co.keyChart ? '' : ' hidden'}><input type="checkbox" data-fc="keyChartText" ${co.keyChartText ? 'checked' : ''}> Key guide text</label>` : ''}
+            ${chk('name', 'Name & date')}
+            <button type="button" class="ws-btn" data-fc="add-text">+ Add note box</button>
+          </div>
+        </details>
+        <button type="button" class="ws-btn primary" data-fc="print">Print / Save PDF</button>
       </div>
-      <p class="wb-hint">Standard front &amp; back layout for every note. Check “Key reference page” to add a separate key guide page. Click any section to resize or remove it; choose “Two-Sided” in the print window.</p>
+      <p class="wb-hint">Auto fits every note on 2 pages (front &amp; back). Choose fewer columns for larger diagrams across more pages. Check “Key guide page” in Options to add a key diagram page.</p>
       <div class="wsp-paper wsp-doc"></div>
     </div>`;
     document.body.appendChild(ov);
@@ -1220,7 +1351,7 @@
     let typedBase = null;
     let flash = null;
 
-    const snap = () => JSON.stringify({ opts: co, layout: ensureChartLayout(s, co.pages !== '1') });
+    const snap = () => JSON.stringify({ opts: co, layout: ensureChartLayout(s, co.cols === 'auto') });
     const syncHistoryBtns = () => {
       if (undoBtn) undoBtn.disabled = past.length === 0;
       if (redoBtn) redoBtn.disabled = future.length === 0;
@@ -1240,6 +1371,7 @@
         if (el.tagName === 'INPUT' && el.type === 'checkbox' && k in co) el.checked = !!co[k];
         else if (el.tagName === 'SELECT' && k in co) el.value = String(co[k]);
       });
+      ov.querySelectorAll('[data-fc-dep="keyChart"]').forEach(el => { el.hidden = !co.keyChart; });
     };
     const show = () => {
       typed = false;
@@ -1259,7 +1391,7 @@
       const data = JSON.parse(json);
       Object.assign(co, data.opts);
       s.chartLayout = data.layout;
-      ensureChartLayout(s, co.pages !== '1');
+      ensureChartLayout(s, co.cols === 'auto');
       syncControls();
       syncHistoryBtns();
       show();
@@ -1268,7 +1400,7 @@
     const doRedo = () => { if (future.length) { past.push(snap()); restore(future.pop()); } };
 
     const addText = beforeKey => {
-      const L = ensureChartLayout(s, co.pages !== '1');
+      const L = ensureChartLayout(s, co.cols === 'auto');
       if (Object.keys(L.texts).length >= 20) return;
       pushSnap();
       const k = 't' + (Math.max(0, ...Object.keys(L.texts).map(t => Number(t.slice(1)))) + 1);
@@ -1279,7 +1411,7 @@
       paper.querySelector(`[data-stb="${k}"]`)?.focus();
     };
     const moveBlock = (k, targetKey, after) => {
-      const L = ensureChartLayout(s, co.pages !== '1');
+      const L = ensureChartLayout(s, co.cols === 'auto');
       if (k === targetKey) return;
       const from = L.order.indexOf(k);
       if (from < 0) return;
@@ -1307,10 +1439,18 @@
       if (!k) return;
       pushSnap();
       co[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      if (k === 'name') {
+        h.savePrintPref?.(ctx, 'name', co.name);
+        if (s.printOpts) s.printOpts.name = co.name;
+        if (s.sheetOpts) s.sheetOpts.name = co.name;
+        if (s.altPrintOpts) s.altPrintOpts.name = co.name;
+      }
+      syncControls();
       show();
     });
 
     ov.addEventListener('click', e => {
+      if (handlePrintTabClick(e, ctx, h)) return;
       if (e.target === ov || e.target.closest('[data-fc="close"]')) { close(ctx); return; }
       if (e.target.closest('[data-fc="undo"]')) { doUndo(); return; }
       if (e.target.closest('[data-fc="redo"]')) { doRedo(); return; }
@@ -1318,7 +1458,7 @@
       if (e.target.closest('[data-fc="reset"]')) {
         pushSnap();
         Object.assign(co, CHART_DEFAULTS());
-        s.chartLayout = defaultChartLayout(co.pages !== '1', s.instId);
+        s.chartLayout = defaultChartLayout(co.cols === 'auto', s.instId);
         syncControls();
         show();
         return;
@@ -1341,7 +1481,7 @@
       const block = btn.closest('.bs-sp-block');
       const k = block?.dataset.sk;
       if (!k) return;
-      const L = ensureChartLayout(s, co.pages !== '1');
+      const L = ensureChartLayout(s, co.cols === 'auto');
       const act = btn.dataset.sl;
       if (act === 'more') {
         const m = btn.nextElementSibling;
@@ -1368,7 +1508,7 @@
       }
       keepToolsOpen(k);
       if (act === 'up' || act === 'down') {
-        const vis = L.order.filter(x => x !== 'keyChart' && !L.hidden?.[x] && (co.pages !== '1' || x !== 'grid2') && (s.instId === 'bells' || x !== 'bellsGuide') && (s.instId === 'bassguitar' || x !== 'bassGuide'));
+        const vis = L.order.filter(x => x !== 'keyChart' && !L.hidden?.[x] && (co.cols === 'auto' || x !== 'grid2') && (s.instId === 'bells' || x !== 'bellsGuide') && (s.instId === 'bassguitar' || x !== 'bassGuide'));
         const pos = vis.indexOf(k);
         const swap = vis[pos + (act === 'up' ? -1 : 1)];
         if (swap) moveBlock(k, swap, act === 'down');
@@ -1454,7 +1594,7 @@
       if (!tb) return;
       if (!typed) typedBase = snap();
       typed = true;
-      ensureChartLayout(s, co.pages !== '1').texts[tb.dataset.stb] = tb.innerText.replace(/\n$/, '').slice(0, 1000);
+      ensureChartLayout(s, co.cols === 'auto').texts[tb.dataset.stb] = tb.innerText.replace(/\n$/, '').slice(0, 1000);
     });
     paper.addEventListener('focusout', e => {
       if (!e.target.closest('[data-stb]') || !typed) return;
@@ -1470,7 +1610,12 @@
     });
 
     ov.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { close(ctx); return; }
+      if (e.key === 'Escape') {
+        const openOpt = ov.querySelector('details.bs-pm-more[open]');
+        if (openOpt) { openOpt.open = false; return; }
+        close(ctx);
+        return;
+      }
       if (e.target.closest?.('[data-stb]')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.target.closest?.('input, select, textarea')) {
         const pinned = paper.querySelector('.bs-sp-block.tools-on');
@@ -1486,5 +1631,421 @@
     ov.querySelector('[data-fc="close"]').focus();
   }
 
-  window.BAND_STRIP_PRINT = { open, openChart, close };
+  // ---------- Multi-Scale Printable Scale Sheets (5, 7, or 12 Concert Scales) ----------
+  const SHEET_SETS = {
+    5:  { label: 'Beginner 5 (B♭, E♭, F, A♭, C)', keys: ['Bb', 'Eb', 'F', 'Ab', 'C'] },
+    7:  { label: 'Intermediate 7 (+ D♭, G)',      keys: ['Bb', 'Eb', 'F', 'Ab', 'C', 'Db', 'G'] },
+    12: { label: 'All-State 12 Scales',           keys: ['Bb', 'Eb', 'F', 'Ab', 'C', 'Db', 'G', 'Gb', 'D', 'A', 'E', 'B'] },
+  };
+
+  function openScaleSheet(ctx, h) {
+    close(ctx);
+    const s = ctx.state;
+    const bf = h.FING();
+    if (!bf) return;
+    const so = (s.sheetOpts ||= { set: '5', mode: s.mode === 'minor' ? 'minor' : 'major', pattern: s.pattern || 'oct1', timeSig: s.printOpts?.timeSig || 'none', fingerings: 'none', noteNames: false, repeatTop: !!s.printOpts?.repeatTop, arpeggio: !!s.printOpts?.arpeggio, name: s.printOpts?.name !== false, title: '', notes: '' });
+    if (s.mode === 'minor' || s.mode === 'major') so.mode = s.mode;
+    const sheetPatOpts = h.getPatternOptions ? h.getPatternOptions() : [
+      { id: 'first5', label: 'First 5 Notes' },
+      { id: 'oct1', label: '1 Octave' },
+      { id: 'oct2', label: '2 Octaves' },
+      { id: 'allstate', label: 'All-State' },
+      { id: 'arp', label: 'Arpeggio' },
+      { id: 'chrom', label: 'Chromatic' },
+    ];
+
+    const ov = document.createElement('div');
+    ov.className = 'wb-overlay bs-print-overlay';
+    ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-modal="true" aria-label="Print Scale Sheet">
+      <div class="wb-modal-head">
+        ${printTabsHTML('sheet', instHasAlts(ctx, h), !!s.studentMode)}
+        <div class="bs-sp-head-btns">
+          <button type="button" class="ws-btn" data-sh="close">Close</button>
+        </div>
+      </div>
+      <div class="wsp-opts">
+        <label class="wb-f">Scales
+          <select data-sh="set">
+            ${Object.entries(SHEET_SETS).map(([k, v]) => `<option value="${k}" ${so.set === k ? 'selected' : ''}>${h.esc(v.label)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="wb-f">Mode
+          <select data-sh="mode">
+            <option value="major" ${so.mode !== 'minor' ? 'selected' : ''}>Major</option>
+            <option value="minor" ${so.mode === 'minor' ? 'selected' : ''}>Minor</option>
+          </select>
+        </label>
+        <label class="wb-f">Pattern
+          <select data-sh="pattern">
+            ${sheetPatOpts.map(p => `<option value="${h.esc(p.id)}" ${so.pattern === p.id ? 'selected' : ''}>${h.esc(p.label)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="wb-f">Fingerings
+          <select data-sh="fingerings">
+            <option value="none" ${so.fingerings === 'none' ? 'selected' : ''}>None</option>
+            <option value="asc" ${so.fingerings === 'asc' ? 'selected' : ''}>Ascending (1 → 8)</option>
+          </select>
+        </label>
+        <details class="bs-pm-more">
+          <summary>Options ▾</summary>
+          <div class="bs-pm-more-body">
+            <label class="wb-f">Time
+              <select data-sh="timeSig">
+                <option value="none" ${(!so.timeSig || so.timeSig === 'none') ? 'selected' : ''}>None</option>
+                <option value="4/4" ${so.timeSig === '4/4' ? 'selected' : ''}>4/4</option>
+                <option value="3/4" ${so.timeSig === '3/4' ? 'selected' : ''}>3/4</option>
+                <option value="2/4" ${so.timeSig === '2/4' ? 'selected' : ''}>2/4</option>
+              </select>
+            </label>
+            <label class="wb-f"><input type="checkbox" data-sh="repeatTop" ${so.repeatTop ? 'checked' : ''}> Repeat top note</label>
+            <label class="wb-f"><input type="checkbox" data-sh="arpeggio" ${so.arpeggio ? 'checked' : ''}> Arpeggio</label>
+            <label class="wb-f"><input type="checkbox" data-sh="noteNames" ${so.noteNames ? 'checked' : ''}> Letter names</label>
+            <label class="wb-f"><input type="checkbox" data-sh="name" ${so.name !== false ? 'checked' : ''}> Name &amp; date</label>
+          </div>
+        </details>
+        <button type="button" class="ws-btn primary" data-sh="print">Print / Save PDF</button>
+      </div>
+      <p class="wb-hint">Click the title to rename it. Choose “Save as PDF” in the print window to export.</p>
+      <div class="wsp-paper wsp-doc"></div>
+    </div>`;
+    document.body.appendChild(ov);
+    ctx.printEl = ov;
+    const paper = ov.querySelector('.wsp-paper');
+
+    const buildSheetHTML = (forPrint = false) => {
+      const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
+      const set = SHEET_SETS[so.set] || SHEET_SETS[5];
+      const mode = so.mode === 'minor' ? 'minor' : 'major';
+      const modeName = mode === 'minor' ? 'Natural Minor' : 'Major';
+      const fo = { ...h.fingOpts(s, s.instId), octShift: 0 };
+      const isWide = s.instId === 'bells' || s.instId === 'bassguitar';
+      const isWW = !!window.BAND_WW_ART?.has(s.instId);
+      const setCount = set.keys.length;
+      // Maximize printable area cleanly without half-empty pages or overflow:
+      // - Notation only: 5 -> 5/pg (1 pg), 7 -> 7/pg (1 pg), 12 -> 6/pg (2 balanced pgs)
+      // - With fingerings: All-State (2 oct) -> 1/pg; Bells/Bass -> 1/pg (2/pg for first5);
+      //   Woodwinds (1 row of 8) & Brass (4x2) -> 3/pg!
+      const isLongPat = so.pattern === 'allstate' || so.pattern === 'oct2' || so.pattern === 'chrom';
+      let perPage;
+      if (so.fingerings === 'asc') {
+        if (isLongPat) perPage = 1;
+        else if (isWide) perPage = so.pattern === 'first5' ? 2 : 1;
+        else perPage = 3;
+      } else {
+        perPage = setCount <= 7 ? setCount : 6;
+      }
+      const pages = [];
+      for (let i = 0; i < setCount; i += perPage) {
+        pages.push(set.keys.slice(i, i + perPage));
+      }
+      const defaultTitle = `${inst.name} — ${modeName} Scale Sheet`;
+      const shownTitle = (so.title || '').trim() || defaultTitle;
+      const editTitleAttr = forPrint ? '' : ' contenteditable="plaintext-only" data-sh-edit="title" title="Click to edit title"';
+      return pages.map((chunk, pIdx) => {
+        const rows = chunk.map((ck, j) => {
+          const num = pIdx * perPage + j + 1;
+          const wk = bf.writtenKeyFor(s.instId, ck, mode);
+          const seq = bf.scaleFor(s.instId, ck, mode, so.pattern, fo);
+          const asc = bf.ascendingUnique ? bf.ascendingUnique(seq) : seq;
+          const noteNamesHTML = so.noteNames ? `
+            <div style="font-size:10.5pt;font-weight:700;color:#000000;letter-spacing:0.04em;margin-top:2px">
+              ${asc.map(n => h.esc(bf.prettyNote(n.note).replace(/-?\d+$/, ''))).join('  ·  ')}
+            </div>` : '';
+          // Woodwinds fit all 8 ascending diagrams in 1 row; 2-octave / All-State (15 notes) uses a balanced 5x3 grid;
+          // brass uses 4x2 (or 5x3 for 15); bells/bass use 2 columns.
+          const isLongScale = asc.length > 8;
+          const fingCols = isWide ? 2 : (isLongScale ? 5 : (isWW && asc.length <= 8 ? asc.length : 4));
+          const fingGap = isLongScale ? '14px 8px' : '6px 6px';
+          const fingHTML = so.fingerings === 'asc' ? `
+            <div class="bs-sh-fings" style="display:grid;grid-template-columns:repeat(${Math.min(fingCols, Math.max(2, asc.length))}, minmax(0, 1fr));gap:${fingGap};margin-top:${isLongScale ? '10px' : '4px'}">
+              ${asc.map(n => `
+                <div class="bs-strip-cell" style="border:none;padding:1px 1px">
+                  <div style="font-size:10.5pt;font-weight:800;color:#000000;margin-bottom:1px">${h.esc(bf.prettyNote(n.note).replace(/-?\d+$/, ''))}</div>
+                  ${h.renderFingeringSafe(s, s.instId, n.entry?.keys || [], { size: 'md', labels: false, print: true })}
+                </div>`).join('')}
+            </div>` : '';
+          const showEnh = s.prefs ? !!s.prefs.showEnharmonicKeys : true;
+          const ckLbl = h.keyDisplay ? h.keyDisplay(bf, ck, showEnh) : bf.prettyKey(ck);
+          const wkLbl = h.keyDisplay ? h.keyDisplay(bf, wk.written, showEnh) : bf.prettyKey(wk.written);
+          return `
+            <div class="bs-sh-row">
+              <div style="font-size:11.5pt;font-weight:800;color:#000000;margin-bottom:2px">
+                ${num}. Concert ${h.esc(ckLbl)}
+                ${wk.written !== ck ? `<span style="font-size:10.5pt;font-weight:600;margin-left:6px">(Written ${h.esc(wkLbl)})</span>` : ''}
+              </div>
+              <div class="bs-sh-staff" data-ck="${h.esc(ck)}"></div>
+              ${noteNamesHTML}
+              ${fingHTML}
+            </div>`;
+        }).join('');
+        const spreadCls = (so.fingerings !== 'asc' && chunk.length >= 4) ? ' spread' : '';
+        const headHTML = pIdx === 0
+          ? `<div class="wsp-head">
+              <h1><span${editTitleAttr}>${h.esc(shownTitle)}</span></h1>
+              ${so.name !== false ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
+            </div>`
+          : `<div class="wsp-head">
+              <h1 style="font-size:12.5pt">${h.esc(shownTitle)} <small>Page ${pIdx + 1} of ${pages.length}</small></h1>
+            </div>`;
+        return `<section class="wsp-page bs-tight-page" style="color:#000000">
+          ${headHTML}
+          <div class="bs-sh-page-body${spreadCls}">${rows}</div>
+        </section>`;
+      }).join('');
+    };
+
+    const drawSheetStaves = box => {
+      if (!window.WS?.draw) return;
+      const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
+      const clef = inst.clef === 'bass' ? 'bass' : 'treble';
+      const fo = { ...h.fingOpts(s, s.instId), octShift: 0 };
+      const time = (!so.timeSig || so.timeSig === 'none') ? undefined : so.timeSig;
+      box.querySelectorAll('.bs-sh-staff').forEach(el => {
+        const ck = el.dataset.ck;
+        const wk = bf.writtenKeyFor(s.instId, ck, so.mode);
+        const ks = wk.keySig || wk.written;
+        const keySig = ks && ks !== 'C' ? ks : undefined;
+        const seq = applyPrintScaleOpts(bf.scaleFor(s.instId, ck, so.mode, so.pattern, fo), bf, s.instId, ck, so.mode, fo, so);
+        const ns = seq.map(n => wsNote(n.note)).filter(Boolean);
+        if (!ns.length) return;
+        WS.draw(el, { clef, keySig, time, notes: ns.map(n => [n]), durs: scaleDursFor(ns.length, time) }, { width: Math.max(1400, ns.length * 64 + 340) });
+        const svg = el.querySelector('svg');
+        WS.print.trim?.(svg);
+        if (svg) { svg.style.width = '100%'; svg.style.height = 'auto'; }
+      });
+      const isWideInst = ['trumpet', 'euph', 'tuba', 'horn', 'trombone', 'bells', 'bassguitar'].includes(s.instId);
+      const isLongPat = so.pattern === 'allstate' || so.pattern === 'oct2' || so.pattern === 'chrom';
+      const maxH = s.instId === 'bells' ? 110 : (s.instId === 'bassguitar' ? 165 : (isWideInst ? (isLongPat ? 120 : 78) : (isLongPat ? 228 : 168)));
+      box.querySelectorAll('.bs-sh-fings .bs-strip-cell > svg').forEach(svg => {
+        trimChartDiagramSvg(svg, s.instId, maxH);
+      });
+    };
+
+    const show = () => {
+      paper.innerHTML = buildSheetHTML();
+      drawSheetStaves(paper);
+    };
+    show();
+
+    paper.addEventListener('input', e => {
+      const ed = e.target.closest?.('[data-sh-edit]');
+      if (!ed) return;
+      so[ed.dataset.shEdit] = ed.innerText.replace(/\n$/, '').slice(0, 600);
+    });
+    ov.addEventListener('change', e => {
+      const el = e.target.closest('[data-sh]');
+      if (!el) return;
+      const k = el.dataset.sh;
+      so[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (['timeSig', 'repeatTop', 'arpeggio', 'name'].includes(k)) {
+        if (s.printOpts) s.printOpts[k] = so[k];
+        if (k === 'name' && s.chartPrintOpts) s.chartPrintOpts.name = so[k];
+        if (k === 'name' && s.altPrintOpts) s.altPrintOpts.name = so[k];
+        h.savePrintPref?.(ctx, k, so[k]);
+      }
+      show();
+    });
+    ov.addEventListener('click', e => {
+      if (handlePrintTabClick(e, ctx, h)) return;
+      if (e.target === ov) { close(ctx); return; }
+      const act = e.target.closest('[data-sh]')?.dataset.sh;
+      if (act === 'close') close(ctx);
+      else if (act === 'print') {
+        window.WS.print.printWith(area => {
+          area.innerHTML = buildSheetHTML(true);
+          drawSheetStaves(area);
+        });
+      }
+    });
+    ov.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.target.closest?.('[data-sh-edit]')) {
+        const openOpt = ov.querySelector('details.bs-pm-more[open]');
+        if (openOpt) { openOpt.open = false; return; }
+        close(ctx);
+      }
+    });
+    ov.querySelector('[data-sh="close"]').focus();
+  }
+
+  // ---------- Printable Alternate Fingerings Guide (every alternate fingering + when to use it) ----------
+  function openAlternatesPrint(ctx, h) {
+    close(ctx);
+    const s = ctx.state;
+    const bf = h.FING();
+    if (!bf) return;
+    const ao = (s.altPrintOpts ||= { spelling: 'both', showKeys: false, name: s.printOpts?.name !== false, title: '' });
+
+    const ov = document.createElement('div');
+    ov.className = 'wb-overlay bs-print-overlay';
+    ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-modal="true" aria-label="Print Alternate Fingerings">
+      <div class="wb-modal-head">
+        ${printTabsHTML('alts', true, !!s.studentMode)}
+        <div class="bs-sp-head-btns">
+          <button type="button" class="ws-btn" data-ap="close">Close</button>
+        </div>
+      </div>
+      <div class="wsp-opts">
+        <label class="wb-f">Accidentals
+          <select data-ap="spelling">
+            <option value="both" ${ao.spelling === 'both' ? 'selected' : ''}>Both (♯ / ♭)</option>
+            <option value="sharp" ${ao.spelling === 'sharp' ? 'selected' : ''}>♯ Only</option>
+            <option value="flat" ${ao.spelling === 'flat' ? 'selected' : ''}>♭ Only</option>
+          </select>
+        </label>
+        <details class="bs-pm-more">
+          <summary>Options ▾</summary>
+          <div class="bs-pm-more-body">
+            <label class="wb-f"><input type="checkbox" data-ap="showKeys" ${ao.showKeys ? 'checked' : ''}> Fingering text</label>
+            <label class="wb-f"><input type="checkbox" data-ap="name" ${ao.name !== false ? 'checked' : ''}> Name &amp; date</label>
+          </div>
+        </details>
+        <button type="button" class="ws-btn primary" data-ap="print">Print / Save PDF</button>
+      </div>
+      <p class="wb-hint">Click the title to rename it. Choose “Save as PDF” in the print window to export.</p>
+      <div class="wsp-paper wsp-doc"></div>
+    </div>`;
+    document.body.appendChild(ov);
+    ctx.printEl = ov;
+    const paper = ov.querySelector('.wsp-paper');
+
+    const getAltRows = () => {
+      const notes = h.getAllNotesList ? h.getAllNotesList(s) : [];
+      const rows = [];
+      notes.forEach(n => {
+        (n.norm?.alts || []).forEach(a => {
+          rows.push({ note: n, alt: a });
+        });
+      });
+      return rows;
+    };
+
+    const buildAltsHTML = (forPrint = false) => {
+      const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
+      const rows = getAltRows();
+      const isWide = ['trumpet', 'euph', 'tuba', 'horn', 'trombone', 'bells', 'bassguitar'].includes(s.instId);
+      const defaultTitle = `${inst.name} — Alternate Fingerings`;
+      const shownTitle = (ao.title || '').trim() || defaultTitle;
+      const editTitleAttr = forPrint ? '' : ' contenteditable="plaintext-only" data-ap-edit="title" title="Click to edit title"';
+      if (!rows.length) {
+        return `<section class="wsp-page bs-tight-page" style="color:#000000">
+          <div class="wsp-head"><h1>${h.esc(shownTitle)}</h1></div>
+          <p style="margin-top:16px">No alternate fingerings are listed for ${h.esc(inst.name)}.</p>
+        </section>`;
+      }
+      // 12 compact cards per page (2 cols × 6 rows) fits comfortably inside 994px usable height.
+      const perPage = isWide ? 10 : 12;
+      const pages = [];
+      for (let i = 0; i < rows.length; i += perPage) pages.push(rows.slice(i, i + perPage));
+      return pages.map((chunk, pIdx) => {
+        const cards = chunk.map((item, j) => {
+          const idx = pIdx * perPage + j;
+          const pair = chartNotePair(item.note, ao.spelling);
+          const lbl = pair.map(x => bf.prettyNote(x).replace(/-?\d+$/, '')).join(' / ');
+          const diag = h.renderFingeringSafe(s, s.instId, item.alt.keys || [], { size: 'md', labels: false, print: true });
+          const keysLbl = ao.showKeys ? h.formatKeysLabel(s.instId, item.alt.keys || []) : '';
+          return `
+            <div class="bs-alt-card">
+              <div class="bs-alt-note-col">
+                <div class="bs-alt-nstaff" data-ai="${idx}"></div>
+                <div class="bs-alt-note-lbl">${h.esc(lbl)}</div>
+              </div>
+              <div class="bs-alt-diag${isWide ? ' wide' : ''}">${diag}</div>
+              <div class="bs-alt-info">
+                <div class="bs-alt-title">${h.esc(item.alt.label || 'Alternate')}</div>
+                ${item.alt.when ? `<div class="bs-alt-when">${h.esc(item.alt.when)}</div>` : ''}
+                ${keysLbl ? `<div class="bs-alt-keys">${h.esc(keysLbl)}</div>` : ''}
+              </div>
+            </div>`;
+        }).join('');
+        const headHTML = pIdx === 0
+          ? `<div class="wsp-head">
+              <h1><span${editTitleAttr}>${h.esc(shownTitle)}</span></h1>
+              ${ao.name !== false ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
+            </div>`
+          : `<div class="wsp-head">
+              <h1 style="font-size:12.5pt">${h.esc(shownTitle)} <small>Page ${pIdx + 1} of ${pages.length}</small></h1>
+            </div>`;
+        return `<section class="wsp-page bs-tight-page" style="color:#000000">
+          ${headHTML}
+          <div class="bs-alt-grid">${cards}</div>
+        </section>`;
+      }).join('');
+    };
+
+    const drawAltsStaves = box => {
+      const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
+      const clef = inst.clef === 'bass' ? 'bass' : 'treble';
+      const rows = getAltRows();
+      const isWide = ['trumpet', 'euph', 'tuba', 'horn', 'trombone', 'bells', 'bassguitar'].includes(s.instId);
+      box.querySelectorAll('.bs-alt-nstaff').forEach(el => {
+        const item = rows[Number(el.dataset.ai)];
+        if (!item) return;
+        const pair = chartNotePair(item.note, ao.spelling).map(wsNote).filter(Boolean);
+        if (!pair.length) return;
+        drawMiniStaff(el, clef, pair, pair.length > 1 ? 124 : 102);
+      });
+      const maxH = isWide ? 78 : 118;
+      box.querySelectorAll('.bs-alt-diag svg').forEach(svg => {
+        trimChartDiagramSvg(svg, s.instId, maxH);
+        if (!isWide) {
+          try {
+            const b = svg.getBBox();
+            if (b && b.width > 0 && b.height > 0) {
+              const p = 2;
+              svg.setAttribute('viewBox', `${(b.x - p).toFixed(1)} ${(b.y - p).toFixed(1)} ${(b.width + 2 * p).toFixed(1)} ${(b.height + 2 * p).toFixed(1)}`);
+            }
+          } catch {}
+          svg.style.height = '118px';
+          svg.style.width = 'auto';
+        } else {
+          svg.style.width = '134px';
+          svg.style.height = 'auto';
+        }
+      });
+    };
+
+    const show = () => {
+      paper.innerHTML = buildAltsHTML(false);
+      drawAltsStaves(paper);
+    };
+    show();
+
+    paper.addEventListener('input', e => {
+      const ed = e.target.closest?.('[data-ap-edit="title"]');
+      if (ed) ao.title = ed.innerText.replace(/\n$/, '').slice(0, 120);
+    });
+    ov.addEventListener('change', e => {
+      const el = e.target.closest('[data-ap]');
+      if (!el) return;
+      const k = el.dataset.ap;
+      ao[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (k === 'name') {
+        if (s.printOpts) s.printOpts.name = ao.name;
+        if (s.sheetOpts) s.sheetOpts.name = ao.name;
+        if (s.chartPrintOpts) s.chartPrintOpts.name = ao.name;
+        h.savePrintPref?.(ctx, 'name', ao.name);
+      }
+      show();
+    });
+    ov.addEventListener('click', e => {
+      if (handlePrintTabClick(e, ctx, h)) return;
+      if (e.target === ov || e.target.closest('[data-ap="close"]')) { close(ctx); return; }
+      if (e.target.closest('[data-ap="print"]')) {
+        window.WS.print.printWith(area => {
+          area.innerHTML = buildAltsHTML(true);
+          drawAltsStaves(area);
+        });
+      }
+    });
+    ov.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.target.closest?.('[data-ap-edit]')) {
+        const openOpt = ov.querySelector('details.bs-pm-more[open]');
+        if (openOpt) { openOpt.open = false; return; }
+        close(ctx);
+      }
+    });
+    ov.querySelector('[data-ap="close"]').focus();
+  }
+
+  window.BAND_STRIP_PRINT = { open, openChart, openScaleSheet, openAlternatesPrint, close };
 })();

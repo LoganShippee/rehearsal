@@ -367,17 +367,17 @@ export async function handleUpdateWorksheet(request, env, auth, id) {
   const d = body.data || {};
   const s = cleanSettings(d, existing);
   if (s.error) return errResponse(s.error, 400, 'INVALID_SETTINGS', request, env);
-  // A student who used every try was shown the answers. Giving them more tries now would let them copy those.
+  // A student who used every try may have seen the answers; warn unless the teacher explicitly confirms reopening.
   const oldMax = existing.max_attempts != null ? Number(existing.max_attempts) : null;
   const newMax = s.out.max_attempts != null ? Number(s.out.max_attempts) : null;
-  if (oldMax != null && (newMax == null || newMax > oldMax)) {
+  if (oldMax != null && (newMax == null || newMax > oldMax) && !d.allowAfterAnswers) {
     const done = await env.DB.prepare(
       // Test Student doesn't count: a teacher trying it out shouldn't lock the setting for the class.
       `SELECT COUNT(*) AS n FROM (SELECT s.student_id FROM worksheet_submissions s JOIN students st ON st.id = s.student_id AND st.is_test = 0
          WHERE s.assignment_id = ? GROUP BY s.student_id HAVING COUNT(*) >= ?)`
     ).bind(id, oldMax).first();
     if (Number(done?.n || 0) > 0) {
-      return errResponse('Some students already used every try and saw the answers, so tries can’t be raised. Make a new worksheet instead.', 409, 'TRIES_LOCKED', request, env);
+      return errResponse('Some students already used every try and saw the answers. Confirm to raise tries anyway.', 409, 'TRIES_LOCKED', request, env);
     }
   }
   const archivedAt = d.archived !== undefined ? (d.archived ? (existing.archived_at || nowMs(env)) : null) : (existing.archived_at ?? null);

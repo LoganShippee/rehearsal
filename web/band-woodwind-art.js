@@ -44,34 +44,42 @@
     if (!A) return '';
     const half = o.active.has('L1h');
     const hasHalf = A.half && o.hasKey('L1h');
-    const fs = +(12.5 / A.k).toFixed(1), hfs = +(14 / A.k).toFixed(1);
+    const isPrint = !!o.print;
+    const edgeColor = isPrint ? '#000000' : EDGE;
+    const fs = +(12.5 / A.k).toFixed(1), hfs = +(15.5 / A.k).toFixed(1);
     const vb = o.labels === false ? A.bare : A.full;
     const out = [o.open(vb, vb[2] * A.k, vb[3] * A.k)];
-    A.lines.forEach(([x1, y1, x2, y2]) => out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${EDGE}" stroke-width="2" vector-effect="non-scaling-stroke"/>`));
+    A.lines.forEach(([x1, y1, x2, y2]) => out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isPrint ? '#1e293b' : edgeColor}" stroke-width="${isPrint ? 1.8 : 2}" vector-effect="non-scaling-stroke"/>`));
     A.keys.forEach(([id, ...sh]) => {
       if (!o.hasKey(id)) return;
       const st = o.style(id), lit = o.active.has(id);
       let body = shapeSVG(sh, st);
-      // Half-hole: the first hole drawn half covered.
-      if (id === 'L1' && half && !lit) {
+      const isHalfL1 = id === 'L1' && half && !lit;
+      // Half-hole: top half open (white), bottom half covered (solid black in print / blue on screen).
+      if (isHalfL1) {
         const [, x, y, r] = sh;
         body = shapeSVG(sh, { ...st, stroke: o.style('L1h').stroke }) + `<path d="M${x - r},${y} A${r},${r} 0 0 0 ${x + r},${y} Z" fill="${o.style('L1h').fill}"/>`;
       }
       let txt = '';
       if (HOLE_NUM[id]) {
-        txt = `<text x="${sh[1]}" y="${sh[2]}" dy=".36em" text-anchor="middle" font-size="${hfs}" font-weight="700" ${o.font} fill="${lit ? '#ffffff' : '#64748b'}" pointer-events="none">${o.code(id)}</text>`;
+        if (isHalfL1) {
+          const [, x, y, r] = sh;
+          txt = `<text x="${x}" y="${(y - r * 0.36).toFixed(1)}" dy=".36em" text-anchor="middle" font-size="${(hfs * 0.72).toFixed(1)}" font-weight="800" ${o.font} fill="#000000" pointer-events="none">${o.code(id)}</text>`;
+        } else {
+          txt = `<text x="${sh[1]}" y="${sh[2]}" dy=".36em" text-anchor="middle" font-size="${hfs}" font-weight="${lit ? 800 : 600}" ${o.font} fill="${lit ? '#ffffff' : (isPrint ? '#475569' : '#64748b')}" pointer-events="none">${o.code(id)}</text>`;
+        }
       } else if (o.labels !== false && A.labels[id]) {
         const [x, y, an, pts] = A.labels[id];
         const p = [];
         for (let i = 0; i < pts.length; i += 2) p.push(pts[i] + ',' + pts[i + 1]);
-        txt = `<polyline points="${p.join(' ')}" fill="none" stroke="${EDGE}" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none"/>`
-          + `<text x="${x}" y="${y}" dy=".35em" text-anchor="${ANCHOR[an]}" font-size="${fs}" font-weight="${lit ? 700 : 500}" ${o.font} fill="${lit ? '#1f55d6' : '#334155'}" pointer-events="none">${o.code(id)}</text>`;
+        txt = `<polyline points="${p.join(' ')}" fill="none" stroke="${edgeColor}" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none"/>`
+          + `<text x="${x}" y="${y}" dy=".35em" text-anchor="${ANCHOR[an]}" font-size="${fs}" font-weight="${lit ? 700 : 500}" ${o.font} fill="${lit ? (isPrint ? '#000000' : '#1f55d6') : (isPrint ? '#000000' : '#334155')}" pointer-events="none">${o.code(id)}</text>`;
       }
       out.push(`<g${o.attr(id)}>${o.title(id)}${body}${txt}</g>`);
     });
-    // The ½ key (oboe, bassoon, bass clarinet): a small key beside the first hole, so it can be picked
-    // on its own.
-    if (hasHalf) {
+    // The ½ key (oboe, bassoon, bass clarinet): interactive picker pill on screen; hidden in print/bare diagrams
+    // where Hole 1 already renders as a clean half-filled circle.
+    if (hasHalf && !isPrint && o.labels !== false) {
       const [x, y, w, h] = A.half, st = o.style('L1h');
       out.push(`<g${o.attr('L1h')}>${o.title('L1h')}${shapeSVG(['r', x, y, w, h, h / 2], st)}<text x="${x + w / 2}" y="${y + h / 2}" dy=".36em" text-anchor="middle" font-size="${hfs}" font-weight="700" ${o.font} fill="${st.text}" pointer-events="none">${o.code('L1h')}</text></g>`);
     }

@@ -96,6 +96,7 @@ import {
   handleStartAttempt,
   handleStreamSubmissionAudio,
   handleSubmitAttempt,
+  handleUnsubmitSubmission,
 } from './submissions.js';
 import { runDailyCleanup } from './cron.js';
 import { handleGuestJoin, handleGuestMe, isGuestToken, requireGuest } from './guest.js';
@@ -528,6 +529,11 @@ async function route(request, env) {
     if (method === 'DELETE') {
       return withTeacher(request, env, auth => handleDeleteSubmissionAudio(request, env, auth, submissionId));
     }
+  }
+
+  if ((m = path.match(/^\/api\/submissions\/([^/]+)\/unsubmit$/))) {
+    const submissionId = decodeSeg(m[1]);
+    if (method === 'POST') return withStudent(request, env, auth => handleUnsubmitSubmission(request, env, auth, submissionId));
   }
 
   if ((m = path.match(/^\/api\/submissions\/([^/]+)$/))) {

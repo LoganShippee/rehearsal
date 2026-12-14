@@ -10,12 +10,14 @@
   const STORAGE_SPLIT = 'rehearsal-band-split';   // width of the diagram panel, in pixels ('' = the usual size)
   const STORAGE_TRIGGER = 'rehearsal-band-trigger';   // '0' = horn / trombone without a trigger
   const STORAGE_STRINGS = 'rehearsal-band-strings';   // '4' or '5' = bass guitar string count
+  const STORAGE_PREFS = 'rehearsal-band-prefs-v1';    // saved classroom defaults (octave, pattern, bpm, print)
   const VALVE_CHOICE_IDS = new Set(['euph', 'tuba']);
   const TRIGGER_CHOICE_IDS = new Set(['horn', 'trombone']);
   const STRING_CHOICE_IDS = new Set(['bassguitar']);
   const PATTERN_LABELS = {
     first5: 'First 5 Notes',
     oct1: '1 Octave',
+    oct2: '2 Octaves',
     allstate: 'All-State',
     arp: 'Arpeggio',
     chrom: 'Chromatic',
@@ -44,6 +46,45 @@
   }
   function lsSet(k, v) {
     try { localStorage.setItem(k, String(v)); } catch { /* ignore */ }
+  }
+  const ENHARMONIC_KEYS = {
+    'F#': 'G♭', 'Gb': 'F♯',
+    'C#': 'D♭', 'Db': 'C♯',
+    'B':  'C♭', 'Cb': 'B',
+  };
+  function keyDisplay(bf, key, showEnh) {
+    const base = bf.prettyKey(key);
+    if (!showEnh) return base;
+    const alt = ENHARMONIC_KEYS[key];
+    return alt ? `${base} / ${alt}` : base;
+  }
+  function loadPrefs() {
+    try {
+      const p = JSON.parse(lsGet(STORAGE_PREFS, '{}') || '{}');
+      return {
+        defaultOctave: ['standard', 'low', 'high'].includes(p.defaultOctave) ? p.defaultOctave : 'standard',
+        defaultPattern: PATTERN_LABELS[p.defaultPattern] ? p.defaultPattern : 'oct1',
+        bpm: clamp(Number(p.bpm) || 84, 40, 180),
+        timeSig: ['none', '4/4', '3/4', '2/4'].includes(p.timeSig) ? p.timeSig : 'none',
+        noteStaff: p.noteStaff !== false,
+        repeatTop: !!p.repeatTop,
+        arpeggio: !!p.arpeggio,
+        name: p.name !== false,
+        showEnharmonicKeys: p.showEnharmonicKeys !== false,
+        showKeyLabels: !!p.showKeyLabels,
+      };
+    } catch {
+      return { defaultOctave: 'standard', defaultPattern: 'oct1', bpm: 84, timeSig: 'none', noteStaff: true, repeatTop: false, arpeggio: false, name: true, showEnharmonicKeys: true, showKeyLabels: false };
+    }
+  }
+  function savePrefs(p) {
+    lsSet(STORAGE_PREFS, JSON.stringify(p));
+  }
+  function pickOctaveShift(octOpts, pref) {
+    if (!octOpts || !octOpts.length) return 0;
+    if (pref === 'low') return octOpts[0].shift;
+    if (pref === 'high') return octOpts[octOpts.length - 1].shift;
+    return octOpts.some(o => o.shift === 0) ? 0 : octOpts[0].shift;
   }
 
   function midiToConcertName(midi) {
@@ -126,12 +167,13 @@
   }
 
   // Options the fingering data takes: valve count (Euphonium / Tuba), trigger or not (Horn / Trombone),
-  // string count (Bass guitar), and ♯ / ♭ note names.
+  // string count (Bass guitar), octave shift, and ♯ / ♭ note names.
   function fingOpts(s, instId) {
     return {
       valves: VALVE_CHOICE_IDS.has(instId) ? s.valves : undefined,
       trigger: TRIGGER_CHOICE_IDS.has(instId) ? s.trigger : undefined,
       strings: STRING_CHOICE_IDS.has(instId) ? s.strings : undefined,
+      octShift: instId === s.instId ? (Number(s.octShift) || 0) : 0,
       spelling: s.spelling || '',
     };
   }
@@ -347,7 +389,26 @@
   function ensureKeyboard() {
     if (KBD_BOUND) return;
     KBD_BOUND = true;
+    // Standard popup behavior: clicking outside or pressing Escape closes Settings / Options popups.
+    document.addEventListener('pointerdown', e => {
+      document.querySelectorAll('details.bs-settings-pop[open], details.bs-pm-more[open]').forEach(d => {
+        if (!d.contains(e.target)) {
+          d.open = false;
+          if (d.classList.contains('bs-settings-pop')) {
+            for (const c of INSTANCES) { if (c.root.contains(d)) c.state.settingsOpen = false; }
+          }
+        }
+      });
+    }, true);
     window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('details.bs-settings-pop[open], details.bs-pm-more[open]').forEach(d => {
+          d.open = false;
+          if (d.classList.contains('bs-settings-pop')) {
+            for (const c of INSTANCES) { if (c.root.contains(d)) c.state.settingsOpen = false; }
+          }
+        });
+      }
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest?.('input, select, textarea, [contenteditable="true"]')) return;
       if (document.querySelector('#bug-modal, #wn-modal, #av-cal, #sr-ws-modal, #gr-card, .bs-print-overlay')) return;
@@ -386,14 +447,12 @@
     return `<div class="bs-fing-stage">${label}<div class="bs-fing-fit">${svg}</div></div>`;
   }
 
-  // The instrument's own choice, right above the diagram it changes: 3 or 4 valves (Euphonium / Tuba),
+  // Hardware choice right beside the Instrument picker in the top bar: 3 or 4 valves (Euphonium / Tuba),
   // trigger or no trigger (Horn / Trombone), 4 or 5 strings (Bass guitar).
   function instToggle(s) {
     const seg = (label, act, opts) => `
-      <div class="bs-pane-opts">
-        <div class="bs-seg" role="group" aria-label="${label}">
-          ${opts.map(([val, on, text]) => `<button type="button" class="bs-seg-btn ${on ? 'on' : ''}" data-bs-act="${act}" data-val="${val}">${text}</button>`).join('')}
-        </div>
+      <div class="bs-seg" role="group" aria-label="${label}">
+        ${opts.map(([val, on, text]) => `<button type="button" class="bs-seg-btn ${on ? 'on' : ''}" data-bs-act="${act}" data-val="${val}">${text}</button>`).join('')}
       </div>`;
     if (VALVE_CHOICE_IDS.has(s.instId)) return seg('Number of valves', 'valves', [[3, s.valves === 3, '3 valves'], [4, s.valves === 4, '4 valves']]);
     if (TRIGGER_CHOICE_IDS.has(s.instId)) return seg('Trigger', 'trigger', [[1, s.trigger, 'Trigger'], [0, !s.trigger, 'No trigger']]);
@@ -412,7 +471,6 @@
           </div>
           <div class="bs-pane-btns">${buttons}</div>
         </div>
-        ${instToggle(s)}
         <div class="bs-stages">${stages}</div>
         ${after}
       </div>`;
@@ -456,6 +514,7 @@
     if (!Number.isInteger(idx) || !notes[idx]) return;
     stopBoardPlay(ctx);
     s.boardIdx = idx;
+    ctx._scrollBoardActive = true;
     playNoteSafe(notes[idx].soundingMidi, 0.75, s.instId, 0.8);
     render(ctx);
   }
@@ -466,6 +525,7 @@
     if (!notes.length) return;
     stopBoardPlay(ctx);
     s.boardIdx = (s.boardIdx + delta + notes.length) % notes.length;
+    ctx._scrollBoardActive = true;
     playNoteSafe(notes[s.boardIdx].soundingMidi, 0.75, s.instId, 0.8);
     render(ctx);
   }
@@ -507,6 +567,7 @@
       if (!ctx.host.isConnected || !s.boardPlaying) { stopBoardPlay(ctx); return; }
       const n = notes[idx];
       s.boardIdx = idx;
+      ctx._scrollBoardActive = true;
       const beatSec = 60 / clamp(s.bpm, 40, 180);
       playNoteSafe(n.soundingMidi, beatSec * 0.92, s.instId, 0.78);
       if (notes2 && notes2[idx] && notes2[idx].soundingMidi !== n.soundingMidi) {
@@ -532,6 +593,12 @@
     const s = ctx.state;
     const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
     const inst2 = bf.BY_ID[s.inst2Id] || bf.INSTRUMENTS[1];
+    const can2Oct = bf.canTwoOctave ? bf.canTwoOctave(s.instId, s.concertKey, s.mode, fingOpts(s, s.instId)) : false;
+    if (s.pattern === 'oct2' && !can2Oct) s.pattern = 'oct1';
+    const octOpts = bf.octavesFor ? bf.octavesFor(s.instId, s.concertKey, s.mode, s.pattern, fingOpts(s, s.instId)) : [];
+    if (s.octShift == null || !octOpts.some(o => o.shift === s.octShift)) {
+      s.octShift = pickOctaveShift(octOpts, s.prefs?.defaultOctave || 'standard');
+    }
     const notes = getScaleList(s);
     const notes2 = s.compare2 ? getScaleList(s, s.inst2Id) : [];
     const safeIdx = notes.length ? clamp(s.boardIdx, 0, notes.length - 1) : 0;
@@ -541,7 +608,7 @@
     const active2 = notes2[safeIdx] || null;
     const wk1 = bf.writtenKeyFor(s.instId, s.concertKey, s.mode);
     const wk2 = s.compare2 ? bf.writtenKeyFor(s.inst2Id, s.concertKey, s.mode) : null;
-    const patOpts = getPatternOptions();
+    const patOpts = getPatternOptions().filter(p => p.id !== 'oct2' || can2Oct);
 
     const isConcert = (inst.t % 12) === 0;
     const modeName = bf.scaleLabel ? bf.scaleLabel(s.mode) : (s.mode === 'minor' ? 'Natural Minor' : 'Major');
@@ -568,54 +635,100 @@
       ).join('')}</optgroup>`
     ).join('');
 
+    const prefs = s.prefs || loadPrefs();
     const subBar = `
       <div class="bs-sub bs-sub-board">
-        <label class="bs-field" title="${esc(inst.name)} written key">
-          <span class="bs-field-lbl">Key</span>
-          <select class="bs-select" data-bs-chg="key" aria-label="${esc(inst.name)} Key">
-            ${bf.CONCERT_KEYS.map(k => {
-              const wk = bf.writtenKeyFor(s.instId, k, s.mode);
-              const lbl = isConcert
-                ? bf.prettyKey(wk.written)
-                : `${bf.prettyKey(wk.written)} (Concert ${bf.prettyKey(k)})`;
-              return `<option value="${esc(k)}" ${s.concertKey === k ? 'selected' : ''}>${esc(lbl)}</option>`;
-            }).join('')}
+        <div class="bs-grp bs-grp-scale">
+          <label class="bs-field bs-field-primary" title="${esc(inst.name)} written key">
+            <span class="bs-field-lbl">Key</span>
+            <select class="bs-select" data-bs-chg="key" aria-label="${esc(inst.name)} Key">
+              ${bf.CONCERT_KEYS.map(k => {
+                const wk = bf.writtenKeyFor(s.instId, k, s.mode);
+                const wLbl = keyDisplay(bf, wk.written, prefs.showEnharmonicKeys);
+                const cLbl = keyDisplay(bf, k, prefs.showEnharmonicKeys);
+                const lbl = isConcert ? wLbl : `${wLbl} (Concert ${cLbl})`;
+                return `<option value="${esc(k)}" ${s.concertKey === k ? 'selected' : ''}>${esc(lbl)}</option>`;
+              }).join('')}
+            </select>
+          </label>
+          <label class="bs-field" title="Scale type">
+            <span class="bs-field-lbl">Scale</span>
+            <select class="bs-select" data-bs-chg="mode" aria-label="Scale Type">
+              ${scaleOptsHtml}
+            </select>
+          </label>
+          <select class="bs-select" data-bs-chg="pattern" aria-label="Scale Pattern">
+            ${patOpts.map(p => `<option value="${esc(p.id)}" ${s.pattern === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
           </select>
-        </label>
-        <label class="bs-field" title="Scale type">
-          <span class="bs-field-lbl">Scale</span>
-          <select class="bs-select" data-bs-chg="mode" aria-label="Scale Type">
-            ${scaleOptsHtml}
-          </select>
-        </label>
-        <select class="bs-select" data-bs-chg="pattern" aria-label="Scale Pattern">
-          ${patOpts.map(p => `<option value="${esc(p.id)}" ${s.pattern === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
-        </select>
-        <span class="bs-div" aria-hidden="true"></span>
-        <div class="bs-stepper" aria-label="Tempo BPM">
-          <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="-5" title="Slower">−</button>
-          <span class="bs-step-val bs-num">${s.bpm} BPM</span>
-          <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="5" title="Faster">+</button>
+          ${octOpts.length > 1 ? `
+          <label class="bs-field" title="Octave">
+            <span class="bs-field-lbl">Octave</span>
+            <select class="bs-select" data-bs-chg="octShift" aria-label="Octave">
+              ${octOpts.map(o => `<option value="${o.shift}" ${Number(s.octShift) === o.shift ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>` : ''}
         </div>
-        <button type="button" class="bs-btn" data-bs-act="board-prev" title="Previous note (Left arrow)">${ico('chevleft', '‹')}</button>
-        <button type="button" class="bs-btn ${s.boardPlaying ? 'danger' : 'primary'}" data-bs-act="board-play" title="Play scale (Space)">
-          ${s.boardPlaying ? ico('stop', '■') + ' Stop' : ico('play', '▶') + ' Play'}
-        </button>
-        <button type="button" class="bs-btn" data-bs-act="board-next" title="Next note (Right arrow)">${ico('chevright', '›')}</button>
-        <span class="bs-div" aria-hidden="true"></span>
-        <button type="button" class="bs-btn ${s.compare2 ? 'on' : ''}" data-bs-act="toggle-cmp2">${ico('layers', '2x')} Compare 2</button>
-        ${s.compare2 ? `
-          <select class="bs-select" data-bs-chg="inst2" aria-label="Second Instrument">
-            ${bf.INSTRUMENTS.map(i => `<option value="${esc(i.id)}" ${i.id === s.inst2Id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}
-          </select>` : ''}
-        <button type="button" class="bs-btn" data-bs-act="print-strip" title="Print this scale with a fingering for every note">${ico('print', '')} Print Stand Strip</button>
+        <div class="bs-grp bs-grp-play">
+          <button type="button" class="bs-btn" data-bs-act="board-prev" title="Previous note (Left arrow)">${ico('chevleft', '‹')}</button>
+          <button type="button" class="bs-btn ${s.boardPlaying ? 'danger' : 'primary'}" data-bs-act="board-play" title="Play scale (Space)">
+            ${s.boardPlaying ? ico('stop', '■') + ' Stop' : ico('play', '▶') + ' Play'}
+          </button>
+          <button type="button" class="bs-btn" data-bs-act="board-next" title="Next note (Right arrow)">${ico('chevright', '›')}</button>
+        </div>
+        <div class="bs-grp bs-grp-acts">
+          <button type="button" class="bs-btn primary" data-bs-act="print-strip" title="${s.studentMode ? 'Print Stand Strip, Full Chart, or Alternates' : 'Print Stand Strip, Scale Sheet, Full Chart, or Alternates'}">${ico('print', '')} ${s.studentMode ? 'Print my chart…' : 'Print…'}</button>
+        </div>
       </div>`;
 
-    const staffH = s.compare2 ? 128 : 138;
+    // Single-instrument classroom board: mimic the Scale Sheet with the scale notation across the top
+    // and all ascending fingering diagrams laid out cleanly underneath.
+    if (!s.compare2) {
+      const ascNotes = bf.ascendingUnique ? bf.ascendingUnique(notes) : notes;
+      const isWide = inst.id === 'bells' || inst.id === 'bassguitar';
+      const isCompact = !isWide && ascNotes.length > 8;
+      const activeMidi = active ? active.writtenMidi : -1;
+      const cardsHTML = ascNotes.map((n, i) => {
+        const isOn = n.writtenMidi === activeMidi;
+        const noteLbl = bf.prettyNote(n.note).replace(/-?\d+$/, '');
+        const diag = renderFingeringSafe(s, inst.id, n.norm.keys, { size: 'md', labels: !!prefs.showKeyLabels, stick: n.norm.sticking });
+        return `
+          <button type="button" class="bs-board-fcard${isOn ? ' on' : ''}" data-bs-bnote="${i}" title="${esc(bf.prettyNote(n.note))} · ${esc(formatKeysLabel(inst.id, n.norm.keys))}">
+            <span class="bs-board-fnote">${esc(noteLbl)}</span>
+            <span class="bs-board-fsvg">${diag}</span>
+          </button>`;
+      }).join('');
+      const sheetBody = `
+        <div class="bs-card bs-board-sheet">
+          <div class="bs-card-head">
+            <h3 class="bs-card-title">Written ${esc(keyDisplay(bf, wk1.written, prefs.showEnharmonicKeys))} ${esc(modeName)} · Concert ${esc(keyDisplay(bf, s.concertKey, prefs.showEnharmonicKeys))}</h3>
+            <div class="bs-board-sheet-acts">
+              <span class="bs-badge">${esc(inst.name)} · ${esc(inst.transLabel || '')} · ${esc(keySigLabel(wk1))}</span>
+              ${active ? `<button type="button" class="bs-btn sm primary" data-bs-act="hear-midi" data-midi="${active.soundingMidi}" data-inst="${esc(inst.id)}">${ico('loud', '♪')} Hear ${esc(bf.prettyNote(active.note).replace(/-?\d+$/, ''))}</button>` : ''}
+            </div>
+          </div>
+          <div class="bs-staff-box bs-board-staff">
+            ${renderStaffSlot(vexQueue, {
+              clef: inst.clef,
+              keySig: wk1.keySig || wk1.written,
+              notes,
+              activeIdx: safeIdx,
+              onClickAttr: 'data-bs-bnote',
+              onClick: idx => selectBoardNote(ctx, idx),
+              height: isCompact ? 136 : 152,
+            })}
+          </div>
+          <div class="bs-board-fings${isWide ? ' wide' : ''}${isCompact ? ' compact' : ''}" data-count="${ascNotes.length}" role="listbox" aria-label="Scale Fingerings">
+            ${cardsHTML || '<div class="bs-muted">No notes for this pattern.</div>'}
+          </div>
+        </div>`;
+      return { subBar, body: sheetBody };
+    }
+
+    const staffH = 128;
     const left = `
       <div class="bs-card">
         <div class="bs-card-head">
-          <h3 class="bs-card-title">Written ${esc(bf.prettyKey(wk1.written))} ${esc(modeName)} · Concert ${esc(bf.prettyKey(s.concertKey))}</h3>
+          <h3 class="bs-card-title">Written ${esc(keyDisplay(bf, wk1.written, prefs.showEnharmonicKeys))} ${esc(modeName)} · Concert ${esc(keyDisplay(bf, s.concertKey, prefs.showEnharmonicKeys))}</h3>
           <span class="bs-badge">${esc(inst.name)} · ${esc(inst.transLabel || '')} · ${esc(keySigLabel(wk1))}</span>
         </div>
         <div class="bs-staff-box">
@@ -630,7 +743,7 @@
           })}
         </div>
         ${s.compare2 ? `
-          <div class="bs-muted">${esc(inst2.name)} · Written ${esc(bf.prettyKey(wk2.written))}</div>
+          <div class="bs-muted">${esc(inst2.name)} · Written ${esc(keyDisplay(bf, wk2.written, prefs.showEnharmonicKeys))}</div>
           <div class="bs-staff-box">
             ${renderStaffSlot(vexQueue, {
               clef: inst2.clef,
@@ -658,13 +771,14 @@
     const norm = active.norm;
     const svg1 = renderFingeringSafe(s, inst.id, norm.keys, {
       fill: true,
+      labels: !!prefs.showKeyLabels,
       stick: norm.sticking,
     });
     let stages = stageHTML(svg1, s.compare2 ? `<div class="bs-stage-lbl">${esc(inst.name)} · ${esc(formatKeysLabel(inst.id, norm.keys))}</div>` : '');
     if (s.compare2) {
       stages += active2
         ? stageHTML(
-          renderFingeringSafe(s, inst2.id, active2.norm.keys, { fill: true, stick: active2.norm.sticking }),
+          renderFingeringSafe(s, inst2.id, active2.norm.keys, { fill: true, labels: !!prefs.showKeyLabels, stick: active2.norm.sticking }),
           `<div class="bs-stage-lbl">${esc(inst2.name)} — ${esc(bf.prettyNote(active2.note))} · ${esc(formatKeysLabel(inst2.id, active2.norm.keys))}
             <button type="button" class="bs-btn sm" data-bs-act="hear-midi" data-midi="${active2.soundingMidi}" data-inst="${esc(inst2.id)}">${ico('loud', '♪')} Hear</button></div>`)
         : `<div class="bs-fing-stage"><div class="bs-muted">No matching note for ${esc(inst2.name)}.</div></div>`;
@@ -721,13 +835,13 @@
 
     const subBar = `
       <div class="bs-sub">
-        <span class="bs-lbl">Note names</span>
-        <div class="bs-seg" role="group" aria-label="Note names">
+        <span class="bs-lbl">Accidentals</span>
+        <div class="bs-seg" role="group" aria-label="Accidentals">
           <button type="button" class="bs-seg-btn ${spell === 'sharp' ? 'on' : ''}" data-bs-act="spelling" data-val="sharp">♯ Sharps</button>
           <button type="button" class="bs-seg-btn ${spell === 'flat' ? 'on' : ''}" data-bs-act="spelling" data-val="flat">♭ Flats</button>
         </div>
-        <span class="bs-muted">Every note ${esc(inst.name)} plays. Use ← and → to step through.</span>
-        <button type="button" class="bs-btn" style="margin-left:auto" data-bs-act="print-chart" title="Print a full fingering chart for every note (front and back)">${ico('print', '')} Print Full Chart</button>
+        <span class="bs-muted">Use ← and → to step through notes.</span>
+        <button type="button" class="bs-btn primary" style="margin-left:auto" data-bs-act="print-chart" title="Print Full Fingering Chart, Stand Strip, or Scale Sheet">${ico('print', '')} Print…</button>
       </div>`;
 
     if (!active) {
@@ -796,15 +910,17 @@
           ${!chosenAlt && norm.info ? `<div>${esc(norm.info)}</div>` : ''}
         </div>` : ''}`;
 
+    const showLbl = !!(s.prefs || loadPrefs()).showKeyLabels;
     const stages = compareAlt
       ? `<div class="bs-stage-row">
-          ${stageHTML(renderFingeringSafe(s, s.instId, norm.keys, { fill: true }),
+          ${stageHTML(renderFingeringSafe(s, s.instId, norm.keys, { fill: true, labels: showLbl }),
             `<div class="bs-stage-lbl">Primary · ${esc(formatKeysLabel(s.instId, norm.keys))}</div>`)}
-          ${stageHTML(renderFingeringSafe(s, s.instId, chosenAlt.keys, { fill: true, prevKeys: norm.keys, showDiff: true }),
+          ${stageHTML(renderFingeringSafe(s, s.instId, chosenAlt.keys, { fill: true, labels: showLbl, prevKeys: norm.keys, showDiff: true }),
             `<div class="bs-stage-lbl">${esc(chosenAlt.label)} · ${esc(formatKeysLabel(s.instId, chosenAlt.keys))}</div>`)}
         </div>`
       : stageHTML(renderFingeringSafe(s, s.instId, activeKeys, {
         fill: true,
+        labels: showLbl,
         prevKeys: chosenAlt ? norm.keys : null,
         showDiff: !!chosenAlt,
         stick: norm.sticking,
@@ -816,7 +932,7 @@
       sub: `${chosenAlt ? esc(chosenAlt.label) : 'Primary fingering'} · Sounds concert ${esc(midiToConcertName(active.soundingMidi))}`,
       buttons: `
         ${alts.length ? `<button type="button" class="bs-btn sm ${s.chartCompareAlt ? 'on' : ''}" data-bs-act="chart-cmp-alt">${ico('layers', '⇄')} Side-by-Side Compare</button>` : ''}
-        <button type="button" class="bs-btn sm primary" data-bs-act="hear-midi" data-midi="${active.soundingMidi}" data-inst="${esc(s.instId)}">${ico('loud', '♪')} Play Note</button>`,
+        <button type="button" class="bs-btn sm primary" data-bs-act="hear-midi" data-midi="${active.soundingMidi}" data-inst="${esc(s.instId)}">${ico('loud', '♪')} Hear Note</button>`,
       stages,
       after: `
         <div class="bs-fing-meta">
@@ -869,6 +985,7 @@
       esc,
       plainWords,
       respell,
+      keyDisplay,
       fingOpts,
       getScaleList,
       getAllNotesList,
@@ -877,6 +994,11 @@
       renderFingeringSafe,
       setSpell: v => { SPELL = v; },
       saveSpell: v => lsSet(STORAGE_SPELL, v),
+      savePrintPref: (c, k, v) => {
+        if (!c?.state?.prefs) return;
+        c.state.prefs[k] = v;
+        savePrefs(c.state.prefs);
+      },
       rerender: c => render(c),
     };
   }
@@ -896,6 +1018,26 @@
     loadWorksheetPrint().then(() => {
       if (!ctx.host.isConnected || !window.BAND_STRIP_PRINT?.openChart) return;
       window.BAND_STRIP_PRINT.openChart(ctx, stripHelpers());
+    }).catch(() => {
+      alert('The print preview couldn’t open. Check the connection and try again.');
+    });
+  }
+
+  function openAltsPrint(ctx) {
+    closeStripPrint(ctx);
+    loadWorksheetPrint().then(() => {
+      if (!ctx.host.isConnected || !window.BAND_STRIP_PRINT?.openAlternatesPrint) return;
+      window.BAND_STRIP_PRINT.openAlternatesPrint(ctx, stripHelpers());
+    }).catch(() => {
+      alert('The alternate fingerings preview couldn’t open. Check the connection and try again.');
+    });
+  }
+
+  function openSheetPrint(ctx) {
+    closeStripPrint(ctx);
+    loadWorksheetPrint().then(() => {
+      if (!ctx.host.isConnected || !window.BAND_STRIP_PRINT?.openScaleSheet) return;
+      window.BAND_STRIP_PRINT.openScaleSheet(ctx, stripHelpers());
     }).catch(() => {
       alert('The print preview couldn’t open. Check the connection and try again.');
     });
@@ -921,10 +1063,47 @@
 
     const tabView = s.tab === 'chart' ? renderChartTab(ctx, vexQueue) : renderBoardTab(ctx, vexQueue);
 
-    // Each side scrolls on its own; keep both where they were.
+    // Each side scrolls on its own; keep them where they were.
     const keep = sel => ctx.root?.querySelector(sel)?.scrollTop || 0;
     const scrollL = keep('.bs-pane-left');
     const scrollR = keep('.bs-pane-right');
+    const scrollFings = keep('.bs-board-fings');
+    const prefs = s.prefs || loadPrefs();
+    const droneKeyLbl = keyDisplay(bf, s.concertKey, prefs.showEnharmonicKeys);
+    const settingsPopHTML = `
+      <details class="bs-settings-pop"${s.settingsOpen ? ' open' : ''}>
+        <summary class="bs-btn" title="Tempo, compare, and display preferences">${ico('settings', '⚙')} Settings</summary>
+        <div class="bs-settings-body">
+          <div class="bs-set-row">
+            <span>Tempo</span>
+            <div class="bs-stepper" aria-label="Tempo BPM">
+              <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="-5" title="Slower">−</button>
+              <span class="bs-step-val bs-num">${s.bpm} BPM</span>
+              <button type="button" class="bs-step-btn" data-bs-act="bpm" data-val="5" title="Faster">+</button>
+            </div>
+          </div>
+          ${!s.studentMode ? `
+          <label class="bs-set-row">
+            <span>Compare 2nd instrument</span>
+            <input type="checkbox" data-bs-chg="compare2" ${s.compare2 ? 'checked' : ''}>
+          </label>
+          ${s.compare2 ? `
+          <label class="bs-set-row">
+            <span>2nd instrument</span>
+            <select class="bs-select" data-bs-chg="inst2" aria-label="Second Instrument">
+              ${bf.INSTRUMENTS.map(i => `<option value="${esc(i.id)}" ${i.id === s.inst2Id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}
+            </select>
+          </label>` : ''}` : ''}
+          <label class="bs-set-row">
+            <span>Show key labels</span>
+            <input type="checkbox" data-bs-chg="pref-keylabels" ${prefs.showKeyLabels ? 'checked' : ''}>
+          </label>
+          <label class="bs-set-row">
+            <span>Show F♯ / G♭ key pairs</span>
+            <input type="checkbox" data-bs-chg="pref-enharmonic" ${prefs.showEnharmonicKeys ? 'checked' : ''}>
+          </label>
+        </div>
+      </details>`;
 
     ctx.root.innerHTML = `
       <div class="bs-top">
@@ -936,13 +1115,15 @@
           <select class="bs-select" data-bs-chg="inst" aria-label="Instrument">
             ${bf.INSTRUMENTS.map(i => `<option value="${esc(i.id)}" ${i.id === s.instId ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}
           </select>
+          ${instToggle(s)}
           <div class="bs-seg" role="group" aria-label="Playback Sound">
             <button type="button" class="bs-seg-btn ${timbre === 'instrument' ? 'on' : ''}" data-bs-act="timbre" data-val="instrument">Instrument</button>
             <button type="button" class="bs-seg-btn ${timbre === 'piano' ? 'on' : ''}" data-bs-act="timbre" data-val="piano">Piano</button>
           </div>
-          <button type="button" class="bs-btn ${droneOn ? 'ok-on' : ''}" data-bs-act="drone" title="Toggle tonic drone for Concert ${esc(bf.prettyKey(s.concertKey))}">
-            ${droneOn ? ico('loud', '●') + ' Drone On' : ico('tuner', '○') + ' Drone'}
+          <button type="button" class="bs-btn ${droneOn ? 'ok-on' : ''}" data-bs-act="drone" title="Toggle tonic drone for Concert ${esc(droneKeyLbl)}">
+            ${droneOn ? ico('loud', '●') + ' Drone · ' + esc(droneKeyLbl) : ico('tuner', '○') + ' Drone (' + esc(droneKeyLbl) + ')'}
           </button>
+          ${settingsPopHTML}
         </div>
       </div>
       ${tabView.subBar}
@@ -954,8 +1135,17 @@
 
     const paneL = ctx.root.querySelector('.bs-pane-left');
     const paneR = ctx.root.querySelector('.bs-pane-right');
+    const fingsEl = ctx.root.querySelector('.bs-board-fings');
     if (paneL && scrollL) paneL.scrollTop = scrollL;
     if (paneR && scrollR) paneR.scrollTop = scrollR;
+    if (fingsEl && scrollFings) fingsEl.scrollTop = scrollFings;
+    if (ctx._scrollBoardActive) {
+      ctx._scrollBoardActive = false;
+      const activeCard = fingsEl?.querySelector('.bs-board-fcard.on');
+      if (activeCard && typeof activeCard.scrollIntoView === 'function') {
+        activeCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
   }
 
   function switchInstrument(ctx, instId) {
@@ -966,6 +1156,7 @@
     AUDIO()?.stopNotes?.();
     s.instId = instId;
     savePrefInst(instId);
+    s.octShift = null;
     s.boardIdx = 0;
     s.chartIdx = 0;
     s.chartAltIdx = -1;
@@ -1051,9 +1242,8 @@
 
       if (act === 'bpm') {
         s.bpm = clamp(s.bpm + Number(val), 40, 180);
-        render(ctx);
-      } else if (act === 'toggle-cmp2') {
-        s.compare2 = !s.compare2;
+        if (s.prefs) { s.prefs.bpm = s.bpm; savePrefs(s.prefs); }
+        s.settingsOpen = !!actEl.closest('.bs-settings-pop');
         render(ctx);
       } else if (act === 'board-prev') {
         stepBoardNote(ctx, -1);
@@ -1104,35 +1294,69 @@
       }
     });
 
+    root.addEventListener('toggle', e => {
+      if (e.target.classList?.contains('bs-settings-pop')) {
+        ctx.state.settingsOpen = !!e.target.open;
+      }
+    }, true);
+
     root.addEventListener('change', e => {
       const s = ctx.state;
       const chg = e.target.closest('[data-bs-chg]');
       if (!chg) return;
       const k = chg.dataset.bsChg;
       const val = chg.value;
+      s.settingsOpen = !!chg.closest('.bs-settings-pop');
       if (k === 'inst') {
         switchInstrument(ctx, val);
       } else if (k === 'inst2') {
         s.inst2Id = val;
         render(ctx);
+      } else if (k === 'compare2') {
+        s.compare2 = !!chg.checked;
+        render(ctx);
       } else if (k === 'key') {
+        s.octShift = null;
         changeScale(ctx, 'concertKey', val);
       } else if (k === 'mode') {
+        s.octShift = null;
         changeScale(ctx, 'mode', val);
       } else if (k === 'pattern') {
+        s.octShift = null;
+        if (s.prefs && PATTERN_LABELS[val]) { s.prefs.defaultPattern = val; savePrefs(s.prefs); }
         changeScale(ctx, 'pattern', val);
+      } else if (k === 'octShift') {
+        const nextShift = Number(val) || 0;
+        if (s.prefs) {
+          s.prefs.defaultOctave = nextShift < 0 ? 'low' : (nextShift > 0 ? 'high' : 'standard');
+          savePrefs(s.prefs);
+        }
+        changeScale(ctx, 'octShift', nextShift);
+      } else if (k === 'pref-keylabels') {
+        s.prefs.showKeyLabels = !!chg.checked;
+        savePrefs(s.prefs);
+        render(ctx);
+      } else if (k === 'pref-enharmonic') {
+        s.prefs.showEnharmonicKeys = !!chg.checked;
+        savePrefs(s.prefs);
+        render(ctx);
       }
     });
   }
 
   function parseInitialOpts(opts) {
     const bf = FING();
-    let qTab = '', qInst = '';
+    let qTab = '', qInst = '', qPrint = '', qKey = '', qMode = '', qPat = '', qStudent = '';
     try {
       if (typeof URLSearchParams === 'function' && typeof location !== 'undefined') {
         const qs = new URLSearchParams(location.search || '');
         qTab = qs.get('tab') || '';
         qInst = qs.get('inst') || '';
+        qPrint = qs.get('print') || '';
+        qKey = qs.get('key') || '';
+        qMode = qs.get('mode') || '';
+        qPat = qs.get('pattern') || '';
+        qStudent = qs.get('student') || '';
       }
     } catch { /* ignore */ }
     const tabParam = opts?.initialTab || qTab || 'board';
@@ -1141,7 +1365,11 @@
     const instParam = opts?.initialInst || qInst || lsGet(STORAGE_INST, 'clarinet');
     const instId = bf?.BY_ID?.[instParam] ? instParam : (bf?.BY_ID?.clarinet ? 'clarinet' : (bf?.INSTRUMENTS?.[0]?.id || 'clarinet'));
     const inst2Id = instId === 'trumpet' ? 'flute' : 'trumpet';
-    return { tab, instId, inst2Id };
+    const concertKey = (bf?.CONCERT_KEYS || []).includes(qKey) ? qKey : 'Bb';
+    const mode = (bf?.SCALE_TYPES || []).some(t => t.id === qMode) ? qMode : 'major';
+    const pattern = PATTERN_LABELS[qPat] ? qPat : '';
+    const studentMode = !!opts?.studentMode || qStudent === '1' || qStudent === 'true';
+    return { tab, instId, inst2Id, concertKey, mode, pattern, studentMode, initialPrint: opts?.initialPrint || qPrint };
   }
 
   function mount(host, opts = {}) {
@@ -1151,8 +1379,9 @@
       stopInstance(host.__bsCtx, false);
       INSTANCES.delete(host.__bsCtx);
     }
-    const { tab, instId, inst2Id } = parseInitialOpts(opts);
+    const { tab, instId, inst2Id, concertKey, mode, pattern, studentMode, initialPrint } = parseInitialOpts(opts);
     const savedSpell = lsGet(STORAGE_SPELL, '');
+    const prefs = loadPrefs();
     const root = document.createElement('div');
     root.className = 'bs-root';
     root.tabIndex = 0;
@@ -1168,11 +1397,15 @@
         tab,
         instId,
         inst2Id,
-        concertKey: 'Bb',
-        mode: 'major',
-        pattern: 'oct1',
-        bpm: 84,
+        concertKey,
+        mode,
+        pattern: pattern || prefs.defaultPattern || 'oct1',
+        studentMode,
+        octShift: null,
+        bpm: prefs.bpm || 84,
         compare2: false,
+        settingsOpen: false,
+        prefs,
         timbre: AUDIO()?.getTimbre ? AUDIO().getTimbre() : 'instrument',
         droneOn: false,
         boardIdx: 0,
@@ -1186,7 +1419,7 @@
         chartIdx: 0,
         chartAltIdx: -1,
         chartCompareAlt: false,
-        printOpts: { cols: 'auto', staff: true, keyText: false, tips: false, name: true, keyChart: true, keyChartText: true, fitOnePage: true },
+        printOpts: { cols: 'auto', timeSig: prefs.timeSig || 'none', staff: true, noteStaff: prefs.noteStaff !== false, repeatTop: !!prefs.repeatTop, arpeggio: !!prefs.arpeggio, alts: false, keyText: false, tips: false, name: prefs.name !== false, keyChart: true, keyChartText: true, fitOnePage: true },
       },
     };
     host.__bsCtx = ctx;
@@ -1195,6 +1428,10 @@
     ensureKeyboard();
     watchSize(ctx);
     render(ctx);
+    if (initialPrint === 'strip') openStripPrint(ctx);
+    else if (initialPrint === 'sheet') openSheetPrint(ctx);
+    else if (initialPrint === 'chart') openChartPrint(ctx);
+    else if (initialPrint === 'alts') openAltsPrint(ctx);
     return { stop: () => stopInstance(ctx, true) };
   }
 

@@ -28,6 +28,7 @@
   const PATTERNS = {
     first5:   { id: 'first5',   label: 'First 5 Notes', desc: '1–2–3–4–5–4–3–2–1' },
     oct1:     { id: 'oct1',     label: '1 Octave',      desc: 'Full 1-octave scale up & down' },
+    oct2:     { id: 'oct2',     label: '2 Octaves',     desc: 'Full 2-octave scale up & down' },
     allstate: { id: 'allstate', label: 'All-State',     desc: '2-octave range (or 1 oct + arpeggio)' },
     arp:      { id: 'arp',      label: 'Arpeggio',      desc: '1–3–5–8–5–3–1' },
     chrom:    { id: 'chrom',    label: 'Chromatic',     desc: '1-octave chromatic up & down' },
@@ -808,8 +809,8 @@
     return [1, 3, 6, 8, 10].includes(pc) ? midiToName(midi, !preferFlats) : '';
   }
 
-  function chartBounds(instId) {
-    const midis = Object.keys(CHARTS[instId] || {}).map(Number);
+  function chartBounds(instId, opts) {
+    const midis = Object.keys(chartFor(instId, opts) || {}).map(Number);
     return { lo: Math.min(...midis), hi: Math.max(...midis) };
   }
 
@@ -831,11 +832,13 @@
     const ins = BY_ID[instId];
     if (!ins) throw new Error('Unknown instrument: ' + instId);
     const chart = chartFor(instId, opts);
-    const bounds = chartBounds(instId);
+    const bounds = chartBounds(instId, opts);
     const sc = SCALE_BY_ID[mode] ? mode : 'major';
     const meta = SCALE_META[sc];
     const wk = writtenKeyFor(instId, concertKey, sc);
-    const shiftSemi = 12 * wk.octShift;
+    const userOct = (opts && Number.isFinite(Number(opts.octShift))) ? Math.max(-2, Math.min(2, Math.round(Number(opts.octShift)))) : 0;
+    const effOctShift = wk.octShift + userOct;
+    const shiftSemi = 12 * effOctShift;
 
     const makeNote = (note, writtenMidi, degree, seqIdx) => {
       const baseEntry = chart[writtenMidi] || null;
@@ -873,7 +876,7 @@
         const sp = spellDegree(wk.written, stepMode, d, ins.clef);
         const writtenMidi = sp.midi + shiftSemi + octExtra * 12;
         const parsed = parseNoteStep(sp.note);
-        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + wk.octShift + octExtra)) : sp.note;
+        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + effOctShift + octExtra)) : sp.note;
         const degNum = ((d % 7) + 7) % 7 + 1 + (d >= 7 ? 7 * Math.floor(d / 7) : 0);
         return makeNote(noteName, writtenMidi, degNum, seqIdx);
       };
@@ -884,6 +887,15 @@
         degSeq = [0, 1, 2, 3, 4, 3, 2, 1, 0];
       } else if (pattern === 'arp') {
         degSeq = [0, 2, 4, 7, 4, 2, 0];
+      } else if (pattern === 'oct2') {
+        if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
+          degSeq = upDownSeq(14);
+        } else if (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi) {
+          extraOct = -1;
+          degSeq = upDownSeq(14);
+        } else {
+          degSeq = upDownSeq(7);
+        }
       } else if (pattern === 'allstate') {
         if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
           degSeq = upDownSeq(14);
@@ -913,6 +925,15 @@
       idxSeq = [0, 1, 2, 3, 4, 3, 2, 1, 0];
     } else if (pattern === 'arp') {
       idxSeq = meta.arpIdx;
+    } else if (pattern === 'oct2') {
+      if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
+        idxSeq = upDownSeq(2 * nPerOct);
+      } else if (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi) {
+        extraOct = -1;
+        idxSeq = upDownSeq(2 * nPerOct);
+      } else {
+        idxSeq = upDownSeq(nPerOct);
+      }
     } else if (pattern === 'allstate') {
       if (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) {
         idxSeq = upDownSeq(2 * nPerOct);
@@ -934,13 +955,55 @@
         const sp = spellDegree(wk.written, meta.baseScale, diatDeg, ins.clef);
         const writtenMidi = sp.midi + shiftSemi + extraOct * 12;
         const parsed = parseNoteStep(sp.note);
-        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + wk.octShift + extraOct)) : sp.note;
+        const noteName = parsed ? (parsed.letter + parsed.accStr + (parsed.oct + effOctShift + extraOct)) : sp.note;
         return makeNote(noteName, writtenMidi, degIdx + 1, seqIdx);
       }
       const writtenMidi = tonicMidi + extraOct * 12 + oct * 12 + steps[rem];
       const useFlats = meta.isChromatic ? (seqIdx > 0 && degIdx < idxSeq[seqIdx - 1]) : prefFlats;
       return makeNote(midiToName(writtenMidi, useFlats), writtenMidi, degIdx + 1, seqIdx);
     });
+  }
+
+  // True when the instrument's playable chart supports a full 2-octave scale in this key.
+  function canTwoOctave(instId, concertKey, mode = 'major', opts = null) {
+    const ins = BY_ID[instId];
+    if (!ins) return false;
+    const bounds = chartBounds(instId, opts);
+    const sc = SCALE_BY_ID[mode] ? mode : 'major';
+    const wk = writtenKeyFor(instId, concertKey, sc);
+    const tonicMidi = spellDegree(wk.written, 'major', 0, ins.clef).midi + 12 * wk.octShift;
+    return (tonicMidi >= bounds.lo && tonicMidi + 24 <= bounds.hi && tonicMidi + 24 <= ins.hi + 3) ||
+      (tonicMidi - 12 >= bounds.lo && tonicMidi + 12 <= bounds.hi);
+  }
+
+  // Playable octave choices (-1 = lower, 0 = standard, +1 = higher) whose notes all exist in the instrument's chart.
+  function octavesFor(instId, concertKey, mode = 'major', pattern = 'oct1', opts = null) {
+    const out = [];
+    const seen = new Set();
+    const names = { '-1': 'Low', 0: 'Standard', 1: 'High' };
+    for (const shift of [-1, 0, 1]) {
+      const seq = scaleFor(instId, concertKey, mode, pattern, { ...(opts || {}), octShift: shift });
+      if (!seq.length || !seq.every(n => n.entry && Array.isArray(n.entry.keys))) continue;
+      const loNote = prettyNote(seq[0].note);
+      let hiItem = seq[0];
+      for (const n of seq) if (n.writtenMidi > hiItem.writtenMidi) hiItem = n;
+      const hiNote = prettyNote(hiItem.note);
+      const range = `${loNote}–${hiNote}`;
+      if (seen.has(range)) continue;
+      seen.add(range);
+      out.push({ shift, label: `${names[shift]} (${range})`, range });
+    }
+    return out;
+  }
+
+  // Return only the ascending half of an up-and-down scale (so printouts never duplicate descending fingerings).
+  function ascendingUnique(notes) {
+    if (!Array.isArray(notes) || !notes.length) return [];
+    let peakIdx = 0;
+    for (let i = 1; i < notes.length; i++) {
+      if (notes[i].writtenMidi > notes[peakIdx].writtenMidi) peakIdx = i;
+    }
+    return notes.slice(0, peakIdx + 1);
   }
 
   function allNotesFor(instId, opts = null) {
@@ -1392,9 +1455,9 @@
     ['II',  'Side octave', '2nd Octave Key (Side)', 'Octave Keys'],
     ['L1h', '½',           'Half-Hole (LH 1)',      'Left Hand'],
     ['L1',  '1',           'LH 1',                  'Left Hand'],
-    ['Tr1', 'Trill',       'LH Trill Key (upper)',  'Left Hand'],
+    ['Tr1', 'LH Trill 1',  'LH Trill Key (upper)',  'Left Hand'],
     ['L2',  '2',           'LH 2',                  'Left Hand'],
-    ['Tr2', 'Trill',       'LH Trill Key (lower)',  'Left Hand'],
+    ['Tr2', 'LH Trill 2',  'LH Trill Key (lower)',  'Left Hand'],
     ['L3',  '3',           'LH 3',                  'Left Hand'],
     ['LG#', 'G♯',          'LH Pinky G♯',           'LH Pinky'],
     ['LF',  'F',           'Left F Key',            'LH Pinky'],
@@ -1402,7 +1465,7 @@
     ['LB',  'B',           'LH Pinky Low B',        'LH Pinky'],
     ['LBb', 'B♭',          'LH Pinky Low B♭',       'LH Pinky'],
     ['R1',  '4',           'RH 4',                  'Right Hand'],
-    ['TrR', 'Trill',       'RH Trill Key',          'Right Hand'],
+    ['TrR', 'RH Trill',    'RH Trill Key',          'Right Hand'],
     ['R2',  '5',           'RH 5',                  'Right Hand'],
     ['R3',  '6',           'RH 6',                  'Right Hand'],
     ['RF',  'Side F',      'Right F Key',           'Right Hand'],
@@ -1653,9 +1716,17 @@
   // ==================== FINGERING SVG RENDERING ====================
   // Pressed keys are solid blue (green when newly pressed in "Show transitions"); open keys are a soft gray
   // with a thin outline, so the pressed ones stand out at a glance. shadow = the small drop shadow under each key.
-  function svgStyleFor(keyId, activeSet, prevSet, showDiff) {
+  const MAIN_HOLES = new Set(['L1', 'L2', 'L3', 'R1', 'R2', 'R3', '1', '2', '3', '4', 'T']);
+  function svgStyleFor(keyId, activeSet, prevSet, showDiff, printMode) {
     const isNow = activeSet.has(keyId);
     const wasPrev = prevSet && prevSet.has(keyId);
+    if (printMode) {
+      if (isNow) return { fill: '#000000', stroke: '#000000', text: '#ffffff', dash: '', shadow: 0, sw: 1.7 };
+      // Keep main tone holes / valves crisp dark, and unpressed side/pinky keys thinner & softer
+      // so solid black pressed keys pop instantly without visual clutter.
+      if (MAIN_HOLES.has(keyId)) return { fill: '#ffffff', stroke: '#1e293b', text: '#1e293b', dash: '', shadow: 0, sw: 1.25 };
+      return { fill: '#ffffff', stroke: '#64748b', text: '#475569', dash: '', shadow: 0, sw: 0.9 };
+    }
     if (showDiff && prevSet) {
       if (isNow && !wasPrev) return { fill: '#16a34a', stroke: '#15803d', text: '#ffffff', dash: '', shadow: 0.22, sw: 1.6 };
       if (!isNow && wasPrev) return { fill: '#ffffff', stroke: '#94a3b8', text: '#64748b', dash: 'stroke-dasharray="4 3"', shadow: 0, sw: 1.6 };
@@ -1665,27 +1736,29 @@
   }
   const SVG_FONT = 'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif"';
 
-  function svgPad(instId, type, coords, keyId, label, activeSet, prevSet, showDiff, interactive, onToggleAttr) {
-    const st = svgStyleFor(keyId, activeSet, prevSet, showDiff);
+  function svgPad(instId, type, coords, keyId, label, activeSet, prevSet, showDiff, interactive, onToggleAttr, printMode) {
+    const st = svgStyleFor(keyId, activeSet, prevSet, showDiff, printMode);
     const attr = interactive ? ` ${onToggleAttr}="${keyId}" style="cursor:pointer"` : '';
     const isHalf = (keyId === 'L1' && activeSet.has('L1h'));
     const keyName = (KEY_DISPLAY_NAMES[instId] && KEY_DISPLAY_NAMES[instId][keyId]) || '';
     const titleTag = keyName ? `<title>${escSvg(keyName)}</title>` : '';
     let shape = '';
     let tx = 0, ty = 0;
-    // Labels shrink a little to stay inside small keys ("PE♭" on a palm key, "Bis" on its small circle).
-    let fs = String(label || '').length > 2 ? 11 : 12;
+    const lblStr = String(label || '');
+    // Larger, bolder numerals for single-character valve/position/trigger labels so they stay crisp on stands.
+    let fs = lblStr.length > 2 ? 11 : (lblStr.length === 1 ? 15 : 12);
     const shadow = st.shadow ? `fill="#0f172a" fill-opacity="${st.shadow}"` : '';
 
     if (type === 'circle') {
       const [cx, cy, r] = coords;
-      fs = Math.min(fs, Math.max(8, Math.round(r * (String(label || '').length > 2 ? 0.95 : 1.15))));
+      fs = Math.min(fs, Math.max(8, Math.round(r * (lblStr.length > 2 ? 0.95 : 1.15))));
       tx = cx; ty = cy + fs * 0.36;
       const under = shadow ? `<circle cx="${cx}" cy="${cy + 1.5}" r="${r}" ${shadow}/>` : '';
       if (isHalf) {
-        shape = `<circle cx="${cx}" cy="${cy + 1.5}" r="${r}" fill="#0f172a" fill-opacity="0.12"/>`
-          + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffffff" stroke="#3b6cf6" stroke-width="1.8"/>`
-          + `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy} Z" fill="#3b6cf6"/>`;
+        const halfFill = printMode ? '#000000' : '#3b6cf6';
+        shape = (printMode ? '' : `<circle cx="${cx}" cy="${cy + 1.5}" r="${r}" fill="#0f172a" fill-opacity="0.12"/>`)
+          + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffffff" stroke="${halfFill}" stroke-width="1.8"/>`
+          + `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy} Z" fill="${halfFill}"/>`;
       } else {
         shape = under + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="${st.sw}" ${st.dash}/>`;
       }
@@ -1696,8 +1769,8 @@
       shape = under + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="${st.sw}" ${st.dash}/>`;
     }
 
-    const txtColor = isHalf ? '#1d2330' : st.text;
-    const lbl = label ? `<text x="${tx}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="650" ${SVG_FONT} fill="${txtColor}" pointer-events="none">${label}</text>` : '';
+    const txtColor = isHalf ? '#000000' : st.text;
+    const lbl = label ? `<text x="${tx}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="700" ${SVG_FONT} fill="${txtColor}" pointer-events="none">${label}</text>` : '';
     return `<g${attr}>${titleTag}${shape}${lbl}</g>`;
   }
 
@@ -1722,11 +1795,12 @@
       size = 'md',
       onToggleAttr = 'data-key',
       stick = '',
+      print = false,
     } = opts || {};
 
     const activeSet = new Set(Array.isArray(keysArray) ? keysArray : []);
     const prevSet = showDiff && Array.isArray(prevKeys) ? new Set(prevKeys) : null;
-    const pad = (type, coords, id, lbl) => svgPad(instId, type, coords, id, lbl, activeSet, prevSet, showDiff, interactive, onToggleAttr);
+    const pad = (type, coords, id, lbl) => svgPad(instId, type, coords, id, lbl, activeSet, prevSet, showDiff, interactive, onToggleAttr, print);
     const scalePx = size === 'sm' ? 0.78 : size === 'lg' ? 1.18 : 1;
     // Woodwinds: drawn as the instrument (band-woodwind-art.js). labels: false = hole numbers only, for
     // small printed diagrams.
@@ -1738,9 +1812,10 @@
       return ww.draw(instId, {
         active: activeSet,
         labels: opts && opts.labels,
+        print,
         font: SVG_FONT,
         hasKey: id => !!spec(id),
-        style: id => svgStyleFor(id, activeSet, prevSet, showDiff),
+        style: id => svgStyleFor(id, activeSet, prevSet, showDiff, print),
         attr: id => (interactive ? ` ${onToggleAttr}="${id}" style="cursor:pointer"` : ''),
         title: id => (names[id] ? `<title>${escSvg(names[id])}</title>` : ''),
         code: id => escSvg((spec(id) || [])[1] || ''),
@@ -1754,13 +1829,15 @@
       const W = has4 ? 220 : 185, H = 140;
       const valves = has4 ? ['1', '2', '3', '4'] : ['1', '2', '3'];
       const out = [svgOpen(W, H, scalePx, fill)];
-      out.push(`<line x1="20" y1="62" x2="${W - 20}" y2="62" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/>`);
+      out.push(`<line x1="20" y1="62" x2="${W - 20}" y2="62" stroke="${print ? '#000000' : '#cbd5e1'}" stroke-width="${print ? 2.5 : 4}" stroke-linecap="round"/>`);
       valves.forEach((v, i) => {
         const cx = 44 + i * 44;
         out.push(pad('circle', [cx, 62, 17], v, v));
       });
       if (!activeSet.size) {
-        out.push(`<text x="${W / 2}" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">Open (no valves)</text>`);
+        out.push(print
+          ? `<text x="${W / 2}" y="102" text-anchor="middle" font-size="14" font-weight="800" ${SVG_FONT} fill="#000000">0</text>`
+          : `<text x="${W / 2}" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">Open (no valves)</text>`);
       }
       out.push('</svg>');
       return out.join('');
@@ -1773,10 +1850,10 @@
       const out = [svgOpen(W, H, scalePx, fill)];
       if (hasTrigger) {
         out.push(pad('rect', [16, 40, 36, 36, 8], 'T', 'T'));
-        out.push(`<text x="34" y="94" text-anchor="middle" font-size="12" ${SVG_FONT} fill="#64748b">B♭ Trig</text>`);
+        out.push(`<text x="34" y="94" text-anchor="middle" font-size="12" font-weight="${print ? 700 : 500}" ${SVG_FONT} fill="${print ? '#000000' : '#64748b'}">B♭ Trig</text>`);
       }
       ['1', '2', '3'].forEach((v, i) => out.push(pad('circle', [(hasTrigger ? 92 : 69) + i * 44, 58, 17], v, v)));
-      if (hasTrigger) {
+      if (hasTrigger && !print) {
         out.push(`<rect x="44" y="108" width="138" height="22" rx="11" fill="${bbSide ? '#dbeafe' : '#f1f5f9'}"/>`);
         out.push(`<text x="113" y="123" text-anchor="middle" font-size="12" font-weight="700" ${SVG_FONT} fill="${bbSide ? '#1e40af' : '#334155'}">${bbSide ? 'B♭ Side (Trigger)' : 'F Side (Open)'}</text>`);
       }
@@ -1789,15 +1866,33 @@
       const out = [svgOpen(W, H, scalePx, fill)];
       if (hasTrigger) {
         out.push(pad('rect', [12, 16, 42, 28, 7], 'T', 'T'));
-        out.push(`<text x="62" y="34" font-size="12" font-weight="600" ${SVG_FONT} fill="#475569">F-Trigger</text>`);
+        out.push(`<text x="62" y="34" font-size="12" font-weight="${print ? 700 : 600}" ${SVG_FONT} fill="${print ? '#000000' : '#475569'}">F-Trigger</text>`);
       }
-      out.push(`<line x1="20" y1="74" x2="270" y2="74" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>`);
-      // Bell-rim landmark between positions 3 and 4
-      out.push(`<line x1="138" y1="48" x2="138" y2="104" stroke="#e76f51" stroke-width="1.6" stroke-dasharray="3 3"/>`);
-      out.push(`<text x="138" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#c2410c">Bell Rim</text>`);
-      for (let p = 1; p <= 7; p++) {
-        const cx = 28 + (p - 1) * 37;
-        out.push(pad('circle', [cx, 74, 15], 'pos' + p, String(p)));
+      if (print) {
+        // Classic trombone slide track (positions 1–7) with bold active block so it reads as a slide, not 7 valves.
+        out.push(`<rect x="16" y="68" width="258" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>`);
+        out.push(`<line x1="138" y1="48" x2="138" y2="102" stroke="#000000" stroke-width="1.6" stroke-dasharray="3 3"/>`);
+        out.push(`<text x="138" y="43" text-anchor="middle" font-size="11" font-weight="700" ${SVG_FONT} fill="#000000">Bell</text>`);
+        for (let p = 1; p <= 7; p++) {
+          const cx = 28 + (p - 1) * 37;
+          const on = activeSet.has('pos' + p);
+          if (on) {
+            out.push(`<rect x="${cx - 15}" y="58" width="30" height="32" rx="6" fill="#000000" stroke="#000000" stroke-width="1.8"/>`);
+            out.push(`<text x="${cx}" y="79" text-anchor="middle" font-size="16" font-weight="800" ${SVG_FONT} fill="#ffffff">${p}</text>`);
+          } else {
+            out.push(`<line x1="${cx}" y1="62" x2="${cx}" y2="86" stroke="#000000" stroke-width="1.4"/>`);
+            out.push(`<text x="${cx}" y="102" text-anchor="middle" font-size="12" font-weight="700" ${SVG_FONT} fill="#000000">${p}</text>`);
+          }
+        }
+      } else {
+        out.push(`<line x1="20" y1="74" x2="270" y2="74" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>`);
+        // Bell-rim landmark between positions 3 and 4
+        out.push(`<line x1="138" y1="48" x2="138" y2="104" stroke="#e76f51" stroke-width="1.6" stroke-dasharray="3 3"/>`);
+        out.push(`<text x="138" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#c2410c">Bell Rim</text>`);
+        for (let p = 1; p <= 7; p++) {
+          const cx = 28 + (p - 1) * 37;
+          out.push(pad('circle', [cx, 74, 15], 'pos' + p, String(p)));
+        }
       }
       out.push('</svg>');
       return out.join('');
@@ -1824,13 +1919,13 @@
         const on = activeSet.has(k.name);
         const attr = interactive ? ` ${onToggleAttr}="${k.name}" style="cursor:pointer"` : '';
         out.push(`<g${attr}><title>${escSvg(prettyNote(k.name) + ' Bar')}</title>`);
-        out.push(`<rect x="${k.x.toFixed(1)}" y="14" width="25" height="94" rx="3" fill="${on ? '#2563eb' : '#f8fafc'}" stroke="#334155" stroke-width="1.3"/>`);
+        out.push(`<rect x="${k.x.toFixed(1)}" y="14" width="25" height="94" rx="3" fill="${on ? (print ? '#000000' : '#2563eb') : (print ? '#ffffff' : '#f8fafc')}" stroke="${print ? '#000000' : '#334155'}" stroke-width="1.3"/>`);
         if (on || k.name[0] === 'C') {
-          out.push(`<text x="${(k.x + 12.5).toFixed(1)}" y="101" text-anchor="middle" font-size="12" font-weight="700" fill="${on ? '#ffffff' : '#64748b'}" pointer-events="none">${prettyNote(k.name)}</text>`);
+          out.push(`<text x="${(k.x + 12.5).toFixed(1)}" y="101" text-anchor="middle" font-size="12" font-weight="700" fill="${on ? '#ffffff' : (print ? '#000000' : '#64748b')}" pointer-events="none">${prettyNote(k.name)}</text>`);
         }
         if (on && stick) {
-          out.push(`<circle cx="${(k.x + 12.5).toFixed(1)}" cy="74" r="9" fill="#1d2330" pointer-events="none"/>`);
-          out.push(`<text x="${(k.x + 12.5).toFixed(1)}" y="78" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff" pointer-events="none">${stick}</text>`);
+          out.push(`<circle cx="${(k.x + 12.5).toFixed(1)}" cy="74" r="9" fill="${print ? '#ffffff' : '#1d2330'}" pointer-events="none"/>`);
+          out.push(`<text x="${(k.x + 12.5).toFixed(1)}" y="78" text-anchor="middle" font-size="12" font-weight="800" fill="${print ? '#000000' : '#ffffff'}" pointer-events="none">${stick}</text>`);
         }
         out.push('</g>');
       });
@@ -1838,13 +1933,17 @@
         const on = activeSet.has(k.name);
         const attr = interactive ? ` ${onToggleAttr}="${k.name}" style="cursor:pointer"` : '';
         out.push(`<g${attr}><title>${escSvg(prettyNote(k.name) + ' Bar')}</title>`);
-        out.push(`<rect x="${k.x.toFixed(1)}" y="14" width="18" height="58" rx="2.5" fill="${on ? '#2563eb' : '#1e293b'}" stroke="#0f172a" stroke-width="1"/>`);
+        out.push(`<rect x="${k.x.toFixed(1)}" y="14" width="18" height="58" rx="2.5" fill="${on ? (print ? '#000000' : '#2563eb') : (print ? '#1e293b' : '#1e293b')}" stroke="#000000" stroke-width="${on && print ? 2 : 1}"/>`);
+        if (on && print) {
+          // High-contrast white target marker so active black bars never invert/disappear on B&W copiers.
+          out.push(`<circle cx="${(k.x + 9).toFixed(1)}" cy="46" r="6" fill="#ffffff" stroke="#000000" stroke-width="1.2" pointer-events="none"/>`);
+        }
         if (on && stick) {
           out.push(`<text x="${(k.x + 9).toFixed(1)}" y="64" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff" pointer-events="none">${stick}</text>`);
         }
         out.push('</g>');
       });
-      out.push(`<text x="${W / 2}" y="128" text-anchor="middle" font-size="12" fill="#64748b">2.5-Octave Concert Bells (G3–C6)${stick ? ' · Sticking: ' + stick : ''}</text>`);
+      out.push(`<text x="${W / 2}" y="128" text-anchor="middle" font-size="12" fill="${print ? '#000000' : '#64748b'}">2.5-Octave Concert Bells (G3–C6)${stick ? ' · Sticking: ' + stick : ''}</text>`);
       out.push('</svg>');
       return out.join('');
     }
@@ -1869,34 +1968,34 @@
       const out = [svgOpen(W, H, scalePx, fill)];
 
       // Fretboard background & nut
-      out.push(`<rect x="${fretStart}" y="${topY - 8}" width="${boardW.toFixed(1)}" height="${(botY - topY + 16)}" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>`);
-      out.push(`<rect x="${nutX}" y="${topY - 8}" width="${nutW}" height="${(botY - topY + 16)}" rx="1.5" fill="#334155"/>`);
+      out.push(`<rect x="${fretStart}" y="${topY - 8}" width="${boardW.toFixed(1)}" height="${(botY - topY + 16)}" rx="4" fill="${print ? '#ffffff' : '#f8fafc'}" stroke="${print ? '#000000' : '#cbd5e1'}" stroke-width="1.2"/>`);
+      out.push(`<rect x="${nutX}" y="${topY - 8}" width="${nutW}" height="${(botY - topY + 16)}" rx="1.5" fill="${print ? '#000000' : '#334155'}"/>`);
 
       // Fret wires & inlay markers (3, 5, 7, 9, double dot at 12)
       const midY = (topY + botY) / 2;
       for (let f = 1; f <= 12; f++) {
         const fx = fretStart + f * fretW;
-        out.push(`<line x1="${fx.toFixed(1)}" y1="${topY - 8}" x2="${fx.toFixed(1)}" y2="${botY + 8}" stroke="#cbd5e1" stroke-width="${f === 12 ? 1.8 : 1.2}"/>`);
+        out.push(`<line x1="${fx.toFixed(1)}" y1="${topY - 8}" x2="${fx.toFixed(1)}" y2="${botY + 8}" stroke="${print ? '#475569' : '#cbd5e1'}" stroke-width="${f === 12 ? 1.8 : 1.2}"/>`);
         const cx = fx - fretW / 2;
         if (f === 3 || f === 5 || f === 7 || f === 9) {
-          out.push(`<circle cx="${cx.toFixed(1)}" cy="${midY.toFixed(1)}" r="3.4" fill="#cbd5e1"/>`);
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${midY.toFixed(1)}" r="3.4" fill="${print ? '#94a3b8' : '#cbd5e1'}"/>`);
         } else if (f === 12) {
-          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY - rowGap * 0.65).toFixed(1)}" r="3.2" fill="#cbd5e1"/>`);
-          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY + rowGap * 0.65).toFixed(1)}" r="3.2" fill="#cbd5e1"/>`);
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY - rowGap * 0.65).toFixed(1)}" r="3.2" fill="${print ? '#94a3b8' : '#cbd5e1'}"/>`);
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY + rowGap * 0.65).toFixed(1)}" r="3.2" fill="${print ? '#94a3b8' : '#cbd5e1'}"/>`);
         }
         const isMark = f === 3 || f === 5 || f === 7 || f === 9 || f === 12;
-        out.push(`<text x="${cx.toFixed(1)}" y="${(botY + 23).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="${isMark ? 700 : 500}" ${SVG_FONT} fill="${isMark ? '#334155' : '#94a3b8'}">${f}</text>`);
+        out.push(`<text x="${cx.toFixed(1)}" y="${(botY + 24).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="${isMark ? 800 : 600}" ${SVG_FONT} fill="${print ? '#000000' : (isMark ? '#334155' : '#94a3b8')}">${f}</text>`);
       }
 
       // Strings (G–D–A–E[, B] top to bottom, matching bass TAB)
       strNames.forEach((sn, idx) => {
         const sy = topY + idx * rowGap;
-        out.push(`<text x="14" y="${(sy + 4).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" ${SVG_FONT} fill="#334155">${sn}</text>`);
-        out.push(`<line x1="${nutX + nutW}" y1="${sy}" x2="${boardEnd.toFixed(1)}" y2="${sy}" stroke="#64748b" stroke-width="${strWidths[idx]}"/>`);
+        out.push(`<text x="14" y="${(sy + 4.5).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" ${SVG_FONT} fill="${print ? '#000000' : '#334155'}">${sn}</text>`);
+        out.push(`<line x1="${nutX + nutW}" y1="${sy}" x2="${boardEnd.toFixed(1)}" y2="${sy}" stroke="${print ? '#000000' : '#64748b'}" stroke-width="${strWidths[idx]}"/>`);
       });
 
       // Active & transition dots (plus clickable positions if interactive)
-      const dotR = is5 ? 8.8 : 9.6;
+      const dotR = is5 ? 10.2 : 11.2;
       const shownKeys = new Set([...activeSet, ...(prevSet || [])]);
       strNames.forEach((sn, idx) => {
         const sy = topY + idx * rowGap;
@@ -1972,6 +2071,9 @@
     parseNoteStep,
     writtenKeyFor,
     scaleFor,
+    canTwoOctave,
+    octavesFor,
+    ascendingUnique,
     allNotesFor,
     formatKeysReadable,
     keyLegendFor,

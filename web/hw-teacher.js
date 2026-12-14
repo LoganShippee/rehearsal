@@ -41,6 +41,12 @@
     showArchivedTracks: false,
 
     gradebook: null,
+    gbScale: (() => {
+      try {
+        const n = Number(localStorage.getItem('rehearsal-hwt-gb-scale'));
+        return Number.isFinite(n) && n >= 60 && n <= 130 ? Math.round(n / 10) * 10 : 100;
+      } catch { return 100; }
+    })(),
     gbFilter: {
       search: '',
       part: '',
@@ -104,6 +110,17 @@
       className: '',
       joinCode: '',
       portalUrl: '',
+    },
+
+    stuEditModal: {
+      open: false,
+      classId: '',
+      studentId: '',
+      displayName: '',
+      email: '',
+      part: '',
+      busy: false,
+      error: '',
     },
 
     subModal: {
@@ -697,9 +714,9 @@
 
   function cellNeedsReview(cell) {
     if (!cell || cell.status === 'missing' || !cell.attempts || cell.worksheet) return false;
-    const ungradedAudio = cell.status === 'submitted' && cell.score == null;
-    const flaggedUnreviewed = !!cell.hasFlags && !cell.overridden && !cell.hasComment;
-    return ungradedAudio || flaggedUnreviewed;
+    // Only genuinely ungraded submissions (no score yet) need grading; flagged auto-graded work
+    // stays under "Has a heads-up" so a graded score never displays "Needs grading".
+    return cell.status === 'submitted' && cell.score == null;
   }
 
   function getNavigableStudentsForAssignment(assignmentId) {
@@ -1559,7 +1576,7 @@
   }
 
   const ROSTER_PART_GROUPS = [
-    { label: 'Choir', parts: ['Soprano', 'Alto', 'Tenor', 'Bass'] },
+    { label: 'Choir', parts: ['Soprano', 'Alto', 'Tenor', 'Baritone', 'Bass'] },
     { label: 'Band', parts: ['Flute', 'Oboe', 'Clarinet', 'Bass Clarinet', 'Bassoon', 'Alto Sax', 'Tenor Sax', 'Baritone Sax', 'Trumpet', 'French Horn', 'Trombone', 'Baritone / Euphonium', 'Tuba', 'Bass Guitar', 'Percussion'] },
   ];
 
@@ -1629,6 +1646,7 @@
         <td class="small muted">${st.lastActiveAt ? escHtml(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
         <td>
           <div class="row" style="gap:5px">
+            <button type="button" class="btn small" data-hwt="stu-edit" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Edit name, email, or part without losing progress">Edit</button>
             <button type="button" class="btn small" data-hwt="stu-new-code" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Generate a new 6-char code and unlock account">New code</button>
             <button type="button" class="btn small" data-hwt="stu-signout" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Revoke active student sessions">Sign out</button>
             ${st.archivedAt
@@ -1861,6 +1879,11 @@
           </label>
         </div>
         <div class="row">
+          <div class="hwt-gb-zoom" role="group" aria-label="Gradebook size">
+            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="-10" ${S_STATE.gbScale <= 60 ? 'disabled' : ''} title="Make gradebook smaller to fit more">−</button>
+            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="0" title="Reset gradebook size to 100%">${S_STATE.gbScale}%</button>
+            <button type="button" class="btn small" data-hwt="gb-zoom" data-val="10" ${S_STATE.gbScale >= 130 ? 'disabled' : ''} title="Make gradebook larger">+</button>
+          </div>
           ${reviewQueue.length ? `<button type="button" class="btn small primary hwt-review-btn" data-hwt="gb-start-review">Start grading (${reviewQueue.length})</button>` : ''}
           <button type="button" class="btn small" data-hwt="copy-gb-grid" title="Copies the grid as it is shown, ready to paste into a spreadsheet or your school gradebook">Copy for gradebook</button>
           ${focusedAsgn ? `<button type="button" class="btn small" data-hwt="export-asgn-csv">Export Assignment CSV</button>` : ''}
@@ -1868,7 +1891,7 @@
         </div>
       </div>
 
-      <div id="hwt-gb-table-wrap" class="hwt-gb-wrap">
+      <div id="hwt-gb-table-wrap" class="hwt-gb-wrap" style="--hwt-gb-s:${(S_STATE.gbScale || 100) / 100}">
         ${renderGradebookTableInnerHTML()}
       </div>
     `;
@@ -2101,6 +2124,138 @@
     `;
   }
 
+  // ---------- Edit Student Modal (#hw-stu-edit-modal)
+  function openStuEditModal(cls, st) {
+    if (!cls || !st || st.isTest) return;
+    S_STATE.stuEditModal = {
+      open: true,
+      classId: cls.id,
+      studentId: st.id,
+      displayName: String(st.displayName || ''),
+      email: String(st.email || ''),
+      part: String(st.part || ''),
+      busy: false,
+      error: '',
+    };
+    renderStuEditModal(true);
+  }
+
+  function closeStuEditModal() {
+    S_STATE.stuEditModal.open = false;
+    S_STATE.stuEditModal.busy = false;
+    S_STATE.stuEditModal.error = '';
+    const el = document.getElementById('hw-stu-edit-modal');
+    if (el) el.remove();
+  }
+
+  function renderStuEditModal(focusName = false) {
+    const m = S_STATE.stuEditModal;
+    let el = document.getElementById('hw-stu-edit-modal');
+    if (!m.open) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'hw-stu-edit-modal';
+      document.body.appendChild(el);
+    }
+    bindModalEvents(el);
+    installEscListener();
+
+    const cur = String(m.part || '').trim();
+    const known = new Set();
+    ROSTER_PART_GROUPS.forEach(g => g.parts.forEach(p => known.add(p.toLowerCase())));
+    const customOpt = cur && !known.has(cur.toLowerCase())
+      ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>`
+      : '';
+
+    el.innerHTML = `
+      <div class="hwt-modal-backdrop" data-hwt="stu-edit-backdrop">
+        <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Edit student" style="max-width:460px">
+          <div class="hwt-modal-head">
+            <h3>Edit student</h3>
+            <button type="button" class="iconbtn" data-hwt="stu-edit-close" title="Close" aria-label="Close">✕</button>
+          </div>
+          <div class="hwt-modal-body" style="display:flex;flex-direction:column;gap:12px">
+            <label style="display:flex;flex-direction:column;gap:4px">
+              <span class="small" style="font-weight:600">Name</span>
+              <input type="text" id="hwt-edit-stu-name" value="${escHtml(m.displayName)}" maxlength="120" required ${m.busy ? 'disabled' : ''}>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px">
+              <span class="small" style="font-weight:600">Email <span class="muted" style="font-weight:400">(optional)</span></span>
+              <input type="email" id="hwt-edit-stu-email" value="${escHtml(m.email)}" maxlength="160" placeholder="Leave blank to remove" ${m.busy ? 'disabled' : ''}>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px">
+              <span class="small" style="font-weight:600">Part / instrument</span>
+              <select id="hwt-edit-stu-part" ${m.busy ? 'disabled' : ''}>
+                <option value="">— None —</option>
+                ${customOpt}
+                ${ROSTER_PART_GROUPS.map(g => `
+                  <optgroup label="${escHtml(g.label)}">
+                    ${g.parts.map(p => `<option value="${escHtml(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+                  </optgroup>
+                `).join('')}
+              </select>
+            </label>
+            <div class="small muted">Saves in place — grades, recordings, practice time, and sign-in codes stay intact.</div>
+            ${m.error ? `<div class="hwt-err" role="alert">${escHtml(m.error)}</div>` : ''}
+          </div>
+          <div class="hwt-modal-foot">
+            <button type="button" class="btn" data-hwt="stu-edit-close" ${m.busy ? 'disabled' : ''}>Cancel</button>
+            <button type="button" class="btn primary" data-hwt="stu-edit-save" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Saving…' : 'Save changes'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    el.querySelectorAll('#hwt-edit-stu-name, #hwt-edit-stu-email').forEach(inp => {
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          saveStuEditModal();
+        }
+      });
+    });
+
+    if (focusName) {
+      const inp = el.querySelector('#hwt-edit-stu-name');
+      if (inp) { inp.focus(); inp.select(); }
+    }
+  }
+
+  async function saveStuEditModal() {
+    const m = S_STATE.stuEditModal;
+    if (!m.open || m.busy) return;
+    const el = document.getElementById('hw-stu-edit-modal');
+    const displayName = String(el?.querySelector('#hwt-edit-stu-name')?.value ?? m.displayName).trim();
+    const email = String(el?.querySelector('#hwt-edit-stu-email')?.value ?? m.email).trim();
+    const part = String(el?.querySelector('#hwt-edit-stu-part')?.value ?? m.part).trim();
+    m.displayName = displayName;
+    m.email = email;
+    m.part = part;
+    if (!displayName) {
+      m.error = 'Student name cannot be empty.';
+      renderStuEditModal(true);
+      return;
+    }
+    m.busy = true;
+    m.error = '';
+    renderStuEditModal(false);
+    const res = await API().updateStudent(m.classId, m.studentId, { displayName, email, part });
+    if (!res?.ok) {
+      m.busy = false;
+      m.error = res?.error || 'Could not update student.';
+      renderStuEditModal(false);
+      return;
+    }
+    const cid = m.classId;
+    closeStuEditModal();
+    await loadClassDetails(cid);
+    renderAll();
+    showToast('Student updated.');
+  }
+
   // ---------- Projector Modal (#hw-project-modal)
   function renderProjectModal() {
     const pm = S_STATE.projectModal;
@@ -2284,7 +2439,7 @@
 
       <details class="hwt-more-details">
         <summary>More</summary>
-        <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Delete this submission</button>
+        <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Unsubmit (return for redo)</button>
       </details>
     `;
   }
@@ -2728,6 +2883,12 @@
     escListenerInstalled = true;
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (S_STATE.stuEditModal.open) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeStuEditModal();
+        return;
+      }
       if (S_STATE.projectModal.open) {
         e.preventDefault();
         e.stopPropagation();
@@ -3061,6 +3222,10 @@
     if (target.classList?.contains('hwt-panel-backdrop')) {
       S_STATE.panel = '';
       renderMain();
+      return;
+    }
+    if (target.dataset?.hwt === 'stu-edit-backdrop') {
+      closeStuEditModal();
       return;
     }
     if (target.dataset?.hwt === 'project-backdrop') {
@@ -3463,6 +3628,19 @@
         }
         break;
       }
+      case 'stu-edit': {
+        const cls = getSelectedClass();
+        const sid = btn.dataset.id;
+        const st = S_STATE.students.find(s => s.id === sid);
+        if (cls && st) openStuEditModal(cls, st);
+        break;
+      }
+      case 'stu-edit-close':
+        closeStuEditModal();
+        break;
+      case 'stu-edit-save':
+        await saveStuEditModal();
+        break;
       case 'stu-new-code': {
         const cls = getSelectedClass();
         const sid = btn.dataset.id;
@@ -3707,6 +3885,14 @@
       }
 
       // ----- Gradebook actions
+      case 'gb-zoom': {
+        const delta = Number(btn.dataset.val || 0);
+        const next = delta === 0 ? 100 : Math.max(60, Math.min(130, (S_STATE.gbScale || 100) + delta));
+        S_STATE.gbScale = next;
+        try { localStorage.setItem('rehearsal-hwt-gb-scale', String(next)); } catch { }
+        renderMain();
+        break;
+      }
       case 'gb-start-review': {
         const items = getReviewQueueItems();
         if (!items.length) { showToast('Nothing left to grade.'); break; }

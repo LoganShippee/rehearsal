@@ -197,38 +197,112 @@
   margin-top: 2px;
 }
 .cur-fing-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   align-items: stretch;
+}
+.cur-fing-grid.wide {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cur-fing-grid.compact {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .cur-fing-grid,
+  .cur-fing-grid.compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cur-fing-grid.wide {
+    grid-template-columns: 1fr;
+  }
 }
 .cur-fing-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 10px 12px;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 7px 6px 9px;
   border-radius: 10px;
-  border: 1px solid var(--line, #dce2ec);
-  background: #f8fafd;
-  min-width: 112px;
+  border: 1.5px solid var(--line, #dce2ec);
+  background: #ffffff;
+  color: var(--text, #182235);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+  min-width: 0;
+}
+.cur-fing-card:hover {
+  border-color: rgba(37, 99, 235, 0.55);
+  transform: translateY(-1px);
+}
+.cur-fing-card:active,
+.cur-fing-card.playing {
+  border-color: var(--accent, #2563eb);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+  background: rgba(37, 99, 235, 0.05);
 }
 .cur-fing-svg {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  flex: 1 1 auto;
 }
 .cur-fing-svg svg {
-  max-height: 150px;
-  min-height: 92px;
+  max-height: 155px;
   width: auto;
+  max-width: 100%;
+  height: auto;
   display: block;
+}
+.cur-fing-grid.wide .cur-fing-svg svg {
+  width: 100%;
+  max-height: 145px;
 }
 .cur-fing-note {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--text, #182235);
+  line-height: 1.1;
+}
+.cur-rem-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cur-rem-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted, #5a6578);
+}
+.cur-rem-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.cur-rem-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent, #2563eb);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cur-rem-link:hover {
+  text-decoration: underline;
 }
 .cur-rem-list,
 .cur-rem-lesson {
