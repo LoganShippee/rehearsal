@@ -1798,7 +1798,8 @@
             <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
             <div class="hwt-more-menu">
               ${missing ? `<button type="button" data-hwt="asgn-missing" data-id="${escHtml(a.id)}">Who hasn’t?</button>` : ''}
-              ${a.published && !a.archivedAt ? `<button type="button" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}">Copy link</button>` : ''}
+              ${a.published && !a.archivedAt ? `<button type="button" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}">Copy link</button>
+              <button type="button" data-hwt="share-asgn-classroom" data-id="${escHtml(a.id)}">Share to Google Classroom</button>` : ''}
               <button type="button" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
               <button type="button" data-hwt="toggle-publish" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
               <button type="button" data-hwt="edit-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
@@ -3792,6 +3793,13 @@
       case 'copy-asgn-link': {
         const cls = getSelectedClass();
         if (cls) copyText(api.getHomeworkLink(cls.joinCode, btn.dataset.id), 'Homework link');
+        break;
+      }
+      case 'share-asgn-classroom': {
+        // Google's plain share page (no Google script, no Classroom permissions): the teacher picks
+        // the class there and posts the same link Copy link gives.
+        const cls = getSelectedClass();
+        if (cls) openExternalUrl(`https://classroom.google.com/share?url=${encodeURIComponent(api.getHomeworkLink(cls.joinCode, btn.dataset.id))}`);
         break;
       }
       case 'preview-asgn':

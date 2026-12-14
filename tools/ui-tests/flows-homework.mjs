@@ -75,6 +75,14 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   const copied = await page.evaluate(() => window.__copied[0] || '');
   assert.match(copied, /hw\.html\?code=[A-Z0-9-]+&hw=wsa_/, `Worksheet link looks wrong: ${copied}`);
 
+  // Share to Google Classroom opens Google's share page carrying that same link.
+  await page.evaluate(() => { window.__opened = []; window.open = u => { window.__opened.push(u); return null; }; });
+  await ws.locator('.hwt-more summary').click();
+  await ws.locator('[data-hwt="share-asgn-classroom"]').click();
+  const shared = await page.evaluate(() => window.__opened[0] || '');
+  assert.ok(shared.startsWith('https://classroom.google.com/share?url='), `Classroom share address looks wrong: ${shared}`);
+  assert.equal(new URL(shared).searchParams.get('url'), copied, 'Classroom share should carry the same link as Copy link');
+
   // The Assignments list shows the worksheet too, not only recordings.
   await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await root.locator('.hwt-view[data-subtab="assignments"]').click();

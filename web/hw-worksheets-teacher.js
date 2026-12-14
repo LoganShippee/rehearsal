@@ -56,7 +56,8 @@
     return `<details class="hwt-more">
             <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
             <div class="hwt-more-menu">
-              ${live ? `<button type="button" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>` : ''}
+              ${live ? `<button type="button" data-hwt="copy-asgn-link" data-id="${e(w.id)}" title="A link that opens this worksheet after the student signs in. Paste it in Google Classroom or an email.">Copy link</button>
+              <button type="button" data-hwt="share-asgn-classroom" data-id="${e(w.id)}">Share to Google Classroom</button>` : ''}
               <button type="button" data-hwt="ws-settings" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Settings</button>
               <button type="button" data-hwt="ws-copy" data-id="${e(w.id)}" ${c.writable ? '' : 'disabled'}>Assign to another class</button>
               <button type="button" data-hwt="ws-open-copy" data-id="${e(w.id)}" ${c.online ? '' : 'disabled'}>Open a copy</button>
