@@ -508,6 +508,20 @@
     };
   }
 
+  // Practice tracks can also be recordings (a play-along, a model performance). Same types and 20 MB limit
+  // as the server (tools/hw-worker/src/practice.js). Returns null for anything that isn't audio.
+  const PRACTICE_AUDIO_RE = /\.(mp3|m4a|wav|ogg|aac)$/i;
+  const MAX_PRACTICE_AUDIO_BYTES = 20 * 1024 * 1024;
+  function validatePracticeAudio(fileOrBlob, filename) {
+    const baseName = (String(filename || fileOrBlob?.name || '').trim().split(/[/\\]/).pop() || '').trim();
+    if (!PRACTICE_AUDIO_RE.test(baseName)) return null;
+    if (!fileOrBlob) return { err: apiErr(400, 'MISSING_FILE', 'Attach an audio file.') };
+    const blob = fileOrBlob instanceof Blob ? fileOrBlob : new Blob([fileOrBlob], { type: 'application/octet-stream' });
+    if (blob.size <= 0) return { err: apiErr(400, 'EMPTY_FILE', 'That audio file is empty.') };
+    if (blob.size > MAX_PRACTICE_AUDIO_BYTES) return { err: apiErr(413, 'AUDIO_TOO_LARGE', 'Audio file is too large (20 MB maximum).') };
+    return { blob, baseName, lower: baseName.toLowerCase() };
+  }
+
   function validateScoreUpload(fileOrBlob, filename, defaultName) {
     const rawName = String(filename || (fileOrBlob && fileOrBlob.name) || defaultName).trim();
     const baseName = (rawName.split(/[/\\]/).pop() || defaultName).trim();
@@ -1125,7 +1139,7 @@
     },
 
     async uploadPracticeTrack(classId, fileOrBlob, filename, title) {
-      const checked = validateScoreUpload(fileOrBlob, filename, 'track.musicxml');
+      const checked = validatePracticeAudio(fileOrBlob, filename) || validateScoreUpload(fileOrBlob, filename, 'track.musicxml');
       if (checked.err) return checked.err;
       const cleanTitle = String(title || '').trim().slice(0, 120) || checked.baseName.replace(/\.[^.]+$/, '');
       if (isDemoMode()) return demo.uploadPracticeTrack(classId, checked, cleanTitle);

@@ -224,6 +224,13 @@
       audioCountIn: true,
       audioBpm: 84,
 
+      // Practice time goal (an 'audio' assignment with config.practiceGoal; nothing is recorded or graded)
+      goalMode: false,
+      goalMinutes: 20,
+      goalTrackId: '',
+      goalTracks: [],      // practice tracks of the one checked class
+      goalTracksFor: '',
+
       // Inline sign-in state (preserved across auth without losing payload)
       auth: {
         step: 'email', // 'email' | 'code'
@@ -725,8 +732,20 @@
         loadCurriculumClassAssignments();
         return;
       }
+      if (nextType === 'goal') {
+        D.type = 'audio';
+        D.goalMode = true;
+        D.pickerMode = false;
+        D.curriculumMode = false;
+        D.error = '';
+        if (!D.titleTouched) D.title = 'Practice Time';
+        render();
+        loadGoalTracks();
+        return;
+      }
       if (nextType === 'sight' || nextType === 'score' || nextType === 'audio') {
         D.type = nextType;
+        D.goalMode = false;
         D.pickerMode = false;
         D.curriculumMode = false;
         D.error = '';
@@ -976,6 +995,21 @@
       D.title = preset.name || defaultSightTitle(D.srState);
     }
     render();
+  }
+
+  // The checked class's practice tracks, for the goal's optional track. A track belongs to one class,
+  // so the list is only offered when exactly one class is checked (or when editing).
+  async function loadGoalTracks() {
+    const a = api();
+    if (!D || !a?.listPracticeTracks || !D.classId || D.goalTracksFor === D.classId) return;
+    const cid = D.goalTracksFor = D.classId;
+    try {
+      const res = await a.listPracticeTracks(cid, false);
+      if (D && D.goalTracksFor === cid && res?.ok && Array.isArray(res.tracks)) {
+        D.goalTracks = res.tracks;
+        if (D.goalMode) render();
+      }
+    } catch { }
   }
 
   async function loadCurriculumClassAssignments() {
@@ -1254,6 +1288,9 @@
     if (key === 'audio-countIn') {
       D.audioCountIn = !!el.checked;
     }
+    if (key === 'goal-track') {
+      D.goalTrackId = String(el.value || '');
+    }
   }
 
   function updateStrictnessReadout() {
@@ -1335,6 +1372,7 @@
     }
     if (key === 'audio-prompt') { D.audioPrompt = el.value; return; }
     if (key === 'audio-bpm') { D.audioBpm = Math.max(30, Math.min(240, Number(el.value) || 84)); }
+    if (key === 'goal-minutes') { D.goalMinutes = Math.max(1, Math.min(600, Math.round(Number(el.value) || 20))); }
   }
 
   // ---------- Payload Builders & Save
@@ -1440,6 +1478,21 @@
         spState,
       };
       return { title, instructions, type: 'score', mode: 'practice', dueAt, maxAttempts, gradePolicy, published, config };
+    }
+
+    // Practice time goal: minutes of practice, optionally with one of the class's practice tracks.
+    // Server type stays 'audio'; config.practiceGoal is what makes it a goal (see submissions.js).
+    if (D.goalMode) {
+      const track = D.goalTrackId ? D.goalTracks.find(t => t.id === D.goalTrackId) : null;
+      const config = {
+        practiceGoal: {
+          goalMinutes: Math.max(1, Math.min(600, Math.round(Number(D.goalMinutes) || 20))),
+          trackId: track ? track.id : null,
+          trackKind: track ? (track.kind === 'audio' ? 'audio' : 'score') : null,
+        },
+        targetGroup: D.targetGroup || 'all',
+      };
+      return { title, instructions, type: 'audio', mode: 'practice', dueAt, maxAttempts: null, gradePolicy: 'best', published, config };
     }
 
     // Audio-Only
@@ -1694,6 +1747,10 @@
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="audio">
           <strong>Audio-Only Recording</strong>
           <span class="small muted">Give students a singing or speaking prompt with optional 4-beat count-in and metronome.</span>
+        </button>
+        <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="goal">
+          <strong>Practice time goal</strong>
+          <span class="small muted">Ask for a number of practice minutes, with an optional practice track. Nothing is graded.</span>
         </button>
         ${typeof D.opts?.onWorksheet === 'function' ? `
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="worksheet">
@@ -2305,6 +2362,32 @@
     `;
   }
 
+  function renderGoalSection() {
+    const oneClass = !!D.editId || (D.classIds || []).length === 1;
+    if (oneClass) loadGoalTracks();
+    const tracks = oneClass ? (D.goalTracks || []) : [];
+    const trackField = !oneClass
+      ? `<div class="small muted" style="grid-column:1 / -1">To attach a practice track, check just one class: each class has its own tracks.</div>`
+      : `<label class="fld" style="grid-column:1 / -1">
+          <span>Practice track (optional)</span>
+          <select data-hwt-change="goal-track">
+            <option value="">No track — practice anything</option>
+            ${tracks.map(t => `<option value="${esc(t.id)}" ${D.goalTrackId === t.id ? 'selected' : ''}>${esc(t.title)}${t.kind === 'audio' ? ' (recording)' : ''}</option>`).join('')}
+          </select>
+          ${tracks.length ? '' : '<span class="small muted">Upload tracks under Practice tracks on the class page.</span>'}
+        </label>`;
+    return `
+      <div class="hwt-field-grid">
+        <label class="fld">
+          <span>Minutes to practice</span>
+          <input type="number" min="1" max="600" data-hwt-input="goal-minutes" value="${esc(D.goalMinutes)}">
+        </label>
+        ${trackField}
+        <div class="small muted" style="grid-column:1 / -1">Time counts only while the student is practicing on the page. Nothing is recorded or graded; the Gradebook shows minutes practiced.</div>
+      </div>
+    `;
+  }
+
   function renderSharedFields(blocked) {
     const clsName = D.classes.find(c => c.id === D.classId)?.name || 'Class';
     return `
@@ -2355,7 +2438,7 @@
           <span>Due date (optional)</span>
           <input type="datetime-local" data-hwt-input="dueAt" value="${esc(D.dueAtStr)}">
         </label>
-        <label class="fld">
+        ${D.goalMode ? '' : `<label class="fld">
           <span>Max tries (blank = unlimited)</span>
           <input type="number" min="1" max="1000" data-hwt-input="maxAttempts" value="${esc(D.maxAttemptsStr)}" placeholder="Unlimited">
         </label>
@@ -2366,7 +2449,7 @@
             <option value="best" ${D.gradePolicy === 'best' ? 'selected' : ''}>Best try</option>
             <option value="last" ${D.gradePolicy === 'last' ? 'selected' : ''}>Last try</option>
           </select>
-        </label>
+        </label>`}
         <label class="fld">
           <span>Assign to</span>
           <select data-hwt-change="target-group">
@@ -2404,7 +2487,7 @@
               ? 'Assign Sight Reading'
               : D.type === 'score'
                 ? 'Assign Score Practice'
-                : 'Assign Audio Recording';
+                : D.goalMode ? 'Assign Practice Time Goal' : 'Assign Audio Recording';
 
     let bodyHTML = '';
     if (!signedIn) {
@@ -2421,7 +2504,7 @@
         ${D.curriculumUnit ? `<div class="hwt-banner" style="margin-bottom:10px">Auto-adapts per student (${D.curriculumUnit.kind === 'choir' ? 'voice part clef & octave' : 'instrument transposition & paired percussion rudiment'}).</div>` : ''}
         ${renderSharedFields(blocked)}
         <hr style="border:none;border-top:1px solid var(--e-line);margin:14px 0">
-        ${D.type === 'sight' ? renderSightSection() : D.type === 'score' ? renderScoreSection() : renderAudioSection()}
+        ${D.type === 'sight' ? renderSightSection() : D.type === 'score' ? renderScoreSection() : D.goalMode ? renderGoalSection() : renderAudioSection()}
       `;
     }
 
@@ -2627,6 +2710,10 @@
         D.scoreFromMeasure = D.scoreMeasureNums[a] || String(a + 1);
         D.scoreToMeasure = D.scoreMeasureNums[b] || String(b + 1);
       }
+    } else if (cfg.practiceGoal) {
+      D.goalMode = true;
+      D.goalMinutes = Math.max(1, Math.min(600, Math.round(Number(cfg.practiceGoal.goalMinutes) || 20)));
+      D.goalTrackId = cfg.practiceGoal.trackId || '';
     } else {
       D.audioPrompt = cfg.prompt || '';
       D.audioCountIn = cfg.countIn !== false;

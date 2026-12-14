@@ -367,7 +367,9 @@
     return S_STATE.students.filter(s => !s.isTest);
   }
 
-  function typeLabel(t) {
+  // Pass the assignment too when you have it: a practice time goal is server type 'audio' with config.practiceGoal.
+  function typeLabel(t, a) {
+    if (a && (a.practiceGoal || a.config?.practiceGoal)) return 'Practice Goal';
     if (t === 'sight') return 'Sight Reading';
     if (t === 'score') return 'Score Practice';
     if (t === 'audio') return 'Audio Recording';
@@ -1756,11 +1758,11 @@
               Show archived tracks
             </label>
             <label class="btn small" ${writable ? '' : 'style="opacity:.5;pointer-events:none"'}>Upload practice track
-              <input type="file" accept=".mxl,.musicxml,.xml" hidden data-hwt-change="practice-upload" ${writable ? '' : 'disabled'}>
+              <input type="file" accept=".mxl,.musicxml,.xml,.mp3,.m4a,.wav,.ogg,.aac,audio/*" hidden data-hwt-change="practice-upload" ${writable ? '' : 'disabled'}>
             </label>
           </div>
         </div>
-        <p class="small muted" style="margin:6px 0 8px">Share scores for ungraded student practice — nothing is graded or saved. Accepts MusicXML (.mxl, .musicxml, .xml) up to 10 MB (in MuseScore, choose File &gt; Export &gt; MusicXML).</p>
+        <p class="small muted" style="margin:6px 0 8px">Share scores or recordings for ungraded student practice — nothing is graded or saved. Accepts MusicXML (.mxl, .musicxml, .xml) up to 10 MB (in MuseScore, choose File &gt; Export &gt; MusicXML) or audio (.mp3, .m4a, .wav, .ogg, .aac) up to 20 MB.</p>
         ${(() => {
           // Scores already in Rehearsal (MusicXML only: MuseScore files can't be sent as they are).
           const lib = (typeof spLibrary === 'function' ? spLibrary() : []).filter(x => practiceXmlFile(x.id));
@@ -1777,7 +1779,7 @@
           <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--e-line)">
             <div>
               <b>${escHtml(t.title)}</b>${t.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
-              <div class="muted small">${escHtml(t.scoreFilename || '')} · ${escHtml(practiceSizeLabel(t.scoreBytes))}</div>
+              <div class="muted small">${t.kind === 'audio' ? 'Recording · ' : ''}${escHtml(t.scoreFilename || '')} · ${escHtml(practiceSizeLabel(t.scoreBytes))}</div>
             </div>
             <div class="row">
               <button type="button" class="btn small" data-hwt="rename-track" data-id="${escHtml(t.id)}" ${writable ? '' : 'disabled'}>Rename</button>
@@ -1926,7 +1928,7 @@
             ${asgns.map(a => `
               <th title="${escHtml(a.title)}">
                 <div>${escHtml(a.title)}</div>
-                <div class="small muted" style="font-weight:400">${escHtml(typeLabel(a.type))}${a.dueAt ? ` · due ${escHtml(formatDateShort(a.dueAt))}` : ''}</div>
+                <div class="small muted" style="font-weight:400">${escHtml(typeLabel(a.type, a))}${a.dueAt ? ` · due ${escHtml(formatDateShort(a.dueAt))}` : ''}</div>
               </th>
             `).join('')}
             <th title="Average of the scores turned in. Work not turned in is left out.">Average</th>
@@ -1961,6 +1963,20 @@
       const n = Math.round(Number(cell.score));
       label = `${n}%`;
       clsName = n >= 85 ? 'score-hi' : (n >= 65 ? 'score-mid' : 'score-lo');
+    }
+
+    // Practice time goal: minutes practiced out of the goal. There is no recording to open.
+    if (cell.goalSec > 0) {
+      const done = Number(cell.practicedSec || 0) >= cell.goalSec;
+      const goalLabel = `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min`;
+      return `
+      <td class="hwt-gb-cell">
+        <span class="hwt-cell-btn ${done ? 'score-hi' : 'score-sub'}" style="cursor:default" title="${done ? 'Practice goal met' : 'Minutes practiced so far'}">
+          <span style="white-space:nowrap">${escHtml(goalLabel)}</span>
+          ${cell.late ? '<span class="hwt-cell-badges"><span title="Turned in after the due date">Late</span></span>' : ''}
+        </span>
+      </td>
+    `;
     }
 
     const badges = [];

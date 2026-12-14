@@ -1229,6 +1229,7 @@
             submittedAt: chosen.submittedAt,
             audioAvailable,
             hasComment: !!chosen.teacherComment,
+            ...(chosen.goalSec ? { practicedSec: Number(chosen.practicedSec || 0), goalSec: Number(chosen.goalSec) } : {}),
           };
         }
         return {
@@ -1253,6 +1254,7 @@
           maxAttempts: a.maxAttempts,
           gradePolicy: a.gradePolicy,
           published: !!a.published,
+          practiceGoal: a.config?.practiceGoal || null,
         })),
         students: studentRows,
       };
@@ -2134,6 +2136,7 @@
         }
         const track = {
           id: makeId('pt'), classId, title: cleanTitle, scoreFilename: baseName,
+          kind: /\.(mp3|m4a|wav|ogg|aac)$/i.test(baseName) ? 'audio' : 'score',
           scoreBytes: blob.size, createdAt: Date.now(), archivedAt: null,
         };
         db.practiceTracks.push(track);

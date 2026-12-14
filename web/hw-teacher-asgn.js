@@ -13,6 +13,11 @@
       const late = a.dueAt && Number(a.dueAt) < Date.now();
       return { rank: 1, cls: late ? 'lo' : 'none', label: late ? 'Missing' : 'Not turned in', open: false };
     }
+    // Practice time goal: minutes practiced out of the goal; nothing to open.
+    if (cell.goalSec > 0) {
+      const met = Number(cell.practicedSec || 0) >= cell.goalSec;
+      return { rank: 2, cls: met ? 'hi' : 'sub', label: `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min`, open: false };
+    }
     if (cell.score != null) {
       const n = num(cell.score);
       return { rank: 2, cls: n >= 85 ? 'hi' : (n >= 65 ? 'mid' : 'lo'), label: `${n}%`, open: true };
@@ -41,7 +46,7 @@
     return `<button type="button" class="hwt-arow ${a.id === c.selId ? 'on' : ''}" data-hwt="asgn-select" data-id="${e(a.id)}">
       <span class="hwt-arow-main">
         <span class="hwt-arow-title">${e(a.title)}${audBadge(a)}${!a.published ? ' <span class="hwt-pill muted">Draft</span>' : ''}${a.archivedAt ? ' <span class="hwt-pill muted">Archived</span>' : ''}</span>
-        <span class="small muted">${e(c.typeLabel(a.type))} · ${e(due)}</span>
+        <span class="small muted">${e(c.typeLabel(a.type, a))} · ${e(due)}</span>
         ${progHTML(turned, c.roster, pct, a.avgPct)}
       </span>
       ${review ? `<span class="hwt-pill warn">${review} to grade</span>` : ''}
@@ -61,13 +66,14 @@
     const archived = !!a.archivedAt;
     const turnedCount = Math.min(rows.length || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
     const policy = ({ last: 'last try counts', avg: 'average of all tries counts' })[a.gradePolicy] || 'best try counts';
-    const tries = a.maxAttempts ? `${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : policy;
+    const goalMin = Number(a.config?.practiceGoal?.goalMinutes || 0);
+    const tries = goalMin ? `${goalMin} min goal` : a.maxAttempts ?`${a.maxAttempts} ${a.maxAttempts === 1 ? 'try' : 'tries'} max` : policy;
     return `<section class="hwt-adetail card">
       <div class="hwt-adetail-head">
         <button type="button" class="btn small hwt-aback" data-hwt="asgn-back">← All assignments</button>
         <div class="grow" style="min-width:0">
           <h3 style="margin:0">${e(a.title)}${audBadge(a)}</h3>
-          <div class="small muted">${e(c.typeLabel(a.type))} · ${a.dueAt ? `Due ${e(c.formatDateTimeShort(a.dueAt))}` : 'No due date'} · ${e(tries)}</div>
+          <div class="small muted">${e(c.typeLabel(a.type, a))} · ${a.dueAt ? `Due ${e(c.formatDateTimeShort(a.dueAt))}` : 'No due date'} · ${e(tries)}</div>
         </div>
         ${review ? `<button type="button" class="btn small primary" data-hwt="week-review" data-id="${e(a.id)}">Grade ${review}</button>` : ''}
         ${c.menuHTML(a)}
@@ -123,7 +129,7 @@
           const pct = roster > 0 ? Math.min(100, Math.round((turned / roster) * 100)) : 0;
           return `<button type="button" class="hwt-arow" data-hwt="allclass-open" data-cls="${e(cl.id)}" data-id="${e(a.id)}">
             <span class="hwt-arow-main"><span class="hwt-arow-title">${e(a.title)}${!a.published ? ' <span class="hwt-pill muted">Draft</span>' : ''}</span>
-              <span class="small muted">${e(c.typeLabel(a.type))} · ${a.dueAt ? `Due ${e(c.formatDateTimeShort(a.dueAt))}` : 'No due date'}</span>
+              <span class="small muted">${e(c.typeLabel(a.type, a))} · ${a.dueAt ? `Due ${e(c.formatDateTimeShort(a.dueAt))}` : 'No due date'}</span>
               ${progHTML(turned, roster, pct, a.avgPct)}</span>
           </button>`;
         }).join('') : '<div class="muted small" style="padding:10px 14px">No assignments yet.</div>'));
