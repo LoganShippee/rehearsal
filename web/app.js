@@ -123,7 +123,7 @@ function newClass(name = 'New class') {
 // No students or files: each teacher adds their own.
 function sampleData() {
   const today = dateKey(new Date());
-  const music = (name, period, themeIdx, warmup) => Object.assign(newClass(name, themeIdx), {
+  const music = (name, period, warmup) => Object.assign(newClass(name), {
     subtitle: period,
     hideWarmup: false,
     agenda: [{ text: 'Warm-up', min: 8 }, { text: 'Sight-reading', min: 10 }, { text: 'Rehearsal', min: 25 }, { text: 'Pack up', min: 5 }],
@@ -135,10 +135,10 @@ function sampleData() {
     ],
     screenNotes: {},
   });
-  const p1 = music('Choir', 'Period 1', 7, 'Hum a comfortable note, then slide up and down an octave.\nWhat key signature has one sharp?');
-  const p2 = music('Band', 'Period 2', 1, 'Assemble your instrument and play your concert B♭ scale.\nHow many beats does a dotted half note get in 4/4?');
-  const p3 = music('Orchestra', 'Period 3', 8, 'Tune with the drone, then play a D major scale.\nName the notes of the open strings on your instrument.');
-  const p4 = music('General Music', 'Period 4', 6, 'Clap the rhythm on the board.\nWhat is the difference between beat and rhythm?');
+  const p1 = music('Choir', 'Period 1', 'Hum a comfortable note, then slide up and down an octave.\nWhat key signature has one sharp?');
+  const p2 = music('Band', 'Period 2', 'Assemble your instrument and play your concert B♭ scale.\nHow many beats does a dotted half note get in 4/4?');
+  const p3 = music('Orchestra', 'Period 3', 'Tune with the drone, then play a D major scale.\nName the notes of the open strings on your instrument.');
+  const p4 = music('General Music', 'Period 4', 'Clap the rhythm on the board.\nWhat is the difference between beat and rhythm?');
   const classes = [p1, p2, p3, p4];
   for (const c of classes) {
     c.automations = [
@@ -244,8 +244,10 @@ async function saveNow() {
   try { localStorage.setItem('rehearsal', body); saveFailWarned = false; } catch { warnBrowserSaveFailed(); }
   window.HWSYNC?.changed();   // browser version: back up to the teacher's account (hw-sync.js)
   if (HAS_SERVER) {
-    try { await fetch('/api/data', { method: 'POST', keepalive: body.length < 60000, headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body }); }
-    catch (e) { toast('Could not save — is the app still running?'); }
+    try {
+      const r = await fetch('/api/data', { method: 'POST', keepalive: body.length < 60000, headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+    } catch (e) { toast('Could not save — check disk space or restart Rehearsal.'); }
   }
 }
 function syncPinnedFromSettings() {
@@ -297,14 +299,21 @@ async function loadBrowserFiles() {
 }
 async function storeFile(file) {
   const id = uid();
+  const mime = file.type || guessMime(file.name);
   if (HAS_SERVER) {
-    const r = await fetch(`/api/file?id=${id}`, { method: 'POST', headers: { 'X-Token': TOKEN }, body: file });
-    if (!r.ok) throw new Error('upload failed');
+    // The Mac and Windows apps refuse anything over 256 MB: say so instead of the file quietly not appearing.
+    if (file.size > 256 * 1024 * 1024) { toast('That file is too big to add (the limit is 256 MB).'); throw new Error('too big'); }
+    let r = null;
+    try { r = await fetch(`/api/file?id=${id}`, { method: 'POST', headers: { 'X-Token': TOKEN }, body: file }); } catch (e) { }
+    if (!r || !r.ok) { toast('Could not add that file. Check disk space and try again.'); throw new Error('upload failed'); }
   } else {
     memBlobs[id] = file;
-    try { await idbDo('readwrite', st => st.put(file, id)); } catch (e) { toast('Could not save the file on this device (storage may be full).'); throw e; }
+    const blob = new Blob([await file.arrayBuffer()], { type: mime });
+    try { await idbDo('readwrite', st => st.put(blob, id)); } catch (e) {
+      toast("Couldn't save this file on this device, so it will be gone after you reload.");
+    }
   }
-  S.files[id] = { name: file.name, mime: file.type || guessMime(file.name), size: file.size, added: Date.now() };
+  S.files[id] = { name: file.name, mime, size: file.size, added: Date.now() };
   save(); return id;
 }
 // PDF marks are kept per Library file (S.pdfInk[fileId] = { page: [strokes] }), so every tab or window of
@@ -3658,8 +3667,7 @@ function startTour(customSteps = null, force = false) {
   P.tourPrevStageKey = ctx0.key;
   P.tourPrevStageSel = P.stageSel[ctx0.key];
   const cur = ctx0.cls;
-  // first-run "Show me" steps (ownClass) stay on the teacher's own class even when its agenda is empty
-  const withAg = (cur && (cur.agenda?.length || P.tourSteps?.[0]?.ownClass) ? cur : null) || S.classes.find(c => c.agenda && c.agenda.length > 0);
+  const withAg = (cur && cur.agenda?.length ? cur : null) || S.classes.find(c => c.agenda && c.agenda.length > 0);
   if (withAg) {
     P.pinned = withAg.id;
   } else {
@@ -4458,11 +4466,23 @@ window.__displayRefresh = (resetAudio = true) => {
 for (const ev of ['focus', 'resize']) {
   window.addEventListener(ev, () => { if (S && Date.now() - LAST_LOOP_AT > 500) runTickLoop(); });
 }
+// Keep the screen awake like a fullscreen presentation in browsers that support Screen Wake Lock.
+let WAKE_LOCK = null;
+async function syncScreenWakeLock() {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock || document.hidden) return;
+  if (WAKE_LOCK && !WAKE_LOCK.released) return;
+  try {
+    WAKE_LOCK = await navigator.wakeLock.request('screen');
+    WAKE_LOCK.addEventListener('release', () => { WAKE_LOCK = null; });
+  } catch { WAKE_LOCK = null; }
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S && Date.now() - LAST_LOOP_AT > 500) runTickLoop();
+  if (!document.hidden) syncScreenWakeLock();
 });
 
 async function boot() {
+  syncScreenWakeLock();
   await loadData();
   syncPinnedFromSettings();
   await loadBrowserFiles();
@@ -4478,7 +4498,6 @@ async function boot() {
     if (S.settings.seenWhatsNew !== WHATS_NEW.id) setTimeout(() => openWhatsNewModal(), 550);
     else if (!S.settings.tourDone) setTimeout(startTour, 600);
   }
-  window.FIRST_RUN?.start();   // the Get started checklist, if a first-run setup left one going
   // tick 4× a second, and right after each of the clock's whole seconds, so the clock and timers change together
   runTickLoop();
 }

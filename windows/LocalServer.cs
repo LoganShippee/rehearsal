@@ -35,6 +35,7 @@ internal sealed class LocalServer
         [403] = "Forbidden",
         [404] = "Not Found",
         [405] = "Method Not Allowed",
+        [500] = "Internal Server Error",
     };
 
     private static readonly Dictionary<string, string> MimeTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -281,15 +282,23 @@ internal sealed class LocalServer
                     await SendTextAsync(stream, 400, "text/plain", "bad json");
                     return;
                 }
-                lock (_backupLock)
+                try
                 {
-                    var bak = Path.Combine(DataDir, "data.backup.json");
-                    if (File.Exists(DataFile))
+                    lock (_backupLock)
                     {
-                        try { File.Copy(DataFile, bak, overwrite: true); } catch { }
+                        var bak = Path.Combine(DataDir, "data.backup.json");
+                        if (File.Exists(DataFile))
+                        {
+                            try { File.Copy(DataFile, bak, overwrite: true); } catch { }
+                        }
+                        DailyBackup(force: false);
+                        WriteAtomic(DataFile, req.Body);
                     }
-                    DailyBackup(force: false);
-                    WriteAtomic(DataFile, req.Body);
+                }
+                catch
+                {
+                    await SendTextAsync(stream, 500, "text/plain", "save failed");
+                    return;
                 }
                 OnSave?.Invoke(req.Headers.GetValueOrDefault("x-client") ?? "");
                 await SendAsync(stream, 204, "text/plain", Array.Empty<byte>());
@@ -344,10 +353,18 @@ internal sealed class LocalServer
                     await SendAsync(stream, 404, "text/plain", Array.Empty<byte>());
                     return;
                 }
-                lock (_backupLock)
+                try
                 {
-                    DailyBackup(force: true);
-                    WriteAtomic(DataFile, d);
+                    lock (_backupLock)
+                    {
+                        DailyBackup(force: true);
+                        WriteAtomic(DataFile, d);
+                    }
+                }
+                catch
+                {
+                    await SendTextAsync(stream, 500, "text/plain", "restore failed");
+                    return;
                 }
                 OnSave?.Invoke("restore");
                 await SendAsync(stream, 204, "text/plain", Array.Empty<byte>());
@@ -361,8 +378,16 @@ internal sealed class LocalServer
                     await SendAsync(stream, 400, "text/plain", Array.Empty<byte>());
                     return;
                 }
-                Directory.CreateDirectory(FilesDir);
-                WriteAtomic(Path.Combine(FilesDir, id), req.Body);
+                try
+                {
+                    Directory.CreateDirectory(FilesDir);
+                    WriteAtomic(Path.Combine(FilesDir, id), req.Body);
+                }
+                catch
+                {
+                    await SendTextAsync(stream, 500, "text/plain", "save failed");
+                    return;
+                }
                 await SendAsync(stream, 204, "text/plain", Array.Empty<byte>());
                 return;
             }
@@ -428,8 +453,7 @@ internal sealed class LocalServer
                 await SendAsync(stream, 404, "text/plain", Array.Empty<byte>());
                 return;
             }
-            var m = req.Query.GetValueOrDefault("m");
-            var mime = string.IsNullOrEmpty(m) ? "application/octet-stream" : m.Replace("\r", "").Replace("\n", "");
+            var mime = SafeFileMime(req.Query.GetValueOrDefault("m"));
             await SendAsync(stream, 200, mime, await File.ReadAllBytesAsync(filePath));
             return;
         }
@@ -702,6 +726,30 @@ internal sealed class LocalServer
     {
         if (string.IsNullOrEmpty(s) || s.Length >= 64) return null;
         return s.All(char.IsLetterOrDigit) ? s : null;
+    }
+
+    private static readonly HashSet<string> AllowedFileMimes = new(StringComparer.Ordinal)
+    {
+        "application/pdf", "application/xml", "text/xml",
+        "application/vnd.recordare.musicxml", "application/vnd.recordare.musicxml+xml",
+        "application/zip", "application/octet-stream", "text/plain",
+        "image/png", "image/jpeg", "image/gif", "image/webp",
+    };
+
+    private static string SafeFileMime(string? raw)
+    {
+        var clean = (raw ?? "").Replace("\r", "").Replace("\n", "");
+        var semi = clean.IndexOf(';');
+        var b = (semi >= 0 ? clean[..semi] : clean).Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(b)) return "application/octet-stream";
+        foreach (var ch in b)
+        {
+            if (!(ch >= 'a' && ch <= 'z') && !(ch >= '0' && ch <= '9') && ch != '/' && ch != '.' && ch != '+' && ch != '-')
+                return "application/octet-stream";
+        }
+        if (AllowedFileMimes.Contains(b) || b.StartsWith("image/", StringComparison.Ordinal) || b.StartsWith("audio/", StringComparison.Ordinal) || b.StartsWith("video/", StringComparison.Ordinal))
+            return b;
+        return "application/octet-stream";
     }
 
     private static bool IsValidJson(byte[] bytes)

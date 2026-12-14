@@ -85,16 +85,24 @@ final class LocalServer {
         receive(conn)
     }
 
+    private static let maxHeaderBytes = 64 * 1024
+    private static let maxBodyBytes = 256 * 1024 * 1024
+
     private func receive(_ conn: Conn) {
         conn.c.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, done, err in
             guard let self else { return }
             if let d = data { conn.buf.append(d) }
-            if let req = Request.parse(conn.buf) {
+            switch Request.parse(conn.buf) {
+            case .ok(let req):
                 self.route(req, conn.c)
                 return
+            case .invalid:
+                conn.c.cancel()
+                return
+            case .incomplete:
+                if done || err != nil { conn.c.cancel(); return }
+                self.receive(conn)
             }
-            if done || err != nil { conn.c.cancel(); return }
-            self.receive(conn)
         }
     }
 
@@ -105,21 +113,37 @@ final class LocalServer {
         var headers: [String: String]
         var body: Data
 
-        static func parse(_ buf: Data) -> Request? {
-            guard let r = buf.range(of: Data("\r\n\r\n".utf8)) else { return nil }
-            guard let head = String(data: buf[buf.startIndex..<r.lowerBound], encoding: .utf8) else { return nil }
+        enum ParseResult {
+            case incomplete
+            case invalid
+            case ok(Request)
+        }
+
+        static func parse(_ buf: Data) -> ParseResult {
+            guard let r = buf.range(of: Data("\r\n\r\n".utf8)) else {
+                return buf.count > LocalServer.maxHeaderBytes ? .invalid : .incomplete
+            }
+            if r.lowerBound - buf.startIndex > LocalServer.maxHeaderBytes { return .invalid }
+            guard let head = String(data: buf[buf.startIndex..<r.lowerBound], encoding: .utf8) else { return .invalid }
             var lines = head.components(separatedBy: "\r\n")
             let first = lines.removeFirst().split(separator: " ")
-            guard first.count >= 2 else { return nil }
+            guard first.count >= 2 else { return .invalid }
             var headers: [String: String] = [:]
             for l in lines {
                 if let i = l.firstIndex(of: ":") {
                     headers[l[..<i].lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces)
                 }
             }
-            let len = Int(headers["content-length"] ?? "0") ?? 0
+            let len: Int
+            if let cl = headers["content-length"] {
+                guard let parsed = Int(cl), parsed >= 0, parsed <= LocalServer.maxBodyBytes else { return .invalid }
+                len = parsed
+            } else {
+                len = 0
+            }
             let bodyStart = r.upperBound
-            guard buf.count - (bodyStart - buf.startIndex) >= len else { return nil }
+            if buf.count > LocalServer.maxHeaderBytes + LocalServer.maxBodyBytes { return .invalid }
+            guard buf.count - (bodyStart - buf.startIndex) >= len else { return .incomplete }
             let body = buf.subdata(in: bodyStart..<(bodyStart + len))
             let target = String(first[1])
             var comps = URLComponents(string: "http://x" + target)
@@ -127,12 +151,12 @@ final class LocalServer {
             for item in comps?.queryItems ?? [] { q[item.name] = item.value ?? "" }
             comps?.query = nil
             let path = comps?.percentEncodedPath.removingPercentEncoding ?? "/"
-            return Request(method: String(first[0]), path: path, query: q, headers: headers, body: body)
+            return .ok(Request(method: String(first[0]), path: path, query: q, headers: headers, body: body))
         }
     }
 
     private func send(_ c: NWConnection, _ status: Int, _ type: String, _ body: Data) {
-        let text = [200: "OK", 204: "No Content", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"][status] ?? "OK"
+        let text = [200: "OK", 204: "No Content", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 500: "Internal Server Error"][status] ?? "OK"
         var head = "HTTP/1.1 \(status) \(text)\r\n"
         head += "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\n"
         head += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
@@ -186,6 +210,22 @@ final class LocalServer {
         return s
     }
 
+    private func safeFileMime(_ raw: String?) -> String {
+        let base = (raw ?? "").replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+            .split(separator: ";", maxSplits: 1).first.map { String($0).trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        guard !base.isEmpty, base.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "/" || $0 == "." || $0 == "+" || $0 == "-") }) else {
+            return "application/octet-stream"
+        }
+        let allowed: Set<String> = [
+            "application/pdf", "application/xml", "text/xml",
+            "application/vnd.recordare.musicxml", "application/vnd.recordare.musicxml+xml",
+            "application/zip", "application/octet-stream", "text/plain",
+            "image/png", "image/jpeg", "image/gif", "image/webp"
+        ]
+        if allowed.contains(base) || base.hasPrefix("image/") || base.hasPrefix("audio/") || base.hasPrefix("video/") { return base }
+        return "application/octet-stream"
+    }
+
     private func route(_ req: Request, _ c: NWConnection) {
         let p = req.path
         if p.hasPrefix("/api/") || p.hasPrefix("/files/") {
@@ -207,7 +247,11 @@ final class LocalServer {
                 try? FileManager.default.copyItem(at: dataFile, to: bak)
             }
             _ = dailyBackup()                                  // first save of the day keeps yesterday's state
-            try? req.body.write(to: dataFile, options: .atomic)
+            do {
+                try req.body.write(to: dataFile, options: .atomic)
+            } catch {
+                return send(c, 500, "text/plain", Data("save failed".utf8))
+            }
             onSave?(req.headers["x-client"] ?? "")
             return send(c, 204, "text/plain", Data())
         case ("GET", "/api/backups"):
@@ -227,12 +271,20 @@ final class LocalServer {
             let src = backupsDir.appendingPathComponent(n)
             guard let d = try? Data(contentsOf: src), (try? JSONSerialization.jsonObject(with: d)) != nil else { return send(c, 404, "text/plain", Data()) }
             _ = dailyBackup(force: true)                          // keep what you had just before restoring
-            try? d.write(to: dataFile, options: .atomic)
+            do {
+                try d.write(to: dataFile, options: .atomic)
+            } catch {
+                return send(c, 500, "text/plain", Data("restore failed".utf8))
+            }
             onSave?("restore")                                   // other Rehearsal windows reload it too
             return send(c, 204, "text/plain", Data())
         case ("POST", "/api/file"):
             guard let id = safeId(req.query["id"]) else { return send(c, 400, "text/plain", Data()) }
-            try? req.body.write(to: filesDir.appendingPathComponent(id), options: .atomic)
+            do {
+                try req.body.write(to: filesDir.appendingPathComponent(id), options: .atomic)
+            } catch {
+                return send(c, 500, "text/plain", Data("save failed".utf8))
+            }
             return send(c, 204, "text/plain", Data())
         case ("GET", "/api/convert"):
             // MuseScore file -> MusicXML, using the MuseScore installed on this Mac (runs once per file)
@@ -297,8 +349,7 @@ final class LocalServer {
                   let d = try? Data(contentsOf: filesDir.appendingPathComponent(id)) else {
                 return send(c, 404, "text/plain", Data())
             }
-            let m = req.query["m"].flatMap { $0.isEmpty ? nil : $0 } ?? "application/octet-stream"
-            return send(c, 200, m.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: ""), d)
+            return send(c, 200, safeFileMime(req.query["m"]), d)
         }
         guard req.method == "GET" else { return send(c, 405, "text/plain", Data()) }
         var rel = p == "/" ? "index.html" : String(p.dropFirst())
@@ -367,9 +418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         buildMenu()
         relaxThirdPartyCookies()
         watchPresentationOptions()
-        // Keep timers/display updates running reliably while presenting on an external HDMI screen.
+        // Keep the display awake (like a fullscreen presentation) and timers running smoothly on HDMI screens.
         displayActivity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            options: [.userInitiatedAllowingIdleSystemSleep, .idleDisplaySleepDisabled, .latencyCritical],
             reason: "Live classroom display, clock, and timers"
         )
         // macOS also sends this dozens of times a second while a teacher types (nothing about the
