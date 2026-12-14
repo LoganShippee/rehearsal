@@ -2132,11 +2132,7 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
   }
 
   const takesCard = $('#hw-takes-card');
-  if (takesCard) {
-    takesCard.hidden = false;
-    const acc = takesCard.querySelector('details.hw-takes-acc');
-    if (acc) acc.open = !!HW_STATE.teacherOpen;
-  }
+  if (takesCard) takesCard.hidden = false;
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   document.querySelectorAll('.hw-tab').forEach(b => b.classList.toggle('on', b.dataset.hwTab === HW_STATE.tab));
@@ -2574,8 +2570,7 @@ function hwMountSightRunner() {
                 ${list.map(it => `<option value="${esc(it.id)}" ${HW_STATE.curriculumPart === it.id ? 'selected' : ''}>${esc(it.label)}</option>`).join('')}
               </select>
             </label>` : ''}
-          </div>
-          ${hwCurriculumReminderHTML(HW_STATE.curriculumUnit, HW_STATE.curriculumAdapted, st)}`;
+          </div>`;
       })() : ''}
 
       <div class="hw-stage" id="hw-sr-stage">
@@ -2597,6 +2592,9 @@ function hwMountSightRunner() {
           </div>
         ` : '')}
       </div>
+
+      ${HW_STATE.curriculumUnit && HW_STATE.curriculumAdapted && !HW_STATE.teacherOpen && !excerptLocked
+        ? hwCurriculumReminderHTML(HW_STATE.curriculumUnit, HW_STATE.curriculumAdapted, st) : ''}
     </div>`;
 
   const curPartSel = $('#hw-cur-part');
@@ -3164,38 +3162,8 @@ async function hwRefreshTakes() {
   if (HW_STATE.view === 'list') hwRenderAssignmentList();
 }
 
-function hwEnsureTakesAccordion() {
-  const card = $('#hw-takes-card');
-  if (!card) return null;
-  let acc = card.querySelector('details.hw-takes-acc');
-  if (!acc) {
-    const countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes'), listEl = $('#hw-takes-list');
-    acc = document.createElement('details');
-    acc.className = 'hw-takes-acc';
-    const sum = document.createElement('summary');
-    sum.className = 'hw-takes-summary';
-    const titleWrap = document.createElement('span');
-    titleWrap.className = 'hw-takes-summary-title';
-    titleWrap.append('My takes ');
-    if (countEl) titleWrap.appendChild(countEl);
-    sum.appendChild(titleWrap);
-    const body = document.createElement('div');
-    body.className = 'hw-takes-acc-body';
-    const acts = document.createElement('div');
-    acts.className = 'hw-takes-acc-actions';
-    if (clearBtn) acts.appendChild(clearBtn);
-    body.appendChild(acts);
-    if (listEl) body.appendChild(listEl);
-    acc.appendChild(sum);
-    acc.appendChild(body);
-    card.innerHTML = '';
-    card.appendChild(acc);
-  }
-  return acc;
-}
-
+// Takes stay open (no Show/Hide) so a student sees the take they just recorded right away, newest first.
 function hwRenderTakes() {
-  const acc = hwEnsureTakesAccordion();
   const card = $('#hw-takes-card'), host = $('#hw-takes-list'), countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes');
   if (!host) return;
   const isTeacher = !!HW_STATE.teacherOpen;
@@ -3204,8 +3172,6 @@ function hwRenderTakes() {
   if (clearBtn) {
     clearBtn.hidden = !(isTeacher || (isPreview && list.length > 0));
     clearBtn.textContent = 'Clear my takes';
-    const acts = clearBtn.closest('.hw-takes-acc-actions');
-    if (acts) acts.hidden = clearBtn.hidden;
   }
 
   const serverSubs = Array.isArray(HW_STATE.activeSubmissions) ? HW_STATE.activeSubmissions : [];
@@ -3224,7 +3190,6 @@ function hwRenderTakes() {
   if (card && !HW_STATE.freePractice) {
     card.hidden = !isTeacher && !isPreview && !list.length && !remoteOnlySubs.length;
   }
-  if (acc && isTeacher) acc.open = true;
   if (!list.length && !remoteOnlySubs.length) {
     host.innerHTML = `<div class="hw-empty">${isPreview
       ? 'No preview takes recorded yet. Record or tap above to test grading and audio playback — takes stay local and are never saved to your Gradebook.'
@@ -3234,7 +3199,7 @@ function hwRenderTakes() {
 
   const canSub = hwCanSubmitActive();
 
-  const remoteHtml = remoteOnlySubs.map(s => {
+  const remoteItems = remoteOnlySubs.map(s => ({ at: s.submittedAt || 0, html: (() => {
     const eff = s.effectivePct != null ? s.effectivePct : s.overallPct;
     const when = s.submittedAt ? new Date(s.submittedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     const cachedAudio = HW_STATE.serverAudioUrls.get(s.id);
@@ -3254,9 +3219,9 @@ function hwRenderTakes() {
         ${canUnsubmitRemote ? `<button type="button" class="hw-btn" data-hw-unsubmit="${esc(s.id)}" style="margin-left:auto">Unsubmit</button>` : ''}
       </div>
     </div>`;
-  }).join('');
+  })() }));
 
-  host.innerHTML = remoteHtml + list.map(t => {
+  const localItems = list.map(t => ({ at: t.createdAt || 0, html: (() => {
     const srv = t.serverSubmissionId ? serverSubById.get(t.serverSubmissionId) : null;
     const shownOverall = srv?.effectivePct != null ? srv.effectivePct : t.overallPct;
     let audioUrl = HW_STATE.takeUrls.get(t.id);
@@ -3316,7 +3281,10 @@ function hwRenderTakes() {
       </div>
       ${showJson ? `<pre class="hw-json-pre">${esc(JSON.stringify(packetPreview, null, 2))}</pre>` : ''}
     </div>`;
-  }).join('');
+  })() }));
+
+  // One list, newest on top, whether the take is on this device or only on the server.
+  host.innerHTML = [...remoteItems, ...localItems].sort((a, b) => b.at - a.at).map(x => x.html).join('');
 
   host.querySelectorAll('[data-hw-load-audio]').forEach(b => {
     b.onclick = async () => {
