@@ -18,8 +18,9 @@ const GI_INSTRUMENTS = [
   { id: 'horn',     name: 'French horn',    clef: 'treble', t: -7,  lo: 55, hi: 77 },
   { id: 'trombone', name: 'Trombone',       clef: 'bass',   t: 0,   lo: 40, hi: 65 },
   { id: 'euph',     name: 'Euphonium',      clef: 'bass',   t: 0,   lo: 40, hi: 65 },
-  { id: 'tuba',     name: 'Tuba',           clef: 'bass',   t: 0,   lo: 29, hi: 53 },
-  { id: 'bells',    name: 'Bells',          clef: 'treble', t: 24,  lo: 55, hi: 84 },
+  { id: 'tuba',       name: 'Tuba',           clef: 'bass',   t: 0,   lo: 29, hi: 53 },
+  { id: 'bells',      name: 'Bells',          clef: 'treble', t: 24,  lo: 55, hi: 84 },
+  { id: 'bassguitar', name: 'Bass guitar',    clef: 'bass',   t: -12, lo: 40, hi: 63 },
 ];
 const GI_BY_ID = Object.fromEntries(GI_INSTRUMENTS.map(i => [i.id, i]));
 

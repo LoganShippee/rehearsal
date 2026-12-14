@@ -1,5 +1,5 @@
 /* Concert Band Fingering Charts, Transpositions, Staff & Fingering SVGs.
-   Covers all 14 instruments matching gate-instruments.js across all 12 concert keys.
+   Covers all 15 instruments matching gate-instruments.js across all 12 concert keys.
    Exposes ONLY `window.BAND_FING` via IIFE so there are zero top-level const/let collisions. */
 (() => {
   'use strict';
@@ -17,8 +17,9 @@
     { id: 'horn',     name: 'French horn',   family: 'brass',      transLabel: 'F (−P5)',         clef: 'treble', t: -7,  lo: 55, hi: 77 },
     { id: 'trombone', name: 'Trombone',      family: 'brass',      transLabel: 'Concert C',       clef: 'bass',   t: 0,   lo: 40, hi: 65 },
     { id: 'euph',     name: 'Euphonium',     family: 'brass',      transLabel: 'Concert C',       clef: 'bass',   t: 0,   lo: 40, hi: 65 },
-    { id: 'tuba',     name: 'Tuba',          family: 'brass',      transLabel: 'Concert C',       clef: 'bass',   t: 0,   lo: 29, hi: 53 },
-    { id: 'bells',    name: 'Bells',         family: 'percussion', transLabel: 'Concert C (+2va)', clef: 'treble', t: 24,  lo: 55, hi: 84 },
+    { id: 'tuba',       name: 'Tuba',          family: 'brass',      transLabel: 'Concert C',       clef: 'bass',   t: 0,   lo: 29, hi: 53 },
+    { id: 'bells',      name: 'Bells',         family: 'percussion', transLabel: 'Concert C (+2va)', clef: 'treble', t: 24,  lo: 55, hi: 84 },
+    { id: 'bassguitar', name: 'Bass guitar',   family: 'strings',    transLabel: 'Concert C (−8va)', clef: 'bass',   t: -12, lo: 40, hi: 63 },
   ];
   const BY_ID = Object.fromEntries(INSTRUMENTS.map(ins => [ins.id, ins]));
 
@@ -659,6 +660,60 @@
   }
   const BELLS = buildBellsChart();
 
+  // 4-string (E–A–D–G, written E2–G4, MIDI 40–67) and 5-string (B–E–A–D–G, written B1–G4, MIDI 35–67) bass guitar.
+  // Primary fingerings stay in open/first position (frets 0–4) then climb the G string (frets 5–12);
+  // alternates list closed and higher-position options on lower strings up through fret 12.
+  const BASS_STRINGS_4 = [
+    { name: 'G', open: 55 },
+    { name: 'D', open: 50 },
+    { name: 'A', open: 45 },
+    { name: 'E', open: 40 },
+  ];
+  const BASS_STRINGS_5 = [
+    ...BASS_STRINGS_4,
+    { name: 'B', open: 35 },
+  ];
+  function buildBassGuitarChart(stringCount) {
+    const strings = stringCount === 5 ? BASS_STRINGS_5 : BASS_STRINGS_4;
+    const lo = stringCount === 5 ? 35 : 40;
+    const hi = 67;
+    const out = {};
+    for (let m = lo; m <= hi; m++) {
+      // Highest-pitched string whose open note <= m gives open/1st-position primary (0–4 on lower strings, 0–12 on G).
+      const primStr = strings.find(st => m >= st.open);
+      const primFret = m - primStr.open;
+      const primKey = primStr.name + primFret;
+      const alts = [];
+      for (const st of strings) {
+        if (st === primStr) continue;
+        const fret = m - st.open;
+        if (fret < 5 || fret > 12) continue;
+        const when = primFret === 0 && fret === 5
+          ? 'Closed tone — matches fretted notes and avoids open-string ring'
+          : fret === 12
+            ? '12th fret octave (also works as a natural harmonic)'
+            : fret <= 7
+              ? '5th position — warmer tone or smoother shift'
+              : 'Upper position — stays on a lower string for smoother phrasing';
+        alts.push(alt(`${st.name} string · Fret ${fret}`, [st.name + fret], when));
+      }
+      const tend = primStr.name === 'B'
+        ? 'Low B string — use a light, even pluck so the pitch speaks clearly'
+        : '';
+      const cue = primFret === 0
+        ? 'Open string — mute cleanly when changing notes'
+        : m === 60
+          ? '5th position — shift index finger to fret 5'
+          : m === 67
+            ? '12th fret octave (double-dot marker)'
+            : '';
+      out[m] = e([primKey], alts, tend, cue);
+    }
+    return out;
+  }
+  const BASSGUITAR_4 = buildBassGuitarChart(4);
+  const BASSGUITAR_5 = buildBassGuitarChart(5);
+
   const CHARTS = {
     flute: FLUTE,
     oboe: OBOE,
@@ -674,6 +729,7 @@
     euph: EUPH,
     tuba: TUBA,
     bells: BELLS,
+    bassguitar: BASSGUITAR_4,
   };
 
   // Euphonium & tuba come with 3 or 4 valves. The base chart lists the 3-valve fingering first and
@@ -735,10 +791,11 @@
     const v = opts && Number(opts.valves);
     if ((instId === 'euph' || instId === 'tuba') && (v === 3 || v === 4)) return valveChart(instId, v);
     if (TRIGGER_IDS.includes(instId) && opts && opts.trigger === false) return noTriggerChart(instId);
+    if (instId === 'bassguitar' && opts && Number(opts.strings) === 5) return BASSGUITAR_5;
     return CHARTS[instId];
   }
 
-  const FLAT_PREF_INSTS = ['flute', 'clarinet', 'bassclar', 'bassoon', 'horn', 'trombone', 'euph', 'tuba', 'bells'];
+  const FLAT_PREF_INSTS = ['flute', 'clarinet', 'bassclar', 'bassoon', 'horn', 'trombone', 'euph', 'tuba', 'bells', 'bassguitar'];
   function wantsFlats(instId, opts) {
     const s = opts && opts.spelling;
     if (s === 'sharp') return false;
@@ -1445,6 +1502,7 @@
     euph: BRASS_4_SPECS,
     tuba: BRASS_4_SPECS,
     bells: [],
+    bassguitar: [],
   };
 
   const EXTRA_KEY_ALIASES = {
@@ -1464,12 +1522,32 @@
     const nm = midiToName(m, true);
     KEY_DISPLAY_NAMES.bells[nm] = prettyNote(nm) + ' Bar';
   }
+  for (const st of BASS_STRINGS_5) {
+    for (let f = 0; f <= 12; f++) {
+      KEY_DISPLAY_NAMES.bassguitar[st.name + f] = f === 0 ? `${st.name} string · Open (0)` : `${st.name} string · Fret ${f}`;
+    }
+  }
 
   // `code` is exactly the label drawn on the key in the diagram; `keyId` is the key's id in a fingering
   // (so the legend can light up the keys the current note uses).
   function keyLegendFor(instId, opts = null) {
     if (instId === 'bells') {
       return [{ code: 'G3–C6', name: 'Keyboard Percussion Bars (Strike center)', group: 'Bars', keyId: '' }];
+    }
+    if (instId === 'bassguitar') {
+      const is5 = opts && Number(opts.strings) === 5;
+      const items = [
+        { code: 'G', name: '1st String (High G · written G3)', group: 'Strings (top to bottom)', keyId: '' },
+        { code: 'D', name: '2nd String (D · written D3)', group: 'Strings (top to bottom)', keyId: '' },
+        { code: 'A', name: '3rd String (A · written A2)', group: 'Strings (top to bottom)', keyId: '' },
+        { code: 'E', name: '4th String (Low E · written E2)', group: 'Strings (top to bottom)', keyId: '' },
+      ];
+      if (is5) items.push({ code: 'B', name: '5th String (Low B · written B1)', group: 'Strings (top to bottom)', keyId: '' });
+      items.push(
+        { code: '0', name: 'Open String (pluck without fretting)', group: 'Fretboard', keyId: '' },
+        { code: '1–12', name: 'Fret Number (dots mark frets 3, 5, 7, 9, and 12)', group: 'Fretboard', keyId: '' },
+      );
+      return items;
     }
     let specs = KEY_SPECS[instId] || [];
     if ((instId === 'euph' || instId === 'tuba') && opts && Number(opts.valves) === 3) specs = BRASS_3_SPECS;
@@ -1504,6 +1582,14 @@
     const names = KEY_DISPLAY_NAMES[instId] || {};
     if (instId === 'bells') {
       return arr.map(k => names[k] || (prettyNote(k) + ' Bar')).join(' · ');
+    }
+    if (instId === 'bassguitar') {
+      return arr.map(k => {
+        if (names[k]) return names[k];
+        const m = /^([EADGB])(\d+)$/.exec(k);
+        if (!m) return k;
+        return Number(m[2]) === 0 ? `${m[1]} string · Open (0)` : `${m[1]} string · Fret ${m[2]}`;
+      }).join(' · ');
     }
     if (instId === 'trumpet' || instId === 'euph' || instId === 'tuba') {
       const valves = arr.filter(k => /^[1-4]$/.test(k)).sort();
@@ -1759,6 +1845,78 @@
         out.push('</g>');
       });
       out.push(`<text x="${W / 2}" y="128" text-anchor="middle" font-size="12" fill="#64748b">2.5-Octave Concert Bells (G3–C6)${stick ? ' · Sticking: ' + stick : ''}</text>`);
+      out.push('</svg>');
+      return out.join('');
+    }
+
+    if (instId === 'bassguitar') {
+      const hasB = [...activeSet, ...(prevSet || [])].some(k => /^B\d+$/.test(k));
+      const is5 = Number(opts?.strings) === 5 || hasB;
+      const strNames = is5 ? ['G', 'D', 'A', 'E', 'B'] : ['G', 'D', 'A', 'E'];
+      const strWidths = is5 ? [1.2, 1.7, 2.2, 2.8, 3.4] : [1.2, 1.8, 2.4, 3.0];
+      const W = 384;
+      const H = is5 ? 156 : 138;
+      const topY = 20;
+      const rowGap = is5 ? 22 : 24;
+      const botY = topY + (strNames.length - 1) * rowGap;
+      const openX = 34;
+      const nutX = 48;
+      const nutW = 5;
+      const fretStart = nutX + nutW;
+      const fretW = 26.5;
+      const boardW = fretW * 12;
+      const boardEnd = fretStart + boardW;
+      const out = [svgOpen(W, H, scalePx, fill)];
+
+      // Fretboard background & nut
+      out.push(`<rect x="${fretStart}" y="${topY - 8}" width="${boardW.toFixed(1)}" height="${(botY - topY + 16)}" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>`);
+      out.push(`<rect x="${nutX}" y="${topY - 8}" width="${nutW}" height="${(botY - topY + 16)}" rx="1.5" fill="#334155"/>`);
+
+      // Fret wires & inlay markers (3, 5, 7, 9, double dot at 12)
+      const midY = (topY + botY) / 2;
+      for (let f = 1; f <= 12; f++) {
+        const fx = fretStart + f * fretW;
+        out.push(`<line x1="${fx.toFixed(1)}" y1="${topY - 8}" x2="${fx.toFixed(1)}" y2="${botY + 8}" stroke="#cbd5e1" stroke-width="${f === 12 ? 1.8 : 1.2}"/>`);
+        const cx = fx - fretW / 2;
+        if (f === 3 || f === 5 || f === 7 || f === 9) {
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${midY.toFixed(1)}" r="3.4" fill="#cbd5e1"/>`);
+        } else if (f === 12) {
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY - rowGap * 0.65).toFixed(1)}" r="3.2" fill="#cbd5e1"/>`);
+          out.push(`<circle cx="${cx.toFixed(1)}" cy="${(midY + rowGap * 0.65).toFixed(1)}" r="3.2" fill="#cbd5e1"/>`);
+        }
+        const isMark = f === 3 || f === 5 || f === 7 || f === 9 || f === 12;
+        out.push(`<text x="${cx.toFixed(1)}" y="${(botY + 23).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="${isMark ? 700 : 500}" ${SVG_FONT} fill="${isMark ? '#334155' : '#94a3b8'}">${f}</text>`);
+      }
+
+      // Strings (G–D–A–E[, B] top to bottom, matching bass TAB)
+      strNames.forEach((sn, idx) => {
+        const sy = topY + idx * rowGap;
+        out.push(`<text x="14" y="${(sy + 4).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" ${SVG_FONT} fill="#334155">${sn}</text>`);
+        out.push(`<line x1="${nutX + nutW}" y1="${sy}" x2="${boardEnd.toFixed(1)}" y2="${sy}" stroke="#64748b" stroke-width="${strWidths[idx]}"/>`);
+      });
+
+      // Active & transition dots (plus clickable positions if interactive)
+      const dotR = is5 ? 8.8 : 9.6;
+      const shownKeys = new Set([...activeSet, ...(prevSet || [])]);
+      strNames.forEach((sn, idx) => {
+        const sy = topY + idx * rowGap;
+        for (let f = 0; f <= 12; f++) {
+          const id = sn + f;
+          const isShown = shownKeys.has(id);
+          if (!isShown && !interactive) continue;
+          const cx = f === 0 ? openX : (fretStart + (f - 0.5) * fretW);
+          if (isShown) {
+            out.push(pad('circle', [cx, sy, dotR], id, String(f)));
+          } else {
+            const attr = ` ${onToggleAttr}="${id}" style="cursor:pointer"`;
+            const title = KEY_DISPLAY_NAMES.bassguitar[id] ? `<title>${escSvg(KEY_DISPLAY_NAMES.bassguitar[id])}</title>` : '';
+            out.push(`<g${attr}>${title}<circle cx="${cx.toFixed(1)}" cy="${sy}" r="${dotR}" fill="transparent"/></g>`);
+          }
+        }
+      });
+
+      const label = is5 ? '5-String Bass (B–E–A–D–G)' : '4-String Bass (E–A–D–G)';
+      out.push(`<text x="${W / 2}" y="${H - 6}" text-anchor="middle" font-size="11.5" ${SVG_FONT} fill="#64748b">${label}</text>`);
       out.push('</svg>');
       return out.join('');
     }

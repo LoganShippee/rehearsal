@@ -1560,7 +1560,7 @@
 
   const ROSTER_PART_GROUPS = [
     { label: 'Choir', parts: ['Soprano', 'Alto', 'Tenor', 'Bass'] },
-    { label: 'Band', parts: ['Flute', 'Oboe', 'Clarinet', 'Bass Clarinet', 'Bassoon', 'Alto Sax', 'Tenor Sax', 'Baritone Sax', 'Trumpet', 'French Horn', 'Trombone', 'Baritone / Euphonium', 'Tuba', 'Percussion'] },
+    { label: 'Band', parts: ['Flute', 'Oboe', 'Clarinet', 'Bass Clarinet', 'Bassoon', 'Alto Sax', 'Tenor Sax', 'Baritone Sax', 'Trumpet', 'French Horn', 'Trombone', 'Baritone / Euphonium', 'Tuba', 'Bass Guitar', 'Percussion'] },
   ];
 
   function renderPartSelectHTML(st, writable) {

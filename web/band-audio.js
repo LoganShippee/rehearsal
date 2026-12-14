@@ -18,6 +18,7 @@
     euph: 'trombone',
     tuba: 'tuba',
     bells: 'glockenspiel',
+    bassguitar: 'electric_bass_finger',
   };
 
   const NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -42,6 +43,7 @@
     trombone:  [[0, 0.82, 0.84, 0.7, 0.54, 0.38, 0.24, 0.13],  'lowpass', 5.2, 3.4, 1.1, 0.03, 0.07, 0, 0, 0],
     euph:      [[0, 0.92, 0.8, 0.58, 0.38, 0.22, 0.11, 0.04],  'lowpass', 4.2, 2.8, 1.1, 0.035, 0.08, 0, 0, 0],
     tuba:      [[0, 1.0, 0.82, 0.58, 0.36, 0.2, 0.09],         'lowpass', 3.8, 2.5, 1.0, 0.045, 0.09, 0, 0, 0],
+    bassguitar:[[0, 1.0, 0.72, 0.42, 0.22, 0.11, 0.05, 0.02],  'lowpass', 5.2, 2.1, 0.9, 0.005, 0.12, 0, 0, 0],
     piano:     [[0, 1.0, 0.42, 0.2, 0.1, 0.04],                'lowpass', 5.5, 2.8, 0.7, 0.006, 0.14, 0, 0, 0],
   };
 
@@ -290,12 +292,13 @@
 
     const env = c.createGain();
     const regGain = gain * octaveGainScale(midi);
-    const peakAmp = Math.max(0.001, regGain * (inst === 'piano' ? 0.55 : 0.42));
+    const peakAmp = Math.max(0.001, regGain * (inst === 'piano' || inst === 'bassguitar' ? 0.55 : 0.42));
     const attTime = Math.min(att, safeDur * 0.35);
     env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(peakAmp, t + attTime);
-    if (inst === 'piano') {
-      env.gain.exponentialRampToValueAtTime(Math.max(0.0008, peakAmp * 0.22), t + safeDur);
+    if (inst === 'piano' || inst === 'bassguitar') {
+      const tailRatio = inst === 'bassguitar' ? 0.32 : 0.22;
+      env.gain.exponentialRampToValueAtTime(Math.max(0.0008, peakAmp * tailRatio), t + safeDur);
     } else {
       const sustainAt = Math.max(t + attTime + 0.01, t + safeDur * 0.78);
       env.gain.linearRampToValueAtTime(peakAmp * 0.86, sustainAt);

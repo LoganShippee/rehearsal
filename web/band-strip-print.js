@@ -732,8 +732,9 @@
     euph:     { cols: 4, maxH: 88 },
     tuba:     { cols: 4, maxH: 88 },
     trombone: { cols: 4, maxH: 88 },
-    horn:     { cols: 4, maxH: 68 },
-    bells:    { cols: 2, maxH: 42 },
+    horn:       { cols: 4, maxH: 68 },
+    bells:      { cols: 2, maxH: 42 },
+    bassguitar: { cols: 3, maxH: 64 },
   };
 
   const CHART_DEFAULTS = () => ({
@@ -749,6 +750,7 @@
   function chartBaseOrder(twoPages, instId) {
     const list = [];
     if (instId === 'bells') list.push('bellsGuide');
+    if (instId === 'bassguitar') list.push('bassGuide');
     list.push('grid1');
     if (twoPages) list.push('grid2');
     list.push('keyChart');
@@ -779,7 +781,7 @@
     if (!L.hidden || typeof L.hidden !== 'object') L.hidden = {};
     base.forEach(k => {
       if (L.order.includes(k)) return;
-      if (k === 'bellsGuide' && L.order.includes('grid1')) L.order.splice(L.order.indexOf('grid1'), 0, k);
+      if ((k === 'bellsGuide' || k === 'bassGuide') && L.order.includes('grid1')) L.order.splice(L.order.indexOf('grid1'), 0, k);
       else L.order.push(k);
     });
     L.order = L.order.filter(k => base.includes(k) || (isText(k) && L.texts[k] !== undefined));
@@ -879,12 +881,17 @@
       svg.setAttribute('viewBox', '8 10 274 100');
     } else if (instId === 'bells') {
       svg.setAttribute('viewBox', '6 10 512 102');
+    } else if (instId === 'bassguitar') {
+      const vb = (svg.getAttribute('viewBox') || '0 0 384 138').trim().split(/\s+/).map(Number);
+      const h = (vb[3] && !Number.isNaN(vb[3])) ? vb[3] : 138;
+      svg.setAttribute('viewBox', `4 8 372 ${h - 24}`);
     }
     svg.removeAttribute('width');
     svg.removeAttribute('height');
-    svg.style.width = instId === 'bells' ? '100%' : 'auto';
+    const fullW = instId === 'bells' || instId === 'bassguitar';
+    svg.style.width = fullW ? '100%' : 'auto';
     svg.style.height = 'auto';
-    svg.style.maxWidth = instId === 'bells' ? '100%' : '96%';
+    svg.style.maxWidth = fullW ? '100%' : '96%';
     svg.style.maxHeight = (maxHpx / 16).toFixed(2) + 'em';
   }
 
@@ -932,10 +939,54 @@
     </div>`;
   }
 
+  function bassGuideHTML(is5) {
+    const rows = is5
+      ? [['G', 'A♭', 'A', 'B♭', 'B', 'C'], ['D', 'E♭', 'E', 'F', 'F♯', 'G'], ['A', 'B♭', 'B', 'C', 'C♯', 'D'], ['E', 'F', 'F♯', 'G', 'A♭', 'A'], ['B', 'C', 'C♯', 'D', 'E♭', 'E']]
+      : [['G', 'A♭', 'A', 'B♭', 'B', 'C'], ['D', 'E♭', 'E', 'F', 'F♯', 'G'], ['A', 'B♭', 'B', 'C', 'C♯', 'D'], ['E', 'F', 'F♯', 'G', 'A♭', 'A']];
+    const W = 500;
+    const rowGap = is5 ? 20 : 22;
+    const topY = 22;
+    const botY = topY + (rows.length - 1) * rowGap;
+    const H = botY + 22;
+    const nutX = 64, fretW = 82;
+    const parts = [
+      `<rect x="${nutX + 5}" y="${topY - 9}" width="${fretW * 5}" height="${botY - topY + 18}" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>`,
+      `<rect x="${nutX}" y="${topY - 9}" width="5" height="${botY - topY + 18}" rx="1.5" fill="#334155"/>`,
+      `<text x="36" y="10" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">Open (0)</text>`,
+    ];
+    for (let f = 1; f <= 5; f++) {
+      const fx = nutX + 5 + f * fretW;
+      parts.push(`<line x1="${fx}" y1="${topY - 9}" x2="${fx}" y2="${botY + 9}" stroke="#cbd5e1" stroke-width="1.2"/>`);
+      parts.push(`<text x="${fx - fretW / 2}" y="10" text-anchor="middle" font-size="8.5" font-weight="700" fill="${f === 3 || f === 5 ? '#1e40af' : '#475569'}">Fret ${f}</text>`);
+    }
+    rows.forEach((notes, rIdx) => {
+      const y = topY + rIdx * rowGap;
+      parts.push(`<line x1="${nutX + 5}" y1="${y}" x2="${nutX + 5 + fretW * 5}" y2="${y}" stroke="#94a3b8" stroke-width="${(1.1 + rIdx * 0.45).toFixed(1)}"/>`);
+      notes.forEach((nm, f) => {
+        const cx = f === 0 ? 36 : (nutX + 5 + (f - 0.5) * fretW);
+        const isOpen = f === 0;
+        const isAnchor = f === 5;
+        parts.push(`<rect x="${(cx - 17).toFixed(1)}" y="${(y - 8).toFixed(1)}" width="34" height="16" rx="8" fill="${isOpen ? '#1e293b' : isAnchor ? '#dbeafe' : '#ffffff'}" stroke="${isAnchor ? '#2563eb' : '#cbd5e1'}" stroke-width="1"/>`);
+        parts.push(`<text x="${cx.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isOpen ? '#ffffff' : isAnchor ? '#1e40af' : '#1e293b'}">${nm}</text>`);
+      });
+    });
+    const svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="First 5 frets on ${is5 ? '5' : '4'}-string bass guitar">${parts.join('')}</svg>`;
+    return `<div class="bs-fc-bells-guide">
+      <h2>How to Read the ${is5 ? '5' : '4'}-String Bass Fretboard (First Position)</h2>
+      <div class="bs-fc-bells-kb">${svg}</div>
+      <div class="bs-fc-bells-tips">
+        <div><b>One finger per fret (frets 1–4):</b> Index = 1, Middle = 2, Ring = 3, Pinky = 4; <b>0</b> = open string.</div>
+        <div><b>5th-fret anchor:</b> Fret 5 on any string plays the same pitch as the next open string above it (great for tuning &amp; closed tones).</div>
+        <div><b>Octave notation:</b> Bass guitar reads bass clef and sounds <b>one octave lower</b> than written.</div>
+      </div>
+    </div>`;
+  }
+
   function chartPagesHTML(s, co, edit, h) {
     const bf = h.FING();
     const inst = bf.BY_ID[s.instId] || bf.INSTRUMENTS[0];
     const isBells = s.instId === 'bells';
+    const isBass = s.instId === 'bassguitar';
     const notes = h.getAllNotesList(s);
     const twoPages = co.pages !== '1';
     const L = ensureChartLayout(s, twoPages);
@@ -957,6 +1008,7 @@
     const active = L.order.filter(k => {
       if (L.hidden?.[k] || k === 'keyChart') return false;
       if (k === 'bellsGuide') return isBells;
+      if (k === 'bassGuide') return isBass;
       if (k === 'grid1') return true;
       if (k === 'grid2') return twoPages;
       if (isText(k)) return edit || String(L.texts[k] || '').trim().length > 0;
@@ -1037,6 +1089,7 @@
       let inner = '';
       let extraCls = '';
       if (k === 'bellsGuide') inner = bellsGuideHTML();
+      else if (k === 'bassGuide') inner = bassGuideHTML(Number(s.strings) === 5);
       else if (k === 'grid1') inner = renderGrid(notes.slice(0, splitAt), 0, reg);
       else if (k === 'grid2') inner = renderGrid(notes.slice(splitAt), splitAt, reg);
       else if (k === 'keyChart') inner = keyChartHTML;
@@ -1315,7 +1368,7 @@
       }
       keepToolsOpen(k);
       if (act === 'up' || act === 'down') {
-        const vis = L.order.filter(x => x !== 'keyChart' && !L.hidden?.[x] && (co.pages !== '1' || x !== 'grid2') && (s.instId === 'bells' || x !== 'bellsGuide'));
+        const vis = L.order.filter(x => x !== 'keyChart' && !L.hidden?.[x] && (co.pages !== '1' || x !== 'grid2') && (s.instId === 'bells' || x !== 'bellsGuide') && (s.instId === 'bassguitar' || x !== 'bassGuide'));
         const pos = vis.indexOf(k);
         const swap = vis[pos + (act === 'up' ? -1 : 1)];
         if (swap) moveBlock(k, swap, act === 'down');

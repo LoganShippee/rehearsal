@@ -28,7 +28,7 @@ function hasAlt(entry, keys) {
 const BF = window.BAND_FING;
 check(!!BF, 'window.BAND_FING is defined');
 
-// 1. Cross-check all 14 instruments against web/gate-instruments.js
+// 1. Cross-check all 15 instruments against web/gate-instruments.js
 const giSrc = readFile('web/gate-instruments.js');
 const srSrc = readFile('web/sight.js');
 check(!!giSrc && !!srSrc, 'read gate-instruments.js and sight.js');
@@ -37,8 +37,8 @@ check(!!giSrc && !!srSrc, 'read gate-instruments.js and sight.js');
   const fn = new Function('window', 'document', srSrc + '\n' + giSrc + '\nreturn { GI_INSTRUMENTS, GI_CONCERT_KEYS, giWrittenKey, giSpell };');
   const gi = fn(scope, document);
 
-  check(BF.INSTRUMENTS.length === 14, '14 instruments defined');
-  check(gi.GI_INSTRUMENTS.length === 14, 'gate-instruments has 14 instruments');
+  check(BF.INSTRUMENTS.length === 15, '15 instruments defined');
+  check(gi.GI_INSTRUMENTS.length === 15, 'gate-instruments has 15 instruments');
   for (const g of gi.GI_INSTRUMENTS) {
     const b = BF.BY_ID[g.id];
     check(!!b, `BY_ID has ${g.id}`);
@@ -227,6 +227,26 @@ for (const bid of ['euph', 'tuba']) {
   check(bl.length === 30 && bl[0].writtenMidi === 55 && bl[bl.length - 1].writtenMidi === 84, 'Bells covers 2.5 octaves G3..C6 (30 bars)');
   const sc = BF.scaleFor('bells', 'Bb', 'major', 'oct1');
   check(sc.every((n, i) => n.entry.stick === (i % 2 === 0 ? 'R' : 'L')), 'Bells alternates R/L sticking');
+}
+
+// Bass guitar (4-string E–A–D–G & 5-string B–E–A–D–G)
+{
+  const bg4 = BF.allNotesFor('bassguitar', { strings: 4 });
+  const bg5 = BF.allNotesFor('bassguitar', { strings: 5 });
+  check(bg4.length === 28 && bg4[0].writtenMidi === 40 && bg4[bg4.length - 1].writtenMidi === 67, 'Bass guitar 4-string covers E2..G4 (28 notes)');
+  check(bg5.length === 33 && bg5[0].writtenMidi === 35 && bg5[bg5.length - 1].writtenMidi === 67, 'Bass guitar 5-string covers B1..G4 (33 notes)');
+  check(bg4[0].soundingMidi === 28 && bg5[0].soundingMidi === 23, 'Bass guitar sounds 1 octave lower than written (-12)');
+  const m4 = Object.fromEntries(bg4.map(n => [n.writtenMidi, n.entry]));
+  const m5 = Object.fromEntries(bg5.map(n => [n.writtenMidi, n.entry]));
+  check(sameKeys(m4[40].keys, ['E0']) && sameKeys(m4[45].keys, ['A0']) && sameKeys(m4[50].keys, ['D0']) && sameKeys(m4[55].keys, ['G0']), 'Bass guitar 4-string open strings E0/A0/D0/G0');
+  check(sameKeys(m4[41].keys, ['E1']) && sameKeys(m4[46].keys, ['A1']) && sameKeys(m4[48].keys, ['A3']) && sameKeys(m4[67].keys, ['G12']), 'Bass guitar fretted primary positions');
+  check(hasAlt(m4[45], ['E5']) && hasAlt(m4[50], ['A5']) && hasAlt(m4[55], ['D5']), 'Bass guitar closed 5th-fret alternates');
+  check(sameKeys(m5[35].keys, ['B0']) && sameKeys(m5[36].keys, ['B1']) && hasAlt(m5[40], ['B5']), 'Bass guitar 5-string low B0/B1 + E2 B5 alternate');
+  check(BF.formatKeysReadable('bassguitar', ['A0']) === 'A string · Open (0)' && BF.formatKeysReadable('bassguitar', ['D3']) === 'D string · Fret 3', 'formatKeysReadable bass guitar');
+  const svg4 = BF.renderFingeringSVG('bassguitar', ['A3'], { strings: 4, prevKeys: ['A0'], showDiff: true });
+  const svg5 = BF.renderFingeringSVG('bassguitar', ['B0'], { strings: 5 });
+  check(svg4.startsWith('<svg') && svg4.includes('4-String Bass') && svg4.includes('#15803d') && svg4.includes('stroke-dasharray="4 3"'), 'Bass guitar 4-string fretboard SVG + showDiff');
+  check(svg5.startsWith('<svg') && svg5.includes('5-String Bass') && BF.keyLegendFor('bassguitar', { strings: 5 }).length === BF.keyLegendFor('bassguitar', { strings: 4 }).length + 1, 'Bass guitar 5-string fretboard SVG + legend');
 }
 
 // 4. Helper APIs, SVGs
@@ -563,7 +583,7 @@ for (const bid of ['euph', 'tuba']) {
 
 // Legend codes match the labels drawn on the diagram exactly, and every key id is drawn.
 for (const ins of BF.INSTRUMENTS) {
-  if (ins.id === 'bells') continue;
+  if (ins.id === 'bells' || ins.id === 'bassguitar') continue;
   const leg = BF.keyLegendFor(ins.id);
   const svg = BF.renderFingeringSVG(ins.id, [], { interactive: true });
   const drawn = new Set([...svg.matchAll(/data-key="([^"]+)"[^>]*>(?:<title>[^<]*<\/title>)?(?:<[^t][^>]*>)+<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1] + '=' + m[2]));
@@ -575,7 +595,7 @@ for (const ins of BF.INSTRUMENTS) {
 
 // Print/legend extras never leak: no pad drawn without a legend entry
 for (const ins of BF.INSTRUMENTS) {
-  if (ins.id === 'bells') continue;
+  if (ins.id === 'bells' || ins.id === 'bassguitar') continue;
   const ids = new Set(BF.keyLegendFor(ins.id).map(i => i.keyId));
   const svg = BF.renderFingeringSVG(ins.id, [], { interactive: true });
   for (const m of svg.matchAll(/data-key="([^"]+)"/g)) check(ids.has(m[1]), `${ins.id} drawn key ${m[1]} is in the legend`);
@@ -663,9 +683,12 @@ for (const ins of BF.INSTRUMENTS) {
     BA.playNote(29, { inst: 'tuba', dur: 0.3 }); // ~43.65 Hz * 3.8 ≈ 166 Hz
     const tubaPeak = filterPeaks[filterPeaks.length - 1];
     filterPeaks.length = 0;
+    BA.playNote(28, { inst: 'bassguitar', dur: 0.3 }); // ~41.2 Hz * 5.2 ≈ 214 Hz
+    const bassPeak = filterPeaks[filterPeaks.length - 1];
+    filterPeaks.length = 0;
     BA.playNote(84, { inst: 'flute', dur: 0.3 }); // ~1046.5 Hz * 4.5 ≈ 4709 Hz
     const flutePeak = filterPeaks[filterPeaks.length - 1];
-    check(tubaPeak > 100 && tubaPeak < 300 && flutePeak > 3500, `pitch-uniform lowpass filter (tuba=${Math.round(tubaPeak)}Hz, flute=${Math.round(flutePeak)}Hz)`);
+    check(tubaPeak > 100 && tubaPeak < 300 && bassPeak > 150 && bassPeak < 350 && flutePeak > 3500, `pitch-uniform lowpass filter (tuba=${Math.round(tubaPeak)}Hz, bassguitar=${Math.round(bassPeak)}Hz, flute=${Math.round(flutePeak)}Hz)`);
 
     check(BA.toggleDrone(true, 'Bb') === true && BA.isDroneOn() === true, 'toggleDrone on');
     check(BA.toggleDrone(false) === false && BA.isDroneOn() === false, 'toggleDrone off');

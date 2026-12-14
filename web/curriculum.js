@@ -260,6 +260,7 @@ window.CURRICULUM = (() => {
     { id: 'trombone',   label: 'Trombone' },
     { id: 'euph',       label: 'Euphonium / Baritone' },
     { id: 'tuba',       label: 'Tuba' },
+    { id: 'bassguitar', label: 'Bass Guitar' },
     { id: 'bells',      label: 'Bells / Mallets' },
     { id: 'percussion', label: 'Percussion (Snare / Pad)' },
   ];
@@ -285,8 +286,9 @@ window.CURRICULUM = (() => {
     horn:     { name: 'French horn',   clef: 'treble', t: -7 },
     trombone: { name: 'Trombone',      clef: 'bass',   t: 0 },
     euph:     { name: 'Euphonium',     clef: 'bass',   t: 0 },
-    tuba:     { name: 'Tuba',          clef: 'bass',   t: 0 },
-    bells:    { name: 'Bells',         clef: 'treble', t: 24 },
+    tuba:       { name: 'Tuba',          clef: 'bass',   t: 0 },
+    bells:      { name: 'Bells',         clef: 'treble', t: 24 },
+    bassguitar: { name: 'Bass guitar',   clef: 'bass',   t: -12 },
   };
   const LETTER_PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   const KEY_NAMES_MAJ = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -322,6 +324,7 @@ window.CURRICULUM = (() => {
     if (/tenor.*sax/.test(s)) return { kind: 'wind', instId: 'tenorsax' };
     if (/alto.*sax|sax/.test(s)) return { kind: 'wind', instId: 'altosax' };
     if (/bassoon|bsn/.test(s)) return { kind: 'wind', instId: 'bassoon' };
+    if (/bass\s*guitar|electric\s*bass|e\.?\s*bass|el\.?\s*bass|string\s*bass|upright\s*bass|\bbass\b/.test(s)) return { kind: 'wind', instId: 'bassguitar' };
     if (/oboe/.test(s)) return { kind: 'wind', instId: 'oboe' };
     if (/flute|picc/.test(s)) return { kind: 'wind', instId: 'flute' };
     if (/horn|french/.test(s)) return { kind: 'wind', instId: 'horn' };
@@ -436,7 +439,13 @@ window.CURRICULUM = (() => {
       ? fing.writtenKeyFor(matched.instId, unit.concertKey || 'Bb', unit.scale || 'major').written
       : fallbackWrittenKey(unit.concertKey || 'Bb', ins.t || 0, unit.scale || 'major');
     const clef = ins.clef === 'bass' ? 'bass' : 'treble';
-    const transDesc = ins.t === 0 ? 'Concert pitch' : `Written ${prettyKey(written, unit.scale)} (from Concert ${prettyKey(unit.concertKey, unit.scale)})`;
+    const transDesc = ins.t === 0
+      ? 'Concert pitch'
+      : ins.t === -12
+        ? 'Concert pitch (sounds 1 octave lower)'
+        : ins.t === 24
+          ? 'Concert pitch (sounds 2 octaves higher)'
+          : `Written ${prettyKey(written, unit.scale)} (from Concert ${prettyKey(unit.concertKey, unit.scale)})`;
     return {
       kind: 'band',
       skill: unit.skill || 'scale',

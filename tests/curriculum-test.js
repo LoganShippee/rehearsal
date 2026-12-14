@@ -153,6 +153,11 @@ check(CURRICULUM.matchBandPart('Alto Saxophone').instId === 'altosax', 'match Al
 check(CURRICULUM.matchBandPart('French Horn').instId === 'horn', 'match French Horn');
 check(CURRICULUM.matchBandPart('Baritone BC').instId === 'euph', 'match Baritone -> euph');
 check(CURRICULUM.matchBandPart('Snare / Practice Pad').kind === 'perc', 'match Snare -> perc');
+check(CURRICULUM.matchBandPart('Bass Drum').kind === 'perc', 'match Bass Drum -> perc (not bassguitar)');
+check(CURRICULUM.matchBandPart('Bass Clarinet').instId === 'bassclar', 'match Bass Clarinet -> bassclar');
+check(CURRICULUM.matchBandPart('Bassoon').instId === 'bassoon', 'match Bassoon -> bassoon');
+check(CURRICULUM.matchBandPart('Bass Guitar').instId === 'bassguitar', 'match Bass Guitar -> bassguitar');
+check(CURRICULUM.matchBandPart('Electric Bass').instId === 'bassguitar', 'match Electric Bass -> bassguitar');
 check(CURRICULUM.matchBandPart('Bells / Mallets').instId === 'bells', 'match Bells -> bells');
 check(CURRICULUM.matchChoirPart('Soprano 2') === 'soprano', 'match Soprano 2');
 check(CURRICULUM.matchChoirPart('Tenor 1') === 'tenor', 'match Tenor 1');

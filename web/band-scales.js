@@ -9,8 +9,10 @@
   const STORAGE_SPELL = 'rehearsal-band-spelling';
   const STORAGE_SPLIT = 'rehearsal-band-split';   // width of the diagram panel, in pixels ('' = the usual size)
   const STORAGE_TRIGGER = 'rehearsal-band-trigger';   // '0' = horn / trombone without a trigger
+  const STORAGE_STRINGS = 'rehearsal-band-strings';   // '4' or '5' = bass guitar string count
   const VALVE_CHOICE_IDS = new Set(['euph', 'tuba']);
   const TRIGGER_CHOICE_IDS = new Set(['horn', 'trombone']);
+  const STRING_CHOICE_IDS = new Set(['bassguitar']);
   const PATTERN_LABELS = {
     first5: 'First 5 Notes',
     oct1: '1 Octave',
@@ -89,7 +91,7 @@
   let SPELL = '';   // the teacher's choice while drawing: '' (book names), 'sharp' or 'flat'
   function respell(text, instId) {
     const fam = FING()?.BY_ID?.[instId]?.family;
-    if (!SPELL || fam === 'brass' || instId === 'bells') return text;
+    if (!SPELL || fam === 'brass' || fam === 'strings' || instId === 'bells') return text;
     return String(text).replace(/([A-G])([♯#♭])/g, (m, l, a) => {
       const sharp = a !== '♭';
       if (SPELL === 'flat' && sharp && UP[l]) return UP[l] + '♭';
@@ -123,12 +125,13 @@
     return arr.join(' + ');
   }
 
-  // Options the fingering data takes: valve count (Euphonium / Tuba), trigger or not (Horn / Trombone)
-  // and ♯ / ♭ note names.
+  // Options the fingering data takes: valve count (Euphonium / Tuba), trigger or not (Horn / Trombone),
+  // string count (Bass guitar), and ♯ / ♭ note names.
   function fingOpts(s, instId) {
     return {
       valves: VALVE_CHOICE_IDS.has(instId) ? s.valves : undefined,
       trigger: TRIGGER_CHOICE_IDS.has(instId) ? s.trigger : undefined,
+      strings: STRING_CHOICE_IDS.has(instId) ? s.strings : undefined,
       spelling: s.spelling || '',
     };
   }
@@ -256,6 +259,7 @@
       ...(opts || {}),
       ...(fo.valves ? { valves: fo.valves } : {}),
       ...(fo.trigger === false ? { trigger: false } : {}),
+      ...(fo.strings ? { strings: fo.strings } : {}),
     });
     // The key labels (and their hover names) follow the teacher's ♯ / ♭ choice.
     return svg.replace(/>([^<>]*)<\/(text|title)>/g, (m, t, tag) => `>${respell(t, instId)}</${tag}>`);
@@ -383,7 +387,7 @@
   }
 
   // The instrument's own choice, right above the diagram it changes: 3 or 4 valves (Euphonium / Tuba),
-  // trigger or no trigger (Horn / Trombone).
+  // trigger or no trigger (Horn / Trombone), 4 or 5 strings (Bass guitar).
   function instToggle(s) {
     const seg = (label, act, opts) => `
       <div class="bs-pane-opts">
@@ -393,6 +397,7 @@
       </div>`;
     if (VALVE_CHOICE_IDS.has(s.instId)) return seg('Number of valves', 'valves', [[3, s.valves === 3, '3 valves'], [4, s.valves === 4, '4 valves']]);
     if (TRIGGER_CHOICE_IDS.has(s.instId)) return seg('Trigger', 'trigger', [[1, s.trigger, 'Trigger'], [0, !s.trigger, 'No trigger']]);
+    if (STRING_CHOICE_IDS.has(s.instId)) return seg('Number of strings', 'strings', [[4, s.strings === 4, '4 strings'], [5, s.strings === 5, '5 strings']]);
     return '';
   }
 
@@ -786,7 +791,7 @@
       ${(norm.tendency || norm.cue || chosenAlt?.when || norm.info) ? `
         <div class="bs-cue-box">
           ${norm.tendency ? `<div><strong>Pitch Tendency:</strong> ${esc(norm.tendency)}</div>` : ''}
-          ${norm.cue ? `<div><strong>Slide / Break Cue:</strong> ${esc(norm.cue)}</div>` : ''}
+          ${norm.cue ? `<div><strong>${s.instId === 'bassguitar' ? 'Position / Technique Cue:' : 'Slide / Break Cue:'}</strong> ${esc(norm.cue)}</div>` : ''}
           ${chosenAlt?.when ? `<div><strong>When to use ${esc(chosenAlt.label)}:</strong> ${esc(chosenAlt.when)}</div>` : ''}
           ${!chosenAlt && norm.info ? `<div>${esc(norm.info)}</div>` : ''}
         </div>` : ''}`;
@@ -1082,6 +1087,12 @@
         lsSet(STORAGE_TRIGGER, s.trigger ? '1' : '0');
         s.chartAltIdx = -1;
         render(ctx);
+      } else if (act === 'strings') {
+        // Bass guitar: 4-string (E–A–D–G) or 5-string (B–E–A–D–G); remembered per device.
+        s.strings = Number(val) === 5 ? 5 : 4;
+        lsSet(STORAGE_STRINGS, s.strings);
+        s.chartAltIdx = -1;
+        render(ctx);
       } else if (act === 'spelling') {
         s.spelling = val === 'sharp' ? 'sharp' : 'flat';
         lsSet(STORAGE_SPELL, s.spelling);
@@ -1169,6 +1180,7 @@
         boardTimer: 0,
         valves: Number(lsGet(STORAGE_VALVES, '4')) === 3 ? 3 : 4,
         trigger: lsGet(STORAGE_TRIGGER, '1') !== '0',
+        strings: Number(lsGet(STORAGE_STRINGS, '4')) === 5 ? 5 : 4,
         spelling: savedSpell === 'sharp' || savedSpell === 'flat' ? savedSpell : '',
         rightW: Number(lsGet(STORAGE_SPLIT, '')) || 0,
         chartIdx: 0,
