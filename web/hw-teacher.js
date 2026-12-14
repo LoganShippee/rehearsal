@@ -1558,6 +1558,30 @@
     await moveStudentTo(id, list[j].id, dir > 0);
   }
 
+  const ROSTER_PART_GROUPS = [
+    { label: 'Choir', parts: ['Soprano', 'Alto', 'Tenor', 'Bass'] },
+    { label: 'Band', parts: ['Flute', 'Oboe', 'Clarinet', 'Bass Clarinet', 'Bassoon', 'Alto Sax', 'Tenor Sax', 'Baritone Sax', 'Trumpet', 'French Horn', 'Trombone', 'Baritone / Euphonium', 'Tuba', 'Percussion'] },
+  ];
+
+  function renderPartSelectHTML(st, writable) {
+    const cur = String(st.part || '').trim();
+    const known = new Set();
+    ROSTER_PART_GROUPS.forEach(g => g.parts.forEach(p => known.add(p.toLowerCase())));
+    const customOpt = cur && !known.has(cur.toLowerCase())
+      ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>`
+      : '';
+    return `
+      <select class="hwt-part-sel" data-hwt-change="stu-part" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} aria-label="Part or instrument for ${escHtml(st.displayName)}">
+        <option value="">— None —</option>
+        ${customOpt}
+        ${ROSTER_PART_GROUPS.map(g => `
+          <optgroup label="${escHtml(g.label)}">
+            ${g.parts.map(p => `<option value="${escHtml(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+          </optgroup>
+        `).join('')}
+      </select>`;
+  }
+
   function renderStudentRowHTML(st, writable, online, slot = null) {
     // The built-in Test Student: a purple row, no sign-in code, no edit/delete/archive.
     if (st.isTest) {
@@ -1598,7 +1622,7 @@
             </div>
           </div>
         </td>
-        <td>${st.part ? escHtml(st.part) : '<span class="muted">—</span>'}</td>
+        <td>${renderPartSelectHTML(st, writable)}</td>
         <td><div class="row" style="gap:4px">${badges.join('') || '<span class="muted">—</span>'}</div></td>
         <td>${renderCodeCell(st)}</td>
         <td>${Number(st.submissionCount || 0)}</td>
@@ -2837,6 +2861,24 @@
     const api = API();
 
     switch (key) {
+      case 'stu-part': {
+        const cls = getSelectedClass();
+        const sid = t.dataset.id;
+        const stu = S_STATE.students.find(x => x.id === sid);
+        if (!cls || !sid || !stu) break;
+        const prevPart = stu.part || '';
+        const nextPart = t.value || '';
+        if (nextPart === prevPart) break;
+        const res = await api.updateStudent(cls.id, sid, { part: nextPart });
+        if (!res?.ok) {
+          showToast(res?.error || 'Could not update part.');
+          t.value = prevPart;
+          break;
+        }
+        stu.part = res.student?.part ?? nextPart;
+        showToast(nextPart ? `Saved part for ${stu.displayName}: ${nextPart}` : `Cleared part for ${stu.displayName}.`);
+        break;
+      }
       case 'auth-ephemeral':
         S_STATE.auth.ephemeral = !!t.checked;
         break;
@@ -4504,8 +4546,20 @@
         return;
       } catch { }
     }
-    openExternalUrl(res.previewUrl);
-    showToast('Preview ready — allow pop-ups if the tab did not open.');
+    const w = window.open(res.previewUrl, '_blank', 'noopener');
+    if (!w) location.href = res.previewUrl;
+  }
+
+  function openWorksheetStarter(starterKey) {
+    if (!starterKey || !window.HWT_WS?.openStarter) return;
+    window.HWT_WS.openStarter({
+      api: API(),
+      S_STATE,
+      escHtml,
+      showToast,
+      reload: () => loadClassesAndActiveData().then(renderAll),
+      refreshDrafts: refreshWsDrafts,
+    }, starterKey);
   }
 
   window.HW_TEACHER = {
@@ -4518,5 +4572,7 @@
     openAssignFromScore,
     openAssignmentPreview,
     onAssignmentSaved,
+    getStudents: () => S_STATE.students || [],
+    openWorksheetStarter,
   };
 })();

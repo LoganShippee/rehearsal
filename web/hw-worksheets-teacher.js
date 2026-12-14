@@ -297,5 +297,16 @@
     }
   }
 
-  window.HWT_WS = { cardHTML, tabHTML, menuHTML, loadDrafts, act };
+  async function openStarter(c, starterKey) {
+    const m = overlay('<div class="muted" style="padding:20px">Opening worksheet starter…</div>', () => { flushLibrary(); if (c.refreshDrafts) c.refreshDrafts(); });
+    try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
+    const st = WS.starters?.sheet(starterKey);
+    if (!st) {
+      m.body.innerHTML = '<div class="muted" style="padding:20px">Starter worksheet not found.</div>';
+      return;
+    }
+    return openBuilder(c, { sheet: st.sheet, title: st.title }, m);
+  }
+
+  window.HWT_WS = { cardHTML, tabHTML, menuHTML, loadDrafts, act, openStarter };
 })();

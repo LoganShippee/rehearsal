@@ -86,7 +86,7 @@
     const parts = [];
     if (sr.mode === 'build') {
       const b = sr.build || {};
-      const kind = b.kind === 'rhythm' ? 'Rhythm' : 'Solfege';
+      const kind = b.kind === 'rhythm' ? 'Rhythm' : 'Melodic';
       parts.push(`Mode: Custom Built (${kind})`);
       if (b.kind !== 'rhythm') {
         parts.push(`Key: ${String(b.key || 'C').replace('b', '♭')} ${b.scale || 'major'}`);
@@ -104,7 +104,7 @@
       parts.push(`Measures: ${o.measures || 4}`);
       parts.push(`Tempo: ${o.tempo || 80} BPM`);
     } else {
-      parts.push('Mode: Solfege');
+      parts.push('Mode: Melodic');
       parts.push(`Key: ${String(o.key || 'C').replace('b', '♭')} ${o.scale || 'major'}`);
       parts.push(`Clef: ${o.clef === 'bass' ? 'Bass' : 'Treble'}`);
       parts.push(`Meter: ${o.ts || '4/4'}`);
@@ -119,14 +119,14 @@
     if (!sr) return 'Sight-Reading Practice';
     const eff = sightEffectiveMode(sr);
     if (sr.mode === 'build') {
-      return `Custom ${eff === 'rhythm' ? 'Rhythm' : 'Solfege'} Sight-Reading`;
+      return `Custom ${eff === 'rhythm' ? 'Rhythm' : 'Melodic'} Sight-Reading`;
     }
     const o = sr[sr.mode] || {};
     if (eff === 'rhythm') {
       return `Rhythm Sight-Reading (${o.ts || '4/4'}, ${o.measures || 4}m)`;
     }
     const k = String(o.key || 'C').replace('b', '♭');
-    return `Solfege Sight-Reading (${k} ${o.scale || 'major'}, ${o.ts || '4/4'})`;
+    return `Melodic Sight-Reading (${k} ${o.scale || 'major'}, ${o.ts || '4/4'})`;
   }
 
   function currentStrictTempo() {
@@ -150,6 +150,14 @@
       open: true,
       opts: opts || {},
       pickerMode: false,
+      curriculumMode: false,
+      fromCurriculum: false,
+      curriculumTrack: 'scales',
+      rudimentTier: 1,
+      curriculumUnit: null,
+      targetGroup: 'all',
+      classAssignments: [],
+      classAssignmentsFor: '',
       editId: null,
       editHasScoreFile: false,
       existingScoreFilename: null,
@@ -178,9 +186,15 @@
       // Sight Reading state
       srState: getSrDefaults(),
       selectedPresetId: '',
+      curriculumUnit: null,
+      curriculumPreviewPart: '',
+      curInstructions: '',
       showPreview: false,
       assignMode: 'practice', // 'practice' | 'true_sight_read'
       studySeconds: 30,
+      gradePlayhead: 'measure', // 'measure' | 'beat' | 'off'
+      gradePlayheadTouched: false,
+      rhythmInput: 'tap', // 'tap' | 'mic' (percussion lessons/rudiments default to 'mic')
       showSolfege: false,
       showCounts: false,
       countingSystem: rSys,
@@ -525,8 +539,31 @@
     }
   }
 
+  function getCurAdaptedPreview() {
+    if (!D?.curriculumUnit || typeof CURRICULUM === 'undefined') return null;
+    const defPart = D.curriculumUnit.kind === 'choir' ? 'soprano' : 'flute';
+    let part = D.curriculumPreviewPart || defPart;
+    const tg = D.targetGroup || D.curriculumUnit.targetGroup || 'all';
+    if (tg === 'winds' && part === 'percussion') part = 'flute';
+    return CURRICULUM.adaptForStudent(D.curriculumUnit, part);
+  }
+
   function buildDrawerSightView() {
     if (!D || !D.srState) return null;
+    const ad = getCurAdaptedPreview();
+    if (ad?.srPatch) {
+      const sr = {
+        ...clone(D.srState),
+        ...clone(ad.srPatch),
+        rhythm: { ...(D.srState.rhythm || {}), ...(ad.srPatch.rhythm || {}) },
+        solfege: { ...(D.srState.solfege || {}), ...(ad.srPatch.solfege || {}) },
+      };
+      sr.show = D.assignMode === 'true_sight_read' ? false : (ad.kind === 'perc' ? false : !!D.showSolfege);
+      sr.showCounts = ad.kind === 'perc' ? true : !!D.showCounts;
+      if (sr[sr.mode]) sr[sr.mode].showCounts = sr.showCounts;
+      ensureSightExcerpt(sr);
+      return sr;
+    }
     const sr = clone(D.srState);
     if (sr.mode === 'build') {
       if (typeof srBuildToView === 'function' && sr.build?.items?.length) {
@@ -680,9 +717,18 @@
         openBuilder();
         return;
       }
+      if (nextType === 'curriculum') {
+        D.curriculumMode = true;
+        D.pickerMode = false;
+        D.error = '';
+        render();
+        loadCurriculumClassAssignments();
+        return;
+      }
       if (nextType === 'sight' || nextType === 'score' || nextType === 'audio') {
         D.type = nextType;
         D.pickerMode = false;
+        D.curriculumMode = false;
         D.error = '';
         if (nextType === 'sight') {
           if (!D.titleTouched) D.title = defaultSightTitle(D.srState);
@@ -696,10 +742,60 @@
       return;
     }
 
-    if (act === 'back-picker') {
-      D.pickerMode = true;
+    if (act === 'back-curriculum') {
+      stopPreviewAudio();
+      D.curriculumMode = true;
+      D.fromCurriculum = false;
+      D.pickerMode = false;
       D.error = '';
       render();
+      return;
+    }
+
+    if (act === 'back-picker') {
+      stopPreviewAudio();
+      D.pickerMode = true;
+      D.curriculumMode = false;
+      D.fromCurriculum = false;
+      D.curriculumUnit = null;
+      D.curriculumPreviewPart = '';
+      D.error = '';
+      render();
+      return;
+    }
+
+    if (act === 'cur-ws-starter') {
+      const starterKey = btn.dataset.starter;
+      close();
+      window.HW_TEACHER?.openWorksheetStarter?.(starterKey);
+      return;
+    }
+
+    if (act === 'cur-track') {
+      D.curriculumTrack = btn.dataset.track || 'band_y1';
+      render();
+      return;
+    }
+
+    if (act === 'cur-tier') {
+      D.rudimentTier = Number(btn.dataset.tier) || 1;
+      render();
+      return;
+    }
+
+    if (act === 'pick-cur-unit') {
+      applyCurriculumUnit(btn.dataset.unit);
+      return;
+    }
+
+    if (act === 'pick-rudiment') {
+      D.type = 'sight';
+      D.pickerMode = false;
+      D.curriculumMode = false;
+      D.fromCurriculum = true;
+      D.curriculumTrack = 'perc';
+      D.error = '';
+      applyPercLesson(btn.dataset.id, Number(btn.dataset.tempo) || undefined);
       return;
     }
 
@@ -750,6 +846,9 @@
           D.maxAttemptsStr = '1';
           D.showSolfege = false;
           if (D.srState) D.srState.show = false;
+        }
+        if (!D.gradePlayheadTouched) {
+          D.gradePlayhead = nextMode === 'true_sight_read' ? 'off' : 'measure';
         }
         render();
       }
@@ -879,25 +978,83 @@
     render();
   }
 
+  async function loadCurriculumClassAssignments() {
+    const a = api();
+    if (!D || !a || !D.classId || D.classAssignmentsFor === D.classId) return;
+    D.classAssignmentsFor = D.classId;
+    try {
+      const res = await a.listAssignments(D.classId, false);
+      if (D && res?.ok && Array.isArray(res.assignments)) {
+        D.classAssignments = res.assignments;
+        if (D.curriculumMode) render();
+      }
+    } catch { }
+  }
+
   // Percussion lessons (perc-lessons.js): a ready-made rhythm exercise with its tempo, strictness and instructions.
-  function applyPercLesson(id) {
-    const L = typeof PERC_LESSONS !== 'undefined' ? PERC_LESSONS.build(id) : null;
+  function applyPercLesson(id, tempoOverride) {
+    const L = typeof PERC_LESSONS !== 'undefined' ? PERC_LESSONS.build(id, tempoOverride) : null;
     if (!D || !L) return;
-    const base = getSrDefaults();
     D.selectedPresetId = '';
+    D.curriculumUnit = null;
+    D.curriculumPreviewPart = '';
     D.percLessonId = id;
+    D.rhythmInput = 'mic';
+    D.targetGroup = 'percussion';
+    const base = getSrDefaults();
     D.srState = { ...base, mode: 'rhythm', show: false, solRhythm: false, rhythm: { ...base.rhythm, ...L.rhythm }, ex: {} };
     regenSightExcerpt(D.srState);
-    if (L.rhythm.pattern) D.showPreview = true;      // rudiments: show the music so the teacher sees the sticking
+    D.showPreview = true;                             // show the exercise preview staff right away
     D.showCounts = L.showCounts;
     D.srState.showCounts = L.showCounts;
     D.strictness.rhythm = L.strictness;
     D.gradePolicy = 'best';
-    if (!D.titleTouched && !D.editId) D.title = L.title;
-    // fill the instructions unless the teacher wrote their own
+    if (!D.titleTouched && !D.editId) {
+      D.title = tempoOverride ? `${L.title} (${tempoOverride} BPM)` : L.title;
+    }
+    // Fill instructions unless the teacher wrote custom instructions (switching from Band Curriculum replaces curriculum text too)
     const ins = String(D.instructions || '').trim();
-    if (!ins || ins === D.percInstructions) D.instructions = L.instructions;
+    if (!ins || ins === D.percInstructions || ins === D.curInstructions) D.instructions = L.instructions;
     D.percInstructions = L.instructions;
+    D.curInstructions = '';
+    render();
+  }
+
+  function applyCurriculumUnit(unitId) {
+    const def = typeof CURRICULUM !== 'undefined' ? CURRICULUM.buildAssignmentDefaults(unitId) : null;
+    if (!D || !def) return;
+    const base = getSrDefaults();
+    D.type = 'sight';
+    D.pickerMode = false;
+    D.curriculumMode = false;
+    D.fromCurriculum = true;
+    D.selectedPresetId = '';
+    D.percLessonId = '';
+    D.rhythmInput = 'tap';
+    D.targetGroup = def.targetGroup || 'all';
+    D.curriculumUnit = clone(def.curriculumUnit);
+    D.curriculumPreviewPart = def.curriculumUnit.kind === 'choir' ? 'soprano' : 'flute';
+    D.srState = {
+      ...base,
+      ...clone(def.srState),
+      rhythm: { ...base.rhythm, ...(def.srState?.rhythm || {}) },
+      solfege: { ...base.solfege, ...(def.srState?.solfege || {}) },
+      ex: def.srState?.ex ? clone(def.srState.ex) : {},
+    };
+    if (!D.srState.ex?.[D.srState.mode]) regenSightExcerpt(D.srState);
+    D.showPreview = true;
+    D.assignMode = 'practice';
+    D.showSolfege = !!def.showSolfege;
+    D.showCounts = !!def.showCounts;
+    D.strictness = { ...def.strictness };
+    D.gradePlayhead = def.gradePlayhead || 'measure';
+    D.gradePlayheadTouched = true;
+    D.gradePolicy = 'best';
+    D.title = def.title;
+    D.titleTouched = false;
+    D.instructions = def.instructions;
+    D.curInstructions = def.instructions;
+    D.error = '';
     render();
   }
 
@@ -924,6 +1081,26 @@
       D.published = !!el.checked;
       return;
     }
+    if (key === 'target-group') {
+      D.targetGroup = ['all', 'winds', 'percussion'].includes(el.value) ? el.value : 'all';
+      if (D.targetGroup === 'winds' && D.curriculumPreviewPart === 'percussion') {
+        D.curriculumPreviewPart = 'flute';
+      }
+      stopPreviewAudio();
+      render();
+      return;
+    }
+    if (key === 'cur-repeat-top') {
+      if (D.curriculumUnit?.scaleShape && typeof CURRICULUM?.buildScaleEx === 'function') {
+        D.curriculumUnit.repeatTop = !!el.checked;
+        const nextEx = CURRICULUM.buildScaleEx(D.curriculumUnit.scaleShape, D.curriculumUnit.repeatTop);
+        D.curriculumUnit.ex = clone(nextEx);
+        if (D.srState) D.srState.ex = { ...(D.srState.ex || {}), solfege: clone(nextEx) };
+        stopPreviewAudio();
+        render();
+      }
+      return;
+    }
     if (key === 'sr-preset') {
       stopPreviewAudio();
       applyPresetById(el.value);
@@ -943,6 +1120,12 @@
     if (key === 'sr-toggle-preview') {
       D.showPreview = !!el.checked;
       if (!D.showPreview) stopPreviewAudio();
+      render();
+      return;
+    }
+    if (key === 'cur-preview-part') {
+      stopPreviewAudio();
+      D.curriculumPreviewPart = el.value || '';
       render();
       return;
     }
@@ -1020,6 +1203,16 @@
     if (key === 'countingSystem') {
       D.countingSystem = el.value || 'numbers';
       renderSightPreviewStaff();
+      return;
+    }
+    if (key === 'rhythm-input') {
+      D.rhythmInput = el.value === 'mic' ? 'mic' : 'tap';
+      render();
+      return;
+    }
+    if (key === 'grade-playhead') {
+      D.gradePlayhead = ['measure', 'beat', 'off'].includes(el.value) ? el.value : 'measure';
+      D.gradePlayheadTouched = true;
       return;
     }
     if (key === 'score-lib-pick') {
@@ -1178,15 +1371,25 @@
       sr.show = mode === 'true_sight_read' ? false : !!D.showSolfege;
       sr.showCounts = !!D.showCounts;
       if (sr[sr.mode]) sr[sr.mode].showCounts = !!D.showCounts;
+      const gradePlayhead = ['measure', 'beat', 'off'].includes(D.gradePlayhead)
+        ? D.gradePlayhead
+        : (mode === 'true_sight_read' ? 'off' : 'measure');
+      sr.gradePlayhead = gradePlayhead;
+      const rhythmInput = D.rhythmInput === 'mic' ? 'mic' : 'tap';
+      sr.rhythmInput = rhythmInput;
       const config = {
         studySeconds: mode === 'true_sight_read' ? D.studySeconds : 0,
         countingSystem: D.countingSystem || 'numbers',
+        gradePlayhead,
+        rhythmInput,
+        targetGroup: D.targetGroup || 'all',
         strictness: {
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
         },
         srState: sr,
       };
+      if (D.curriculumUnit) config.curriculumUnit = clone(D.curriculumUnit);
       return { title, instructions, type: 'sight', mode, dueAt, maxAttempts, gradePolicy, published, config };
     }
 
@@ -1205,10 +1408,12 @@
       const focusVal = D.scoreFocus === '' ? null : Number(D.scoreFocus);
       const tempoPct = Math.max(40, Math.min(200, Math.round(Number(D.scoreTempoPct) || 100)));
       const gradeMode = hwtGradeMode(D.scoreGradeMode);
+      const gradePlayhead = ['measure', 'beat', 'off'].includes(D.gradePlayhead) ? D.gradePlayhead : 'measure';
       const spState = {
         ...baseSp,
         name: title,
         gradeMode,
+        gradePlayhead,
         tempo: tempoPct,
         origBpm: D.scoreOrigBpm || baseSp.origBpm || 0,
         solfege: !!D.scoreSolfege,
@@ -1225,7 +1430,9 @@
 
       const config = {
         gradeMode,
+        gradePlayhead,
         countingSystem: D.countingSystem || 'numbers',
+        targetGroup: D.targetGroup || 'all',
         strictness: {
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
@@ -1241,6 +1448,7 @@
       prompt,
       countIn: !!D.audioCountIn,
       bpm: Math.max(30, Math.min(240, Math.round(Number(D.audioBpm) || 84))),
+      targetGroup: D.targetGroup || 'all',
       strictness: { rhythm: 25, pitch: 25 },
     };
     return { title, instructions, type: 'audio', mode: 'practice', dueAt, maxAttempts, gradePolicy, published, config };
@@ -1472,8 +1680,13 @@
       <div style="display:flex;flex-direction:column;gap:10px">
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="sight">
           <strong>Sight reading</strong>
-          <span class="small muted">Use your saved Sight-Reading presets or default Solfege / Rhythm settings (Practice or True Sight-Read timer).</span>
+          <span class="small muted">Use your saved Sight-Reading presets or default Melodic / Rhythm settings (Practice or True Sight-Read timer).</span>
         </button>
+        ${typeof CURRICULUM !== 'undefined' ? `
+        <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="curriculum">
+          <strong>Band, Choir &amp; Percussion Curriculum</strong>
+          <span class="small muted">Prebuilt Year 1–2 Band &amp; Choir tracks (auto-adapted to each student’s instrument or voice part) and PAS drum rudiments.</span>
+        </button>` : ''}
         <button type="button" class="btn hwt-pick-btn" data-hwt="pick-type" data-type="score">
           <strong>Score practice</strong>
           <span class="small muted">Upload a MusicXML (.mxl or .musicxml) score or pick one from your Rehearsal library.</span>
@@ -1488,6 +1701,101 @@
           <span class="small muted">Build a worksheet of note names, key signatures, intervals, triads or your own questions. Graded for you.</span>
         </button>` : ''}
       </div>
+    `;
+  }
+
+  function renderCurriculumBody() {
+    if (typeof CURRICULUM === 'undefined') return renderPickerBody();
+    const tracks = CURRICULUM.tracks || [];
+    const sheets = CURRICULUM.worksheets || [];
+    const cur = D.curriculumTrack || tracks[0]?.id || 'scales';
+    const isPerc = cur === 'perc';
+    const isWs = cur === 'worksheets';
+    const asgns = D.classAssignments || [];
+    const assignedUnitIds = new Set(asgns.map(a => a.config?.curriculumUnit?.id).filter(Boolean));
+    const assignedTitles = new Set(asgns.map(a => String(a.title || '').trim().toLowerCase()));
+
+    let contentHTML = '';
+    if (isPerc) {
+      const units = typeof PERC_LESSONS !== 'undefined' ? PERC_LESSONS.units.filter(u => u.pat) : [];
+      const tier = D.rudimentTier || 1;
+      const tierLabel = tier === 1 ? 'Rudiments · Tier 1' : tier === 2 ? 'Rudiments · Tier 2' : 'Rudiments · Tier 3';
+      const filtered = units.filter(u => u.group === tierLabel);
+      contentHTML = `
+        <p class="small muted" style="margin:0 0 10px">Pick a PAS drum rudiment and tempo level (Bronze, Silver, or Gold). Assigned to <strong>Percussion only</strong> (hidden from Winds &amp; Brass).</p>
+        <div class="cur-tabs">
+          <button type="button" class="btn small ${tier === 1 ? 'primary' : ''}" data-hwt="cur-tier" data-tier="1">Tier 1 (Foundations)</button>
+          <button type="button" class="btn small ${tier === 2 ? 'primary' : ''}" data-hwt="cur-tier" data-tier="2">Tier 2 (Rolls &amp; Flams)</button>
+          <button type="button" class="btn small ${tier === 3 ? 'primary' : ''}" data-hwt="cur-tier" data-tier="3">Tier 3 (Advanced PAS)</button>
+        </div>
+        <div>
+          ${filtered.map(u => {
+            const levels = typeof PERC_LESSONS.tempoLevels === 'function' ? PERC_LESSONS.tempoLevels(u.id) : [];
+            return `
+              <div class="cur-rud-row">
+                <div style="min-width:0;flex:1 1 220px">
+                  <div><strong>${esc(u.num)}. ${esc(u.title)}</strong> <span class="cur-rud-stick">${esc(u.pat.stick)}</span></div>
+                  <div class="small muted">${esc(u.tip)}</div>
+                </div>
+                <div class="cur-rud-tempos">
+                  ${levels.map(lv => `<button type="button" class="btn small" data-hwt="pick-rudiment" data-id="${esc(u.id)}" data-tempo="${lv.bpm}">${esc(lv.label)} · ${lv.bpm} BPM</button>`).join('')}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else if (isWs) {
+      const groups = [...new Set(sheets.map(w => w.group || 'General'))];
+      contentHTML = `
+        <p class="small muted" style="margin:0 0 10px">Interactive Theory &amp; General Music worksheets for the whole class (meter, counting, key signatures, intervals, and choir score reading).</p>
+        ${window.HWT_WS?.openStarter ? groups.map(grp => `
+          <div class="cur-group-hd">${esc(grp)}</div>
+          <div class="cur-list">
+            ${sheets.filter(w => (w.group || 'General') === grp).map(w => `
+              <button type="button" class="cur-unit" data-hwt="cur-ws-starter" data-starter="${esc(w.wsStarter)}">
+                <div class="cur-unit-top">
+                  <span>${esc(w.num)} · Everyone</span>
+                  <span class="cur-badge">Open &amp; Assign ↗</span>
+                </div>
+                <strong>${esc(w.title)}</strong>
+                <span class="small muted">${esc(w.desc)}</span>
+              </button>
+            `).join('')}
+          </div>
+        `).join('') : '<div class="small muted">Worksheet builder is still loading.</div>'}`;
+    } else {
+      const track = tracks.find(t => t.id === cur) || tracks[0];
+      let nextMarked = false;
+      const percList = typeof PERC_LESSONS !== 'undefined' ? PERC_LESSONS.units : [];
+      const renderUnitBtn = u => {
+        const isAssigned = assignedUnitIds.has(u.id) || assignedTitles.has(`${u.num}: ${u.title}`.toLowerCase());
+        const isNext = !isAssigned && !nextMarked;
+        if (isNext) nextMarked = true;
+        const tg = u.targetGroup || track.defaultTargetGroup || 'all';
+        const pUnit = track.kind === 'band' && tg !== 'winds' && u.percId ? percList.find(p => p.id === u.percId) : null;
+        const audTag = tg === 'winds' ? 'Winds & Brass only' : (tg === 'percussion' ? 'Percussion only' : 'Everyone');
+        return `
+          <button type="button" class="cur-unit ${isNext ? 'is-next' : ''}" data-hwt="pick-cur-unit" data-unit="${esc(u.id)}">
+            <div class="cur-unit-top">
+              <span>${esc(u.num)} · ${esc(CURRICULUM.prettyKey(u.concertKey, u.scale))} · ${esc(u.ts)} · ${u.bpm} BPM · ${esc(audTag)}</span>
+              ${isAssigned ? '<span class="cur-badge done">Assigned</span>' : isNext ? '<span class="cur-badge">Up next</span>' : ''}
+            </div>
+            <strong>${esc(u.title)}</strong>
+            <span class="small muted">${esc(u.desc)}${pUnit ? ` · Percussion: ${esc(pUnit.num)} (${esc(pUnit.title)})` : ''}</span>
+          </button>`;
+      };
+      contentHTML = `
+        <p class="small muted" style="margin:0 0 10px">${esc(track.blurb)}</p>
+        <div class="cur-list">${track.units.map(renderUnitBtn).join('')}</div>`;
+    }
+
+    return `
+      <div style="margin-bottom:10px"><button type="button" class="btn small" data-hwt="back-picker">← Change assignment type</button></div>
+      <div class="cur-tabs">
+        ${tracks.map(t => `<button type="button" class="btn small ${cur === t.id ? 'primary' : ''}" data-hwt="cur-track" data-track="${esc(t.id)}">${esc(t.shortTitle)}</button>`).join('')}
+        <button type="button" class="btn small ${isPerc ? 'primary' : ''}" data-hwt="cur-track" data-track="perc">Percussion</button>
+        <button type="button" class="btn small ${isWs ? 'primary' : ''}" data-hwt="cur-track" data-track="worksheets">Worksheets</button>
+      </div>
+      ${contentHTML}
     `;
   }
 
@@ -1517,6 +1825,64 @@
     `;
   }
 
+  function renderCurAdaptBoxHTML(curUnit) {
+    if (!curUnit || typeof CURRICULUM === 'undefined') return '';
+    const isBand = curUnit.kind === 'band';
+    const tg = D.targetGroup || curUnit.targetGroup || 'all';
+    const percUnit = isBand && tg !== 'winds' && curUnit.percId && typeof PERC_LESSONS !== 'undefined'
+      ? PERC_LESSONS.units.find(p => p.id === curUnit.percId)
+      : null;
+    const rawStudents = (window.HW_TEACHER?.getStudents?.() || []).filter(s => s && !s.isTest && !s.archivedAt);
+    let summaryLine = '';
+    if (rawStudents.length) {
+      if (isBand) {
+        let winds = 0, perc = 0, unset = 0;
+        rawStudents.forEach(s => {
+          if (!String(s.part || '').trim()) unset++;
+          else if (CURRICULUM.matchBandPart(s.part).kind === 'perc') perc++;
+          else winds++;
+        });
+        const bits = [];
+        if (tg !== 'percussion' && winds) bits.push(`${winds} wind/brass`);
+        if (tg !== 'winds' && perc) bits.push(`${perc} percussion`);
+        if (unset) bits.push(`${unset} without a Roster part`);
+        summaryLine = bits.length ? `In this class: ${bits.join(' · ')}.` : 'Set each student’s instrument in Roster so everyone gets the right part.';
+      } else {
+        const unset = rawStudents.filter(s => !String(s.part || '').trim()).length;
+        summaryLine = unset
+          ? `${rawStudents.length} singers (${unset} without a Roster voice part yet — set parts in Roster).`
+          : `In this class: all ${rawStudents.length} singers have Roster voice parts set.`;
+      }
+    } else {
+      summaryLine = 'Tip: Set each student’s instrument or voice part in Roster so their assignment adapts automatically.';
+    }
+    const canon = CURRICULUM.findUnit(curUnit.unitId || curUnit.id)?.unit || curUnit;
+    const wsBtn = canon.wsStarter && window.HWT_WS?.openStarter
+      ? `<button type="button" class="btn small" data-hwt="cur-ws-starter" data-starter="${esc(canon.wsStarter)}">Also assign worksheet: ${esc(canon.wsTitle || 'Theory review')} ↗</button>`
+      : '';
+    return `
+      <div class="cur-adapt-box">
+        <div class="cur-adapt-head">
+          <strong>Auto-adapted for your class</strong>
+          ${wsBtn}
+        </div>
+        ${isBand ? `
+          <div class="cur-adapt-lines">
+            ${tg !== 'percussion' ? `<div><span class="cur-role-tag">Winds &amp; Brass</span> Transposes automatically to each student’s saved instrument (C, B♭, E♭, F, Bass Clef).</div>` : ''}
+            ${tg === 'winds'
+              ? `<div><span class="cur-role-tag is-perc">Percussion</span> Hidden from Percussionists (assign Percussion separately under the <strong>Percussion</strong> tab).</div>`
+              : `<div><span class="cur-role-tag is-perc">Percussion</span> Automatically assigns <strong>${esc(percUnit ? `${percUnit.num}. ${percUnit.title}` : 'Tiered Rudiment')}</strong> graded via <strong>Microphone</strong> (practice pad / snare).</div>`}
+          </div>
+        ` : `
+          <div class="cur-adapt-lines">
+            <div><span class="cur-role-tag">Soprano · Alto · Tenor · Bass</span> Places the melody cleanly in treble, octave-down treble (Tenor), or bass clef by Roster part.</div>
+          </div>
+        `}
+        <div class="small muted">${esc(summaryLine)}</div>
+      </div>
+    `;
+  }
+
   function renderSightSection() {
     const sr = D.srState || (D.srState = getSrDefaults());
     const presets = getSavedPresets();
@@ -1536,10 +1902,22 @@
       : hasMelCompound ? srCellTable('solfege', o.ts || '4/4')
       : Object.fromEntries(SIGHT_MEL_KEYS.map(k => [k, SIGHT_SIMPLE[k]]).filter(([, v]) => v));
     const activeCells = new Set(Array.isArray(o.cells) ? o.cells : ['q', 'h', 'w']);
-    const showPreviewBox = isBuildMode || !!D.showPreview;
+    const curUnit = D.curriculumUnit;
+    const adaptedCur = curUnit ? getCurAdaptedPreview() : null;
+    const showPreviewBox = isBuildMode || !!curUnit || !!D.showPreview;
+    const tg = D.targetGroup || curUnit?.targetGroup || 'all';
+    const previewPartsList = curUnit && typeof CURRICULUM !== 'undefined'
+      ? (curUnit.kind === 'choir'
+          ? CURRICULUM.choirParts
+          : CURRICULUM.bandParts.filter(it => tg !== 'winds' || it.id !== 'percussion'))
+      : [];
+    const curPartVal = curUnit
+      ? ((tg === 'winds' && D.curriculumPreviewPart === 'percussion') ? 'flute' : (D.curriculumPreviewPart || (curUnit.kind === 'choir' ? 'soprano' : 'flute')))
+      : '';
 
     return `
-      ${typeof PERC_LESSONS !== 'undefined' ? `
+      ${renderCurAdaptBoxHTML(curUnit)}
+      ${!curUnit && typeof PERC_LESSONS !== 'undefined' ? `
         <label class="fld">
           <span>Percussion lessons</span>
           <select data-hwt-change="perc-lesson">
@@ -1554,14 +1932,34 @@
           <div class="hwt-sr-preview-head">
             <div>
               <strong>Exercise preview</strong>
-              <span class="small muted">${isTrue ? ' · Hidden until student starts study timer' : ''}</span>
+              <span class="small muted">${isTrue ? ' · Hidden until student starts study timer' : curUnit ? ' · Fixed skill exercise' : ''}</span>
             </div>
-            <div class="row">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              ${curUnit && previewPartsList.length ? `
+                <label class="small" style="display:flex;align-items:center;gap:4px">
+                  <span class="muted">Preview as:</span>
+                  <select data-hwt-change="cur-preview-part" style="padding:3px 6px;font-size:12px">
+                    ${previewPartsList.map(it => `<option value="${esc(it.id)}" ${curPartVal === it.id ? 'selected' : ''}>${esc(it.label)}</option>`).join('')}
+                  </select>
+                </label>
+              ` : ''}
+              ${curUnit?.scaleShape ? `
+                <label class="chk small" title="Repeat the top note before descending (e.g. Do–Do on quarter notes) or turn around cleanly onto a half note">
+                  <input type="checkbox" data-hwt-change="cur-repeat-top" ${curUnit.repeatTop !== false ? 'checked' : ''}>
+                  <span>Repeat top note</span>
+                </label>
+              ` : ''}
               ${typeof srPlay === 'function' ? `<button type="button" class="btn small ${previewPlaying ? 'primary' : ''}" data-hwt="sr-preview-play">${previewPlaying ? '■ Stop' : '▶ Listen'}</button>` : ''}
-              ${!isBuildMode && !(curMode === 'rhythm' && o.pattern) ? `<button type="button" class="btn small" data-hwt="sr-regen">↻ New Example</button>` : ''}
+              ${!isBuildMode && !curUnit && !(curMode === 'rhythm' && o.pattern) ? `<button type="button" class="btn small" data-hwt="sr-regen">↻ New Example</button>` : ''}
             </div>
           </div>
+          ${adaptedCur?.instructions ? `<div class="small muted" style="margin-bottom:6px">${esc(adaptedCur.instructions)}</div>` : ''}
           <div class="sr-staff hwt-sr-preview-staff" id="hwt-drawer-sr-staff"></div>
+          ${(() => {
+            if (!adaptedCur || adaptedCur.kind !== 'band' || typeof CURRICULUM?.renderFingeringChartHTML !== 'function') return '';
+            const fingHtml = CURRICULUM.renderFingeringChartHTML(adaptedCur, adaptedCur.srPatch?.ex?.solfege?.pitches, esc);
+            return fingHtml ? `<details class="cur-reminder" ${curUnit.skill === 'scale' ? 'open' : ''} style="margin-top:8px"><summary>Fingering chart (${esc(adaptedCur.partLabel)})</summary><div class="cur-reminder-body">${fingHtml}</div></details>` : '';
+          })()}
         </div>
       ` : ''}
 
@@ -1572,7 +1970,7 @@
             <button type="button" class="btn small" data-hwt="sr-mode" data-sr-mode="solfege">Switch to Generated</button>
           ` : `
             <div class="row">
-              <button type="button" class="btn small ${curMode === 'solfege' ? 'primary' : ''}" data-hwt="sr-mode" data-sr-mode="solfege">Solfege</button>
+              <button type="button" class="btn small ${curMode === 'solfege' ? 'primary' : ''}" data-hwt="sr-mode" data-sr-mode="solfege">Melodic</button>
               <button type="button" class="btn small ${curMode === 'rhythm' ? 'primary' : ''}" data-hwt="sr-mode" data-sr-mode="rhythm">Rhythm</button>
             </div>
           `}
@@ -1698,7 +2096,7 @@
           <span>Saved preset</span>
           <select data-hwt-change="sr-preset">
             <option value="" ${!D.selectedPresetId ? 'selected' : ''}>${presets.length ? 'Current settings (or choose a saved preset…)' : 'Current settings (no saved presets yet)'}</option>
-            ${presets.map(p => `<option value="${esc(p.id)}" ${D.selectedPresetId === p.id ? 'selected' : ''}>${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Solfege'})</option>`).join('')}
+            ${presets.map(p => `<option value="${esc(p.id)}" ${D.selectedPresetId === p.id ? 'selected' : ''}>${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Melodic'})</option>`).join('')}
           </select>
         </label>
 
@@ -1737,6 +2135,26 @@
           <span>Counting system</span>
           <select data-hwt-change="countingSystem">
             ${RHY_SYSTEMS.map(([v, l]) => `<option value="${esc(v)}" ${D.countingSystem === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>
+        </label>
+
+        ${isRhythmOnly ? `
+          <label class="fld" style="grid-column:1 / -1">
+            <span>Rhythm grading input</span>
+            <select data-hwt-change="rhythm-input">
+              <option value="mic" ${D.rhythmInput === 'mic' ? 'selected' : ''}>Microphone (Percussion / Pad / Snare)</option>
+              <option value="tap" ${D.rhythmInput !== 'mic' ? 'selected' : ''}>Tap Rhythm (Space / Touch)</option>
+            </select>
+            ${D.rhythmInput === 'mic' ? '<span class="small muted">Records and grades rhythm from the microphone (best for practice pads, snare, and percussion).</span>' : ''}
+          </label>
+        ` : ''}
+
+        <label class="fld" style="grid-column:1 / -1">
+          <span>Graded playhead</span>
+          <select data-hwt-change="grade-playhead">
+            <option value="measure" ${D.gradePlayhead === 'measure' ? 'selected' : ''}>Measure highlight (recommended)</option>
+            <option value="beat" ${D.gradePlayhead === 'beat' ? 'selected' : ''}>Beat cursor</option>
+            <option value="off" ${D.gradePlayhead === 'off' ? 'selected' : ''}>Off (metronome only)</option>
           </select>
         </label>
       </div>
@@ -1842,6 +2260,26 @@
             ${RHY_SYSTEMS.map(([v, l]) => `<option value="${esc(v)}" ${D.countingSystem === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
           </select>
         </label>
+
+        ${isRhythmOnly ? `
+          <label class="fld" style="grid-column:1 / -1">
+            <span>Rhythm grading input</span>
+            <select data-hwt-change="rhythm-input">
+              <option value="mic" ${D.rhythmInput === 'mic' ? 'selected' : ''}>Microphone (Percussion / Pad / Snare)</option>
+              <option value="tap" ${D.rhythmInput !== 'mic' ? 'selected' : ''}>Tap Rhythm (Space / Touch)</option>
+            </select>
+            ${D.rhythmInput === 'mic' ? '<span class="small muted">Records and grades rhythm from the microphone (best for practice pads, snare, and percussion).</span>' : ''}
+          </label>
+        ` : ''}
+
+        <label class="fld" style="grid-column:1 / -1">
+          <span>Graded playhead</span>
+          <select data-hwt-change="grade-playhead">
+            <option value="measure" ${D.gradePlayhead === 'measure' ? 'selected' : ''}>Measure highlight (recommended)</option>
+            <option value="beat" ${D.gradePlayhead === 'beat' ? 'selected' : ''}>Beat cursor</option>
+            <option value="off" ${D.gradePlayhead === 'off' ? 'selected' : ''}>Off (metronome only)</option>
+          </select>
+        </label>
       </div>
 
       ${renderStrictnessSliders(liveBpm || 84, isTapOrRhy)}
@@ -1929,7 +2367,15 @@
             <option value="last" ${D.gradePolicy === 'last' ? 'selected' : ''}>Last try</option>
           </select>
         </label>
-        <label class="chk" style="align-self:end;padding-bottom:6px">
+        <label class="fld">
+          <span>Assign to</span>
+          <select data-hwt-change="target-group">
+            <option value="all" ${(D.targetGroup || 'all') === 'all' ? 'selected' : ''}>Everyone (whole class)</option>
+            <option value="winds" ${D.targetGroup === 'winds' ? 'selected' : ''}>Winds &amp; Brass only (hide from Percussion)</option>
+            <option value="percussion" ${D.targetGroup === 'percussion' ? 'selected' : ''}>Percussion only (hide from Winds &amp; Brass)</option>
+          </select>
+        </label>
+        <label class="chk" style="grid-column:1 / -1">
           <input type="checkbox" data-hwt-change="published" ${D.published ? 'checked' : ''}>
           <span>Published to students</span>
         </label>
@@ -1950,31 +2396,36 @@
       ? 'Sign In to Assign Homework'
       : D.editId
         ? 'Edit Homework Assignment'
-        : D.pickerMode
-          ? 'New Homework Assignment'
-          : D.type === 'sight'
-            ? 'Assign Sight Reading'
-            : D.type === 'score'
-              ? 'Assign Score Practice'
-              : 'Assign Audio Recording';
+        : D.curriculumMode
+          ? 'Prebuilt Curriculum'
+          : D.pickerMode
+            ? 'New Homework Assignment'
+            : D.type === 'sight'
+              ? 'Assign Sight Reading'
+              : D.type === 'score'
+                ? 'Assign Score Practice'
+                : 'Assign Audio Recording';
 
     let bodyHTML = '';
     if (!signedIn) {
       bodyHTML = renderSignInBody();
+    } else if (D.curriculumMode) {
+      bodyHTML = renderPlanBanners() + renderCurriculumBody();
     } else if (D.pickerMode) {
       bodyHTML = renderPlanBanners() + renderPickerBody();
     } else {
       bodyHTML = `
         ${renderPlanBanners()}
         ${D.error ? `<div class="hwt-banner warn">${esc(D.error)}</div>` : ''}
-        ${!D.editId && D.opts?.fromPicker ? `<div style="margin-bottom:8px"><button type="button" class="btn small" data-hwt="back-picker">← Change assignment type</button></div>` : ''}
+        ${!D.editId && (D.fromCurriculum || D.opts?.fromPicker) ? `<div style="margin-bottom:8px"><button type="button" class="btn small" data-hwt="${D.fromCurriculum ? 'back-curriculum' : 'back-picker'}">${D.fromCurriculum ? '← Back to curriculum' : '← Change assignment type'}</button></div>` : ''}
+        ${D.curriculumUnit ? `<div class="hwt-banner" style="margin-bottom:10px">Auto-adapts per student (${D.curriculumUnit.kind === 'choir' ? 'voice part clef & octave' : 'instrument transposition & paired percussion rudiment'}).</div>` : ''}
         ${renderSharedFields(blocked)}
         <hr style="border:none;border-top:1px solid var(--e-line);margin:14px 0">
         ${D.type === 'sight' ? renderSightSection() : D.type === 'score' ? renderScoreSection() : renderAudioSection()}
       `;
     }
 
-    const showSubmit = signedIn && !D.pickerMode;
+    const showSubmit = signedIn && !D.pickerMode && !D.curriculumMode;
     const footHTML = `
       ${showSubmit && D.editId ? `<button type="button" class="btn" data-hwt="preview-assignment" ${offline || D.submitting ? 'disabled' : ''} title="Open this saved assignment in a Student Sandbox tab">Preview as Student ↗</button>` : ''}
       <span class="grow"></span>
@@ -1995,7 +2446,7 @@
       </div>
     `;
 
-    if (signedIn && !D.pickerMode && D.type === 'sight' && (D.srState?.mode === 'build' || D.showPreview)) {
+    if (signedIn && !D.pickerMode && !D.curriculumMode && D.type === 'sight' && (D.srState?.mode === 'build' || D.showPreview)) {
       renderSightPreviewStaff();
     }
     const nextBody = backdrop.querySelector('.hwt-drawer-body');
@@ -2026,6 +2477,7 @@
     D.showSolfege = !!D.srState.show;
     D.showCounts = !!(D.srState[D.srState.mode]?.showCounts ?? D.srState.showCounts);
     D.showPreview = D.srState.mode === 'build';
+    D.gradePlayhead = ['measure', 'beat', 'off'].includes(src.gradePlayhead) ? src.gradePlayhead : 'measure';
     D.title = defaultSightTitle(D.srState);
     render();
     loadTeacherContext();
@@ -2042,6 +2494,7 @@
     D.scoreSolfege = !!st.solfege;
     D.scoreCounts = !!st.counts;
     D.scoreGuide = false;   // a published guide is a deliberate choice, not the teacher's own practice setting
+    D.gradePlayhead = ['measure', 'beat', 'off'].includes(st.gradePlayhead) ? st.gradePlayhead : 'measure';
 
     if (sc?.lines) {
       D.scoreParts = sc.lines.map((l, i) => ({ index: i, name: l.name || `Part ${i + 1}`, acc: !!l.acc }));
@@ -2114,6 +2567,7 @@
     D.published = assignment.published !== false;
 
     const cfg = assignment.config || {};
+    D.targetGroup = ['all', 'winds', 'percussion'].includes(cfg.targetGroup) ? cfg.targetGroup : 'all';
     D.countingSystem = cfg.countingSystem || D.countingSystem;
     if (cfg.strictness) {
       D.strictness = {
@@ -2125,6 +2579,11 @@
     if (D.type === 'sight') {
       const base = getSrDefaults();
       const incoming = clone(cfg.srState || {});
+      D.curriculumUnit = cfg.curriculumUnit ? clone(cfg.curriculumUnit) : null;
+      if (D.curriculumUnit) {
+        D.curriculumPreviewPart = D.curriculumUnit.kind === 'choir' ? 'soprano' : 'flute';
+        D.showPreview = true;
+      }
       const mode = incoming.mode === 'rhythm' ? 'rhythm' : (incoming.mode === 'build' ? 'build' : 'solfege');
       D.srState = {
         ...base,
@@ -2135,6 +2594,11 @@
       };
       D.assignMode = assignment.mode === 'true_sight_read' ? 'true_sight_read' : 'practice';
       D.studySeconds = [15, 30, 45, 60].includes(Number(cfg.studySeconds)) ? Number(cfg.studySeconds) : 30;
+      D.gradePlayhead = ['measure', 'beat', 'off'].includes(cfg.gradePlayhead || D.srState.gradePlayhead)
+        ? (cfg.gradePlayhead || D.srState.gradePlayhead)
+        : (D.assignMode === 'true_sight_read' ? 'off' : 'measure');
+      D.gradePlayheadTouched = true;
+      D.rhythmInput = cfg.rhythmInput || incoming.rhythmInput || (incoming.rhythm?.pattern ? 'mic' : 'tap');
       D.showSolfege = !!D.srState.show;
       D.showCounts = !!(D.srState[D.srState.mode]?.showCounts ?? D.srState.showCounts);
     } else if (D.type === 'score') {
@@ -2143,6 +2607,10 @@
       D.editHasScoreFile = !!assignment.hasScoreFile;
       D.existingScoreFilename = assignment.scoreFilename || null;
       D.scoreGradeMode = hwtGradeMode(cfg.gradeMode || sp.gradeMode);
+      D.gradePlayhead = ['measure', 'beat', 'off'].includes(cfg.gradePlayhead || sp.gradePlayhead)
+        ? (cfg.gradePlayhead || sp.gradePlayhead)
+        : 'measure';
+      D.gradePlayheadTouched = true;
       D.scoreTempoPct = Math.max(40, Math.min(200, Math.round(Number(sp.tempo) || 100)));
       D.scoreOrigBpm = Number(sp.origBpm || 0);
       D.scoreSolfege = !!sp.solfege;

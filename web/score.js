@@ -149,7 +149,9 @@ function spParse(xml) {
       }
       if (pi === 0) {
         const nominal = beats * 4 / bt;
-        measures[mi] = { start: mStart, len: maxPos > 1e-6 ? maxPos : nominal, num: m.getAttribute('number') || String(mi + 1), beats, bt, fifths, mode, modeGiven,
+        const maxQ = maxPos > 1e-6 ? maxPos : nominal;
+        const pickup = m.getAttribute('implicit') === 'yes' || (mi === 0 && maxPos > 1e-6 && maxPos < nominal - 1e-3);
+        measures[mi] = { start: mStart, len: maxQ, nominal, pickup, num: m.getAttribute('number') || String(mi + 1), beats, bt, fifths, mode, modeGiven,
           repFwd: rp.fwd, repBack: rp.back, ending: rp.ending || ending };
         if (rp.endClose) ending = null;
       }
@@ -176,12 +178,26 @@ function spParse(xml) {
   });
   parts.forEach((p, pi) => p.acc = lines.some(l => l.part === pi && l.acc));
   if (!tempos.length || tempos[0].q > 0) tempos.unshift({ q: 0, bpm: tempos[0]?.bpm || 100 });
-  // beats (for count-in / metronome): compound meters click the dotted beat
+  // beats (for count-in / metronome): compound meters click the dotted beat; pickup bars stay on the beat grid without accenting
   const beatList = [];
   for (const m of measures) {
     const compound = m.bt === 8 && m.beats % 3 === 0 && m.beats > 3;
     const bu = compound ? 1.5 : 4 / m.bt;
-    for (let k = 0, x = m.start; x < m.start + m.len - 1e-6; k++, x += bu) beatList.push({ q: x, accent: k === 0 });
+    const nb = compound ? m.beats / 3 : m.beats;
+    if (m.pickup) {
+      const nominal = m.nominal ?? (m.beats * 4 / m.bt);
+      const missingQ = Math.max(0, nominal - m.len);
+      const rem = missingQ % bu;
+      const firstOff = rem < 1e-6 ? 0 : (bu - rem);
+      const firstBeatNum = Math.floor((missingQ + firstOff) / bu + 1e-6) + 1;
+      for (let k = 0, x = m.start + firstOff; x < m.start + m.len - 1e-6; k++, x += bu) {
+        beatList.push({ q: x, accent: false, beatNum: ((firstBeatNum - 1 + k) % nb) + 1 });
+      }
+    } else {
+      for (let k = 0, x = m.start; x < m.start + m.len - 1e-6; k++, x += bu) {
+        beatList.push({ q: x, accent: k === 0, beatNum: (k % nb) + 1 });
+      }
+    }
   }
   const total = measures.length ? measures[measures.length - 1].start + measures[measures.length - 1].len : 0;
   spDetectModes(measures, events);
@@ -248,6 +264,42 @@ function spPerformance(sc) {
   });
   if (!ptempos.length || ptempos[0].q > 0) ptempos.unshift({ q: 0, bpm: sc.tempos[0]?.bpm || 100 });
   Object.assign(sc, { perf, pevents, pbeats, ptempos, ptotal: q, hasRepeats: order.length !== M.length || order.some((w, k) => w !== k) });
+}
+// Count-in click schedule for normal and pickup (anacrusis) starting measures.
+// 1-bar count-in plays shortened lead-in clicks when >= 2 silent beats exist, or auto-prepends 1 full bar first;
+// 2-bar count-in always plays 1 full bar + the silent lead-in beats into the pickup note.
+function spPickupCountInPlan(m0, bars, atPickupStart) {
+  const beats = Number(m0?.beats) || 4, bt = Number(m0?.bt) || 4;
+  const compound = bt === 8 && beats % 3 === 0 && beats > 3;
+  const bu = compound ? 1.5 : 4 / bt;
+  const nb = compound ? beats / 3 : beats;
+  const nominal = Number(m0?.nominal) || (beats * 4 / bt);
+  const bCount = Math.max(0, Number(bars) || 0);
+  if (!bCount) return { clicks: [], totalQ: 0, nb, bu, pickup: false };
+  if (!atPickupStart || !m0?.pickup) {
+    const clicks = [];
+    for (let k = 0; k < bCount * nb; k++) {
+      const beatNum = (k % nb) + 1;
+      clicks.push({ q: k * bu, beatNum, accent: beatNum === 1 });
+    }
+    return { clicks, totalQ: bCount * nb * bu, nb, bu, pickup: false };
+  }
+  const missingQ = Math.max(0, nominal - (Number(m0.len) || 0));
+  const wholeSilent = Math.floor(missingQ / bu + 1e-6);
+  const fracQ = missingQ - wholeSilent * bu;
+  const extraFullBars = (bCount >= 2 || wholeSilent < 2) ? 1 : 0;
+  const leadClicks = fracQ > 1e-6 ? wholeSilent + 1 : wholeSilent;
+  const clicks = [];
+  for (let k = 0; k < extraFullBars * nb; k++) {
+    const beatNum = (k % nb) + 1;
+    clicks.push({ q: k * bu, beatNum, accent: beatNum === 1 });
+  }
+  const baseQ = extraFullBars * nb * bu;
+  for (let k = 0; k < leadClicks; k++) {
+    const beatNum = (k % nb) + 1;
+    clicks.push({ q: baseQ + k * bu, beatNum, accent: beatNum === 1 });
+  }
+  return { clicks, totalQ: baseQ + missingQ, nb, bu, pickup: true };
 }
 const spBpmAt = (sc, q) => { const T = sc.ptempos || sc.tempos; let b = T[0].bpm; for (const t of T) { if (t.q <= q + 1e-9) b = t.bpm; else break; } return b; };
 const spKey = q => Math.round(q * 10080);
@@ -758,18 +810,22 @@ function spPlay(ctl, playOpts = null) {
   const countIn = (t0, first) => {
     if (playOpts?.noCountIn) return 0;
     const p0 = sc.perf.find(m => m.start <= R.a + 1e-9 && R.a < m.start + m.len), m0 = (p0 && sc.measures[p0.w]) || sc.measures[0];
-    const compound = m0.bt === 8 && m0.beats % 3 === 0 && m0.beats > 3, bu = compound ? 1.5 : 4 / m0.bt, nb = compound ? m0.beats / 3 : m0.beats;
-    const beatSec = bu * secPerQ(R.a);
+    const qSec = secPerQ(R.a);
     let bars = playOpts?.forceCountIn != null ? Number(playOpts.forceCountIn) : (Number(st.countIn) || 0);
     if ((st.pitches !== 'none' || playOpts?.recordingLine != null) && !bars) bars = 1;
     if (!first && !bars) return 0;
-    for (let k = 0; k < bars * nb; k++) spClick(master, t0 + k * beatSec, k % nb === 0);
+    const atPickupStart = !!(m0?.pickup && Math.abs(R.a - (p0?.start ?? 0)) < 1e-6);
+    const plan = spPickupCountInPlan(m0, bars, atPickupStart);
+    const { nb, bu } = plan;
+    const beatSec = bu * qSec;
+    const countDur = plan.totalQ * qSec;
+    for (const cl of plan.clicks) spClick(master, t0 + cl.q * qSec, cl.accent);
     if (playOpts?.recordingLine != null) {
       const recLi = playOpts.recordingLine;
       const firsts = spFirstNotes(sc, recLi, R);
-      const cueDur = Math.max(0.2, bars * nb * beatSec - 0.14);
+      const cueDur = Math.max(0.2, countDur - 0.14);
       [...new Set(firsts)].forEach(mi => spPianoNote(master, t0, mi, cueDur, 0.58));
-      countMeta = { t0, endT: t0 + bars * nb * beatSec, nb, beatSec, totalBeats: bars * nb, lineName: sc.lines[recLi]?.name || 'Voice', firstNote: firsts[0] != null ? grName(firsts[0]) : null };
+      countMeta = { t0, endT: t0 + countDur, nb, beatSec, qSec, clicks: plan.clicks, totalBeats: plan.clicks.length, lineName: sc.lines[recLi]?.name || 'Voice', firstNote: firsts[0] != null ? grName(firsts[0]) : null };
     } else if (st.pitches !== 'none') {
       const firsts = [];
       sc.lines.forEach((L, li) => {
@@ -777,12 +833,12 @@ function spPlay(ctl, playOpts = null) {
         if (st.pitches === 'mine' && (st.parts[li]?.on === false || (spFoc(st).length && !spFoc(st).includes(li)))) return;
         firsts.push(...spFirstNotes(sc, li, R));
       });
-      [...new Set(firsts)].forEach(mi => spPianoNote(master, t0, mi, nb * beatSec * 0.95, 0.55));
-      if (bars > 0) countMeta = { t0, endT: t0 + bars * nb * beatSec, nb, beatSec, totalBeats: bars * nb, lineName: null, firstNote: firsts.length === 1 ? grName(firsts[0]) : null };
+      [...new Set(firsts)].forEach(mi => spPianoNote(master, t0, mi, Math.min(nb * beatSec * 0.95, Math.max(0.2, countDur - 0.1)), 0.55));
+      if (bars > 0) countMeta = { t0, endT: t0 + countDur, nb, beatSec, qSec, clicks: plan.clicks, totalBeats: plan.clicks.length, lineName: null, firstNote: firsts.length === 1 ? grName(firsts[0]) : null };
     } else if (bars > 0) {
-      countMeta = { t0, endT: t0 + bars * nb * beatSec, nb, beatSec, totalBeats: bars * nb, lineName: null, firstNote: null };
+      countMeta = { t0, endT: t0 + countDur, nb, beatSec, qSec, clicks: plan.clicks, totalBeats: plan.clicks.length, lineName: null, firstNote: null };
     }
-    return bars * nb * beatSec;
+    return countDur;
   };
   const leadSec = playOpts?.leadSec ?? 0.15;
   const t0 = c.currentTime + leadSec;
@@ -951,8 +1007,15 @@ function spPlay(ctl, playOpts = null) {
       ctl.drawPlayhead(heard, inCount);
       if (countMeta) {
         if (inCount) {
-          const bi = Math.max(0, Math.floor((heard - countMeta.t0) / countMeta.beatSec + 1e-6));
-          const bNum = (bi % countMeta.nb) + 1;
+          let bNum = 1;
+          if (countMeta.clicks?.length) {
+            let activeCl = countMeta.clicks[0];
+            for (const cl of countMeta.clicks) if (heard >= countMeta.t0 + cl.q * countMeta.qSec - 1e-4) activeCl = cl;
+            bNum = activeCl.beatNum;
+          } else {
+            const bi = Math.max(0, Math.floor((heard - countMeta.t0) / countMeta.beatSec + 1e-6));
+            bNum = (bi % countMeta.nb) + 1;
+          }
           const cue = playOpts?.recordingLine != null
             ? `Sing <b>${esc(countMeta.lineName)}</b>${countMeta.firstNote ? ` · start on <b>${countMeta.firstNote}</b>` : ''}`
             : countMeta.firstNote ? `start on <b>${countMeta.firstNote}</b>` : '';
@@ -1124,26 +1187,34 @@ async function spGradeStart(ctl, btn, inputOverride = null) {
   const fac = (Number(st.tempo) || 100) / 100;
   const q0 = 60 / spBpmAt(sc, R.a) / fac;
   const p0 = sc.perf.find(m => m.start <= R.a + 1e-9 && R.a < m.start + m.len), m0 = (p0 && sc.measures[p0.w]) || sc.measures[0];
-  const compound = m0.bt === 8 && m0.beats % 3 === 0 && m0.beats > 3, bu = compound ? 1.5 : 4 / m0.bt, nb = compound ? m0.beats / 3 : m0.beats;
-  const beatSec = bu * q0;
-  const bars = Math.max(1, Number(st.countIn) || 1), countBeats = bars * nb;
+  const bars = Math.max(1, Number(st.countIn) || 1);
+  const atPickupStart = !!(m0?.pickup && Math.abs(R.a - (p0?.start ?? 0)) < 1e-6);
+  const plan = spPickupCountInPlan(m0, bars, atPickupStart);
+  const { nb, bu } = plan;
+  const beatSec = bu * q0, countBeats = plan.clicks.length;
   const t0 = c.currentTime + 0.3;
-  for (let b = 0; b < countBeats; b++) grClick(c, t0 + b * beatSec, b % nb === 0);
+  for (const cl of plan.clicks) grClick(c, t0 + cl.q * q0, cl.accent);
   const firstMidi = exp[0].midi;
+  const countDur = plan.totalQ * q0;
   if (!tap && firstMidi != null) {
-    grTone(c, t0, grCueMidi(firstMidi), Math.max(0.2, bars * nb * beatSec - 0.14));
+    grTone(c, t0, grCueMidi(firstMidi), Math.max(0.2, countDur - 0.14));
   }
-  const T0 = t0 + countBeats * beatSec;
+  const T0 = t0 + countDur;
   const last = exp[exp.length - 1];
   const end = T0 + (last.t + last.len) * q0 + 0.8;
   // Metronome clicks while performing. They're always scheduled, through their own volume, so the
   // Metronome button can turn them on or off in the middle of a take (it used to cancel the take,
   // leaving the mic open and the Grade button stuck).
   const metroG = c.createGain(); metroG.gain.value = st.metronome ? 0.45 : 0; metroG.connect(GR.out.clk);
+  const gradeBeats = [];
   for (const b of sc.pbeats) {
     if (b.q >= R.a - 1e-6 && b.q < R.b - 1e-6) {
       const dt = spTimeBetweenQ(sc, R.a, b.q, fac);
       spClick(metroG, T0 + dt, b.accent);
+      const pm = sc.perf.find(m => b.q >= m.start - 1e-9 && b.q < m.start + m.len - 1e-9);
+      const mm = (pm && sc.measures[pm.w]) || m0;
+      const mNb = (mm.bt === 8 && mm.beats % 3 === 0 && mm.beats > 3) ? mm.beats / 3 : mm.beats;
+      gradeBeats.push({ t: T0 + dt, beatNum: b.beatNum || 1, nb: mNb });
     }
   }
   // Optional quiet guide of other parts during grading (OFF by default — opt-in for headphones)
@@ -1236,6 +1307,7 @@ async function spGradeStart(ctl, btn, inputOverride = null) {
   if (tap && typeof grMountTapPad === 'function') grMountTapPad(host);
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
 
+  const scoreEl = ctl.root?.querySelector('.sp-score');
   const startNoteLbl = firstMidi != null ? grName(firstMidi) : null;
   let lastAnimAt = 0;
   const paintGrade = (rearmRaf = false) => {
@@ -1246,11 +1318,16 @@ async function spGradeStart(ctl, btn, inputOverride = null) {
       const inCount = heard < T0;
       ctl.drawPlayhead(heard, inCount);
       if (inCount) {
-        const bi = Math.max(0, Math.floor((heard - t0) / beatSec + 1e-6));
-        const bNum = (bi % nb) + 1;
+        let activeCl = plan.clicks[0] || { beatNum: 1 };
+        for (const cl of plan.clicks) if (heard >= t0 + cl.q * q0 - 1e-4) activeCl = cl;
+        const bNum = activeCl.beatNum;
+        if (typeof grUpdateVisualMetro === 'function') grUpdateVisualMetro(scoreEl, nb, bNum, true);
         ctl.showCountOverlay?.(String(bNum), `Grade <b>${esc(line?.name || 'Part')}</b> (${rangeLabel})${!tap && startNoteLbl ? ` · start on <b>${startNoteLbl}</b>` : tap ? ' · tap on each note' : ''}`, bNum === 1);
       } else {
         ctl.hideCountOverlay?.();
+        let activeGb = null;
+        for (const gb of gradeBeats) if (heard >= gb.t - 1e-4) activeGb = gb;
+        if (typeof grUpdateVisualMetro === 'function') grUpdateVisualMetro(scoreEl, activeGb?.nb || nb, activeGb ? activeGb.beatNum : 0, false);
       }
     } catch { }
     if (rearmRaf && !gradeRaf && GR.on && GR.host === host) gradeRaf = requestAnimationFrame(animFrame);
@@ -1346,7 +1423,7 @@ function mountScore(host, st, onChange0, key) {
     <div class="sp-body-wrap">
       <div class="sp-main-col">
         <div class="sp-score-tools">${BAR.zoom()}${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}</div>
-        <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>
+        <div class="sp-score"><div class="sp-osmd"></div><div class="sp-ov"><div class="sp-sel"></div><div class="sp-mhl" hidden></div><div class="sp-lbls"></div><div class="sp-grov"></div><div class="sp-ph" hidden></div></div></div>
       </div>
       <div class="sp-settings" hidden></div>
     </div>`;
@@ -2155,7 +2232,11 @@ function mountScore(host, st, onChange0, key) {
       }
     }
   };
-  ctl.hidePlayhead = () => { const ph = $q('.sp-ph'); if (ph) { ph.hidden = true; ph.classList.remove('pulse'); } };
+  ctl.hidePlayhead = () => {
+    const ph = $q('.sp-ph'); if (ph) { ph.hidden = true; ph.classList.remove('pulse'); }
+    const mhl = $q('.sp-mhl'); if (mhl) { mhl.hidden = true; mhl.classList.remove('in-count'); }
+    if (typeof grClearVisualMetro === 'function') grClearVisualMetro($q('.sp-score'));
+  };
   ctl.drawPlayhead = (now, inCount = false) => {
     const M = ctl.marks; if (!M.length || !ctl.sc) return;
     let i = M.length - 1; while (i > 0 && M[i].t > now) i--;
@@ -2163,10 +2244,33 @@ function mountScore(host, st, onChange0, key) {
     const q = a.hold || !b || b.jump ? a.q : a.q + (b.q - a.q) * Math.max(0, Math.min(1, (now - a.t) / ((b.t - a.t) || 1)));
     const P = ctl.sc.perf, ms = ctl.sc.measures;
     let pi = P.findIndex(m => q >= m.start - 1e-9 && q < m.start + m.len - 1e-9); if (pi < 0) pi = P.length - 1;
-    const mi = P[pi].w, r = BOX[mi], ph = $q('.sp-ph'); if (!r || !ph) { if (ph) ph.hidden = true; return; }
-    // no moving playhead while a take is graded; everywhere else it follows the button (Beat by default)
-    const phMode = (typeof GR !== 'undefined' && GR.on && GR.host === ctl.host) ? 'off' : (st.playhead ?? 'beat');
-    if (phMode === 'off') { ph.hidden = true; return; }
+    const mi = P[pi].w, r = BOX[mi], ph = $q('.sp-ph'), mhl = $q('.sp-mhl');
+    if (!r || !ph) { if (ph) ph.hidden = true; if (mhl) mhl.hidden = true; return; }
+    // During grading, use the assignment's graded playhead setting ('measure' / 'beat' / 'off', defaulting to 'off' in standalone app);
+    // during normal playback, follow the toolbar Playhead toggle.
+    const gradingHere = typeof GR !== 'undefined' && GR.on && GR.host === ctl.host;
+    const phMode = gradingHere ? (st.gradePlayhead ?? 'off') : (st.playhead ?? 'beat');
+    if (phMode === 'off') { ph.hidden = true; if (mhl) mhl.hidden = true; return; }
+    if (phMode === 'measure') {
+      ph.hidden = true;
+      if (mhl) {
+        const clearTop = r.clearTop ?? Math.min(r.y, r.sysTop ?? r.y);
+        const clearBot = r.clearBot ?? Math.max(r.y + r.h, (r.sysBot ?? (r.y + r.h)) + 14);
+        const topY = Math.max(2, clearTop - 6);
+        const h = Math.max(24, (clearBot + 6) - topY);
+        mhl.hidden = false;
+        mhl.classList.toggle('in-count', !!inCount);
+        Object.assign(mhl.style, { transform: `translate(${r.x}px, ${topY}px)`, width: `${r.w}px`, height: `${h}px` });
+        const sc = $q('.sp-score');
+        if (sc) {
+          if (topY < sc.scrollTop + 10 || topY + h > sc.scrollTop + sc.clientHeight - 10) sc.scrollTop = Math.max(0, topY - sc.clientHeight * 0.25);
+          if (st.layout === 'h' && (r.x < sc.scrollLeft + 30 || r.x + r.w > sc.scrollLeft + sc.clientWidth - 30)) sc.scrollLeft = Math.max(0, r.x - sc.clientWidth * 0.25);
+        }
+      }
+      if (ctl.lastIter !== ctl.iter) { ctl.lastIter = ctl.iter; ctl.updateBar(); }
+      return;
+    }
+    if (mhl) mhl.hidden = true;
     const m = ms[mi], dq = q - P[pi].start;
     let x;
     const K = r.knots || [];

@@ -243,8 +243,9 @@ WS.builder = (() => {
     let state = fresh(), draftId = '';
     let sel = 0;        // the question or part open in the main editor
     let viewMode = 'edit'; // 'edit' or 'preview' (main studio workspace)
-    let addOpen = false; // the wide Add part catalog modal (inline when the worksheet is empty)
+    let addOpen = false; // the wide Add part catalog modal
     let addedN = 0;      // parts added since that window was opened
+    let addedMap = {};   // per-item add counts while Add window is open (e.g. {'st:counting-44': 1, 'q:keys': 2})
     let lastHere = null, hereTick = 0;   // the parts-list row last marked as "you are here", and a scroll redraw waiting its turn
     let saveTimer = 0, savePending = false;   // auto-save (debounced)
     let onlineTimer = 0;                      // redraw of the Online preview after the title or instructions change
@@ -296,6 +297,7 @@ WS.builder = (() => {
       const id = L.current(), s = id && L.getDraft(id);
       if (s) useDraft(id, s); else useDraft(L.newId('d'), fresh());
     }
+    if (!state.blocks.length) addOpen = true;
     const seeds = {};   // sample number for each card, so "Show another" can change it
     const samples = {}; // the example questions each card shows, for "Copy as image"
     let savingId = null; // id of the own question showing its "Save to" row
@@ -387,7 +389,7 @@ WS.builder = (() => {
     };
     // Switching worksheets: nothing open or remembered about the old one may carry over.
     // saved = false: what's opened is new work, not yet saved (a starter on a blank worksheet).
-    const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; viewMode = 'edit'; addOpen = false; useDraft(id, s, saved); stash(); forget(); savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
+    const switchTo = (id, s, saved = true) => { clearTimeout(saveTimer); savePending = false; sel = 0; viewMode = 'edit'; addOpen = !(s && s.blocks && s.blocks.length); addedN = 0; addedMap = {}; useDraft(id, s, saved); stash(); forget(); savingId = null; panel = false; lastDeleted = null; pvSeed = 0; Object.keys(seeds).forEach(k => delete seeds[k]); };
     const paintHint = () => {
       const el = host.querySelector('[data-anshint]'); if (!el) return;
       const h = answersHint(state, sheetStats(state).small);
@@ -406,15 +408,19 @@ WS.builder = (() => {
     const fold = s => (WS.fold ? WS.fold(s) : String(s || '').toLowerCase());
     function addListHTML() {
       const qStr = fold(palQuery).trim();
+      const addedBadge = key => {
+        const n = addedMap[key] || 0;
+        return n ? `<em class="wb-added-pill">✓ Added${n > 1 ? ` ×${n}` : ''}</em>` : '';
+      };
       if (addTab === 'st' && WS.starters) {
-        const list = WS.starters.listHTML(openGroups, palQuery);
+        const list = WS.starters.listHTML(openGroups, palQuery, addedMap);
         return (qStr ? '' : `<div class="wb-hint">Ready-made worksheets, each with a short lesson. Click one to start; click more to add them below.</div>`) +
           (list || '<div class="wb-hint">No starter worksheets match.</div>');
       }
       const ownMatch = !qStr || 'your own question pick type name note'.includes(qStr);
       const lessonMatch = !qStr || 'short lesson explain idea'.includes(qStr);
-      const ownCards = (ownMatch ? `<button type="button" class="wb-add wb-own" data-a="add-own"><b>+ Your own question</b><span>Pick one, or type the answer.</span></button>` : '') +
-        (lessonMatch ? `<button type="button" class="wb-add wb-own" data-a="add-lesson"><b>+ A short lesson</b><span>Explain the idea before the questions.</span></button>` : '');
+      const ownCards = (ownMatch ? `<button type="button" class="wb-add wb-own${addedMap.own ? ' is-added' : ''}" data-a="add-own"><b>+ Your own question ${addedBadge('own')}</b><span>Pick one, or type the answer.</span></button>` : '') +
+        (lessonMatch ? `<button type="button" class="wb-add wb-own${addedMap.lesson ? ' is-added' : ''}" data-a="add-lesson"><b>+ A short lesson ${addedBadge('lesson')}</b><span>Explain the idea before the questions.</span></button>` : '');
       const own = ownCards ? `<div class="wb-cat-grid">${ownCards}</div>` : '';
       const kept = WS.saved ? WS.saved.paletteHTML(openGroups, palQuery) : '';
       const groups = {};
@@ -423,7 +429,7 @@ WS.builder = (() => {
         if (!qStr || fold(g.label + ' ' + g.blurb + ' ' + g.group).includes(qStr)) (groups[g.group] ||= []).push(k);
       });
       const set = Object.keys(groups).map(g => `<details class="wb-group" data-grp="${esc(g)}"${openGroups.has(g) || qStr ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
-        <div class="wb-cat-grid">${groups[g].map(k => `<button type="button" class="wb-add" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</div></details>`).join('');
+        <div class="wb-cat-grid">${groups[g].map(k => `<button type="button" class="wb-add${addedMap['q:' + k] ? ' is-added' : ''}" data-a="add" data-gen="${k}"><b>+ ${esc(WS.GEN_INFO[k].label)} ${addedBadge('q:' + k)}</b><span>${esc(WS.GEN_INFO[k].blurb)}</span></button>`).join('')}</div></details>`).join('');
       if (qStr && !own && !kept && !set) return '<div class="wb-hint">No sets or saved questions match.</div>';
       return `${own || kept ? `<h3>Create or reuse</h3>${own}${kept}` : ''}${set ? `<h3>Question sets</h3>${set}` : ''}`;
     }
@@ -577,7 +583,11 @@ WS.builder = (() => {
       if (sel >= state.blocks.length) sel = Math.max(0, state.blocks.length - 1);
       // Keep scroll positions when staying on the same view & worksheet.
       const palMode = 'out';
-      const keep = { pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0, main: state === lastState && viewMode === lastView ? host.querySelector('.wb-main')?.scrollTop : 0 };
+      const keep = {
+        pal: palMode === lastPal ? host.querySelector('.wb-pal')?.scrollTop : 0,
+        main: state === lastState && viewMode === lastView ? host.querySelector('.wb-main')?.scrollTop : 0,
+        addBody: addOpen ? (host.querySelector('.wb-add-modal-body')?.scrollTop || 0) : 0,
+      };
       lastPal = palMode; lastState = state; lastView = viewMode;
       const cur = state.blocks[sel];
       const mainBody = viewMode === 'preview'
@@ -600,11 +610,15 @@ WS.builder = (() => {
         : cur
           ? `${cardHTML(cur, sel, sel === state.blocks.length - 1, cur.id === savingId, symOpen && symOpen.id === cur.id ? symOpen : null, false)}
             <div class="wb-foot wb-main-foot"><button type="button" class="wb-link danger" data-a="reset">Start over</button><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>`
-          : `<div class="wb-empty-studio">
-              <div class="wb-empty-head"><h3>Start building your worksheet</h3><p class="wb-hint">Pick a question set, write your own, or start from a ready-made sheet.</p></div>
-              <div class="wb-catalog">${addHTML()}</div>
-              <div class="wb-foot wb-main-foot"><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>
-            </div>`;
+          : `<div class="wb-empty">
+              <h3>Start building your worksheet</h3>
+              <p class="wb-hint" style="margin:6px 0 14px">Click <b>+ Add part</b> on the left, add a question set, or start from a ready-made sheet.</p>
+              <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+                <button type="button" class="ws-btn primary" data-a="toggle-add" data-tab="q">+ Add part</button>
+                <button type="button" class="ws-btn" data-a="toggle-add" data-tab="st">Starter worksheets</button>
+              </div>
+            </div>
+            <div class="wb-foot wb-main-foot"><span class="wb-hint wb-sync">${esc(syncWords())}</span></div>`;
       host.innerHTML = `
         <div class="wb-bar"><button type="button" class="ws-btn${panel ? ' on' : ''}" data-a="drafts" title="Your saved worksheets">My worksheets</button><input type="text" class="wb-title" data-s="title" placeholder="Worksheet name" value="${esc(state.title)}" maxlength="120">
           <span class="wb-status" aria-live="polite"></span>
@@ -624,7 +638,7 @@ WS.builder = (() => {
           <aside class="wb-pal">${outlineHTML()}</aside>
           <main class="wb-main">${mainBody}</main>
         </div>
-        <div class="wb-overlay wb-add-overlay"${addOpen && (state.blocks.length || viewMode !== 'edit') ? '' : ' hidden'}><div class="wb-modal wb-add-modal"><div class="wb-modal-head"><b>Add to your worksheet</b>${addedN ? `<span class="wb-hint" role="status">${addedN} added. Pick more, or press Done.</span>` : ''}<button type="button" class="ws-btn${addedN ? ' primary' : ''}" data-a="close-add">${addedN ? 'Done' : 'Close'}</button></div><div class="wb-catalog wb-add-modal-body">${addOpen && (state.blocks.length || viewMode !== 'edit') ? addHTML() : ''}</div></div></div>
+        <div class="wb-overlay wb-add-overlay"${addOpen ? '' : ' hidden'}><div class="wb-modal wb-add-modal"><div class="wb-modal-head"><b>Add to your worksheet</b>${addedN ? `<span class="wb-hint" role="status">${addedN} added. Pick more, or press Done.</span>` : ''}<button type="button" class="ws-btn${addedN ? ' primary' : ''}" data-a="close-add">${addedN ? 'Done' : 'Close'}</button></div><div class="wb-catalog wb-add-modal-body">${addOpen ? addHTML() : ''}</div></div></div>
         <div class="wb-overlay wb-drafts-overlay"${panel ? '' : ' hidden'}><div class="wb-drafts-drawer">${panel ? draftsHTML() : ''}</div></div>
         <div class="wb-overlay wb-pv-overlay" hidden><div class="wb-modal"><div class="wb-modal-head"><b>Preview and print</b>
           <span class="se-grp wb-pv-tabs"><button type="button" class="se-b" data-a="pv-online">Online</button><button type="button" class="se-b" data-a="pv-paper">Paper</button></span>
@@ -651,9 +665,10 @@ WS.builder = (() => {
         WS.drawLessons(host, key => { const b = state.blocks[Number(key.slice(1))]; return b && b.type === 'lesson' ? [{ examples: b.examples || [] }] : null; });
       }
       summary(); paintHint(); paintStatus(); paintPreview(); paintOnline();
-      const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main');
+      const pal = host.querySelector('.wb-pal'), main = host.querySelector('.wb-main'), addBodyEl = host.querySelector('.wb-add-modal-body');
       if (pal && keep.pal) pal.scrollTop = keep.pal;
       if (main && keep.main) main.scrollTop = keep.main;
+      if (addBodyEl && keep.addBody) addBodyEl.scrollTop = keep.addBody;
       paintHere();
     }
     // Position indicator: the parts-list row for whatever is at the top of the worksheet as you scroll it. In the
@@ -951,8 +966,8 @@ WS.builder = (() => {
       if (a === 'online-reroll') { pvSeed++; paintOnline(); return; }
       if (a === 'online-fix') { const r = ready(); if (r.error) revealError(r); else { viewMode = 'edit'; render(); } return; }
       if (a === 'sel') { sel = i; viewMode = 'edit'; render(); return; }
-      if (a === 'toggle-add') { addOpen = true; addedN = 0; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); host.querySelector('.wb-add-overlay [data-pal-q]')?.focus(); return; }
-      if (a === 'close-add') { addOpen = false; render(); return; }
+      if (a === 'toggle-add') { addOpen = true; addedN = 0; addedMap = {}; addTab = t.dataset.tab === 'st' ? 'st' : 'q'; render(); host.querySelector('.wb-add-overlay [data-pal-q]')?.focus(); return; }
+      if (a === 'close-add') { addOpen = false; addedN = 0; addedMap = {}; render(); return; }
       if (a === 'sv-open') { savingId = state.blocks[i].id; render(); host.querySelector(`[data-svf="${i}"], [data-svn="${i}"]:not([hidden])`)?.focus(); return; }
       if (WS.saved && WS.saved.act(a, t, host, {
         block: k => state.blocks[k], add: q => addBlock(q), msg, render, cancel: () => { savingId = null; },
@@ -983,14 +998,15 @@ WS.builder = (() => {
       if (a === 'starter') {
         const st = WS.starters && WS.starters.sheet(t.dataset.k);
         if (!st) return;
-        // A blank worksheet becomes the starter (its title and settings too). Otherwise the starter's lessons and
-        // questions go on the end of this worksheet, so teachers can stack several starters into one.
-        // Either way the catalog stays open on this tab (like adding question sets), so more starters can be stacked;
-        // Done closes it.
+        const stKey = 'st:' + t.dataset.k;
+        const body = host.querySelector('.wb-add-modal-body'), top = body ? body.scrollTop : 0, openDet = [...host.querySelectorAll('.wb-add-modal-body details')].map(d => d.open);
         if (isEmpty(state)) {
           switchTo(draftId, fromSheet(st.sheet, st.title, st.settings), false);
-          addOpen = true; addTab = 'st'; addedN = 1;
-          edited(); render(); msg(`Opened the starter "${st.title}". Add another starter to stack it underneath, or change anything you like, then Assign.`); return;
+          addOpen = true; addTab = 'st'; addedN = 1; addedMap = { [stKey]: 1 };
+          edited(); render();
+          const now = host.querySelector('.wb-add-modal-body');
+          if (now) { now.querySelectorAll('details').forEach((d, idx) => { d.open = !!openDet[idx]; }); now.scrollTop = top; }
+          msg(`Opened the starter "${st.title}". Add another starter to stack it underneath, or change anything you like, then Assign.`); return;
         }
         const add = fromSheet(st.sheet, st.title, st.settings).blocks;
         if (state.blocks.length + add.length > MAX_PARTS) { msg(`A worksheet can have up to ${MAX_PARTS} parts, and "${st.title}" would make ${state.blocks.length + add.length}. Remove some parts first, or start a new worksheet for it.`); return; }
@@ -998,14 +1014,16 @@ WS.builder = (() => {
         lastDeleted = null;
         add.forEach(b => { b.id = 'b' + (++state.n); state.blocks.push(b); });
         sel = first; viewMode = 'edit';
-        if (addOpen) addedN++;
+        if (addOpen) { addedN++; addedMap[stKey] = (addedMap[stKey] || 0) + 1; }
         edited(); render();
+        const now = host.querySelector('.wb-add-modal-body');
+        if (addOpen && now) { now.querySelectorAll('details').forEach((d, idx) => { d.open = !!openDet[idx]; }); now.scrollTop = top; }
         if (!addOpen) host.querySelector(`.wb-card[data-i="${first}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         msg(`Added "${st.title}" to the end of this worksheet (${add.length} part${add.length === 1 ? '' : 's'}).`); return;
       }
-      if (a === 'add') addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) }, addOpen);
-      else if (a === 'add-own') addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' }, addOpen);
-      else if (a === 'add-lesson') addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, addOpen);
+      if (a === 'add') { if (addOpen) addedMap['q:' + t.dataset.gen] = (addedMap['q:' + t.dataset.gen] || 0) + 1; addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) }, addOpen); }
+      else if (a === 'add-own') { if (addOpen) addedMap.own = (addedMap.own || 0) + 1; addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' }, addOpen); }
+      else if (a === 'add-lesson') { if (addOpen) addedMap.lesson = (addedMap.lesson || 0) + 1; addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, addOpen); }
       else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); edited(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
       else if (a === 'del-ex') { lastContent = lessonChange([{ id: state.blocks[i].id, drop: [j] }]); lastDeleted = null; afterContent('Picture removed.', true); }
       else if (a === 'undo-content' && lastContent) {

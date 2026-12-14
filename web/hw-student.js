@@ -130,7 +130,7 @@ function hwMidiLabel(midi) {
 function hwSightPitchInfo(st) {
   const o = st?.solfege || {};
   const firstDeg = st?.ex?.solfege?.pitches?.[0] ?? st?.ex?.solfege?.parts?.[0]?.pitches?.[0] ?? 0;
-  const shift = typeof grVoiceShift === 'function' ? grVoiceShift(st) : 0;
+  const shift = (typeof grVoiceShift === 'function' ? grVoiceShift(st) : 0) + (Number(o.trans) || 0);
   const sp = d => srSpell(o.key || 'C', o.scale || 'major', d, o.clef || 'treble');
   const start = sp(firstDeg);
   const startMidi = start.midi + shift;
@@ -667,8 +667,12 @@ const HW_STATE = {
   srStudyTimer: null,
   srStudying: false,
   srTrueSubmitted: null,
+  srRhythmInput: 'tap',
   srState: null,
   srHost: null,
+  curriculumUnit: null,
+  curriculumPart: '',
+  curriculumAdapted: null,
   // Score Practice assignment config
   spFileId: null,
   spState: null,
@@ -1519,16 +1523,30 @@ function hwRenderAssignmentList() {
     }
   }
 
+  function hwAssignmentVisibleForStudent(a, studentPart, hasWork) {
+    const tg = a?.targetGroup || a?.config?.targetGroup || 'all';
+    const part = String(studentPart || '').trim();
+    if (tg === 'all' || hasWork || !part) return true;
+    const isPerc = typeof CURRICULUM !== 'undefined'
+      ? CURRICULUM.matchBandPart(part).kind === 'perc'
+      : /perc|snare|drum|battery|timpani|pad/i.test(part);
+    if (tg === 'percussion') return isPerc;
+    if (tg === 'winds') return !isPerc;
+    return true;
+  }
+
   // One card per assignment, to-do first (soonest due first), done last. Only the next one due gets the
   // bright button, so "what do I do now?" is answered at a glance.
+  const studentPart = HW_STATE.session?.student?.part || '';
   const rows = HW_STATE.assignments.map((a, i) => {
     const best = a.bestSubmission || a.latestSubmission;
     const usedCount = Math.max(Number(a.attemptsUsed || 0), localSubmittedByAsgn.get(a.id) || 0);
     const remaining = a.maxAttempts != null ? Math.max(0, Number(a.maxAttempts) - usedCount) : a.attemptsRemaining;
     const exhausted = remaining != null && remaining <= 0;
     const queued = queuedByAsgn.has(a.id);
-    return { a, i, best, usedCount, remaining, exhausted, queued, done: !!best || queued || exhausted };
-  });
+    const hasWork = !!best || queued || exhausted || usedCount > 0;
+    return { a, i, best, usedCount, remaining, exhausted, queued, done: !!best || queued || exhausted, hasWork };
+  }).filter(r => hwAssignmentVisibleForStudent(r.a, studentPart, r.hasWork));
   const dueKey = r => (r.a.dueAt ? Number(r.a.dueAt) : Infinity);
   rows.sort((x, y) => (x.done - y.done) || (dueKey(x) - dueKey(y)) || (x.i - y.i));
   const nextId = rows.find(r => !r.done)?.a.id;
@@ -1612,6 +1630,8 @@ function hwOpenPracticeIframe(title, frameId, src, allow, activityTool = '') {
   document.getElementById('gr-card')?.remove();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.practiceTrackId = null;
   HW_STATE.latestTakeId = null;
   HW_STATE.tab = 'sight';
@@ -1639,6 +1659,8 @@ function hwOpenSolfegeRocket() {
   document.getElementById('gr-card')?.remove();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.practiceTrackId = null;
   HW_STATE.latestTakeId = null;
   HW_STATE.tab = 'sight';
@@ -1664,6 +1686,8 @@ function hwOpenRhythmRush() {
   document.getElementById('gr-card')?.remove();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.practiceTrackId = null;
   HW_STATE.latestTakeId = null;
   HW_STATE.tab = 'sight';
@@ -1725,6 +1749,8 @@ async function hwOpenPracticeTracks() {
   document.getElementById('gr-card')?.remove();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.practiceTrackId = null;
   HW_STATE.latestTakeId = null;
   HW_STATE.tab = 'score';
@@ -1796,13 +1822,15 @@ async function hwOpenPracticeTrack(trackId) {
   }
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.practiceTrackId = trackId;
   HW_STATE.scoreLoadError = '';
   HW_STATE.latestTakeId = null;
   HW_STATE.tab = 'score';
   HW_STATE.spFileId = fid;
   HW_STATE.spGradeMode = 'mic';
-  HW_STATE.spState = { fileId: fid, name: t.title, gradeMode: 'mic', layout: 'v', focus: null };
+  HW_STATE.spState = { fileId: fid, name: t.title, gradeMode: 'mic', gradePlayhead: 'measure', layout: 'v', focus: null };
   // practice always grades at Standard
   S.settings.gradeStrictRhythm = 25; S.settings.gradeStrictPitch = 25; S.settings.gradeStrictness = 25;
   const takesCard = $('#hw-takes-card'); if (takesCard) takesCard.hidden = true;
@@ -1828,10 +1856,13 @@ async function hwOpenFreePractice(kind) {
   hwCleanupMediaAndMic();
   HW_STATE.freePractice = true;
   HW_STATE.activeAssignment = null;
+  HW_STATE.curriculumUnit = null;
+  HW_STATE.curriculumAdapted = null;
   HW_STATE.activeSubmissions = [];
   HW_STATE.activeAttemptStart = null;
   HW_STATE.latestTakeId = null;
   HW_STATE.srTrueMode = false;
+  HW_STATE.srRhythmInput = 'tap';
   HW_STATE.tab = 'sight';
   const base = srDefaults();
   const srKeys = HW_PROGRESS.keys.sight_reading, sid = hwFreeSrSid();
@@ -1841,6 +1872,7 @@ async function hwOpenFreePractice(kind) {
     ...base, ...(saved || {}),
     rhythm: { ...base.rhythm, ...(saved?.rhythm || {}) },
     solfege: { ...base.solfege, ...(saved?.solfege || {}) },
+    gradePlayhead: ['measure', 'beat', 'off'].includes(saved?.gradePlayhead) ? saved.gradePlayhead : 'measure',
     ex: {}, settingsOpen: false,
   };
   if (st.mode !== 'rhythm' && st.mode !== 'solfege') st.mode = kind === 'solfege' ? 'solfege' : 'rhythm';
@@ -1863,6 +1895,17 @@ function hwMountFreeSight() {
   body.classList.remove('hw-student-view', 'hw-teacher-mode');
   body.classList.add('hw-free');
   body.innerHTML = `<div class="hw-card"><div class="hw-stage hw-free-stage"><div class="sr-host" id="hw-sr-host"></div></div></div>`;
+  const curPartSel = $('#hw-cur-part');
+  if (curPartSel) {
+    curPartSel.onchange = () => {
+      const val = curPartSel.value;
+      const storeKey = HW_STATE.curriculumUnit?.kind === 'choir' ? 'rehearsal-choir-part' : 'rehearsal-band-inst';
+      try { localStorage.setItem(storeKey, val); } catch { }
+      hwApplyCurriculumPart(val);
+      hwMountSightRunner();
+    };
+  }
+
   const host = $('#hw-sr-host');
   HW_STATE.srHost = host;
   window.__spaceTarget = 'sr';
@@ -1958,6 +2001,36 @@ function hwFixSrEx(ex) {
   return ex;
 }
 
+function hwApplyCurriculumPart(partName) {
+  const unit = HW_STATE.curriculumUnit;
+  const st = HW_STATE.srState;
+  if (!unit || !st || typeof CURRICULUM === 'undefined') return null;
+  const adapted = CURRICULUM.adaptForStudent(unit, partName);
+  if (!adapted) return null;
+  HW_STATE.curriculumPart = adapted.partId;
+  HW_STATE.curriculumAdapted = adapted;
+  const p = adapted.srPatch || {};
+  if (p.mode === 'rhythm') {
+    st.mode = 'rhythm';
+    st.show = false;
+    st.showCounts = p.showCounts !== false;
+    st.solRhythm = false;
+    HW_STATE.srRhythmInput = p.rhythmInput === 'mic' ? 'mic' : 'tap';
+    st.rhythm = { ...(st.rhythm || {}), ...(p.rhythm || {}) };
+    st.ex = p.ex ? JSON.parse(JSON.stringify(p.ex)) : {};
+  } else if (p.mode === 'solfege') {
+    const prevMode = st.mode;
+    st.mode = 'solfege';
+    st.show = !!p.show;
+    st.showCounts = !!p.showCounts;
+    st.solRhythm = false;
+    HW_STATE.srRhythmInput = 'tap';
+    st.solfege = { ...(st.solfege || {}), ...(p.solfege || {}) };
+    if (prevMode !== 'solfege') st.ex = {};
+  }
+  return adapted;
+}
+
 async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) {
   // Every homework view can show Sight Reading or Score Practice (tabs, teacher options), so load it first.
   if (!(await hwNeedNotation())) return;
@@ -1993,8 +2066,22 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
       HW_STATE.srState.ex = {};
     }
     HW_STATE.srTrueMode = a.mode === 'true_sight_read';
+    HW_STATE.srRhythmInput = cfg.rhythmInput || incomingSr.rhythmInput || (incomingSr.rhythm?.pattern ? 'mic' : 'tap');
     HW_STATE.srStudySec = Number(cfg.studySeconds || 30);
+    const gp = cfg.gradePlayhead || HW_STATE.srState.gradePlayhead;
+    HW_STATE.srState.gradePlayhead = ['measure', 'beat', 'off'].includes(gp) ? gp : (HW_STATE.srTrueMode ? 'off' : 'measure');
+    HW_STATE.curriculumUnit = cfg.curriculumUnit ? JSON.parse(JSON.stringify(cfg.curriculumUnit)) : null;
+    HW_STATE.curriculumAdapted = null;
+    if (HW_STATE.curriculumUnit && typeof CURRICULUM !== 'undefined') {
+      const storeKey = HW_STATE.curriculumUnit.kind === 'choir' ? 'rehearsal-choir-part' : 'rehearsal-band-inst';
+      let savedPart = '';
+      try { savedPart = localStorage.getItem(storeKey) || ''; } catch { }
+      const initPart = HW_STATE.session?.student?.part || savedPart || '';
+      hwApplyCurriculumPart(initPart);
+    }
   } else if (HW_STATE.tab === 'score') {
+    HW_STATE.curriculumUnit = null;
+    HW_STATE.curriculumAdapted = null;
     const cacheKey = HW_STATE.previewMode ? `preview:${a.id}:${HW_STATE.previewToken}` : a.id;
     let fid = HW_STATE.scoreFileIds.get(cacheKey);
     if (!fid) {
@@ -2013,11 +2100,13 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
     HW_STATE.spFileId = fid || null;
     HW_STATE.spGradeMode = cfg.gradeMode || cfg.spState?.gradeMode || 'mic';
     if (HW_STATE.spGradeMode === 'rhythm') HW_STATE.spGradeMode = 'tap';   // older assignments: clapping is tapped now
+    const spGp = cfg.gradePlayhead || cfg.spState?.gradePlayhead;
     HW_STATE.spState = {
       ...(cfg.spState || {}),
       fileId: fid || null,
       name: a.title,
       gradeMode: HW_STATE.spGradeMode,
+      gradePlayhead: ['measure', 'beat', 'off'].includes(spGp) ? spGp : 'measure',
       gradeGuide: false,   // the piano guide plays only after the student ticks "I'm wearing headphones"
       layout: 'v',   // always "Down": a teacher's "Sideways" setting gave students one long line they couldn't scroll down or switch back
     };
@@ -2117,6 +2206,7 @@ function hwSyncTeacherEditsToDemo() {
     a.config = {
       ...(a.config || {}),
       studySeconds: HW_STATE.srStudySec,
+      gradePlayhead: HW_STATE.srState.gradePlayhead || (HW_STATE.srTrueMode ? 'off' : 'measure'),
       countingSystem: S.settings.rhythmSystem || 'numbers',
       strictness: typeof grStrictnessValues === 'function' ? grStrictnessValues() : { rhythm: 25, pitch: 25 },
       srState: JSON.parse(JSON.stringify(HW_STATE.srState)),
@@ -2127,6 +2217,7 @@ function hwSyncTeacherEditsToDemo() {
     a.config = {
       ...(a.config || {}),
       gradeMode: HW_STATE.spGradeMode,
+      gradePlayhead: HW_STATE.spState.gradePlayhead || 'measure',
       countingSystem: S.settings.rhythmSystem || 'numbers',
       strictness: typeof grStrictnessValues === 'function' ? grStrictnessValues() : { rhythm: 25, pitch: 25 },
       spState: JSON.parse(JSON.stringify(HW_STATE.spState)),
@@ -2183,6 +2274,13 @@ function hwRenderTeacherOptions() {
           ${rhySystems.map(([v, l]) => `<option value="${v}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
         </select>
       </label>
+      <label>Graded playhead:
+        <select id="hw-t-srph">
+          <option value="measure" ${(st.gradePlayhead || 'measure') === 'measure' ? 'selected' : ''}>Measure highlight</option>
+          <option value="beat" ${st.gradePlayhead === 'beat' ? 'selected' : ''}>Beat cursor</option>
+          <option value="off" ${st.gradePlayhead === 'off' ? 'selected' : ''}>Off</option>
+        </select>
+      </label>
       <div style="width:100%;padding-top:4px">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(o.tempo || 80) : ''}</div>
       <div class="small muted" style="width:100%">Full Rehearsal Sight Reading toolbar &amp; Settings are open below — configure key, clef, range, leaps, rhythms, presets, or Build your own excerpt, then click <strong>Preview Assignment as Student →</strong>.</div>`;
 
@@ -2213,6 +2311,7 @@ function hwRenderTeacherOptions() {
       hwMountSightRunner();
     };
     $('#hw-t-rhysys').onchange = e => { S.settings.rhythmSystem = e.target.value; save(); hwMountSightRunner(); };
+    $('#hw-t-srph').onchange = e => { st.gradePlayhead = e.target.value; hwMountSightRunner(); };
   } else if (HW_STATE.tab === 'score') {
     const st = HW_STATE.spState || {};
     box.innerHTML = `
@@ -2229,6 +2328,13 @@ function hwRenderTeacherOptions() {
           ${rhySystems.map(([v, l]) => `<option value="${v}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
         </select>
       </label>
+      <label>Graded playhead:
+        <select id="hw-t-spph">
+          <option value="measure" ${(st.gradePlayhead || 'measure') === 'measure' ? 'selected' : ''}>Measure highlight</option>
+          <option value="beat" ${st.gradePlayhead === 'beat' ? 'selected' : ''}>Beat cursor</option>
+          <option value="off" ${st.gradePlayhead === 'off' ? 'selected' : ''}>Off</option>
+        </select>
+      </label>
       <button type="button" class="hw-btn" id="hw-t-sppick">Load .mxl / .musicxml File…</button>
       <button type="button" class="hw-btn" id="hw-t-spsample">Reset to Sample Score</button>
       <div style="width:100%;padding-top:4px">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(st.tempo || 80) : ''}</div>
@@ -2238,6 +2344,7 @@ function hwRenderTeacherOptions() {
     $('#hw-t-spsol').onchange = e => { if (HW_STATE.spState) HW_STATE.spState.solfege = e.target.checked; hwMountScoreRunner(); };
     $('#hw-t-spcnt').onchange = e => { if (HW_STATE.spState) HW_STATE.spState.counts = e.target.checked; hwMountScoreRunner(); };
     $('#hw-t-sprhysys').onchange = e => { S.settings.rhythmSystem = e.target.value; hwMountScoreRunner(); };
+    $('#hw-t-spph').onchange = e => { if (HW_STATE.spState) HW_STATE.spState.gradePlayhead = e.target.value; hwMountScoreRunner(); };
     $('#hw-t-sppick').onclick = async () => {
       const fs = await pickFile('.mxl,.musicxml,.xml', false);
       if (!fs.length) return;
@@ -2305,6 +2412,37 @@ function hwStartSightGradingDirect(host, st, actionBtn, inputMode) {
   grStart(host, hwSightViewState(st), tl, actionBtn, inputMode);
 }
 
+function hwCurriculumReminderHTML(curUnit, adapted, st) {
+  if (!curUnit || !adapted) return '';
+  const bits = [];
+  if (adapted.kind === 'band' && typeof CURRICULUM?.renderFingeringChartHTML === 'function') {
+    const chartHTML = CURRICULUM.renderFingeringChartHTML(adapted, st?.ex?.solfege?.pitches, esc);
+    if (chartHTML) {
+      bits.push(`<div><div class="cur-rem-lbl">Fingering chart — ${esc(adapted.partLabel)} (${esc(CURRICULUM.prettyKey(adapted.writtenKey, adapted.scale || 'major'))}):</div>${chartHTML}</div>`);
+    }
+  } else if (adapted.kind === 'perc') {
+    const levels = typeof PERC_LESSONS?.tempoLevels === 'function' ? PERC_LESSONS.tempoLevels(adapted.percId) : [];
+    const lines = [];
+    if (adapted.sticking) lines.push(`<strong>Sticking:</strong> <span class="cur-rud-stick">${esc(adapted.sticking)}</span> (R = right, L = left, lowercase = grace note)`);
+    if (levels.length) lines.push(`<strong>Tempo goals:</strong> ${levels.map(l => `${esc(l.label)} ${l.bpm} BPM`).join(' · ')}`);
+    lines.push('<strong>Mic tip:</strong> Place your practice pad or snare 1–2 feet from your device mic so strokes register cleanly.');
+    bits.push(`<div class="cur-rem-list">${lines.map(l => `<div>${l}</div>`).join('')}</div>`);
+  } else if (adapted.kind === 'choir') {
+    bits.push(`<div class="cur-rem-list"><div><strong>Voice placement:</strong> ${esc(adapted.badge)}</div></div>`);
+  }
+  const lesson = adapted.lessonKey && typeof WS !== 'undefined' ? WS.LESSONS?.[adapted.lessonKey] : null;
+  if (lesson?.text) {
+    const firstPara = String(lesson.text).split(/\n\s*\n/)[0].trim();
+    if (firstPara) {
+      bits.push(`<div class="cur-rem-lesson"><strong>${esc(lesson.title)}:</strong> ${esc(firstPara)}</div>`);
+    }
+  }
+  if (!bits.length) return '';
+  const sumLabel = adapted.kind === 'band' ? 'Fingering chart &amp; reminder' : 'How to play &amp; quick reminder';
+  const openAttr = adapted.kind === 'band' && curUnit.skill === 'scale' ? 'open' : '';
+  return `<details class="cur-reminder" ${openAttr}><summary>${sumLabel}</summary><div class="cur-reminder-body">${bits.join('')}</div></details>`;
+}
+
 function hwMountSightRunner() {
   hwStopStudyTimer();
   hwSyncRunnerViewClass();
@@ -2318,7 +2456,8 @@ function hwMountSightRunner() {
 
   const effKind = hwSightEffectiveKind(st);
   const isPitch = effKind === 'solfege';
-  const autoInput = isPitch ? 'mic' : 'tap';
+  const useMic = isPitch || HW_STATE.srRhythmInput === 'mic';
+  const autoInput = useMic ? 'mic' : 'tap';
   const trueMode = HW_STATE.srTrueMode && !HW_STATE.teacherOpen;
   const o = st.mode === 'build' ? (st.build || st.solfege) : (st[st.mode] || st.solfege);
   const tempoNow = o.tempo || 80;
@@ -2326,7 +2465,7 @@ function hwMountSightRunner() {
   const pitchInfo = isPitch ? hwSightPitchInfo(st) : null;
   const metaDesc = isPitch
     ? `${(o.key || 'C').replace('b', '♭')} ${o.scale || 'major'} · ${o.clef === 'bass' ? 'Bass' : 'Treble'} clef · ${o.ts || '4/4'} · ${tempoNow} BPM · Microphone (Pitch + Rhythm)`
-    : `Rhythm only · ${o.ts || '4/4'} · ${tempoNow} BPM · Spacebar / Touch Tap`;
+    : `Rhythm only · ${o.ts || '4/4'} · ${tempoNow} BPM · ${useMic ? 'Microphone (Percussion / Audio)' : 'Spacebar / Touch Tap'}`;
   const strictDesc = strictSpec
     ? `Rhythm: ${strictSpec.rhythmLabel} (±${strictSpec.rhythmMs} ms)${isPitch ? ` · Pitch: ${strictSpec.pitchLabel} (±${strictSpec.pitchCents}¢)` : ''}`
     : '';
@@ -2341,13 +2480,17 @@ function hwMountSightRunner() {
     ? 'This class isn\'t taking homework right now.'
     : 'You have used all your tries for this assignment.';
 
+  const stuInstrObj = !HW_STATE.teacherOpen && HW_STATE.curriculumAdapted?.instructions
+    ? { instructions: HW_STATE.curriculumAdapted.instructions }
+    : asgn;
+
   body.innerHTML = `
     <div class="hw-card">
       <div class="hw-card-head">
         ${HW_STATE.teacherOpen ? `<div>
           <h2>Configure Sight-Reading Assignment (All Rehearsal Options)</h2>
           <div class="hw-submeta">${esc(metaDesc)}${strictDesc ? ` · ${esc(strictDesc)}` : ''}</div>
-        </div>` : hwStudentInstr(asgn)}
+        </div>` : hwStudentInstr(stuInstrObj)}
         ${!HW_STATE.teacherOpen ? `<div class="hw-controls">
           <span class="hw-zoom-pill" title="Adjust sheet music size">
             <button type="button" id="hw-sr-zout">−</button>
@@ -2363,7 +2506,7 @@ function hwMountSightRunner() {
         <div class="hw-study-bar" id="hw-study-bar" hidden>
           <div class="hw-study-left">
             <span class="hw-study-timer" id="hw-study-timer">${hwFmtTime(HW_STATE.srStudySec)}</span>
-            <span id="hw-study-msg"><strong>Study quietly.</strong> ${isPitch ? 'Recording starts at 0:00 and turns in by itself.' : 'At 0:00, tap the rhythm with Space. It turns in by itself.'}</span>
+            <span id="hw-study-msg"><strong>Study quietly.</strong> ${useMic ? 'Recording starts at 0:00 and turns in by itself.' : 'At 0:00, tap the rhythm with Space. It turns in by itself.'}</span>
           </div>
           <div class="hw-study-pitches" id="hw-study-pitches">
             ${isPitch ? `
@@ -2373,7 +2516,7 @@ function hwMountSightRunner() {
             ` : `
               <button type="button" class="hw-btn pitch" id="hw-tempo-pulse" title="${tempoNow} beats per minute">Metronome</button>
             `}
-            <button type="button" class="hw-btn danger" id="hw-study-now">${isPitch ? 'Start recording now' : 'Start tapping now'}</button>
+            <button type="button" class="hw-btn danger" id="hw-study-now">${useMic ? 'Start recording now' : 'Start tapping now'}</button>
           </div>
         </div>
       ` : `
@@ -2391,10 +2534,25 @@ function hwMountSightRunner() {
           <div class="hw-student-actions">
             ${lockedByLimit
               ? `<span class="hw-pill score">${esc(exhaustedMsg)}</span>`
-              : `<button type="button" class="hw-btn primary hw-btn-go" id="hw-sr-record">${isPitch ? 'Record' : 'Start tapping'}</button>`}
+              : `<button type="button" class="hw-btn primary hw-btn-go" id="hw-sr-record">${useMic ? 'Record' : 'Start tapping'}</button>`}
           </div>
         </div>
       `) : ''}
+
+      ${HW_STATE.curriculumUnit && HW_STATE.curriculumAdapted && !HW_STATE.teacherOpen && !excerptLocked ? (() => {
+        const isChoir = HW_STATE.curriculumUnit.kind === 'choir';
+        const list = typeof CURRICULUM !== 'undefined' ? (isChoir ? CURRICULUM.choirParts : CURRICULUM.bandParts) : [];
+        return `
+          <div class="cur-student-bar">
+            <span>Adapted for <strong>${esc(HW_STATE.curriculumAdapted.badge)}</strong></span>
+            ${list.length ? `<label>My ${isChoir ? 'voice part' : 'instrument'}
+              <select id="hw-cur-part">
+                ${list.map(it => `<option value="${esc(it.id)}" ${HW_STATE.curriculumPart === it.id ? 'selected' : ''}>${esc(it.label)}</option>`).join('')}
+              </select>
+            </label>` : ''}
+          </div>
+          ${hwCurriculumReminderHTML(HW_STATE.curriculumUnit, HW_STATE.curriculumAdapted, st)}`;
+      })() : ''}
 
       <div class="hw-stage" id="hw-sr-stage">
         <div class="sr-host" id="hw-sr-host"></div>
@@ -2402,7 +2560,7 @@ function hwMountSightRunner() {
           <div class="hw-study-cover" id="hw-study-cover">
             <h3>Sight-read</h3>
             <p>
-              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study, then ${isPitch ? 'recording starts' : 'tap the rhythm'}.
+              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study, then ${useMic ? 'recording starts' : 'tap the rhythm'}.
               ${HW_STATE.previewMode ? '<br><span class="small muted">Preview only — not saved to Gradebook.</span>' : ''}
             </p>
             <button type="button" class="hw-btn primary" id="hw-study-begin" style="padding:11px 20px;font-size:15px">
@@ -2416,6 +2574,17 @@ function hwMountSightRunner() {
         ` : '')}
       </div>
     </div>`;
+
+  const curPartSel = $('#hw-cur-part');
+  if (curPartSel) {
+    curPartSel.onchange = () => {
+      const val = curPartSel.value;
+      const storeKey = HW_STATE.curriculumUnit?.kind === 'choir' ? 'rehearsal-choir-part' : 'rehearsal-band-inst';
+      try { localStorage.setItem(storeKey, val); } catch { }
+      hwApplyCurriculumPart(val);
+      hwMountSightRunner();
+    };
+  }
 
   const host = $('#hw-sr-host');
   HW_STATE.srHost = host;
@@ -2456,22 +2625,22 @@ function hwMountSightRunner() {
   const beginBtn = $('#hw-study-begin');
   if (beginBtn) {
     beginBtn.onclick = async () => {
-      if (isPitch && hwNeedMicSyncGate()) {
+      if (useMic && hwNeedMicSyncGate()) {
         hwOpenSyncModal(true, () => beginBtn.click());
         return;
       }
       beginBtn.disabled = true;
-      beginBtn.textContent = isPitch ? 'Checking your mic…' : 'Loading…';
+      beginBtn.textContent = useMic ? 'Checking your mic…' : 'Loading…';
       try {
         await ac().resume();
-        if (isPitch && typeof grMic === 'function') {
+        if (useMic && typeof grMic === 'function') {
           const mic = await grMic();
           await grMicReady(mic, null);
         }
       } catch (err) {
         beginBtn.disabled = false;
         beginBtn.textContent = 'Show the music';
-        toast(`Microphone required for pitch grading: ${err?.message || 'permission denied'}`);
+        toast(`Microphone required for grading: ${err?.message || 'permission denied'}`);
         return;
       }
 
@@ -2531,8 +2700,8 @@ function hwMountSightRunner() {
         if (barEl) barEl.classList.add('live');
         if (timerEl) timerEl.textContent = 'LIVE';
         if (msgEl) {
-          msgEl.innerHTML = isPitch
-            ? '<strong>Recording.</strong> Sing after the count-in.'
+          msgEl.innerHTML = useMic
+            ? `<strong>Recording.</strong> ${isPitch ? 'Sing' : 'Play'} after the count-in.`
             : '<strong>Tap now.</strong> Press <strong>Space</strong> (or tap the screen) after the count-in.';
         }
         const pWrap = $('#hw-study-pitches');

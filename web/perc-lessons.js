@@ -73,6 +73,18 @@ var PERC_LESSONS = (() => {
       tip: 'A soft drag on the beat, then an accented tap with the other hand on the "&".' },
     { id: 't12', num: 'T12', group: 'Rudiments · Tier 2', title: 'Lesson 25', pat: { rh: ['sse'], stick: 'llRLR rrLRL', acc: '..> ..>' }, tempos: [60, 75, 90],
       tip: 'Drag, tap, then an accented note on the "&". Then start the other hand.' },
+    { id: 'p11', num: 'T13', group: 'Rudiments · Tier 3', title: 'Eleven stroke roll', pat: { rh: ['s4', 's4', 'e2', 'q'], stick: 'RRLLRRLLRRL LLRRLLRRLLR', acc: '..........> ..........>' }, tempos: [60, 75, 90],
+      tip: 'Five doubles into an accented release on beat 4 (PAS #11).' },
+    { id: 'p13', num: 'T14', group: 'Rudiments · Tier 3', title: 'Thirteen stroke roll', pat: { rh: ['s4', 's4', 's4', 'q'], stick: 'RRLLRRLLRRLLR LLRRLLRRLLRRL', acc: '............> ............>' }, tempos: [60, 75, 90],
+      tip: 'Six doubles into an accented release on beat 4 (PAS #12).' },
+    { id: 'p15', num: 'T15', group: 'Rudiments · Tier 3', title: 'Fifteen stroke roll', pat: { rh: ['s4', 's4', 's4', 'sse'], stick: 'RRLLRRLLRRLLRRL LLRRLLRRLLRRLLR', acc: '..............> ..............>' }, tempos: [56, 72, 88],
+      tip: 'Seven doubles into an accented release on the "&" of 4 (PAS #13).' },
+    { id: 'p23', num: 'T16', group: 'Rudiments · Tier 3', title: 'Flamacue', pat: { rh: ['s4', 'q'], stick: 'lRLRLlR rLRLRrL', acc: '.>... .>...' }, tempos: [60, 75, 90],
+      tip: 'Flam on the beat, accent the second sixteenth note ("e"), then end with a flam (PAS #23).' },
+    { id: 'p28', num: 'T17', group: 'Rudiments · Tier 3', title: 'Swiss army triplet', pat: { rh: ['t8'], stick: 'lRRL rLLR', acc: '>.. >..' }, tempos: [60, 80, 100],
+      tip: 'Flam followed by a double on the same hand, then a single tap (PAS #28).' },
+    { id: 'p38', num: 'T18', group: 'Rudiments · Tier 3', title: 'Single ratamacue', pat: { rh: ['t8', 'q'], stick: 'llRLRL rrLRLR', acc: '...> ...>' }, tempos: [56, 72, 88],
+      tip: 'Soft drag into an eighth-note triplet ending on an accented quarter note (PAS #38).' },
   ];
   // rudiments all use these unless a unit says otherwise
   for (const u of UNITS) if (u.pat) Object.assign(u, { pass: 85, strict: STANDARD, measures: 4 }, { ...u });
@@ -139,10 +151,10 @@ var PERC_LESSONS = (() => {
 
   const find = id => UNITS.find(u => u.id === String(id || '').replace(/-\d$/, ''));   // "b3-1" (older Start/Goal/Stretch picks) → b3
 
-  function build(id) {
+  function build(id, tempoOverride) {
     const u = find(id);
     if (!u) return null;
-    const tempo = u.tempos[0];
+    const tempo = tempoOverride != null && Number.isFinite(Number(tempoOverride)) ? Number(tempoOverride) : u.tempos[0];
     const click = u.click !== false;
     const ts = u.ts || '4/4';
     const cells = u.pat ? [...new Set(u.pat.rh.map(k => RH[k].id))].filter(c => typeof SR_SIMPLE === 'undefined' || SR_SIMPLE[c]) : u.cells.slice();
@@ -151,7 +163,7 @@ var PERC_LESSONS = (() => {
       showCounts: true,
       strictness: u.strict,
       title: u.title,
-      instructions: `Play on a practice pad or snare and tap along to record. ${u.pat ? 'Play the sticking printed above each note (R = right hand, L = left hand; small letters are grace notes). ' : ''}${u.tip}${click ? '' : ' The metronome stops after the count-in.'} Goal: ${u.pass}% on your best try.`,
+      instructions: `Play on a practice pad or snare into your microphone to record. ${u.pat ? 'Play the sticking printed above each note (R = right hand, L = left hand; small letters are grace notes). ' : ''}${u.tip}${click ? '' : ' The metronome stops after the count-in.'} Goal: ${u.pass}% on your best try.`,
     };
     if (u.pat) {
       L.rhythm.pattern = { ...u.pat, rh: u.pat.rh.slice() };
@@ -172,5 +184,15 @@ var PERC_LESSONS = (() => {
     }</optgroup>`).join('');
   }
 
-  return { units: UNITS, rhythms: RH, build, pattern, hint, optionsHTML };
+  function tempoLevels(id) {
+    const u = find(id);
+    if (!u) return [];
+    return [
+      { id: 'bronze', label: 'Bronze', bpm: u.tempos[0] },
+      { id: 'silver', label: 'Silver', bpm: u.tempos[1] },
+      { id: 'gold',   label: 'Gold',   bpm: u.tempos[2] },
+    ];
+  }
+
+  return { units: UNITS, rhythms: RH, build, pattern, hint, optionsHTML, tempoLevels };
 })();

@@ -1,0 +1,253 @@
+/* Prebuilt Band, Percussion & Choir Curriculum picker + Student Auto-Adapt banner.
+   Uses existing --e-* / --line / --accent tokens from styles.css and hw.css. */
+
+.cur-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.cur-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cur-unit {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--e-line, #dce2ec);
+  background: var(--e-panel, #fff);
+  color: var(--e-text, #1d2330);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font: inherit;
+}
+.cur-unit:hover {
+  border-color: var(--e-accent, #3b6cf6);
+  background: var(--e-soft, #eef2fe);
+}
+.cur-unit.is-next {
+  border-color: var(--e-accent, #3b6cf6);
+}
+.cur-unit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--e-muted, #6b7385);
+}
+.cur-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--e-soft, #eef2fe);
+  color: var(--e-accent, #3b6cf6);
+}
+.cur-badge.done {
+  background: rgba(34, 197, 94, .14);
+  color: #166534;
+}
+.cur-rud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--e-line, #dce2ec);
+}
+.cur-rud-row:first-child {
+  border-top: none;
+  padding-top: 4px;
+}
+.cur-rud-stick {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--e-accent, #3b6cf6);
+  font-weight: 700;
+}
+.cur-rud-tempos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cur-student-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dce2ec);
+  background: #f8fafd;
+  font-size: 13px;
+  color: var(--text, #182235);
+}
+.cur-student-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted, #5a6578);
+}
+.cur-student-bar select {
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line, #dce2ec);
+  background: var(--e-panel, #fff);
+  color: #182235;
+}
+.cur-adapt-box {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--e-line, #dce2ec);
+  background: var(--e-soft, #eef2fe);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.cur-adapt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cur-adapt-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cur-role-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--e-panel, #fff);
+  border: 1px solid var(--e-line, #cbd5e1);
+  color: var(--e-accent, #3b6cf6);
+  margin-right: 4px;
+}
+.cur-role-tag.is-perc {
+  color: #b45309;
+  border-color: rgba(217, 119, 6, .35);
+}
+.cur-reminder {
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dce2ec);
+  background: var(--e-panel, #fff);
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.cur-reminder summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent, #2b59ff);
+  user-select: none;
+}
+.cur-reminder-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text, #182235);
+}
+.cur-rem-lbl {
+  font-size: 12px;
+  color: var(--muted, #5a6578);
+  margin-bottom: 4px;
+}
+.cur-fing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cur-fing-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line, #dce2ec);
+  background: #f8fafd;
+  font-size: 12px;
+}
+.cur-group-hd {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--e-muted, #6b7385);
+  margin: 12px 0 6px;
+}
+.cur-group-hd:first-of-type {
+  margin-top: 2px;
+}
+.cur-fing-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.cur-fing-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dce2ec);
+  background: #f8fafd;
+  min-width: 112px;
+}
+.cur-fing-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cur-fing-svg svg {
+  max-height: 150px;
+  min-height: 92px;
+  width: auto;
+  display: block;
+}
+.cur-fing-note {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text, #182235);
+}
+.cur-rem-list,
+.cur-rem-lesson {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted, #475569);
+}
+.hwt-part-sel {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+  max-width: 155px;
+  border-radius: 6px;
+  border: 1px solid var(--e-line, #dce2ec);
+  background: var(--e-panel, #fff);
+  color: var(--e-text, #1d2330);
+}
+@media (prefers-color-scheme: dark) {
+  .cur-badge.done {
+    color: #86efac;
+  }
+}

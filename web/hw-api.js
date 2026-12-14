@@ -453,6 +453,7 @@
       srMode: a.config?.srState?.mode === 'build' ? (a.config?.srState?.build?.kind === 'rhythm' ? 'rhythm' : 'solfege')
         : (a.config?.srState?.mode === 'solfege' && a.config?.srState?.solRhythm ? 'rhythm' : (a.config?.srState?.mode || null)),
       gradeMode: a.config?.gradeMode || a.config?.spState?.gradeMode || null,
+      targetGroup: a.config?.targetGroup || 'all',
       dueAt: a.dueAt,
       maxAttempts: a.maxAttempts,
       gradePolicy: a.gradePolicy,

@@ -137,3 +137,37 @@ function IC(v, cls = '') {
 }
 function ICL(v) { return !v || String(v).startsWith('ico:') ? 'default' : String(v); }
 window.IC = IC; window.ICL = ICL; window.ico = ico;
+
+// Shared visual metronome beat indicator inside a scrollable score/staff container (.sp-score or .sr-staff).
+function grUpdateVisualMetro(containerEl, nb, activeBeat, inCount) {
+  if (!containerEl || !nb) return;
+  let wrap = containerEl.querySelector('.gr-metro-wrap');
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.className = 'gr-metro-wrap';
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML = '<div class="gr-metro-vis"></div>';
+    containerEl.appendChild(wrap);
+  }
+  const box = wrap.firstElementChild;
+  if (Number(box.dataset.nb) !== nb) {
+    box.dataset.nb = String(nb);
+    let html = '';
+    for (let i = 1; i <= nb; i++) html += `<span class="gr-metro-dot${i === 1 ? ' is-one' : ''}" data-b="${i}">${i}</span>`;
+    box.innerHTML = html;
+  }
+  box.classList.toggle('in-count', !!inCount);
+  const key = `${activeBeat || 0}|${inCount ? 1 : 0}`;
+  if (box.dataset.cur !== key) {
+    box.dataset.cur = key;
+    for (const d of box.children) {
+      const b = Number(d.dataset.b);
+      const on = b === activeBeat;
+      d.classList.toggle('on', on);
+      d.classList.toggle('accent', on && b === 1);
+    }
+  }
+}
+function grClearVisualMetro(containerEl) {
+  containerEl?.querySelector('.gr-metro-wrap')?.remove();
+}

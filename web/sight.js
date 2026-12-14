@@ -752,7 +752,7 @@ function srDraw(el, st) {
           }
           notes.push(n); group.push({ n, dur, rest });
           allNotes.push({ n, pos, val, dotted: dur.includes('d'), grace: !rest && mk?.g ? String(mk.g).length : 0, text: (showLbl && (!rest || mode === 'rhythm') ? label : '') || (st.showCounts && mode !== 'rhythm' ? srCount(pos, kind, rest, val, c.id, ei) : '') });
-          const tev = { t: tt, len: val, rest: !!rest, midi: info ? info.midi : null, n, part: p, stave, mk: mk || null };
+          const tev = { t: tt, len: val, rest: !!rest, midi: info ? info.midi + (Number(o.trans) || 0) : null, n, part: p, stave, mk: mk || null };
           if (tiedIn) { tev.tiedFrom = true; const h = tieOpen[p].head; h.sound = (h.sound || h.len) + val; tieList.push({ a: tieOpen[p].n, b: n, rowA: tieOpen[p].row, rowB: row }); }
           timeline.push(tev);
           // this note is held into the next one: remember it (a chain of ties keeps the first note as the sound)
@@ -1267,6 +1267,9 @@ function srHeard0(c) {
 }
 function srHidePlayhead(host) {
   host.querySelector('.sr-ph')?.remove();
+  host.querySelector('.sr-mhl')?.remove();
+  if (typeof grClearVisualMetro === 'function') grClearVisualMetro(host.querySelector('.sr-staff'));
+  else host.querySelector('.gr-metro-wrap')?.remove();
   host.querySelector('.sr-count')?.remove();
   host.querySelectorAll('.sr-cur').forEach(e => e.classList.remove('sr-cur'));
 }
@@ -1291,10 +1294,23 @@ function srAnimate(host, st, getTimeline, clock) {
       let bar = staff.querySelector('.sr-ph');
       if (!bar) { bar = document.createElement('div'); bar.className = 'sr-ph'; staff.appendChild(bar); lastEl = null; }
       const nowT = clock.heard ? clock.heard() : srHeard();
+      const tq = clock.pos(nowT);                     // quarter-notes since bar 1
+      if (clock.noNoteLight && typeof grUpdateVisualMetro === 'function' && clock.beats) {
+        const inCnt = !!(clock.countBeats && tq < (clock.start || 0));
+        let bNum = 0;
+        if (inCnt) {
+          const bi = Math.max(0, Math.floor((tq - (clock.start || 0) + clock.countLen) / clock.beatQ + 1e-6));
+          bNum = (bi % clock.beats) + 1;
+        } else if (tq >= (clock.start || 0)) {
+          const bi = Math.max(0, Math.floor((tq - (clock.start || 0)) / clock.beatQ + 1e-6));
+          bNum = (bi % clock.beats) + 1;
+        }
+        grUpdateVisualMetro(staff, clock.beats, bNum, inCnt);
+      }
       let cnt = staff.querySelector('.sr-count');
-      if (clock.countBeats && clock.pos(nowT) < (clock.start || 0)) {
+      if (clock.countBeats && tq < (clock.start || 0)) {
         if (!cnt) { cnt = document.createElement('div'); cnt.className = 'sr-count'; staff.appendChild(cnt); }
-        const bi = Math.max(0, Math.floor((clock.pos(nowT) - (clock.start || 0) + clock.countLen) / clock.beatQ + 1e-6));
+        const bi = Math.max(0, Math.floor((tq - (clock.start || 0) + clock.countLen) / clock.beatQ + 1e-6));
         const txt = String((bi % clock.beats) + 1);
         if (cnt.dataset.n !== txt) {
           cnt.dataset.n = txt;
@@ -1306,13 +1322,39 @@ function srAnimate(host, st, getTimeline, clock) {
           cnt.classList.toggle('one', txt === '1'); cnt.classList.remove('hit'); void cnt.offsetWidth; cnt.classList.add('hit');
         }
       } else if (cnt) cnt.remove();
-      const mode = st.playhead ?? 'beat';
-      if (mode === 'off') { bar.style.display = 'none'; staff.querySelectorAll('.sr-cur').forEach(e => e.classList.remove('sr-cur')); lastEl = null; return true; }
+      const mode = clock.noNoteLight ? (st.gradePlayhead ?? 'off') : (st.playhead ?? 'beat');
+      if (mode === 'off') {
+        bar.style.display = 'none';
+        const mhl0 = staff.querySelector('.sr-mhl'); if (mhl0) mhl0.style.display = 'none';
+        staff.querySelectorAll('.sr-cur').forEach(e => e.classList.remove('sr-cur'));
+        lastEl = null;
+        return true;
+      }
       bar.classList.toggle('glide', mode === 'notes');
       const sr = svg.getBoundingClientRect(), fr = staff.getBoundingClientRect();
       if (!sr.width || !geo.W) return true;
       const k = sr.width / geo.W, ox = sr.left - fr.left + staff.scrollLeft, oy = sr.top - fr.top + staff.scrollTop;
-      const tq = clock.pos(nowT);                     // quarter-notes since bar 1
+      if (mode === 'measure') {
+        bar.style.display = 'none';
+        const inCnt = tq < (clock.start || 0);
+        const m = inCnt
+          ? (geo.measures[clock.fromM || 0] || geo.measures[0])
+          : (geo.measures.find(mm => tq >= mm.t0 && tq < mm.t1) || geo.measures[geo.measures.length - 1]);
+        let mhl = staff.querySelector('.sr-mhl');
+        if (!mhl) { mhl = document.createElement('div'); mhl.className = 'sr-mhl'; staff.appendChild(mhl); }
+        const mx0 = m.x0 ?? m.knots[0]?.[1] ?? 0, mx1 = m.x1 ?? m.knots[m.knots.length - 1]?.[1] ?? mx0;
+        mhl.style.display = 'block';
+        mhl.classList.toggle('in-count', inCnt);
+        mhl.style.left = (ox + mx0 * k) + 'px';
+        mhl.style.top = (oy + (m.y0 + 10) * k) + 'px';
+        mhl.style.width = Math.max(16, (mx1 - mx0) * k) + 'px';
+        mhl.style.height = Math.max(24, (m.y1 - m.y0 - 20) * k) + 'px';
+        staff.querySelectorAll('.sr-cur').forEach(e => e.classList.remove('sr-cur'));
+        lastEl = null;
+        return true;
+      } else {
+        const mhl = staff.querySelector('.sr-mhl'); if (mhl) mhl.style.display = 'none';
+      }
       if (!bar.firstChild) bar.innerHTML = '<i class="seg top"></i><i class="seg bot"></i>';
       // Steady playhead: one short mark above and one below, outside the staff and clear of every
       // note in the example, so it never moves up and down (it only travels left to right).
@@ -1358,30 +1400,32 @@ function srAnimate(host, st, getTimeline, clock) {
         bt.style.top = (b - y0) * k + 'px';
         bt.style.height = len * k + 'px';
       };
-      if (tq < (clock.start || 0)) {                                                 // count-in: wait at the first note, breathing
-        const m0 = geo.measures[clock.fromM || 0] || geo.measures[0], k0 = m0.knots[0]; bar.classList.add('pulse'); place(m0, k0[1], k0[2], k0[3]);
-        return true;
+      if (mode !== 'measure') {
+        if (tq < (clock.start || 0)) {                                                 // count-in: wait at the first note, breathing
+          const m0 = geo.measures[clock.fromM || 0] || geo.measures[0], k0 = m0.knots[0]; bar.classList.add('pulse'); place(m0, k0[1], k0[2], k0[3]);
+          return true;
+        }
+        bar.classList.remove('pulse');
+        const m = geo.measures.find(mm => tq >= mm.t0 && tq < mm.t1) || geo.measures[geo.measures.length - 1];
+        let x, top, bot;
+        if (mode === 'notes') {
+          let j = 0; while (j < m.knots.length - 2 && tq >= m.knots[j + 1][0] - 1e-6) j++;
+          const kn0 = m.knots[j];                                         // the newest note start in any part
+          x = kn0[1]; top = kn0[2]; bot = kn0[3];                         // glides (CSS) onto each note
+        } else {
+          let i = 0; while (i < m.knots.length - 2 && tq >= m.knots[i + 1][0]) i++;
+          const [ta, xa] = m.knots[i], [tb, xb] = m.knots[i + 1] || m.knots[i];
+          const dt = tb - ta;
+          if (dt > 1e-6) {
+            const f = Math.max(0, Math.min(1, (tq - ta) / dt)), f2 = f * f, f3 = f2 * f;
+            const ma = m.slopes ? m.slopes[i] : (xb - xa) / dt, mb = m.slopes ? m.slopes[i + 1] : (xb - xa) / dt;
+            x = (2 * f3 - 3 * f2 + 1) * xa + (f3 - 2 * f2 + f) * dt * ma + (-2 * f3 + 3 * f2) * xb + (f3 - f2) * dt * mb;
+          } else x = xa;
+          const beat = Math.floor(tq / clock.beatQ + 1e-6);
+          if (beat !== lastBeat) { lastBeat = beat; bar.classList.remove('beat'); void bar.offsetWidth; bar.classList.add('beat'); }
+        }
+        place(m, x, top, bot);
       }
-      bar.classList.remove('pulse');
-      const m = geo.measures.find(mm => tq >= mm.t0 && tq < mm.t1) || geo.measures[geo.measures.length - 1];
-      let x, top, bot;
-      if (mode === 'notes') {
-        let j = 0; while (j < m.knots.length - 2 && tq >= m.knots[j + 1][0] - 1e-6) j++;
-        const kn0 = m.knots[j];                                         // the newest note start in any part
-        x = kn0[1]; top = kn0[2]; bot = kn0[3];                         // glides (CSS) onto each note
-      } else {
-        let i = 0; while (i < m.knots.length - 2 && tq >= m.knots[i + 1][0]) i++;
-        const [ta, xa] = m.knots[i], [tb, xb] = m.knots[i + 1] || m.knots[i];
-        const dt = tb - ta;
-        if (dt > 1e-6) {
-          const f = Math.max(0, Math.min(1, (tq - ta) / dt)), f2 = f * f, f3 = f2 * f;
-          const ma = m.slopes ? m.slopes[i] : (xb - xa) / dt, mb = m.slopes ? m.slopes[i + 1] : (xb - xa) / dt;
-          x = (2 * f3 - 3 * f2 + 1) * xa + (f3 - 2 * f2 + f) * dt * ma + (-2 * f3 + 3 * f2) * xb + (f3 - f2) * dt * mb;
-        } else x = xa;
-        const beat = Math.floor(tq / clock.beatQ + 1e-6);
-        if (beat !== lastBeat) { lastBeat = beat; bar.classList.remove('beat'); void bar.offsetWidth; bar.classList.add('beat'); }
-      }
-      place(m, x, top, bot);
       if (clock.noNoteLight) return true;
       // each note lights up as it sounds, with a soft ring on the notehead
       if (prevTq == null || tq < prevTq - 0.05) prevTq = Math.min(tq, clock.start || 0) - 0.05;   // first frame (include first note!), or a jump back
@@ -2209,7 +2253,7 @@ function mountSight(host, st, onChange) {
       ${st.mode === 'rhythm' ? '' : `<button data-sr="rhyonly" class="${kindNow === 'rhythm' ? 'on' : ''}" title="Show and play just the rhythm (one line)">Rhythm only</button>`}
       <span class="tb-div" aria-hidden="true"></span>
       <span class="tb-lbl">Playhead</span>
-      <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, jumps from note to note, or is off. Click to switch.">${srTog(['<b>Beat</b>', '<b>Note</b>', '<b>Off</b>'], ({ beat: 0, notes: 1 })[st.playhead] ?? 2)}</button>
+      <button data-sr="playhead" class="sr-phbtn ${st.playhead && st.playhead !== 'off' ? 'on' : ''}" title="Playhead: moves with the beat, highlights the measure, jumps from note to note, or is off. Click to switch.">${srTog(['<b>Beat</b>', '<b>Measure</b>', '<b>Note</b>', '<b>Off</b>'], ({ beat: 0, measure: 1, notes: 2 })[st.playhead] ?? 3)}</button>
       <span class="sr-zoom-grp"><span class="tb-lbl">Zoom</span><span class="sr-zoom" title="Make the music bigger or smaller (${zoomPct}%) — pinch on trackpad or click % to reset"><button data-sr="zoom" data-d="-1" title="Smaller" ${(st.zoom || 1) <= 0.5 ? 'disabled' : ''}>${IC('ico:minus')}</button><button type="button" class="tb-zpct" data-sr="zoom-reset" title="Reset zoom to 100%">${zoomPct}%</button><button data-sr="zoom" data-d="1" title="Bigger" ${(st.zoom || 1) >= 2.5 ? 'disabled' : ''}>${IC('ico:plus')}</button></span>${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sr-fs-btn" data-sr="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}</span>`;
   };
   const syncSettingsInPlace = () => {
@@ -2462,12 +2506,11 @@ function mountSight(host, st, onChange) {
   const closeGradeMenu = () => { host.querySelector('.sr-grmenu')?.remove(); document.removeEventListener('pointerdown', host.__grMenuAway, true); };
   const openGradeMenu = btn => {
     closeGradeMenu();
-    // rhythm only is always tapped: clapping into the mic was too unreliable to grade
     const sing = srCanSing();
     const last = sing ? ((typeof S !== 'undefined' && S.settings?.gradeInput) || 'mic') : 'tap';
     const r = btn.getBoundingClientRect(), m = document.createElement('div');
     m.className = 'sr-grmenu';
-    m.innerHTML = `${sing ? `<button data-sr="gradego" data-v="mic" class="${last === 'mic' ? 'last' : ''}">${IC('ico:mic')}<span><b>Microphone</b><small>Sing it: rhythm and pitch</small></span></button>` : ''}
+    m.innerHTML = `<button data-sr="gradego" data-v="mic" class="${last === 'mic' ? 'last' : ''}">${IC('ico:mic')}<span><b>${sing ? 'Microphone' : 'Microphone (Percussion)'}</b><small>${sing ? 'Sing it: rhythm and pitch' : 'Play pad, snare, or drum: rhythm only'}</small></span></button>
       <button data-sr="gradego" data-v="tap" class="${last === 'tap' ? 'last' : ''}">${IC('ico:keyboard')}<span><b>Tap rhythm (Space / Touch)</b><small>Tap each note: rhythm only, no mic needed</small></span></button>
       ${typeof openAvCal === 'function' ? `<button data-sr="gradecal" class="sr-grm-cal">${IC('ico:settings')}<span><b>Check mic / speaker sync…</b><small>Calibrate if timing feels early or late</small></span></button>` : ''}`;
     Object.assign(m.style, { left: Math.max(8, Math.min(r.left, innerWidth - 268)) + 'px', top: r.bottom + 6 + 'px' });
@@ -2637,14 +2680,14 @@ function mountSight(host, st, onChange) {
       o[f] = Math.max(lim[0], Math.min(lim[1], (Number(o[f]) || 0) + Number(b.dataset.d)));
       if (f === 'measures') { srStop(); regen(); }
     }
-    else if (k === 'playhead') st.playhead = ({ beat: 'notes', notes: 'off', off: 'beat' })[st.playhead ?? 'beat'];   // Beat → Note → Off
+    else if (k === 'playhead') st.playhead = ({ beat: 'measure', measure: 'notes', notes: 'off', off: 'beat' })[st.playhead ?? 'beat'];   // Beat → Measure → Note → Off
     else if (k === 'grrecent') { if (typeof grShowRecent === 'function') grShowRecent(host); return; }
     else if (k === 'grade') {                                   // a take running: this stops and grades it
       if (GR.on || GR.starting) { closeGradeMenu(); grStart(host, V(), timeline, b); return; }
       host.querySelector('.sr-grmenu') ? closeGradeMenu() : openGradeMenu(b); return;
     }
     else if (k === 'gradego') {                                 // what's on screen (the built example, or rhythm only)
-      const v = srCanSing() ? b.dataset.v : 'tap', gb = host.querySelector('[data-sr="grade"]'); closeGradeMenu();
+      const v = b.dataset.v === 'mic' ? 'mic' : 'tap', gb = host.querySelector('[data-sr="grade"]'); closeGradeMenu();
       if (typeof S !== 'undefined' && S.settings && S.settings.gradeInput !== v) { S.settings.gradeInput = v; save(); }
       if (gb) grStart(host, V(), timeline, gb, v); return;
     }

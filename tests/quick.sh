@@ -27,7 +27,9 @@ run_edit_guard=0
 run_grader=0
 run_migrate=0
 run_sight=0
+run_pickup=0
 run_perc=0
+run_curriculum=0
 run_band=0
 run_ws=0
 run_hw=0
@@ -41,7 +43,9 @@ for f in $changed; do
     web/music.js|web/grade.js|tests/grader-*|tests/tap-test.js) run_grader=1 ;;
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
     web/sight.js|tests/sight-test.js) run_sight=1 ;;
+    web/score.js|tests/pickup-test.js) run_pickup=1 ;;
     web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
+    web/curriculum.js|tests/curriculum-test.js) run_curriculum=1 ;;
     web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;
     web/ws-*|tests/ws-*) run_ws=1 ;;
     tools/hw-worker/*|tests/hw-*) run_hw=1 ;;
@@ -66,8 +70,14 @@ fi
 if (( run_sight )); then
   ran_any=1; echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
 fi
+if (( run_pickup )); then
+  ran_any=1; echo "== pickup-test"; "$J" tests/pickup-test.js -- web/score.js pickup-test || exit 1
+fi
 if (( run_perc )); then
   ran_any=1; echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1
+fi
+if (( run_curriculum )); then
+  ran_any=1; echo "== curriculum-test"; "$J" tests/curriculum-test.js -- web/sight.js web/band-fingerings.js web/perc-lessons.js web/curriculum.js curriculum-test || exit 1
 fi
 if (( run_band )); then
   ran_any=1; echo "== band-fingerings-test"; "$J" tests/band-fingerings-test.js -- web/band-fingerings.js band-fingerings-test || exit 1

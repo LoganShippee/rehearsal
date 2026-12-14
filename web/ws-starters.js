@@ -98,12 +98,16 @@ WS.starters = (() => {
 
   // open = the builder's set of open groups, so a redraw keeps them open.
   const fold = s => (WS.fold ? WS.fold(s) : String(s || '').toLowerCase());
-  function listHTML(open, query = '') {
+  function listHTML(open, query = '', addedMap = null) {
     const esc = WS.esc, groups = {}, qStr = fold(query).trim();
     const match = s => !qStr || fold(s.title + ' ' + s.blurb + ' ' + s.group).includes(qStr);
     list().filter(match).forEach(s => (groups[s.group] ||= []).push(s));
     return Object.keys(groups).map(g => `<details class="wb-group" data-grp="st-${esc(g)}"${(open && open.has('st-' + g)) || qStr ? ' open' : ''}><summary>${esc(g)} <span>${groups[g].length}</span></summary>
-      <div class="wb-cat-grid">${groups[g].map(s => `<button type="button" class="wb-add" data-a="starter" data-k="${esc(s.k)}"><b>${esc(s.title)}</b><span>${esc(s.blurb)}</span></button>`).join('')}</div></details>`).join('');
+      <div class="wb-cat-grid">${groups[g].map(s => {
+        const n = addedMap ? (addedMap['st:' + s.k] || 0) : 0;
+        const badge = n ? `<em class="wb-added-pill">✓ Added${n > 1 ? ` ×${n}` : ''}</em>` : '';
+        return `<button type="button" class="wb-add${n ? ' is-added' : ''}" data-a="starter" data-k="${esc(s.k)}"><b>${esc(s.title)} ${badge}</b><span>${esc(s.blurb)}</span></button>`;
+      }).join('')}</div></details>`).join('');
   }
 
   return { list, sheet, listHTML };
