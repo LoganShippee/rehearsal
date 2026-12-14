@@ -31,6 +31,7 @@ const STUDENT_COOLDOWN_FAILS = 5;
 const STUDENT_COOLDOWN_MS = 15 * 60 * 1000;        // 15-min cooldown after 5 fails
 const STUDENT_HARD_LOCK_FAILS = 10;                // Hard lock at 10 fails until regenerated
 const HANDOFF_TTL_MS = 60 * 1000;                  // 60 seconds
+const SESSION_TOUCH_EVERY_MS = 5 * 60 * 1000;      // Avoid a D1 write on every single read/poll
 
 // ---------- Shared teacher upsert (auto-starts 30-day no-card trial on first sign-in)
 // syncOnly (sent by the BROWSER version's sign-in gate, which only backs up settings): the account is created with
@@ -125,15 +126,17 @@ export async function requireTeacher(request, env) {
   const tokenHash = await hashSessionToken(token, env);
   const now = nowMs(env);
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, s.ephemeral, s.expires_at, t.*
+    `SELECT s.id AS session_id, s.ephemeral, s.expires_at, s.last_seen_at AS session_last_seen_at, t.*
      FROM teacher_sessions s
      JOIN teachers t ON t.id = s.teacher_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`
   ).bind(tokenHash, now).first();
   if (!row) return { error: errResponse('Session expired — please sign in again.', 401, 'SESSION_INVALID', request, env) };
 
-  // Lightweight last_seen refresh
-  await env.DB.prepare('UPDATE teacher_sessions SET last_seen_at = ? WHERE id = ?').bind(now, row.session_id).run();
+  // Lightweight last_seen refresh (throttled so polling/reads don't serialize D1 writes)
+  if (now - Number(row.session_last_seen_at || 0) >= SESSION_TOUCH_EVERY_MS) {
+    await env.DB.prepare('UPDATE teacher_sessions SET last_seen_at = ? WHERE id = ?').bind(now, row.session_id).run();
+  }
   return { teacher: row, sessionId: row.session_id, ephemeral: !!row.ephemeral };
 }
 
@@ -143,7 +146,7 @@ export async function requireStudent(request, env) {
   const tokenHash = await hashSessionToken(token, env);
   const now = nowMs(env);
   const row = await env.DB.prepare(
-    `SELECT ss.id AS session_id, ss.auth_method, ss.expires_at,
+    `SELECT ss.id AS session_id, ss.auth_method, ss.expires_at, ss.last_seen_at AS session_last_seen_at,
             st.id AS student_id, st.class_id, st.display_name, st.email, st.part, st.google_sub, st.archived_at AS student_archived,
             c.name AS class_name, c.join_code, c.teacher_id, c.archived_at AS class_archived, c.game_hours
      FROM student_sessions ss
@@ -157,8 +160,11 @@ export async function requireStudent(request, env) {
   }
   // Each visit pushes the expiry 30 days out, so a student who uses homework at least monthly never re-signs in.
   // A session that carries its own length (picked-name sessions, 7 days) renews by that instead.
-  await env.DB.prepare('UPDATE student_sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ? + COALESCE(renew_ms, ?)) WHERE id = ?')
-    .bind(now, now, STUDENT_SESSION_TTL_MS, row.session_id).run();
+  // Throttled to once every 5 minutes so class-wide polling doesn't trigger a D1 write per GET.
+  if (now - Number(row.session_last_seen_at || 0) >= SESSION_TOUCH_EVERY_MS) {
+    await env.DB.prepare('UPDATE student_sessions SET last_seen_at = ?, expires_at = MAX(expires_at, ? + COALESCE(renew_ms, ?)) WHERE id = ?')
+      .bind(now, now, STUDENT_SESSION_TTL_MS, row.session_id).run();
+  }
   return { student: row, sessionId: row.session_id };
 }
 

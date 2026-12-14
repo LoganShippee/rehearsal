@@ -92,7 +92,10 @@ export function generateEmailDigits() {
 }
 
 export function getPepper(env) {
-  return String(env?.SESSION_PEPPER || 'rehearsal-hw-dev-pepper');
+  const secret = String(env?.SESSION_PEPPER || '').trim();
+  if (secret) return secret;
+  if (isDevMode(env)) return 'rehearsal-hw-dev-pepper';
+  throw new Error('SESSION_PEPPER is not configured');
 }
 
 export function getPreviousPeppers(env) {

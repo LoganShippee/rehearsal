@@ -2397,6 +2397,88 @@ async function main() {
     assert(r.status === 409, `a teacher can share up to ${sh.MAX_ACTIVE_SHARES} worksheets at once`);
   }
 
+  // --- Fail-closed SESSION_PEPPER, throttled session last_seen_at, and atomic rate-limit SQL
+  {
+    assertEq(cryptoMod.getPepper({ SESSION_PEPPER: 'abc' }), 'abc', 'getPepper returns configured SESSION_PEPPER');
+    assertEq(cryptoMod.getPepper({ DEV_MODE: 'true' }), 'rehearsal-hw-dev-pepper', 'getPepper allows dev fallback in DEV_MODE');
+    let threw = false;
+    try { cryptoMod.getPepper({}); } catch { threw = true; }
+    assert(threw, 'getPepper throws when SESSION_PEPPER is missing and DEV_MODE is not true');
+
+    const pepper = 'touch-test-pepper';
+    const tok = 'rt_touch_1';
+    const tokHash = await cryptoMod.hashSessionToken(tok, { SESSION_PEPPER: pepper });
+    const stuTok = 'rs_touch_1';
+    const stuTokHash = await cryptoMod.hashSessionToken(stuTok, { SESSION_PEPPER: pepper });
+    let tLastSeen = 1_000_000;
+    let sLastSeen = 1_000_000;
+    let nowVal = 1_060_000; // +1 min (< 5 min)
+    const updates = [];
+    const envTouch = {
+      SESSION_PEPPER: pepper,
+      __now: () => nowVal,
+      DB: {
+        prepare(sql) {
+          const q = sql.replace(/\s+/g, ' ').trim();
+          let p = [];
+          const st = {
+            bind(...a) { p = a; return st; },
+            async first() {
+              if (q.includes('FROM teacher_sessions s JOIN teachers t') && p[0] === tokHash) {
+                return { id: 'tch_1', session_id: 'ts_1', ephemeral: 0, expires_at: nowVal + 1e6, session_last_seen_at: tLastSeen };
+              }
+              if (q.includes('FROM student_sessions ss JOIN students st') && p[0] === stuTokHash) {
+                return { session_id: 'ss_1', auth_method: 'code', expires_at: nowVal + 1e6, session_last_seen_at: sLastSeen, student_id: 'stu_1', class_id: 'cls_1', display_name: 'Pat', student_archived: null, class_archived: null };
+              }
+              return null;
+            },
+            async run() {
+              updates.push(q);
+              if (q.startsWith('UPDATE teacher_sessions')) tLastSeen = p[0];
+              if (q.startsWith('UPDATE student_sessions')) sLastSeen = p[0];
+              return { meta: { changes: 1 } };
+            },
+          };
+          return st;
+        },
+      },
+    };
+    const tReq = new Request('https://hw.example.com/api/classes', { headers: { authorization: `Bearer ${tok}` } });
+    const sReq = new Request('https://hw.example.com/api/student/me', { headers: { authorization: `Bearer ${stuTok}` } });
+    await authMod.requireTeacher(tReq, envTouch);
+    await authMod.requireStudent(sReq, envTouch);
+    assertEq(updates.length, 0, 'Fresh sessions within 5 minutes skip last_seen_at D1 writes');
+
+    nowVal = 1_000_000 + 5 * 60 * 1000; // >= 5 min
+    await authMod.requireTeacher(tReq, envTouch);
+    await authMod.requireStudent(sReq, envTouch);
+    assertEq(updates.length, 2, 'Stale sessions (>= 5 minutes) refresh last_seen_at in D1');
+    assert(updates[0].startsWith('UPDATE teacher_sessions') && updates[1].startsWith('UPDATE student_sessions'), 'Both teacher and student sessions refreshed when stale');
+
+    const rlQueries = [];
+    const envRl = {
+      __now: () => 50_000,
+      DB: {
+        prepare(sql) {
+          const q = sql.replace(/\s+/g, ' ').trim();
+          return {
+            bind(...a) {
+              return {
+                async first() { return null; },
+                async run() { rlQueries.push({ q, a }); return { meta: { changes: 1 } }; },
+              };
+            },
+          };
+        },
+      },
+    };
+    await rateLimitMod.checkRateLimit(envRl, 'k1', 5, 60_000);
+    await rateLimitMod.recordRateFailure(envRl, 'k1', 60_000);
+    assertEq(rlQueries.length, 2, 'rate-limit checkRateLimit and recordRateFailure execute UPSERTs');
+    assert(/ON CONFLICT\(key\) DO UPDATE SET count = CASE WHEN/.test(rlQueries[0].q), 'checkRateLimit uses atomic conditional increment');
+    assert(/ON CONFLICT\(key\) DO UPDATE SET count = CASE WHEN[\s\S]*blocked_until = CASE/.test(rlQueries[1].q), 'recordRateFailure uses atomic conditional increment and block');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

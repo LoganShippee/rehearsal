@@ -33,12 +33,12 @@ export async function checkRateLimit(env, key, maxAttempts, windowMs, { incremen
     const nextCount = count + 1;
     await env.DB.prepare(
       `INSERT INTO rate_limits (key, count, window_start, blocked_until)
-       VALUES (?, ?, ?, NULL)
+       VALUES (?, ?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET
-         count = excluded.count,
-         window_start = excluded.window_start,
+         count = CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.count + 1 ELSE 1 END,
+         window_start = CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.window_start ELSE ? END,
          blocked_until = NULL`
-    ).bind(key, nextCount, windowStart).run();
+    ).bind(key, nextCount, windowStart, null, now, windowMs, now, windowMs, now).run();
     return {
       allowed: true,
       remaining: Math.max(0, maxAttempts - nextCount),
@@ -76,10 +76,22 @@ export async function recordRateFailure(env, key, windowMs, cooldownThreshold = 
     `INSERT INTO rate_limits (key, count, window_start, blocked_until)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET
-       count = excluded.count,
-       window_start = excluded.window_start,
-       blocked_until = excluded.blocked_until`
-  ).bind(key, count, windowStart, blockedUntil).run();
+       count = CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.count + 1 ELSE 1 END,
+       window_start = CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.window_start ELSE ? END,
+       blocked_until = CASE
+         WHEN (CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.count + 1 ELSE 1 END) >= ? THEN ?
+         WHEN (CASE WHEN (? - rate_limits.window_start) < ? THEN rate_limits.count + 1 ELSE 1 END) >= ? THEN ?
+         WHEN (? - rate_limits.window_start) < ? THEN rate_limits.blocked_until
+         ELSE NULL
+       END`
+  ).bind(
+    key, count, windowStart, blockedUntil,
+    now, windowMs,
+    now, windowMs, now,
+    now, windowMs, hardThreshold, now + hardMs,
+    now, windowMs, cooldownThreshold, now + cooldownMs,
+    now, windowMs
+  ).run();
 
   return { count, blockedUntil };
 }
