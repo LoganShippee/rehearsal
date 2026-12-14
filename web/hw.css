@@ -1463,3 +1463,16 @@ body.hw-page .hwb-student { margin-top: 0; padding: 20px; border-radius: 16px; b
   .hw-asgn-card.hw-due-row { flex-wrap: wrap; }
   .hw-due-side { width: 100%; justify-content: space-between; }
 }
+
+/* Practice time goal (hw-practice-goal.js): minutes toward the goal, the track, Record to listen back */
+.hw-goal { margin-bottom: 14px; }
+.hw-goal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.hw-goal-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
+.hw-goal-head b { font-size: 18px; color: var(--text); }
+.hw-goal-paused { color: var(--text); font-weight: 600; }
+.hw-goal-bar { height: 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.hw-goal-fill { height: 100%; width: 0%; background: var(--accent); transition: width .4s ease; }
+.hw-goal-fill.met { background: #22c55e; }
+.hw-goal-rec { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.hw-goal-rec audio, .hw-goal-track audio { width: 100%; max-width: 520px; }
+.hw-goal-track { display: flex; flex-direction: column; gap: 10px; }

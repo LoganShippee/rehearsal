@@ -469,6 +469,7 @@
         pitchPct: latest.pitchPct,
         submittedAt: latest.submittedAt,
         audioSaved: !!latest.audioSaved,
+        ...(latest.goalSec ? { practicedSec: Number(latest.practicedSec || 0), goalSec: Number(latest.goalSec) } : {}),
       } : null,
       bestSubmission: effective ? {
         id: effective.id,
@@ -478,7 +479,9 @@
         pitchPct: effective.pitchPct,
         submittedAt: effective.submittedAt,
         audioSaved: !!effective.audioSaved,
+        ...(effective.goalSec ? { practicedSec: Number(effective.practicedSec || 0), goalSec: Number(effective.goalSec) } : {}),
       } : null,
+      practiceGoal: a.config?.practiceGoal || null,
     };
   }
 
@@ -565,6 +568,16 @@
       blob: new Blob([xml], { type: 'application/xml' }),
       filename: fallbackFilename || 'Sample Vocal Check-In.musicxml',
     };
+  }
+
+  // Local Preview has no uploaded recordings, so a recording practice track plays a short, quiet
+  // A-then-E tone instead (made with the take recorder's own WAV encoder).
+  function demoToneWav() {
+    const sr = 16000, pcm = new Float32Array(sr * 6);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = 0.15 * Math.sin(2 * Math.PI * (i < sr * 3 ? 440 : 659.25) * i / sr);
+    return typeof hwDownsampleTo16kWav === 'function'
+      ? hwDownsampleTo16kWav([pcm], sr)
+      : new Blob([], { type: 'audio/wav' });
   }
 
   // Roster-pick join demo (hw-demo-join.js): hands it the demo database and the helpers it needs.
@@ -924,6 +937,8 @@
           responseType: 'blob',
         });
       }
+      const track = (loadDemoDb().practiceTracks || []).find(t => t.id === trackId);
+      if (track?.kind === 'audio') return { ok: true, blob: demoToneWav(), filename: track.scoreFilename || 'Practice track.wav' };
       return demoScoreBlobFallback(null);
     },
 
@@ -1195,9 +1210,9 @@
     async logPracticeGoalProgress(assignmentId, deltaSec) {
       const sec = Math.max(0, Math.min(180, Math.round(Number(deltaSec || 0))));
       if (!isDemoMode()) {
-        return apiFetch(`/api/student/assignments/${encodeURIComponent(assignmentId)}/practice-progress`, {
+        return liveFetch(`/api/student/assignments/${encodeURIComponent(assignmentId)}/practice-progress`, {
           method: 'POST',
-          body: { deltaSec: sec },
+          json: { deltaSec: sec },
         });
       }
       const db = loadDemoDb();

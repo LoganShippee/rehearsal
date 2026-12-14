@@ -36,6 +36,7 @@
   function resetMicReady() { try { sessionStorage.removeItem('rehearsal-hw-mic-ready'); sessionStorage.removeItem('rehearsal-hw-headphones'); } catch { } }
   function needsMic(it) {
     if (!it || it.kind === 'ws') return false;
+    if (window.HW_PGOAL?.isGoal(it.a)) return false;   // practice time: Record is optional
     const a = it.a || {}, cfg = a.config || {}, sr = cfg.srState || a.sr || a.sight || cfg;
     const gm = a.gradeMode || cfg.gradeMode || cfg.spState?.gradeMode || '';
     const tap = a.input === 'tap' || a.inputMode === 'tap' || cfg.input === 'tap' || gm === 'tap' || gm === 'rhythm';
@@ -106,7 +107,8 @@
   }
   function summary(it) {
     if (it.kind === 'ws') return 'Answer the questions on this worksheet.';
-    const t = it.a.type;
+    const t = it.a.type, goal = window.HW_PGOAL?.listInfo(it.a);
+    if (goal) return goal.met ? 'Practice goal met. Extra practice still counts.' : goal.practicedSec >= 60 ? `${goal.label} practiced. Nothing to turn in.` : `Practice for ${Math.round(goal.goalSec / 60)} minute${goal.goalSec === 60 ? '' : 's'}. Nothing to turn in.`;
     if (t === 'sight') return it.a.mode === 'true_sight_read' ? 'Sight-read a new exercise. You get one try.' : 'Read the notes and play or sing them.';
     if (t === 'score') return 'Practice a piece of our music and turn in a take.';
     return 'Sing or play your part and turn in a recording.';

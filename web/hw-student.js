@@ -992,7 +992,7 @@ function hwRenderHeaderChips() {
 
   const tBtn = $('#hw-teacher-toggle');
   if (tBtn) {
-    tBtn.hidden = preview || HW_STATE.freePractice || !(demo && loggedIn && HW_STATE.view === 'runner');
+    tBtn.hidden = preview || HW_STATE.freePractice || window.HW_PGOAL?.isGoal(HW_STATE.activeAssignment) || !(demo && loggedIn && HW_STATE.view === 'runner');
     tBtn.classList.toggle('on', HW_STATE.teacherOpen);
     tBtn.textContent = HW_STATE.teacherOpen ? 'Preview Student View' : 'Teacher Setup ▾';
   }
@@ -1109,6 +1109,7 @@ function hwActivityStart(tool, detail = '') {
 
 function hwCleanupMediaAndMic() {
   window.HW_STUDENT_HOME?.stopPreMic();
+  window.HW_PGOAL?.stop();   // a practice time goal saves its last minutes and stops counting
   hwActivityStop();
   hwStopStudyTimer();
   if (typeof srStop === 'function') try { srStop(); } catch { }
@@ -1569,20 +1570,24 @@ function hwRenderAssignmentList() {
     const exhausted = remaining != null && remaining <= 0;
     const queued = queuedByAsgn.has(a.id);
     const hasWork = !!best || queued || exhausted || usedCount > 0;
-    return { a, i, best, usedCount, remaining, exhausted, queued, done: !!best || queued || exhausted, hasWork };
+    const goal = window.HW_PGOAL?.listInfo(a);   // a practice time goal is done only once the minutes are met
+    return { a, i, best, usedCount, remaining, exhausted, queued, goal, done: goal ? goal.met : (!!best || queued || exhausted), hasWork };
   }).filter(r => hwAssignmentVisibleForStudent(r.a, studentPart, r.hasWork));
   const dueKey = r => (r.a.dueAt ? Number(r.a.dueAt) : Infinity);
   rows.sort((x, y) => (x.done - y.done) || (dueKey(x) - dueKey(y)) || (x.i - y.i));
   const nextId = rows.find(r => !r.done)?.a.id;
 
-  grid.innerHTML = rows.map(({ a, best, usedCount, remaining, exhausted, queued }) => {
+  grid.innerHTML = rows.map(({ a, best, usedCount, remaining, exhausted, queued, goal }) => {
     const isTrueSr = a.type === 'sight' && a.mode === 'true_sight_read';
-    const typeLabel = a.type === 'sight' ? 'Sight Reading' : a.type === 'score' ? 'Our Music' : 'Sing It';
+    const typeLabel = goal ? 'Practice Time' : a.type === 'sight' ? 'Sight Reading' : a.type === 'score' ? 'Our Music' : 'Sing It';
     const isNext = a.id === nextId;
 
     let statusPill = `<span class="hw-pill draft">To do</span>`;
     if (queued) {
       statusPill = `<span class="hw-pill queued">Saved, sending…</span>`;
+    } else if (goal) {
+      if (goal.met) statusPill = `<span class="hw-pill score">Done · ${esc(goal.label)}</span>`;
+      else if (goal.practicedSec >= 60) statusPill = `<span class="hw-pill draft">${esc(goal.label)}</span>`;
     } else if (best) {
       const shownPct = best.effectivePct != null ? best.effectivePct : best.overallPct;
       statusPill = `<span class="hw-pill score">Done${shownPct != null ? ` · ${shownPct}%` : ''}</span>`;
@@ -1591,9 +1596,11 @@ function hwRenderAssignmentList() {
     // only what changes what the student does: one try, or how many tries are left
     const triesTxt = isTrueSr && usedCount === 0 ? 'One try'
       : (a.maxAttempts != null && a.maxAttempts > 1 && !exhausted ? `${remaining} ${remaining === 1 ? 'try' : 'tries'} left` : '');
-    const ctaLabel = exhausted ? 'View' : (best ? 'Try again' : 'Open');
+    const ctaLabel = goal ? (goal.practicedSec >= 60 ? 'Keep practicing' : 'Open')
+      : exhausted ? 'View' : (best ? 'Try again' : 'Open');
+    const isDone = goal ? goal.met : (best || exhausted);
 
-    return `<article class="hw-asgn-card${isNext ? ' is-next' : ''}${best || exhausted ? ' is-done' : ''}" data-asgn="${esc(a.id)}">
+    return `<article class="hw-asgn-card${isNext ? ' is-next' : ''}${isDone ? ' is-done' : ''}" data-asgn="${esc(a.id)}">
       <div style="display:flex;flex-direction:column;gap:8px">
         <div class="hw-asgn-badges">
           <span class="hw-pill ${isTrueSr ? 'truesr' : 'type'}">${esc(typeLabel)}</span>
@@ -1842,6 +1849,7 @@ async function hwNeedNotation() {
 async function hwOpenPracticeTrack(trackId) {
   const t = (HW_STATE.practiceTracks || []).find(x => x.id === trackId);
   if (!t) return;
+  if (t.kind === 'audio' && window.HW_PGOAL) { await HW_PGOAL.openFreeAudioTrack(t); return; }   // a recording: plain audio player
   if (!(await hwNeedNotation())) return;
   hwCleanupMediaAndMic();
   const key = 'track:' + trackId;
@@ -2067,6 +2075,8 @@ function hwApplyCurriculumPart(partName) {
 }
 
 async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) {
+  // A practice time goal has its own page (hw-practice-goal.js): minutes, a practice track, Record to listen back.
+  if (window.HW_PGOAL?.isGoal(a)) { await HW_PGOAL.mount(a); return; }
   // Every homework view can show Sight Reading or Score Practice (tabs, teacher options), so load it first.
   if (!(await hwNeedNotation())) return;
   HW_STATE.freePractice = false;
@@ -3508,7 +3518,8 @@ async function hwBoot() {
       HW_STATE.previewRevealed = false;
       HW_STATE.latestTakeId = null;
       hwRenderTakes();
-      if (HW_STATE.tab === 'sight') hwMountSightRunner();
+      if (window.HW_PGOAL?.isGoal(HW_STATE.activeAssignment)) HW_PGOAL.mount(HW_STATE.activeAssignment);
+      else if (HW_STATE.tab === 'sight') hwMountSightRunner();
       else if (HW_STATE.tab === 'score') hwMountScoreRunner();
       else hwMountAudioRunner();
       toast('Preview reset — ready to test again.');
