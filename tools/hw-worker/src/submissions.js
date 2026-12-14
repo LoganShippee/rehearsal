@@ -11,6 +11,7 @@ import {
 import { requireTeacherOrStudent } from './auth.js';
 import { assertClassTeacherWritable, assertTeacherWritable } from './billing.js';
 import { worksheetGradebook } from './worksheets.js';
+import { PRACTICE_JSON_SQL, practiceGoalOf } from './assignments.js';
 
 const VALID_NOTE_STATUSES = new Set(['ok', 'timing', 'pitch', 'wrong', 'missed']);
 const MAX_NOTES = 2000;
@@ -656,7 +657,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
 
   const subsRes = await env.DB.prepare(
     `SELECT id, assignment_id, student_id, attempt_num, overall_pct, rhythm_pct, pitch_pct,
-            detail_json, integrity_flags_json, teacher_override_pct, teacher_comment, graded_at,
+            ${PRACTICE_JSON_SQL}, integrity_flags_json, teacher_override_pct, teacher_comment, graded_at,
             audio_r2_key, audio_expires_at, audio_deleted_at, submitted_at
      FROM submissions
      WHERE class_id = ?
@@ -720,8 +721,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
         (!chosen.audio_expires_at || Number(chosen.audio_expires_at) > now)
       );
 
-      const chosenDetail = chosen.detail_json ? safeJsonParse(chosen.detail_json, null) : null;
-      const pg = chosenDetail?.practiceGoal || null;
+      const pg = practiceGoalOf(chosen.practice_json);
       cells[a.id] = {
         status: score === null ? 'submitted' : 'graded',
         score,
@@ -937,6 +937,10 @@ export async function handleDeleteSubmission(request, env, auth, submissionId) {
 }
 
 // ---------- POST /api/student/assignments/:id/practice-progress (accumulate active practice time toward goal)
+// The student page sends a chunk of active practice time about every 30 seconds.
+export const PRACTICE_CHUNK_MAX_SEC = 180;      // most one chunk can ever add
+const PRACTICE_FIRST_CHUNK_MAX_SEC = 60;        // first chunk: no earlier save to measure from
+const PRACTICE_CLOCK_SLACK_SEC = 5;             // network delay between the page's clock and ours
 export async function handleLogPracticeGoalProgress(request, env, auth, assignmentId) {
   const student = auth.student;
   const writable = await assertClassTeacherWritable(student.class_id, request, env);
@@ -954,21 +958,36 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
 
   const body = await readJsonBody(request, 8 * 1024);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
-  const deltaSec = clamp(Math.round(Number(body.data?.deltaSec || 0)), 0, 180);
+  const askedSec = clamp(Math.round(Number(body.data?.deltaSec || 0)), 0, PRACTICE_CHUNK_MAX_SEC);
   const goalSec = Math.round(clamp(goalMinutes, 1, 600) * 60);
   const now = nowMs(env);
 
   const existing = await env.DB.prepare(
-    `SELECT id, detail_json, overall_pct, teacher_override_pct
+    `SELECT id, ${PRACTICE_JSON_SQL}, results_json IS NOT NULL AS has_results, audio_r2_key, submitted_at
      FROM submissions
      WHERE assignment_id = ? AND student_id = ? AND attempt_num = 1`
   ).bind(assignment.id, student.student_id).first();
 
-  const prevDetail = existing?.detail_json ? safeJsonParse(existing.detail_json, {}) : {};
-  const prevSec = Math.max(0, Number(prevDetail?.practiceGoal?.practicedSec || 0));
+  // A recorded take already sits in attempt 1 (e.g. the teacher switched a recording assignment to a
+  // practice goal): never overwrite its results or recording with practice time.
+  if (existing && !existing.practice_json && (Number(existing.has_results) || existing.audio_r2_key)) {
+    return errResponse('This assignment already has a recording turned in.', 409, 'NOT_PRACTICE_ROW', request, env);
+  }
+
+  // Never credit more time than has really passed since the last saved chunk, so a student
+  // (or two open tabs) can't add up minutes faster than the clock. The first chunk has no
+  // earlier save to measure from, so it gets the smaller first-chunk cap.
+  const sinceLastSec = existing
+    ? Math.max(0, Math.floor((now - Number(existing.submitted_at || 0)) / 1000)) + PRACTICE_CLOCK_SLACK_SEC
+    : PRACTICE_FIRST_CHUNK_MAX_SEC;
+  const deltaSec = Math.min(askedSec, sinceLastSec);
+
+  const prevGoal = practiceGoalOf(existing?.practice_json) || {};
+  const prevSec = Math.max(0, Number(prevGoal.practicedSec || 0));
   const practicedSec = Math.min(prevSec + deltaSec, goalSec * 10);
   const overallPct = Math.min(100, Math.round((practicedSec / goalSec) * 100));
-  const completedAt = prevDetail?.practiceGoal?.completedAt || (practicedSec >= goalSec ? now : null);
+  const completedAt = prevGoal.completedAt || (practicedSec >= goalSec ? now : null);
+  // Keep "practiceGoal" as the first key: PRACTICE_JSON_SQL finds practice rows by that prefix.
   const nextDetail = JSON.stringify({
     practiceGoal: {
       trackId: pg.trackId || null,
@@ -979,21 +998,42 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
     },
   });
 
+  // Both writes only succeed if nobody else saved first (another tab, a retry). If one lost the
+  // race, this chunk is simply not counted; the next chunk measures from the winner's save.
   let subId = existing?.id;
+  let res;
   if (existing) {
-    await env.DB.prepare(
+    res = await env.DB.prepare(
       `UPDATE submissions
-       SET overall_pct = ?, detail_json = ?, submitted_at = ?
-       WHERE id = ? AND student_id = ?`
-    ).bind(overallPct, nextDetail, now, existing.id, student.student_id).run();
+       SET overall_pct = ?, results_json = ?, submitted_at = ?
+       WHERE id = ? AND student_id = ? AND submitted_at = ?`
+    ).bind(overallPct, nextDetail, now, existing.id, student.student_id, existing.submitted_at).run();
   } else {
     subId = makeId('sub');
-    await env.DB.prepare(
+    res = await env.DB.prepare(
       `INSERT INTO submissions
         (id, assignment_id, student_id, class_id, attempt_num, overall_pct, rhythm_pct, pitch_pct,
-         detail_json, integrity_flags_json, submitted_at)
-       VALUES (?, ?, ?, ?, 1, ?, NULL, NULL, ?, '[]', ?)`
+         results_json, integrity_flags_json, submitted_at)
+       VALUES (?, ?, ?, ?, 1, ?, NULL, NULL, ?, '[]', ?)
+       ON CONFLICT(assignment_id, student_id, attempt_num) DO NOTHING`
     ).bind(subId, assignment.id, student.student_id, student.class_id, overallPct, nextDetail, now).run();
+  }
+
+  if (Number(res?.meta?.changes ?? 1) === 0) {
+    const cur = await env.DB.prepare(
+      `SELECT id, ${PRACTICE_JSON_SQL} FROM submissions
+       WHERE assignment_id = ? AND student_id = ? AND attempt_num = 1`
+    ).bind(assignment.id, student.student_id).first();
+    const curSec = Math.max(0, Number(practiceGoalOf(cur?.practice_json)?.practicedSec || 0));
+    return jsonResponse({
+      ok: true,
+      submissionId: cur?.id || null,
+      practicedSec: curSec,
+      goalSec,
+      overallPct: Math.min(100, Math.round((curSec / goalSec) * 100)),
+      completed: curSec >= goalSec,
+      countedSec: 0,
+    }, 200, request, env);
   }
 
   return jsonResponse({
@@ -1003,6 +1043,7 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
     goalSec,
     overallPct,
     completed: practicedSec >= goalSec,
+    countedSec: practicedSec - prevSec,
   }, 200, request, env);
 }
 

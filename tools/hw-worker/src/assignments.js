@@ -92,6 +92,16 @@ function formatAssignment(row, configOverride = undefined) {
 }
 
 // Clean student-facing submission summary — NEVER exposes internal integrity flags or R2 keys.
+// Practice-time goal progress is kept in the submission's results_json as {"practiceGoal": {...}}
+// (graded takes keep their note results there instead). Lists select it with this expression so
+// they never pull big note-result blobs just to look for practice time.
+export const PRACTICE_JSON_SQL = `CASE WHEN results_json LIKE '{"practiceGoal"%' THEN results_json END AS practice_json`;
+export function practiceGoalOf(practiceJson) {
+  if (!practiceJson) return null;
+  const pg = safeJsonParse(practiceJson, null)?.practiceGoal;
+  return pg && typeof pg === 'object' ? pg : null;
+}
+
 function formatStudentSubmissionSummary(sub, now) {
   if (!sub) return null;
   const effectivePct = sub.teacher_override_pct != null
@@ -102,8 +112,7 @@ function formatStudentSubmissionSummary(sub, now) {
     !sub.audio_deleted_at &&
     (!sub.audio_expires_at || Number(sub.audio_expires_at) > now)
   );
-  const detail = sub.detail_json ? safeJsonParse(sub.detail_json, null) : null;
-  const pg = detail?.practiceGoal || null;
+  const pg = practiceGoalOf(sub.practice_json);
   return {
     id: sub.id,
     attemptNum: Number(sub.attempt_num),
@@ -814,7 +823,7 @@ export async function handleStudentListAssignments(request, env, auth) {
   const subsRes = await env.DB.prepare(
     `SELECT id, assignment_id, attempt_num, attempt_start_id, overall_pct, rhythm_pct, pitch_pct,
             audio_r2_key, audio_expires_at, audio_deleted_at,
-            teacher_override_pct, teacher_comment, graded_at, submitted_at
+            teacher_override_pct, teacher_comment, graded_at, submitted_at, ${PRACTICE_JSON_SQL}
      FROM submissions
      WHERE student_id = ? AND class_id = ?
      ORDER BY attempt_num DESC, submitted_at DESC`
@@ -869,7 +878,7 @@ export async function handleStudentGetAssignment(request, env, auth, assignmentI
   const subsRes = await env.DB.prepare(
     `SELECT id, assignment_id, attempt_num, attempt_start_id, overall_pct, rhythm_pct, pitch_pct,
             audio_r2_key, audio_expires_at, audio_deleted_at,
-            teacher_override_pct, teacher_comment, graded_at, submitted_at
+            teacher_override_pct, teacher_comment, graded_at, submitted_at, ${PRACTICE_JSON_SQL}
      FROM submissions
      WHERE assignment_id = ? AND student_id = ?
      ORDER BY attempt_num DESC, submitted_at DESC`

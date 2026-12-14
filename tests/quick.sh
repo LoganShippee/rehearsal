@@ -91,6 +91,8 @@ fi
 if (( run_hw )); then
   ran_any=1
   echo "== hw-worker-unit"; "$J" -m tests/hw-worker-unit.mjs || exit 1
+  echo "== hw-practice-goal-test"; "$J" -m tests/hw-practice-goal-test.mjs || exit 1
+  /usr/bin/python3 tests/hw-practice-goal-test.py || exit 1
   echo "== hw-schema-test"; /usr/bin/python3 tests/hw-schema-test.py || exit 1
 fi
 if (( run_scan )); then

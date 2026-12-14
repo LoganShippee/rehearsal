@@ -29,6 +29,8 @@ echo "== hw-worker-unit"; "$J" -m tests/hw-worker-unit.mjs || exit 1
 echo "== hw-leaderboard-test"; "$J" -m tests/hw-leaderboard-test.mjs || exit 1
 /usr/bin/python3 tests/hw-leaderboard-test.py || exit 1
 echo "== hw-schema-test"; /usr/bin/python3 tests/hw-schema-test.py || exit 1
+echo "== hw-practice-goal-test"; "$J" -m tests/hw-practice-goal-test.mjs || exit 1
+/usr/bin/python3 tests/hw-practice-goal-test.py || exit 1
 echo "== hw-cleanup-test"; "$J" -m tests/hw-cleanup-test.mjs || exit 1
 /usr/bin/python3 tests/hw-cleanup-test.py || exit 1
 echo "== hw-account-test"; /usr/bin/python3 tests/hw-account-test.py || exit 1
