@@ -43,8 +43,9 @@ window.CURRICULUM = (() => {
   const qBars = () => [['q', 'q', 'q', 'q'], ['q', 'q', 'q', 'q'], ['q', 'q', 'q', 'q'], ['q', 'q', 'q', 'q']];
   const noRepBars = () => [['q', 'q', 'q', 'q'], ['q', 'q', 'q', 'q'], ['q', 'q', 'q', 'q'], ['q', 'q', 'h']];
   const OCT_16   = [0, 1, 2, 3, 4, 5, 6, 7, 7, 6, 5, 4, 3, 2, 1, 0];
-  const PENTA_16 = [0, 1, 2, 3, 4, 4, 3, 2, 1, 0, 1, 2, 3, 4, 2, 0];
-  const THREE_16 = [0, 1, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 2, 0];
+  // First 5 notes and Do–Re–Mi stay stepwise: skips wait for the Tonic Triad unit.
+  const PENTA_16 = [0, 1, 2, 3, 4, 4, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0];
+  const THREE_16 = [0, 1, 2, 1, 0, 1, 2, 1, 2, 1, 0, 1, 2, 1, 0, 0];
   const TRIAD_16 = [0, 2, 4, 2, 0, 2, 4, 4, 2, 4, 2, 0, 4, 2, 4, 0];
   const LOLA_16  = [0, 1, 2, 3, 4, 5, 4, 3, 2, 3, 4, 5, 4, 2, 1, 0];
   const LSOL_16  = [-3, 0, 1, 2, 4, 2, 0, -3, -3, 0, 2, 4, 2, 0, -3, 0];
@@ -53,7 +54,7 @@ window.CURRICULUM = (() => {
     if (shape === 'penta') {
       return repeatTop !== false
         ? makeFixedEx(qBars(), PENTA_16)
-        : makeFixedEx(noRepBars(), [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 2, 0]);
+        : makeFixedEx(noRepBars(), [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0]);
     }
     return repeatTop !== false
       ? makeFixedEx(qBars(), OCT_16)
@@ -89,23 +90,24 @@ window.CURRICULUM = (() => {
           wsStarter: 'major-keys', wsTitle: 'Major key signatures', lessonKey: 'majorKeys',
           ex: buildScaleEx('oct1', true),
           desc: 'Full 1-octave Concert F major scale in standard quarter notes.' },
-        { id: 'sc_5', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 5', title: 'Concert C Major Scale', concertKey: 'C', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 84, percId: 'r6',
-          wsStarter: 'major-scales', wsTitle: 'Major scales', lessonKey: 'majorScales',
-          ex: buildScaleEx('oct1', true),
-          desc: 'Full 1-octave Concert C major scale in standard quarter notes.' },
-        { id: 'sc_6', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 6', title: 'Concert A♭ Major Scale', concertKey: 'Ab', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 84, percId: 'r1',
+        // A♭ comes before C: it's the usual 4th band scale, and Concert C lands in sharp keys for B♭ and E♭ players.
+        { id: 'sc_6', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 5', title: 'Concert A♭ Major Scale', concertKey: 'Ab', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 84, percId: 'r1',
           wsStarter: 'major-keys', wsTitle: 'Major key signatures', lessonKey: 'majorKeys',
           ex: buildScaleEx('oct1', true),
           desc: 'Full 1-octave Concert A♭ major scale (4 flats) in quarter notes.' },
+        { id: 'sc_5', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 6', title: 'Concert C Major Scale', concertKey: 'C', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 84, percId: 'r6',
+          wsStarter: 'major-scales', wsTitle: 'Major scales', lessonKey: 'majorScales',
+          ex: buildScaleEx('oct1', true),
+          desc: 'Full 1-octave Concert C major scale in standard quarter notes.' },
         { id: 'sc_7', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 7', title: 'Concert D♭ Major Scale', concertKey: 'Db', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 84, percId: 'r2',
           wsStarter: 'major-keys', wsTitle: 'Major key signatures', lessonKey: 'majorKeys',
           ex: buildScaleEx('oct1', true),
           desc: 'Full 1-octave Concert D♭ major scale (5 flats) in quarter notes.' },
-        { id: 'sc_8', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 8', title: 'Concert G Major Scale', concertKey: 'G', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 88, percId: 'r4',
+        { id: 'sc_8', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 8', title: 'Concert G Major Scale', concertKey: 'G', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 80, percId: 'r4',
           wsStarter: 'major-scales', wsTitle: 'Major scales', lessonKey: 'majorScales',
           ex: buildScaleEx('oct1', true),
           desc: 'Sharp-side Concert G major scale (1 sharp) in quarter notes.' },
-        { id: 'sc_9', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 9', title: 'Concert D Major Scale', concertKey: 'D', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 88, percId: 't6',
+        { id: 'sc_9', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'winds', num: 'Scale 9', title: 'Concert D Major Scale', concertKey: 'D', scale: 'major', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 72, percId: 't6',
           wsStarter: 'transposing', wsTitle: 'Transposing instruments', lessonKey: 'transposing',
           ex: buildScaleEx('oct1', true),
           desc: 'Full 1-octave Concert D major scale (2 sharps) in quarter notes.' },
@@ -148,21 +150,22 @@ window.CURRICULUM = (() => {
           percTip: 'Feel three beats per measure with a clear accent on beat 1.',
           ex: makeFixedEx([['q', 'q', 'q'], ['hd'], ['q', 'h'], ['hd']], [0, 1, 2, 4, 3, 2, 0]),
           desc: 'Triple meter (3/4) pulse and full 3-beat dotted half notes.' },
-        { id: 'rh_6', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 6', title: 'Syncopation (8–q–8)', concertKey: 'F', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'syn'], bpm: 80, percId: 'b4',
-          wsStarter: 'counting-44', wsTitle: 'Counting in 4/4', lessonKey: 'counting',
-          percTip: 'Subdivide "1 & 2 &" mentally so the off-beat quarter lands squarely on "&".',
-          ex: makeFixedEx([['q', 'ee', 'h'], ['syn', 'q', 'q'], ['q', 'syn', 'qr'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 2, 1, 0, 2, 4, 3, 2, 0]),
-          desc: 'Placing eighth–quarter–eighth syncopations accurately across beats 2 and 3.' },
-        { id: 'rh_7', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 7', title: 'Sixteenth Notes (1 e & a)', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'ssss'], bpm: 72, percId: 'b5',
-          wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
-          percTip: 'Subdivide "1 e & a" evenly with alternating hands (R L R L) on your practice pad or snare.',
-          ex: makeFixedEx([['q', 'ssss', 'h'], ['ee', 'ssss', 'q', 'qr'], ['q', 'ssss', 'ee', 'q'], ['h', 'h']], [0, 1, 2, 3, 4, 2, 3, 4, 3, 2, 1, 2, 0, 1, 2, 3, 4, 3, 2, 1, 2, 1, 0]),
-          desc: 'Subdividing groups of four sixteenth notes cleanly in 4/4.' },
-        { id: 'rh_8', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 8', title: 'Dotted Quarter + Eighth', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'qde'], bpm: 80, percId: 'b6',
+        // Dotted quarter + eighth comes before syncopation and sixteenths (ids keep their old numbers; only the order changed).
+        { id: 'rh_8', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 6', title: 'Dotted Quarter + Eighth', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'qde'], bpm: 80, percId: 'b6',
           wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
           percTip: 'Count "1 & 2" inside every dotted quarter note, then play the eighth right on the "&".',
           ex: makeFixedEx([['qde', 'q', 'q'], ['q', 'qde', 'qr'], ['qde', 'ee', 'q'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 4, 3, 2, 1, 2, 1, 0]),
           desc: 'Feeling the 1.5-beat dotted quarter followed by the upbeat eighth.' },
+        { id: 'rh_6', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 7', title: 'Syncopation (8–q–8)', concertKey: 'F', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'syn'], bpm: 80, percId: 'b4',
+          wsStarter: 'counting-44', wsTitle: 'Counting in 4/4', lessonKey: 'counting',
+          percTip: 'Subdivide "1 & 2 &" mentally so the off-beat quarter lands squarely on "&".',
+          ex: makeFixedEx([['q', 'ee', 'h'], ['syn', 'q', 'q'], ['q', 'syn', 'qr'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 2, 1, 0, 2, 4, 3, 2, 0]),
+          desc: 'Placing eighth–quarter–eighth syncopations accurately across beats 2 and 3.' },
+        { id: 'rh_7', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 8', title: 'Sixteenth Notes (1 e & a)', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'ssss'], bpm: 72, percId: 'b5',
+          wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
+          percTip: 'Subdivide "1 e & a" evenly with alternating hands (R L R L) on your practice pad or snare.',
+          ex: makeFixedEx([['q', 'ssss', 'h'], ['ee', 'ssss', 'q', 'qr'], ['q', 'ssss', 'ee', 'q'], ['h', 'h']], [0, 1, 2, 3, 4, 2, 3, 4, 3, 2, 1, 2, 0, 1, 2, 3, 4, 3, 2, 1, 2, 1, 0]),
+          desc: 'Subdividing groups of four sixteenth notes cleanly in 4/4.' },
         { id: 'rh_9', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 9', title: '6/8 Compound Meter', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '6/8', measures: 4, cells: ['dq', 'eee', 'qe', 'dh'], bpm: 60, percId: 'b7b',
           wsStarter: 'time-sigs', wsTitle: 'Time signatures', lessonKey: 'timeSigs',
           percTip: 'Feel two dotted-quarter macro beats per bar ("1 la li 2 la li").',
@@ -211,7 +214,7 @@ window.CURRICULUM = (() => {
           wsStarter: 'choir-minor', wsTitle: 'Minor keys and la', lessonKey: 'minorLa',
           ex: buildScaleEx('penta', true),
           desc: 'Stepwise minor pentachord (do–re–me–fa–sol) in standard quarter notes.' },
-        { id: 'so_8', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'all', num: 'Solfège 8', title: 'Full Natural Minor Scale', concertKey: 'E', scale: 'minor', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 80,
+        { id: 'so_8', skill: 'scale', scaleShape: 'oct1', repeatTop: true, targetGroup: 'all', num: 'Solfège 8', title: 'Full Natural Minor Scale', concertKey: 'D', scale: 'minor', range: 'octave', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 80,
           wsStarter: 'choir-minor', wsTitle: 'Minor keys and la', lessonKey: 'minorKeys',
           ex: buildScaleEx('oct1', true),
           desc: 'Full 1-octave natural minor scale up and down in standard quarter notes.' },
@@ -219,7 +222,7 @@ window.CURRICULUM = (() => {
           wsStarter: 'intervals', wsTitle: 'Intervals in an octave', lessonKey: 'intervals',
           ex: makeFixedEx(qBars(), [0, 2, 1, 3, 2, 4, 3, 5, 4, 2, 5, 3, 4, 2, 4, 0]),
           desc: 'Tuning ascending and descending thirds cleanly in standard quarter notes.' },
-        { id: 'so_10', skill: 'scale', targetGroup: 'all', num: 'Solfège 10', title: 'Fourths & Fifths (Low Sol–High Do)', concertKey: 'Eb', scale: 'major', range: 'lowsol-do', leap: 'fifth', ts: '4/4', measures: 4, cells: ['q'], bpm: 80,
+        { id: 'so_10', skill: 'scale', targetGroup: 'all', num: 'Solfège 10', title: 'Fourths & Fifths (Low Sol–High Do)', concertKey: 'D', scale: 'major', range: 'lowsol-do', leap: 'fifth', ts: '4/4', measures: 4, cells: ['q'], bpm: 80,
           wsStarter: 'intervals', wsTitle: 'Intervals in an octave', lessonKey: 'intervals',
           ex: makeFixedEx(qBars(), [-3, 0, 4, 0, 4, 7, 4, 0, 0, 3, 4, 7, 4, 0, -3, 0]),
           desc: 'Audition-prep 4th and 5th leaps from low sol to high do in quarter notes.' },
@@ -233,8 +236,8 @@ window.CURRICULUM = (() => {
     { id: 'ws_c44',  group: 'Rhythm & Meter',     num: 'Worksheet 2', title: 'Counting in 4/4',           wsStarter: 'counting-44',   desc: 'Match rhythms to their 1 2 3 4 counts and complete measures.' },
     { id: 'ws_ts',   group: 'Rhythm & Meter',     num: 'Worksheet 3', title: 'Time Signatures & Meter',   wsStarter: 'time-sigs',     desc: 'Top and bottom numbers in 2/4, 3/4, 4/4, and 6/8.' },
     { id: 'ws_revr', group: 'Rhythm & Meter',     num: 'Worksheet 4', title: 'Rhythm & Meter Review',     wsStarter: 'review-rhythm', desc: '16th notes, dotted rhythms, ties, syncopation, and time signatures.' },
-    { id: 'ws_mk',   group: 'Keys, Scales & Theory', num: 'Worksheet 5', title: 'Major Key Signatures',   wsStarter: 'major-keys',    desc: 'Identify C, F, B♭, E♭, A♭, G, and D major key signatures.' },
-    { id: 'ws_ms',   group: 'Keys, Scales & Theory', num: 'Worksheet 6', title: 'Major Scales',           wsStarter: 'major-scales',  desc: 'Whole-step / half-step pattern (W W H W W W H) and scale degrees.' },
+    { id: 'ws_ms',   group: 'Keys, Scales & Theory', num: 'Worksheet 5', title: 'Major Scales',           wsStarter: 'major-scales',  desc: 'Whole-step / half-step pattern (W W H W W W H) and scale degrees.' },
+    { id: 'ws_mk',   group: 'Keys, Scales & Theory', num: 'Worksheet 6', title: 'Major Key Signatures',   wsStarter: 'major-keys',    desc: 'Identify C, F, B♭, E♭, A♭, G, and D major key signatures.' },
     { id: 'ws_mink', group: 'Keys, Scales & Theory', num: 'Worksheet 7', title: 'Minor & Relative Keys',  wsStarter: 'minor-keys',    desc: 'Minor key signatures paired with their relative majors.' },
     { id: 'ws_int',  group: 'Keys, Scales & Theory', num: 'Worksheet 8', title: 'Intervals in an Octave', wsStarter: 'intervals',     desc: 'Major, minor, and perfect intervals by number and quality.' },
     { id: 'ws_art',  group: 'Band & General',     num: 'Worksheet 9', title: 'Articulation & Road Signs', wsStarter: 'articulation',  desc: 'Staccato, accents, repeats, D.S., D.C., and coda.' },
