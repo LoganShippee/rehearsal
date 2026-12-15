@@ -555,6 +555,32 @@
     return CURRICULUM.adaptForStudent(D.curriculumUnit, part);
   }
 
+  // The lesson's own title, instructions and description, reworded for its current key and major/minor.
+  function curAutoText(u) {
+    const def = CURRICULUM.buildAssignmentDefaults(u.unitId || u.id);
+    if (!def || typeof CURRICULUM.retitle !== 'function') return null;
+    const canon = def.curriculumUnit;
+    const re = s => CURRICULUM.retitle(s, canon, u);
+    return { title: re(def.title), instructions: re(def.instructions), unitTitle: re(canon.title), desc: re(canon.desc) };
+  }
+
+  // Students' music is rebuilt from the lesson (CURRICULUM.adaptForStudent), so a setting has to change the
+  // lesson itself or it is quietly undone. Titles and instructions follow unless the teacher wrote their own.
+  function setCurriculumOption(patch) {
+    const u = D?.curriculumUnit;
+    if (!u || typeof CURRICULUM === 'undefined') return;
+    const before = curAutoText(u);
+    Object.assign(u, patch);
+    const after = curAutoText(u);
+    if (!before || !after) return;
+    u.title = after.unitTitle;
+    u.desc = after.desc;
+    if (String(D.title || '').trim() === before.title) D.title = after.title;
+    const ins = String(D.instructions || '').trim();
+    if (!ins || ins === before.instructions || ins === String(D.curInstructions || '').trim()) D.instructions = after.instructions;
+    D.curInstructions = after.instructions;
+  }
+
   function buildDrawerSightView() {
     if (!D || !D.srState) return null;
     const ad = getCurAdaptedPreview();
@@ -1212,6 +1238,14 @@
         needRegen = true;
       }
 
+      if (D.curriculumUnit) {
+        if (key === 'sr-key') setCurriculumOption({ concertKey: o.key });
+        else if (key === 'sr-scale') setCurriculumOption({ scale: o.scale });
+        else if (key === 'sr-countIn') setCurriculumOption({ countIn: o.countIn });
+        else if (key === 'sr-metronome') setCurriculumOption({ metronome: o.metronome });
+        render();
+        return;
+      }
       D.selectedPresetId = '';
       if (key === 'sr-ts' || key === 'sr-cell') delete o.pattern;   // a new meter or rhythm choice leaves the drum rudiment
       if (needRegen) regenSightExcerpt(sr);
@@ -1330,6 +1364,7 @@
       const m = sr.mode === 'rhythm' ? 'rhythm' : 'solfege';
       const o = sr[m] || (sr[m] = {});
       o.tempo = Math.max(30, Math.min(200, Math.round(Number(el.value) || 80)));
+      if (D.curriculumUnit) D.curriculumUnit.bpm = o.tempo;   // the lesson's tempo is what students get
       updateStrictnessReadout();
       return;
     }
@@ -1427,7 +1462,10 @@
         },
         srState: sr,
       };
-      if (D.curriculumUnit) config.curriculumUnit = clone(D.curriculumUnit);
+      if (D.curriculumUnit) {
+        // Students' view is rebuilt from the lesson, so it carries the show-syllables and show-counts choices.
+        config.curriculumUnit = { ...clone(D.curriculumUnit), showSolfege: !!sr.show, showCounts: !!sr.showCounts };
+      }
       return { title, instructions, type: 'sight', mode, dueAt, maxAttempts, gradePolicy, published, config };
     }
 
@@ -1940,6 +1978,58 @@
     `;
   }
 
+  // A curriculum lesson is a fixed exercise rebuilt for each student's instrument or voice part, so only the
+  // settings that lesson can follow are shown (range, meter, rhythms, clef and presets would do nothing).
+  function renderCurSettingsHTML(curUnit, o, tempo, tg) {
+    const isBand = curUnit.kind === 'band';
+    const percOnly = isBand && tg === 'percussion';
+    const key = curUnit.concertKey || (isBand ? 'Bb' : 'C');
+    const keyList = isBand && CURRICULUM.bandKeys ? CURRICULUM.bandKeys : SIGHT_KEYS;
+    const keys = keyList.includes(key) ? keyList : [key, ...keyList];
+    const countIn = Number(o.countIn ?? 1);
+    return `
+      <div class="hwt-sr-editor">
+        <strong style="font-size:13px">Exercise settings</strong>
+        <div class="hwt-field-grid">
+          ${!percOnly ? `
+            <label class="fld">
+              <span>${isBand ? 'Concert key' : 'Key'}</span>
+              <select data-hwt-change="sr-key">
+                ${keys.map(k => `<option value="${esc(k)}" ${key === k ? 'selected' : ''}>${esc(k.replace('b', '♭'))}</option>`).join('')}
+              </select>
+            </label>
+            <label class="fld">
+              <span>Mode / Scale</span>
+              <select data-hwt-change="sr-scale">
+                <option value="major" ${curUnit.scale !== 'minor' ? 'selected' : ''}>Major</option>
+                <option value="minor" ${curUnit.scale === 'minor' ? 'selected' : ''}>Minor (do-based)</option>
+              </select>
+            </label>
+            <label class="fld">
+              <span>Tempo (BPM)</span>
+              <input type="number" min="30" max="200" data-hwt-input="sr-tempo" value="${esc(tempo)}">
+            </label>
+          ` : ''}
+          <label class="fld">
+            <span>Count-in</span>
+            <select data-hwt-change="sr-countIn">
+              <option value="0" ${countIn === 0 ? 'selected' : ''}>None</option>
+              <option value="1" ${countIn === 1 ? 'selected' : ''}>1 bar</option>
+              <option value="2" ${countIn === 2 ? 'selected' : ''}>2 bars</option>
+            </select>
+          </label>
+        </div>
+        <label class="chk">
+          <input type="checkbox" data-hwt-change="sr-metronome" ${curUnit.metronome !== false ? 'checked' : ''}>
+          <span>Metronome click</span>
+        </label>
+        <div class="small muted">${isBand
+          ? `Each student reads it in their own instrument’s key.${tg !== 'winds' ? ' Percussion keeps its drum lesson’s tempo.' : ''}`
+          : 'Each singer gets the clef and octave for their voice part.'}</div>
+      </div>
+    `;
+  }
+
   function renderSightSection() {
     const sr = D.srState || (D.srState = getSrDefaults());
     const presets = getSavedPresets();
@@ -2020,6 +2110,7 @@
         </div>
       ` : ''}
 
+      ${curUnit ? renderCurSettingsHTML(curUnit, o, tempo, tg) : `
       <div class="hwt-sr-editor">
         <div class="row" style="justify-content:space-between">
           <strong style="font-size:13px">Exercise settings</strong>
@@ -2147,8 +2238,10 @@
           </label>
         `}
       </div>
+      `}
 
       <div class="hwt-field-grid">
+        ${!curUnit ? `
         <label class="fld" style="grid-column:1 / -1">
           <span>Saved preset</span>
           <select data-hwt-change="sr-preset">
@@ -2156,6 +2249,7 @@
             ${presets.map(p => `<option value="${esc(p.id)}" ${D.selectedPresetId === p.id ? 'selected' : ''}>${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Melodic'})</option>`).join('')}
           </select>
         </label>
+        ` : ''}
 
         <div class="fld" style="grid-column:1 / -1">
           <span>Assignment mode</span>

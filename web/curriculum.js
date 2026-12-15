@@ -308,6 +308,27 @@ window.CURRICULUM = (() => {
     return String(k || 'C').replace(/b/g, '♭').replace(/#/g, '♯') + (scale === 'minor' ? ' Minor' : ' Major');
   }
 
+  // Concert keys a teacher can move a band lesson to: the keys the band lessons already use, so every
+  // instrument's written key has been checked to draw and finger correctly.
+  const BAND_KEYS = ['Bb', 'Eb', 'F', 'Ab', 'Db', 'C', 'G', 'D'];
+
+  // Rewrites a lesson's title, description or instructions after the teacher changes its key or major/minor,
+  // so "Concert C Major Scale" doesn't sit over music in G. Text without a key name is left alone.
+  function retitle(text, from, to) {
+    let s = String(text || '');
+    const fk = prettyKey(from?.concertKey).replace(/ Major$/, '');
+    const tk = prettyKey(to?.concertKey).replace(/ Major$/, '');
+    if (fk !== tk) {
+      // (?![♭♯]) keeps "Concert B" from matching inside "Concert B♭".
+      s = s.replace(new RegExp(`Concert ${fk}(?![♭♯])`, 'g'), `Concert ${tk}`);
+      s = s.replace(/\s*\(\d+ (?:flats?|sharps?)\)/g, '').replace(/^Sharp-side /, '');
+    }
+    const fromMinor = from?.scale === 'minor', toMinor = to?.scale === 'minor';
+    if (fromMinor && !toMinor) s = s.replace(/\b(?:Natural )?Minor\b/g, 'Major').replace(/\b(?:natural )?minor\b/g, 'major');
+    if (!fromMinor && toMinor) s = s.replace(/\bMajor\b/g, 'Natural Minor').replace(/\bmajor\b/g, 'natural minor');
+    return s;
+  }
+
   function findUnit(id) {
     for (const t of TRACKS) {
       const u = t.units.find(x => x.id === id);
@@ -356,6 +377,10 @@ window.CURRICULUM = (() => {
     const unit = canon ? { ...canon, ...base, ex: base.ex || canon.ex } : base;
     const resolvedEx = unit.scaleShape ? buildScaleEx(unit.scaleShape, unit.repeatTop !== false) : unit.ex;
     const kind = unit.kind || found?.track?.kind || (unit.percId ? 'band' : 'choir');
+    // Teacher choices from the assign panel (assignments saved before these existed keep the old defaults).
+    const countIn = [0, 1, 2].includes(unit.countIn) ? unit.countIn : 1;
+    const metronome = unit.metronome !== false;
+    const showCounts = !!unit.showCounts;
 
     if (kind === 'choir') {
       const voiceId = matchChoirPart(partName);
@@ -379,7 +404,7 @@ window.CURRICULUM = (() => {
         srPatch: {
           mode: 'solfege',
           show: !!unit.showSolfege,
-          showCounts: false,
+          showCounts,
           solRhythm: false,
           solfege: {
             key: unit.concertKey || 'C',
@@ -390,15 +415,15 @@ window.CURRICULUM = (() => {
             ts: unit.ts || '4/4',
             measures: unit.measures || 4,
             tempo: unit.bpm || 76,
-            metronome: true,
+            metronome,
             measureNums: true,
             startDo: true,
             ties: !!unit.ties,
             cells: (unit.cells || ['q']).slice(),
             gradeVoice,
             trans: 0,
-            countIn: 1,
-            showCounts: false,
+            countIn,
+            showCounts,
           },
           ex: resolvedEx ? { solfege: cloneEx(resolvedEx) } : {},
         },
@@ -430,7 +455,8 @@ window.CURRICULUM = (() => {
             showCounts: true,
             solRhythm: false,
             rhythmInput: 'mic',
-            rhythm: { ...L.rhythm },
+            // Drum lessons keep their own tempo; count-in and turning the click off follow the teacher.
+            rhythm: { ...L.rhythm, countIn, ...(metronome ? {} : { metronome: false }) },
             ex: L.measures ? { rhythm: { rhythm: L.measures } } : {},
           },
           instructions: `${L.title}: ${percTip}`,
@@ -466,7 +492,7 @@ window.CURRICULUM = (() => {
       srPatch: {
         mode: 'solfege',
         show: !!unit.showSolfege,
-        showCounts: false,
+        showCounts,
         solRhythm: false,
         solfege: {
           key: written,
@@ -477,15 +503,15 @@ window.CURRICULUM = (() => {
           ts: unit.ts || '4/4',
           measures: unit.measures || 4,
           tempo: unit.bpm || 80,
-          metronome: true,
+          metronome,
           measureNums: true,
           startDo: true,
           ties: !!unit.ties,
           cells: (unit.cells || ['q']).slice(),
           gradeVoice: 'written',
           trans: ins.t || 0,
-          countIn: 1,
-          showCounts: false,
+          countIn,
+          showCounts,
         },
         ex: resolvedEx ? { solfege: cloneEx(resolvedEx) } : {},
       },
@@ -578,6 +604,8 @@ window.CURRICULUM = (() => {
     buildAssignmentDefaults,
     buildScaleEx,
     prettyKey,
+    retitle,
+    bandKeys: BAND_KEYS,
     renderFingeringChartHTML,
   };
 })();
