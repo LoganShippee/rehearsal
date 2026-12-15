@@ -22,6 +22,7 @@
 .res-grid-ws { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .res-ws { gap: 4px; padding: 10px 12px; }
 .res-ws .res-ws-n { margin-top: auto; padding-top: 2px; }
+.res-kind-head .res-ws-new { margin-left: auto; align-self: center; }
 .res-head-acts { display: inline-flex; gap: 8px; align-items: center; }
 
 /* A chart's window: the picture as it will be pasted or saved. */

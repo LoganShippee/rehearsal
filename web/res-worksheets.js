@@ -2,7 +2,7 @@
 /* Setup → Resources → Worksheets: the Worksheet Builder's starter worksheets (ws-starters.js), ready to print with
    an answer key. Each opens in the builder's own print preview (WS.print.paper), where "Save as PDF" makes a PDF,
    and "New questions" draws a fresh set. The question sets load the first time this tab (or a search) needs them.
-   Exposes window.RES_WS = { load, ready, list(query), count(k), open(k, overlay) } for resources.js. */
+   Exposes window.RES_WS = { load, ready, list(query), count(k), open(k, overlay, edit) } for resources.js. */
 (() => {
   // In order: each file uses the ones before it. A script already on the page (index.html has ws-format, ws-marks
   // and ws-render; the Homework tab may have loaded the rest) is skipped, since loading one twice throws.
@@ -35,13 +35,15 @@
 
   // The print preview. Each "New questions" gives the parts new ids, which is what picks each part's questions
   // (WS.expand seeds by part id), so the layout the teacher set up stays while the questions change.
-  function open(k, overlay) {
+  // edit(k), when given, opens the starter in the worksheet builder ("Change this worksheet") in place of this preview.
+  function open(k, overlay, edit) {
     const st = WS.starters.sheet(k);
     if (!st || !WS.print.paper) return;
     let round = 0, layout = null;
     const ov = overlay(st.title, '<div class="res-ws-paper"></div>', {
-      head: '<button type="button" class="ws-btn" data-rp="fresh" title="Draw a different set of questions">New questions</button>',
-      action: a => { if (a === 'fresh') { round++; draw(); } },
+      head: (edit ? '<button type="button" class="ws-btn" data-rp="edit" title="Open it in the worksheet builder to change its questions">Change this worksheet</button>' : '') +
+        '<button type="button" class="ws-btn" data-rp="fresh" title="Draw a different set of questions">New questions</button>',
+      action: (a, close) => { if (a === 'fresh') { round++; draw(); } else if (a === 'edit') { close(); edit(k); } },
     });
     const box = ov.querySelector('.res-ws-paper');
     const sheet = () => round ? Object.assign({}, st.sheet, { blocks: st.sheet.blocks.map(b => Object.assign({}, b, { id: b.id + 'n' + round })) }) : st.sheet;

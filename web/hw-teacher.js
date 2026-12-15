@@ -4633,16 +4633,28 @@
     if (!w) location.href = res.previewUrl;
   }
 
-  function openWorksheetStarter(starterKey) {
-    if (!starterKey || !window.HWT_WS?.openStarter) return;
-    window.HWT_WS.openStarter({
-      api: API(),
-      S_STATE,
-      escHtml,
-      showToast,
+  // The Homework worksheet builder from outside the tab (the drawer's starters, Setup → Resources). Signed in with a
+  // class to assign to, it's the Homework tab's builder; otherwise (local) it saves on this computer and prints.
+  // Resources can be opened before the Homework tab ever loaded the account, so that's checked here first.
+  async function worksheetCtx() {
+    const api = API();
+    if (api?.getToken() && !S_STATE.me && !S_STATE.loading) {
+      const me = await api.getMe().catch(() => null);
+      if (me?.ok) S_STATE.me = me;
+    }
+    if (S_STATE.me && !S_STATE.classes.length && api?.getToken()) await loadClassesAndActiveData().catch(() => {});
+    const local = !(S_STATE.me && S_STATE.classes.length && canWrite());
+    return {
+      api, S_STATE, escHtml, showToast, local, online: !local && canDeleteOrExport(),
       reload: () => loadClassesAndActiveData().then(renderAll),
-      refreshDrafts: refreshWsDrafts,
-    }, starterKey);
+      refreshDrafts: local ? null : refreshWsDrafts,
+    };
+  }
+
+  function openWorksheetStarter(starterKey) {
+    if (!window.HWT_WS?.openStarter) return false;
+    window.HWT_WS.openStarter(worksheetCtx(), starterKey);
+    return true;
   }
 
   window.HW_TEACHER = {

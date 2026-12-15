@@ -89,6 +89,25 @@ export async function runFlow11Resources(browser, baseUrl) {
   assert.ok(changed, 'New questions should change the answer key');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.res-print-overlay').count(), 0, 'Escape should close the worksheet preview');
+
+  // "Change this worksheet" opens that starter in the worksheet builder; not signed in, it saves on this computer.
+  const firstTitle = (await page.locator('[data-res-ws] .res-name').first().innerText()).trim();
+  await page.locator('[data-res-ws]').first().click();
+  await page.locator('.res-print-overlay [data-rp="edit"]').click();
+  assert.equal(await page.locator('.res-print-overlay').count(), 0, 'the preview should close for the builder');
+  await page.locator('#hwt-ws-modal .wb-title').waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('#hwt-ws-modal .wb-title').inputValue(), firstTitle, 'the builder should open with that starter');
+  assert.match(await page.locator('#hwt-ws-modal .hwt-ws-for').innerText(), /Saved on this computer/, 'not signed in, the builder saves locally');
+  assert.equal(await page.locator('#hwt-ws-modal [data-a="assign"]').innerText(), 'Assign settings…', 'with no class there is no Assign');
+  await page.locator('#hwt-ws-modal .hwt-ws-close').click();
+  await page.waitForTimeout(300);
+  if (await page.locator('#hwt-ws-modal .wb-ask').count()) await page.locator('#hwt-ws-modal [data-ask="drop"]').click();
+  await page.locator('#hwt-ws-modal').waitFor({ state: 'detached', timeout: 5000 });
+  // "Create a worksheet" opens the same builder (empty, so its "Add to your worksheet" picker is open); Escape closes it.
+  await page.locator('[data-res-ws-new]').click();
+  await page.locator('#hwt-ws-modal .wb-title').waitFor({ timeout: 15000 });
+  for (let i = 0; i < 3 && await page.locator('#hwt-ws-modal').count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+  assert.equal(await page.locator('#hwt-ws-modal').count(), 0, 'Escape should close the builder');
   await page.locator('[data-res-search]').fill('triads');
   assert.ok(await page.locator('[data-res-ws]').count() >= 1, 'search should find a worksheet');
   await page.locator('[data-res-search]').fill('');

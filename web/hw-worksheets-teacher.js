@@ -2,6 +2,7 @@
 /* Teacher Homework tab: theory worksheets. Exposes window.HWT_WS for hw-teacher.js:
      HWT_WS.cardHTML(list, ctx)   the "Theory worksheets" card under Assignments
      HWT_WS.act(name, btn, ctx)   open the builder, results (hw-worksheets-results.js), settings, copy, archive, delete
+     HWT_WS.openStarter(ctx, key) the builder from outside the tab (the drawer's starters, Setup → Resources)
    ctx = { api, S_STATE, escHtml, formatDateTimeShort, showToast, reload(), writable, online }
    (cardHTML also gets rosterCount, for "Turned in: 3 of 8"; its "Copy link" button is handled by hw-teacher.js).
    The builder (and the drawing code it needs) loads only when a teacher opens it. */
@@ -212,8 +213,11 @@
     await connectLibrary(c);
     m.el.classList.add('hwt-ws-modal-builder');
     m.el.querySelector('.hwt-ws-box')?.classList.add('hwt-ws-box-builder');
-    m.body.innerHTML = `<div class="hwt-ws-for muted small">Assigning to <b>${c.escHtml(cls?.name || 'this class')}</b></div><div id="hwt-ws-builder"></div>`;
-    const wb = WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), {
+    // c.local: not signed in to Online Homework (or no class to assign to), as from Resources: it saves on this computer and prints.
+    m.body.innerHTML = (c.local
+      ? '<div class="hwt-ws-for muted small">Saved on this computer. Print it or save a PDF from <b>Print or assign</b>. To assign it to a class, sign in on the Homework tab.</div>'
+      : `<div class="hwt-ws-for muted small">Assigning to <b>${c.escHtml(cls?.name || 'this class')}</b></div>`) + '<div id="hwt-ws-builder"></div>';
+    const wb = WS.builder.mount(m.body.querySelector('#hwt-ws-builder'), c.local ? { startWith } : {
       startWith,
       onAssign: async payload => {
         const res = await c.api.createWorksheet(c.S_STATE.selectedClassId, payload);
@@ -298,9 +302,13 @@
     }
   }
 
-  async function openStarter(c, starterKey) {
-    const m = overlay('<div class="muted" style="padding:20px">Opening worksheet starter…</div>', () => { flushLibrary(); if (c.refreshDrafts) c.refreshDrafts(); });
-    try { await loadAssets(); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
+  // Opens the builder, with a starter worksheet in it when starterKey is given (no key: where the teacher left off).
+  // ctx may be a promise: Resources checks the Online Homework sign-in while the popup already says "Opening…".
+  async function openStarter(ctx, starterKey) {
+    let c = null;
+    const m = overlay('<div class="muted" style="padding:20px">Opening the worksheet builder…</div>', () => { flushLibrary(); if (c?.refreshDrafts) c.refreshDrafts(); });
+    try { [c] = await Promise.all([ctx, loadAssets()]); } catch (e) { m.body.innerHTML = '<div class="muted" style="padding:20px">Could not load the worksheet builder. Check your connection and try again.</div>'; return; }
+    if (!starterKey) return openBuilder(c, undefined, m);
     const st = WS.starters?.sheet(starterKey);
     if (!st) {
       m.body.innerHTML = '<div class="muted" style="padding:20px">Starter worksheet not found.</div>';

@@ -55,7 +55,7 @@
   const card = (attrs, thumb, name, meta) => `<button type="button" class="res-card" ${attrs}><span class="res-thumb">${thumb}</span>` +
     `<span class="res-name">${h(name)}</span>${meta ? `<span class="res-meta">${h(meta)}</span>` : ''}</button>`;
   const section = (title, inner, extra = '', grid = '') => `<section class="res-sec">${title || extra ? `<div class="res-sec-head">${title ? `<h4>${h(title)}</h4>` : ''}${extra}</div>` : ''}<div class="res-grid ${grid}">${inner}</div></section>`;
-  const kind = (title, sub, inner) => `<div class="res-kind"><div class="res-kind-head"><h3>${h(title)}</h3><span class="muted small">${h(sub)}</span></div>${inner}</div>`;
+  const kind = (title, sub, inner, extra = '') => `<div class="res-kind"><div class="res-kind-head"><h3>${h(title)}</h3><span class="muted small">${h(sub)}</span>${extra}</div>${inner}</div>`;
   // Thumbnails drop the drawing's own size and style from its <svg> tag, so the whole picture shrinks to fit the card.
   const fit = svg => String(svg || '').replace(/<svg\b[^>]*>/, tag => tag.replace(/\s(width|height|style)="[^"]*"/g, ''));
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
@@ -93,12 +93,15 @@
   const wsCard = s => `<button type="button" class="res-card res-ws" data-res-ws="${h(s.k)}"><span class="res-name">${h(s.title)}</span>` +
     `<span class="res-meta">${h(s.blurb)}</span><span class="res-meta res-ws-n">${wsCount(s.k) ? wsCount(s.k) + ' questions, with answer key' : 'With answer key'}</span></button>`;
   const WS_SUB = 'Theory worksheets with an answer key. Each print can have new questions.';
+  // The Homework worksheet builder (hw-teacher.js), empty or with a starter in it: assign it when signed in, else save and print.
+  const WS_NEW = '<button type="button" class="btn small primary res-ws-new" data-res-ws-new>Create a worksheet</button>';
+  const buildWorksheet = k => window.HW_TEACHER?.openWorksheetStarter?.(k);
   const wsHTML = (q = '') => window.RES_WS.list(q).map(([g, ss]) => section(q ? '' : g, ss.map(wsCard).join(''), '', 'res-grid-ws')).join('');
 
   const PRINT_SUB = 'Full pages to print or save as PDF', CHART_SUB = 'Pictures to drag onto a slide or document, or click to copy, save or print';
   function listHTML() {
     const q = query.trim().toLowerCase();
-    if (ens === 'worksheets' && !q) return window.RES_WS?.ready() ? kind('Worksheets', WS_SUB, wsHTML()) : '<div class="empty">Loading the worksheets…</div>';
+    if (ens === 'worksheets' && !q) return window.RES_WS?.ready() ? kind('Worksheets', WS_SUB, wsHTML(), WS_NEW) : '<div class="empty">Loading the worksheets…</div>';
     if (q) {
       const match = n => (sheet(n)?.title || '').toLowerCase().includes(q);
       const names = kindKey => [...new Set(Object.values(GROUPS).flatMap(g => g[kindKey].flatMap(([, ns]) => ns)))].filter(n => sheet(n) && match(n));
@@ -178,7 +181,8 @@
       const ch = e.target.closest('[data-res-chart]');
       if (ch) { openChart(ch.dataset.resChart); return; }
       const w = e.target.closest('[data-res-ws]');
-      if (w && window.RES_WS?.ready()) window.RES_WS.open(w.dataset.resWs, overlay);
+      if (w && window.RES_WS?.ready()) { window.RES_WS.open(w.dataset.resWs, overlay, buildWorksheet); return; }
+      if (e.target.closest('[data-res-ws-new]')) buildWorksheet();
     };
     root.onkeydown = e => {
       const ch = (e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-res-chart]') && e.target;
