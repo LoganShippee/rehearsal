@@ -56,8 +56,16 @@ const para = PERC_LESSONS.pattern({ note: '16', stick: 'RLRR LRLL', acc: '>... >
 check(flat(para[0]).map(e => e[3].h).join('') === 'RLRRLRLLRLRRLRLL', 'paradiddle sticking repeats across the bar');
 check(flat(para[0]).map(e => e[3].acc ? '>' : '.').join('') === '>...>...>...>...', 'paradiddle accents on each group');
 check(para[0].every(c => c.id === 'ssss' && c.ev.length === 4), 'sixteenths are grouped a beat at a time (beamed, counted 1 e & a)');
-const buzz = PERC_LESSONS.pattern({ rh: ['h'], stick: 'RL', roll: 'z' }, 2);
-check(buzz.length === 2 && buzz.every(m => m.length === 2 && m.every(c => c.ev[0][3].roll === 'z')), 'buzz roll: two half notes a bar, each marked z');
+const buzz = PERC_LESSONS.pattern(PERC_LESSONS.units.find(u => u.id === 'r6').pat, 2);
+check(buzz.length === 2 && buzz.every(m => m.length === 4 && m.every(c => c.ev[0][3].roll === 'z')), 'buzz roll: four quarter notes a bar, each marked z');
+const U = id => PERC_LESSONS.units.find(u => u.id === id);
+check(['b1', 'b2', 'b3', 'r1', 'r6'].every(id => U(id).pass === 80 && U(id).strict === 25), 'first lessons and Tier 1 rudiments pass at 80% with forgiving timing');
+check(U('p11').pass === 85 && U('b5').pass === 85, 'later lessons still pass at 85%');
+check(U('b34').ts === '3/4' && !U('b34').cells.includes('trip') && U('b34').cells.includes('hd'), 'basic 3/4 lesson: dotted halves, no triplets');
+check(U('b6t').ties && !U('b6t').cells.some(c => /d/.test(c)), 'ties lesson has no dotted rhythms');
+check(U('b5a').cells.includes('ssss') && !U('b5a').cells.includes('ess'), 'steady sixteenths before the mixed sixteenth patterns');
+const order = PERC_LESSONS.units.map(u => u.id);
+check(['b3', 'b6t', 'b34', 'b6q', 'b4', 'b5a', 'b5', 'b6', 'b7'].every((id, i, a) => !i || order.indexOf(a[i - 1]) < order.indexOf(id)), 'Basics are listed in teaching order');
 const flam = PERC_LESSONS.pattern({ rh: ['e2'], stick: 'lRR rLL' }, 1);
 check(flat(flam[0]).map(e => (e[3].g || '') + e[3].h).join(' ') === 'lR R rL L lR R rL L', 'flam tap: grace notes switch hands');
 const drag = PERC_LESSONS.pattern({ rh: ['sse'], stick: 'llRLR rrLRL', acc: '..> ..>' }, 1);

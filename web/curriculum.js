@@ -140,18 +140,18 @@ window.CURRICULUM = (() => {
           percTip: 'Alternate hands smoothly: R L R L. Count "1 & 2 & 3 & 4 &".',
           ex: makeFixedEx([['q', 'ee', 'h'], ['q', 'ee', 'q', 'q'], ['ee', 'ee', 'q', 'q'], ['h', 'h']], [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0]),
           desc: 'Reading and subdividing even eighth-note pairs (1 & 2 &).' },
-        { id: 'rh_4', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 4', title: 'Tied Notes Across Barlines', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'h'], ties: true, bpm: 76, percId: 'b6',
+        { id: 'rh_4', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 4', title: 'Tied Notes Across Barlines', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'h'], ties: true, bpm: 76, percId: 'b6t',
           wsStarter: 'note-values', wsTitle: 'Note and rest values', lessonKey: 'noteValues',
           percTip: 'Count right through the tie and do not re-strike the tied note across the barline.',
           ex: makeFixedEx([['h', 'h~'], ['h', 'q', 'q'], ['h', 'h~'], ['h', 'h']], [0, 2, 2, 3, 4, 3, 2, 2, 0]),
           desc: 'Holding tied half notes smoothly over barlines without re-articulating.' },
-        { id: 'rh_5', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 5', title: '3/4 Time & Dotted Half Notes', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '3/4', measures: 4, cells: ['q', 'h', 'hd'], bpm: 84, percId: 'b7',
+        { id: 'rh_5', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 5', title: '3/4 Time & Dotted Half Notes', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '3/4', measures: 4, cells: ['q', 'h', 'hd'], bpm: 84, percId: 'b34',
           wsStarter: 'time-sigs', wsTitle: 'Time signatures', lessonKey: 'timeSigs',
           percTip: 'Feel three beats per measure with a clear accent on beat 1.',
           ex: makeFixedEx([['q', 'q', 'q'], ['hd'], ['q', 'h'], ['hd']], [0, 1, 2, 4, 3, 2, 0]),
           desc: 'Triple meter (3/4) pulse and full 3-beat dotted half notes.' },
         // Dotted quarter + eighth comes before syncopation and sixteenths (ids keep their old numbers; only the order changed).
-        { id: 'rh_8', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 6', title: 'Dotted Quarter + Eighth', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'qde'], bpm: 80, percId: 'b6',
+        { id: 'rh_8', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 6', title: 'Dotted Quarter + Eighth', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'qde'], bpm: 80, percId: 'b6q',
           wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
           percTip: 'Count "1 & 2" inside every dotted quarter note, then play the eighth right on the "&".',
           ex: makeFixedEx([['qde', 'q', 'q'], ['q', 'qde', 'qr'], ['qde', 'ee', 'q'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 4, 3, 2, 1, 2, 1, 0]),
@@ -161,7 +161,7 @@ window.CURRICULUM = (() => {
           percTip: 'Subdivide "1 & 2 &" mentally so the off-beat quarter lands squarely on "&".',
           ex: makeFixedEx([['q', 'ee', 'h'], ['syn', 'q', 'q'], ['q', 'syn', 'qr'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 2, 1, 0, 2, 4, 3, 2, 0]),
           desc: 'Placing eighth–quarter–eighth syncopations accurately across beats 2 and 3.' },
-        { id: 'rh_7', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 8', title: 'Sixteenth Notes (1 e & a)', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'ssss'], bpm: 72, percId: 'b5',
+        { id: 'rh_7', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 8', title: 'Sixteenth Notes (1 e & a)', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'ssss'], bpm: 72, percId: 'b5a',
           wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
           percTip: 'Subdivide "1 e & a" evenly with alternating hands (R L R L) on your practice pad or snare.',
           ex: makeFixedEx([['q', 'ssss', 'h'], ['ee', 'ssss', 'q', 'qr'], ['q', 'ssss', 'ee', 'q'], ['h', 'h']], [0, 1, 2, 3, 4, 2, 3, 4, 3, 2, 1, 2, 0, 1, 2, 3, 4, 3, 2, 1, 2, 1, 0]),
@@ -538,11 +538,13 @@ window.CURRICULUM = (() => {
       const usedDegs = Array.isArray(pitches) && pitches.length
         ? new Set(pitches.map(p => ((p % 7) + 7) % 7 + 1))
         : null;
+      const hasOct = Array.isArray(pitches) && pitches.some(p => p >= 7);
       const seen = new Set();
       const cards = [];
       for (const item of asc) {
         if (!item?.entry || seen.has(item.note)) continue;
-        if (usedDegs && usedDegs.size && !usedDegs.has(item.degree) && item.degree !== 8) continue;
+        // Top do (degree 8) shows only when the exercise reaches it: "First 5 Notes" has no high octave card.
+        if (usedDegs && usedDegs.size && !usedDegs.has(item.degree) && !(hasOct && item.degree === 8)) continue;
         seen.add(item.note);
         const svg = BAND_FING.renderFingeringSVG(ad.partId, item.entry.keys, {
           size: 'md',

@@ -166,6 +166,16 @@ check(CURRICULUM.matchChoirPart('Soprano 2') === 'soprano', 'match Soprano 2');
 check(CURRICULUM.matchChoirPart('Tenor 1') === 'tenor', 'match Tenor 1');
 check(CURRICULUM.matchChoirPart('Bass II') === 'bass', 'match Bass II');
 
+// every drum link points at a real lesson, and drum lessons match the band's rhythm
+for (const u of CURRICULUM.tracks.flatMap(t => t.units)) if (u.percId) check(PERC_LESSONS.units.some(p => p.id === u.percId), `${u.id}: percId ${u.percId} is a real drum lesson`);
+const pid = id => CURRICULUM.tracks.flatMap(t => t.units).find(u => u.id === id)?.percId;
+check(pid('rh_5') === 'b34' && pid('rh_4') === 'b6t' && pid('rh_8') === 'b6q' && pid('rh_7') === 'b5a', 'drummers get the matching rhythm lesson (3/4, ties, dotted quarter, sixteenths)');
+
+// First 5 Notes shows five fingering cards (no high octave); the full scale shows all eight
+const cardCount = id => { const ad = CURRICULUM.adaptForStudent(id, 'trumpet'); return (CURRICULUM.renderFingeringChartHTML(ad, ad.srPatch.ex.solfege.pitches).match(/cur-fing-card"/g) || []).length; };
+check(cardCount('sc_1') === 5, `First 5 Notes: 5 fingering cards (got ${cardCount('sc_1')})`);
+check(cardCount('sc_2') === 8, `Concert Bb scale: 8 fingering cards (got ${cardCount('sc_2')})`);
+
 // Tier 3 percussion tempoLevels
 check(PERC_LESSONS.tempoLevels('p11').map(x => x.label).join(',') === 'Bronze,Silver,Gold', 'tempoLevels Bronze/Silver/Gold');
 check(PERC_LESSONS.build('p23', 82)?.rhythm?.tempo === 82, 'PERC_LESSONS.build accepts tempo override');

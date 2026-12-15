@@ -18,23 +18,32 @@ var PERC_LESSONS = (() => {
   // pat = a rudiment: rh = the rhythm (RH keys below, repeated), stick = sticking (lowercase = grace notes before the
   // next main note: l = flam, ll = drag; spaces are just for reading), acc = '>' under the accented main notes, roll = 'z'.
   const UNITS = [
-    { id: 'b1', num: '1', group: 'Basics', title: 'Steady beat', cells: ['q'], tempos: [60, 80, 100], pass: 90, strict: FORGIVING, measures: 4,
+    // One new skill per lesson, in the same order as the band's Rhythm units (ids never change; only nums and order do).
+    { id: 'b1', num: '1', group: 'Basics', title: 'Steady beat', cells: ['q'], tempos: [60, 80, 100], pass: 80, strict: FORGIVING, measures: 4,
       tip: 'Alternate hands: R L R L. Keep every note the same height and volume.' },
-    { id: 'b2', num: '2', group: 'Basics', title: 'Long notes and rests', cells: ['q', 'h', 'w', 'qr', 'hr'], tempos: [70, 90, 110], pass: 90, strict: FORGIVING, measures: 4,
+    { id: 'b2', num: '2', group: 'Basics', title: 'Long notes and rests', cells: ['q', 'h', 'w', 'qr', 'hr'], tempos: [70, 90, 110], pass: 80, strict: FORGIVING, measures: 4,
       tip: 'Count the long notes and rests out loud. Play only on the notes.' },
-    { id: 'b3', num: '3', group: 'Basics', title: 'Eighth notes', cells: ['ee', 'q', 'h', 'qr'], tempos: [60, 80, 100], pass: 90, strict: FORGIVING, measures: 4,
+    { id: 'b3', num: '3', group: 'Basics', title: 'Eighth notes', cells: ['ee', 'q', 'h', 'qr'], tempos: [60, 80, 100], pass: 80, strict: FORGIVING, measures: 4,
       tip: 'Alternate hands: R L R L. Count "1 & 2 &".' },
-    { id: 'b4', num: '4', group: 'Basics', title: 'Eighth rests and syncopation', cells: ['er', 'syn', 'ee', 'q', 'qr'], tempos: [60, 80, 100], pass: 85, strict: STANDARD, measures: 4,
+    { id: 'b6t', num: '4', group: 'Basics', title: 'Ties', cells: ['q', 'h', 'ee'], ties: true, tempos: [60, 80, 100], pass: 85, strict: FORGIVING, measures: 4,
+      tip: 'Play the first note of a tie and keep counting through the second. Don\'t play the second note.' },
+    { id: 'b34', num: '5', group: 'Basics', title: 'Three-four time', ts: '3/4', cells: ['hd', 'h', 'q', 'ee', 'qr'], tempos: [60, 80, 100], pass: 85, strict: FORGIVING, measures: 4,
+      tip: 'Count "1 2 3" in every measure. Hold the dotted half note for all three beats.' },
+    { id: 'b6q', num: '6', group: 'Basics', title: 'Dotted quarter and eighth', cells: ['qde', 'q', 'ee', 'h'], tempos: [60, 80, 100], pass: 85, strict: FORGIVING, measures: 4,
+      tip: 'Count "1 & 2" inside the dotted quarter, then play the eighth right on the "&".' },
+    { id: 'b4', num: '7', group: 'Basics', title: 'Eighth rests and syncopation', cells: ['er', 'syn', 'ee', 'q', 'qr'], tempos: [60, 80, 100], pass: 85, strict: FORGIVING, measures: 4,
       tip: 'Keep counting "1 & 2 &" through the rests. Right hand on the beat, left on the "&".' },
-    { id: 'b5', num: '5', group: 'Basics', title: 'Sixteenth notes', cells: ['ssss', 'ess', 'sse', 'ee', 'q'], tempos: [50, 70, 90], pass: 85, strict: STANDARD, measures: 4,
+    { id: 'b5a', num: '8', group: 'Basics', title: 'Steady sixteenth notes', cells: ['ssss', 'ee', 'q', 'qr'], tempos: [50, 70, 90], pass: 85, strict: FORGIVING, measures: 4,
+      tip: 'Alternate hands: R L R L on each group of four. Count "1 e & a".' },
+    { id: 'b5', num: '9', group: 'Basics', title: 'Sixteenth notes', cells: ['ssss', 'ess', 'sse', 'ee', 'q'], tempos: [50, 70, 90], pass: 85, strict: STANDARD, measures: 4,
       tip: 'Alternate hands: R L R L. Count "1 e & a".' },
-    { id: 'b6', num: '6', group: 'Basics', title: 'Dotted rhythms and ties', cells: ['qde', 'des', 'q', 'ee'], ties: true, tempos: [60, 80, 100], pass: 85, strict: STANDARD, measures: 8,
+    { id: 'b6', num: '10', group: 'Basics', title: 'Dotted rhythms and ties', cells: ['qde', 'des', 'q', 'ee'], ties: true, tempos: [60, 80, 100], pass: 85, strict: STANDARD, measures: 8,
       tip: 'Count the held notes all the way through. Don\'t play the second note of a tie.' },
-    { id: 'b7', num: '7a', group: 'Basics', title: 'Triplets in 3/4', ts: '3/4', cells: ['trip', 'q', 'ee', 'h'], tempos: [60, 80, 100], pass: 85, strict: STANDARD, measures: 8,
+    { id: 'b7', num: '11', group: 'Basics', title: 'Triplets in 3/4', ts: '3/4', cells: ['trip', 'q', 'ee', 'h'], tempos: [60, 80, 100], pass: 85, strict: STANDARD, measures: 8,
       tip: 'Triplets alternate: R L R, L R L. Count "1-trip-let".' },
-    { id: 'b7b', num: '7b', group: 'Basics', title: 'Six-eight time', ts: '6/8', cells: ['dq', 'eee', 'qe', 'eq', 'dh'], tempos: [40, 55, 70], pass: 85, strict: STANDARD, measures: 8,
+    { id: 'b7b', num: '12', group: 'Basics', title: 'Six-eight time', ts: '6/8', cells: ['dq', 'eee', 'qe', 'eq', 'dh'], tempos: [40, 55, 70], pass: 85, strict: STANDARD, measures: 8,
       tip: 'Feel two big beats in each measure. The tempo is the dotted-quarter beat.' },
-    { id: 'b8', num: '8', group: 'Basics', title: 'Tempo control', cells: ['q', 'h', 'ee', 'qr', 'er', 'syn', 'ssss', 'qde'], tempos: [72, 96, 120], pass: 85, strict: STANDARD, measures: 8, click: false,
+    { id: 'b8', num: '13', group: 'Basics', title: 'Tempo control', cells: ['q', 'h', 'ee', 'qr', 'er', 'syn', 'ssss', 'qde'], tempos: [72, 96, 120], pass: 85, strict: STANDARD, measures: 8, click: false,
       tip: 'The metronome only counts you in. Hold the tempo steady to the end.' },
     // Rudiments in John Wooton's Four Tier order. Stickings follow the PAS International Drum Rudiments.
     { id: 'r1', num: 'R1', group: 'Rudiments · Tier 1', title: 'Single stroke roll', pat: { rh: ['s4'], stick: 'RLRL' }, tempos: [70, 90, 110],
@@ -47,7 +56,7 @@ var PERC_LESSONS = (() => {
       tip: 'The small grace note is a low, soft tap just before the main note. Both sticks land almost together: "fLAM".' },
     { id: 'r5', num: 'R5', group: 'Rudiments · Tier 1', title: 'Drag (ruff)', pat: { rh: ['q'], stick: 'llR rrL' }, tempos: [60, 75, 90],
       tip: 'Two soft bounces with one hand, then the main note with the other.' },
-    { id: 'r6', num: 'R6', group: 'Rudiments · Tier 1', title: 'Multiple bounce (buzz) roll', pat: { rh: ['h'], stick: 'RL', roll: 'z' }, tempos: [60, 70, 80],
+    { id: 'r6', num: 'R6', group: 'Rudiments · Tier 1', title: 'Multiple bounce (buzz) roll', pat: { rh: ['q'], stick: 'RL', roll: 'z' }, tempos: [60, 70, 80],
       tip: 'Press the stick into the head and let it buzz for the full length of the note. Start each buzz right on the beat.' },
     { id: 't1', num: 'T1', group: 'Rudiments · Tier 2', title: 'Single stroke four', pat: { rh: ['t16e'], stick: 'RLRL' }, tempos: [60, 80, 100],
       tip: 'Three quick notes starting on the beat, then a fourth on the "&". All single strokes. Count "1 la li &".' },
@@ -86,8 +95,8 @@ var PERC_LESSONS = (() => {
     { id: 'p38', num: 'T18', group: 'Rudiments · Tier 3', title: 'Single ratamacue', pat: { rh: ['t8', 'q'], stick: 'llRLRL rrLRLR', acc: '...> ...>' }, tempos: [56, 72, 88],
       tip: 'Soft drag into an eighth-note triplet ending on an accented quarter note (PAS #38).' },
   ];
-  // rudiments all use these unless a unit says otherwise
-  for (const u of UNITS) if (u.pat) Object.assign(u, { pass: 85, strict: STANDARD, measures: 4 }, { ...u });
+  // rudiments all use these unless a unit says otherwise (Tier 1 is a student's first rudiments, so it's gentler)
+  for (const u of UNITS) if (u.pat) Object.assign(u, /Tier 1/.test(u.group) ? { pass: 80, strict: FORGIVING, measures: 4 } : { pass: 85, strict: STANDARD, measures: 4 }, { ...u });
 
   // Rhythms a rudiment repeats (one beat-group each, simple meters). id = the sight.js rhythm cell it matches
   // (for counting), tup / tupN / tupOf = tuplet: how many notes, how many of the cell's notes, in the time of how many.
