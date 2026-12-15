@@ -5,7 +5,7 @@
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; }
+  :root:not([data-theme="light"]) { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; color: var(--e-text); }

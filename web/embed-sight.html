@@ -140,17 +140,17 @@
   const greySel = () => isBuildMode() ? GREY_BUILD : GREY_LOCKED;
   const CAP_LOCKED = 'Greyed-out controls work in the free app: adjust difficulty, keys, and counting systems. Try Build for the full tools.';
   const CAP_BUILD = 'Build is fully working here. Save and Assign are in the free app, along with your classes and student work.';
-  // where "Download" goes: the marketing site's download page (the host page can override it with ?dl=...)
-  const DOWNLOAD_URL = new URLSearchParams(location.search).get('dl') || 'https://rehearsalmusic.com/download.html';
+  // where the "Open Rehearsal" button goes: the web app itself, nothing to install (the host page can override it with ?dl=...)
+  const DOWNLOAD_URL = new URLSearchParams(location.search).get('dl') || 'https://app.rehearsalmusic.com/';
   function addCta() {
     const panel = host.querySelector('.sr-settings');
     if (isBuildMode()) { host.querySelectorAll('.demo-cta').forEach(n => n.remove()); return; }
     if (!panel || panel.querySelector('.demo-cta')) return;
     const box = document.createElement('div');
     box.className = 'demo-cta';
-    box.innerHTML = '<div class="t"><b>Change all of this in the free app</b><span>Difficulty, key, clef, counting system, bars, and presets for each class. Free, and works offline.</span></div>';
+    box.innerHTML = '<div class="t"><b>Change all of this in Rehearsal</b><span>Key, clef, counting system and bars, saved for each class. Free, nothing to install.</span></div>';
     const a = document.createElement('a');
-    a.href = DOWNLOAD_URL; a.target = '_top'; a.rel = 'noopener'; a.textContent = 'Download the free app';
+    a.href = DOWNLOAD_URL; a.target = '_top'; a.rel = 'noopener'; a.textContent = 'Open Rehearsal free';
     box.appendChild(a);
     panel.appendChild(box);
   }

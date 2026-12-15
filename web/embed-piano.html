@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Rehearsal Auto Piano &amp; Vocal Warm-Up Demo</title>
+<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="notation-ui.css">
+<link rel="stylesheet" href="warmups.css">
+<style>
+  /* Always light: sits inside the light marketing site. */
+  :root, :root:not([data-theme="light"]) {
+    color-scheme: light;
+    --e-bg: #ffffff; --e-panel: #ffffff; --e-text: #1d2330; --e-muted: #6b7385; --e-line: #e3e6ec; --e-soft: #eef2fe;
+  }
+  html, body { height: 100%; margin: 0; background: #ffffff; color: #1d2330; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #emb-piano {
+    flex: 1 1 auto; min-height: 0; overflow: auto;
+    --bg: #ffffff; --surface: #f7f9fc; --card: #f2f5fa; --text: #1d2330; --muted: #5a6578; --line: #dce2ec; --accent: #1565c0;
+  }
+  #emb-piano .pn { height: 100%; min-height: 520px; }
+  .emb-foot {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 9px 14px; border-top: 1px solid #dce2ec; background: #f7f9fc; color: #5a6578;
+    font: 500 13.5px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; text-align: center;
+  }
+</style>
+</head>
+<body>
+  <!-- Never read or write the real app's saved data. -->
+  <script>
+  (() => {
+    const bad = k => /^rehearsal/i.test(String(k));
+    try {
+      const P = Storage.prototype, g = P.getItem, s = P.setItem, r = P.removeItem;
+      P.getItem = function (k) { return bad(k) ? null : g.call(this, k); };
+      P.setItem = function (k, v) { if (!bad(k)) s.call(this, k, v); };
+      P.removeItem = function (k) { if (!bad(k)) r.call(this, k); };
+    } catch { }
+  })();
+  </script>
+
+  <div id="emb-piano" class="wg-host"></div>
+  <div class="emb-foot">Play any warm-up pattern hands-free with automatic key changes, or click and use keys A–; on the grand piano. Save custom presets in the free Rehearsal app.</div>
+
+  <script src="hw-shim.js?v=11"></script>
+  <script src="icons.js?v=11"></script>
+  <script src="vendor/vexflow.js"></script>
+  <script src="sight.js?v=15"></script>
+  <script src="music.js?v=11"></script>
+  <script src="score.js?v=14"></script>
+  <script src="warmups.js"></script>
+  <script src="tools.js"></script>
+  <script>
+  (() => {
+    const host = document.getElementById('emb-piano');
+    S.settings = Object.assign(S.settings || {}, {
+      piano: Object.assign(typeof PIANO_DEFAULTS === 'function' ? PIANO_DEFAULTS() : {}, {
+        seqOpen: true, labels: 'solfege', pattern: 'scale5', showStaff: true, showSol: true,
+      }),
+    });
+    if (typeof renderPiano === 'function') renderPiano(host);
+    window.addEventListener('pagehide', () => {
+      if (typeof pianoSeqStop === 'function') pianoSeqStop(false);
+    });
+  })();
+  </script>
+</body>
+</html>

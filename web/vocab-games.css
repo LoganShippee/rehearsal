@@ -44,7 +44,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .vg-root {
+  :root:not([data-theme="light"]) .vg-root {
     --vg-ok-bg: rgba(34, 197, 94, 0.16);
     --vg-ok-ink: #86efac;
     --vg-ok-line: #22c55e;

@@ -9,7 +9,7 @@
 .ws-syms { font-family: "Rehearsal Symbols", serif; font-size: 64px; line-height: 1.8; margin: 0 0 6px; }   /* room for tall notes and clefs */
 .ws-syms > span { display: inline-block; margin-right: .25em; }   /* one box per symbol (WS.symsHTML) */
 @media (prefers-color-scheme: dark) {
-  .ws-page { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; --e-ok: #5fd37a; --e-bad: #ff7b7b; }
+  :root:not([data-theme="light"]) .ws-page { --e-bg: #15171c; --e-panel: #1e2128; --e-text: #e8eaf0; --e-muted: #9aa1b2; --e-line: #2f333d; --e-soft: #252c40; --e-ok: #5fd37a; --e-bad: #ff7b7b; }
 }
 .ws-page * { box-sizing: border-box; }
 /* Inside the student homework page (always light, like the rest of that page) */

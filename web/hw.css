@@ -1226,7 +1226,7 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
 }
 
 @media (prefers-color-scheme: dark) {
-  body.hw-page {
+  html:not([data-theme="light"]) body.hw-page {
     background: #0f172a;
     --bg: #0f172a;
     --surface: #162032;
@@ -1236,73 +1236,73 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
     --line: #2b384f;
     --accent: #60a5fa;
   }
-  body.hw-page .hw-study-cover {
+  html:not([data-theme="light"]) body.hw-page .hw-study-cover {
     background: var(--card);
   }
-  body.hw-page .hw-card-head,
-  body.hw-page .hw-student-bar,
-  body.hw-page .hw-sp-more-bar,
-  body.hw-page .hw-audio-prompt,
-  body.hw-page .hw-teacher-drawer {
+  html:not([data-theme="light"]) body.hw-page .hw-card-head,
+  html:not([data-theme="light"]) body.hw-page .hw-student-bar,
+  html:not([data-theme="light"]) body.hw-page .hw-sp-more-bar,
+  html:not([data-theme="light"]) body.hw-page .hw-audio-prompt,
+  html:not([data-theme="light"]) body.hw-page .hw-teacher-drawer {
     background: #1b273c;
     border-color: #2b384f;
     color: #e2e8f0;
   }
-  body.hw-page .hw-card-head h2,
-  body.hw-page .hw-auth-head h2,
-  body.hw-page .hw-list-head h2,
-  body.hw-page .hw-asgn-card h3,
-  body.hw-page .hw-back-title,
-  body.hw-page .hw-sync-status,
-  body.hw-page .hw-study-cover h3 {
+  html:not([data-theme="light"]) body.hw-page .hw-card-head h2,
+  html:not([data-theme="light"]) body.hw-page .hw-auth-head h2,
+  html:not([data-theme="light"]) body.hw-page .hw-list-head h2,
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-card h3,
+  html:not([data-theme="light"]) body.hw-page .hw-back-title,
+  html:not([data-theme="light"]) body.hw-page .hw-sync-status,
+  html:not([data-theme="light"]) body.hw-page .hw-study-cover h3 {
     color: #f1f5f9;
   }
-  body.hw-page .hw-submeta,
-  body.hw-page .hw-auth-head p,
-  body.hw-page .hw-field,
-  body.hw-page .hw-asgn-desc,
-  body.hw-page .hw-sync-card p,
-  body.hw-page .hw-study-cover p,
-  body.hw-page .hw-controls label {
+  html:not([data-theme="light"]) body.hw-page .hw-submeta,
+  html:not([data-theme="light"]) body.hw-page .hw-auth-head p,
+  html:not([data-theme="light"]) body.hw-page .hw-field,
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-desc,
+  html:not([data-theme="light"]) body.hw-page .hw-sync-card p,
+  html:not([data-theme="light"]) body.hw-page .hw-study-cover p,
+  html:not([data-theme="light"]) body.hw-page .hw-controls label {
     color: #cbd5e1;
   }
-  body.hw-page .hw-field input,
-  body.hw-page .hw-controls select,
-  body.hw-page .hw-controls input[type="number"],
-  body.hw-page .hw-controls input[type="text"],
-  body.hw-page .hw-part-select,
-  body.hw-page .hw-btn:not(.primary):not(.danger):not(.good) {
+  html:not([data-theme="light"]) body.hw-page .hw-field input,
+  html:not([data-theme="light"]) body.hw-page .hw-controls select,
+  html:not([data-theme="light"]) body.hw-page .hw-controls input[type="number"],
+  html:not([data-theme="light"]) body.hw-page .hw-controls input[type="text"],
+  html:not([data-theme="light"]) body.hw-page .hw-part-select,
+  html:not([data-theme="light"]) body.hw-page .hw-btn:not(.primary):not(.danger):not(.good) {
     background: #0f172a;
     border-color: #334155;
     color: #e2e8f0;
   }
-  body.hw-page .hw-sync-pad {
+  html:not([data-theme="light"]) body.hw-page .hw-sync-pad {
     background: #172554;
     border-color: #60a5fa;
     color: #dbeafe;
   }
   /* The two "Get ready" steps were left light on the dark card, so their light text vanished. */
-  body.hw-page .hw-sync-step {
+  html:not([data-theme="light"]) body.hw-page .hw-sync-step {
     background: #1b273c;
     border-color: #2b384f;
     color: #e2e8f0;
   }
-  body.hw-page .hw-sync-step-head,
-  body.hw-page .hw-sync-step-head strong { color: #f1f5f9; }
-  body.hw-page .hw-sync-meter { background: #2b384f; }
-  body.hw-page .hw-sync-pad small { color: #93c5fd; }
-  body.hw-page .hw-sync-pad:disabled { opacity: .7; }
-  body.hw-page .hw-teacher-feedback {
+  html:not([data-theme="light"]) body.hw-page .hw-sync-step-head,
+  html:not([data-theme="light"]) body.hw-page .hw-sync-step-head strong { color: #f1f5f9; }
+  html:not([data-theme="light"]) body.hw-page .hw-sync-meter { background: #2b384f; }
+  html:not([data-theme="light"]) body.hw-page .hw-sync-pad small { color: #93c5fd; }
+  html:not([data-theme="light"]) body.hw-page .hw-sync-pad:disabled { opacity: .7; }
+  html:not([data-theme="light"]) body.hw-page .hw-teacher-feedback {
     background: rgba(96, 165, 250, .12);
     border-color: rgba(96, 165, 250, .35);
     color: #e2e8f0;
   }
-  body.hw-page .hw-auth-err {
+  html:not([data-theme="light"]) body.hw-page .hw-auth-err {
     background: #3f1818;
     border-color: #7f1d1d;
     color: #fecaca;
   }
-  body.hw-page .hw-preview-banner {
+  html:not([data-theme="light"]) body.hw-page .hw-preview-banner {
     background: #1e1b4b;
     border-color: #4338ca;
     color: #e0e7ff;
@@ -1429,32 +1429,32 @@ body.hw-page .hwb-student { margin-top: 0; padding: 20px; border-radius: 16px; b
 .hw-practice-btn.is-closed .hw-practice-hint { display: none; }
 
 @media (prefers-color-scheme: dark) {
-  body.hw-page .hw-streak-pill { background: rgba(34, 197, 94, .18); color: #86efac; }
-  body.hw-page .hw-section-card-title { color: #f1f5f9; }
-  body.hw-page .hw-asgn-card.hw-next-card { background: var(--card); border-color: #3b82f6; border-left-color: #60a5fa; }
-  body.hw-page .hw-next-eyebrow { color: #60a5fa; }
-  body.hw-page .hw-asgn-card.hw-next-card h3 { color: #f1f5f9; }
-  body.hw-page .hw-next-desc { color: #cbd5e1; }
-  body.hw-page .hw-next-meta { color: #94a3b8; }
-  body.hw-page .hw-practice-btn { background: var(--card); border-color: var(--line); color: var(--text); }
-  body.hw-page .hw-practice-btn:hover { border-color: #60a5fa; background: #1b273c; }
-  body.hw-page .hw-practice-btn.is-closed:hover { border-color: var(--line); background: var(--card); }
-  body.hw-page .hw-asgn-card.is-done { background: #1b273c; }
-  body.hw-page .hw-asgn-card.is-done h3 { color: #cbd5e1; }
-  body.hw-page .hw-section-title { color: #f1f5f9; }
-  body.hw-page .hw-due-ico { background: #1e293b; color: #94a3b8; }
-  body.hw-page .hw-due-row .hw-pill.score,
-  body.hw-page .hw-take-best { color: #86efac; }
-  body.hw-page .hw-hdr-menu-pop { background: #162032; border-color: #2b384f; color: #e2e8f0; }
-  body.hw-page .hw-hdr-menu-item:hover { background: #1e293b; }
-  body.hw-page .hw-hdr-menu-item.danger { color: #fca5a5; }
-  body.hw-page .hw-hdr-menu-item.danger:hover { background: rgba(239, 68, 68, .16); }
-  body.hw-page .hw-hdr-menu-item.ok::after { color: #86efac; }
-  body.hw-page .hw-hdr-menu-item.offline-on { color: #fcd34d; background: rgba(245, 158, 11, .16); }
-  body.hw-page .hw-sub-title,
-  body.hw-page .hw-due-sum, body.hw-page .hw-due-date, body.hw-page .hw-practice-hint,
-  body.hw-page .hw-practice-note { color: #94a3b8; }
-  body.hw-page .hw-caught-up { background: rgba(34, 197, 94, .12); border-color: rgba(34, 197, 94, .3); color: #86efac; }
+  html:not([data-theme="light"]) body.hw-page .hw-streak-pill { background: rgba(34, 197, 94, .18); color: #86efac; }
+  html:not([data-theme="light"]) body.hw-page .hw-section-card-title { color: #f1f5f9; }
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-card.hw-next-card { background: var(--card); border-color: #3b82f6; border-left-color: #60a5fa; }
+  html:not([data-theme="light"]) body.hw-page .hw-next-eyebrow { color: #60a5fa; }
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-card.hw-next-card h3 { color: #f1f5f9; }
+  html:not([data-theme="light"]) body.hw-page .hw-next-desc { color: #cbd5e1; }
+  html:not([data-theme="light"]) body.hw-page .hw-next-meta { color: #94a3b8; }
+  html:not([data-theme="light"]) body.hw-page .hw-practice-btn { background: var(--card); border-color: var(--line); color: var(--text); }
+  html:not([data-theme="light"]) body.hw-page .hw-practice-btn:hover { border-color: #60a5fa; background: #1b273c; }
+  html:not([data-theme="light"]) body.hw-page .hw-practice-btn.is-closed:hover { border-color: var(--line); background: var(--card); }
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-card.is-done { background: #1b273c; }
+  html:not([data-theme="light"]) body.hw-page .hw-asgn-card.is-done h3 { color: #cbd5e1; }
+  html:not([data-theme="light"]) body.hw-page .hw-section-title { color: #f1f5f9; }
+  html:not([data-theme="light"]) body.hw-page .hw-due-ico { background: #1e293b; color: #94a3b8; }
+  html:not([data-theme="light"]) body.hw-page .hw-due-row .hw-pill.score,
+  html:not([data-theme="light"]) body.hw-page .hw-take-best { color: #86efac; }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-pop { background: #162032; border-color: #2b384f; color: #e2e8f0; }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-item:hover { background: #1e293b; }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-item.danger { color: #fca5a5; }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-item.danger:hover { background: rgba(239, 68, 68, .16); }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-item.ok::after { color: #86efac; }
+  html:not([data-theme="light"]) body.hw-page .hw-hdr-menu-item.offline-on { color: #fcd34d; background: rgba(245, 158, 11, .16); }
+  html:not([data-theme="light"]) body.hw-page .hw-sub-title,
+  html:not([data-theme="light"]) body.hw-page .hw-due-sum, html:not([data-theme="light"]) body.hw-page .hw-due-date, html:not([data-theme="light"]) body.hw-page .hw-practice-hint,
+  html:not([data-theme="light"]) body.hw-page .hw-practice-note { color: #94a3b8; }
+  html:not([data-theme="light"]) body.hw-page .hw-caught-up { background: rgba(34, 197, 94, .12); border-color: rgba(34, 197, 94, .3); color: #86efac; }
 }
 @media (max-width: 720px) {
   .hw-section-card { padding: 16px; }

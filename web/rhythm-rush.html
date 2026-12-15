@@ -263,7 +263,24 @@
     #bottomStrip > div { flex: none; }
     #timingReadout { min-width: 64px; }
     #statusText { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* ?theme=dark: the original night-sky look, used by the website's live demo. The game reads these
+       colors once at start (getTheme in rhythm-rush.js), so the page sets the attribute before it loads. */
+    html[data-theme="dark"] {
+      --background: #0d111d; --card: #151b2c; --card-border: #26314a; --border: #2e3b59;
+      --foreground: #e6edf7; --muted-foreground: #94a3b8; --primary: #38bdf8; --primary-foreground: #071320;
+      --accent: #a78bfa; --success: #34d399; --warning: #fbbf24; --error: #fb7185; color-scheme: dark;
+    }
+    html[data-theme="dark"] .bg-emerald-500\/20 { background-color: rgba(16, 185, 129, 0.2); }
+    html[data-theme="dark"] .bg-sky-500\/20 { background-color: rgba(14, 165, 233, 0.2); }
+    html[data-theme="dark"] .bg-zinc-500\/20 { background-color: rgba(113, 113, 122, 0.2); }
+    html[data-theme="dark"] .text-emerald-300 { color: #6ee7b7; }
+    html[data-theme="dark"] .text-sky-300 { color: #7dd3fc; }
+    html[data-theme="dark"] .text-zinc-400 { color: #a1a1aa; }
+    html[data-theme="dark"] #settingsPanel { box-shadow: -12px 0 30px rgba(0, 0, 0, 0.35); }
+    html[data-theme="dark"] #metroRow span.on { background: #60efff; border-color: #60efff; color: #0b1020; }
+    html[data-theme="dark"] #metroRow span.on.one { background: #facc15; border-color: #facc15; }
   </style>
+<script>try{if(new URLSearchParams(location.search).get('theme')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
 <script src="hw-presence.js"></script>
 </head>
 <body class="text-[var(--foreground)] antialiased select-none" tabindex="-1">
