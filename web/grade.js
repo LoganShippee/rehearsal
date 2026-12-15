@@ -542,6 +542,7 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     // is fine. Off overall by no more than the pitch leeway (at least a half step) still counts as that
     // key, so a slightly flat singer isn't marked wrong; further off, every note is heard against the
     // written key instead.
+    const ownCls = cls;   // the key the singer actually used (for the card's "right in your own key" count)
     if (opts.writtenKey && raw.length && Math.abs(fold(cls)) > Math.max(0.5, spec.pitchSemitones)) { keyOff = Math.round(fold(cls)); cls = 0; }
     const shift = cls + 12 * (raw.length ? med(raw.map(d => Math.round((d - cls) / 12))) : 0);
     // Singers often sink (or rise) slowly over an example. Each note is heard against where the last
@@ -561,6 +562,16 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
       if (n.status === 'ok' && n.pitch !== 'ok') n.status = 'pitch';
     });
     var driftCents = okR.length >= 4 ? Math.round((med(okR.slice(-3)) - med(okR.slice(0, 3))) * 100) : null;
+    // Sung in another key: how many notes were right in the key the singer chose. Only for the card's
+    // wording ("your notes moved the right way"); the score stays against the written key.
+    if (keyOff) {
+      var ownKey = { ok: 0, of: 0 };
+      notes.forEach((n, i) => {
+        if (!n.match || n.match.midi == null || exp[i].midi == null) return;
+        n.ownOk = Math.abs(fold(n.match.midi - exp[i].midi - ownCls)) <= spec.pitchSemitones;
+        ownKey.of++; if (n.ownOk) ownKey.ok++;
+      });
+    }
   }
   const overRests = gradePitch ? grMarkOverRests(late, thr, notes, exp, opts.rests, q, T0 + offset, end, spec.rhythmSec) : 0;
   const N = exp.length || 1;
@@ -575,15 +586,16 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     rhythmPct: Math.round(100 * rhythmOk / N),
     pitchPct: gradePitch ? Math.round(100 * pitchOk / N) : null,
     offsetMs: Math.round((latUsed ? heardOffset - lat : offset) * 1000), latUsed, extra, notes, total: N, driftCents: gradePitch ? driftCents : null,
-    keyOff, keyRule: !!(gradePitch && opts.writtenKey), overRests,
+    keyOff, keyRule: !!(gradePitch && opts.writtenKey), overRests, ownKey: keyOff ? ownKey : null,
     input: taps ? 'tap' : 'mic', T0, q, offsetSec: offset,
     strictness: { level: spec.level, rhythmLevel: spec.rhythmLevel, pitchLevel: spec.pitchLevel, label: spec.label, rhythmLabel: spec.rhythmLabel, pitchLabel: spec.pitchLabel, rhythmMs: spec.rhythmMs, beatPct: spec.beatPct, pitchCents: spec.pitchCents },
     det, diag: { frames: taps ? taps.length : frames.length, span: span.toFixed(1), peak: peak.toFixed(3), floor: floor.toFixed(4), thr: thr.toFixed(3), heard: det.length }
   };
 }
 
-// The report card: a short summary, with the full list of what was graded behind "Details".
-function grCardHTML(res, gradePitch) {
+// The report card: the two scores, why they came out that way (gr-why.js), the notes to find on the
+// music, and the full list of what was graded folded away. hist: every try on this example, this one last.
+function grCardHTML(res, gradePitch, hist = []) {
   const word = ms => ms > 0 ? `${ms} ms late` : ms < 0 ? `${-ms} ms early` : 'on time';
   const d = res.diag, tap = res.input === 'tap';
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '');
@@ -594,16 +606,28 @@ function grCardHTML(res, gradePitch) {
     : floorN > 0.015
       ? 'Room noise drowned out individual notes — move closer to the mic or quiet the room.'
       : `Clap, sing, or play a bit louder, or move closer to the mic${isMac ? ' (check input level in System Settings → Sound)' : ''}.`;
-  const keyHint = gradePitch && res.keyOff
-    ? `<div class="gr-tip-note">You sang in a different key (about ${Math.abs(res.keyOff)} half step${Math.abs(res.keyOff) === 1 ? '' : 's'} ${res.keyOff > 0 ? 'high' : 'low'}). Start on the pitch from the count-in.</div>`
-    : gradePitch && !res.keyRule && res.rhythmPct >= 70 && res.pitchPct != null && res.pitchPct <= 55 && res.notes.length >= 3 && res.notes[0]?.pitch === 'ok'
-    ? `<div class="gr-tip-note">Tip: Pitch key was anchored to note 1 — match the count-in starting pitch, or check your Voice range in Settings.</div>` : '';
   const showCal = !tap && (d.heard === 0 || Math.abs(res.offsetMs || 0) > 120 || res.rhythmPct < 75);
-  const head = d.heard === 0
-    ? (tap ? `<b>No taps heard.</b>${rangeBadge} <span class="gr-sub">After the count-in, tap the Tap pad or press the space bar at the start of each note.</span>`
-      : `<b>No notes heard.</b>${rangeBadge} <span class="gr-sub">${zeroMicHint}</span>`)
-    : `<b>Rhythm ${res.rhythmPct}%</b>${gradePitch ? ` · <b>Pitch ${res.pitchPct}%</b>` : ''}${rangeBadge}
-       <span class="gr-sub">${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · sang over ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}</span>`;
+  const calRow = showCal && typeof openAvCal === 'function' ? `<div class="gr-cal-row"><span>Playhead or timing feel off?</span><button type="button" class="gr-cal-btn">Calibrate sync…</button></div>` : '';
+  if (d.heard === 0) return `<div class="gr-head">${tap
+    ? `<b>No taps heard.</b>${rangeBadge} <span class="gr-sub">After the count-in, tap the Tap pad or press the space bar at the start of each note.</span>`
+    : `<b>No notes heard.</b>${rangeBadge} <span class="gr-sub">${zeroMicHint}</span>`}</div>${calRow}`;
+  // this try against the one before (hist ends with this try)
+  const tries = hist.length, prev = tries > 1 ? hist[tries - 2] : null;
+  const tryLine = prev ? `Try ${tries} · last try was Rhythm ${prev.rhythmPct}%${prev.pitchPct != null && gradePitch ? ` · Pitch ${prev.pitchPct}%` : ''}` : tries === 1 ? 'First try' : '';
+  const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+  const w = typeof grWhy === 'function' ? grWhy(res, gradePitch) : null;
+  const why = w ? `<div class="gr-why"><p><b>Why:</b> ${cap(w.why)}</p>${w.tip ? `<p><b>Try this:</b> ${cap(w.tip)}</p>` : ''}${w.hearStart ? `<button type="button" class="gr-btn gr-hear">Hear the starting pitch</button>` : ''}</div>` : '';
+  // "On the music": the same marks as on the staff, with counts, then the notes worth finding
+  const keys = typeof grKeyCounts === 'function' ? grKeyCounts(res, gradePitch) : [];
+  const fix = typeof grFixList === 'function' ? grFixList(res, gradePitch) : [];
+  const row = r => r.i < 0
+    ? `<div class="gr-fix-row all"><i class="gr-dot ${r.cls}"></i><span class="where">${r.where}</span><span>${r.text}</span></div>`
+    : `<button type="button" class="gr-fix-row" data-i="${r.i}"><i class="gr-dot ${r.cls}"></i><span class="where">${r.where}</span><span>${r.text}</span></button>`;
+  const shown = fix.slice(0, 6), rest = fix.slice(6);
+  const onMusic = `<div class="gr-sec">On the music${shown.some(r => r.i >= 0) ? '<small>Pick one to find it</small>' : ''}</div>
+    <div class="gr-key">${keys.map(k => `<span><i class="gr-dot ${k.cls}"></i><b>${k.k}</b> ${k.label}</span>`).join('')}</div>
+    ${shown.length ? `<div class="gr-fix">${shown.map(row).join('')}${rest.length ? `<details class="gr-fix-more"><summary>${rest.length} more</summary>${rest.map(row).join('')}</details>` : ''}</div>` : ''}`;
+  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · sang over ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
   const rows = res.notes.map(n => {
     const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null ? ` (${grName(n.written)})` : ''}`;
     const status = n.joined ? '✓ joined (re-sing it)' : n.overRest && n.status === 'timing' ? 'sang over the rest' : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
@@ -611,17 +635,20 @@ function grCardHTML(res, gradePitch) {
     const pitch = !gradePitch || n.written == null ? '—' : n.pitch === 'ok' ? (Math.abs(n.cents) >= 40 ? `✓ ${Math.abs(n.cents)}¢ ${n.cents < 0 ? 'flat' : 'sharp'}` : '✓') : n.pitch === 'none' ? 'no clear pitch' : n.pitch === 'octave' ? `wrong octave (${n.octave > 0 ? 'too high' : 'too low'})` : n.pitch === 'wrong' ? `sang ${n.sungAs.replace(/-?\d+$/, '')} (${n.cents > 0 ? '+' : ''}${n.cents}¢)` : '—';
     return `<tr class="gr-${n.status}"><td>${where}</td><td>${status}</td><td>${timing}</td>${gradePitch ? `<td>${pitch}</td>` : ''}</tr>`;
   }).join('');
-  return `<div class="gr-head">${head}</div>
-    ${keyHint}
-    ${showCal && typeof openAvCal === 'function' ? `<div class="gr-cal-row"><span>Playhead or timing feel off?</span><button type="button" class="gr-cal-btn">Calibrate sync…</button></div>` : ''}
-    <details class="gr-details"><summary>What was graded</summary>
+  return `<div class="gr-score"><div><span>Rhythm</span><b>${res.rhythmPct}%</b></div>${gradePitch ? `<div><span>Pitch</span><b>${res.pitchPct}%</b></div>` : ''}</div>
+    ${rangeBadge}${tryLine ? `<span class="gr-sub">${tryLine}</span>` : ''}
+    ${why}${onMusic}
+    <details class="gr-details"><summary>Every note, with timing in ms</summary>
       <table class="gr-table"><thead><tr><th>Note</th><th>Result</th><th>Timing</th>${gradePitch ? '<th>Pitch</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>
+      <div class="gr-sub">${heardLine}</div>
       ${tap ? `<div class="gr-sub">Tap input: ${d.frames} tap${d.frames === 1 ? '' : 's'} (taps during the count-in are not counted).</div>`
         : `<div class="gr-sub">Auto-adjusted speaker/mic offset: ${word(res.offsetMs)} · ${d.frames} readings over ${d.span} s · peak ${d.peak} · room noise ${d.floor}${res.logId ? ` · saved as ${res.logId}` : ''}</div>`}
       <div class="gr-sub">Timing is checked against your own steady beat, so a steady delay from the speakers${tap ? '' : ' or mic'} doesn't count against you.${gradePitch ? (res.keyRule ? ' Sing in the written key; any octave is fine, and melodic octave jumps are checked.' : ' Starting octave is flexible; melodic octave jumps are checked.') : ''}</div>
     </details>
-    <div class="gr-sub">${tap ? 'Tap once at the start of each note (a held or tied note gets one tap). Rests get no tap.' : 'Practice feedback, not a grade. Headphones and a quiet room give the best result.'}</div>`;
+    ${calRow}`;
 }
+// The card's last line, under the buttons.
+const grFootHTML = tap => `<div class="gr-foot">${tap ? 'Tap once at the start of each note (a held or tied note gets one tap). Rests get no tap.' : 'Practice feedback, not a grade. Headphones and a quiet room work best.'}</div>`;
 
 // Session history of recent grading attempts (newest first, up to 15), so closing the report card never loses access.
 const GR_RECENT = [];
@@ -682,23 +709,59 @@ function grShowRecent(host = null) {
 window.grShowRecent = grShowRecent;
 
 // hist: every attempt on this example so far (kept on the timeline, so a new example starts fresh)
+// Bring a mark into view by scrolling only the music's own scroll box (the staff or score
+// scroller), never the page or a window that's partly off screen.
+function grRevealInScroller(el) {
+  if (!el) return;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (!/(auto|scroll)/.test(cs.overflowY + ' ' + cs.overflowX)) continue;
+    const r = el.getBoundingClientRect(), b = p.getBoundingClientRect(), pad = 24;
+    const dy = r.top < b.top ? r.top - b.top - pad : r.bottom > b.bottom ? r.bottom - b.bottom + pad : 0;
+    const dx = r.left < b.left ? r.left - b.left - pad : r.right > b.right ? r.right - b.right + pad : 0;
+    if (dx || dy) p.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
+    return;
+  }
+}
+
 function grShowCard(res, gradePitch, hist = [], host = null, fromRecent = false) {
   document.getElementById('gr-card')?.remove();
   const card = document.createElement('div');
   card.id = 'gr-card'; card.className = 'gr-card';
-  const past = hist.map((h, i) => `${i + 1}: ${h.pitchPct != null ? `rhythm ${h.rhythmPct}% · pitch ${h.pitchPct}%` : `${h.rhythmPct}%`}${h.tap ? ' (tap)' : ''}`).join('  ·  ');
   const G = host?.__grResult && host.__grResult.res === res ? host.__grResult : null;
-  const legend = G && res.diag.heard > 0 ? `<div class="gr-legend"><span class="gr-sub">On the music:</span>
-      <span><i class="gr-dot ok"></i>on time</span><span><i class="gr-dot timing"></i>early / late</span><span><i class="gr-dot missed"></i>${res.input === 'tap' ? 'no tap' : 'not heard'}</span>${gradePitch ? '<span><i class="gr-dot pitch"></i>wrong pitch</span>' : ''}<span><i class="gr-dot extra"></i>extra</span>
-      <button class="gr-marks">${G.hidden ? 'Show marks' : 'Hide marks'}</button></div>` : '';
+  const heard = res.diag.heard > 0, tap = res.input === 'tap';
   const savedMix = G?.mix || window.__grLastMix || 'both';
+  // one primary button (Try again), Listen back beside it, then quiet links
+  const act = (!fromRecent && G?.retry ? `<button type="button" class="gr-btn primary gr-again">${IC(tap ? 'ico:keyboard' : 'ico:mic')} Try again</button>` : '')
+    + (G?.take && heard && host.__listen ? `<button type="button" class="gr-btn gr-listen" title="Hear your ${tap ? 'taps' : 'recording'} lined up with the music, with the playhead and these marks">${IC('ico:play')} Listen back</button>
+      <select class="gr-mix" title="What to hear"><option value="both" ${savedMix === 'both' ? 'selected' : ''}>with the example</option><option value="rec" ${savedMix === 'rec' ? 'selected' : ''}>${tap ? 'taps' : 'recording'} only</option></select>` : '');
+  const links = (GR_RECENT.length > 1 && !fromRecent ? `<button type="button" class="gr-rec-open">Recent (${GR_RECENT.length})</button>` : '')
+    + (G && heard ? `<button type="button" class="gr-marks">${G.hidden ? 'Show marks' : 'Hide marks'}</button>` : '')
+    + (G && !fromRecent ? `<button type="button" class="gr-exit" title="Clear grading marks and exit grade mode">Exit grading</button>` : '');
   card.innerHTML = `<button class="gr-x" title="Close (reopen anytime from Report or Recent)" aria-label="Close">${IC('ico:close')}</button>
     ${fromRecent ? `<button type="button" class="gr-back">← Recent attempts</button>` : ''}
-    ${grCardHTML(res, gradePitch)}${legend}
-    ${G?.take && res.diag.heard > 0 && host.__listen ? `<div class="gr-listen-row"><button class="gr-listen" title="Hear your ${res.input === 'tap' ? 'taps' : 'recording'} lined up with the music, with the playhead and these marks">${IC('ico:play')} Listen back</button>
-      <select class="gr-mix" title="What to hear"><option value="both" ${savedMix === 'both' ? 'selected' : ''}>with the example</option><option value="rec" ${savedMix === 'rec' ? 'selected' : ''}>${res.input === 'tap' ? 'taps' : 'recording'} only</option></select></div>` : ''}
-    <div class="gr-again-row">${!fromRecent && G?.retry ? `<button class="gr-again">${IC(res.input === 'tap' ? 'ico:keyboard' : 'ico:mic')} Try again</button>` : ''}${G && !fromRecent ? `<button type="button" class="gr-exit" title="Clear grading marks and exit grade mode">${IC('ico:close')} Exit Grade</button>` : ''}${GR_RECENT.length > 1 && !fromRecent ? `<button type="button" class="gr-rec-open">${IC('ico:agenda')} Recent (${GR_RECENT.length})</button>` : ''}${past ? `<span class="gr-sub">Attempts: ${past}</span>` : ''}</div>`;
+    ${grCardHTML(res, gradePitch, hist)}
+    ${act ? `<div class="gr-act">${act}</div>` : ''}${links ? `<div class="gr-links">${links}</div>` : ''}${grFootHTML(tap)}`;
   card.querySelector('.gr-x').onclick = () => card.remove();
+  // picking a note in the list rings it on the music (only while these marks are the ones shown)
+  const picks = card.querySelectorAll('.gr-fix-row[data-i]');
+  if (!G) { picks.forEach(b => { b.disabled = true; }); card.querySelector('.gr-sec small')?.remove(); }
+  else picks.forEach(b => {
+    if (G.pick === +b.dataset.i) b.classList.add('sel');
+    b.onclick = () => {
+      const i = +b.dataset.i;
+      G.pick = G.pick === i ? null : i;
+      picks.forEach(x => x.classList.toggle('sel', x === b && G.pick != null));
+      if (G.hidden && G.pick != null) { G.hidden = false; const m = card.querySelector('.gr-marks'); if (m) m.textContent = 'Hide marks'; }
+      host.__grRedraw?.();
+      grRevealInScroller(host.querySelector('.gr-pick'));
+    };
+  });
+  card.querySelector('.gr-hear')?.addEventListener('click', () => {
+    if (res.startMidi == null || typeof ac !== 'function') return;
+    const c = ac(); c.resume?.();
+    grTone(c, c.currentTime + 0.05, grCueMidi(res.startMidi), 1.6);
+  });
   card.querySelector('.gr-back')?.addEventListener('click', () => grShowRecent(host));
   card.querySelector('.gr-rec-open')?.addEventListener('click', () => grShowRecent(host));
   card.querySelector('.gr-cal-btn')?.addEventListener('click', () => { card.remove(); if (typeof openAvCal === 'function') openAvCal(); });
@@ -966,6 +1029,8 @@ function grStop(show = true) {
     exp = tr.exp; endT = tr.end; trimmed = tr.trimmed;
   }
   const res = grAnalyze(frames, exp, GR.q, GR.T0, endT, GR.gradePitch, GR.lat, tap ? taps : null, null, ruleOpts);
+  // the first written note (voice shift included), for the card's "Hear the starting pitch"
+  if (ruleOpts.writtenKey) res.startMidi = exp.find(e => e.midi != null)?.midi ?? null;
   let range = GR.meta?.range ? { ...GR.meta.range } : null;
   if (GR.meta?.fileId && exp.length) {
     const firstBar = exp[0].bar, lastBar = exp[exp.length - 1].bar;
@@ -1262,6 +1327,7 @@ function grDrawMarks(host, tl) {
     return Math.max(m.x0 - 10, Math.min(m.x1 + 10, a[1] + f * (b[1] - a[1])));
   };
   const g = mk('g', { class: 'gr-ov' }, svg);
+  let bar1Lbl = false;   // a letter over a first-bar note: the "All N half steps" label then sits above it
   for (const m of M) mk('line', { x1: m.x0 + 6, x2: m.x1 - 6, y1: laneY(m), y2: laneY(m), class: 'gr-lane' }, g);
   res.notes.forEach((n, i) => {
     const e = atk[i], m = mAt(e.t), x = xAt(m, e.t), y = laneY(m);
@@ -1272,6 +1338,7 @@ function grDrawMarks(host, tl) {
       const bh = e.el.getAttribute?.('data-bh'); if (bh) document.getElementById(bh)?.classList.add('gr-n-' + cls);
     }
     mk('line', { x1: x, x2: x, y1: y - 6, y2: y + 6, class: 'gr-tick' }, g);   // where the note is written
+    if (G.pick === i) mk('circle', { cx: x, cy: e.y ?? (m.y0 + m.y1) / 2, r: 15, class: 'gr-pick' }, g);   // the note picked in the report card
     if (!n.match) { mk('circle', { cx: x, cy: e.y ?? (m.y0 + m.y1) / 2, r: 11, class: 'gr-ring' }, g); return; }
     const tcls = n.status === 'timing' ? 'timing' : 'ok';
     // a little early or late stays on the note's own measure (an early first note of a line must not
@@ -1279,9 +1346,16 @@ function grDrawMarks(host, tl) {
     const hp = e.t + (n.errMs || 0) / 1000 / res.q, hm = hp > m.t0 - 0.75 && hp < m.t1 + 0.75 ? m : mAt(hp), hx = xAt(hm, hp), hy = laneY(hm);
     if (hm === m && Math.abs(hx - x) > 1.5) mk('line', { x1: x, x2: hx, y1: y, y2: y, class: 'gr-off ' + tcls }, g);
     mk('circle', { cx: hx, cy: hy, r: 5, class: 'gr-dot ' + tcls }, g);
-    const lbl = n.pitch === 'wrong' && n.sungAs ? n.sungAs.replace(/-?\d+$/, '') : n.pitch === 'octave' ? (n.octave > 0 ? 'oct ↑' : 'oct ↓') : n.pitch === 'none' ? '?' : n.joined ? 'joined' : '';
+    // sung in another key: the key is named once (below), so only notes off even in that key get a letter
+    const keyOnly = res.keyOff && n.pitch === 'wrong' && n.ownOk;
+    const lbl = keyOnly ? '' : n.pitch === 'wrong' && n.sungAs ? n.sungAs.replace(/-?\d+$/, '') : n.pitch === 'octave' ? (n.octave > 0 ? 'oct ↑' : 'oct ↓') : n.pitch === 'none' ? '?' : n.joined ? 'joined' : '';
     if (lbl) mk('text', { x: hx, y: hy - 9, 'text-anchor': 'middle', class: 'gr-lbl' + (n.joined && !pitchBad ? ' soft' : '') }, g).textContent = lbl;
+    if (lbl && hm === M[0]) bar1Lbl = true;
   });
+  if (res.keyOff && G.gradePitch) {
+    const m0 = M[0], k = Math.abs(res.keyOff);
+    mk('text', { x: m0.x0 + 8, y: laneY(m0) - (bar1Lbl ? 27 : 9), 'text-anchor': 'start', class: 'gr-lbl' }, g).textContent = `All ${k} half step${k === 1 ? '' : 's'} ${res.keyOff < 0 ? 'low' : 'high'}`;
+  }
   // sounds / taps that belong to no written note
   const used = new Set(res.notes.map(n => n.match).filter(Boolean)), total = last.t1;
   for (const d of res.det || []) {

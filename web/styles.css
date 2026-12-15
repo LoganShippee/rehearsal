@@ -1005,6 +1005,37 @@ details.ev-cls label { display: flex; gap: 6px; align-items: center; font-size: 
 .gr-table tr.gr-timing td:nth-child(2), .gr-table tr.gr-pitch td:nth-child(2) { color: #b35c00; }
 .gr-table tr.gr-missed td:nth-child(2) { color: #b00020; }
 .gr-table tr.gr-ok td:nth-child(2) { color: #1b7a2a; }
+/* the scores, the Why box (same soft box as .gr-cal-row), and the notes to find on the music */
+.gr-card .gr-score { display: flex; gap: 22px; padding-right: 22px; }
+.gr-card .gr-score div { display: flex; flex-direction: column; }
+.gr-card .gr-score span { font-size: 12px; color: #6b7385; }
+.gr-card .gr-score b { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.gr-card .gr-why { margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: #f4f6fb; border: 1px solid #e2e8f0; font-size: 13px; color: #334155; }
+.gr-card .gr-why p { margin: 0; } .gr-card .gr-why p + p { margin-top: 5px; }
+.gr-card .gr-why .gr-btn { margin-top: 7px; }
+.gr-card .gr-sec { display: flex; justify-content: space-between; margin-top: 12px; font-size: 12px; font-weight: 600; color: #6b7385; text-transform: uppercase; letter-spacing: .03em; }
+.gr-card .gr-sec small { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; }
+.gr-card .gr-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; font-size: 12.5px; color: #444; }
+.gr-card .gr-key b { font-variant-numeric: tabular-nums; }
+.gr-card .gr-fix { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.gr-card .gr-fix-row { display: grid; grid-template-columns: 14px 104px 1fr; align-items: center; width: 100%; padding: 5px 8px; border: 0; border-radius: 8px; background: none; color: #1d2330; font: inherit; font-size: 13px; text-align: left; }
+.gr-card button.gr-fix-row { cursor: pointer; }
+.gr-card button.gr-fix-row:hover:not(:disabled) { background: #eef4ff; }
+.gr-card .gr-fix-row.sel { background: #eef4ff; box-shadow: inset 0 0 0 1.5px #1f6fd1; }
+.gr-card .gr-fix-row .where { color: #6b7385; }
+.gr-card .gr-fix-more summary { padding: 4px 8px; color: #6b7385; font-size: 13px; cursor: pointer; }
+.gr-card .gr-details summary { font-size: 13px; color: #6b7385; font-weight: 400; }
+/* one primary button, Listen back, then quiet links; fixed colours because the card is always white */
+.gr-card .gr-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.gr-card .gr-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1e293b; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.gr-card .gr-btn:hover { background: #eef4ff; }
+.gr-card .gr-btn.primary { background: #3b6cf6; border-color: #3b6cf6; color: #fff; }
+.gr-card .gr-btn.primary:hover { filter: brightness(0.95); }
+.gr-card .gr-mix { font-size: 12.5px; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #1d2330; }
+.gr-card .gr-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #e3e6ec; }
+.gr-card .gr-links button { padding: 0; border: 0; background: none; color: #3b6cf6; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.gr-card .gr-links button:hover { text-decoration: underline; }
+.gr-card .gr-foot { margin-top: 6px; font-size: 12px; color: #6b7385; }
 
 /* Icons (Lucide, see icons.js) */
 .ico { width: 1em; height: 1em; display: inline-block; vertical-align: -0.125em; flex: none; }
@@ -1027,15 +1058,13 @@ details.ev-cls label { display: flex; gap: 6px; align-items: center; font-size: 
 .gr-chips { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; gap: 6px; }
 .gr-marks-chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid #d3d9e6; background: #ffffff; color: #1d2330; cursor: pointer; }
 .gr-marks-chip:hover { background: #eef4ff; }
-.gr-card .gr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 8px; font-size: 12.5px; color: #444; }
-.gr-card .gr-legend .gr-sub { display: inline; margin: 0; }
-.gr-card .gr-legend .gr-marks { margin-left: auto; font-size: 12px; padding: 2px 8px; }
+.sr-staff svg .gr-ov .gr-pick, .sp-grov .gr-pick { fill: none; stroke: #1f6fd1; stroke-width: 2.5; }
 .gr-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
-.gr-legend .gr-dot.ok { background: #1b7a2a; } .gr-legend .gr-dot.timing { background: #d9822b; }
-.gr-legend .gr-dot.missed { background: none; border: 2px dashed #c62828; width: 7px; height: 7px; }
-.gr-legend .gr-dot.pitch { background: #7b3fbf; }
-.gr-legend .gr-dot.extra { background: none; border-radius: 0; position: relative; }
-.gr-legend .gr-dot.extra::before { content: '×'; position: absolute; left: -1px; top: -6px; color: #8a90a2; font-weight: bold; font-size: 14px; }
+.gr-legend .gr-dot.ok, .gr-card .gr-dot.ok { background: #1b7a2a; } .gr-legend .gr-dot.timing, .gr-card .gr-dot.timing { background: #d9822b; }
+.gr-legend .gr-dot.missed, .gr-card .gr-dot.missed { background: none; border: 2px dashed #c62828; width: 7px; height: 7px; }
+.gr-legend .gr-dot.pitch, .gr-card .gr-dot.pitch { background: #7b3fbf; }
+.gr-legend .gr-dot.extra, .gr-card .gr-dot.extra { background: none; border-radius: 0; position: relative; }
+.gr-legend .gr-dot.extra::before, .gr-card .gr-dot.extra::before { content: '×'; position: absolute; left: -1px; top: -6px; color: #8a90a2; font-weight: bold; font-size: 14px; }
 /* a flash where the playhead is on each space-bar tap */
 .gr-tapflash { position: absolute; width: 14px; margin-left: -7px; border-radius: 7px; background: rgba(42,157,143,.45); pointer-events: none; z-index: 2; animation: grtap .45s ease-out forwards; }
 .gr-tapflash.corner { left: 12px; top: 12px; width: 22px; height: 22px; margin: 0; border-radius: 50%; }
@@ -1050,9 +1079,8 @@ details.ev-cls label { display: flex; gap: 6px; align-items: center; font-size: 
 .sr-grmenu small { display: block; color: #666; font-size: 12px; }
 
 /* Listen back row & recent attempts on the grade report */
-.gr-card .gr-listen-row, .gr-card .gr-again-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; }
+.gr-card .gr-again-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; }
 .gr-card .gr-listen.on { background: #fde7df; border-color: #e76f51; }
-.gr-card .gr-mix { font-size: 12.5px; }
 .gr-card .gr-back { border: 0; background: none; color: #3b6cf6; font-weight: 600; font-size: 12.5px; padding: 0 0 6px; cursor: pointer; }
 .gr-card .gr-back:hover { text-decoration: underline; }
 .gr-rec-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
@@ -2620,9 +2648,6 @@ canvas.aud-wave { width: 100%; height: 112px; display: block; cursor: pointer; t
   padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .gr-cal-btn:hover { background: #eef4ff; border-color: #93b4fb; color: #1d4ed8; }
-.gr-tip-note {
-  margin: 4px 0 0; font-size: 12px; color: #64748b; line-height: 1.4;
-}
 .sr-grmenu .sr-grm-cal {
   border-top: 1px solid #e2e8f0; margin-top: 3px; padding-top: 9px; border-radius: 0 0 8px 8px;
 }

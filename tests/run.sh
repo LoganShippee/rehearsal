@@ -14,6 +14,7 @@ echo "== edit-guard-test"; /usr/bin/python3 tests/edit-guard-test.py || exit 1
 for t in grader-test grader-test2 grader-rules-test tap-test; do
   echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
 done
+echo "== gr-why-test"; "$J" tests/gr-why-test.js -- web/music.js web/grade.js web/gr-why.js gr-why-test || exit 1
 echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web/grade.js grader-takes-test || exit 1
 echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1
 echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1

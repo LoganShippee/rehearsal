@@ -40,7 +40,7 @@ for f in $changed; do
   [[ -z "$f" ]] && continue
   case "$f" in
     tests/edit-guard-test.py|tests/protected-zones.json|.claude/hooks/*|.agents/*) run_edit_guard=1 ;;
-    web/music.js|web/grade.js|tests/grader-*|tests/tap-test.js) run_grader=1 ;;
+    web/music.js|web/grade.js|web/gr-why.js|tests/grader-*|tests/tap-test.js|tests/gr-why-test.js) run_grader=1 ;;
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
     web/sight.js|tests/sight-test.js) run_sight=1 ;;
     web/score.js|tests/pickup-test.js) run_pickup=1 ;;
@@ -63,6 +63,7 @@ if (( run_grader )); then
   for t in grader-test grader-test2 grader-rules-test tap-test; do
     echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
   done
+  echo "== gr-why-test"; "$J" tests/gr-why-test.js -- web/music.js web/grade.js web/gr-why.js gr-why-test || exit 1
 fi
 if (( run_migrate )); then
   ran_any=1; echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1

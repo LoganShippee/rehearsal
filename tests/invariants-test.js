@@ -27,6 +27,7 @@ const jsFiles = [
   'web/sight.js',
   'web/music.js',
   'web/grade.js',
+  'web/gr-why.js',
   'web/pdfview.js',
   'web/app.js',
   'web/widgets.js',
@@ -121,6 +122,13 @@ const buildSh = read('build.sh') || '';
     check(`sw.js caches ${clean}`, swJs.includes(`'${clean}'`) || swJs.includes(`"${clean}"`),
       `referenced in web/index.html (${raw}) but missing from FILES in web/sw.js`);
   }
+}
+
+// 2b. The grading card's wording lives in gr-why.js: every page that loads grade.js loads it right after.
+for (const page of ['index', 'hw', 'gate-singer', 'embed-classroom', 'embed-hw-student', 'embed-hw-teacher', 'embed-score', 'embed-sight']) {
+  const html = read(`web/${page}.html`) || '';
+  if (!/src="grade\.js/.test(html)) continue;
+  check(`${page}.html loads gr-why.js after grade.js`, /src="grade\.js[^"]*"><\/script>\s*<script src="gr-why\.js/.test(html));
 }
 
 // 3. Zoom & Scrolling invariants (the areas most prone to accidental regression)

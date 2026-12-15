@@ -1904,6 +1904,7 @@ function mountScore(host, st, onChange0, key) {
       if (noteY == null && box) noteY = (box.sysTop ?? box.y) + 18;
       if (noteX == null || laneY == null) return;
       laneByMeasure.set(e.m, laneY);
+      if (G.pick === i) mk('circle', { cx: noteX, cy: noteY, r: 15, class: 'gr-pick' });   // the note picked in the report card
 
       if (box && !drawnMeasures.has(e.m)) {
         drawnMeasures.add(e.m);
