@@ -24,7 +24,21 @@ export async function runFlow11Resources(browser, baseUrl) {
     assert.ok(n >= 4, `${ens} should show sheets with thumbnails, got ${n}`);
   }
 
+  // The sheets drawn in res-sheets.js show in their groups.
+  for (const [ens, names] of [['choir', ['vocalRanges']], ['orchestra', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers', 'fingerPatterns', 'bowingMarks']], ['everyone', ['practiceLog', 'staffPaper']]]) {
+    await page.locator(`[data-res-ens="${ens}"]`).click();
+    for (const n of names) assert.equal(await page.locator(`[data-res-sheet="${n}"] .res-thumb svg`).count(), 1, `${ens} should show ${n}`);
+  }
+
+  // A string chart prints like the others: its preview shows the drawing.
+  await page.locator('[data-res-ens="orchestra"]').click();
+  await page.locator('[data-res-sheet="violinFingers"]').click();
+  await page.locator('.res-print-overlay .res-fig svg').waitFor();
+  assert.match(await page.locator('.res-print-overlay h1').first().innerText(), /Violin fingering chart/);
+  await page.keyboard.press('Escape');
+
   // A reference sheet: preview, four to a page, Escape closes it.
+  await page.locator('[data-res-ens="everyone"]').click();
   await page.locator('[data-res-sheet]').first().click();
   await page.locator('.res-print-overlay .res-page').waitFor();
   await page.locator('.res-print-overlay [data-rp="per"]').selectOption('4');

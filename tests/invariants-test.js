@@ -55,6 +55,8 @@ const jsFiles = [
   'web/ws-marks.js',
   'web/notation-glyphs.js',
   'web/ws-diagrams.js',
+  'web/resources.js',
+  'web/res-sheets.js',
   'web/ws-grade.js',
   'web/ws-render.js',
   'web/ws-staff-edit.js',

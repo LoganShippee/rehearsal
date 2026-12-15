@@ -1,18 +1,23 @@
 'use strict';
 /* Setup → Resources: printable charts and reference sheets for band, choir and orchestra in one place.
-   Nothing here draws anything new. Band fingering charts and scale sheets open Band Scales' own print window
-   (band-strip-print.js), and the reference sheets are the Worksheet Builder's diagrams (ws-diagrams.js), printed
-   one, two or four to a page through the worksheet printer (ws-print.js). Those load the first time the tab opens.
+   Band fingering charts and scale sheets open Band Scales' own print window (band-strip-print.js). The other sheets are
+   the Worksheet Builder's diagrams (ws-diagrams.js) plus the string charts, voice ranges, staff paper and practice log in
+   res-sheets.js, printed one, two or four to a page through the worksheet printer (ws-print.js). Those load the first
+   time the tab opens.
    Exposes window.RESOURCES = { renderTab, mount } (editor.js calls both). */
 (() => {
   const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone']];
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
-  // Reference sheets for each group, by WS.DIAGRAMS name. Band's fingering charts and scales come first (bandHTML).
+  // Sheets for each group, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and scales come first (bandHTML).
   const SHEETS = {
     band: [['Reference', ['transposingChart', 'instrumentFamilies', 'circleOfFifths', 'orderOfAccidentals']]],
-    choir: [['Singing', ['choirMarks', 'choirScore', 'dynamics']], ['Reading', ['findDoSharps', 'findDoFlats', 'scaleSteps', 'keyboard', 'relativeKeys']]],
-    orchestra: [['Reference', ['circleOfFifths', 'scaleStaffs', 'orderOfAccidentals', 'keyboard', 'instrumentFamilies']]],
+    choir: [['Singing', ['vocalRanges', 'choirMarks', 'choirScore', 'dynamics']], ['Reading', ['findDoSharps', 'findDoFlats', 'scaleSteps', 'keyboard', 'relativeKeys']]],
+    orchestra: [
+      ['Fingering charts', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers']],
+      ['Playing', ['fingerPatterns', 'bowingMarks']],
+      ['Reference', ['circleOfFifths', 'scaleStaffs', 'orderOfAccidentals', 'keyboard', 'instrumentFamilies']]],
     everyone: [
+      ['Blank pages', ['practiceLog', 'staffPaper']],
       ['Rhythm', ['noteTable', 'restTree', 'rhythmTree', 'countingSteps', 'valueSteps', 'countingGrid']],
       ['Time signatures', ['timeSigs', 'timeSigGuide', 'timeSigAnatomy']],
       ['Markings', ['dynamics', 'tempo', 'articulations', 'roadSigns']],
@@ -29,7 +34,7 @@
   let loading = null;
   function load() {
     const W = window.WS || {};
-    if (W.DIAGRAMS && W.print?.printWith) return Promise.resolve();
+    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith) return Promise.resolve();
     if (loading) return loading;
     const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
@@ -37,7 +42,7 @@
     const js = src => new Promise((ok, no) => {
       const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el);
     });
-    const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.print?.printWith ? [] : ['ws-print.js'])];
+    const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.SHEETS ? [] : ['res-sheets.js']), ...(W.print?.printWith ? [] : ['ws-print.js'])];
     loading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
       .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
       .catch(e => { loading = null; throw e; });
@@ -50,8 +55,10 @@
   const section = (title, sub, inner, extra = '') => `<section class="res-sec"><div class="res-sec-head"><h3>${h(title)}</h3>${sub ? `<span class="muted small">${h(sub)}</span>` : ''}${extra}</div><div class="res-grid">${inner}</div></section>`;
   // Thumbnails drop the drawing's own size and style from its <svg> tag, so the whole picture shrinks to fit the card.
   const fit = svg => String(svg || '').replace(/<svg\b[^>]*>/, tag => tag.replace(/\s(width|height|style)="[^"]*"/g, ''));
-  const diagramSVG = name => { try { return fit(window.WS.DIAGRAMS[name].svg()); } catch { return ''; } };
-  const sheetCard = name => card(`data-res-sheet="${name}"`, diagramSVG(name), window.WS?.DIAGRAMS?.[name]?.title || name, '');
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const sheet = name => { const W = window.WS || {}; return (own(W.DIAGRAMS, name) && W.DIAGRAMS[name]) || (own(W.SHEETS, name) && W.SHEETS[name]) || null; };
+  const diagramSVG = name => { try { return fit(sheet(name).svg()); } catch { return ''; } };
+  const sheetCard = name => card(`data-res-sheet="${name}"`, diagramSVG(name), sheet(name)?.title || name, '');
 
   function fingThumb(id) {
     try {
@@ -78,14 +85,14 @@
     if (q) {
       const seen = new Set(), hits = [];
       for (const groups of Object.values(SHEETS)) for (const [, names] of groups) for (const n of names) {
-        if (!seen.has(n) && (window.WS?.DIAGRAMS?.[n]?.title || '').toLowerCase().includes(q)) { seen.add(n); hits.push(sheetCard(n)); }
+        if (!seen.has(n) && (sheet(n)?.title || '').toLowerCase().includes(q)) { seen.add(n); hits.push(sheetCard(n)); }
       }
       const fings = (window.BAND_FING?.INSTRUMENTS || []).filter(i => (i.name + ' fingering chart').toLowerCase().includes(q))
         .map(ins => card(`data-res-band="chart" data-inst="${ins.id}"`, fingThumb(ins.id), ins.name, 'Fingering chart'));
       const all = fings.concat(hits);
       return all.length ? section('Results', '', all.join('')) : `<div class="empty">Nothing matches “${h(query)}”.</div>`;
     }
-    return (ens === 'band' ? bandHTML() : '') + (SHEETS[ens] || []).map(([t, names]) => section(t, '', names.filter(n => window.WS?.DIAGRAMS?.[n]).map(sheetCard).join(''))).join('');
+    return (ens === 'band' ? bandHTML() : '') + (SHEETS[ens] || []).map(([t, names]) => section(t, '', names.filter(sheet).map(sheetCard).join(''))).join('');
   }
 
   function renderTab() {
@@ -148,12 +155,12 @@
   // ---------- reference sheets: a preview with copies per page, then the worksheet printer
   function prefs() { try { return { per: 1, name: true, ...JSON.parse(lsGet(LS_PRINT, '{}')) }; } catch { return { per: 1, name: true }; } }
   function pageHTML(name, o) {
-    const d = window.WS.DIAGRAMS[name];
+    const d = sheet(name);
     const one = `<div class="res-cell"><h1>${h(d.title)}</h1>${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}<div class="res-fig">${d.svg()}</div></div>`;
     return `<div class="wsp-page res-page res-per-${o.per}">${Array(o.per).fill(one).join('')}</div>`;
   }
   function openSheet(name) {
-    const d = window.WS?.DIAGRAMS?.[name];
+    const d = sheet(name);
     if (!d || !window.WS.print?.printWith) return;
     document.querySelector('.res-print-overlay')?.remove();
     const o = prefs();

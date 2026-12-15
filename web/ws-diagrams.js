@@ -507,6 +507,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
     circleOfFifths: { title: 'Circle of fifths', svg: circleOfFifths }, keyboard: { title: 'Piano keyboard', svg: keyboard }, scaleSteps: { title: 'Major scale steps', svg: scaleSteps },
     instrumentFamilies: { title: 'Instrument families', svg: instrumentFamilies }, timeSigs: { title: 'Time signatures', svg: timeSigs }, orderOfAccidentals: { title: 'Order of sharps and flats', svg: orderOfAccidentals },
   };
+  // The drawing helpers, so other printable sheets (res-sheets.js) look the same as these.
+  WS.DRAW = { tint, wrap, text, line, rect, note, card, stext, staff5, pitchName };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   WS.diagramHTML = (name, caption) => {
     const d = Object.prototype.hasOwnProperty.call(WS.DIAGRAMS, name) && WS.DIAGRAMS[name];
