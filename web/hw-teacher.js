@@ -154,8 +154,6 @@
     'Great steady beat!',
     'Nice pitch accuracy!',
     'Watch steady tempo',
-    'Check key signature / accidentals',
-    'More breath support',
     'Count rests carefully',
   ];
 
@@ -284,11 +282,6 @@
         month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
       });
     } catch { return ''; }
-  }
-
-  function daysUntil(ms) {
-    if (!ms) return 0;
-    return Math.max(0, Math.ceil((Number(ms) - Date.now()) / (24 * 60 * 60 * 1000)));
   }
 
   function formatDuration(sec) {
@@ -765,7 +758,7 @@
         hasNext: idx >= 0 && idx < list.length - 1,
         prevItem: idx > 0 ? list[idx - 1] : null,
         nextItem: idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null,
-        label: idx >= 0 ? `Review ${idx + 1} of ${list.length}` : `${list.length} to review`,
+        label: idx >= 0 ? `${idx + 1} of ${list.length}` : `${list.length} to review`,
       };
     }
     const list = getNavigableStudentsForAssignment(sm.assignmentId)
@@ -778,7 +771,7 @@
       hasNext: idx >= 0 && idx < list.length - 1,
       prevItem: idx > 0 ? list[idx - 1] : null,
       nextItem: idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null,
-      label: idx >= 0 ? `${idx + 1} / ${list.length}` : '',
+      label: idx >= 0 ? `${idx + 1} of ${list.length}` : '',
     };
   }
 
@@ -2218,26 +2211,27 @@
         <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Submission Review">
           <div class="hwt-modal-head">
             <div style="min-width:0">
-              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}${sm.queueMode ? ` <span class="hwt-pill warn">Review queue</span>` : ''}</h3>
+              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}</h3>
               <div class="small muted">${escHtml(sm.assignment?.title || 'Submission Review')}</div>
             </div>
-            <div class="row">
-              ${nav.label ? `<span class="hwt-nav-pos">${escHtml(nav.label)}</span>` : ''}
-              <button type="button" class="btn small" data-hwt="sub-prev-stu" ${nav.hasPrev ? '' : 'disabled'}>◀ Prev Student</button>
-              <button type="button" class="btn small" data-hwt="sub-next-stu" ${nav.hasNext ? '' : 'disabled'}>Next Student ▶</button>
-              <button type="button" class="iconbtn" data-hwt="sub-close" title="Close" aria-label="Close">✕</button>
+            <div class="row hwt-sub-nav">
+              ${nav.list.length > 1 ? `
+                <button type="button" class="iconbtn" data-hwt="sub-prev-stu" ${nav.hasPrev ? '' : 'disabled'} title="Previous student (Alt+←)" aria-label="Previous student">‹</button>
+                ${nav.label ? `<span class="hwt-nav-pos">${escHtml(nav.label)}</span>` : ''}
+                <button type="button" class="iconbtn" data-hwt="sub-next-stu" ${nav.hasNext ? '' : 'disabled'} title="Next student (Alt+→)" aria-label="Next student">›</button>` : ''}
+              <button type="button" class="iconbtn" data-hwt="sub-close" title="Close (Esc)" aria-label="Close">✕</button>
             </div>
           </div>
 
           <div class="hwt-modal-body">
             ${sm.loading ? `<div class="empty">Loading submission details…</div>` :
               sm.error ? `<div class="hwt-banner readonly">${escHtml(sm.error)}</div>` :
-              renderSubModalBodyHTML(nav)}
+              renderSubModalBodyHTML()}
           </div>
 
           <div class="hwt-modal-foot">
-            <span class="small muted">Esc closes · ${saveNextKey} saves and goes to the next student</span>
-            <button type="button" class="btn" data-hwt="sub-close">Done</button>
+            <button type="button" class="btn" data-hwt="sub-close">Close</button>
+            ${sm.loading || sm.error || !sm.attempts?.[sm.activeIdx] ? '' : renderSubSaveButtonHTML(nav, saveNextKey)}
           </div>
         </div>
       </div>
@@ -2257,7 +2251,7 @@
     }
   }
 
-  function renderSubModalBodyHTML(nav = getSubModalNavInfo()) {
+  function renderSubModalBodyHTML() {
     const sm = S_STATE.subModal;
     const sub = sm.attempts[sm.activeIdx];
     if (!sub) return `<div class="empty">No tries found for this student.</div>`;
@@ -2267,48 +2261,42 @@
     const effective = sub.effectivePct != null ? sub.effectivePct : sub.overallPct;
     const writable = canWrite();
     const online = canDeleteOrExport();
-    const hasNext = !!nav?.hasNext;
+    const pctTxt = effective != null ? `${Math.round(Number(effective))}%` : '';
+    const firstName = String(sm.studentName || '').trim().split(/\s+/)[0] || 'the student';
 
+    // Kept calm on purpose: the try buttons only show when there is more than one try,
+    // and rarely used things (delete recording, unsubmit) live under "More options".
     return `
-      <div class="row" style="justify-content:space-between">
-        <div class="hwt-attempt-tabs">
+      ${sm.attempts.length > 1 ? `
+        <div class="hwt-attempt-tabs" title="${policy === 'last' ? 'The last try (★) is the one that goes in the gradebook' : 'The best try (★) is the one that goes in the gradebook'}">
           ${sm.attempts.map((a, i) => `
             <button type="button" class="hwt-attempt-tab ${i === sm.activeIdx ? 'on' : ''}" data-hwt="sub-attempt" data-idx="${i}">
-              Try ${Number(a.attemptNum || (i + 1))}${a.effectivePct != null ? ` (${Math.round(Number(a.effectivePct))}%)` : ''}${i === countedIdx ? ' ★' : ''}
+              Try ${Number(a.attemptNum || (i + 1))}${a.effectivePct != null ? ` · ${Math.round(Number(a.effectivePct))}%` : ''}${i === countedIdx ? ' ★' : ''}
             </button>
           `).join('')}
-        </div>
-        <span class="hwt-pill info" title="The try marked ★ is the one that goes in the gradebook">${policy === 'last' ? '★ = the last try is the one that counts' : '★ = the best try is the one that counts'}</span>
-      </div>
-
-      <div class="hwt-score-hero">
-        <div class="hwt-score-big">${effective != null ? `${Math.round(Number(effective))}%` : '—'}</div>
-        <div>
-          <b>${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Score the computer gave' : 'No score yet'}</b>
-          <div class="small muted">${sub.gradedAt ? `You graded this ${escHtml(formatDateTimeShort(sub.gradedAt))}` : 'Listen below, then save. You can change the score.'}</div>
-        </div>
-      </div>
+        </div>` : ''}
 
       ${renderSubAudioBoxHTML(sub, online)}
 
-      <div class="hwt-grade-form">
-        <label class="fld">
-          <span>Want a different score? <span class="muted">(0–100. Leave empty to keep ${effective != null ? `${Math.round(Number(effective))}%` : 'the computer’s score'}.)</span></span>
-          <input type="number" min="0" max="100" step="1" placeholder="Keep" value="${escHtml(sm.overrideInput)}" data-hwt-input="sub-override" ${writable ? '' : 'disabled'}>
-        </label>
-        <label class="fld">
-          <span>Tell the student something <span class="muted">(optional)</span></span>
-          <div class="hwt-chip-row">
-            ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
-          </div>
-          <textarea rows="2" placeholder="Type a note, or tap one above" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
-        </label>
-        <div class="row">
-          ${hasNext
-            ? `<button type="button" class="btn primary hwt-save-main" data-hwt="sub-save-next" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save and go to next student ▶'}</button>
-               <button type="button" class="btn" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>Save and stay</button>`
-            : `<button type="button" class="btn primary hwt-save-main" data-hwt="sub-save-grade" ${writable && !sm.busy ? '' : 'disabled'}>${sm.busy ? 'Saving…' : 'Save'}</button>`}
-          ${sub.teacherOverridePct != null ? `<button type="button" class="btn small" data-hwt="sub-clear-override" ${writable && !sm.busy ? '' : 'disabled'}>Go back to the computer’s score</button>` : ''}
+      <div class="hwt-score-row">
+        <div>
+          ${effective != null ? `<div class="hwt-score-big">${pctTxt}</div>` : '<b>Not scored yet</b>'}
+          <div class="small muted">${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Computer’s score' : 'Listen, then type a score'}${sub.gradedAt ? ` · saved ${escHtml(formatDateTimeShort(sub.gradedAt))}` : ''}</div>
+        </div>
+        <div class="hwt-score-edit">
+          <label>
+            <span>${effective != null ? 'Change to' : 'Score'}</span>
+            <input type="number" min="0" max="100" step="1" placeholder="${effective != null ? Math.round(Number(effective)) : ''}" value="${escHtml(sm.overrideInput)}" data-hwt-input="sub-override" aria-label="Score from 0 to 100" ${writable ? '' : 'disabled'}>
+            <span>%</span>
+          </label>
+          ${sub.teacherOverridePct != null ? `<button type="button" class="hwt-linkbtn" data-hwt="sub-clear-override" ${writable && !sm.busy ? '' : 'disabled'}>Use the computer’s score</button>` : ''}
+        </div>
+      </div>
+
+      <div>
+        <textarea class="hwt-note-box" rows="2" placeholder="Note to ${escHtml(firstName)} (optional)" aria-label="Note to the student (optional)" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
+        <div class="hwt-chip-row">
+          ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
         </div>
       </div>
 
@@ -2341,44 +2329,53 @@
       ${renderSubNoteBreakdownHTML(sub)}
 
       <details class="hwt-more-details">
-        <summary>More</summary>
-        <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Unsubmit (return for redo)</button>
+        <summary>More options</summary>
+        <div class="hwt-more-list">
+          ${sub.audioAvailable ? `
+            <div class="row">
+              <span class="small muted grow">${escHtml(sub.audioExpiresAt
+                ? `The recording deletes itself on ${formatDateShort(sub.audioExpiresAt)}.`
+                : 'The recording deletes itself after 90 days.')}</span>
+              <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete recording now</button>
+            </div>` : ''}
+          <div class="row">
+            <span class="small muted grow">Send it back so the student can try again.</span>
+            <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Unsubmit</button>
+          </div>
+        </div>
       </details>
     `;
   }
 
+  // The one main button, in the dialog's footer: "Save and next student" while more students
+  // are waiting, otherwise "Save". Cmd/Ctrl+Enter does the same thing.
+  function renderSubSaveButtonHTML(nav, saveNextKey) {
+    const sm = S_STATE.subModal;
+    const ok = canWrite() && !sm.busy;
+    const act = nav?.hasNext ? 'sub-save-next' : 'sub-save-grade';
+    const label = sm.busy ? 'Saving…' : nav?.hasNext ? 'Save and next student ›' : 'Save';
+    return `<button type="button" class="btn primary hwt-save-main" data-hwt="${act}" title="${escHtml(saveNextKey)}" ${ok ? '' : 'disabled'}>${label}</button>`;
+  }
+
   function renderSubAudioBoxHTML(sub, online) {
     const sm = S_STATE.subModal;
-    const expiryTxt = sub.audioExpiresAt
-      ? `Auto-deletes in ${daysUntil(sub.audioExpiresAt)} day${daysUntil(sub.audioExpiresAt) === 1 ? '' : 's'} (${formatDateShort(sub.audioExpiresAt)})`
-      : '90-day retention';
 
     if (!sub.audioAvailable) {
       const msg = sub.audioDeletedAt
-        ? `Audio recording was deleted (${formatDateShort(sub.audioDeletedAt)}). Grades and note breakdown are preserved.`
+        ? `The recording was deleted on ${formatDateShort(sub.audioDeletedAt)}. The score and notes are kept.`
         : (sub.resultsJson?.inputMode === 'tap'
-          ? 'No audio recording (student submitted using Tap mode).'
-          : 'No audio recording available (deleted or expired after 90 days).');
-      return `<div class="hwt-audio-box"><div class="small muted">${escHtml(msg)}</div></div>`;
+          ? 'No recording: the student tapped instead of singing.'
+          : 'No recording (it was deleted, or it was older than 90 days).');
+      return `<div class="small muted">${escHtml(msg)}</div>`;
     }
 
     return `
-      <div class="hwt-audio-box">
-        <div class="row" style="justify-content:space-between">
-          <b style="font-size:13px">Student recording</b>
-          <span class="small muted">${escHtml(expiryTxt)}</span>
-        </div>
-        ${sm.audioLoading ? `<div class="small muted">Loading audio…</div>` :
-          sm.audioError ? `<div class="small" style="color:var(--hwt-danger-fg)">${escHtml(sm.audioError)}</div>` :
+      <div class="hwt-audio-row">
+        ${sm.audioLoading ? `<div class="small muted grow">Loading the recording…</div>` :
+          sm.audioError ? `<div class="small grow" style="color:var(--hwt-danger-fg)">${escHtml(sm.audioError)}</div>` :
           sm.audioUrl ? `<audio controls src="${escHtml(sm.audioUrl)}"></audio>` :
-          `<div class="small muted">${online ? 'Audio ready.' : 'Audio playback is unavailable in Offline Cache Mode.'}</div>`}
-        <div class="row">
-          <span class="small muted">Speed:</span>
-          <button type="button" class="btn small ${sm.audioRate === 0.75 ? 'primary' : ''}" data-hwt="sub-rate" data-rate="0.75" ${sm.audioUrl ? '' : 'disabled'}>0.75x</button>
-          <button type="button" class="btn small ${sm.audioRate === 1 ? 'primary' : ''}" data-hwt="sub-rate" data-rate="1" ${sm.audioUrl ? '' : 'disabled'}>1x</button>
-          <span class="grow"></span>
-          <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete audio now</button>
-        </div>
+          `<div class="small muted grow">${online ? 'Recording ready.' : 'Recordings can’t play while offline.'}</div>`}
+        <button type="button" class="btn small ${sm.audioRate === 0.75 ? 'on' : ''}" data-hwt="sub-rate" aria-pressed="${sm.audioRate === 0.75}" title="Play at 3/4 speed" ${sm.audioUrl ? '' : 'disabled'}>Slower</button>
       </div>
     `;
   }
@@ -3859,13 +3856,13 @@
         break;
       }
       case 'sub-rate': {
-        const rate = Number(btn.dataset.rate || 1);
+        // One "Slower" button: on = 3/4 speed, off = normal speed.
+        const rate = S_STATE.subModal.audioRate === 0.75 ? 1 : 0.75;
         S_STATE.subModal.audioRate = rate;
         const audio = document.querySelector('#hw-sub-modal audio');
         if (audio) try { audio.playbackRate = rate; } catch { }
-        document.querySelectorAll('#hw-sub-modal [data-hwt="sub-rate"]').forEach(b => {
-          b.classList.toggle('primary', Number(b.dataset.rate || 1) === rate);
-        });
+        btn.classList.toggle('on', rate === 0.75);
+        btn.setAttribute('aria-pressed', String(rate === 0.75));
         break;
       }
       case 'sub-save-grade':
