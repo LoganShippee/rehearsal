@@ -540,8 +540,8 @@
     51: e(['2', '3']),
     52: e(['1', '2']),
     53: e(['1'], [alt('Bb trigger', ['T'], '2nd partial on Bb side — big resonant F3')]),
-    54: e(['2'], [alt('Bb trigger', ['T', '2', '3'], 'Alternate on Bb side')]),
-    55: e([], [alt('Bb trigger', ['T', '1', '2'], 'Alternate G3 on Bb side')]),
+    54: e(['2'], [alt('Bb trigger', ['T', '1', '2', '3'], 'Alternate F#3 on Bb side')]),
+    55: e([], [alt('Bb trigger', ['T', '1', '3'], 'Alternate G3 on Bb side')]),
     56: e(['2', '3'], [alt('Bb trigger', ['T', '2', '3'], 'Alternate Ab3 on Bb side')]),
     57: e(['1', '2'], [alt('Bb trigger', ['T', '1', '2'], 'Alternate A3 on Bb side')]),
     58: e(['1'], [alt('Bb trigger', ['T', '1'], 'Alternate Bb3 on Bb side')]),
@@ -552,7 +552,7 @@
     63: e(['2'], [alt('Bb trigger (T+1)', ['T', '1'], 'Double-horn Bb-side Eb4')]),
     64: e([], [alt('Bb trigger (T+2)', ['T', '2'], 'Double-horn Bb-side E4')]),
     65: e(['1'], [alt('Bb trigger (T)', ['T'], 'Double-horn Bb-side F4 — clean stability')]),
-    66: e(['2'], [alt('Bb trigger (T+2)', ['T', '2'], 'Check horn tuning between F and Bb sides')]),
+    66: e(['2'], [alt('Bb trigger (T+1-2)', ['T', '1', '2'], 'Check horn tuning between F and Bb sides')]),
     67: e([], [alt('Bb trigger (T+1)', ['T', '1'], 'Double-horn Bb-side G4')]),
     68: e(['T', '2'], [alt('F-side (2-3)', ['2', '3'], 'Single F horn fingering')], 'Bb-side primary above G4'),
     69: e(['T'], [alt('F-side (1-2)', ['1', '2'], 'Single F horn fingering')], '5th partial Bb-side — naturally steady'),
@@ -781,7 +781,7 @@
       else if (alts.length) {
         const [first, ...rest] = alts;
         // The tip and cue were written for the trigger fingering, so they go with it.
-        out[m] = { ...ent, keys: first.keys.slice(), alts: rest, tend: '', cue: '' };
+        out[m] = { ...ent, keys: first.keys.slice(), label: first.keys.length ? first.keys.join(' ') : 'Open', alts: rest, tend: '', cue: '' };
       }
     }
     NO_TRIGGER_CHARTS[instId] = out;
@@ -845,7 +845,8 @@
       let entry = baseEntry;
       if (instId === 'bells' && baseEntry) {
         const stick = seqIdx % 2 === 0 ? 'R' : 'L';
-        entry = { ...baseEntry, stick, label: `${baseEntry.keys[0]} (${stick})` };
+        // Name the bar the way the scale spells it (F♯ in G major), not the chart's flat name.
+        entry = { ...baseEntry, stick, label: `${note} (${stick})` };
       }
       return {
         note,
@@ -857,16 +858,19 @@
     };
 
     const tonicMidi = spellDegree(wk.written, 'major', 0, ins.clef).midi + shiftSemi;
+    // Chromatic scales: sharps going up, flats coming down, but the tonic keeps its key name (B♭, not A♯).
+    const tonicFlat = wk.written[1] === 'b';
+    const chromName = (m, flats) => midiToName(m, ((m - tonicMidi) % 12 + 12) % 12 === 0 ? tonicFlat : flats);
 
     if (pattern === 'chrom') {
       const out = [];
       for (let i = 0; i <= 12; i++) {
         const m = tonicMidi + i;
-        out.push(makeNote(midiToName(m, false), m, i + 1, out.length));
+        out.push(makeNote(chromName(m, false), m, i + 1, out.length));
       }
       for (let i = 11; i >= 0; i--) {
         const m = tonicMidi + i;
-        out.push(makeNote(midiToName(m, true), m, i + 1, out.length));
+        out.push(makeNote(chromName(m, true), m, i + 1, out.length));
       }
       return out;
     }
@@ -960,7 +964,7 @@
       }
       const writtenMidi = tonicMidi + extraOct * 12 + oct * 12 + steps[rem];
       const useFlats = meta.isChromatic ? (seqIdx > 0 && degIdx < idxSeq[seqIdx - 1]) : prefFlats;
-      return makeNote(midiToName(writtenMidi, useFlats), writtenMidi, degIdx + 1, seqIdx);
+      return makeNote(meta.isChromatic ? chromName(writtenMidi, useFlats) : midiToName(writtenMidi, useFlats), writtenMidi, degIdx + 1, seqIdx);
     });
   }
 

@@ -562,6 +562,27 @@ for (const tid of ['horn', 'trombone']) {
   check(!BF.renderFingeringSVG(tid, [], { trigger: false }).includes('>T<') && BF.renderFingeringSVG(tid, []).includes('>T<'), `${tid} no-trigger diagram has no trigger key`);
 }
 check(sameKeys(BF.allNotesFor('horn', { trigger: false }).find(n => n.writtenMidi === 69).entry.keys, ['1', '2']), 'single F horn A4 is 1-2');
+check(BF.allNotesFor('horn', { trigger: false }).every(n => !/\bT\b/.test(n.entry.label)), 'single F horn labels never say T');
+
+// Horn Bb-side alternates land on the right note (Bb horn open notes written F3, C4, F4, A4, C5; valves 1=2, 2=1, 3=3 half steps)
+{
+  const hornAlt = m => BF.allNotesFor('horn').find(n => n.writtenMidi === m).entry.alts.find(a => a.keys.includes('T')).keys;
+  check(sameKeys(hornAlt(54), ['T', '1', '2', '3']), 'horn F#3 Bb side is T 1-2-3');
+  check(sameKeys(hornAlt(55), ['T', '1', '3']), 'horn G3 Bb side is T 1-3');
+  check(sameKeys(hornAlt(66), ['T', '1', '2']), 'horn F#4 Bb side is T 1-2');
+}
+
+// Chromatic scales keep the tonic's key name; bells scale labels follow the key
+{
+  for (const mode of ['major', 'chromatic']) {
+    const ch = BF.scaleFor('flute', 'Bb', mode, mode === 'major' ? 'chrom' : 'oct1').map(n => n.note);
+    check(/^Bb/.test(ch[0]) && /^Bb/.test(ch[12]) && /^Bb/.test(ch[ch.length - 1]) && ch.includes('C#5'), `Concert Bb chromatic (${mode}) starts, peaks and ends on Bb, sharps going up`);
+  }
+  const fs = BF.scaleFor('altosax', 'A', 'major', 'chrom').map(n => n.note);   // written F#
+  check(/^F#/.test(fs[0]) && /^F#/.test(fs[fs.length - 1]), 'F# chromatic ends on F#, not Gb');
+  const g = BF.scaleFor('bells', 'G', 'major', 'oct1');
+  check(g.some(n => /^F#/.test(n.entry.label)) && !g.some(n => /^Gb/.test(n.entry.label)), 'bells G major labels say F#, not Gb');
+}
 
 // Euphonium & tuba 3-valve vs 4-valve fingerings and diagrams
 for (const bid of ['euph', 'tuba']) {
