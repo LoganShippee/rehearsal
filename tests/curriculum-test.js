@@ -159,6 +159,9 @@ check(CURRICULUM.matchBandPart('Bassoon').instId === 'bassoon', 'match Bassoon -
 check(CURRICULUM.matchBandPart('Bass Guitar').instId === 'bassguitar', 'match Bass Guitar -> bassguitar');
 check(CURRICULUM.matchBandPart('Electric Bass').instId === 'bassguitar', 'match Electric Bass -> bassguitar');
 check(CURRICULUM.matchBandPart('Bells / Mallets').instId === 'bells', 'match Bells -> bells');
+check(CURRICULUM.matchBandPart('Mallet Percussion').instId === 'bells', 'match Mallet Percussion -> bells');
+check(CURRICULUM.matchBandPart('Cowbell').kind === 'perc', 'match Cowbell -> perc');
+check(CURRICULUM.matchBandPart('Bass Trombone').instId === 'trombone', 'match Bass Trombone -> trombone');
 check(CURRICULUM.matchChoirPart('Soprano 2') === 'soprano', 'match Soprano 2');
 check(CURRICULUM.matchChoirPart('Tenor 1') === 'tenor', 'match Tenor 1');
 check(CURRICULUM.matchChoirPart('Bass II') === 'bass', 'match Bass II');

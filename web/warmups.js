@@ -25,10 +25,10 @@ const WARMUP_PRESETS = {
     words: ['moo', '—', '—', '—', 'oh'],
   },
   vowels5: {
-    group: 'resonance', name: 'Me–May–Mah–Moh–Moo', tip: 'Pure unified choir vowels',
+    group: 'resonance', name: 'Mee–Meh–Mah–Moh–Moo', tip: 'Pure, matched vowels (no "ay" diphthong)',
     steps: [[7, 1], [5, 1], [4, 1], [2, 1], [0, 2]],
     syl: ['sol', 'fa', 'mi', 're', 'do'],
-    words: ['me', 'may', 'mah', 'moh', 'moo'],
+    words: ['mee', 'meh', 'mah', 'moh', 'moo'],
   },
   mingoh: {
     group: 'resonance', name: 'Ming–Oh Resonance', tip: 'Forward mask buzz → tall "oh"',
@@ -39,7 +39,7 @@ const WARMUP_PRESETS = {
   chrom: {
     group: 'resonance', name: 'Chromatic Hum', tip: 'Half-step tuning & blend',
     steps: [[0, 1], [1, 1], [2, 1], [1, 1], [0, 2]],
-    syl: ['do', 'di', 're', 'di', 'do'],
+    syl: ['do', 'di', 're', 'ra', 'do'],
     words: ['hm', '—', '—', '—', '—'],
   },
 
@@ -57,7 +57,7 @@ const WARMUP_PRESETS = {
     words: ['ah', '—', '—', '—', '—', '—', '—'],
   },
   octstretch: {
-    group: 'range', name: 'Octave Stretch (1–3–5–8–7–6–5–4–3–2–1)', tip: 'Classic YouTube passaggio smoother',
+    group: 'range', name: 'Octave Stretch (1–3–5–8–7–6–5–4–3–2–1)', tip: 'Smooth through the break, going up and coming down',
     steps: [[0, .5], [4, .5], [7, .5], [12, .5], [11, .5], [9, .5], [7, .5], [5, .5], [4, .5], [2, .5], [0, 2]],
     syl: ['do', 'mi', 'sol', "do'", 'ti', 'la', 'sol', 'fa', 'mi', 're', 'do'],
     words: ['ah', '—', '—', '—', '—', '—', '—', '—', '—', '—', '—'],
@@ -89,7 +89,7 @@ const WARMUP_PRESETS = {
 
   // Agility & Flexibility
   staccato: {
-    group: 'agility', name: 'Staccato Triad ("Ha-Ha")', tip: 'Crisp diaphragm bounce', staccato: true,
+    group: 'agility', name: 'Staccato Triad ("Ha-Ha")', tip: 'Light, crisp belly pulses', staccato: true,
     steps: [[0, 1], [4, 1], [7, 1], [4, 1], [0, 1]],
     syl: ['do', 'mi', 'sol', 'mi', 'do'],
     words: ['ha', 'ha', 'ha', 'ha', 'ha'],

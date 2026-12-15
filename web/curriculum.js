@@ -159,8 +159,8 @@ window.CURRICULUM = (() => {
           ex: makeFixedEx([['q', 'ssss', 'h'], ['ee', 'ssss', 'q', 'qr'], ['q', 'ssss', 'ee', 'q'], ['h', 'h']], [0, 1, 2, 3, 4, 2, 3, 4, 3, 2, 1, 2, 0, 1, 2, 3, 4, 3, 2, 1, 2, 1, 0]),
           desc: 'Subdividing groups of four sixteenth notes cleanly in 4/4.' },
         { id: 'rh_8', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 8', title: 'Dotted Quarter + Eighth', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q', 'ee', 'qr', 'qde'], bpm: 80, percId: 'b6',
-          wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'counting',
-          percTip: 'Count "1 & 2 (&)" inside every dotted quarter note before playing the upbeat eighth.',
+          wsStarter: 'review-rhythm', wsTitle: 'Rhythm review', lessonKey: 'reviewRhythm',
+          percTip: 'Count "1 & 2" inside every dotted quarter note, then play the eighth right on the "&".',
           ex: makeFixedEx([['qde', 'q', 'q'], ['q', 'qde', 'qr'], ['qde', 'ee', 'q'], ['h', 'h']], [0, 2, 4, 3, 2, 4, 3, 4, 3, 2, 1, 2, 1, 0]),
           desc: 'Feeling the 1.5-beat dotted quarter followed by the upbeat eighth.' },
         { id: 'rh_9', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 9', title: '6/8 Compound Meter', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '6/8', measures: 4, cells: ['dq', 'eee', 'qe', 'dh'], bpm: 60, percId: 'b7b',
@@ -190,7 +190,7 @@ window.CURRICULUM = (() => {
         { id: 'so_2', skill: 'scale', scaleShape: 'penta', repeatTop: true, targetGroup: 'all', num: 'Solfège 2', title: 'Do–Sol Pentachord (5-Note Group)', concertKey: 'D', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['q'], bpm: 76, showSolfege: true,
           wsStarter: 'choir-solfege', wsTitle: 'Solfège in major keys', lessonKey: 'solfege',
           ex: buildScaleEx('penta', true),
-          desc: 'Stepwise quarter notes across the first five pitches (do through sol).' },
+          desc: 'Quarter notes up and down the first five pitches (do through sol).' },
         { id: 'so_3', skill: 'scale', targetGroup: 'all', num: 'Solfège 3', title: 'Tonic Triad (Do–Mi–Sol)', concertKey: 'Eb', scale: 'major', range: 'do-sol', leap: 'triad', ts: '4/4', measures: 4, cells: ['q'], bpm: 76,
           wsStarter: 'choir-solfege', wsTitle: 'Solfège in major keys', lessonKey: 'solfege',
           ex: makeFixedEx(qBars(), TRIAD_16),
@@ -221,7 +221,7 @@ window.CURRICULUM = (() => {
           desc: 'Tuning ascending and descending thirds cleanly in standard quarter notes.' },
         { id: 'so_10', skill: 'scale', targetGroup: 'all', num: 'Solfège 10', title: 'Fourths & Fifths (Low Sol–High Do)', concertKey: 'Eb', scale: 'major', range: 'lowsol-do', leap: 'fifth', ts: '4/4', measures: 4, cells: ['q'], bpm: 80,
           wsStarter: 'intervals', wsTitle: 'Intervals in an octave', lessonKey: 'intervals',
-          ex: makeFixedEx(qBars(), [-3, 0, 4, 0, 4, 7, 4, 0, 0, 3, 4, 7, 4, -3, 4, 0]),
+          ex: makeFixedEx(qBars(), [-3, 0, 4, 0, 4, 7, 4, 0, 0, 3, 4, 7, 4, 0, -3, 0]),
           desc: 'Audition-prep 4th and 5th leaps from low sol to high do in quarter notes.' },
       ],
     },
@@ -316,21 +316,22 @@ window.CURRICULUM = (() => {
   function matchBandPart(partName) {
     const s = String(partName || '').trim().toLowerCase();
     if (!s) return { kind: 'wind', instId: 'flute' };
-    if (/perc|snare|drum|battery|timpani|aux|cymbal|pad/.test(s)) return { kind: 'perc', instId: 'percussion' };
-    if (/bell|mallet|marimba|xylo|vibra|glock/.test(s)) return { kind: 'wind', instId: 'bells' };
+    // Mallets before percussion, so "Mallet Percussion" reads bells; \bbells? keeps "Cowbell" on the pad.
+    if (/\bbells?\b|mallet|marimba|xylo|vibra|glock/.test(s)) return { kind: 'wind', instId: 'bells' };
+    if (/perc|snare|drum|battery|timpani|aux|cymbal|pad|cowbell/.test(s)) return { kind: 'perc', instId: 'percussion' };
     if (/\bbass\s*clar|\bb\.?\s*cl\b|\bbcl\b/.test(s)) return { kind: 'wind', instId: 'bassclar' };
     if (/clar/.test(s)) return { kind: 'wind', instId: 'clarinet' };
     if (/bari.*sax|baritone\s*sax/.test(s)) return { kind: 'wind', instId: 'barisax' };
     if (/tenor.*sax/.test(s)) return { kind: 'wind', instId: 'tenorsax' };
     if (/alto.*sax|sax/.test(s)) return { kind: 'wind', instId: 'altosax' };
     if (/bassoon|bsn/.test(s)) return { kind: 'wind', instId: 'bassoon' };
+    if (/tromb|trb|tbn/.test(s)) return { kind: 'wind', instId: 'trombone' };   // before bare "bass", so Bass Trombone stays a trombone
     if (/bass\s*guitar|electric\s*bass|e\.?\s*bass|el\.?\s*bass|string\s*bass|upright\s*bass|\bbass\b/.test(s)) return { kind: 'wind', instId: 'bassguitar' };
     if (/oboe/.test(s)) return { kind: 'wind', instId: 'oboe' };
     if (/flute|picc/.test(s)) return { kind: 'wind', instId: 'flute' };
     if (/horn|french/.test(s)) return { kind: 'wind', instId: 'horn' };
     if (/tuba|sousa|contrabass/.test(s)) return { kind: 'wind', instId: 'tuba' };
     if (/euph|baritone/.test(s)) return { kind: 'wind', instId: 'euph' };
-    if (/tromb|trb|tbn/.test(s)) return { kind: 'wind', instId: 'trombone' };
     if (/trump|cornet|tpt/.test(s)) return { kind: 'wind', instId: 'trumpet' };
     return { kind: 'wind', instId: 'flute' };
   }

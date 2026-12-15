@@ -39,8 +39,8 @@
       ['Forte (f)', 'Loud', 'f'],
       ['Fortissimo (ff)', 'Very loud', 'ff'],
       ['Crescendo (cresc.)', 'Gradually louder', 'cresc'],
-      ['Decrescendo (decresc. or dim.)', 'Gradually softer', 'decresc'],
-      ['Sforzando (sfz)', 'A sudden, strong accent', 'sfz'],
+      ['Decrescendo / Diminuendo (decresc. or dim.)', 'Gradually softer', 'decresc'],
+      ['Sforzando (sfz)', 'A sudden loud burst on one note', 'sfz'],
       ['Fortepiano (fp)', 'Loud, then suddenly soft', 'fp']
     ],
     tempo: [
@@ -52,14 +52,14 @@
       ['Presto', 'Very fast', 'presto'],
       ['Ritardando (rit.)', 'Gradually slower', 'rit'],
       ['Accelerando (accel.)', 'Gradually faster', 'accel'],
-      ['A tempo', 'Back to the original speed', 'atempo']
+      ['A tempo', 'Back to the speed before the change', 'atempo']
     ],
     articulation: [
       ['Staccato', 'Short and separated', 'staccato'],
       ['Legato', 'Smooth and connected', 'legato'],
       ['Accent (>)', 'Play with extra emphasis', 'accent'],
       ['Tenuto (–)', 'Hold the note for its full value', 'tenuto'],
-      ['Fermata', 'Hold the note longer than its value', 'fermata']
+      ['Fermata', 'Hold the note or rest longer than its value', 'fermata']
     ],
     signs: [
       ['Repeat sign', 'Go back and play the section again', 'repeat'],
@@ -91,15 +91,15 @@
     presto: 'Very brisk, exciting tempo (around 168+ BPM).',
     rit: 'Stretch the beats smoothly while watching the conductor.',
     accel: 'Move the pulse forward gradually without rushing early.',
-    atempo: 'Snap cleanly back to the main tempo after a change.',
+    atempo: 'Snap cleanly back to the tempo you had before the rit. or accel.',
     staccato: 'Light, crisp separation — dot sits by the notehead.',
-    legato: 'Connect notes seamlessly under a curved slur line.',
+    legato: 'Connect notes with no gap between them (often, but not always, shown with a slur).',
     accent: 'Give the front of the note extra weight.',
     tenuto: 'Give the note its full length without clipping.',
     fermata: 'Watch the conductor for the cutoff.',
-    marcato: 'Strong, heavy, separated accent (wedge above note).',
+    marcato: 'Strong, heavy, separated accent (the rooftop mark ^ above or below the note).',
     repeat: 'Two dots inside the barline send you back.',
-    dc: 'Italian for "from the head" — return to measure 1.',
+    dc: 'Italian for "from the head" — return to the very beginning, pickup notes included.',
     ds: 'Jump back to the segno sign, not the beginning.',
     fine: 'Marks the true finish after a D.C. or D.S. jump.',
     coda: 'Tail section — jump to the coda symbol on the repeat.',
@@ -108,7 +108,7 @@
     acappella: 'Choir singing unaccompanied without instruments.',
     unison: 'All singers match pitch, vowel, and timing together.',
     divisi: 'Section splits evenly between upper and lower notes.',
-    tutti: 'Everyone rejoins after a solo or divisi passage.',
+    tutti: 'Everyone rejoins after a solo or soli passage (unis. is what ends a divisi).',
     solo: 'Featured individual line with lighter accompaniment.',
     descant: 'Independent soaring harmony above the main melody.',
     breath: 'Quick, quiet breath at the comma without dragging.',
@@ -125,14 +125,14 @@
     percussion: 'Snare drum, timpani, xylophone, bells, and bass drum.',
     alto_clef: 'C clef centered on the middle line — standard for viola.',
     bass_clef: 'F clef for bassoon, trombone, euphonium, tuba, cello, bass.',
-    trans_bb: 'Written C5 sounds concert B♭4 (major 2nd lower).',
-    trans_eb: 'Written C5 sounds concert E♭4 (major 6th lower).',
+    trans_bb: 'Trumpet and clarinet: written C5 sounds B♭4. Tenor sax and bass clarinet sound an octave lower still (B♭3).',
+    trans_eb: 'Alto sax: written C5 sounds E♭4. Bari sax sounds an octave lower still (E♭3).',
     trans_f: 'Written C5 sounds concert F4 (perfect 5th lower).'
   };
 
   const EXTRA_CARDS = {
     articulation: [
-      { id: 'marcato', deck: 'articulation', term: 'Marcato (^)', meaning: 'Play with a strong, heavy accent', mark: 'marcato', demoId: 'accent' }
+      { id: 'marcato', deck: 'articulation', term: 'Marcato (^)', meaning: 'Stronger than an accent: heavy and separated', mark: 'marcato', demoId: 'accent' }
     ],
     voices: [
       { id: 'acappella', deck: 'voices', term: 'A cappella', meaning: 'Singing with no instruments', mark: 'acappella', demoId: 'unison' },
@@ -147,7 +147,7 @@
       { id: 'round', deck: 'voices', term: 'Round', meaning: 'The same melody started at different times', mark: 'round', demoId: 'round' },
       { id: 'diction', deck: 'voices', term: 'Diction', meaning: 'Saying the words clearly', mark: 'diction', demoId: 'staccato' },
       { id: 'blend', deck: 'voices', term: 'Blend', meaning: 'Voices sounding as one, with no one sticking out', mark: 'blend', demoId: 'unison' },
-      { id: 'tenor8', deck: 'voices', term: 'Treble clef 8 below', meaning: 'Sing an octave lower than written (tenor)', mark: 'tenor8', demoId: 'tenor8' },
+      { id: 'tenor8', deck: 'voices', term: 'Octave treble clef (8 below)', meaning: 'Sing an octave lower than written (tenor)', mark: 'tenor8', demoId: 'tenor8' },
       { id: 'satb', deck: 'voices', term: 'SATB score order', meaning: 'Soprano, alto, tenor, bass from top to bottom', mark: 'satb', demoId: 'satb' }
     ],
     instruments: [
@@ -157,8 +157,8 @@
       { id: 'percussion', deck: 'instruments', term: 'Percussion family', meaning: 'Snare drum, timpani, xylophone, bells, and bass drum', mark: 'percussion', demoId: 'staccato' },
       { id: 'alto_clef', deck: 'instruments', term: 'Alto clef (viola)', meaning: 'C clef centered on the middle line of the staff', mark: 'alto_clef', demoId: 'mp' },
       { id: 'bass_clef', deck: 'instruments', term: 'Bass clef instruments', meaning: 'Bassoon, trombone, tuba, cello, and bass read F clef', mark: 'bass_clef', demoId: 'tenor8' },
-      { id: 'trans_bb', deck: 'instruments', term: 'B♭ transposition', meaning: 'Written C sounds concert B♭ (a major 2nd lower)', mark: 'trans_bb', demoId: 'trans_bb' },
-      { id: 'trans_eb', deck: 'instruments', term: 'E♭ transposition', meaning: 'Written C sounds concert E♭ (a major 6th lower)', mark: 'trans_eb', demoId: 'trans_eb' },
+      { id: 'trans_bb', deck: 'instruments', term: 'B♭ transposition', meaning: 'Written C sounds concert B♭ (a major 2nd lower on trumpet and clarinet)', mark: 'trans_bb', demoId: 'trans_bb' },
+      { id: 'trans_eb', deck: 'instruments', term: 'E♭ transposition', meaning: 'Written C sounds concert E♭ (a major 6th lower on alto sax)', mark: 'trans_eb', demoId: 'trans_eb' },
       { id: 'trans_f', deck: 'instruments', term: 'F transposition (horn)', meaning: 'Written C sounds concert F (a perfect 5th lower)', mark: 'trans_f', demoId: 'trans_f' }
     ]
   };
@@ -215,7 +215,7 @@
         { id: 'sp_sop', term: 'Soprano', sub: 'Highest treble voice', mark: 'voice_sop', demoId: 'voice_sop', midi: 76, dur: 0.36 },
         { id: 'sp_mez', term: 'Mezzo-soprano', sub: 'Middle treble voice', mark: 'voice_mez', demoId: 'voice_mez', midi: 72, dur: 0.36 },
         { id: 'sp_alt', term: 'Alto', sub: 'Lowest treble voice', mark: 'voice_alt', demoId: 'voice_alt', midi: 67, dur: 0.36 },
-        { id: 'sp_ten', term: 'Tenor', sub: 'Highest bass-register voice', mark: 'voice_ten', demoId: 'voice_ten', midi: 60, dur: 0.36 },
+        { id: 'sp_ten', term: 'Tenor', sub: 'Highest lower voice', mark: 'voice_ten', demoId: 'voice_ten', midi: 60, dur: 0.36 },
         { id: 'sp_bar', term: 'Baritone', sub: 'Middle low voice', mark: 'voice_bar', demoId: 'voice_bar', midi: 55, dur: 0.36 },
         { id: 'sp_bas', term: 'Bass', sub: 'Lowest choir voice', mark: 'voice_bas', demoId: 'voice_bas', midi: 48, dur: 0.36 }
       ]
@@ -319,9 +319,12 @@
     // Time Signatures (like genTime 'meaning')
     const BOTTOM = { 2: 'half', 4: 'quarter', 8: 'eighth' };
     ['2/4', '3/4', '4/4', '2/2', '3/8', '6/8', '9/8', '12/8'].forEach(time => {
-      const [top, bot] = time.split('/').map(Number);
-      out.push(ntCard('ws_timesigs', 'wst_' + top + '_' + bot, time + ' time', `${top} ${BOTTOM[bot]} notes per measure`, { clef: 'treble', rhythm: true, time, notes: [] },
-        `beat:${top}:${bot}`, `Top number ${top} = beats (counts) per measure; bottom number ${bot} = the ${BOTTOM[bot]} note gets the count.`));
+      // 6/8, 9/8 and 12/8 are compound: the eighth notes group in threes, so the beat is a dotted quarter (same wording as the worksheets).
+      const [top, bot] = time.split('/').map(Number), compound = bot === 8 && top % 3 === 0 && top > 3;
+      const meaning = compound ? `${top / 3} dotted-quarter beats per measure (${top} eighth notes)` : `${top} ${BOTTOM[bot]}-note beats per measure`;
+      const tip = compound ? `${time} has ${top} eighth notes, grouped in threes: ${top / 3} main beats, each a dotted quarter note.`
+        : `Top number ${top} = beats per measure; bottom number ${bot} = the ${BOTTOM[bot]} note gets one beat.`;
+      out.push(ntCard('ws_timesigs', 'wst_' + top + '_' + bot, time + ' time', meaning, { clef: 'treble', rhythm: true, time, notes: [] }, `beat:${top}:${bot}`, tip));
     });
     // Major Key Signatures (like genKeySigs)
     for (let f = -7; f <= 7; f++) {
@@ -338,7 +341,7 @@
       const high = WS.above(low, num - 1, WS.ivSemis(num, q));
       if (!high) return;
       const semis = WS.ivSemis(num, q);
-      out.push(ntCard('ws_intervals', 'wsi_' + q + num, WS.ivWords(num, q), `${semis} half step${semis === 1 ? '' : 's'}`, { clef: 'treble', notes: [[low, high]] },
+      out.push(ntCard('ws_intervals', 'wsi_' + q + num, WS.ivWords(num, q), `${num} letter names, ${semis} half step${semis === 1 ? '' : 's'}`, { clef: 'treble', notes: [[low, high]] },
         'seq:60,' + (60 + semis), `${WS.ivWords(num, q)}: C up to ${WS.show(WS.name(high))} is ${semis} half step${semis === 1 ? '' : 's'}.`));
     });
     // Triads (like genTriads)
