@@ -1,0 +1,5 @@
+{ "q": 0.8333333, "beatSec": 0.8333333, "countBeats": 4, "strictness": { "rhythm": 25, "pitch": 24 },
+  "exp": [ {"t":0,"len":1,"midi":62,"bar":1,"idx":1},{"t":1,"len":1,"midi":64,"bar":1,"idx":2},{"t":2,"len":1,"midi":66,"bar":1,"idx":3},{"t":3,"len":1,"midi":64,"bar":1,"idx":4},
+           {"t":4,"len":1,"midi":62,"bar":2,"idx":1},{"t":5,"len":1,"midi":64,"bar":2,"idx":2},{"t":6,"len":1,"midi":66,"bar":2,"idx":3},{"t":7,"len":1,"midi":64,"bar":2,"idx":4},
+           {"t":8,"len":1,"midi":62,"bar":3,"idx":1},{"t":9,"len":1,"midi":66,"bar":3,"idx":2},{"t":10,"len":1,"midi":64,"bar":3,"idx":3},{"t":11,"len":1,"midi":66,"bar":3,"idx":4},
+           {"t":12,"len":1,"midi":62,"bar":4,"idx":1},{"t":13,"len":1,"midi":64,"bar":4,"idx":2},{"t":14,"len":1,"midi":66,"bar":4,"idx":3},{"t":15,"len":1,"midi":62,"bar":4,"idx":4} ] }
