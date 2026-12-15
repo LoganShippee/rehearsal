@@ -34,6 +34,10 @@
 .wsp-doc .ws-lesson figcaption { color: #000; font-size: .83em; font-style: italic; }
 /* Diagrams draw in the text color (ws.css), which is near-white in dark mode; on paper they are always black. */
 .wsp-doc .ws-diagram { color: #000; }
+/* "Made with rehearsalmusic.com" at the foot of Rehearsal's own printouts (WS.print.mark; MARK_H is its height). */
+.wsp-mark { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 8px; padding-top: 6pt; border-top: 1px solid #e6e8ee; font-size: 9.5pt; line-height: 1.2; color: #5f6673; break-inside: avoid; }
+.wsp-mark b { font-weight: 600; color: #3f4652; }
+.wsp-mark img { width: 12pt; height: 12pt; }
 .wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
 .wsp-q:not(.wide) .wsp-line span { width: 1in; }
 .wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */

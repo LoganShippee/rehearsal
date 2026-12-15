@@ -9,6 +9,17 @@
   const BASE_ORDER = ['staff', 'grid', 'keyChart'];
   const isText = k => typeof k === 'string' && /^t\d+$/.test(k);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // "Made with rehearsalmusic.com" (WS.print.mark) goes once, at the foot of the last page. Pages that fill
+  // themselves to the sheet's height leave MARK_H for it, so it never pushes a page onto another sheet.
+  const MARK_H = () => window.WS?.print?.MARK_H || 0;
+  const addMarks = box => {
+    const pages = box.querySelectorAll('.wsp-page'), last = pages[pages.length - 1];
+    if (!last || !window.WS?.print?.mark || box.querySelector('.wsp-mark')) return;
+    // A Scale Sheet page spreads its scales down the whole sheet (band-scales.css); on the last page they leave room.
+    const spread = last.querySelector('.bs-sh-page-body.spread');
+    if (spread) spread.style.minHeight = (920 - MARK_H()) + 'px';
+    last.insertAdjacentHTML('beforeend', WS.print.mark());
+  };
 
   let pressed = false;
   if (typeof document !== 'undefined') {
@@ -342,12 +353,13 @@
       }
     });
     fitOrPaginate(box, s);
+    addMarks(box);
   }
 
   // Split trailing sections (and overflowing rows of the fingering grid) onto a new letter page whenever
   // content exceeds 880px (same PAGE_H as ws-print.js), so Page 1 stays full instead of leaving a big gap.
   function paginateStrip(box) {
-    const PAGE_H = box.querySelector('.bs-tight-page') ? 960 : 880;
+    const PAGE_H = (box.querySelector('.bs-tight-page') ? 960 : 880) - MARK_H();
     let page = box.querySelector('.wsp-page');
     while (page) {
       const fit = page.querySelector('.bs-strip-fit');
@@ -407,12 +419,12 @@
     // When "Fit on 1 page" is on, pick a balanced column count (never 6+2 orphans or squished 4-col bass/bells)
     // and maximize diagram size inside the 960px printable height.
     if (lockOne && step === 0) {
-      const max = box.querySelector('.bs-tight-page') ? 960 : 880;
+      const max = (box.querySelector('.bs-tight-page') ? 960 : 880) - MARK_H();
       const fits = k => { fit.style.fontSize = (12 * k).toFixed(2) + 'pt'; return fit.scrollHeight <= max; };
       const sizeFor = c => {
         grid.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
         if (fits(1)) return 1;
-        let lo = 0.65, hi = 1;
+        let lo = 0.6, hi = 1;   // 0.6, not 0.65: bells' strip plus the mark still fits one sheet
         for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
         return lo;
       };
@@ -1277,7 +1289,7 @@
 
     // When Columns is Auto, scale Front & Back identically from 12pt down only if needed to fit 960px.
     // When the teacher chooses fewer columns explicitly, scale font/staves up and let pages flow naturally.
-    const max = 960;
+    const max = 960 - MARK_H();
     const fitGroup = els => {
       if (!els.length) return;
       const allFit = k => {
@@ -1300,6 +1312,7 @@
     fitGroup(keyFits);
 
     if ([...noteFits, ...keyFits].some(f => f.scrollHeight > max)) paginateStrip(box);
+    addMarks(box);
   }
 
   function openChart(ctx, h) {
@@ -1819,6 +1832,7 @@
       box.querySelectorAll('.bs-sh-fings .bs-strip-cell > svg').forEach(svg => {
         trimChartDiagramSvg(svg, s.instId, maxH);
       });
+      addMarks(box);
     };
 
     const show = () => {
@@ -2002,6 +2016,7 @@
           svg.style.height = 'auto';
         }
       });
+      addMarks(box);
     };
 
     const show = () => {

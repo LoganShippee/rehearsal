@@ -46,7 +46,7 @@
     const box = ov.querySelector('.res-ws-paper');
     const sheet = () => round ? Object.assign({}, st.sheet, { blocks: st.sheet.blocks.map(b => Object.assign({}, b, { id: b.id + 'n' + round })) }) : st.sheet;
     function draw() {
-      WS.print.paper(box, { title: st.title, instructions: '', sheet: sheet(), layout, onLayout: L => { layout = L; } });
+      WS.print.paper(box, { title: st.title, instructions: '', sheet: sheet(), layout, mark: true, onLayout: L => { layout = L; } });
     }
     draw();
     ov.querySelector('[data-p="print"]')?.focus();

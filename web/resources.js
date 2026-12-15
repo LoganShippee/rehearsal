@@ -244,7 +244,7 @@
   function pageHTML(name, o) {
     const d = sheet(name);
     const one = `<div class="res-cell"><h1>${h(d.title)}</h1>${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}<div class="res-fig">${svgOf(name)}</div></div>`;
-    return `<div class="wsp-page res-page"><div class="res-cells res-per-${o.per}">${Array(o.per).fill(one).join('')}</div>${window.RES_IMAGE.mark()}</div>`;
+    return `<div class="wsp-page res-page"><div class="res-cells res-per-${o.per}">${Array(o.per).fill(one).join('')}</div>${WS.print.mark()}</div>`;
   }
   function openSheet(name) {
     const d = sheet(name);

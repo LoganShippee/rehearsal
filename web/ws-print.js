@@ -3,7 +3,9 @@
    versions, answer key, name line) above a preview of the pages, and Print… opens the print window,
    where "Save as PDF" makes a PDF.
    WS.print.copyImage(question) puts one question (words, staff and choices) on the clipboard as a picture,
-   for pasting into Google Docs, Slides or Word. It answers with a message to show the teacher. */
+   for pasting into Google Docs, Slides or Word. It answers with a message to show the teacher.
+   WS.print.mark() is the "Made with rehearsalmusic.com" line at the end of Rehearsal's own printouts
+   (Resources pages, starter worksheets with o.mark, Band Scales' print window); MARK_H is the room it takes. */
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.print = (() => {
@@ -201,13 +203,19 @@ WS.print = (() => {
     if (o.edit && o.onContent) lessonTools(area, sets, tail);
     else area.querySelectorAll('[data-l="edit-q"], [data-ll="edit"]').forEach(b => b.remove());   // nowhere to make the change
     area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, LESSON_SCALE));   // pictures in a lesson print smaller, so a lesson leaves room for questions
+    pageH = PAGE_H - (o.mark ? MARK_H : 0);
     paginate(area);
+    if (o.mark) [...area.querySelectorAll('.wsp-page')].pop()?.insertAdjacentHTML('beforeend', mark());   // once, at the end
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
   // whatever runs past the bottom of a sheet moves onto a new one right after it.
   // How tall each page is filled. The Mac app's print window fits 900 CSS pixels on a letter page with half-inch
   // margins (not the 960 that 10 inches would be; see the page size note in ws-print.css), so pages stop at 880.
   const PAGE_H = 880;
+  // The mark (o.mark) goes once, under the last page's last line; pages are filled that much less so it fits.
+  const MARK_H = 34;
+  const mark = () => '<div class="wsp-mark"><img src="icon-192.png" alt="">Made with <b>rehearsalmusic.com</b></div>';
+  let pageH = PAGE_H;
   function paginate(area) {
     area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => { let p = page; while (p) p = overflow(p); });
   }
@@ -217,8 +225,8 @@ WS.print = (() => {
   function overflow(page) {
     const ol = page.querySelector('.wsp-qs'), lis = ol ? [...ol.children] : [];
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
-    const room = li => PAGE_H - (li.getBoundingClientRect().top - top), isLesson = li => li.classList.contains('wsp-lesson');
-    let cut = lis.findIndex(li => li.getBoundingClientRect().bottom - top > PAGE_H);
+    const room = li => pageH - (li.getBoundingClientRect().top - top), isLesson = li => li.classList.contains('wsp-lesson');
+    let cut = lis.findIndex(li => li.getBoundingClientRect().bottom - top > pageH);
     if (cut < 0) return null;   // fits
     let more = null;   // the part of a split lesson that goes on the next page
     if (isLesson(lis[cut]) && (cut === 0 || room(lis[cut]) >= SPLIT_ROOM)) more = splitLesson(lis[cut], room(lis[cut]), cut === 0, false);
@@ -594,5 +602,5 @@ WS.print = (() => {
     return 'Saved the picture as question.png.';
   });
 
-  return { paper, copyImage, printWith, trim, oldLessonEdits };
+  return { paper, copyImage, printWith, trim, oldLessonEdits, mark, MARK_H };
 })();

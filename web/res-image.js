@@ -6,7 +6,7 @@
      RES_IMAGE.png(svg, title)     a Promise of a PNG Blob: white paper, the title, the chart, and the "Made with" mark
      RES_IMAGE.copy(blobPromise)   puts it on the clipboard (or saves it if the browser won't), resolves to a message
      RES_IMAGE.save(blobPromise, title)  saves it as "<title>.png"
-     RES_IMAGE.mark()              the "Made with rehearsalmusic.com" line for printed pages */
+   (The printed pages' "Made with" line is WS.print.mark in ws-print.js.) */
 (() => {
   const ICON = 'icon-192.png', SITE = 'rehearsalmusic.com';
   const FONT = '-apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif';
@@ -77,7 +77,5 @@
     return save(blob, title);
   }
 
-  const mark = () => `<div class="res-mark"><img src="${ICON}" alt="">Made with <b>${SITE}</b></div>`;
-
-  window.RES_IMAGE = { ink, png, copy, save, mark, fileName };
+  window.RES_IMAGE = { ink, png, copy, save, fileName };
 })();

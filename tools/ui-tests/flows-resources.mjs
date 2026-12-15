@@ -41,8 +41,8 @@ export async function runFlow11Resources(browser, baseUrl) {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.res-print-overlay [data-rp="save"]').click()]);
   assert.equal(dl.suggestedFilename(), 'Circle of fifths.png');
   await page.locator('.res-print-overlay [data-rp="print"]').click();
-  await page.locator('.res-print-overlay .res-page .res-mark').waitFor();
-  assert.match(await page.locator('.res-print-overlay .res-mark').innerText(), /rehearsalmusic\.com/, 'printed pages carry the mark');
+  await page.locator('.res-print-overlay .res-page .wsp-mark').waitFor();
+  assert.match(await page.locator('.res-print-overlay .wsp-mark').innerText(), /rehearsalmusic\.com/, 'printed pages carry the mark');
   await page.keyboard.press('Escape');
 
   // A string chart prints like the others: its preview shows the drawing.
@@ -76,6 +76,8 @@ export async function runFlow11Resources(browser, baseUrl) {
   assert.ok(await page.locator('.res-list h4').count() >= 5, 'worksheets should be in groups');
   await page.locator('[data-res-ws]').first().click();
   await page.locator('.res-print-overlay .wsp-page.wsp-key').first().waitFor({ timeout: 8000 });
+  assert.equal(await page.locator('.res-print-overlay .wsp-mark').count(), 1, 'a starter worksheet carries the mark once');
+  assert.equal(await page.locator('.res-print-overlay .wsp-page:last-child .wsp-mark').count(), 1, 'the mark goes on the last page');
   const keyText = () => page.locator('.res-print-overlay .wsp-page.wsp-key').first().innerText();
   const before = await keyText();
   let changed = false;
@@ -98,6 +100,7 @@ export async function runFlow11Resources(browser, baseUrl) {
   await page.locator('.bs-print-overlay [data-pm-tab="sheet"]').click();
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#res-bs-host').count(), 1, 'switching print tabs should keep the print window');
+  assert.equal(await page.locator('.bs-print-overlay .wsp-mark').count(), 1, 'a band print carries the mark once');
   await page.locator('.bs-print-overlay button:has-text("Close")').first().click();
   await page.waitForTimeout(200);
   assert.equal(await page.locator('.bs-print-overlay, #res-bs-host').count(), 0, 'closing should remove the print window and its helper');

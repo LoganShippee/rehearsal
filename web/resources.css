@@ -48,6 +48,3 @@
 .wsp-doc .res-per-4 .wsp-name span:last-child { width: 0.8in; }
 .res-fig { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; margin-top: 12pt; color: #000; }
 .res-fig svg { width: 100%; height: auto; max-height: 100%; }
-.res-mark { display: flex; align-items: center; justify-content: center; gap: 5px; padding-top: 6pt; border-top: 1px solid #e6e8ee; font-size: 9.5pt; color: #5f6673; }
-.res-mark b { font-weight: 600; color: #3f4652; }
-.res-mark img { width: 12pt; height: 12pt; }
