@@ -68,6 +68,29 @@ export async function runFlow11Resources(browser, baseUrl) {
   assert.equal(await page.locator('[data-res-chart="vocalRanges"]').count(), 1, 'search should find the voice ranges chart');
   await page.locator('[data-res-search]').fill('');
 
+  // Worksheets: the starter worksheets load on first open, grouped; one opens on paper with an answer key,
+  // "New questions" draws a different set, and Escape closes it.
+  await page.locator('[data-res-ens="worksheets"]').click();
+  await page.locator('[data-res-ws]').first().waitFor({ timeout: 10000 });
+  assert.ok(await page.locator('[data-res-ws]').count() >= 20, 'the Worksheets tab should list the starter worksheets');
+  assert.ok(await page.locator('.res-list h4').count() >= 5, 'worksheets should be in groups');
+  await page.locator('[data-res-ws]').first().click();
+  await page.locator('.res-print-overlay .wsp-page.wsp-key').first().waitFor({ timeout: 8000 });
+  const keyText = () => page.locator('.res-print-overlay .wsp-page.wsp-key').first().innerText();
+  const before = await keyText();
+  let changed = false;
+  for (let i = 0; i < 4 && !changed; i++) {
+    await page.locator('.res-print-overlay [data-rp="fresh"]').click();
+    await page.waitForTimeout(150);
+    changed = (await keyText()) !== before;
+  }
+  assert.ok(changed, 'New questions should change the answer key');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.res-print-overlay').count(), 0, 'Escape should close the worksheet preview');
+  await page.locator('[data-res-search]').fill('triads');
+  assert.ok(await page.locator('[data-res-ws]').count() >= 1, 'search should find a worksheet');
+  await page.locator('[data-res-search]').fill('');
+
   // A band chart opens Band Scales' print window; switching its tabs keeps it open, closing it removes the hidden helper.
   await page.locator('[data-res-ens="band"]').click();
   await page.locator('[data-res-band="chart"][data-inst="clarinet"]').click();

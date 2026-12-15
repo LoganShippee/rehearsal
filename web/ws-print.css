@@ -32,6 +32,8 @@
 .wsp-doc .ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 4pt 14pt; }
 .wsp-doc .ws-lesson figure { margin: 0; }
 .wsp-doc .ws-lesson figcaption { color: #000; font-size: .83em; font-style: italic; }
+/* Diagrams draw in the text color (ws.css), which is near-white in dark mode; on paper they are always black. */
+.wsp-doc .ws-diagram { color: #000; }
 .wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
 .wsp-q:not(.wide) .wsp-line span { width: 1in; }
 .wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */

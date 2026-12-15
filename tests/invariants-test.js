@@ -58,6 +58,7 @@ const jsFiles = [
   'web/resources.js',
   'web/res-sheets.js',
   'web/res-image.js',
+  'web/res-worksheets.js',
   'web/ws-grade.js',
   'web/ws-render.js',
   'web/ws-staff-edit.js',

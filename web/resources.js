@@ -1,12 +1,13 @@
 'use strict';
-/* Setup → Resources: band, choir and orchestra resources in one place, in two kinds.
+/* Setup → Resources: band, choir and orchestra resources in one place, in three kinds.
      Printables: full pages to print or save as PDF. Band fingering charts and scale sheets open Band Scales' own print
        window (band-strip-print.js); the rest print one, two or four to a page through the worksheet printer (ws-print.js).
      Charts: pictures (PNG) to drag onto a slide or document, copy, or save (res-image.js); they can be printed too.
+     Worksheets: the Worksheet Builder's starter worksheets, printed with an answer key (res-worksheets.js).
    The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
    Exposes window.RESOURCES = { renderTab, mount } (editor.js calls both). */
 (() => {
-  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone']];
+  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets']];
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
   // Each tab's printables and charts, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and
   // scales come first (bandHTML). [group title, names]; an empty title means no sub-heading.
@@ -34,7 +35,7 @@
   let loading = null;
   function load() {
     const W = window.WS || {};
-    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith && window.RES_IMAGE) return Promise.resolve();
+    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith && window.RES_IMAGE && window.RES_WS) return Promise.resolve();
     if (loading) return loading;
     const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
@@ -43,7 +44,7 @@
       const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el);
     });
     const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.SHEETS ? [] : ['res-sheets.js']),
-      ...(W.print?.printWith ? [] : ['ws-print.js']), ...(window.RES_IMAGE ? [] : ['res-image.js'])];
+      ...(W.print?.printWith ? [] : ['ws-print.js']), ...(window.RES_IMAGE ? [] : ['res-image.js']), ...(window.RES_WS ? [] : ['res-worksheets.js'])];
     loading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
       .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
       .catch(e => { loading = null; throw e; });
@@ -53,7 +54,7 @@
   // ---------- cards
   const card = (attrs, thumb, name, meta) => `<button type="button" class="res-card" ${attrs}><span class="res-thumb">${thumb}</span>` +
     `<span class="res-name">${h(name)}</span>${meta ? `<span class="res-meta">${h(meta)}</span>` : ''}</button>`;
-  const section = (title, inner, extra = '') => `<section class="res-sec">${title || extra ? `<div class="res-sec-head">${title ? `<h4>${h(title)}</h4>` : ''}${extra}</div>` : ''}<div class="res-grid">${inner}</div></section>`;
+  const section = (title, inner, extra = '', grid = '') => `<section class="res-sec">${title || extra ? `<div class="res-sec-head">${title ? `<h4>${h(title)}</h4>` : ''}${extra}</div>` : ''}<div class="res-grid ${grid}">${inner}</div></section>`;
   const kind = (title, sub, inner) => `<div class="res-kind"><div class="res-kind-head"><h3>${h(title)}</h3><span class="muted small">${h(sub)}</span></div>${inner}</div>`;
   // Thumbnails drop the drawing's own size and style from its <svg> tag, so the whole picture shrinks to fit the card.
   const fit = svg => String(svg || '').replace(/<svg\b[^>]*>/, tag => tag.replace(/\s(width|height|style)="[^"]*"/g, ''));
@@ -86,17 +87,28 @@
     return section('Fingering charts', fing) + section('Scales and blank pages', scales + BLANK.filter(sheet).map(sheetCard).join(''), pick);
   }
 
+  // ---------- worksheets (res-worksheets.js): words only, since a worksheet's questions change with each print
+  const wsCounts = new Map();
+  const wsCount = k => { if (!wsCounts.has(k)) wsCounts.set(k, window.RES_WS.count(k)); return wsCounts.get(k); };
+  const wsCard = s => `<button type="button" class="res-card res-ws" data-res-ws="${h(s.k)}"><span class="res-name">${h(s.title)}</span>` +
+    `<span class="res-meta">${h(s.blurb)}</span><span class="res-meta res-ws-n">${wsCount(s.k) ? wsCount(s.k) + ' questions, with answer key' : 'With answer key'}</span></button>`;
+  const WS_SUB = 'Theory worksheets with an answer key. Each print can have new questions.';
+  const wsHTML = (q = '') => window.RES_WS.list(q).map(([g, ss]) => section(q ? '' : g, ss.map(wsCard).join(''), '', 'res-grid-ws')).join('');
+
   const PRINT_SUB = 'Full pages to print or save as PDF', CHART_SUB = 'Pictures to drag onto a slide or document, or click to copy, save or print';
   function listHTML() {
     const q = query.trim().toLowerCase();
+    if (ens === 'worksheets' && !q) return window.RES_WS?.ready() ? kind('Worksheets', WS_SUB, wsHTML()) : '<div class="empty">Loading the worksheets…</div>';
     if (q) {
       const match = n => (sheet(n)?.title || '').toLowerCase().includes(q);
       const names = kindKey => [...new Set(Object.values(GROUPS).flatMap(g => g[kindKey].flatMap(([, ns]) => ns)))].filter(n => sheet(n) && match(n));
       const fings = (window.BAND_FING?.INSTRUMENTS || []).filter(i => (i.name + ' fingering chart').toLowerCase().includes(q))
         .map(ins => card(`data-res-band="chart" data-inst="${ins.id}"`, fingThumb(ins.id), ins.name, 'Fingering chart'));
       const prints = fings.concat(names('print').map(sheetCard)), charts = names('charts').map(chartCard);
-      if (!prints.length && !charts.length) return `<div class="empty">Nothing matches “${h(query)}”.</div>`;
-      return (prints.length ? kind('Printables', PRINT_SUB, section('', prints.join(''))) : '') + (charts.length ? kind('Charts', CHART_SUB, section('', charts.join(''))) : '');
+      const sheets = window.RES_WS?.ready() ? wsHTML(query) : '';
+      if (!prints.length && !charts.length && !sheets) return `<div class="empty">Nothing matches “${h(query)}”.</div>`;
+      return (prints.length ? kind('Printables', PRINT_SUB, section('', prints.join(''))) : '') + (charts.length ? kind('Charts', CHART_SUB, section('', charts.join(''))) : '') +
+        (sheets ? kind('Worksheets', WS_SUB, sheets) : '');
     }
     const g = GROUPS[ens];
     const prints = (ens === 'band' ? bandHTML() : '') + g.print.map(([t, ns]) => section(t, ns.filter(sheet).map(sheetCard).join(''))).join('');
@@ -106,8 +118,8 @@
 
   function renderTab() {
     return `<div class="card res" id="res-root">
-      <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search printables and charts" value="${h(query)}" aria-label="Search printables and charts"></div>
-      <p class="desc">Printable pages and classroom charts for band, choir and orchestra. They work offline.</p>
+      <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search resources" value="${h(query)}" aria-label="Search printables, charts and worksheets"></div>
+      <p class="desc">Printable pages, classroom charts and theory worksheets for band, choir and orchestra. They work offline.</p>
       <div class="set-tabs" role="tablist">${ENS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${ens === k ? 'on' : ''}" aria-selected="${ens === k}" data-res-ens="${k}">${v}</button>`).join('')}</div>
       <div class="res-list" id="res-list"><div class="empty">Loading…</div></div></div>`;
   }
@@ -116,6 +128,12 @@
     const list = root.querySelector('#res-list');
     if (list) { list.innerHTML = listHTML(); makePictures(list); }
     root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && !query.trim(); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    // The worksheets' question sets load only once the Worksheets tab or a search needs them, then the list redraws.
+    const R = window.RES_WS;
+    if (list && R && !R.ready() && (ens === 'worksheets' || query.trim())) {
+      R.load().then(() => { if (root.isConnected) fillList(root); },
+        () => { if (ens === 'worksheets' && !query.trim() && list.isConnected) list.innerHTML = '<div class="empty">The worksheets could not load. Reload the page and try again.</div>'; });
+    }
   }
 
   // ---------- charts as pictures: each is drawn once (one at a time, so the tab stays quick) and kept while the app is open
@@ -158,7 +176,9 @@
       const sh = e.target.closest('[data-res-sheet]');
       if (sh) { openSheet(sh.dataset.resSheet); return; }
       const ch = e.target.closest('[data-res-chart]');
-      if (ch) openChart(ch.dataset.resChart);
+      if (ch) { openChart(ch.dataset.resChart); return; }
+      const w = e.target.closest('[data-res-ws]');
+      if (w && window.RES_WS?.ready()) window.RES_WS.open(w.dataset.resWs, overlay);
     };
     root.onkeydown = e => {
       const ch = (e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-res-chart]') && e.target;
@@ -198,13 +218,14 @@
     bandWatch.observe(document.body, { childList: true });
   }
 
-  // ---------- one window at a time over the tab: a title, Close, then its own body; Escape closes it
+  // ---------- one window at a time over the tab: a title, Close (with on.head's buttons before it), then its own
+  // body; Escape closes it
   function overlay(title, body, on) {
     document.querySelector('.res-print-overlay')?.remove();
     const ov = document.createElement('div');
     ov.className = 'wb-overlay res-print-overlay';
     ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="${h(title)}">
-      <div class="wb-modal-head"><h2 class="res-pv-title">${h(title)}</h2><button type="button" class="ws-btn" data-rp="close">Close</button></div>${body}</div>`;
+      <div class="wb-modal-head"><h2 class="res-pv-title">${h(title)}</h2><span class="res-head-acts">${on.head || ''}<button type="button" class="ws-btn" data-rp="close">Close</button></span></div>${body}</div>`;
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
     const onKey = e => { if (e.key === 'Escape' && !document.body.classList.contains('ws-printing')) { e.stopPropagation(); close(); } };
     ov.onclick = e => {

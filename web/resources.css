@@ -18,6 +18,11 @@
 .res-chart .res-thumb { cursor: grab; }
 .res-name { font-weight: 600; font-size: 13px; }
 .res-meta { font-size: 12px; color: var(--e-muted); }
+/* Worksheets are words only (their questions change with each print), so their cards are wider and have no picture. */
+.res-grid-ws { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.res-ws { gap: 4px; padding: 10px 12px; }
+.res-ws .res-ws-n { margin-top: auto; padding-top: 2px; }
+.res-head-acts { display: inline-flex; gap: 8px; align-items: center; }
 
 /* A chart's window: the picture as it will be pasted or saved. */
 .res-big { display: flex; justify-content: center; margin-top: 10px; padding: 10px; background: var(--e-panel); border-radius: var(--radius); }
