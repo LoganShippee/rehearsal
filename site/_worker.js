@@ -36,7 +36,10 @@ const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
 // try thousands of made-up addresses (/wp-login.php, /.env…) and once made up most of the count.
 // Those now get 404.html with a 404 status, which isn't counted either.
 const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
-  '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting']);
+  '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting',
+  '/resources', '/fingering-charts', '/band-transposition-chart', '/rhythm-counting-systems',
+  '/sight-reading-exercises', '/music-theory-worksheets', '/choir-warmups', '/solfege-hand-signs',
+  '/music-terms-and-symbols']);
 const BOT_RE =/bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|lighthouse|facebookexternalhit|embedly/i;
 
 // Visit counting happens here on the server, never in the page, so the site still runs no tracking

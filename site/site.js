@@ -24,14 +24,75 @@
     const btn = document.getElementById('menu-toggle');
     const nav = document.getElementById('site-nav');
     if (!btn || !nav) return;
+
+    function close() {
+      nav.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+
     btn.addEventListener('click', () => {
       const open = nav.classList.toggle('open');
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
-    nav.querySelectorAll('a').forEach(a => {
-      a.addEventListener('click', () => {
-        nav.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
+    nav.querySelectorAll('a').forEach(a => a.addEventListener('click', close));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && nav.classList.contains('open')) {
+        close();
+        btn.focus();
+      }
+    });
+    document.addEventListener('click', e => {
+      if (nav.classList.contains('open') && !nav.contains(e.target) && !btn.contains(e.target)) {
+        close();
+      }
+    });
+  }
+
+  function setupSegmentedTabs() {
+    document.querySelectorAll('[data-tab-group]').forEach(group => {
+      const tabs = Array.from(group.querySelectorAll('[role="tab"]'));
+      if (!tabs.length) return;
+      const scope = group.closest('section') || document;
+
+      function activate(tab, moveFocus) {
+        const targetId = tab.getAttribute('aria-controls');
+        tabs.forEach(t => {
+          const active = t === tab;
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+          t.tabIndex = active ? 0 : -1;
+          const panelId = t.getAttribute('aria-controls');
+          const panel = panelId ? scope.querySelector('#' + CSS.escape(panelId)) : null;
+          if (panel) {
+            panel.hidden = !active;
+            if (active) {
+              const iframe = panel.querySelector('iframe[data-src]');
+              if (iframe && !iframe.getAttribute('src')) {
+                const localWeb = iframe.getAttribute('data-local-web');
+                const src = (isLocalHost && localWeb)
+                  ? 'http://127.0.0.1:8767/' + localWeb.replace(/^\/+/, '')
+                  : iframe.getAttribute('data-src');
+                if (src) iframe.setAttribute('src', src);
+              }
+            }
+          }
+        });
+        const captionEl = scope.querySelector('[data-tab-caption]');
+        const cap = tab.getAttribute('data-caption');
+        if (captionEl && cap) captionEl.textContent = cap;
+        if (moveFocus) tab.focus();
+      }
+
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => activate(tab, false));
+        tab.addEventListener('keydown', e => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            activate(tabs[(idx + 1) % tabs.length], true);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            activate(tabs[(idx - 1 + tabs.length) % tabs.length], true);
+          }
+        });
       });
     });
   }
@@ -113,9 +174,9 @@
       '<div class="lightbox-dialog">' +
         '<div class="lightbox-head">' +
           '<span class="lightbox-caption"></span>' +
-          '<button type="button" class="lightbox-close" aria-label="Close enlarged image">✕ Close</button>' +
+          '<button type="button" class="lightbox-close" aria-label="Close enlarged image">Close</button>' +
         '</div>' +
-        '<img class="lightbox-img" src="" alt="">' +
+        '<img class="lightbox-img" alt="">' +
       '</div>';
     document.body.appendChild(backdrop);
 
@@ -136,7 +197,7 @@
     function close() {
       if (backdrop.hidden) return;
       backdrop.hidden = true;
-      modalImg.src = '';
+      modalImg.removeAttribute('src');
       if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
     }
 
@@ -162,9 +223,21 @@
     });
   }
 
+  function applyLocalEmbeds() {
+    if (!isLocalHost) return;
+    document.querySelectorAll('iframe[data-local-web]').forEach(f => {
+      const p = f.getAttribute('data-local-web');
+      if (p && f.getAttribute('src')) {
+        f.setAttribute('src', 'http://127.0.0.1:8767/' + p.replace(/^\/+/, ''));
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     setupMobileNav();
+    setupSegmentedTabs();
     applyDownloadUrls();
+    applyLocalEmbeds();
     setupInquiryForm();
     setupLightbox();
   });

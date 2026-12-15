@@ -1,0 +1,190 @@
+/* Layout & print utilities for Rehearsal public resource pages (site/resources*.html).
+   Inherits all color, typography, button, and card tokens directly from site/styles.css. */
+
+.res-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.res-crumb {
+  font-size: 13.5px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+.res-crumb a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.res-utility-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Hub page grid */
+.res-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+}
+.res-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.res-hub-card:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-frame);
+  text-decoration: none;
+}
+.res-hub-card .res-hub-cta {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* Visual PDF preview cards */
+.pdf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.pdf-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.pdf-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+.pdf-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-thumb {
+  width: 100%;
+  aspect-ratio: 8.5 / 11;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+}
+.pdf-card h3 {
+  font-size: 15.5px;
+  margin: 0;
+}
+.pdf-meta {
+  font-size: 13px;
+  color: var(--ink-muted);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-card .btn,
+.pdf-card .btn-secondary {
+  margin-top: auto;
+  width: 100%;
+}
+
+.pdf-more-bar {
+  margin-top: 18px;
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+.pdf-more-bar p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ink-secondary);
+  max-width: 680px;
+}
+
+/* Live app embed frame */
+.res-embed-frame {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-frame);
+}
+.res-embed-frame iframe {
+  display: block;
+  width: 100%;
+  height: 760px;
+  border: 0;
+}
+
+/* Related resource cards */
+.res-related h2 {
+  font-size: 19px;
+  margin-bottom: 12px;
+}
+.res-related a.card {
+  display: block;
+  color: var(--ink);
+  font-size: 14.5px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.res-related a.card:hover {
+  border-color: var(--accent);
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.res-related a.card strong {
+  color: var(--accent);
+}
+
+@media (max-width: 960px) {
+  .pdf-grid,
+  .pdf-grid.cols-3 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 720px) {
+  .res-hub-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .pdf-grid,
+  .pdf-grid.cols-3,
+  .pdf-grid.cols-2 { grid-template-columns: 1fr; }
+  .res-embed-frame iframe { height: 620px; }
+}
+
+@media print {
+  .res-utility-bar,
+  .pdf-more-bar,
+  .res-embed-frame,
+  .res-related,
+  .faq {
+    display: none !important;
+  }
+  .pdf-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10pt;
+  }
+  .pdf-card {
+    box-shadow: none;
+    border: 0.75pt solid #888888;
+    border-radius: 0;
+    break-inside: avoid;
+  }
+  .pdf-card .btn,
+  .pdf-card .btn-secondary {
+    display: none !important;
+  }
+}

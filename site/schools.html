@@ -3,47 +3,103 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rehearsal — Schools and privacy note</title>
-<meta name="description" content="What Rehearsal collects, what Online Homework stores, where it lives and for how long. A plain privacy note for schools.">
+<title>Schools, Student Privacy &amp; Purchase Orders — Rehearsal</title>
+<meta name="description" content="Printable 1-page School IT, Student Data Privacy, and Purchase Order summary for Rehearsal. Plain details on what is stored, where it lives, and how districts approve it.">
 <link rel="icon" href="img/favicon.ico" sizes="any">
 <link rel="canonical" href="https://rehearsalmusic.com/schools">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rehearsal">
-<meta property="og:title" content="Rehearsal for schools — student data privacy">
+<meta property="og:title" content="Rehearsal for Schools — Privacy, IT &amp; Purchase Orders">
+<meta property="og:description" content="Printable 1-page summary of Rehearsal student data privacy, Google Workspace whitelisting, and flat per-teacher purchase order pricing.">
 <meta property="og:url" content="https://rehearsalmusic.com/schools">
 <meta property="og:image" content="https://rehearsalmusic.com/img/screens/layout.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
   <header class="site-header">
     <div class="nav-bar">
       <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
-      <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
       <nav class="nav-links" id="site-nav" aria-label="Main navigation">
         <a href="index.html#features">Features</a>
-        <a href="index.html#try">Try it</a>
-        <a href="homework.html">Homework</a>
+        <a href="index.html#homework">Homework</a>
+        <a href="resources.html">Resources</a>
         <a href="pricing.html">Pricing</a>
         <a href="faq.html">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <a class="btn sm" href="download.html">Mac &amp; Windows</a>
+        <a class="nav-quiet" href="download.html">Download</a>
         <a class="btn primary sm" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
       </div>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
 
   <main>
     <section class="page-hero">
       <div class="wrap">
-        <h1>Schools and privacy note</h1>
-        <p class="hero-sub">A plain summary you can hand to your school if anyone asks what Rehearsal stores, where it lives, or how to set up a purchase order. <a href="#contact">Use the form below</a> if you need a signature or quote.</p>
-        <p class="muted">Also available: <a href="privacy.html">full privacy policy</a>, <a href="privacy-sdpc.html">one-page student data summary</a>, and <a href="it-whitelisting.html">IT setup sheet</a>.</p>
+        <span class="kicker">Schools &amp; Districts</span>
+        <h1>School IT, Student Privacy &amp; Purchase Order Summary</h1>
+        <p>A plain one-page summary you can print or save as PDF for principals, bookkeepers, and district IT. <a class="no-print" href="#contact">Request a PO quote or signature below</a>.</p>
+        <div class="page-hero-actions no-print">
+          <button type="button" class="btn primary" onclick="window.print()">Print / Save 1-page PDF</button>
+          <a class="btn" href="it-whitelisting.html">IT Whitelisting Sheet</a>
+          <a class="btn" href="privacy-sdpc.html">SDPC Data Summary</a>
+          <a class="btn" href="privacy.html">Full Privacy Policy</a>
+        </div>
       </div>
     </section>
 
-    <section class="section" id="classroom">
+    <section class="section canvas" id="po-summary">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>At-a-glance summary for principals, bookkeepers &amp; IT</h2>
+          <p>Key facts for school approval, network setup, and purchasing.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col" style="width:26%">Topic</th>
+                <th scope="col">Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Product &amp; vendor</strong></td>
+                <td>Rehearsal (<code>rehearsalmusic.com</code> / <code>app.rehearsalmusic.com</code>) — classroom music display, worksheets, and optional Online Homework.</td>
+              </tr>
+              <tr>
+                <td><strong>Classroom pricing</strong></td>
+                <td class="tabular"><strong>$0 (free)</strong> in browser, Mac, and Windows. Includes 25 Starter Worksheets, Band Scales, Auto Classroom Piano, tuner, metronome, and score player.</td>
+              </tr>
+              <tr>
+                <td><strong>Online Homework pricing</strong></td>
+                <td class="tabular">Free during launch; planned flat rate of <strong>$49/year per teacher</strong> (or $5/month) — unlimited students, zero per-student fees. School checks and purchase orders accepted.</td>
+              </tr>
+              <tr>
+                <td><strong>Student accounts</strong></td>
+                <td><strong>Not required.</strong> Students can sign in with a class code + 6-character personal code (no student email needed) or optional school Google sign-in.</td>
+              </tr>
+              <tr>
+                <td><strong>Student data &amp; ads</strong></td>
+                <td>Zero ads, zero tracking scripts, zero sale or third-party sharing of student data. Server audio recordings auto-delete after 90 days; teachers can delete any student or class immediately.</td>
+              </tr>
+              <tr>
+                <td><strong>Devices &amp; IT install</strong></td>
+                <td>Runs in Chrome, Safari, Edge, and Firefox on Chromebooks, iPads, Macs, and Windows PCs. Optional offline Windows installer requires no admin password.</td>
+              </tr>
+              <tr>
+                <td><strong>Purchase orders &amp; W-9</strong></td>
+                <td>Email <a href="mailto:privacy@rehearsalmusic.com">privacy@rehearsalmusic.com</a> for a W-9, quote, or signed district data privacy agreement (1 school day reply).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section surface" id="classroom">
       <div class="wrap">
         <div class="section-head">
           <h2>What the classroom app collects: nothing</h2>
@@ -52,104 +108,90 @@
           <li>No account or login to teach in the Mac and Windows apps. Your classes, schedules and files stay on your device. The web version asks teachers to sign in (Google or an email code) and backs up settings, classes, schedules and events to their teacher account; library files (scores, PDFs, recordings) stay in the browser.</li>
           <li>No ads, no analytics or tracking scripts, and no sale of data.</li>
           <li>The Mac and Windows apps work offline for display, tuner, metronome, sight reading, worksheets, score practice and grading.</li>
-          <li>It needs the internet only for Online Homework, YouTube, Google Drive and update checks.</li>
-          <li>There is no automatic crash reporting. If a teacher chooses to send a bug report, they see the screenshot first and approve it before it is sent.</li>
+          <li>Internet is needed only for Online Homework, YouTube, Google Drive and update checks.</li>
+          <li>There is no automatic crash reporting. If a teacher chooses to send a bug report, they see the screenshot first and approve it before sending.</li>
         </ul>
       </div>
     </section>
 
-    <section class="section sky" id="stores">
+    <section class="section canvas" id="stores">
       <div class="wrap">
         <div class="section-head">
           <h2>What Online Homework stores</h2>
-          <p>Online Homework is optional. Only classes that use it have any of this.</p>
+          <p>Online Homework is optional. Only classes that turn it on store any of the following.</p>
         </div>
-        <div style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;background:var(--surface)">
+        <div class="table-wrap">
+          <table class="data-table">
             <thead>
               <tr>
-                <th scope="col" style="text-align:left;padding:10px 14px;border:1px solid var(--line)">Item</th>
-                <th scope="col" style="text-align:left;padding:10px 14px;border:1px solid var(--line)">Why</th>
-                <th scope="col" style="text-align:left;padding:10px 14px;border:1px solid var(--line)">How long</th>
+                <th scope="col">Item</th>
+                <th scope="col">Why</th>
+                <th scope="col">How long</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Student name or alias</td><td style="padding:10px 14px;border:1px solid var(--line)">So you can tell who turned work in</td><td style="padding:10px 14px;border:1px solid var(--line)">Until the teacher deletes the student or class</td></tr>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Student code (hashed for sign-in, and also stored encrypted so the teacher can view it)</td><td style="padding:10px 14px;border:1px solid var(--line)">So the student can sign in</td><td style="padding:10px 14px;border:1px solid var(--line)">Until the teacher deletes the student or class</td></tr>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Email or Google ID (optional)</td><td style="padding:10px 14px;border:1px solid var(--line)">Only if the student signs in with Google</td><td style="padding:10px 14px;border:1px solid var(--line)">Until the teacher deletes the student or class</td></tr>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Voice part (optional)</td><td style="padding:10px 14px;border:1px solid var(--line)">So solfege parts match the student</td><td style="padding:10px 14px;border:1px solid var(--line)">Until the teacher deletes the student or class</td></tr>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Scores</td><td style="padding:10px 14px;border:1px solid var(--line)">The gradebook</td><td style="padding:10px 14px;border:1px solid var(--line)">Until the teacher deletes them</td></tr>
-              <tr><td style="padding:10px 14px;border:1px solid var(--line)">Recordings</td><td style="padding:10px 14px;border:1px solid var(--line)">So the teacher can listen back</td><td style="padding:10px 14px;border:1px solid var(--line)">Server audio deleted after 90 days</td></tr>
+              <tr><td>Student name or alias</td><td>So you can tell who turned work in</td><td>Until the teacher deletes the student or class</td></tr>
+              <tr><td>Student code (hashed for sign-in, encrypted so teacher can view it)</td><td>So the student can sign in without an email</td><td>Until the teacher deletes the student or class</td></tr>
+              <tr><td>Email or Google ID (optional)</td><td>Only if the student signs in with Google</td><td>Until the teacher deletes the student or class</td></tr>
+              <tr><td>Voice part or instrument (optional)</td><td>So solfège and fingering parts match the student</td><td>Until the teacher deletes the student or class</td></tr>
+              <tr><td>Scores &amp; practice minutes</td><td>The class gradebook</td><td>Until the teacher deletes them</td></tr>
+              <tr><td>Audio recordings</td><td>So the teacher can listen back</td><td>Server audio auto-deleted after 90 days</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="muted" style="margin-top:12px">Student email is never needed to sign in with a code.</p>
+        <p class="muted small" style="margin-top:12px">Student email is never needed to sign in with a code.</p>
       </div>
     </section>
 
-    <section class="section" id="where">
+    <section class="section surface" id="where">
       <div class="wrap">
         <div class="section-head">
-          <h2>Where data lives and for how long</h2>
+          <h2>Where data lives and third-party services</h2>
         </div>
         <div class="grid-2">
-          <div class="card"><h3>On our server</h3><p>Audio is deleted automatically after 90 days. Scores stay until the teacher deletes them. Teachers can delete audio, a single student, or a whole class at any time.</p></div>
-          <div class="card"><h3>On the student’s device</h3><p>The newest 5 practice takes for each assignment are kept. If Wi-Fi drops, a recording is saved on the device and uploads when the connection returns.</p></div>
-          <div class="card"><h3>Shared computers</h3><p>Sessions on a shared Chromebook or computer expire after 24 hours.</p></div>
-          <div class="card"><h3>Your classroom files</h3><p>Classes, schedules and files stay on the teacher’s own device. They are not sent to us.</p></div>
+          <div class="card">
+            <h3>On our server</h3>
+            <p class="muted small">Audio is deleted automatically after 90 days. Scores stay until the teacher deletes them. Teachers can delete audio, a single student, or a whole class at any time.</p>
+          </div>
+          <div class="card">
+            <h3>On the student’s device</h3>
+            <p class="muted small">The newest 5 practice takes per assignment are kept locally. If Wi-Fi drops, recordings stay on the device and upload when the connection returns. Shared computer sessions expire after 24 hours.</p>
+          </div>
+        </div>
+        <div class="card" id="third-parties" style="margin-top:18px">
+          <h3>Third-party services used</h3>
+          <ul class="check-list">
+            <li><strong>Cloudflare:</strong> hosting and security.</li>
+            <li><strong>Resend:</strong> sends teachers their 6-digit sign-in email codes.</li>
+            <li><strong>Google sign-in:</strong> optional, for schools that allow it.</li>
+            <li><strong>YouTube and Google Drive:</strong> only if a teacher adds links to a class.</li>
+            <li><strong>GitHub:</strong> update checks in the Mac and Windows desktop apps.</li>
+            <li><strong>Stripe:</strong> payments only when billing is enabled (not turned on yet).</li>
+          </ul>
         </div>
       </div>
     </section>
 
-    <section class="section sky" id="third-parties">
-      <div class="wrap">
-        <div class="section-head">
-          <h2>Third-party services</h2>
-          <p>These are the outside services Rehearsal actually uses.</p>
-        </div>
-        <ul class="check-list">
-          <li><b>Cloudflare:</b> hosting.</li>
-          <li><b>Resend:</b> sends teachers their sign-in email codes.</li>
-          <li><b>Google sign-in:</b> optional, for students whose school allows it.</li>
-          <li><b>YouTube and Google Drive:</b> only if a teacher adds them to a class.</li>
-          <li><b>GitHub:</b> update checks in the Mac and Windows apps.</li>
-          <li><b>Stripe:</b> payments, only when billing is switched on. It is not switched on yet.</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="section" id="signin">
-      <div class="wrap">
-        <div class="section-head">
-          <h2>Student sign-in options</h2>
-        </div>
-        <div class="grid-2">
-          <div class="card"><h3>Class code and student code</h3><p>Students enter the class code plus a personal 6-character student code. No student email is needed.</p></div>
-          <div class="card"><h3>Google</h3><p>Students can sign in with Google where their school allows it.</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="it-google">
+    <section class="section canvas" id="it-google">
       <div class="wrap">
         <div class="section-head">
           <h2>For school IT: allowing Google sign-in</h2>
-          <p>Some districts only let approved apps use “Sign in with Google”. Teachers and students at those schools see “Access blocked” (error: admin_policy_enforced). Codes and the email code still work, so nobody is locked out.</p>
+          <p>Some districts restrict third-party Google sign-in (<code>admin_policy_enforced</code>). Student codes and teacher email codes always work even without Google sign-in.</p>
         </div>
         <ol class="step-list">
-          <li>In the Google Admin console, open <b>Security → Access and data control → API controls → Manage third-party app access</b>.</li>
-          <li>Add Rehearsal as an app by its OAuth client ID and set it to <b>Trusted</b>. The client ID is: <code>130764622805-uauoq1f4trsb50mtcu5vcla74tcia7gb.apps.googleusercontent.com</code></li>
-          <li>Rehearsal asks only for basic sign-in details: name, email address and profile picture. It has no access to Drive, Gmail or Calendar.</li>
+          <li>In the Google Admin console, open <strong>Security → Access and data control → API controls → Manage third-party app access</strong>.</li>
+          <li>Add Rehearsal by OAuth client ID and mark it <strong>Trusted</strong>: <code>130764622805-uauoq1f4trsb50mtcu5vcla74tcia7gb.apps.googleusercontent.com</code></li>
+          <li>Rehearsal requests only basic sign-in details (name, email, profile picture)—no access to Drive, Gmail, or Calendar.</li>
         </ol>
-        <p class="muted small">Menu names in the Admin console can differ slightly. Questions: <a href="contact.html">contact us</a>.</p>
+        <p class="muted small" style="margin-top:12px">Need domains and firewall rules too? <a href="it-whitelisting.html">Open the printable IT Whitelisting Guide →</a></p>
       </div>
     </section>
 
-    <section class="section sky" id="contact">
+    <section class="section surface no-print" id="contact">
       <div class="wrap">
         <div class="section-head">
-          <h2>Purchase orders, W-9 and data agreements</h2>
-          <p>Questions about a purchase order, a W-9 or a data agreement go to <a href="mailto:privacy@rehearsalmusic.com">privacy@rehearsalmusic.com</a>. School purchase orders are set up by hand.</p>
+          <h2>Request a purchase order quote, W-9, or data agreement</h2>
+          <p>Questions go directly to <a href="mailto:privacy@rehearsalmusic.com">privacy@rehearsalmusic.com</a>. Expect a reply within 1 school day.</p>
         </div>
         <div class="card">
           <form id="inquiry-form" novalidate>
@@ -169,20 +211,20 @@
               <div class="fld">
                 <label for="inq-kind">Topic</label>
                 <select id="inq-kind" name="kind">
-                  <option value="po">School Purchase Order Quote</option>
+                  <option value="po">School Purchase Order Quote / W-9</option>
                   <option value="dpa">District Privacy / SDPC / IT Review</option>
                   <option value="question">General Question</option>
                 </select>
               </div>
               <div class="fld full">
                 <label for="inq-msg">Details</label>
-                <textarea id="inq-msg" name="message" rows="2" placeholder="Number of teachers, PO timeline, or questions..."></textarea>
+                <textarea id="inq-msg" name="message" rows="3" placeholder="Number of teachers, PO timeline, or questions..."></textarea>
               </div>
               <div class="hp-field" aria-hidden="true">
                 <input name="website" type="text" tabindex="-1" autocomplete="off">
               </div>
             </div>
-            <div style="margin-top:12px">
+            <div style="margin-top:14px">
               <button type="submit" class="btn primary" id="inquiry-submit">Send Request</button>
             </div>
             <div class="form-status" id="inquiry-status" role="status" aria-live="polite"></div>
@@ -197,19 +239,20 @@
       <span>© 2026 Rehearsal · rehearsalmusic.com</span>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
-        <a href="index.html#try">Try the demos</a>
-        <a href="download.html">Mac &amp; Windows</a>
+        <a href="index.html#try">Try it</a>
         <a href="homework.html">Online Homework</a>
+        <a href="resources.html">Resources</a>
         <a href="pricing.html">Pricing</a>
+        <a href="download.html">Download</a>
         <a href="devices.html">Supported devices</a>
-        <a href="schools.html">Privacy note</a>
+        <a href="schools.html">Schools &amp; privacy</a>
         <a href="faq.html">FAQ</a>
         <a href="changelog.html">What’s new</a>
-        <a href="contact.html">Contact and feedback</a>
+        <a href="contact.html">Contact</a>
       </nav>
     </div>
   </footer>
 
-  <script src="site.js?v=8"></script>
+  <script src="site.js?v=9"></script>
 </body>
 </html>
