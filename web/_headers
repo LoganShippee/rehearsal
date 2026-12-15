@@ -30,12 +30,13 @@
 /hw-oauth.html
   X-Frame-Options: SAMEORIGIN
   Content-Security-Policy: frame-ancestors 'self'
+# The Worksheet Builder is also the live demo on the rehearsalmusic.com homepage, so our own
+# site may frame it; every other site still can't. (No X-Frame-Options here: it has no way to
+# name another site, and it would block the homepage demo.)
 /worksheet-builder
-  X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: frame-ancestors 'self'
+  Content-Security-Policy: frame-ancestors 'self' https://rehearsalmusic.com https://www.rehearsalmusic.com
 /worksheet-builder.html
-  X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: frame-ancestors 'self'
+  Content-Security-Policy: frame-ancestors 'self' https://rehearsalmusic.com https://www.rehearsalmusic.com
 
 # The demos, games and worksheets stay embeddable (the rehearsalmusic.com homepage shows
 # embed-sight, embed-score, rhythm-rush and gate-singer in frames, and teachers may embed them too).
