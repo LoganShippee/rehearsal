@@ -11,7 +11,7 @@ J=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/j
 echo "== invariants-test"; "$J" tests/invariants-test.js || exit 1
 echo "== web-js-syntax"; for f in web/*.js; do "$J" -e "new Function(readFile('$f'))" || { echo "FAIL: syntax error in $f"; exit 1; }; done
 echo "== edit-guard-test"; /usr/bin/python3 tests/edit-guard-test.py || exit 1
-for t in grader-test grader-test2 tap-test; do
+for t in grader-test grader-test2 grader-rules-test tap-test; do
   echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
 done
 echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web/grade.js grader-takes-test || exit 1

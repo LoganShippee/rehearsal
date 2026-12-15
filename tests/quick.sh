@@ -60,7 +60,7 @@ if (( run_edit_guard )); then
 fi
 if (( run_grader )); then
   ran_any=1
-  for t in grader-test grader-test2 tap-test; do
+  for t in grader-test grader-test2 grader-rules-test tap-test; do
     echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
   done
 fi

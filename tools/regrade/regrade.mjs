@@ -1,7 +1,9 @@
 // Re-grades one Online Homework sung recording through the app's real grader (web/music.js +
 // web/grade.js), so a developer can see per note what the grader heard. Read-only, local only.
 // Homework uploads keep only the audio, so the grader's frames are rebuilt from it here.
-// Usage: node tools/regrade/regrade.mjs <audio> <exercise.json> [stored-results.json] [--cadence 10|30] [--t0 <sec>]
+// Usage: node tools/regrade/regrade.mjs <audio> <exercise.json> [stored-results.json] [--cadence 10|30] [--t0 <sec>] [--written-key]
+//   --written-key (or "writtenKey": true in the exercise) grades as if a starting tone was played; "rests" in
+//   the exercise ([{t, len}] in beats) turns on the singing-over-a-rest check.
 //        node tools/regrade/regrade.mjs --selftest [exercise.json]
 // Never commit student recordings or results; keep them outside the repo.
 import fs from 'node:fs';
@@ -18,17 +20,18 @@ const root = path.resolve(here, '../..');
 
 function parseArgs(argv) {
   const pos = [];
-  let cadence = 30, t0 = null, selftest = false;
+  let cadence = 30, t0 = null, selftest = false, writtenKey = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--selftest') selftest = true;
     else if (a === '--cadence') cadence = Number(argv[++i]);
     else if (a === '--t0') t0 = Number(argv[++i]);
+    else if (a === '--written-key') writtenKey = true;
     else pos.push(a);
   }
   if (!Number.isFinite(cadence) || cadence <= 0) throw new Error('--cadence must be a positive number');
   if (t0 !== null && !Number.isFinite(t0)) throw new Error('--t0 must be a number in seconds');
-  return { pos, cadence, t0, selftest };
+  return { pos, cadence, t0, selftest, writtenKey };
 }
 
 // Synthesize a mono 16-bit PCM WAV in memory so --selftest exercises the full decode -> filter -> grade path.
@@ -136,7 +139,7 @@ async function openGrader() {
       const T0 = t0Override != null ? t0Override : t0A;
       const end = T0 + span + 0.8;
 
-      const res = grAnalyze(frames, ex.exp, ex.q, T0, end, true, null, null, ex.strictness);
+      const res = grAnalyze(frames, ex.exp, ex.q, T0, end, true, null, null, ex.strictness, { writtenKey: !!ex.writtenKey, rests: ex.rests || [] });
       const notes = res.notes.map((n, i) => ({
         ...n,
         expT: T0 + ex.exp[i].t * ex.q,
@@ -169,7 +172,7 @@ function printReport(out, cadence, t0Override, stored) {
   const usedTag = t0Override != null ? '--t0' : 'A';
 
   console.log(`audio ${duration.toFixed(3)}s | sr ${sr} Hz | cadence ${cadence} ms | T0 est A=${t0A.toFixed(3)}s B=${t0B.toFixed(3)}s used=${T0.toFixed(3)}s (${usedTag})`);
-  const totals = `rhythm ${fmtPct(res.rhythmPct)}  pitch ${fmtPct(res.pitchPct)}  offset ${fmtMs(res.offsetMs)}  heard ${d.heard ?? '—'}  extra ${res.extra ?? 0}  thr/peak/floor ${fmt4(d.thr)}/${fmt4(d.peak)}/${fmt4(d.floor)}`;
+  const totals = `rhythm ${fmtPct(res.rhythmPct)}  pitch ${fmtPct(res.pitchPct)}  offset ${fmtMs(res.offsetMs)}  heard ${d.heard ?? '—'}  extra ${res.extra ?? 0}${res.keyOff ? `  key off ${res.keyOff}` : ''}${res.overRests ? `  over rests ${res.overRests}` : ''}  thr/peak/floor ${fmt4(Number(d.thr))}/${fmt4(Number(d.peak))}/${fmt4(Number(d.floor))}`;
   if (stored) {
     console.log(`regrade: ${totals}`);
     console.log(`stored:  rhythm ${fmtPct(stored.rhythmPct)}  pitch ${fmtPct(stored.pitchPct)}  offset ${fmtMs(stored.offsetMs)}  extra ${stored.extra ?? '—'}`);
@@ -225,9 +228,9 @@ async function runSelftest(grader, ex, cadence, t0Override) {
 }
 
 async function main() {
-  const { pos, cadence, t0, selftest } = parseArgs(process.argv.slice(2));
+  const { pos, cadence, t0, selftest, writtenKey } = parseArgs(process.argv.slice(2));
   if (!selftest && pos.length < 2) {
-    console.error('Usage: node tools/regrade/regrade.mjs <audio> <exercise.json> [stored-results.json] [--cadence 10|30] [--t0 <sec>]');
+    console.error('Usage: node tools/regrade/regrade.mjs <audio> <exercise.json> [stored-results.json] [--cadence 10|30] [--t0 <sec>] [--written-key]');
     console.error('       node tools/regrade/regrade.mjs --selftest [exercise.json] [--cadence 10|30] [--t0 <sec>]');
     process.exit(1);
   }
@@ -239,6 +242,7 @@ async function main() {
     } else {
       const [audioPath, exPath, storedPath] = pos;
       const ex = JSON.parse(fs.readFileSync(exPath, 'utf8'));
+      if (writtenKey) ex.writtenKey = true;
       const out = await grader.run(fs.readFileSync(audioPath), ex, cadence, t0);
       printReport(out, cadence, t0, loadStored(storedPath));
     }
