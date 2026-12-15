@@ -130,7 +130,7 @@ window.CURRICULUM = (() => {
           percTip: 'Play only on the quarter notes; keep sticks still and count silent quarter rests out loud.',
           ex: makeFixedEx([['q', 'q', 'qr', 'q'], ['q', 'qr', 'q', 'q'], ['q', 'q', 'q', 'qr'], ['q', 'q', 'q', 'qr']], [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 0]),
           desc: 'Counting quarter notes and silent quarter rests cleanly without rushing beat 1.' },
-        { id: 'rh_2', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 2', title: 'Half Notes & Whole Notes', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['w', 'h', 'q'], bpm: 72, percId: 'b1',
+        { id: 'rh_2', skill: 'rhythm', targetGroup: 'all', num: 'Rhythm 2', title: 'Half Notes & Whole Notes', concertKey: 'Bb', scale: 'major', range: 'do-sol', leap: 'step', ts: '4/4', measures: 4, cells: ['w', 'h', 'q'], bpm: 72, percId: 'b2',
           wsStarter: 'note-values', wsTitle: 'Note and rest values', lessonKey: 'noteValues',
           percTip: 'Hold full value mentally after each stroke (R L R L) without speeding up.',
           ex: makeFixedEx([['w'], ['h', 'h'], ['h', 'q', 'q'], ['w']], [0, 1, 2, 3, 4, 2, 0]),
@@ -419,9 +419,10 @@ window.CURRICULUM = (() => {
           percId: unit.percId || 'r1',
           percTitle: L.title,
           sticking: L.rhythm?.pattern?.stick || '',
-          lessonKey: unit.ts === '6/8' ? 'timeSigs' : 'counting',
-          wsStarter: 'counting-44',
-          wsTitle: 'Counting in 4/4',
+          // Same worksheet and lesson as the rest of the band (3/4 and 6/8 units used to get the 4/4 sheet).
+          lessonKey: unit.lessonKey || (unit.ts === '6/8' ? 'timeSigs' : 'counting'),
+          wsStarter: unit.wsStarter || 'counting-44',
+          wsTitle: unit.wsTitle || 'Counting in 4/4',
           badge: `Percussion · ${L.title} (${L.rhythm.tempo} BPM)`,
           srPatch: {
             mode: 'rhythm',
