@@ -205,7 +205,7 @@
         <h2>Security Architecture</h2>
         <ul>
           <li><strong>Encryption:</strong> HTTPS/TLS 1.2+ in transit; encrypted Cloudflare D1 &amp; R2 storage at rest.</li>
-          <li><strong>Auth &amp; Lockouts:</strong> 100k-round PBKDF2-SHA256 codes, HMAC-hashed session tokens, 24h Chromebook session expiry, 5-fail 15m cooldown / 10-fail lock.</li>
+          <li><strong>Auth &amp; Lockouts:</strong> 100k-round PBKDF2-SHA256 codes, HMAC-hashed session tokens, 30-day student sign-in with Sign out on every page, 5-fail 15m cooldown / 10-fail lock.</li>
           <li><strong>Anti-Tamper:</strong> Server-side score recomputation; True Sight-Read excerpts withheld until timed start.</li>
         </ul>
       </div>

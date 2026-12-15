@@ -49,6 +49,6 @@
 ## 4. Security & Breach Notification
 
 - HTTPS/TLS 1.2+ in transit; encrypted storage at rest in Cloudflare D1 and R2.
-- Shared-Chromebook safety: 24-hour student session expiration and no auto-remembered student login; teachers can enable ephemeral browser-close sign-out on shared computers.
+- Signed-in devices: students stay signed in for 30 days after their last visit (7 days for roster joins) so 1:1 Chromebooks don't need codes retyped; every student page has a Sign out button for shared computers. Teachers can choose "Shared computer" at sign-in to be signed out when the browser closes (12 hours at most).
 - True Sight-Read integrity: excerpts stay stripped until the server-timed attempt starts; numeric scores are recomputed server-side.
 - **Breach Notice:** Rehearsal notifies affected teachers and district privacy contacts within **72 hours** of confirming any unauthorized disclosure of student records.

@@ -187,7 +187,7 @@
 
   <main class="wrap">
     <section class="card">
-      <span class="pill">Effective Date: November 22, 2026 · Updated December 2, 2026</span>
+      <span class="pill">Effective Date: November 22, 2026 · Updated December 15, 2026</span>
       <h1 style="margin-top:8px">Rehearsal Privacy &amp; Student Data Policy</h1>
       <p class="muted">Written in plain language for music educators, families, school administrators, and district Data Protection Agreements (FERPA / COPPA / SOPIPA / NY Ed Law 2-d).</p>
       <div class="callout" style="margin-top:12px">
@@ -277,7 +277,7 @@
         <li><strong>Cryptographic Access Controls:</strong> Personal student codes use 100,000-iteration PBKDF2-SHA256 with unique 16-byte salts. Session tokens are high-entropy bearer secrets stored only as SHA-256 HMAC digests.</li>
         <li><strong>Zero Public Roster Enumeration:</strong> The Student Portal never displays a public dropdown list of students. Students must provide both a Class Join Code and either their Personal 6-Character Code or verified Google account.</li>
         <li><strong>Brute-Force Lockouts:</strong> 5 consecutive wrong codes trigger a 15-minute cooldown; 10 wrong codes lock code sign-in until the teacher issues a fresh code.</li>
-        <li><strong>Shared-Device Protections:</strong> Student sessions auto-expire after 24 hours on shared classroom Chromebooks; teachers have a one-click shared-computer session mode that clears on browser close.</li>
+        <li><strong>Signed-In Devices:</strong> So students on their own (1:1) Chromebook don't retype codes, a student stays signed in for 30 days after their last visit (7 days for students who joined from the class roster). Every student page has a Sign out button; on shared computers, students should sign out when they finish. Teachers can choose &ldquo;Shared computer&rdquo; when signing in, which signs them out when the browser closes (and after 12 hours at most).</li>
         <li><strong>Server-Side Score Verification:</strong> Auto-graded percentage math is recomputed server-side from note results; True Sight-Read assignments lock and strip excerpts until the server-timed attempt begins.</li>
       </ul>
     </section>
