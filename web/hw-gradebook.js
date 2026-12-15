@@ -6,8 +6,8 @@
 
   What it adds over the old grid:
   - a "Needs you" line that counts what to listen to, what is past due, and heads-ups (each one filters)
-  - one look for every score (a soft colored chip) with short words instead of tiny symbols
-  - "Missing" (past due) vs "Not in yet" (due today or no due date) vs a gray dash (not due yet)
+  - even-width columns and one-line rows; scores are plain text, color only for what needs the teacher
+  - "Missing" (past due) vs a gray dash (not in yet) vs an empty cell (not due yet)
   - a summary under each assignment title, and a "Grade N" button when takes are waiting
   - the average says what it counts, a "N missing" note under it, and a Class average row
 */
@@ -15,6 +15,8 @@
   'use strict';
 
   const DAY_MS = 86400000;
+  // One word of the type ("Sight Reading" → "Sight") so it fits beside the due date; the full name is in the hover text.
+  const SHORT_TYPES = ['Sight', 'Score', 'Audio', 'Theory', 'Practice'];
   const STATUS_LABELS = {
     review: 'Waiting for you',
     pastdue: 'Past due and missing',
@@ -59,20 +61,21 @@
     return !!(turnedIn(cell) && !cell.worksheet && cell.status === 'submitted' && cell.score == null && !(cell.goalSec > 0));
   }
 
-  // One description per cell: the big label, a short line of words under it, and its look.
+  // One description per cell: a short label, at most one quiet word beside it, and its look.
+  // Color is only for what needs the teacher (low scores, missing, waiting); the rest is plain text.
   function describeCell(cell, asgn, ctx) {
     const { now, formatDateShort } = ctx;
     if (!turnedIn(cell)) {
       if (asgn?.published === false) {
-        return { kind: 'notdue', label: '—', sub: 'draft', title: 'Not assigned yet: students can\'t see this' };
+        return { kind: 'notdue', label: '', sub: '', title: 'Not assigned yet: students can\'t see this' };
       }
       if (isPastDueMissing(cell, asgn, now)) {
-        return { kind: 'missing', label: 'Missing', sub: `due ${shortDate(asgn.dueAt, now)}`, title: 'Not turned in, and the due date has passed' };
+        return { kind: 'missing', label: 'Missing', sub: '', title: `Not turned in, and it was due ${shortDate(asgn.dueAt, now)}` };
       }
       if (!asgn?.dueAt || sameDay(now, Number(asgn.dueAt)) || now > Number(asgn.dueAt)) {
-        return { kind: 'notin', label: 'Not in yet', sub: asgn?.dueAt ? 'due today' : '', title: 'Not turned in yet' };
+        return { kind: 'notin', label: '—', sub: '', title: asgn?.dueAt ? 'Not turned in yet (due today)' : 'Not turned in yet' };
       }
-      return { kind: 'notdue', label: '—', sub: 'not due', title: `Due ${formatDateShort(asgn.dueAt)}` };
+      return { kind: 'notdue', label: '', sub: '', title: `Not due yet: due ${formatDateShort(asgn.dueAt)}` };
     }
 
     // Practice time goal: minutes practiced out of the goal. There is no recording to open.
@@ -80,29 +83,30 @@
       const done = Number(cell.practicedSec || 0) >= cell.goalSec;
       return {
         kind: done ? 'hi' : 'goal',
-        label: `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min`,
-        sub: [done ? 'goal met' : 'practicing', cell.late ? 'late' : ''].filter(Boolean).join(' · '),
-        title: done ? 'Practice goal met' : 'Minutes practiced so far',
+        label: `${Math.floor(Number(cell.practicedSec || 0) / 60)}/${Math.round(cell.goalSec / 60)} min`,
+        sub: cell.late ? 'late' : '',
+        title: [done ? 'Practice goal met' : 'Minutes practiced so far', cell.late ? 'late' : ''].filter(Boolean).join(', '),
         static: true,
       };
     }
 
     if (waiting(cell)) {
-      const when = cell.submittedAt ? `turned in ${shortDate(cell.submittedAt, now)}` : 'turned in';
-      return { kind: 'wait', label: 'To grade', sub: [when, cell.late ? 'late' : ''].filter(Boolean).join(' · '), title: 'Turned in and waiting for you to listen' };
+      const when = cell.submittedAt ? `Turned in ${shortDate(cell.submittedAt, now)}` : 'Turned in';
+      return { kind: 'wait', label: 'To grade', sub: '', title: [`${when}, waiting for you to listen`, cell.late ? 'late' : ''].filter(Boolean).join(', ') };
     }
 
     const n = Math.round(Number(cell.score));
     const words = [];
     if (cell.hasFlags) words.push('heads-up');
+    if (cell.late) words.push('late');
     if (cell.overridden) words.push('you changed it');
     if (cell.attempts > 1) words.push(`${cell.attempts} tries`);
-    if (cell.late) words.push('late');
     return {
       kind: band(n),
       label: `${n}%`,
-      sub: words.slice(0, 2).join(' · '),
-      title: words.length ? words.join(', ') : 'Open this take',
+      // Only a heads-up or late shows in the cell; tries and changes are in the hover text.
+      sub: words[0] === 'heads-up' || words[0] === 'late' ? words[0] : '',
+      title: words.length ? `${words.join(', ')}. Click to open.` : 'Click to open this take',
     };
   }
 
@@ -209,10 +213,9 @@
           </select>` : ''}
         <label class="small hwgb-compact"><input type="checkbox" data-hwt="gbx-compact" ${compact ? 'checked' : ''}> Compact rows</label>
         <span class="hwgb-key small muted" aria-label="Key">
-          <span><b class="hwgb-sw hwgb-hi"></b>85%+</span>
-          <span><b class="hwgb-sw hwgb-mid"></b>65–84%</span>
-          <span><b class="hwgb-sw hwgb-lo"></b>under 65%</span>
-          <span><b class="hwgb-sw hwgb-wait"></b>waiting for you</span>
+          <span class="hwgb-k hwgb-mid">65–84%</span>
+          <span class="hwgb-k hwgb-lo">under 65%</span>
+          <span class="hwgb-k hwgb-wait">waiting for you</span>
         </span>
         <details class="hwt-more hwgb-export">
           <summary class="btn small">Export ▾</summary>
@@ -259,13 +262,17 @@
     const avgs = everyone.map(s => s.averagePct).filter(v => v != null).map(Number);
     const classAvg = avgs.length ? Math.round(avgs.reduce((x, y) => x + y, 0) / avgs.length) : null;
 
+    // Every assignment column is the same width (the <col>s below); long titles wrap to two lines.
     const head = asgns.map((a, i) => {
       const s = sums[i];
-      const sum = `${s.inCount} of ${s.total} in${s.avg != null ? ` · avg ${s.avg}%` : ''}`;
+      const type = typeLabel(a.type, a);
+      const sub = [a.dueAt ? `Due ${shortDate(a.dueAt, now)}` : '', type.split(' ').find(w => SHORT_TYPES.includes(w)) || type].filter(Boolean).join(' · ');
+      const sum = `${s.inCount}/${s.total} in${s.avg != null ? ` · ${s.avg}%` : ''}`;
+      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
       return `
-        <th title="${escHtml(a.title)}">
+        <th title="${escHtml(tip)}">
           <div class="hwgb-th-title">${escHtml(a.title)}</div>
-          <div class="small muted hwgb-th-sub">${escHtml(typeLabel(a.type, a))}${a.dueAt ? ` · due ${escHtml(shortDate(a.dueAt, now))}` : ''}</div>
+          <div class="small muted hwgb-th-sub">${escHtml(sub)}</div>
           <div class="small hwgb-th-sum">${escHtml(sum)}</div>
           ${s.toGrade ? `<button type="button" class="hwgb-grade-link" data-hwt="gbx-grade-asgn" data-id="${escHtml(a.id)}">Grade ${s.toGrade}</button>` : ''}
         </th>`;
@@ -275,26 +282,24 @@
       const miss = asgns.filter(a => isPastDueMissing(st.cells?.[a.id], a, ctx.now)).length;
       return `
         <tr>
-          <td class="hwt-gb-sticky">
-            <div class="hwgb-name">${escHtml(st.displayName)}</div>
-            ${st.part ? `<div class="small muted">${escHtml(st.part)}</div>` : ''}
-            ${st.isTest ? '<span class="hwt-test-tag">Test</span>' : ''}
+          <td class="hwt-gb-sticky" title="${escHtml(st.displayName)}${st.part ? ` (${escHtml(st.part)})` : ''}">
+            <span class="hwgb-name">${escHtml(st.displayName)}</span>${st.part ? `<span class="small muted hwgb-part">${escHtml(st.part)}</span>` : ''}${st.isTest ? '<span class="hwt-test-tag">Test</span>' : ''}
           </td>
           ${asgns.map(a => cellHTML(st, a, ctx)).join('')}
           <td class="hwt-gb-cell hwgb-avg">
-            <b>${st.averagePct != null ? `${Math.round(Number(st.averagePct))}%` : '—'}</b>
-            ${miss ? `<div class="small hwgb-miss">${miss} missing</div>` : ''}
+            <b>${st.averagePct != null ? `${Math.round(Number(st.averagePct))}%` : '—'}</b>${miss ? `<span class="small hwgb-miss">${miss} missing</span>` : ''}
           </td>
         </tr>`;
     }).join('');
 
     return `
-      <table class="hwt-gb-tbl hwgb-tbl">
+      <table class="hwt-gb-tbl hwgb-tbl" style="--hwgb-n:${asgns.length}">
+        <colgroup><col class="hwgb-col-name">${asgns.map(() => '<col class="hwgb-col">').join('')}<col class="hwgb-col-avg"></colgroup>
         <thead>
           <tr>
             <th class="hwt-gb-sticky">Student</th>
             ${head}
-            <th title="Average of the scores turned in. Work not turned in is left out.">Average<div class="small muted hwgb-th-sub">of work turned in</div></th>
+            <th title="Average of the scores turned in. Work not turned in is left out.">Average<div class="small muted hwgb-th-sub">of work in</div></th>
           </tr>
         </thead>
         <tbody>${body}</tbody>

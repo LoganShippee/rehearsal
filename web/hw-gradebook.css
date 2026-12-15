@@ -65,33 +65,56 @@
   gap: 4px 14px;
   margin-left: auto;
 }
-.hwgb-key > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+/* The key looks like the cells it explains. */
+.hwgb-k {
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-weight: 600;
 }
-.hwgb-sw {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-.hwgb-sw.hwgb-hi { background: var(--hwt-ok-bg); border: 1px solid var(--hwt-ok-border); }
-.hwgb-sw.hwgb-mid { background: var(--hwt-warn-bg); border: 1px solid var(--hwt-warn-border); }
-.hwgb-sw.hwgb-lo { background: var(--hwt-danger-bg); border: 1px solid var(--hwt-danger-border); }
-.hwgb-sw.hwgb-wait { background: var(--e-panel); border: 2px solid var(--e-accent); }
 .hwgb-export { flex: none; }
 .hwgb-export > summary { list-style: none; }
 .hwgb-export > summary::-webkit-details-marker { display: none; }
 
-/* Column headers */
+/* Fixed column widths: every assignment column is the same width, whatever its title.
+   The table is only as wide as its columns, and scrolls sideways when there are many. */
+.hwgb-wrap {
+  width: fit-content;
+  --hwgb-name-w: calc(190px * var(--hwt-gb-s));
+  --hwgb-col-w: calc(132px * var(--hwt-gb-s));
+  --hwgb-avg-w: calc(104px * var(--hwt-gb-s));
+}
+.hwgb-tbl {
+  table-layout: fixed;
+  width: calc(var(--hwgb-name-w) + var(--hwgb-n) * var(--hwgb-col-w) + var(--hwgb-avg-w));
+}
+.hwgb-col-name { width: var(--hwgb-name-w); }
+.hwgb-col { width: var(--hwgb-col-w); }
+.hwgb-col-avg { width: var(--hwgb-avg-w); }
+
+/* Column headers: title (up to two lines), due date and type, then how many are in */
 .hwgb-tbl th { vertical-align: top; }
-.hwgb-th-title { color: var(--e-text); }
-.hwgb-th-sub { font-weight: 400; }
+.hwgb-th-title {
+  color: var(--e-text);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hwgb-th-sub {
+  font-weight: 400;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .hwgb-th-sum {
   font-weight: 500;
   color: var(--e-text);
-  margin-top: 4px;
+  margin-top: 2px;
+  white-space: nowrap;
 }
 .hwgb-grade-link {
   margin-top: 4px;
@@ -106,64 +129,60 @@
   text-decoration: underline;
 }
 .hwgb-name { font-weight: 600; }
+.hwgb-part { margin-left: 6px; }
 
-/* Cells: one chip style for every state */
+/* Cells: plain text on one line. Color only where the teacher needs to look:
+   amber text for 65–84%, a soft red tint under 65%, red "Missing", an outline for "To grade". */
 .hwgb-chip {
   width: 100%;
-  min-height: calc(40px * var(--hwt-gb-s));
-  border-radius: 8px;
+  min-height: calc(28px * var(--hwt-gb-s));
+  border-radius: 6px;
   border: 1px solid transparent;
-  padding: calc(5px * var(--hwt-gb-s)) calc(10px * var(--hwt-gb-s));
+  padding: 0 calc(6px * var(--hwt-gb-s));
+  background: transparent;
+  color: var(--e-text);
   font: inherit;
-  font-size: calc(14.5px * var(--hwt-gb-s));
-  font-weight: 700;
+  font-size: calc(14px * var(--hwt-gb-s));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
+  display: flex;
+  align-items: baseline;
   justify-content: center;
-  gap: 1px;
+  gap: 5px;
+  line-height: calc(26px * var(--hwt-gb-s));
   box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
 }
 button.hwgb-chip { cursor: pointer; }
-button.hwgb-chip:hover { filter: brightness(0.96); }
+button.hwgb-chip:hover { background: var(--e-soft); }
 .hwgb-sub {
-  font-size: calc(11.5px * var(--hwt-gb-s));
+  font-size: calc(11px * var(--hwt-gb-s));
   font-weight: 500;
-  opacity: 0.85;
-  white-space: nowrap;
+  color: var(--e-muted);
 }
-.hwgb-hi { background: var(--hwt-ok-bg); color: var(--hwt-ok-fg); }
-.hwgb-mid { background: var(--hwt-warn-bg); color: var(--hwt-warn-fg); }
+.hwgb-mid { color: var(--hwt-warn-fg); }
 .hwgb-lo { background: var(--hwt-danger-bg); color: var(--hwt-danger-fg); }
-.hwgb-goal { background: var(--hwt-info-bg); color: var(--hwt-info-fg); }
+button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96); }
+.hwgb-lo .hwgb-sub { color: inherit; }
+.hwgb-goal { color: var(--e-muted); }
 .hwgb-wait {
-  background: var(--hwt-info-bg);
   color: var(--hwt-info-fg);
   border: 2px solid var(--e-accent);
 }
-.hwgb-missing {
-  background: transparent;
-  color: var(--hwt-danger-fg);
-  border: 1px dashed var(--hwt-danger-border);
-}
-.hwgb-notin {
-  background: transparent;
-  color: var(--e-muted);
-  border: 1px dashed var(--e-line);
-  font-weight: 500;
-}
+.hwgb-missing { color: var(--hwt-danger-fg); }
+.hwgb-notin,
 .hwgb-notdue {
-  background: transparent;
   color: var(--e-muted);
-  font-weight: 500;
-  opacity: 0.75;
+  font-weight: 400;
 }
 
 /* Average column and class average row */
 .hwgb-miss {
+  display: block;
   color: var(--hwt-danger-fg);
   font-weight: 600;
+  line-height: 1.2;
 }
 .hwgb-tbl tfoot td {
   border-top: 2px solid var(--e-line);

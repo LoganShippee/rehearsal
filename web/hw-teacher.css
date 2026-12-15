@@ -737,7 +737,7 @@
 }
 
 .hwt-gb-tbl th {
-  padding: calc(10px * var(--hwt-gb-s)) calc(12px * var(--hwt-gb-s));
+  padding: calc(8px * var(--hwt-gb-s)) calc(6px * var(--hwt-gb-s));
   text-align: center;
   font-size: calc(13px * var(--hwt-gb-s));
   font-weight: 600;
@@ -745,7 +745,6 @@
   background: var(--e-panel);
   border-bottom: 1px solid var(--e-line);
   border-left: 1px solid var(--e-line);
-  white-space: nowrap;
 }
 
 .hwt-gb-tbl th .small,
@@ -765,9 +764,10 @@
   border-right: 2px solid var(--e-line);
   border-left: none !important;
   text-align: left !important;
-  min-width: calc(165px * var(--hwt-gb-s));
-  max-width: calc(240px * var(--hwt-gb-s));
-  padding: calc(10px * var(--hwt-gb-s)) calc(14px * var(--hwt-gb-s));
+  padding: calc(6px * var(--hwt-gb-s)) calc(12px * var(--hwt-gb-s));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hwt-gb-tbl thead .hwt-gb-sticky {
@@ -780,12 +780,12 @@
 }
 
 .hwt-gb-cell {
-  padding: calc(8px * var(--hwt-gb-s)) calc(10px * var(--hwt-gb-s));
+  padding: calc(3px * var(--hwt-gb-s)) calc(6px * var(--hwt-gb-s));
   text-align: center;
   vertical-align: middle;
   border-top: 1px solid var(--e-line);
   border-left: 1px solid var(--e-line);
-  min-width: calc(96px * var(--hwt-gb-s));
+  white-space: nowrap;
 }
 
 .hwt-gb-tbl tbody tr:first-child .hwt-gb-cell,
