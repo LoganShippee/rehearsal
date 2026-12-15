@@ -113,15 +113,15 @@ var WS = globalThis.WS || (globalThis.WS = {});
   }
   function circleOfFifths() {
     const W = 520, H = 520, cx = 260, cy = 260, major = ['C', 'G', 'D', 'A', 'E', 'B', 'F♯ / G♭', 'D♭', 'A♭', 'E♭', 'B♭', 'F'],
-      minor = ['Am', 'Em', 'Bm', 'F♯m', 'C♯m', 'G♯m', 'E♭m', 'B♭m', 'Fm', 'Cm', 'Gm', 'Dm'],
-      sig = ['0', '1♯', '2♯', '3♯', '4♯', '5♯', '6', '5♭', '4♭', '3♭', '2♭', '1♭'];
+      minor = ['Am', 'Em', 'Bm', 'F♯m', 'C♯m', 'G♯m', 'D♯m / E♭m', 'B♭m', 'Fm', 'Cm', 'Gm', 'Dm'],
+      sig = ['0', '1♯', '2♯', '3♯', '4♯', '5♯', '6♯ / 6♭', '5♭', '4♭', '3♭', '2♭', '1♭'];
     let s = '';
     for (let i = 0; i < 12; i++) {
       const a0 = (i - 0.5) * Math.PI / 6, a1 = (i + 0.5) * Math.PI / 6, am = i * Math.PI / 6, sharp = i > 0 && i < 6, flat = i > 6, hue = sharp ? 210 : flat ? 20 : i === 0 ? 120 : 280;
       s += `<path d="${sector(cx, cy, 120, 190, a0, a1)}" fill="${tint(hue, 0.3)}" stroke="currentColor" stroke-width="1.4" opacity="1"/>`;
       s += `<path d="${sector(cx, cy, 62, 120, a0, a1)}" fill="${tint(hue, 0.14)}" stroke="currentColor" stroke-width="1.4"/>`;
       const [mx, my] = polar(cx, cy, 155, am), [nx, ny] = polar(cx, cy, 91, am), [kx, ky] = polar(cx, cy, 224, am);
-      s += text(mx, my + 6, major[i], { size: i === 6 ? 13 : 20, bold: true }) + text(nx, ny + 5, minor[i], { size: 15 }) + text(kx, ky + 5, sig[i], { size: 14, op: 0.8 });
+      s += text(mx, my + 6, major[i], { size: i === 6 ? 13 : 20, bold: true }) + (i === 6 ? minor[i].split(' / ').map((m, k) => text(nx, ny - 2 + k * 15, k ? m : m + ' /', { size: 13 })).join('') : text(nx, ny + 5, minor[i], { size: 15 })) + text(kx, ky + 5, sig[i], { size: 14, op: 0.8 });
     }
     s += text(cx, cy - 4, 'Circle of', { size: 13, op: 0.75 }) + text(cx, cy + 14, 'fifths', { size: 13, op: 0.75 });
     return wrap(W, H, 'Circle of fifths: C major at the top, one more sharp for each step clockwise and one more flat for each step counterclockwise', s);

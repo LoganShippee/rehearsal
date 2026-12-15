@@ -1,28 +1,28 @@
 'use strict';
-/* Setup → Resources: printable charts and reference sheets for band, choir and orchestra in one place.
-   Band fingering charts and scale sheets open Band Scales' own print window (band-strip-print.js). The other sheets are
-   the Worksheet Builder's diagrams (ws-diagrams.js) plus the string charts, voice ranges, staff paper and practice log in
-   res-sheets.js, printed one, two or four to a page through the worksheet printer (ws-print.js). Those load the first
-   time the tab opens.
+/* Setup → Resources: band, choir and orchestra resources in one place, in two kinds.
+     Printables: full pages to print or save as PDF. Band fingering charts and scale sheets open Band Scales' own print
+       window (band-strip-print.js); the rest print one, two or four to a page through the worksheet printer (ws-print.js).
+     Charts: pictures (PNG) to drag onto a slide or document, copy, or save (res-image.js); they can be printed too.
+   The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
    Exposes window.RESOURCES = { renderTab, mount } (editor.js calls both). */
 (() => {
   const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone']];
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
-  // Sheets for each group, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and scales come first (bandHTML).
-  const SHEETS = {
-    band: [['Reference', ['transposingChart', 'instrumentFamilies', 'circleOfFifths', 'orderOfAccidentals']]],
-    choir: [['Singing', ['vocalRanges', 'choirMarks', 'choirScore', 'dynamics']], ['Reading', ['findDoSharps', 'findDoFlats', 'scaleSteps', 'keyboard', 'relativeKeys']]],
-    orchestra: [
-      ['Fingering charts', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers']],
-      ['Playing', ['fingerPatterns', 'bowingMarks']],
-      ['Reference', ['circleOfFifths', 'scaleStaffs', 'orderOfAccidentals', 'keyboard', 'instrumentFamilies']]],
-    everyone: [
-      ['Blank pages', ['practiceLog', 'staffPaper']],
-      ['Rhythm', ['noteTable', 'restTree', 'rhythmTree', 'countingSteps', 'valueSteps', 'countingGrid']],
-      ['Time signatures', ['timeSigs', 'timeSigGuide', 'timeSigAnatomy']],
-      ['Markings', ['dynamics', 'tempo', 'articulations', 'roadSigns']],
-      ['Pitch and keys', ['keyboard', 'scaleSteps', 'scaleStaffs', 'circleOfFifths', 'orderOfAccidentals', 'enharmonicPairs', 'nameTheKey', 'relativeKeys']],
-    ],
+  // Each tab's printables and charts, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and
+  // scales come first (bandHTML). [group title, names]; an empty title means no sub-heading.
+  const BLANK = ['staffPaper', 'practiceLog'];
+  const GROUPS = {
+    band: { print: [], charts: [['', ['transposingChart', 'circleOfFifths', 'orderOfAccidentals', 'keyboard']]] },
+    choir: { print: [['', BLANK]], charts: [['', ['vocalRanges', 'choirMarks', 'dynamics', 'scaleSteps', 'keyboard']]] },
+    orchestra: {
+      print: [['Fingering charts', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers']], ['Blank pages', BLANK]],
+      charts: [['', ['fingerPatterns', 'bowingMarks', 'circleOfFifths', 'scaleStaffs', 'orderOfAccidentals', 'keyboard']]] },
+    everyone: {
+      print: [['', BLANK]],
+      charts: [
+        ['Rhythm', ['noteTable', 'restTree', 'rhythmTree', 'countingSteps', 'timeSigGuide']],
+        ['Markings', ['dynamics', 'tempo', 'articulations', 'roadSigns']],
+        ['Pitch and keys', ['keyboard', 'scaleSteps', 'scaleStaffs', 'circleOfFifths', 'orderOfAccidentals']]] },
   };
   const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
@@ -34,7 +34,7 @@
   let loading = null;
   function load() {
     const W = window.WS || {};
-    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith) return Promise.resolve();
+    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith && window.RES_IMAGE) return Promise.resolve();
     if (loading) return loading;
     const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
@@ -42,7 +42,8 @@
     const js = src => new Promise((ok, no) => {
       const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el);
     });
-    const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.SHEETS ? [] : ['res-sheets.js']), ...(W.print?.printWith ? [] : ['ws-print.js'])];
+    const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.SHEETS ? [] : ['res-sheets.js']),
+      ...(W.print?.printWith ? [] : ['ws-print.js']), ...(window.RES_IMAGE ? [] : ['res-image.js'])];
     loading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
       .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
       .catch(e => { loading = null; throw e; });
@@ -52,13 +53,18 @@
   // ---------- cards
   const card = (attrs, thumb, name, meta) => `<button type="button" class="res-card" ${attrs}><span class="res-thumb">${thumb}</span>` +
     `<span class="res-name">${h(name)}</span>${meta ? `<span class="res-meta">${h(meta)}</span>` : ''}</button>`;
-  const section = (title, sub, inner, extra = '') => `<section class="res-sec"><div class="res-sec-head"><h3>${h(title)}</h3>${sub ? `<span class="muted small">${h(sub)}</span>` : ''}${extra}</div><div class="res-grid">${inner}</div></section>`;
+  const section = (title, inner, extra = '') => `<section class="res-sec">${title || extra ? `<div class="res-sec-head">${title ? `<h4>${h(title)}</h4>` : ''}${extra}</div>` : ''}<div class="res-grid">${inner}</div></section>`;
+  const kind = (title, sub, inner) => `<div class="res-kind"><div class="res-kind-head"><h3>${h(title)}</h3><span class="muted small">${h(sub)}</span></div>${inner}</div>`;
   // Thumbnails drop the drawing's own size and style from its <svg> tag, so the whole picture shrinks to fit the card.
   const fit = svg => String(svg || '').replace(/<svg\b[^>]*>/, tag => tag.replace(/\s(width|height|style)="[^"]*"/g, ''));
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
   const sheet = name => { const W = window.WS || {}; return (own(W.DIAGRAMS, name) && W.DIAGRAMS[name]) || (own(W.SHEETS, name) && W.SHEETS[name]) || null; };
-  const diagramSVG = name => { try { return fit(sheet(name).svg()); } catch { return ''; } };
-  const sheetCard = name => card(`data-res-sheet="${name}"`, diagramSVG(name), sheet(name)?.title || name, '');
+  const ink = svg => (window.RES_IMAGE ? window.RES_IMAGE.ink(svg) : svg);
+  const svgOf = name => { try { return ink(sheet(name).svg()); } catch { return ''; } };
+  const sheetCard = name => card(`data-res-sheet="${name}"`, fit(svgOf(name)), sheet(name)?.title || name, '');
+  // A chart card is not a <button>, so its picture can be dragged out of it. Its drawing becomes the PNG once that's made.
+  const chartCard = name => `<div class="res-card res-chart" role="button" tabindex="0" data-res-chart="${name}" title="Drag onto a slide, or click to copy or save">` +
+    `<span class="res-thumb">${pngs.get(name)?.url ? imgTag(name) : fit(svgOf(name))}</span><span class="res-name">${h(sheet(name)?.title || name)}</span></div>`;
 
   function fingThumb(id) {
     try {
@@ -75,38 +81,71 @@
     const inst = bf.BY_ID[lsGet(LS_INST, '')] ? lsGet(LS_INST, '') : 'clarinet';
     const fing = bf.INSTRUMENTS.map(ins => card(`data-res-band="chart" data-inst="${ins.id}"`, fingThumb(ins.id), ins.name, transShort(ins))).join('');
     const pick = `<label class="res-inst">For <select data-res-inst>${bf.INSTRUMENTS.map(ins => `<option value="${ins.id}" ${ins.id === inst ? 'selected' : ''}>${h(ins.name)}</option>`).join('')}</select></label>`;
-    const scales = card(`data-res-band="sheet"`, diagramSVG('scaleStaffs'), 'Scale sheet', 'Any of the 12 keys') +
+    const scales = card(`data-res-band="sheet"`, fit(svgOf('scaleStaffs')), 'Scale sheet', 'Any of the 12 keys') +
       card(`data-res-band="strip"`, fingThumb(inst), 'Stand strip', 'Scale and fingerings');
-    return section('Fingering charts', 'every note, with alternates', fing) + section('Scales', 'written in each player’s key', scales, pick);
+    return section('Fingering charts', fing) + section('Scales and blank pages', scales + BLANK.filter(sheet).map(sheetCard).join(''), pick);
   }
 
+  const PRINT_SUB = 'Full pages to print or save as PDF', CHART_SUB = 'Pictures to drag onto a slide or document, or click to copy, save or print';
   function listHTML() {
     const q = query.trim().toLowerCase();
     if (q) {
-      const seen = new Set(), hits = [];
-      for (const groups of Object.values(SHEETS)) for (const [, names] of groups) for (const n of names) {
-        if (!seen.has(n) && (sheet(n)?.title || '').toLowerCase().includes(q)) { seen.add(n); hits.push(sheetCard(n)); }
-      }
+      const match = n => (sheet(n)?.title || '').toLowerCase().includes(q);
+      const names = kindKey => [...new Set(Object.values(GROUPS).flatMap(g => g[kindKey].flatMap(([, ns]) => ns)))].filter(n => sheet(n) && match(n));
       const fings = (window.BAND_FING?.INSTRUMENTS || []).filter(i => (i.name + ' fingering chart').toLowerCase().includes(q))
         .map(ins => card(`data-res-band="chart" data-inst="${ins.id}"`, fingThumb(ins.id), ins.name, 'Fingering chart'));
-      const all = fings.concat(hits);
-      return all.length ? section('Results', '', all.join('')) : `<div class="empty">Nothing matches “${h(query)}”.</div>`;
+      const prints = fings.concat(names('print').map(sheetCard)), charts = names('charts').map(chartCard);
+      if (!prints.length && !charts.length) return `<div class="empty">Nothing matches “${h(query)}”.</div>`;
+      return (prints.length ? kind('Printables', PRINT_SUB, section('', prints.join(''))) : '') + (charts.length ? kind('Charts', CHART_SUB, section('', charts.join(''))) : '');
     }
-    return (ens === 'band' ? bandHTML() : '') + (SHEETS[ens] || []).map(([t, names]) => section(t, '', names.filter(sheet).map(sheetCard).join(''))).join('');
+    const g = GROUPS[ens];
+    const prints = (ens === 'band' ? bandHTML() : '') + g.print.map(([t, ns]) => section(t, ns.filter(sheet).map(sheetCard).join(''))).join('');
+    const charts = g.charts.map(([t, ns]) => section(t, ns.filter(sheet).map(chartCard).join(''))).join('');
+    return kind('Printables', PRINT_SUB, prints) + kind('Charts', CHART_SUB, charts);
   }
 
   function renderTab() {
     return `<div class="card res" id="res-root">
-      <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search charts and sheets" value="${h(query)}" aria-label="Search charts and sheets"></div>
-      <p class="desc">Charts and reference sheets to print or save as PDF. They work offline.</p>
+      <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search printables and charts" value="${h(query)}" aria-label="Search printables and charts"></div>
+      <p class="desc">Printable pages and classroom charts for band, choir and orchestra. They work offline.</p>
       <div class="set-tabs" role="tablist">${ENS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${ens === k ? 'on' : ''}" aria-selected="${ens === k}" data-res-ens="${k}">${v}</button>`).join('')}</div>
       <div class="res-list" id="res-list"><div class="empty">Loading…</div></div></div>`;
   }
 
   function fillList(root) {
     const list = root.querySelector('#res-list');
-    if (list) list.innerHTML = listHTML();
+    if (list) { list.innerHTML = listHTML(); makePictures(list); }
     root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && !query.trim(); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  }
+
+  // ---------- charts as pictures: each is drawn once (one at a time, so the tab stays quick) and kept while the app is open
+  const pngs = new Map();   // name → { blob: Promise<Blob>, url }
+  const imgTag = name => `<img src="${pngs.get(name).url}" alt="${h(sheet(name)?.title || name)}" draggable="true">`;
+  function pictureOf(name) {
+    if (!pngs.has(name)) {
+      const d = sheet(name), entry = { url: '' };
+      entry.blob = window.RES_IMAGE.png(d.svg(), d.title).then(b => { entry.url = URL.createObjectURL(b); return b; });
+      entry.blob.catch(() => pngs.delete(name));
+      pngs.set(name, entry);
+    }
+    return pngs.get(name);
+  }
+  let drawing = 0;
+  async function makePictures(list) {
+    const run = ++drawing;
+    for (const el of [...list.querySelectorAll('[data-res-chart]')]) {
+      if (run !== drawing || !el.isConnected) return;   // the list was redrawn: that run takes over
+      const name = el.dataset.resChart;
+      if (pngs.get(name)?.url) { if (!el.querySelector('img')) el.querySelector('.res-thumb').innerHTML = imgTag(name); continue; }
+      try { await pictureOf(name).blob; } catch { continue; }
+      if (el.isConnected) el.querySelector('.res-thumb').innerHTML = imgTag(name);
+    }
+  }
+  // Dragging a chart's picture carries the PNG itself; Chrome and Edge also get its file name for a drop on the desktop.
+  function onDragStart(e) {
+    const c = e.target.closest?.('[data-res-chart]'), p = c && pngs.get(c.dataset.resChart);
+    if (!p?.url || !e.dataTransfer) return;
+    try { e.dataTransfer.setData('DownloadURL', `image/png:${window.RES_IMAGE.fileName(sheet(c.dataset.resChart)?.title)}:${p.url}`); } catch { }
   }
 
   function mount(root) {
@@ -117,8 +156,15 @@
       const b = e.target.closest('[data-res-band]');
       if (b) { openBand(b.dataset.inst || root.querySelector('[data-res-inst]')?.value || 'clarinet', b.dataset.resBand); return; }
       const sh = e.target.closest('[data-res-sheet]');
-      if (sh) openSheet(sh.dataset.resSheet);
+      if (sh) { openSheet(sh.dataset.resSheet); return; }
+      const ch = e.target.closest('[data-res-chart]');
+      if (ch) openChart(ch.dataset.resChart);
     };
+    root.onkeydown = e => {
+      const ch = (e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-res-chart]') && e.target;
+      if (ch) { e.preventDefault(); openChart(ch.dataset.resChart); }
+    };
+    root.ondragstart = onDragStart;
     root.oninput = e => { if (e.target.matches('[data-res-search]')) { query = e.target.value; fillList(root); } };
     root.onchange = e => {
       if (!e.target.matches('[data-res-inst]')) return;
@@ -152,51 +198,84 @@
     bandWatch.observe(document.body, { childList: true });
   }
 
-  // ---------- reference sheets: a preview with copies per page, then the worksheet printer
+  // ---------- one window at a time over the tab: a title, Close, then its own body; Escape closes it
+  function overlay(title, body, on) {
+    document.querySelector('.res-print-overlay')?.remove();
+    const ov = document.createElement('div');
+    ov.className = 'wb-overlay res-print-overlay';
+    ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="${h(title)}">
+      <div class="wb-modal-head"><h2 class="res-pv-title">${h(title)}</h2><button type="button" class="ws-btn" data-rp="close">Close</button></div>${body}</div>`;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+    const onKey = e => { if (e.key === 'Escape' && !document.body.classList.contains('ws-printing')) { e.stopPropagation(); close(); } };
+    ov.onclick = e => {
+      if (e.target === ov) return close();
+      const a = e.target.closest('[data-rp]')?.dataset.rp;
+      if (a === 'close') close(); else if (a) on.action?.(a, close);
+    };
+    if (on.change) ov.onchange = e => on.change(e.target.dataset.rp, e.target);
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(ov);
+    return ov;
+  }
+
+  // ---------- printing: a preview with copies per page, then the worksheet printer
   function prefs() { try { return { per: 1, name: true, ...JSON.parse(lsGet(LS_PRINT, '{}')) }; } catch { return { per: 1, name: true }; } }
   function pageHTML(name, o) {
     const d = sheet(name);
-    const one = `<div class="res-cell"><h1>${h(d.title)}</h1>${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}<div class="res-fig">${d.svg()}</div></div>`;
-    return `<div class="wsp-page res-page res-per-${o.per}">${Array(o.per).fill(one).join('')}</div>`;
+    const one = `<div class="res-cell"><h1>${h(d.title)}</h1>${o.name ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}<div class="res-fig">${svgOf(name)}</div></div>`;
+    return `<div class="wsp-page res-page"><div class="res-cells res-per-${o.per}">${Array(o.per).fill(one).join('')}</div>${window.RES_IMAGE.mark()}</div>`;
   }
   function openSheet(name) {
     const d = sheet(name);
     if (!d || !window.WS.print?.printWith) return;
-    document.querySelector('.res-print-overlay')?.remove();
     const o = prefs();
-    const ov = document.createElement('div');
-    ov.className = 'wb-overlay res-print-overlay';
-    ov.innerHTML = `<div class="wb-modal paper ws-page" role="dialog" aria-label="Print ${h(d.title)}">
-      <div class="wb-modal-head"><h2 class="res-pv-title">${h(d.title)}</h2><button type="button" class="ws-btn" data-rp="close">Close</button></div>
+    const ov = overlay('Print ' + d.title, `
       <div class="wsp-opts">
         <label class="wb-f">Copies on a page <select data-rp="per">${[1, 2, 4].map(n => `<option value="${n}" ${o.per === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="wb-f"><input type="checkbox" data-rp="name" ${o.name ? 'checked' : ''}> Name &amp; date</label>
         <button type="button" class="ws-btn primary" data-rp="print">Print / Save PDF</button>
       </div>
       <p class="wb-hint">Choose “Save as PDF” in the print window to keep a copy.</p>
-      <div class="wsp-paper wsp-doc"></div></div>`;
+      <div class="wsp-paper wsp-doc"></div>`, {
+      action: a => { if (a === 'print') window.WS.print.printWith(area => { area.innerHTML = pageHTML(name, o); }); },
+      change: (a, el) => {
+        if (a === 'per') o.per = Number(el.value) || 1; else if (a === 'name') o.name = el.checked; else return;
+        lsSet(LS_PRINT, JSON.stringify(o));
+        draw();
+      },
+    });
+    ov.querySelector('.res-pv-title').textContent = d.title;
     const paper = ov.querySelector('.wsp-paper');
     const draw = () => { paper.innerHTML = pageHTML(name, o); };
-    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
-    const onKey = e => { if (e.key === 'Escape' && !document.body.classList.contains('ws-printing')) { e.stopPropagation(); close(); } };
-    ov.onclick = e => {
-      if (e.target === ov) return close();
-      const a = e.target.closest('[data-rp]')?.dataset.rp;
-      if (a === 'close') close();
-      else if (a === 'print') window.WS.print.printWith(area => { area.innerHTML = pageHTML(name, o); });
-    };
-    ov.onchange = e => {
-      const a = e.target.dataset.rp;
-      if (a === 'per') o.per = Number(e.target.value) || 1;
-      else if (a === 'name') o.name = e.target.checked;
-      else return;
-      lsSet(LS_PRINT, JSON.stringify(o));
-      draw();
-    };
-    document.addEventListener('keydown', onKey, true);
-    document.body.appendChild(ov);
     draw();
     ov.querySelector('[data-rp="print"]').focus();
+  }
+
+  // ---------- a chart: the picture, with Copy, Save PNG and Print
+  function openChart(name) {
+    const d = sheet(name);
+    if (!d || !window.RES_IMAGE) return;
+    const pic = pictureOf(name);
+    const ov = overlay(d.title, `
+      <div class="wsp-opts res-acts">
+        <button type="button" class="ws-btn primary" data-rp="copy">Copy picture</button>
+        <button type="button" class="ws-btn" data-rp="save">Save PNG</button>
+        <button type="button" class="ws-btn" data-rp="print">Print…</button>
+        <span class="res-msg muted small" role="status"></span>
+      </div>
+      <p class="wb-hint">Or drag the picture straight onto a slide or document.</p>
+      <div class="res-big" data-res-chart="${name}"><div class="empty">Drawing…</div></div>`, {
+      action: (a, close) => {
+        const say = m => { const s = ov.querySelector('.res-msg'); if (s) s.textContent = m; };
+        if (a === 'copy') window.RES_IMAGE.copy(pic.blob, d.title).then(say, () => say('That didn’t work. Try Save PNG.'));
+        else if (a === 'save') window.RES_IMAGE.save(pic.blob, d.title).then(say, () => say('That didn’t work. Try again.'));
+        else if (a === 'print') { close(); openSheet(name); }
+      },
+    });
+    ov.ondragstart = onDragStart;
+    pic.blob.then(() => { const big = ov.querySelector('.res-big'); if (big) big.innerHTML = imgTag(name); },
+      () => { const big = ov.querySelector('.res-big'); if (big) big.innerHTML = '<div class="empty">The picture could not be made. Try Print instead.</div>'; });
+    ov.querySelector('[data-rp="copy"]').focus();
   }
 
   window.RESOURCES = { renderTab, mount };

@@ -53,7 +53,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
     violin: { name: 'Violin', open: ['G3', 'D4', 'A4', 'E5'], clef: 'treble', spots: VLN, tapes: [2, 4, 5], foot: 'Tapes mark 1, high 2 and 3. Low 2 sits right next to 1.' },
     viola: { name: 'Viola', open: ['C3', 'G3', 'D4', 'A4'], clef: 'alto', spots: VLN, tapes: [2, 4, 5], foot: 'Tapes mark 1, high 2 and 3. Low 2 sits right next to 1.' },
     cello: { name: 'Cello', open: ['C2', 'G2', 'D3', 'A3'], clef: 'bass', spots: [[2, '1'], [3, '2'], [4, '3'], [5, '4']], tapes: [2, 4, 5], foot: 'Tapes mark 1, 3 and 4. Each finger is a half step from the next.' },
-    bass: { name: 'String bass', open: ['E1', 'A1', 'D2', 'G2'], written: 12, clef: 'bass', spots: [[2, '1'], [3, '2'], [4, '4']], tapes: [2, 4], foot: 'Tapes mark 1 and 4. The bass sounds an octave lower than written.' },
+    bass: { name: 'String bass', open: ['E1', 'A1', 'D2', 'G2'], written: 12, clef: 'bass', spots: [[2, '1'], [3, '2'], [4, '4']], tapes: [2, 4], foot: 'Tapes mark 1 and 4. Half position puts 1 a half step above the open string. Bass sounds an octave lower than written.' },
   };
   function fingerChart(id) {
     const c = STR[id], W = 760, H = 690, max = c.spots[c.spots.length - 1][0], unit = Math.min(100, 430 / max), nut = 84, bot = nut + unit * max + 40, cx = 225;
@@ -81,7 +81,7 @@ var WS = globalThis.WS || (globalThis.WS = {});
         s += wholeAt(st, x, p.step, p.name) + text(x, by + 52 + 92, f, { size: f.length > 1 ? 11 : 13, bold: true, op: 0.85 });
       });
     });
-    s += text(W / 2, H - 12, c.foot, { size: 13, op: 0.85 });
+    s += text(W / 2, H - 12, c.foot, { size: c.foot.length > 90 ? 12 : 13, op: 0.85 });
     const label = `${c.name} fingering chart in first position: the ${c.open.map(o => o[0]).join(' ')} strings, with the note each finger plays and those notes on the staff`;
     return wrap(W, H, label, s);
   }
@@ -115,32 +115,44 @@ var WS = globalThis.WS || (globalThis.WS = {});
       ['Hooked bowing', 'one bow, a stop between', cx => note(cx - 28, 68, 'q') + dot(cx - 14, 65) + note(cx + 28, 68, '8') + dot(cx - 28, 82) + dot(cx + 28, 82) + `<path d="M${cx - 30} 90 Q${cx} 106 ${cx + 30} 90" fill="none" stroke="currentColor" stroke-width="1.8"/>`],
       ['Staccato', 'short: stop the bow', cx => hd(cx, 78) + dot(cx, 94)],
       ['Tenuto', 'hold it: keep the bow moving', cx => hd(cx, 78) + line(cx - 7, 94, cx + 7, 94, 2.2, 1)],
-      ['pizz.', 'pluck the string', cx => stext(cx, 74, 'pizz.', { size: 36 })],
-      ['arco', 'play with the bow again', cx => stext(cx, 74, 'arco', { size: 36 })]];
+      ['Pizzicato', 'pluck the string', cx => stext(cx, 74, 'pizz.', { size: 36 })],
+      ['Arco', 'play with the bow again', cx => stext(cx, 74, 'arco', { size: 36 })]];
     let s = '';
     cells.forEach(([nm, mean, draw], i) => { const x = 8 + (i % 4) * 188, y = 8 + (i >> 2) * 150; s += card(x, y, cw, ch, 0.1) + `<g transform="translate(${x} ${y})">${draw(cw / 2)}</g>` + text(x + cw / 2, y + 118, nm, { size: 15, bold: true }) + text(x + cw / 2, y + 134, mean, { size: 11.5, op: 0.8 }); });
     return wrap(W, H, 'Bowing marks: down bow, up bow, slur, hooked bowing, staccato, tenuto, pizzicato and arco', s);
   }
 
   // ---------- 4. Choir voice ranges on the grand staff, and the same ranges over a keyboard
-  const VOICES = [['Soprano', 'C4', 'G5'], ['Alto', 'G3', 'C5'], ['Tenor', 'C3', 'G4'], ['Bass', 'F2', 'C4']];
+  // [name, comfortable school low, comfortable school high, full choral low, full choral high]
+  const VOICES = [['Soprano', 'C4', 'G5', 'C4', 'A5'], ['Alto', 'G3', 'C5', 'F3', 'D5'], ['Tenor', 'C3', 'G4', 'C3', 'A4'], ['Bass', 'F2', 'C4', 'E2', 'E4']];
   function vocalRanges() {
     const W = 760, H = 600, gx = 90, gw = 650, treble = staffAt(gx, 40, gw, 'treble', 12), bass = staffAt(gx, 170, gw, 'bass', 12);
     // Middle C and above go on the treble staff, the rest on the bass staff.
     const place = n => { const p = stepOf(n), st = p >= 28 ? treble : bass; return { st, p, y: st.y(p) }; };
+    const rrect = (x0, y0, x1, y1, rL, rR, rT, rB) => {
+      const tl = rL || rT, tr = rR || rT, br = rR || rB, bl = rL || rB;
+      return `M${x0 + tl} ${y0} H${x1 - tr} Q${x1} ${y0} ${x1} ${y0 + tr} V${y1 - br} Q${x1} ${y1} ${x1 - br} ${y1} H${x0 + bl} Q${x0} ${y1} ${x0} ${y1 - bl} V${y0 + tl} Q${x0} ${y0} ${x0 + tl} ${y0}Z`;
+    };
     let s = treble.s + bass.s + line(gx, 40, gx, 218, 1.8, 0.9) + line(gx + gw, 40, gx + gw, 218, 1.8, 0.9);
     s += `<path d="M${gx - 6} 40 C${gx - 22} 70 ${gx - 6} 112 ${gx - 20} 129 C${gx - 6} 146 ${gx - 22} 188 ${gx - 6} 218" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`;
-    VOICES.forEach(([nm, lo, hi], i) => {
-      const x = gx + 175 + i * 130, a = place(lo), b = place(hi);
-      s += rect(x - 4, b.y + 8, 8, a.y - b.y - 16, tint(0, 0.4), 4) + wholeAt(a.st, x, a.p, lo) + wholeAt(b.st, x, b.p, hi);
-      s += text(x, 262, nm, { bold: true, size: 15 }) + text(x, 280, `${lo} to ${hi}`, { size: 13, op: 0.85 });
+    VOICES.forEach(([nm, lo, hi, flo, fhi], i) => {
+      const x = gx + 175 + i * 130, a = place(lo), b = place(hi), fa = place(flo), fb = place(fhi);
+      const fy0 = fb.y + 8, fy1 = fa.y - 8, y0 = fb.y < b.y ? b.y + 10 : fy0, y1 = fa.y > a.y ? a.y - 10 : fy1, hw = 4.5, t = 0.75;
+      s += `<path d="${rrect(x - hw, y0, x + hw, y1, 0, 0, fb.y < b.y ? 0 : 4, fa.y > a.y ? 0 : 4)}" fill="${tint(0, 0.45)}"/>`;
+      if (fb.y < b.y) s += `<path d="M${x - hw + t} ${y0} V${fy0 + 4} Q${x - hw + t} ${fy0 + t} ${x} ${fy0 + t} Q${x + hw - t} ${fy0 + t} ${x + hw - t} ${fy0 + 4} V${y0}" fill="none" stroke="currentColor" stroke-width="1.5"/>`;
+      if (fa.y > a.y) s += `<path d="M${x - hw + t} ${y1} V${fy1 - 4} Q${x - hw + t} ${fy1 - t} ${x} ${fy1 - t} Q${x + hw - t} ${fy1 - t} ${x + hw - t} ${fy1 - 4} V${y1}" fill="none" stroke="currentColor" stroke-width="1.5"/>`;
+      s += wholeAt(fa.st, x, fa.p, flo) + wholeAt(fb.st, x, fb.p, fhi);
+      s += text(x, 258, nm, { bold: true, size: 15 }) + text(x, 275, `${lo} to ${hi}`, { size: 13, op: 0.85 }) + text(x, 291, `full: ${flo} to ${fhi}`, { size: 11.5, op: 0.75 });
     });
     // The keyboard from E2 to A5, with one bar above it for each voice.
     const whites = []; for (let m = midiOf('E2'); m <= midiOf('A5'); m++) if (SEMI.includes(m % 12)) whites.push(m);
-    const kx = 20, kw = (W - 40) / whites.length, ktop = 430, keyX = m => kx + whites.indexOf(m) * kw;
-    VOICES.forEach(([nm, lo, hi], i) => {
-      const y = 312 + i * 28, x0 = keyX(midiOf(lo)), x1 = keyX(midiOf(hi)) + kw;
-      s += rect(x0, y, x1 - x0, 22, tint(0, 0.35), 6) + text(x0 + 8, y + 16, nm, { anchor: 'start', bold: true, size: 13 });
+    const kx = 20, kw = (W - 40) / whites.length, ktop = 432, keyX = m => kx + whites.indexOf(m) * kw;
+    VOICES.forEach(([nm, lo, hi, flo, fhi], i) => {
+      const y = 314 + i * 28, bh = 22, t = 0.75, x0 = keyX(midiOf(lo)), x1 = keyX(midiOf(hi)) + kw, fx0 = keyX(midiOf(flo)), fx1 = keyX(midiOf(fhi)) + kw;
+      s += `<path d="${rrect(x0, y, x1, y + bh, fx0 < x0 ? 0 : 6, fx1 > x1 ? 0 : 6, 0, 0)}" fill="${tint(0, 0.45)}"/>`;
+      if (fx0 < x0) s += `<path d="M${x0} ${y + t} H${fx0 + 6} Q${fx0 + t} ${y + t} ${fx0 + t} ${y + 6} V${y + bh - 6} Q${fx0 + t} ${y + bh - t} ${fx0 + 6} ${y + bh - t} H${x0}" fill="none" stroke="currentColor" stroke-width="1.5"/>`;
+      if (fx1 > x1) s += `<path d="M${x1} ${y + t} H${fx1 - 6} Q${fx1 - t} ${y + t} ${fx1 - t} ${y + 6} V${y + bh - 6} Q${fx1 - t} ${y + bh - t} ${fx1 - 6} ${y + bh - t} H${x1}" fill="none" stroke="currentColor" stroke-width="1.5"/>`;
+      s += text(x0 + 8, y + 16, nm, { anchor: 'start', bold: true, size: 13 });
     });
     whites.forEach((m, i) => {
       const x = kx + i * kw, c = m % 12 === 0;
@@ -148,8 +160,8 @@ var WS = globalThis.WS || (globalThis.WS = {});
       if (c) s += text(x + kw / 2, ktop + 120, 'C' + (m / 12 - 1), { size: 11, bold: true, fill: '#222' });
     });
     whites.forEach((m, i) => { if (i && !SEMI.includes((m - 1) % 12)) s += `<rect x="${kx + i * kw - kw * 0.3}" y="${ktop}" width="${kw * 0.6}" height="80" rx="2" fill="#222"/>`; });
-    s += text(W / 2, H - 12, 'Typical ranges for school choirs. C4 is middle C. Every voice is different, and changing voices often sit lower.', { size: 12.5, op: 0.85 });
-    return wrap(W, H, 'Typical choir voice ranges: soprano C4 to G5, alto G3 to C5, tenor C3 to G4, bass F2 to C4, on the grand staff and over a keyboard', s);
+    s += text(W / 2, H - 12, 'Solid: comfortable for most school singers. Outline: the full choral range. C4 is middle C.', { size: 12.5, op: 0.85 });
+    return wrap(W, H, 'Choir voice ranges (comfortable and full choral): soprano C4 to G5 (full C4 to A5), alto G3 to C5 (full F3 to D5), tenor C3 to G4 (full C3 to A4), bass F2 to C4 (full E2 to E4), on the grand staff and over a keyboard', s);
   }
 
   // ---------- 5. Staff paper: ten empty staves with wide spaces for young writers

@@ -17,18 +17,33 @@ export async function runFlow11Resources(browser, baseUrl) {
   assert.ok(fing >= 15, `expected a fingering chart card for every band instrument, got ${fing}`);
   assert.equal(await page.locator('[data-res-band="chart"] .res-thumb svg').count(), fing, 'every fingering card should have a thumbnail');
 
-  // Every group shows at least a few sheets with drawings.
-  for (const ens of ['choir', 'orchestra', 'everyone']) {
+  // Every group shows printables and charts, each with a drawing (a chart's drawing becomes its PNG once made).
+  for (const ens of ['band', 'choir', 'orchestra', 'everyone']) {
     await page.locator(`[data-res-ens="${ens}"]`).click();
-    const n = await page.locator('[data-res-sheet] .res-thumb svg').count();
-    assert.ok(n >= 4, `${ens} should show sheets with thumbnails, got ${n}`);
+    assert.equal(await page.locator('.res-kind-head h3').allInnerTexts().then(t => t.join('|')), 'Printables|Charts', `${ens} should show Printables then Charts`);
+    const p = await page.locator('[data-res-sheet] .res-thumb svg').count(), c = await page.locator('[data-res-chart] .res-thumb :is(svg, img)').count();
+    assert.ok(p >= 2, `${ens} should show printables with thumbnails, got ${p}`);
+    assert.ok(c >= 4, `${ens} should show charts with thumbnails, got ${c}`);
   }
 
-  // The sheets drawn in res-sheets.js show in their groups.
-  for (const [ens, names] of [['choir', ['vocalRanges']], ['orchestra', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers', 'fingerPatterns', 'bowingMarks']], ['everyone', ['practiceLog', 'staffPaper']]]) {
+  // The sheets drawn in res-sheets.js show in their groups, as printables or charts.
+  for (const [ens, kind, names] of [['choir', 'chart', ['vocalRanges']], ['orchestra', 'sheet', ['violinFingers', 'violaFingers', 'celloFingers', 'bassFingers']],
+    ['orchestra', 'chart', ['fingerPatterns', 'bowingMarks']], ['everyone', 'sheet', ['practiceLog', 'staffPaper']]]) {
     await page.locator(`[data-res-ens="${ens}"]`).click();
-    for (const n of names) assert.equal(await page.locator(`[data-res-sheet="${n}"] .res-thumb svg`).count(), 1, `${ens} should show ${n}`);
+    for (const n of names) assert.equal(await page.locator(`[data-res-${kind}="${n}"] .res-thumb`).count(), 1, `${ens} should show ${n} as a ${kind}`);
   }
+
+  // Charts turn into draggable PNG pictures; one opens with Copy / Save PNG / Print, and Save PNG downloads it.
+  await page.locator('[data-res-ens="everyone"]').click();
+  await page.locator('[data-res-chart="circleOfFifths"] .res-thumb img[draggable="true"]').waitFor({ timeout: 10000 });
+  await page.locator('[data-res-chart="circleOfFifths"]').click();
+  await page.locator('.res-print-overlay .res-big img').waitFor();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.res-print-overlay [data-rp="save"]').click()]);
+  assert.equal(dl.suggestedFilename(), 'Circle of fifths.png');
+  await page.locator('.res-print-overlay [data-rp="print"]').click();
+  await page.locator('.res-print-overlay .res-page .res-mark').waitFor();
+  assert.match(await page.locator('.res-print-overlay .res-mark').innerText(), /rehearsalmusic\.com/, 'printed pages carry the mark');
+  await page.keyboard.press('Escape');
 
   // A string chart prints like the others: its preview shows the drawing.
   await page.locator('[data-res-ens="orchestra"]').click();
@@ -46,9 +61,11 @@ export async function runFlow11Resources(browser, baseUrl) {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.res-print-overlay').count(), 0, 'Escape should close the sheet preview');
 
-  // Search finds a band chart from any group.
+  // Search finds a band chart and a picture chart from any group.
   await page.locator('[data-res-search]').fill('trumpet');
   assert.equal(await page.locator('[data-res-band="chart"][data-inst="trumpet"]').count(), 1, 'search should find the trumpet chart');
+  await page.locator('[data-res-search]').fill('voice');
+  assert.equal(await page.locator('[data-res-chart="vocalRanges"]').count(), 1, 'search should find the voice ranges chart');
   await page.locator('[data-res-search]').fill('');
 
   // A band chart opens Band Scales' print window; switching its tabs keeps it open, closing it removes the hidden helper.
