@@ -1,7 +1,7 @@
 'use strict';
 // Setup editor tabs, automation timeline, notes/print, events, library, tutorials, settings & updates (loaded after app.js).
 // ============================================================ EDITOR
-const TABS = [['classes', 'Classes'], ['planning', 'Planning'], ['homework', 'Homework'], ['settings', 'Settings']];
+const TABS = [['classes', 'Classes'], ['planning', 'Planning'], ['homework', 'Homework'], ['resources', 'Resources'], ['settings', 'Settings']];
 // "Planning" holds what used to be four tabs. The one you used last is remembered on this device.
 const PLAN_SUBS = [['schedule', 'Bell schedule'], ['routines', 'Daily routines'], ['notes', 'Notes & print'], ['events', 'Events']];
 let PLAN_SUB = (() => { try { const v = localStorage.getItem('rehearsal-plan-tab'); return PLAN_SUBS.some(s => s[0] === v) ? v : 'schedule'; } catch { return 'schedule'; } })();
@@ -36,12 +36,14 @@ function renderEditor() {
   $('#e-main').scrollTop = scroll;
   if (TAB === 'homework' && typeof window.HW_TEACHER?.mount === 'function') window.HW_TEACHER.mount($('#hw-teacher-root'));
   if (TAB === 'settings' && typeof window.HW_TEACHER?.mountSettingsCard === 'function') window.HW_TEACHER.mountSettingsCard($('#hw-settings-card'));
+  if (TAB === 'resources') window.RESOURCES?.mount($('#res-root'));
 }
 function tabHTML() {
   switch (TAB) {
     case 'classes': return classesTab();
     case 'homework': return typeof window.HW_TEACHER?.renderTab === 'function' ? window.HW_TEACHER.renderTab() : '<div class="card"><div class="empty">Online Homework could not load.</div></div>';
     case 'planning': return planningTab();
+    case 'resources': return window.RESOURCES?.renderTab() || '<div class="card"><div class="empty">Resources could not load.</div></div>';
     case 'library': return libraryTab();
     case 'tutorials': return helpTutorialsCard();
     case 'settings': return settingsTab();

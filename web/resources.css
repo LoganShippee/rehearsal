@@ -1,0 +1,31 @@
+/* Setup → Resources (resources.js): printable charts and reference sheets. */
+.res .res-search { margin-left: auto; width: 220px; }
+.res-sec { margin: 0 0 18px; }
+.res-sec-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.res-sec-head h3 { margin: 0; font-size: 14px; }
+.res-inst { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--e-muted); }
+.res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.res-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; text-align: left; padding: 8px; border: 1px solid var(--e-line); border-radius: var(--radius); background: var(--e-panel); cursor: pointer; }
+.res-card:hover { border-color: var(--e-accent); }
+.res-card:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+/* The thumbnail is a piece of paper, so it stays white with dark ink in dark mode too. */
+.res-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; margin-bottom: 4px; padding: 6px; overflow: hidden; background: #fff; color: #1d2330; border: 1px solid #e3e6ec; border-radius: 6px; }
+.res-thumb svg { display: block; width: 100%; height: 100%; }
+.res-name { font-weight: 600; font-size: 13px; }
+.res-meta { font-size: 12px; color: var(--e-muted); }
+
+/* The printed page: one, two or four copies, with dashed lines to cut along. */
+.res-print-overlay .res-pv-title { margin: 0; font-size: 17px; }
+.res-page { display: grid; height: 880px; grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+.res-per-2 { --rows: 2; }
+.res-per-4 { --rows: 2; --cols: 2; }
+.res-cell { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10pt; overflow: hidden; }
+.res-per-2 .res-cell + .res-cell { border-top: 1px dashed #888; }
+.res-per-4 .res-cell:nth-child(even) { border-left: 1px dashed #888; }
+.res-per-4 .res-cell:nth-child(n + 3) { border-top: 1px dashed #888; }
+/* Quarter pages: a smaller title and name line (ws-print.css loads later, so these need the .wsp-doc in front). */
+.wsp-doc .res-per-4 h1 { font-size: 13pt; }
+.wsp-doc .res-per-4 .wsp-name span { width: 1.3in; }
+.wsp-doc .res-per-4 .wsp-name span:last-child { width: 0.8in; }
+.res-fig { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; margin-top: 12pt; color: #000; }
+.res-fig svg { width: 100%; height: auto; max-height: 100%; }
