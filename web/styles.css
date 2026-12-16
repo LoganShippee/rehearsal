@@ -994,6 +994,8 @@ details.ev-cls label { display: flex; gap: 6px; align-items: center; font-size: 
 /* grading report: a small closable card in the corner, details hidden until opened */
 .gr-card { position: fixed; right: 16px; bottom: 16px; z-index: 9000; width: min(380px, calc(100vw - 32px)); max-height: 60vh; overflow: auto;
   background: #ffffff; color: #1d2330; border: 1px solid #d3d9e6; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 12px 14px 12px; font-size: 14px; line-height: 1.4; }
+/* docked beside (or under) the music by grDockCard, which sets left/top/width/max-height */
+.gr-card.docked { right: auto; bottom: auto; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
 .gr-card .gr-x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 16px; cursor: pointer; color: #555; }
 .gr-card .gr-head { padding-right: 22px; }
 .gr-card .gr-head b { font-size: 16px; }

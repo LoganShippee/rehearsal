@@ -61,6 +61,13 @@ r = grade(STEPS, { transpose: -0.3 }, KEY);
 check('written key: 30 cents flat overall is fine', r.pitchPct === 100 && !r.keyOff, sum(r));
 r = grade(STEPS, { transpose: 2 }, KEY);
 check('written key: two half steps high is wrong', r.pitchPct === 0 && r.keyOff === 2 && r.rhythmPct === 100, sum(r));
+// a 4th or 5th off is called by the octave actually sung (7 low is the same key as 5 high)
+[[-7, -7, 'a 5th low is "7 low", not "5 high"'], [7, 7, 'a 5th high is "7 high"'], [-5, -5, 'a 4th low is "5 low"'],
+ [5, 5, 'a 4th high is "5 high"'], [-19, -7, 'an octave down, then a 5th low, is "7 low"'],
+ [-17, -5, 'an octave down, then a 4th low, is "5 low"'], [-10, 2, 'an octave down, 2 high, is "2 high"']].forEach(([tr, want, name]) => {
+  r = grade(STEPS, { transpose: tr }, KEY);
+  check('written key: ' + name, r.keyOff === want && r.pitchPct === 0, sum(r));
+});
 r = grade(STEPS, { transpose: 2 });
 check('no starting tone: any key still fine', r.pitchPct === 100 && !r.keyOff && !r.keyRule, sum(r));
 

@@ -544,6 +544,14 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     // written key instead.
     const ownCls = cls;   // the key the singer actually used (for the card's "right in your own key" count)
     if (opts.writtenKey && raw.length && Math.abs(fold(cls)) > Math.max(0.5, spec.pitchSemitones)) { keyOff = Math.round(fold(cls)); cls = 0; }
+    // Which way to call it. By note names alone, 7 half steps low is the same key as 5 high (an octave
+    // down), so for a 4th or 5th off, the octave actually sung decides, measured from the starting tone
+    // the singer heard (or the octave below it, for voices singing treble an octave down).
+    if (Math.abs(keyOff) >= 5) {
+      const e0 = exp.find(e => e.midi != null), sung = ownCls + 12 * Math.round((med(raw) - ownCls) / 12);
+      const d = sung - (grCueMidi(e0.midi) - e0.midi), t = Math.round(d - 12 * Math.trunc(d / 12));
+      if (t && Math.abs(t) < 12) keyOff = t;
+    }
     const shift = cls + 12 * (raw.length ? med(raw.map(d => Math.round((d - cls) / 12))) : 0);
     // Singers often sink (or rise) slowly over an example. Each note is heard against where the last
     // few correct notes were, so slow drift isn't counted as wrong notes; it's reported once instead.
@@ -704,11 +712,69 @@ function grShowRecent(host = null) {
     };
   });
   document.body.appendChild(card);
+  grDockCard(card, host || GR.host);
   grBindCardEsc(card);
 }
 window.grShowRecent = grShowRecent;
 
-// hist: every attempt on this example so far (kept on the timeline, so a new example starts fresh)
+// The report sits beside the music it grades, never over it: the music box gives up room on its right
+// (or at its bottom, when the side would leave too little music) and redraws to fit. With no music box
+// on screen the card floats in the corner as before. Closing the card gives the room back.
+const GR_DOCK_W = 340, GR_DOCK_GAP = 12, GR_DOCK_MIN_MUSIC = 440;
+let grResizeQueued = false;
+function grQueueResize() {   // sight reading and score practice redraw to their new size on this event
+  if (grResizeQueued) return;
+  grResizeQueued = true;
+  requestAnimationFrame(() => { grResizeQueued = false; window.dispatchEvent(new Event('rehearsal-resize')); });
+}
+function grDockCard(card, host) {
+  const find = () => host?.isConnected ? (host.matches('.sr-staff, .sp-score') ? host : host.querySelector('.sr-staff, .sp-score')) : null;
+  let box = find();
+  if (!box || !box.getBoundingClientRect().width) return;
+  const r0 = box.getBoundingClientRect(), side = r0.width - GR_DOCK_W - GR_DOCK_GAP >= GR_DOCK_MIN_MUSIC;
+  card.classList.add('docked');
+  if (!side) {   // measure the card at the music's width to see how much room it needs below
+    Object.assign(card.style, { left: `${r0.left}px`, top: '0px', width: `${r0.width}px`, maxHeight: 'none' });
+  }
+  const below = side ? 0 : Math.min(card.scrollHeight, Math.max(160, r0.height * 0.5));
+  if (!side && r0.height - below < 160) { card.classList.remove('docked'); card.removeAttribute('style'); return; }
+  let saved = null, raf = 0;
+  const later = () => { if (!raf) raf = requestAnimationFrame(place); };
+  const ro = new ResizeObserver(later), mo = new MutationObserver(later);
+  const take = () => {   // make room on the (current) music box
+    saved = { el: box, r: box.style.marginRight, b: box.style.marginBottom };
+    ro.disconnect(); ro.observe(box);
+    const cs = getComputedStyle(box);
+    if (side) box.style.marginRight = `${(parseFloat(cs.marginRight) || 0) + GR_DOCK_W + GR_DOCK_GAP}px`;
+    else box.style.marginBottom = `${(parseFloat(cs.marginBottom) || 0) + below + GR_DOCK_GAP}px`;
+    grQueueResize();
+  };
+  const place = () => {
+    raf = 0;
+    if (!box.isConnected) {   // the music was rebuilt (same example, new box): make room on the new one
+      box = find();
+      if (!box) { card.remove(); return; }
+      take();
+    }
+    const r = box.getBoundingClientRect();
+    const top = side ? Math.max(8, r.top) : r.bottom + GR_DOCK_GAP;
+    const h = side ? Math.min(innerHeight - 8, r.bottom) - top : below;
+    Object.assign(card.style, side
+      ? { left: `${r.right + GR_DOCK_GAP}px`, top: `${top}px`, width: `${GR_DOCK_W}px`, maxHeight: `${Math.max(120, h)}px` }
+      : { left: `${r.left}px`, top: `${top}px`, width: `${r.width}px`, maxHeight: `${h}px` });
+  };
+  take(); place();
+  mo.observe(host, { childList: true, subtree: true });   // notices the music box being rebuilt
+  addEventListener('resize', later); addEventListener('scroll', later, true);
+  // every close path (×, Esc, Try again, a new report, a closed window) goes through card.remove()
+  card.remove = function () {
+    ro.disconnect(); mo.disconnect(); cancelAnimationFrame(raf);
+    removeEventListener('resize', later); removeEventListener('scroll', later, true);
+    if (saved?.el.isConnected) { saved.el.style.marginRight = saved.r; saved.el.style.marginBottom = saved.b; grQueueResize(); }
+    Element.prototype.remove.call(this);
+  };
+}
+
 // Bring a mark into view by scrolling only the music's own scroll box (the staff or score
 // scroller), never the page or a window that's partly off screen.
 function grRevealInScroller(el) {
@@ -724,6 +790,7 @@ function grRevealInScroller(el) {
   }
 }
 
+// hist: every attempt on this example so far (kept on the timeline, so a new example starts fresh)
 function grShowCard(res, gradePitch, hist = [], host = null, fromRecent = false) {
   document.getElementById('gr-card')?.remove();
   const card = document.createElement('div');
@@ -793,6 +860,7 @@ function grShowCard(res, gradePitch, hist = [], host = null, fromRecent = false)
     grListen(host, mv, lb);
   };
   document.body.appendChild(card);
+  grDockCard(card, host);
   grBindCardEsc(card);
 }
 
