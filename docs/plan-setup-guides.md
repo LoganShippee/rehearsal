@@ -1,6 +1,6 @@
 # Plan: setup guides (on hold)
 
-Status (2026-12-15): **saved, not being built yet.** The user said "not ready". Wait for their "go" before changing code.
+Status (2026-12-15): **Changes 1 and 2 are built** (commits fbb0c32 and 70369ea). Only "Later" is still waiting for the user's "go".
 
 ## Already shipped (commit 7141211)
 - The tour engine is `web/tour-guide.js`. It draws a coach card and an outline, moves on when the teacher does the step, follows popups and never blocks clicks.
