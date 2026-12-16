@@ -12,6 +12,11 @@
   const TOKEN_KEY = 'rehearsal-hw-teacher-token';
   const CACHE_KEY = 'rehearsal-hw-teacher-cache-v1';
   const PREVIEW_DRAFT_KEY = 'rehearsal-hw-preview-draft-v1';
+  // Practice with made-up students (the Homework tour). It lives only in this window (sessionStorage) under its own
+  // keys, so the teacher's real sign-in, server choice and offline gradebook copy are never touched or signed out.
+  const PRACTICE_KEY = 'rehearsal-hw-practice';
+  const PRACTICE_TOKEN_KEY = 'rehearsal-hw-practice-token';
+  const PRACTICE_CACHE_KEY = 'rehearsal-hw-practice-cache';
 
   const DAY_MS = 24 * 60 * 60 * 1000;
   const capsByBase = new Map();
@@ -117,7 +122,12 @@
   }
 
   // ---------- Config / Mode
+  function isPractice() {
+    try { return sessionStorage.getItem(PRACTICE_KEY) === '1'; } catch { return false; }
+  }
+
   function getApiBase() {
+    if (isPractice()) return '';
     try {
       if (typeof location !== 'undefined' && location.search) {
         const qs = new URLSearchParams(location.search);
@@ -163,6 +173,7 @@
   }
 
   function setApiBase(url) {
+    if (isPractice()) return '';   // the real server choice stays as it was until the teacher leaves practice
     const prevBase = getApiBase();
     const clean = normalizeServerUrl(url);
     try {
@@ -185,6 +196,7 @@
 
   function isOffline() {
     if (demo && demo.getDemoOffline()) return true;
+    if (isPractice()) return false;   // practice is all on this device, so it works with no internet
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     return false;
   }
@@ -290,6 +302,14 @@
 
   // ---------- Auth / Session (isolated from localStorage['rehearsal'] & IndexedDB 'rehearsal-files')
   function getToken() {
+    if (isPractice()) {
+      try { return sessionStorage.getItem(PRACTICE_TOKEN_KEY) || ''; } catch { return ''; }
+    }
+    return getAccountToken();
+  }
+
+  // The teacher's real sign-in, even while practicing (account backup and Scan & Fix use this).
+  function getAccountToken() {
     try {
       const sessTok = sessionStorage.getItem(TOKEN_KEY);
       if (sessTok) return sessTok;
@@ -302,6 +322,7 @@
   }
 
   function isEphemeral() {
+    if (isPractice()) return true;
     try {
       return !!sessionStorage.getItem(TOKEN_KEY);
     } catch {
@@ -315,6 +336,10 @@
         clearSession();
         return;
       }
+      if (isPractice()) {
+        sessionStorage.setItem(PRACTICE_TOKEN_KEY, token);
+        return;
+      }
       if (ephemeral) {
         sessionStorage.setItem(TOKEN_KEY, token);
         localStorage.removeItem(TOKEN_KEY);
@@ -326,6 +351,10 @@
   }
 
   function clearSession() {
+    if (isPractice()) {
+      try { sessionStorage.removeItem(PRACTICE_TOKEN_KEY); } catch { }
+      return;
+    }
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { }
     try { localStorage.removeItem(TOKEN_KEY); } catch { }
   }
@@ -344,9 +373,13 @@
     };
   }
 
+  // Practice keeps its own throwaway copy in this window, so the real offline gradebook copy is left alone.
+  function cacheStore() { return isPractice() ? sessionStorage : localStorage; }
+  function cacheKey() { return isPractice() ? PRACTICE_CACHE_KEY : CACHE_KEY; }
+
   function loadCache() {
     try {
-      const raw = localStorage.getItem(CACHE_KEY);
+      const raw = cacheStore().getItem(cacheKey());
       if (!raw) return emptyCache();
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return emptyCache();
@@ -368,17 +401,17 @@
   function saveCache(cache) {
     try {
       cache.updatedAt = Date.now();
-      localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+      cacheStore().setItem(cacheKey(), JSON.stringify(cache));
     } catch { }
   }
 
   function clearCache() {
-    try { localStorage.removeItem(CACHE_KEY); } catch { }
+    try { cacheStore().removeItem(cacheKey()); } catch { }
   }
 
   function getCacheInfo() {
     try {
-      const raw = localStorage.getItem(CACHE_KEY);
+      const raw = cacheStore().getItem(cacheKey());
       if (!raw) {
         return {
           hasCache: false,
@@ -674,6 +707,34 @@
     : null;
 
   // ---------- Public API Object
+  // ---------- Practice with made-up students
+  function practiceChanged() {
+    try { window.dispatchEvent(new Event('hw-practice-change')); } catch { }
+  }
+
+  // Starts fresh every time: a new made-up class, signed in as the practice teacher in this window only.
+  function enterPractice() {
+    if (!demo) return apiErr(501, 'DEMO_UNAVAILABLE', 'Practice is not available here.');
+    try { sessionStorage.setItem(PRACTICE_KEY, '1'); } catch { }
+    if (!isPractice()) return apiErr(500, 'NO_STORAGE', 'Practice could not start on this computer.');
+    clearCache();
+    setSession('demo_gtch_practice_' + Math.random().toString(36).slice(2, 12), true);
+    demo.resetDemoData();   // keeps the practice sign-in set just above
+    practiceChanged();
+    return { ok: true };
+  }
+
+  // Back to the teacher's real account exactly as it was (still signed in, same server).
+  function leavePractice() {
+    try {
+      sessionStorage.removeItem(PRACTICE_TOKEN_KEY);
+      sessionStorage.removeItem(PRACTICE_CACHE_KEY);
+      sessionStorage.removeItem(PRACTICE_KEY);
+    } catch { }
+    practiceChanged();
+    return { ok: true };
+  }
+
   const HW_TEACHER_API = {
     INTEGRITY_FLAG_INFO,
 
@@ -681,6 +742,9 @@
     getApiBase,
     setApiBase,
     isDemoMode,
+    isPractice,
+    enterPractice,
+    leavePractice,
     liveFetch,
     async getCapabilities(force = false) {
       const base = getApiBase();
@@ -716,6 +780,7 @@
 
     // Auth & Session
     getToken,
+    getAccountToken,
     isEphemeral,
     setSession,
     clearSession,

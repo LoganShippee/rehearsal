@@ -36,6 +36,7 @@ run_hw=0
 run_scan=0
 run_omr=0
 run_paste=0
+run_practice=0
 
 for f in $changed; do
   [[ -z "$f" ]] && continue
@@ -45,6 +46,7 @@ for f in $changed; do
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
     web/sight.js|tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
+    web/hw-teacher-api.js|web/hw-teacher-demo*.js|tests/hw-practice-test.js) run_practice=1 ;;
     web/score.js|tests/pickup-test.js) run_pickup=1 ;;
     web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
     web/curriculum.js|tests/curriculum-test.js) run_curriculum=1 ;;
@@ -72,6 +74,9 @@ if (( run_migrate )); then
 fi
 if (( run_paste )); then
   ran_any=1; echo "== setup-paste-test"; "$J" tests/setup-paste-test.js -- web/setup-paste.js setup-paste-test || exit 1
+fi
+if (( run_practice )); then
+  ran_any=1; echo "== hw-practice-test"; "$J" tests/hw-practice-test.js -- web/hw-teacher-demo-ws.js web/hw-teacher-demo.js web/hw-teacher-api.js hw-practice-test || exit 1
 fi
 if (( run_sight )); then
   ran_any=1; echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
