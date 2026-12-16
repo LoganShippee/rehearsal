@@ -947,32 +947,9 @@
   }
 
   // ---------- Print Stand Strip: the worksheet builder's print window ----------
-  // Lazy-loads ws-print.js + band-strip-print.js the first time the strip is opened.
-  let wsLoading = null;
-
-  function loadWorksheetPrint() {
-    if (window.WS?.print?.printWith && window.WS?.draw && window.BAND_STRIP_PRINT?.open) return Promise.resolve();
-    if (wsLoading) return wsLoading;
-    const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
-      const l = document.createElement('link');
-      l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no;
-      document.head.appendChild(l);
-    }));
-    const js = src => new Promise((ok, no) => {
-      const el = document.createElement('script');
-      el.src = src; el.onload = ok; el.onerror = no;
-      document.head.appendChild(el);
-    });
-    const scripts = [
-      ...(window.WS?.draw ? [] : ['ws-format.js', 'ws-marks.js', 'ws-render.js']),
-      ...(window.WS?.print?.printWith ? [] : ['ws-print.js']),
-      ...(window.BAND_STRIP_PRINT?.open ? [] : ['band-strip-print.js']),
-    ];
-    wsLoading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
-      .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
-      .catch(e => { wsLoading = null; throw e; });
-    return wsLoading;
-  }
+  // Lazy-loads ws-print.js + band-strip-print.js (and the staff drawing they use) the first time the strip is opened.
+  const loadWorksheetPrint = () => loadInOrder(['ws.css', 'ws-builder.css', 'ws-print.css',
+    'ws-format.js', 'ws-marks.js', 'ws-render.js', 'ws-print.js', 'band-strip-print.js']);
 
   function closeStripPrint(ctx) {
     if (window.BAND_STRIP_PRINT?.close) window.BAND_STRIP_PRINT.close(ctx);

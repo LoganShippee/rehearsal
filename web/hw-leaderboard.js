@@ -22,17 +22,8 @@
     const api = role === 'teacher' ? TEACHER_API() : STUDENT_API();
     return !!api?.isDemoMode?.();
   }
-  let demoReady = null;
-  function loadDemo() {
-    if (demoReady) return demoReady;
-    const add = src => new Promise(res => {
-      const s = document.createElement('script');
-      s.src = src; s.onload = s.onerror = () => res();
-      document.head.appendChild(s);
-    });
-    demoReady = add('hw-classroom-catalog.js').then(() => add('hw-demo-board.js'));
-    return demoReady;
-  }
+  // If a file can't load, the demo board just shows less (no catalog: an empty one); it never stops the call.
+  const loadDemo = () => loadOnce('hw-classroom-catalog.js').catch(() => {}).then(() => loadOnce('hw-demo-board.js')).catch(() => {});
   async function call(role, method, path, body) {
     try {
       if (inDemo(role)) {

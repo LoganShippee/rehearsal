@@ -32,24 +32,8 @@
   let query = '';
 
   // ---------- loading the diagrams and the worksheet printer (same files Band Scales and the Worksheet Builder use)
-  let loading = null;
-  function load() {
-    const W = window.WS || {};
-    if (W.DIAGRAMS && W.SHEETS && W.print?.printWith && window.RES_IMAGE && window.RES_WS) return Promise.resolve();
-    if (loading) return loading;
-    const css = href => (document.querySelector(`link[href="${href}"]`) ? Promise.resolve() : new Promise((ok, no) => {
-      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
-    }));
-    const js = src => new Promise((ok, no) => {
-      const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el);
-    });
-    const scripts = [...(W.glyph ? [] : ['notation-glyphs.js']), ...(W.DIAGRAMS ? [] : ['ws-diagrams.js']), ...(W.SHEETS ? [] : ['res-sheets.js']),
-      ...(W.print?.printWith ? [] : ['ws-print.js']), ...(window.RES_IMAGE ? [] : ['res-image.js']), ...(window.RES_WS ? [] : ['res-worksheets.js'])];
-    loading = Promise.all(['ws.css', 'ws-builder.css', 'ws-print.css'].map(css))
-      .then(() => scripts.reduce((p, f) => p.then(() => js(f)), Promise.resolve()))
-      .catch(e => { loading = null; throw e; });
-    return loading;
-  }
+  const load = () => loadInOrder(['ws.css', 'ws-builder.css', 'ws-print.css',
+    'notation-glyphs.js', 'ws-diagrams.js', 'res-sheets.js', 'ws-print.js', 'res-image.js', 'res-worksheets.js']);
 
   // ---------- cards
   const card = (attrs, thumb, name, meta) => `<button type="button" class="res-card" ${attrs}><span class="res-thumb">${thumb}</span>` +

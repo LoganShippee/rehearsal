@@ -5,13 +5,6 @@
    starting pitches and a gradual speed-up on each repeat. MuseScore files are converted once with the
    MuseScore installed on this Mac. */
 
-const SP_SCRIPTS = {};
-function spLoadScript(src) {
-  return (SP_SCRIPTS[src] ||= new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('could not load ' + src));
-    document.head.appendChild(s);
-  }));
-}
 const spIsScoreName = n => /\.(mxl|musicxml|xml|mscz|mscx)$/i.test(n || '');
 
 // ---------- reading the file
@@ -309,7 +302,7 @@ const SP_PIANO = { buffers: {}, loading: null };
 const SP_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const spNoteName = midi => { const m = Math.max(21, Math.min(108, midi)); return SP_NAMES[m % 12] + (Math.floor(m / 12) - 1); };
 async function spPianoReady(midis) {
-  await spLoadScript('vendor/piano.js');
+  await loadOnce('vendor/piano.js');
   const font = window.MIDI?.Soundfont?.acoustic_grand_piano; if (!font) throw new Error('piano sound missing');
   const c = ac();
   await Promise.all([...new Set(midis.map(spNoteName))].map(async n => {
@@ -2967,7 +2960,7 @@ function mountScore(host, st, onChange0, key) {
       if (!ctl.sc.measures.length) throw new Error('no measures found');
       await spLoadVocalRecs(ctl);
       status('Drawing the music…');
-      await spLoadScript('vendor/osmd.min.js');
+      await loadOnce('vendor/osmd.min.js');
       const O = window.opensheetmusicdisplay;
       ctl.osmd = new O.OpenSheetMusicDisplay($q('.sp-osmd'), { autoResize: false, backend: 'svg', drawTitle: false, drawSubtitle: false, drawComposer: false, drawLyricist: false, drawCredits: false, drawingParameters: 'compacttight', followCursor: false, renderSingleHorizontalStaffline: st.layout === 'h' });
       ctl.applyNums(); ctl.applySpacing();
@@ -3026,7 +3019,7 @@ async function spPrewarm() {
     const tabs = cls ? cls.resources.filter(r => r.score) : [];
     const ids = [...new Set([...tabs.map(r => r.score.fileId), S.settings.lastScore].filter(id => id && S.files[id]))];
     if (!ids.length) return;
-    await spLoadScript('vendor/osmd.min.js');
+    await loadOnce('vendor/osmd.min.js');
     for (const id of ids.slice(0, 4)) {
       const st = tabs.find(r => r.score.fileId === id)?.score || { fileId: id, name: S.files[id]?.name };
       if (/\.(mscz|mscx)$/i.test(S.files[id].name) && !(st.xmlId && S.files[st.xmlId])) continue;   // don't start a MuseScore conversion unasked

@@ -9,23 +9,9 @@
 (() => {
   const SCRIPTS = ['ws-format.js', 'ws-gens.js', 'ws-gens-rhythm.js', 'ws-gens-pitch.js', 'ws-gens-words.js', 'ws-marks.js', 'notation-glyphs.js', 'ws-diagrams.js', 'ws-grade.js', 'ws-render.js', 'ws-staff-edit.js','ws-print.js',
     'ws-library.js', 'ws-saved.js', 'ws-symbols.js', 'ws-suggest.js', 'ws-lessons.js', 'ws-starters.js', 'ws-builder.js', 'hw-worksheets-results.js'];
-  let loading = null;
-
-  function loadAssets() {
-    if (loading) return loading;
-    const add = href => new Promise((ok, no) => {
-      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = no; document.head.appendChild(l);
-    });
-    // The main app already loads ws-format/ws-marks/ws-render for other tools; loading one twice throws
-    // (its top-level consts already exist), so a script already on the page is skipped.
-    const script = src => document.querySelector(`script[src="${src}"]`) ? Promise.resolve() : new Promise((ok, no) => {
-      const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s);
-    });
-    // In order: each file uses the one before it.
-    loading = Promise.all([add('ws.css'), add('ws-builder.css'), add('ws-print.css'), add('ws-results.css')]).then(() => SCRIPTS.reduce((p, f) => p.then(() => script(f)), Promise.resolve()))
-      .catch(e => { loading = null; throw e; });
-    return loading;
-  }
+  // In order: each file uses the one before it. loadOnce skips one the main app already has (ws-format,
+  // ws-marks, ws-render).
+  const loadAssets = () => loadInOrder(['ws.css', 'ws-builder.css', 'ws-print.css', 'ws-results.css', ...SCRIPTS]);
 
   function overlay(inner, onClose) {
     document.getElementById('hwt-ws-modal')?.remove();

@@ -7,27 +7,15 @@
 // The ?v= numbers match what hw.html used to load, so the service worker's saved copies still apply.
 const HW_VEX_FILE = 'vendor/vexflow.js';
 const HW_NOTATION_FILES = [HW_VEX_FILE, 'sight.js?v=15', 'score.js?v=14'];
-const HW_LOADED = {};
-
-function hwLoadScript(src) {
-  return (HW_LOADED[src] ||= new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = false;
-    s.onload = () => resolve(true);
-    s.onerror = () => { delete HW_LOADED[src]; s.remove(); reject(new Error('Could not load ' + src)); };
-    document.head.appendChild(s);
-  }));
-}
 
 async function hwVexReady() {
   if (window.Vex) return true;
-  try { return await hwLoadScript(HW_VEX_FILE); } catch { return false; }
+  try { await loadOnce(HW_VEX_FILE); return true; } catch { return false; }
 }
 
 async function hwNotationReady() {
   try {
-    for (const f of HW_NOTATION_FILES) await hwLoadScript(f);   // in order: sight.js needs VexFlow, score.js needs sight.js
+    await loadInOrder(HW_NOTATION_FILES);   // in order: sight.js needs VexFlow, score.js needs sight.js
   } catch {
     return false;
   }

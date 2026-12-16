@@ -1166,18 +1166,10 @@ function hwShowAuthError(msg) {
   box.textContent = msg;
 }
 
+// false if Google can't be reached (a school filter, offline); the next try asks again.
 async function hwEnsureGsiLoaded() {
   if (window.google?.accounts?.id) return true;
-  if (hwEnsureGsiLoaded._p) return hwEnsureGsiLoaded._p;
-  hwEnsureGsiLoaded._p = new Promise(resolve => {
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.async = true;
-    s.onload = () => resolve(!!window.google?.accounts?.id);
-    s.onerror = () => resolve(false);
-    document.head.appendChild(s);
-  });
-  return hwEnsureGsiLoaded._p;
+  return loadOnce('https://accounts.google.com/gsi/client').then(() => !!window.google?.accounts?.id, () => false);
 }
 
 // The Google Web client ID comes from the homework server (set once there); a link or page can override it.

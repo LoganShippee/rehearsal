@@ -23,6 +23,7 @@ print('==== invariants-test');
 
 // 1. JS syntax check for every non-vendor script in web/
 const jsFiles = [
+  'web/load.js',
   'web/icons.js',
   'web/sight.js',
   'web/music.js',
@@ -399,6 +400,15 @@ check('Narrow window: side panel stacks above the stage',
     mainSwift.includes('windowDidChangeScreen') &&
     mainSwift.includes('windowDidChangeBackingProperties') &&
     mainSwift.includes('webViewWebContentProcessDidTerminate'));
+}
+
+// One way to load a file on first use: loadOnce / loadInOrder in web/load.js, which skips a file already on the
+// page (loading a script twice throws).
+{
+  const swFiles = ((read('web/sw.js') || '').match(/'[^'\/]+\.js'/g) || []).map(q => q.slice(1, -1));
+  check('sw.js lists load.js', swFiles.includes('load.js'));
+  const extra = swFiles.filter(f => f !== 'load.js' && f !== 'sw.js' && /createElement\(\s*['"]script['"]\s*\)/.test(read('web/' + f) || ''));
+  check('no script loaders outside web/load.js (use loadOnce / loadInOrder)', !extra.length, extra.join(', '));
 }
 
 print(`invariants: ${passed} passed, ${failures} failed`);

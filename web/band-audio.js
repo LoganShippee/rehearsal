@@ -51,7 +51,6 @@
   let localAC = null;
   let localOut = null;
   let playEpoch = 0;
-  const scriptPromises = {};
   const soundBuffers = {}; // gmName -> { noteName -> AudioBuffer }
   const decodingNotes = {}; // gmName|noteName -> Promise
   const periodicWaves = new WeakMap(); // AudioContext -> Map<key, PeriodicWave>
@@ -120,18 +119,8 @@
     return c.currentTime + Math.max(0.004, w);
   }
 
-  function loadScriptOnce(src) {
-    if (scriptPromises[src]) return scriptPromises[src];
-    scriptPromises[src] = new Promise((res, rej) => {
-      if (typeof document === 'undefined') { rej(new Error('no document')); return; }
-      const s = document.createElement('script');
-      s.src = src;
-      s.onload = () => res();
-      s.onerror = () => { delete scriptPromises[src]; rej(new Error('load failed: ' + src)); };
-      document.head.appendChild(s);
-    });
-    return scriptPromises[src];
-  }
+  // loadOnce (load.js) is on every page; the tests run this file without a page, so they get the synth.
+  const loadScriptOnce = src => (typeof loadOnce === 'function' ? loadOnce(src) : Promise.reject(new Error('no page')));
 
   async function ensureNoteBuffer(c, gmName, midi) {
     const font = window.MIDI && window.MIDI.Soundfont && window.MIDI.Soundfont[gmName];

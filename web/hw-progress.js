@@ -8,7 +8,6 @@
   const SAVE_DELAY_MS = 3000;
   const SYNC_TIMEOUT_MS = 4000;
   const timers = {};
-  let demoLoad = null;
 
   function readLocal(key) {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
@@ -17,16 +16,7 @@
     try { localStorage.setItem(key, JSON.stringify(obj)); } catch { }
   }
 
-  function loadDemo() {
-    if (window.HW_DEMO_PROGRESS) return Promise.resolve();
-    demoLoad ||= new Promise(res => {
-      const s = document.createElement('script');
-      s.src = 'hw-demo-progress.js';
-      s.onload = s.onerror = () => res();
-      document.head.appendChild(s);
-    });
-    return demoLoad;
-  }
+  const loadDemo = () => (window.HW_DEMO_PROGRESS ? Promise.resolve() : loadOnce('hw-demo-progress.js').catch(() => {}));
 
   // One call for both worlds: the live server, or the local-preview store. Returns the parsed reply or null.
   // `useToken` is the sign-in the progress was saved under, so a save that fires after a sign-out

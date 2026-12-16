@@ -28,21 +28,6 @@ function toast(msg, ms = 2600) {
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
   return t;
 }
-// Big parts few teachers open (PDF.js, Scan & fix) load the first time they're needed instead of at
-// every start, which keeps opening Rehearsal quick on school laptops. They're still in sw.js, so they
-// work offline. Files load in the order given (later ones may use earlier ones' globals).
-const LAZY_LOADS = {};
-function loadOnce(src) {
-  return LAZY_LOADS[src] ||= new Promise((res, rej) => {
-    const css = /\.css(\?|$)/.test(src);
-    const node = document.createElement(css ? 'link' : 'script');
-    if (css) { node.rel = 'stylesheet'; node.href = src; } else { node.src = src; node.async = false; }
-    node.onload = () => res();
-    node.onerror = () => { delete LAZY_LOADS[src]; node.remove(); rej(new Error(`Couldn't load ${src}`)); };
-    document.head.appendChild(node);
-  });
-}
-async function loadInOrder(srcs) { for (const s of srcs) await loadOnce(s); }
 function undoToast(msg, onUndo, ms = 4500) {
   const el = toast(msg, ms);
   const b = document.createElement('button');

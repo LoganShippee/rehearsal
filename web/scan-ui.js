@@ -1746,7 +1746,7 @@
       }
 
       try {
-        if (typeof spLoadScript === 'function') await spLoadScript('vendor/osmd.min.js');
+        await loadOnce('vendor/osmd.min.js');
         const O = window.opensheetmusicdisplay;
         if (!O || !O.OpenSheetMusicDisplay) {
           osmdHost.innerHTML = '<div class="sf-orig-empty" style="color:#333">Score renderer is not available.</div>';

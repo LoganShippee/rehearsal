@@ -3,7 +3,7 @@
    and pinch-zoom that stays sharp (pages are re-drawn at the zoomed resolution). Its own controls
    sit outside the zoomed area, so they never move when you zoom. ✏️ Annotate draws on the pages
    (pen, highlighter, eraser); the marks are kept with the file until erased or cleared. */
-// PDF.js loads the first time a PDF is shown (loadOnce in app.js), not when Rehearsal starts.
+// PDF.js loads the first time a PDF is shown (loadOnce in load.js), not when Rehearsal starts.
 function pdfjsReady() {
   const ready = () => {
     const lib = window.pdfjsLib;

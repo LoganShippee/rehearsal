@@ -86,6 +86,7 @@ Follow these rules on every feature and refactor (for both Antigravity and Claud
 - **Look for existing UI and content before building anything new (mandatory, every agent):** before writing a new button, popover, list, form, card, chart, icon, music symbol, wording or help text, search the repo for something that already does the job (`docs/ui-conventions.md`, `web/styles.css` / `web/ws.css` tokens and classes, `web/icons.js`, `web/ws-*.js` helpers, `web/notation-glyphs.js` for note heads, flags and rests, `web/ws-diagrams.js`, the staff renderer `WS.draw`, existing lesson and starter text). Reuse it as is, or repurpose it with a small change, so the app keeps one standard look. Only build new when nothing fits, and say in your summary what you searched and why nothing could be reused. If a new piece could serve other screens, put it in a shared file (like `notation-glyphs.js`) rather than inside one feature.
 - **Reuse shared primitives (no copy-paste across files):**
   - Reuse existing audio/click/pitch/solfege/latency helpers (`web/sight.js`, `web/music.js`, `web/grade.js`) instead of re-declaring them in games, `score.js`, or `tools.js`.
+  - Load scripts and style sheets on first use with `loadOnce(src)` / `loadInOrder([...])` from `web/load.js` (on every page that lazy-loads; it skips files already on the page). Never write another `createElement('script')` loader.
   - Share popover/modal lifecycle helpers, HTTP/API fetch+auth wrappers (`hw-*`, `scan-client.js`), and D1/R2 ownership helpers (`tools/hw-worker/src/`) instead of repeating boilerplate per endpoint or UI widget.
 - **CSS hygiene:** Use existing `:root` tokens (`--e-*`, `--bg`, `--text`, `--accent` — see `docs/ui-conventions.md`) rather than hardcoded hex colors that force manual dark-mode override blocks. Avoid `!important` and never inject large CSS-in-JS blocks from `.js` files.
 - **Keep demo & debug scaffolding off the hot path:** Local preview/demo backends (`?demo=1`) and live tuning/debug drawers belong in separate, lazy-loaded files rather than inline in production bundles.
@@ -108,7 +109,7 @@ Try the web version locally (browser mode: no token, so data goes to localStorag
 ## Architecture
 
 ### Web side (`web/`)
-Classic `<script>` files loaded in order by `index.html` (icons → vexflow → sight → music → grade → pdf.js → pdfview → app → score). They share globals; there are no modules. A function defined in a later file can be *called* from an earlier one at runtime, but not at load time. Third-party code is vendored in `web/vendor/` (VexFlow, OpenSheetMusicDisplay, PDF.js, piano samples) for offline use.
+Classic `<script>` files loaded in order by `index.html` (load → icons → vexflow → sight → music → grade → pdf.js → pdfview → app → score). They share globals; there are no modules. A function defined in a later file can be *called* from an earlier one at runtime, but not at load time. Third-party code is vendored in `web/vendor/` (VexFlow, OpenSheetMusicDisplay, PDF.js, piano samples) for offline use.
 
 - `app.js`: almost everything (data, schedule, Present screen, toolbar, windows, widgets, annotation, editor, actions). It's split into sections by `// ====… <name>` banner comments; grep the banners to navigate.
 - `sight.js`: sight-reading generator, VexFlow notation and playback.
