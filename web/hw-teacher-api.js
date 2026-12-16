@@ -790,8 +790,22 @@
       return res;
     },
 
+    // Rehearsal Test app only (it sets window.HW_AUTO_SIGNIN): sign in as the fake staging teacher with no typing.
+    // Only a DEV_MODE (staging) server returns devCode; the real server emails the code, so this can't sign in there.
+    // Signing out turns it off in that window (sessionStorage); a new window signs in again.
+    async autoSignIn() {
+      if (!window.HW_AUTO_SIGNIN || isDemoMode() || getToken()) return false;
+      try { if (sessionStorage.getItem('rehearsal-hw-auto-off')) return false; } catch { }
+      const email = 'staging.teacher@example.test';
+      const start = await liveFetch('/api/auth/teacher/email/start', { method: 'POST', auth: false, json: { email } }).catch(() => null);
+      if (!start?.ok || !start.devCode) return false;
+      const res = await this.emailVerify({ email, code: start.devCode, name: 'Staging Teacher' }).catch(() => null);
+      return !!(res?.ok && res.token);
+    },
+
     async logout() {
       if (isDemoMode()) return demo.logout();
+      try { if (window.HW_AUTO_SIGNIN) sessionStorage.setItem('rehearsal-hw-auto-off', '1'); } catch { }
       const res = await liveFetch('/api/auth/teacher/logout', { method: 'POST', json: {} }).catch(() => ({ ok: true }));
       clearSession();
       clearCache();

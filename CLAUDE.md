@@ -20,6 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - **What changed** (plain English),
    - **Tested vs. Not tested** (explicitly state what was actually run/checked vs. not checked — e.g., Windows, iPad, live mic, staging/prod), and
    - **3-step manual test** the user can run in the browser or Mac app (exact place/button to click, what "working" looks like, and what would mean it's broken).
+   - **Show new features in the Test app by default:** run `./build.sh --test` and point the manual test at the orange **Rehearsal Test** app (own data folder, staging homework server, signs in to Online Homework by itself as the fake staging teacher), not the real Rehearsal app or a bare browser tab, unless the change is website-only (`site/`) or the user asks otherwise.
 9. **Keep `README.md` scannable:** After each user-facing feature, update `README.md`'s "What's in it" section for someone reading it 3 months from now — **edit or tighten** the relevant bullet rather than bolting on long walls of text. Put operational/developer notes ("how to deploy, rotate secrets, or fix this in 3 months") in `CLAUDE.md` or `docs/`.
 
 ## What this is

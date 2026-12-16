@@ -13,7 +13,8 @@ Standing Rule 8 needs honest "Tested vs. Not tested" notes. This skill is how to
 | Music logic (grading, sight reading, scales) | `tests/quick.sh` (or the single `jsc` test, see CLAUDE.md) |
 | Any screen in `web/` | Browser check below |
 | Present screen, Annotate, ＋ Open, Homework, Resources, stand-alone pages | Also `npm --prefix tools/ui-tests test` (about 1.5 min) |
-| `native/` | `./build.sh`, then open `build/Rehearsal.app` |
+| `native/` | `./build.sh --test`, then open **Rehearsal Test** from /Applications |
+| Showing the user a new feature | Always `./build.sh --test` and the orange **Rehearsal Test** app (own data, staging homework, signs in by itself), never the real Rehearsal app |
 | `windows/` | Can't run here: say "Not tested on Windows" |
 | `tools/hw-worker/` | Local tests in `tests/run.sh`; live behavior only on staging (`tools/staging.sh`), never production |
 

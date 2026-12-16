@@ -417,6 +417,7 @@
     if (curTok && !api.isDemoMode() && /^(?:tok_)?demo_/i.test(curTok)) {
       api.clearSession();
     }
+    if (!api.getToken() && api.autoSignIn) await api.autoSignIn();
 
     if (!api.getToken()) {
       S_STATE.me = null;

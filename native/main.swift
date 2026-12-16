@@ -490,7 +490,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         guard let api = info["RehearsalApiBase"] as? String, api.hasPrefix("https://"),
               let site = info["RehearsalSiteBase"] as? String, site.hasPrefix("https://") else { return nil }
         let base = site.hasSuffix("/") ? site : site + "/"
-        let vals = ["HW_API_BASE": api, "HW_STUDENT_PORTAL_URL": base + "hw.html", "HW_OAUTH_PAGE_URL": base + "hw-oauth.html"]
+        // Only the Test app sets these keys, so it also signs in to the fake staging teacher by itself.
+        let vals: [String: Any] = ["HW_API_BASE": api, "HW_STUDENT_PORTAL_URL": base + "hw.html", "HW_OAUTH_PAGE_URL": base + "hw-oauth.html", "HW_AUTO_SIGNIN": true]
         guard let d = try? JSONSerialization.data(withJSONObject: vals), let json = String(data: d, encoding: .utf8) else { return nil }
         return "Object.assign(window, \(json));"
     }()
