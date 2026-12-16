@@ -462,7 +462,7 @@
       status = 'Backup is off.';
       buttons = `<button class="btn primary" data-hws="signin">Sign in to back up</button>${undoBtn}`;
     }
-    if (practicing()) { status = 'Backup is paused while you practice Homework with made-up students.'; buttons = ''; }
+    if (practicing()) { status = 'Backup is paused while you try the Homework demo.'; buttons = ''; }
     el.innerHTML = `<h2>Back up to my account <span class="small muted">(optional)</span></h2>
       <p class="desc">Sign in with Google or an email code and Rehearsal saves your classes, schedules and settings to your account, so you can restore them on a new computer. Library files (scores, PDFs, pictures) are not uploaded. You don't need an account to use Rehearsal, and the daily backups on this ${esc(typeof DEVICE !== 'undefined' ? DEVICE : 'computer')} keep running either way. Signing in here does not start the Online Homework trial.</p>
       <p class="small">${status}</p>${largeHint}

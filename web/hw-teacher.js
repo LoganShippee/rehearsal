@@ -913,7 +913,7 @@
       </div>
       <div class="hwt-auth-trial">Free for 30 days, no card needed. Then $5/month or $49/year.</div>
       ${!isDemo && api.enterPractice ? `<div class="hwt-auth-links">
-        <button type="button" class="hwt-linkbtn" data-hwt="practice-start" ${busyOff}>Try it first with made-up students</button>
+        <button type="button" class="hwt-linkbtn" data-hwt="practice-start" ${busyOff}>Try a demo with made-up students</button>
       </div>` : ''}
     `;
 
@@ -991,8 +991,8 @@
     const practice = !!api.isPractice?.();
     return `
       ${practice ? `<div class="hwt-banner info hwt-practice-bar">
-        <div><b>Practice mode.</b> These students are made up. Nothing you do here reaches your account or your real students.</div>
-        <button type="button" class="btn small" data-hwt="practice-leave">Leave practice</button>
+        <div><b>Demo mode.</b> These students are made up. Nothing you do here reaches your account or your real students.</div>
+        <button type="button" class="btn small" data-hwt="practice-leave">Leave demo</button>
       </div>` : ''}
       <div class="hwt-header">
         <div class="hwt-header-info">
@@ -4177,7 +4177,7 @@
     if (!api?.enterPractice) return false;
     stopOAuthHandoff(true);
     const r = on ? api.enterPractice() : api.leavePractice();
-    if (!r?.ok) { showToast(r?.error || 'Practice could not start.'); return false; }
+    if (!r?.ok) { showToast(r?.error || 'The demo could not start.'); return false; }
     forgetAccountData();
     S_STATE.selectedClassId = '';
     S_STATE.error = '';

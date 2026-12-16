@@ -714,9 +714,9 @@
 
   // Starts fresh every time: a new made-up class, signed in as the practice teacher in this window only.
   function enterPractice() {
-    if (!demo) return apiErr(501, 'DEMO_UNAVAILABLE', 'Practice is not available here.');
+    if (!demo) return apiErr(501, 'DEMO_UNAVAILABLE', 'The demo is not available here.');
     try { sessionStorage.setItem(PRACTICE_KEY, '1'); } catch { }
-    if (!isPractice()) return apiErr(500, 'NO_STORAGE', 'Practice could not start on this computer.');
+    if (!isPractice()) return apiErr(500, 'NO_STORAGE', 'The demo could not start on this computer.');
     clearCache();
     setSession('demo_gtch_practice_' + Math.random().toString(36).slice(2, 12), true);
     demo.resetDemoData();   // keeps the practice sign-in set just above

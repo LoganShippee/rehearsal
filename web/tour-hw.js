@@ -1,6 +1,6 @@
 'use strict';
-/* The Homework tour: practice with made-up students, one step at a time, using the real Homework screens.
-   Practice starts fresh each time and never touches the teacher's account (see enterPractice in hw-teacher-api.js).
+/* The Homework tour: a demo with made-up students, one step at a time, using the real Homework screens.
+   ("Demo mode" to teachers; "practice" in the code.) It starts fresh each time and never touches the teacher's account (see enterPractice in hw-teacher-api.js).
    Steps are shown by tour-guide.js. Start it with TOUR_HW.start() from anywhere. */
 (function () {
   const $1 = sel => document.querySelector(sel);
@@ -17,8 +17,8 @@
 
   const STEPS = [
     {
-      title: 'This is practice',
-      text: 'These students are made up, so try anything. Nothing you do here reaches your account or your real students. You can leave practice any time with the button up here.',
+      title: 'This is a demo',
+      text: 'These students are made up, so try anything. Nothing you do here reaches your account or your real students. You can leave the demo any time with the button up here.',
       open: () => showPage('assignments'),
       target: '.hwt-practice-bar',
     },
@@ -51,7 +51,7 @@
     },
     {
       title: 'You’re ready',
-      text: 'When you’re ready, leave practice and sign in to set up your real class. Nothing from practice is kept.',
+      text: 'When you’re ready, leave the demo and sign in to set up your real class. Nothing from the demo is kept.',
       buttons: [
         { label: 'Not now' },
         { label: 'Set up my real class', primary: true, run: () => HWT()?.leavePractice() },
