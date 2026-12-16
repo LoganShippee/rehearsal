@@ -45,6 +45,7 @@ There is no package manager, bundler or Node: the web code is plain browser Java
 ```bash
 ./build.sh                 # build build/Rehearsal.app (universal: compiles native/*.swift with swiftc, copies web/, stamps sw.js)
 ./build.sh --install       # build and copy into /Applications
+./build.sh --test          # build + install the orange "Rehearsal Test.app" from the working tree: own data folder (~/Library/Application Support/Rehearsal Test), port 47831, no updates, staging homework server
 tests/quick.sh             # fast smart loop (~1–2s): invariants, changed JS syntax, only tests for changed areas (skips OMR/Scan & Fix/worksheets unless touched), check-diff
 tests/run.sh               # full test suite (all JS syntax, invariants, grader, sight, worksheets, hw-worker, scan, OMR)
 tests/check-diff.sh        # audit every touched file/section and fail if a Protected Zone changed unapproved

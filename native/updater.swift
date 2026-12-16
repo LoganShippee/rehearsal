@@ -31,12 +31,16 @@ final class Updater {
     private let testBase: String? = ProcessInfo.processInfo.environment["REHEARSAL_UPDATE_TEST_BASE"].flatMap { $0.hasPrefix("http://localhost:") ? $0 : nil }
     private func downloadPrefix(_ repo: String) -> String { testBase ?? "https://github.com/\(repo)/releases/download/" }
 
+    /// ~/Library/Application Support/Rehearsal. A test build (./build.sh --test) names its own folder in
+    /// Info.plist (RehearsalDataFolder) so it never reads or writes the real app's data.
     let supportDir: URL = {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let newDir = appSupport.appendingPathComponent("Rehearsal", isDirectory: true)
+        let folder = (Bundle.main.infoDictionary?["RehearsalDataFolder"] as? String)
+            .flatMap { $0.isEmpty || $0.hasPrefix(".") || $0.contains("/") ? nil : $0 } ?? "Rehearsal"
+        let newDir = appSupport.appendingPathComponent(folder, isDirectory: true)
         let legacyDir = appSupport.appendingPathComponent("ClassPilot", isDirectory: true)
         let fm = FileManager.default
-        if !fm.fileExists(atPath: newDir.path), fm.fileExists(atPath: legacyDir.path) {
+        if folder == "Rehearsal", !fm.fileExists(atPath: newDir.path), fm.fileExists(atPath: legacyDir.path) {
             try? fm.moveItem(at: legacyDir, to: newDir)
         }
         return newDir

@@ -9,8 +9,7 @@ import ApplicationServices
 
 /// Small diagnostic log: ~/Library/Application Support/Rehearsal/debug.log
 func rehearsalLog(_ msg: String) {
-    let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Rehearsal/debug.log")
+    let url = Updater.shared.supportDir.appendingPathComponent("debug.log")
     let line = "\(Date()) \(msg)\n"
     if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
     else { try? line.write(to: url, atomically: true, encoding: .utf8) }

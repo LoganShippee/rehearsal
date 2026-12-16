@@ -1,19 +1,35 @@
 #!/bin/zsh
 # Builds "Rehearsal.app" into ./build. Usage: ./build.sh [--install]
+# ./build.sh --test builds and installs "Rehearsal Test.app" instead: an orange copy made from the files
+# on this Mac right now, for trying changes before a release. It runs next to the real app with its own
+# data folder, its own port, no auto-updates (they would swap in the live version) and the staging
+# homework server (fake data only), so it can never touch real classes or students.
 set -e
 cd "$(dirname "$0")"
-APP="build/Rehearsal.app"
+TEST=""; [[ " $* " == *" --test "* ]] && TEST=1
+NAME="Rehearsal"; BUNDLE_ID="local.rehearsal.app"; ICON="icon/AppIcon.icns"; EXTRA=""
+if [[ -n "$TEST" ]]; then
+  NAME="Rehearsal Test"; BUNDLE_ID="local.rehearsal.test"; ICON="icon/AppIcon-Test.icns"
+  COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- web native || echo "+edits")
+  EXTRA="<key>RehearsalDataFolder</key><string>Rehearsal Test</string>
+  <key>RehearsalPort</key><string>47831</string>
+  <key>RehearsalApiBase</key><string>https://rehearsal-hw-staging.logan-shippee.workers.dev</string>
+  <key>RehearsalSiteBase</key><string>https://rehearsal-staging.pages.dev/</string>
+  <key>NSHumanReadableCopyright</key><string>Test build of $COMMIT, $(date '+%b %-d %-I:%M %p')</string>"
+fi
+APP="build/$NAME.app"
 # version and update settings (release.sh raises the version; release/config names the GitHub repo)
 VERSION=$(cat release/VERSION)
 NATIVE=$(cat release/NATIVE)
 NATIVE_WIN=$(cat release/NATIVE_WIN 2>/dev/null || echo 1)
 REPO=""; source release/config
 PUBKEY=$(cat release/public-key.txt 2>/dev/null || true)
+[[ -n "$TEST" ]] && REPO=""   # no repository means the updater stays off
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 
-echo "Compiling Rehearsal $VERSION (native $NATIVE)…"
+echo "Compiling $NAME $VERSION (native $NATIVE)…"
 swiftc -parse-as-library -O -target arm64-apple-macos13.0 native/*.swift -o build/Rehearsal-arm64
 swiftc -parse-as-library -O -target x86_64-apple-macos13.0 native/*.swift -o build/Rehearsal-x86_64
 lipo -create build/Rehearsal-arm64 build/Rehearsal-x86_64 -output "$APP/Contents/MacOS/Rehearsal"
@@ -23,14 +39,14 @@ cp -R web/. "$APP/Contents/Resources/web/"
 find "$APP/Contents/Resources/web" -name .DS_Store -delete
 printf '{"version":"%s","native":%s,"nativeWin":%s}\n' "$VERSION" "$NATIVE" "$NATIVE_WIN" > "$APP/Contents/Resources/web/version.json"
 /usr/bin/python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(); assert "CACHE_VER = '\''dev'\''" in s; p.write_text(s.replace("CACHE_VER = '\''dev'\''", "CACHE_VER = '\''" + sys.argv[2] + "'\''", 1))' "$APP/Contents/Resources/web/sw.js" "$VERSION"
-[[ -f icon/AppIcon.icns ]] && cp icon/AppIcon.icns "$APP/Contents/Resources/"
+[[ -f "$ICON" ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Rehearsal</string>
-  <key>CFBundleDisplayName</key><string>Rehearsal</string>
+  <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>local.rehearsal.app</string>
   <key>CFBundleExecutable</key><string>Rehearsal</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -43,16 +59,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Rehearsal uses the microphone for the noise meter, the tuner and grading sight reading. Audio is never sent anywhere.</string>
+  $EXTRA
   <key>NSAppTransportSecurity</key><dict>
     <key>NSAllowsLocalNetworking</key><true/>
     <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
   </dict>
 </dict></plist>
 PLIST
+# the test copy gets its own ID so macOS treats it as a separate app (settings, permissions, website data)
+[[ -n "$TEST" ]] && plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP/Contents/Info.plist"
 
 # Ad-hoc sign with a requirement based on the bundle ID (not the build's hash), so macOS
 # Screen Recording / Accessibility permissions survive future rebuilds.
-codesign --force --deep -s - -r='designated => identifier "local.rehearsal.app"' "$APP" >/dev/null 2>&1 \
+codesign --force --deep -s - -r="designated => identifier \"$BUNDLE_ID\"" "$APP" >/dev/null 2>&1 \
   || codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 # With an Apple "Developer ID Application" certificate in the Keychain, sign for real instead
 # (hardened runtime + timestamp) so Macs open it without a warning once release.sh notarizes it.
@@ -64,8 +83,9 @@ if [[ -n "$MAC_SIGN_ID" && "$MAC_SIGN_ID" != "-" ]]; then
 fi
 echo "Built: $APP"
 
-if [[ "$1" == "--install" ]]; then
-  rm -rf "/Applications/Rehearsal.app"
+if [[ "$1" == "--install" || -n "$TEST" ]]; then
+  [[ -n "$TEST" ]] && osascript -e 'quit app "Rehearsal Test"' >/dev/null 2>&1 || true
+  rm -rf "/Applications/$NAME.app"
   cp -R "$APP" /Applications/
-  echo "Installed to /Applications/Rehearsal.app"
+  echo "Installed to /Applications/$NAME.app"
 fi

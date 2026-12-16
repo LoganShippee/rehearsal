@@ -447,7 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         // look for updates a few seconds after opening, then every 4 hours
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { up.check(manual: false) }
         Timer.scheduledTimer(withTimeInterval: 4 * 3600, repeats: true) { _ in up.check(manual: false) }
-        server.start(preferredPort: 47821) { [weak self] p in
+        server.start(preferredPort: Self.preferredPort) { [weak self] p in
             guard let self, self.port == 0 else { return }
             self.port = p
             if ProcessInfo.processInfo.environment["REHEARSAL_PRINT_URL"] != nil {
@@ -480,11 +480,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    // A test build (./build.sh --test) sets these in Info.plist; the real app has neither key.
+    // Its own port keeps it from taking 47821, which would move the real app to another address
+    // (and so lose that address's saved browser settings and homework sign-in).
+    static let preferredPort: UInt16 = UInt16((Bundle.main.infoDictionary?["RehearsalPort"] as? String) ?? "") ?? 47821
+    // Points Online Homework at another server (staging) before any page script runs.
+    static let homeworkServerScript: String? = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard let api = info["RehearsalApiBase"] as? String, api.hasPrefix("https://"),
+              let site = info["RehearsalSiteBase"] as? String, site.hasPrefix("https://") else { return nil }
+        let base = site.hasSuffix("/") ? site : site + "/"
+        let vals = ["HW_API_BASE": api, "HW_STUDENT_PORTAL_URL": base + "hw.html", "HW_OAUTH_PAGE_URL": base + "hw-oauth.html"]
+        guard let d = try? JSONSerialization.data(withJSONObject: vals), let json = String(data: d, encoding: .utf8) else { return nil }
+        return "Object.assign(window, \(json));"
+    }()
+
     @discardableResult
     func openWindow(view: String, title: String) -> NSWindow {
         let cfg = WKWebViewConfiguration()
         let ucc = WKUserContentController()
         ucc.add(WeakHandler(self), name: "native")
+        if let js = Self.homeworkServerScript {
+            ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         cfg.userContentController = ucc
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
@@ -644,8 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                    let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) {
                     dataUrl = "data:image/jpeg;base64," + jpg.base64EncodedString()
                 }
-                let logURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("Rehearsal/debug.log")
+                let logURL = Updater.shared.supportDir.appendingPathComponent("debug.log")
                 var logTail = ""
                 if let raw = try? String(contentsOf: logURL, encoding: .utf8) {
                     logTail = raw.split(separator: "\n").suffix(60).joined(separator: "\n")
@@ -690,8 +707,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
             // Always save a local backup copy in Application Support/Rehearsal/bug-reports/
             var savedPath = ""
-            if let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-                let dir = appSup.appendingPathComponent("Rehearsal/bug-reports", isDirectory: true)
+            do {
+                let dir = Updater.shared.supportDir.appendingPathComponent("bug-reports", isDirectory: true)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
                 let file = dir.appendingPathComponent("report-\(stamp).txt")
