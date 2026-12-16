@@ -128,7 +128,9 @@ function classesTab() {
   const cls = S.classes.find(c => c.id === SEL_CLASS);
   const list = `<div class="card setup-cls-sidebar"><div class="card-head"><h3>Classes</h3><span class="grow"></span><button class="btn small ic-btn" data-action="class-add">${IC('ico:plus')} Add</button></div>
     <div class="list">${S.classes.map(c => `<div class="list-item setup-cls-item ${c.id === SEL_CLASS ? 'on' : ''}" data-action="class-sel" data-id="${c.id}"><span class="swatch" style="background:${c.theme.bg}"></span><span class="grow setup-cls-info"><b>${esc(c.name)}</b>${c.subtitle ? `<span class="small muted">${esc(c.subtitle)}</span>` : ''}<span class="setup-meta-pill">${c.resources.length} ${c.resources.length === 1 ? 'tab' : 'tabs'} · ${c.agenda.length} ${c.agenda.length === 1 ? 'step' : 'steps'}</span></span></div>`).join('') || '<div class="empty">No classes yet.</div>'}</div></div>`;
-  if (!cls) return `<div class="split">${list}<div class="card"><div class="empty">Add a class to get started.</div></div></div>`;
+  if (!cls) return `<div class="split">${list}<div class="card"><div class="empty sp-start"><b>Add your classes</b>
+    <p>Paste your class list with times. Rehearsal makes the classes and your bell schedule together.</p>
+    <div class="row"><button class="btn primary" data-action="paste-open">Paste your class list</button><button class="btn" data-action="class-add">Add one class</button></div></div></div></div>`;
   const i = S.classes.indexOf(cls), base = `classes.${i}`, th = cls.theme;
   const students = cls.roster.length ? `${cls.roster.length} ${cls.roster.length === 1 ? 'name' : 'names'}` : 'None yet';
   const detail = `<div class="setup-cls-detail">

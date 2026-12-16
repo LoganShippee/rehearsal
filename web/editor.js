@@ -133,7 +133,7 @@ function scheduleTab() {
             <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" value="${p.end}"></td>
             <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
           }).join('')}</table>
-          <button class="btn small" style="margin-top:8px" data-action="per-add" data-k="${ti}">+ Period</button>
+          <div class="row" style="margin-top:8px;gap:6px"><button class="btn small" data-action="per-add" data-k="${ti}">+ Period</button><button class="btn small" data-action="paste-open" data-tpl="${esc(t.id)}">Paste classes &amp; times</button></div>
         </div>
       </details>`;
     }).join('')}
