@@ -76,20 +76,17 @@
   }
 
   // ---------- push (debounced, called from saveNow)
-  // Homework practice (made-up students) points the homework connection at this device, so backup waits until it ends.
-  const practicing = () => !!(api.isPractice && api.isPractice());
-
   function changed() {
     if (state !== 'ready') return;   // optional mode: only after the teacher turned backup on
     dirty = true;
-    if (restorePending || practicing()) return;
+    if (restorePending) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(push, PUSH_DELAY);
     setChip('saving');
   }
 
   async function push() {
-    if (state !== 'ready' || pushing || restorePending || practicing()) return;
+    if (state !== 'ready' || pushing || restorePending) return;
     const data = snapshot(); if (!data) return;
     const json = JSON.stringify(data);
     if (json === meta.hash) { dirty = false; setChip('saved'); return; }
@@ -443,7 +440,7 @@
   function paintCard() {
     if (!optional) return;
     const el = document.getElementById(CARD_ID); if (!el) return;
-    const signedInHere = !!(api.getAccountToken || api.getToken)();
+    const signedInHere = !!api.getToken();
     let status, buttons;
     const undoBtn = hasPreRestore() ? `<button class="btn" data-hws="undo-restore">Undo last restore</button>` : '';
     const largeHint = state === 'ready' && chipState === 'toolarge'
@@ -462,7 +459,6 @@
       status = 'Backup is off.';
       buttons = `<button class="btn primary" data-hws="signin">Sign in to back up</button>${undoBtn}`;
     }
-    if (practicing()) { status = 'Backup is paused while you try the Homework demo.'; buttons = ''; }
     el.innerHTML = `<h2>Back up to my account <span class="small muted">(optional)</span></h2>
       <p class="desc">Sign in with Google or an email code and Rehearsal saves your classes, schedules and settings to your account, so you can restore them on a new computer. Library files (scores, PDFs, pictures) are not uploaded. You don't need an account to use Rehearsal, and the daily backups on this ${esc(typeof DEVICE !== 'undefined' ? DEVICE : 'computer')} keep running either way. Signing in here does not start the Online Homework trial.</p>
       <p class="small">${status}</p>${largeHint}
@@ -551,24 +547,6 @@
     else { state = 'ready'; render(); setChip('offline'); }   // offline or a server hiccup: keep the sign-in and work from the copy on this device
   }
 
-  // Reopened mid-practice: wait until practice ends before checking the account. The web sign-in gate never waits
-  // for someone who isn't signed in for real.
-  let started = false;
-  function boot() {
-    if (started) return;
-    if (practicing()) {
-      if (gateOn && !api.getAccountToken()) api.leavePractice();
-      else { paintCard(); return; }
-    }
-    started = true;
-    start();
-  }
-  window.addEventListener('hw-practice-change', () => {
-    if (!started) { boot(); return; }
-    paintCard();
-    if (!practicing() && dirty) changed();   // changes made while practicing get backed up now
-  });
-
   window.HWSYNC = { changed, push, renderCard, hasPreRestore, undoLastRestore, active: true, get state() { return state; } };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

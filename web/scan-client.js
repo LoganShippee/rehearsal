@@ -54,9 +54,7 @@
   function getMemberAuth() {
     try {
       const tApi = typeof window !== 'undefined' ? window.HW_TEACHER_API : null;
-      // getAccountToken: the real sign-in, even while the teacher practices Homework with made-up students.
-      const tGet = tApi && (tApi.getAccountToken || tApi.getToken);
-      const tTok = typeof tGet === 'function' ? tGet() : '';
+      const tTok = tApi && typeof tApi.getToken === 'function' ? tApi.getToken() : '';
       if (tTok) return { token: String(tTok), role: 'teacher' };
     } catch { }
     try {

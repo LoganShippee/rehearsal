@@ -912,9 +912,6 @@
         <button type="button" class="btn ${googleSection ? '' : 'primary'} hwt-auth-wide" data-hwt="auth-send-code" ${busyOff}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
       </div>
       <div class="hwt-auth-trial">Free for 30 days, no card needed. Then $5/month or $49/year.</div>
-      ${!isDemo && api.enterPractice ? `<div class="hwt-auth-links">
-        <button type="button" class="hwt-linkbtn" data-hwt="practice-start" ${busyOff}>Try a demo with made-up students</button>
-      </div>` : ''}
     `;
 
     const step2 = `
@@ -988,12 +985,7 @@
     const cls = getSelectedClass();
     const codeAlert = cls && S_STATE.generatedCodes && S_STATE.generatedCodes.classId === cls.id ? S_STATE.generatedCodes : null;
 
-    const practice = !!api.isPractice?.();
     return `
-      ${practice ? `<div class="hwt-banner info hwt-practice-bar">
-        <div><b>Demo mode.</b> These students are made up. Nothing you do here reaches your account or your real students.</div>
-        <button type="button" class="btn small" data-hwt="practice-leave">Leave demo</button>
-      </div>` : ''}
       <div class="hwt-header">
         <div class="hwt-header-info">
           <div class="row" style="gap:8px">
@@ -1003,8 +995,8 @@
               </select>
             ` : `<h2 style="margin:0">Online Homework</h2>`}
             ${cls ? `<button type="button" class="hwt-pill hwt-trial-btn" data-hwt="project-big" title="Show class code large on screen" style="border-color:var(--e-line)">Code: <code style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;letter-spacing:0.05em">${escHtml(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
-            ${isDemo && !practice ? `<span class="hwt-pill info">Local preview</span>` : ''}
-            ${S_STATE.me.ephemeral && !practice ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
+            ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
+            ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
           </div>
         </div>
         <div class="hwt-header-actions">
@@ -3254,15 +3246,6 @@
       case 'logout':
         await doLogout();
         break;
-      case 'practice-start':
-        // The Homework tour starts practice itself and points out each step; without it, just open practice.
-        if (window.TOUR_HW) window.TOUR_HW.start();
-        else await setPractice(true);
-        break;
-      case 'practice-leave':
-        window.TOUR_GUIDE?.stop();
-        await setPractice(false);
-        break;
       case 'logout-all': {
         if (!confirm('Sign out of Online Homework on all your devices?')) break;
         const r = await api.logoutAll();
@@ -4143,13 +4126,6 @@
     const api = API();
     if (!api) return;
     await api.logout();
-    forgetAccountData();
-    renderAll();
-    showToast('Signed out of Online Homework.');
-  }
-
-  // Drops everything loaded for the account on screen (sign-out, or switching into or out of practice).
-  function forgetAccountData() {
     S_STATE.me = null;
     S_STATE.classes = [];
     S_STATE.students = [];
@@ -4168,22 +4144,8 @@
     S_STATE.panel = '';
     closeProjectModal();
     closeSubModal();
-  }
-
-  // Practice with made-up students: a fresh sample class each time, kept apart from the real account
-  // (see enterPractice in hw-teacher-api.js). Leaving puts the teacher back exactly as they were.
-  async function setPractice(on) {
-    const api = API();
-    if (!api?.enterPractice) return false;
-    stopOAuthHandoff(true);
-    const r = on ? api.enterPractice() : api.leavePractice();
-    if (!r?.ok) { showToast(r?.error || 'The demo could not start.'); return false; }
-    forgetAccountData();
-    S_STATE.selectedClassId = '';
-    S_STATE.error = '';
-    S_STATE.subTab = on ? 'assignments' : 'gradebook';
-    await loadSessionAndWorkspace(true);
-    return true;
+    renderAll();
+    showToast('Signed out of Online Homework.');
   }
 
   async function doCreateClass() {
@@ -4708,9 +4670,5 @@
     onAssignmentSaved,
     getStudents: () => S_STATE.students || [],
     openWorksheetStarter,
-    startPractice: () => setPractice(true),
-    leavePractice: () => setPractice(false),
-    isPractice: () => !!API()?.isPractice?.(),
-    isSignedIn: () => !!S_STATE.me,
   };
 })();
