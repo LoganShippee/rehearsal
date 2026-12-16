@@ -2,6 +2,8 @@
 
 Status (2026-12-15): **Changes 1 and 2 are built** (commits fbb0c32 and 70369ea). Only "Later" is still waiting for the user's "go".
 
+**Not released to teachers yet:** both guide buttons in Help & Tutorials show only in the orange Rehearsal Test app (it sets `window.HW_AUTO_SIGNIN`) or in a browser with `?guides=1`. To release them, remove the `guidesOn &&` checks in `helpTutorialsCard()` in `web/editor.js`. The Bell schedules **Paste classes & times** button and the removed outline glow do ship.
+
 ## Already shipped (commit 7141211)
 - The tour engine is `web/tour-guide.js`. It draws a coach card and an outline, moves on when the teacher does the step, follows popups and never blocks clicks.
 - The **Homework Setup Guide** is `web/tour-hw.js`, started from Help & Tutorials. It walks the teacher's real account through these steps:
