@@ -91,6 +91,7 @@ function actionFields(a, base, cls) {
 }
 
 // ---------- schedule
+const PER_ERR = '<div class="per-err">End time must be after start time (check AM/PM)</div>';
 function tplSummaryMeta(t) {
   const n = t.periods.length;
   const starts = t.periods.map(p => p.start).filter(Boolean).sort();
@@ -110,7 +111,7 @@ function scheduleTab() {
     <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
       <div class="week">${DAYS_SHORT.map((d, i) => `<label class="fld"><span>${d}</span><select data-bind="weekdays.${i}" data-rerender>${opts(S.weekdays[i], `<option value="">No school</option>`)}</select></label>`).join('')}</div></div>
     <div class="card"><h2>Next 2 weeks</h2><p class="desc">Preview of upcoming school days with special days applied.</p>
-      <div class="days14">${days.map(d => { const t = templateFor(d); return `<div class="day-cell ${dateKey(d) === dateKey(today) ? 'today' : ''}"><b>${DAYS_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</b>${t ? esc(t.name) : '<span class="muted">—</span>'}</div>`; }).join('')}</div></div>
+      <div class="days14">${days.map(d => { const t = templateFor(d); return `<div class="day-cell ${dateKey(d) === dateKey(today) ? 'today' : ''}"><b>${DAYS_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</b>${t ? `<span data-tpl-label="${esc(t.id)}">${esc(t.name)}</span>` : '<span class="muted">—</span>'}</div>`; }).join('')}</div></div>
   </div>
   <div class="card"><div class="card-head"><h2>Special days</h2><span class="grow"></span><button class="btn small" data-action="ov-add">+ Add date</button></div>
     <p class="desc">Early release, assemblies, holidays — swap in a different bell schedule (or no school) for one date.</p>
@@ -121,15 +122,15 @@ function scheduleTab() {
     ${S.templates.map((t, ti) => {
       const open = OPEN_TPLS.has(t.id) || (S.templates.length === 1 && !OPEN_TPLS.size);
       return `<details class="card setup-tpl-card" data-tpl-id="${esc(t.id)}" ${open ? 'open' : ''}>
-        <summary class="setup-tpl-sum"><span class="setup-tpl-name">${esc(t.name || 'Untitled schedule')}</span><span class="small muted">${esc(tplSummaryMeta(t))}</span><span class="grow"></span><span class="setup-tpl-hint small muted">Edit</span></summary>
+        <summary class="setup-tpl-sum"><span class="setup-tpl-name">${esc(t.name || 'Untitled schedule')}</span><span class="small muted setup-tpl-meta">${esc(tplSummaryMeta(t))}</span><span class="grow"></span><span class="setup-tpl-hint small muted">Edit</span></summary>
         <div class="setup-tpl-body">
           <div class="card-head"><input data-bind="templates.${ti}.name" value="${esc(t.name)}" style="font-weight:700;font-size:15px"><span class="grow"></span>
             <button class="btn small" data-action="tpl-dup" data-k="${ti}">Duplicate</button><button class="btn small danger" data-action="tpl-del" data-k="${ti}">Delete</button></div>
           <table class="tbl"><tr><th>Class</th><th style="width:150px">Starts</th><th style="width:150px">Ends</th><th style="width:30px"></th></tr>
           ${t.periods.map((p, pi) => {
             const bad = p.start && p.end && p.start >= p.end;
-            return `<tr class="${bad ? 'per-bad' : ''}"><td><select data-bind="templates.${ti}.periods.${pi}.classId">${S.classes.map(c => `<option value="${c.id}" ${p.classId === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>${bad ? '<div class="per-err">End time must be after start time (check AM/PM)</div>' : ''}</td>
-            <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" data-rerender value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" data-rerender value="${p.end}"></td>
+            return `<tr class="${bad ? 'per-bad' : ''}"><td><select data-bind="templates.${ti}.periods.${pi}.classId">${S.classes.map(c => `<option value="${c.id}" ${p.classId === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>${bad ? PER_ERR : ''}</td>
+            <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" value="${p.end}"></td>
             <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
           }).join('')}</table>
           <button class="btn small" style="margin-top:8px" data-action="per-add" data-k="${ti}">+ Period</button>
@@ -1318,6 +1319,29 @@ document.addEventListener('toggle', e => {
   if (!d || d.tagName !== 'DETAILS' || !d.dataset.tplId) return;
   if (d.open) OPEN_TPLS.add(d.dataset.tplId); else OPEN_TPLS.delete(d.dataset.tplId);
 }, true);
+// Bell schedule names and times update the page in place. Redrawing the whole editor here
+// took focus away from the next box the teacher clicked, so their first edit there was lost.
+function refreshTplCard(card) {
+  const t = S.templates.find(x => x.id === card.dataset.tplId); if (!t) return;
+  const name = t.name || 'Untitled schedule';
+  card.querySelector('.setup-tpl-name').textContent = name;
+  card.querySelector('.setup-tpl-meta').textContent = tplSummaryMeta(t);
+  const editor = card.closest('.editor') || document;
+  editor.querySelectorAll(`option[value="${CSS.escape(t.id)}"]`).forEach(o => { o.textContent = t.name; });
+  editor.querySelectorAll(`[data-tpl-label="${CSS.escape(t.id)}"]`).forEach(s => { s.textContent = t.name; });
+  card.querySelectorAll('tr').forEach((tr, i) => {
+    const p = t.periods[i - 1]; if (!p) return; // first row is the header
+    const bad = !!(p.start && p.end && p.start >= p.end);
+    tr.classList.toggle('per-bad', bad);
+    const err = tr.querySelector('.per-err');
+    if (bad && !err) tr.querySelector('td')?.insertAdjacentHTML('beforeend', PER_ERR);
+    else if (!bad && err) err.remove();
+  });
+}
+['input', 'change'].forEach(type => document.addEventListener(type, e => {
+  const el = e.target, card = el.closest?.('.setup-tpl-card');
+  if (card && el.dataset.bind) refreshTplCard(card);
+}));
 document.addEventListener('input', e => {
   if (!e.target.matches('[data-lib-search]')) return;
   LIB_SEARCH = e.target.value;

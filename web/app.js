@@ -3318,7 +3318,8 @@ const A = {
   'auto-del': el => { selClass().automations.splice(el.dataset.k, 1); save(); renderEditor(); },
   'test-sound': el => playSound(el.closest('.auto-row')?.querySelector('select[data-bind$=".sound"]')?.value || el.dataset.s),
   // schedule
-  'tpl-add': () => { S.templates.push({ id: uid(), name: 'New schedule', periods: [] }); save(); renderEditor(); },
+  'tpl-add': () => { const t = { id: uid(), name: 'New schedule', periods: [] }; S.templates.push(t); OPEN_TPLS.add(t.id); save(); renderEditor();
+    const name = document.querySelector(`.setup-tpl-card[data-tpl-id="${CSS.escape(t.id)}"] input[data-bind$=".name"]`); if (name) { name.focus(); name.select(); } },
   'tpl-dup': el => { const t = JSON.parse(JSON.stringify(S.templates[el.dataset.k])); t.id = uid(); t.name += ' (copy)'; t.periods.forEach(p => p.id = uid()); S.templates.push(t); save(); renderEditor(); },
   'tpl-del': el => { const t = S.templates[el.dataset.k]; if (!confirm(`Delete the “${t.name}” bell schedule?`)) return; const idx = +el.dataset.k, prevWeekdays = { ...S.weekdays }, prevOverrides = { ...S.overrides };
     S.templates.splice(idx, 1); for (const d in S.weekdays) if (S.weekdays[d] === t.id) S.weekdays[d] = ''; for (const k in S.overrides) if (S.overrides[k] === t.id) delete S.overrides[k]; save(); renderEditor();
