@@ -2,7 +2,6 @@
 /* The Homework Setup Guide, on the teacher's real account. Shown by tour-guide.js; start it with TOUR_HW.start().
    Part 1 gets a class ready (sign in, make a class, add students, how students sign in, first homework). Steps that are
    already done are passed over, and each moves on by itself once the teacher has done it.
-   Part 2 is a short look at each Homework page: the key buttons on busy pages, one line on quiet ones.
    The guide only reads the screen. Anything it creates comes from the teacher's own clicks. */
 (function () {
   const $1 = sel => document.querySelector(sel);
@@ -22,11 +21,10 @@
     else HWT()?.openHomeworkTab(sub);
   }
 
-  // Windows that can open over a page. While one is open the card points at it instead.
+  // Windows the Assign step can open (the picker, then a worksheet). While one is open the card points at it.
   const POPUPS = [
     { sel: '#hw-assign-drawer', panel: '.hwt-drawer' },
     { sel: '#hwt-ws-modal' },
-    { sel: '#hw-sub-modal' },
   ];
   function openPopup() {
     for (const p of POPUPS) {
@@ -35,31 +33,11 @@
     }
     return null;
   }
-  const popupText = p => p.sel === '#hw-sub-modal'
-    ? 'This is one student’s work. Listen, change the grade or leave a comment, then close it to carry on.'
-    : 'Close this window to carry on the tour. Nothing is saved until you press its save button.';
-
-  // A page card: points at the page's key part, or at a window the teacher opened from it.
-  // `empty` is what to say while that part isn't there yet (nothing assigned or turned in).
-  function pageStep(section, sub, title, text, target, empty) {
-    return {
-      section, page: true, skip: () => !hasClass(),
-      open: () => showPage(sub),
-      title,
-      text: () => {
-        const p = openPopup();
-        if (p) return popupText(p);
-        return empty && G().ready && !target() ? empty : text;
-      },
-      target: () => openPopup()?.el || target(),
-    };
-  }
 
   const loading = () => G().signedIn && !G().ready;
   const SETUP = 'Get your class ready';
 
   const STEPS = [
-    // ---------- Part 1: get your class ready
     {
       section: SETUP,
       title: 'Sign in',
@@ -127,48 +105,6 @@
       done: () => G().ready && hasHomework() && !openPopup(),
     },
 
-    // ---------- Part 2: a look at each page
-    pageStep('Gradebook', 'gradebook', 'What needs you',
-      'Work waiting for you. <b>Start grading</b> takes you through it one student at a time.',
-      () => inRoot('.hwgb-needs'),
-      'Once students turn in work, what is waiting for you shows here, with <b>Start grading</b> to go through it one student at a time.'),
-    pageStep('Gradebook', 'gradebook', 'The grade grid',
-      'One row per student, one column per assignment. Click any score to hear the work, change the grade or leave a comment. <b>Export</b> (top right) copies grades to your school gradebook.',
-      () => inRoot('#hwt-gb-table-wrap'),
-      'Once you assign homework, grades fill a grid here: one row per student, one column per assignment. <b>Export</b> copies them to your school gradebook.'),
-    pageStep('Assignments', 'assignments', 'Your assignments',
-      'Pick one to see who turned it in. <b>Open</b> plays a student’s work.',
-      () => inRoot('.hwt-asplit'),
-      'Your assignments will be listed here. Pick one to see who turned it in.'),
-    pageStep('Assignments', 'assignments', 'Share and preview',
-      '<b>⋯</b> has <b>Copy link</b> for Google Classroom and <b>Preview as Student</b>.',
-      () => inRoot('.hwt-adetail .hwt-more[open] .hwt-more-menu') || inRoot('.hwt-adetail .hwt-more-btn') || inRoot('.hwt-asplit .hwt-more-btn'),
-      'Each assignment’s <b>⋯</b> menu has <b>Copy link</b> for Google Classroom and <b>Preview as Student</b>.'),
-    pageStep('Worksheets', 'worksheets', 'Worksheets',
-      'Theory worksheets that grade themselves. Build one here, keep it for later, or share it with another teacher.',
-      () => inRoot('.hwt-ws-card')),
-    pageStep('Students', 'students', 'Add students',
-      'Type them in, or <b>Bulk Paste List</b> to paste your whole roster at once.',
-      () => inRoot('[data-hwt-input="stu-name"]')?.closest('.card')),
-    pageStep('Students', 'students', 'Sign-in codes',
-      '<b>Show codes</b> to see them. <b>Regenerate &amp; Print</b> (top right) makes slips to hand out. A locked student needs a <b>New code</b>.',
-      () => inRoot('[data-hwt-change="toggle-show-codes"]')?.closest('.row') || inRoot('[data-hwt-change="toggle-show-codes"]')?.closest('label')),
-    pageStep('Students', 'students', 'Test Student',
-      '<b>Open as student</b> to try your homework the way students see it. It never counts in grades.',
-      () => inRoot('.hwt-test-row')),
-    pageStep('Activity', 'activity', 'Activity',
-      'Who practiced, for how long and on what. <b>Not active yet</b> (further down) shows who hasn’t started. <b>Leaderboard</b> is the weekly board you can show students.',
-      () => inRoot('.hwa-wrap')),
-    pageStep('Class settings', 'setup', 'The Class Code',
-      '<b>Show on screen</b> for the class, or <b>Copy student link</b>. <b>Make new code</b> if it gets out.',
-      () => [inRoot('.hwt-joincode-card .hwt-joincode-big')?.closest('.row'), inRoot('.hwt-joincode-card [data-hwt="project-big"]')?.closest('.row')].filter(Boolean)),
-    pageStep('Class settings', 'setup', 'Signing in by picking a name',
-      'Students type the Class Code, then tap their name. Choose whether a new device waits for your OK.',
-      () => inRoot('[data-hwt-devices]')),
-    pageStep('Class settings', 'setup', 'Game hours',
-      'When the student games are open: any time, set times, or off.',
-      () => inRoot('.hwt-games-row')),
-
     // ---------- The end
     {
       title: 'You’re all set',
@@ -176,13 +112,7 @@
         : G().signedIn ? 'When you are ready, make a class on the Class settings page.'
           : 'When you are ready, sign in on the Homework tab and make a class.')
         + ' You can run this guide again any time from Help &amp; Tutorials.',
-      // A getter, so the worksheet guide shows up whenever it has loaded.
-      get buttons() {
-        return [
-          ...(window.TOUR_WS && hasClass() ? [{ label: 'Show me how to make a worksheet', run: () => window.TOUR_WS.start() }] : []),
-          { label: 'Done', primary: true },
-        ];
-      },
+      buttons: [{ label: 'Done', primary: true }],
     },
   ];
 

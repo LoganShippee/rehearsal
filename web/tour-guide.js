@@ -12,7 +12,7 @@
      watch(e, st)          sees every click on the page
      done(st)              true = this step's job is done: it moves on by itself, and is passed over when already true
      skip()                true = pass over this step (checked when arriving)
-     section, page         a name shown at the top ("Students · 2 of 3"); page: true adds "page 4 of 6" and Skip this page
+     section               a name shown at the top ("Get your class ready · 2 of 5")
      nextLabel             the Next button's word ("Skip" on a step that waits for the teacher)
      buttons               [{ label, primary, run }] in place of Back/Next (used on the last step) */
 (function () {
@@ -68,19 +68,14 @@
     paint();
   }
 
-  // Where this step sits: "Students · 2 of 3 · page 4 of 6", or "Step 3 of 9" when it has no section.
+  // Where this step sits: "Get your class ready · 2 of 5", or "Step 3 of 6" when it has no section.
   function label(step) {
     if (!step.section) {
       const plain = steps.filter(s => !s.section && !s.buttons);
       return plain.includes(step) ? `Step ${plain.indexOf(step) + 1} of ${plain.length}` : '';
     }
     const same = steps.filter(s => s.section === step.section);
-    let text = `${step.section}${same.length > 1 ? ` · ${same.indexOf(step) + 1} of ${same.length}` : ''}`;
-    if (step.page) {
-      const pages = [...new Set(steps.filter(s => s.page).map(s => s.section))];
-      text += ` · page ${pages.indexOf(step.section) + 1} of ${pages.length}`;
-    }
-    return text;
+    return `${step.section}${same.length > 1 ? ` · ${same.indexOf(step) + 1} of ${same.length}` : ''}`;
   }
 
   function content(step) {
@@ -102,7 +97,6 @@
       ? `<div class="tour-foot" style="justify-content:flex-end">${step.buttons.map((b, k) => `<button type="button" data-tg-btn="${k}" class="${b.primary ? 'primary' : ''}">${b.label}</button>`).join('')}</div>`
       : `<div class="tour-foot"><button type="button" data-tg="back" ${at === 0 ? 'disabled' : ''}>Back</button>
           ${step.section ? '<span style="margin:0 auto"></span>' : `<div class="tour-dots">${steps.map((_, k) => `<i class="${k === at ? 'on' : ''}"></i>`).join('')}</div>`}
-          ${step.page ? '<button type="button" data-tg="skip-page">Skip this page</button>' : ''}
           <button type="button" class="primary" data-tg="next">${step.nextLabel || (last ? 'Done' : 'Next')}</button></div>`;
     card.innerHTML = `<div class="tour-top"><span>${label(step)}</span><button type="button" data-tg="close">Close</button></div>
       <h3>${t}</h3><p>${x}</p>${n ? `<p class="small">${n}</p>` : ''}${foot}`;
@@ -111,10 +105,6 @@
       if (b.dataset.tg === 'close') stop();
       else if (b.dataset.tg === 'back') go(at - 1, -1);
       else if (b.dataset.tg === 'next') go(at + 1);
-      else if (b.dataset.tg === 'skip-page') {
-        let i = at; while (i < steps.length && steps[i].section === step.section) i++;
-        go(i);
-      }
       else if (b.dataset.tgBtn != null) { const run = step.buttons[+b.dataset.tgBtn]?.run; stop(); if (run) run(); }
     });
     sig = t + x + n;
