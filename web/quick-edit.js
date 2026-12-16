@@ -72,7 +72,7 @@ const DBL_EDIT = [
 ];
 let dblDone = null; // finishes the text being edited, so only one is ever open
 document.addEventListener('dblclick', e => {
-  if (VIEW !== 'present' || P.editMode) return;
+  if (VIEW !== 'present' || P.editMode || e.target.closest('button')) return;   // e.g. a fast double-click on a row's ×
   let d, hit;
   for (const x of DBL_EDIT) if ((hit = e.target.closest(x.sel))) { d = x; break; }
   if (d) editInPlace(d, hit);
@@ -119,6 +119,21 @@ A['ag-add-here'] = () => {
   span.setAttribute('data-ph', 'New step');
   editInPlace(DBL_EDIT[0], li, (kept, t) => { if (!kept || !t) drop(); });
   if (!span.classList.contains('ag-live')) drop();   // editing didn't start
+};
+// × on a side-panel agenda row: remove that step, with Undo in case it was a slip mid-class.
+// If ‹ › set the step by hand, keep pointing at the same step after the list shrinks.
+A['ag-del-here'] = el => {
+  const c = ieClass(); if (!c) return;
+  dblDone?.(true);
+  const a = c.cls.agenda, k = +el.dataset.i, [st] = a.splice(k, 1); if (!st) return;
+  const ov = P.agendaOverride, had = c.key in ov, was = ov[c.key];
+  if (had && was > k) ov[c.key] = was - 1;
+  save(); P.sideKey = ''; tick();
+  undoToast('Step removed.', () => {
+    a.splice(Math.min(k, a.length), 0, st);
+    if (had) ov[c.key] = was;
+    save(); P.sideKey = ''; tick();
+  });
 };
 // ---------- commit edits
 document.addEventListener('focusout', e => {

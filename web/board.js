@@ -585,7 +585,7 @@ function setSideShown(cls, id, on) {
 }
 function sideCardsHTML(ctx, step, evs, pubNote) {
   const cls = ctx.cls;
-  const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}</li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
+  const agenda = cls.agenda.length ? `<ol class="agenda">${cls.agenda.map((a, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><span class="n">${i + 1}</span><span>${esc(a.text)}</span>${a.min ? `<span class="m">${a.min}m</span>` : ''}<button class="ag-x ag-row-x" data-action="ag-del-here" data-i="${i}" title="Remove step" aria-label="Remove step">${IC('ico:close')}</button></li>`).join('')}</ol>` : '<div style="opacity:.7">No agenda yet.</div>';
   const editBtn = `<button class="side-edit-btn" data-action="edit-mode" title="Edit this class: name, agenda, announcements, notes and period times">Edit</button>`;
   const agendaNav = cls.agenda.length ? `<div class="ag-nav mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></div>` : '';
   const agendaAdd = `<div class="ag-hover-add"><button class="ag-add-btn" data-action="ag-add-here" title="Add a step" aria-label="Add a step">${IC('ico:plus')}</button></div>`;

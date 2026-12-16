@@ -112,6 +112,14 @@
 .ag-hover-add .ag-add-btn:hover,
 .ag-hover-add .ag-add-btn:focus-visible { opacity: 1; background: color-mix(in srgb, var(--text) 12%, transparent); border-color: color-mix(in srgb, var(--text) 42%, transparent); }
 @media (hover: none) { .ag-hover-add .ag-add-btn { opacity: .65; pointer-events: auto; } }
+/* × on each side-panel agenda row: its slot is always there, so the minutes never jump when it fades in */
+.agenda li .ag-row-x { flex: none; width: 1.4em; height: 1.4em; min-width: 0; min-height: 0; padding: 0; margin-right: -.25em; display: inline-flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .15s ease, background .15s ease; }
+.agenda li .ag-row-x .ico { width: .8em; height: .8em; }
+.agenda li:not(:has(.m)) .ag-row-x { margin-left: auto; }
+.agenda li:hover .ag-row-x,
+.agenda li .ag-row-x:focus-visible { opacity: .6; pointer-events: auto; }
+.agenda li .ag-row-x:hover { opacity: 1; }
+@media (hover: none) { .agenda li .ag-row-x { opacity: .45; pointer-events: auto; } }
 /* Condensed calm Edit menu card in the side panel */
 .p-side .ie-card { padding: 11px 12px; font-size: 13.5px; line-height: 1.35; }
 .p-side .ie-card h4 { margin: 0 0 8px; gap: 8px; align-items: center; }
