@@ -16,7 +16,8 @@ swiftc -parse-as-library -O -target x86_64-apple-macos13.0 tools/monitor/Monitor
 lipo -create build/RehearsalMonitor-arm64 build/RehearsalMonitor-x86_64 -output "$APP/Contents/MacOS/Rehearsal Monitor"
 rm build/RehearsalMonitor-arm64 build/RehearsalMonitor-x86_64
 
-[[ -f icon/AppIcon.icns ]] && cp icon/AppIcon.icns "$APP/Contents/Resources/"
+# green copy of the Rehearsal icon (icon/fromimage.swift, hue -120) so it stands apart in the Dock
+cp icon/AppIcon-Monitor.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

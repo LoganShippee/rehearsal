@@ -1,9 +1,22 @@
 // Makes a macOS app iconset from a full-bleed square artwork: the artwork clipped to a rounded
 // square (824 of 1024, Apple's grid) with a soft drop shadow, at every size iconutil needs.
-// usage: swift macicon.swift <square.png> <out.iconset>
+// usage: swift fromimage.swift <square.png> <out.iconset> [hue shift in degrees]
+// The optional hue shift makes a recolored copy, so side apps can be told apart from Rehearsal
+// in the Dock: +130 is the orange Rehearsal Test, -120 the green Rehearsal Monitor.
 import Cocoa
+import CoreImage
 
-let src = NSImage(contentsOfFile: CommandLine.arguments[1])!
+func load(_ path: String, hue: Double) -> NSImage {
+    let img = NSImage(contentsOfFile: path)!
+    guard hue != 0, let ci = CIImage(contentsOf: URL(fileURLWithPath: path)),
+          let f = CIFilter(name: "CIHueAdjust") else { return img }
+    f.setValue(ci, forKey: kCIInputImageKey)
+    f.setValue(hue * .pi / 180, forKey: kCIInputAngleKey)
+    let rep = NSBitmapImageRep(ciImage: f.outputImage!)
+    let out = NSImage(size: img.size); out.addRepresentation(rep)
+    return out
+}
+let src = load(CommandLine.arguments[1], hue: CommandLine.arguments.count > 3 ? Double(CommandLine.arguments[3]) ?? 0 : 0)
 let out = CommandLine.arguments[2]
 try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
