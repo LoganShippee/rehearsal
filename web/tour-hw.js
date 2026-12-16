@@ -70,4 +70,6 @@
   }
 
   window.TOUR_HW = { start, STEPS };
+  // Help & Tutorials button: works signed in or not (the sign-in page has its own link).
+  if (typeof A !== 'undefined') A['hw-demo'] = () => { start(); };
 })();

@@ -1090,6 +1090,7 @@ function helpTutorialsCard() {
       <span class="grow"></span>
       <button class="btn small" data-action="whats-new">${IC('ico:book')} What's New</button>
       <button class="btn small primary" data-action="tour-replay">${IC('ico:play')} Full Tour</button>
+      ${window.TOUR_HW ? `<button class="btn small" data-action="hw-demo" title="Try Online Homework with made-up students">Homework Demo</button>` : ''}
       <button class="btn small" data-action="bug-report">${IC('ico:warn')} Report a Bug</button>
     </div>
     <p class="desc">Pick a feature below for quick notes, or click <b>Show me</b> to open it on the Present screen and walk through the controls.</p>
