@@ -91,5 +91,5 @@
     setTimeout(() => startTour(null, true), 350);
   }
 
-  window.FIRST_RUN = { open };
+  window.FIRST_RUN = { open, PROGRAMS };   // PROGRAMS: also the choices in the Classroom Setup Guide
 })();

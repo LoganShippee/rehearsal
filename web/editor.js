@@ -118,7 +118,7 @@ function scheduleTab() {
     ${ovs.length ? `<table class="tbl"><tr><th>Date</th><th>Schedule</th><th></th></tr>${ovs.map(([k, v]) => `<tr><td><input type="date" value="${esc(k)}" data-action-change="ov-date" data-old="${esc(k)}"> <span class="small muted">${longDate(parseKey(k))}</span></td><td><select data-bind="overrides.${k}" data-rerender>${opts(v, `<option value="none" ${v === 'none' ? 'selected' : ''}>No school</option>`)}</select></td><td style="width:30px"><button class="iconbtn" data-action="ov-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`).join('')}</table>` : '<div class="empty">No special days.</div>'}
   </div>
   <div class="setup-tpl-list">
-    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
+    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="paste-open">Paste classes &amp; times</button><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
     ${S.templates.map((t, ti) => {
       const open = OPEN_TPLS.has(t.id) || (S.templates.length === 1 && !OPEN_TPLS.size);
       return `<details class="card setup-tpl-card" data-tpl-id="${esc(t.id)}" ${open ? 'open' : ''}>
@@ -1090,6 +1090,7 @@ function helpTutorialsCard() {
       <span class="grow"></span>
       <button class="btn small" data-action="whats-new">${IC('ico:book')} What's New</button>
       <button class="btn small primary" data-action="tour-replay">${IC('ico:play')} Full Tour</button>
+      ${window.TOUR_SETUP ? `<button class="btn small" data-action="setup-guide" title="Set up your classes, bell times, look, tabs and plan, step by step">Classroom Setup Guide</button>` : ''}
       ${window.TOUR_HW ? `<button class="btn small" data-action="hw-guide" title="Set up a class for Online Homework, step by step">Homework Setup Guide</button>` : ''}
       <button class="btn small" data-action="bug-report">${IC('ico:warn')} Report a Bug</button>
     </div>

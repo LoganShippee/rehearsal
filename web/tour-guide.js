@@ -14,7 +14,8 @@
      skip()                true = pass over this step (checked when arriving)
      section               a name shown at the top ("Get your class ready · 2 of 5")
      nextLabel             the Next button's word ("Skip" on a step that waits for the teacher)
-     buttons               [{ label, primary, run }] in place of Back/Next (used on the last step) */
+     buttons               [{ label, primary, run, next }] in place of Back/Next: they end the guide, or with
+                           next: true carry on to the next step (choices like "What do you teach?") */
 (function () {
   let steps = [], at = -1, st = {}, timer = 0, card = null, ring = null, onEnd = null, sig = '', scrolledTo = null;
 
@@ -94,7 +95,7 @@
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', t.replace(/<[^>]+>/g, ''));
     const foot = step.buttons
-      ? `<div class="tour-foot" style="justify-content:flex-end">${step.buttons.map((b, k) => `<button type="button" data-tg-btn="${k}" class="${b.primary ? 'primary' : ''}">${b.label}</button>`).join('')}</div>`
+      ? `<div class="tour-foot" style="justify-content:flex-end;flex-wrap:wrap">${step.buttons.map((b, k) => `<button type="button" data-tg-btn="${k}" class="${b.primary ? 'primary' : ''}">${b.label}</button>`).join('')}</div>`
       : `<div class="tour-foot"><button type="button" data-tg="back" ${at === 0 ? 'disabled' : ''}>Back</button>
           ${step.section ? '<span style="margin:0 auto"></span>' : `<div class="tour-dots">${steps.map((_, k) => `<i class="${k === at ? 'on' : ''}"></i>`).join('')}</div>`}
           <button type="button" class="primary" data-tg="next">${step.nextLabel || (last ? 'Done' : 'Next')}</button></div>`;
@@ -105,7 +106,11 @@
       if (b.dataset.tg === 'close') stop();
       else if (b.dataset.tg === 'back') go(at - 1, -1);
       else if (b.dataset.tg === 'next') go(at + 1);
-      else if (b.dataset.tgBtn != null) { const run = step.buttons[+b.dataset.tgBtn]?.run; stop(); if (run) run(); }
+      else if (b.dataset.tgBtn != null) {
+        const btn = step.buttons[+b.dataset.tgBtn] || {};
+        if (btn.next) { if (btn.run) btn.run(); go(at + 1); }
+        else { stop(); if (btn.run) btn.run(); }
+      }
     });
     sig = t + x + n;
     document.body.appendChild(card);
