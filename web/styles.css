@@ -2281,7 +2281,6 @@ canvas.aud-wave { width: 100%; height: 112px; display: block; cursor: pointer; t
 .tour-ring {
   position: fixed; z-index: 9501; border-radius: 11px; pointer-events: none;
   border: 3px solid #f59e0b;
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, .28), 0 0 22px rgba(245, 158, 11, .5);
   transition: left .18s, top .18s, width .18s, height .18s;
 }
 .tour-card {

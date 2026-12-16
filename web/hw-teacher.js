@@ -4670,5 +4670,7 @@
     onAssignmentSaved,
     getStudents: () => S_STATE.students || [],
     openWorksheetStarter,
+    // For the Homework Setup Guide (tour-hw.js), which only reads it: signed in, loaded, and the class lists.
+    guideState: () => ({ signedIn: !!(API()?.getToken?.() && S_STATE.me?.teacher), ready: S_STATE.initialized && !S_STATE.loading, S: S_STATE }),
   };
 })();
