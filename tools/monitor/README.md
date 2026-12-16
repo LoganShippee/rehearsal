@@ -18,6 +18,12 @@ What it shows about people:
 - **Students:** counts only, never names, emails or codes.
 - **Beta codes:** label plus the last 4 characters, never the full code.
 
+Usage cards (live only, all counts, queries in `analytics.py`):
+- **Last 30 days:** bar charts per day (by this Mac's clock) of students who practiced, work turned in, and teacher sign-ups. Test students are left out. Hover a bar for its number.
+- **Teacher sign-up funnel:** of all teachers who signed up, how many made a class, added students, assigned something, got work turned in, and were active in the last 30 days.
+- **Website visits:** visits per day (UTC days), where they came from (promo links like YouTube or Instagram), and the top pages. "/other" is older rows from before unknown addresses got a 404, mostly scanner bots.
+- **Student tool use:** for each student tool over 30 days: students, classes, opens, minutes (capped at 60 per student per day) and guest sessions.
+
 Device type comes from the browser's user agent. The Mac app reports itself as Safari and the Windows app as Edge, so it shows Mac or Windows, not app vs browser. iPads usually show as Mac too, because iPad Safari sends a Mac user agent.
 
 Teacher and student sessions are deleted about 5 weeks after the last visit, so "Last active: Over 5 weeks ago" and "Students not signed in for 5+ weeks (or never)" can't be more exact than that.

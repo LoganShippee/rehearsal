@@ -131,6 +131,17 @@
   td.wrap { white-space: normal; min-width: 180px; overflow-wrap: anywhere; }
   .totals { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
   .totals strong { font-size: 20px; }
+  .chart { margin: 4px 0 14px; }
+  .chart h3 { display: flex; justify-content: space-between; gap: 8px; }
+  .chart svg { display: block; width: 100%; height: 90px; }
+  .chart rect.b { fill: var(--accent); }
+  .chart rect.hit { fill: transparent; }
+  .chart g:hover rect.b { opacity: 0.7; }
+  .chart line { stroke: var(--line); stroke-width: 1; }
+  .chart .ends { display: flex; justify-content: space-between; font-size: 12px; }
+  .funnel-row { margin-bottom: 8px; }
+  .funnel-row .top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+  .funnel-row .bar { margin: 3px 0 0; }
   @media (max-width: 480px) {
     h1 { font-size: 20px; }
     main { padding: 0 16px 24px; }
@@ -161,6 +172,30 @@
   <section class="card" id="card-beta">
     <h2>Beta codes</h2>
     <div class="body" id="beta"></div>
+  </section>
+
+  <section class="card wide" id="card-trends">
+    <h2>Last 30 days (live)</h2>
+    <p class="muted note">Per day, by this Mac's clock. Test students are left out. Hover a bar for its number.</p>
+    <div class="body" id="trends"></div>
+  </section>
+
+  <section class="card" id="card-funnel">
+    <h2>Teacher sign-up funnel</h2>
+    <p class="muted note">All time: how far teachers get after signing up.</p>
+    <div class="body" id="funnel"></div>
+  </section>
+
+  <section class="card" id="card-visits">
+    <h2>Website visits (30 days)</h2>
+    <p class="muted note">Counted on the server, no tracking script. Days are UTC.</p>
+    <div class="body" id="visits"></div>
+  </section>
+
+  <section class="card wide" id="card-tools">
+    <h2>Student tool use (30 days)</h2>
+    <p class="muted note">Counts only. Minutes are capped at 60 per student per day.</p>
+    <div class="body" id="tools"></div>
   </section>
 
   <section class="card wide" id="card-teachers">
@@ -504,9 +539,140 @@
     box.appendChild(statTiles(usageItems(db)));
   }
 
+  // ---------- analytics cards ----------
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+
+  function dayText(iso) {
+    var p = String(iso || "").split("-");
+    return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : iso;
+  }
+
+  // One series of daily bars; the hover title on each day gives its exact number.
+  // peakOnly: for daily head counts, where adding days up would count the same person twice.
+  function barChart(title, days, values, unit, peakOnly) {
+    var box = el("div", "chart");
+    var total = values.reduce(function (a, b) { return a + b; }, 0);
+    var h = el("h3", "");
+    h.appendChild(el("span", "", title));
+    h.appendChild(el("span", "muted", peakOnly ? "busiest day " + num(Math.max.apply(null, values.concat([0])))
+      : num(total) + " total"));
+    box.appendChild(h);
+    var W = 600, H = 90, n = values.length || 1, step = W / n, gap = 2;
+    var max = Math.max.apply(null, values.concat([1]));
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img",
+      "aria-label": title + ": " + num(total) + " in " + n + " days" });
+    svg.appendChild(svgEl("line", { x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5 }));
+    values.forEach(function (v, i) {
+      var g = svgEl("g", {});
+      var t = svgEl("title", {}); t.textContent = dayText(days[i]) + ": " + num(v) + " " + unit; g.appendChild(t);
+      g.appendChild(svgEl("rect", { "class": "hit", x: i * step, y: 0, width: step, height: H }));
+      var bh = v > 0 ? Math.max(2, (v / max) * (H - 4)) : 0;
+      g.appendChild(svgEl("rect", { "class": "b", x: i * step + gap / 2, y: H - bh, width: Math.max(1, step - gap), height: bh, rx: 2 }));
+      svg.appendChild(g);
+    });
+    box.appendChild(svg);
+    var ends = el("div", "ends muted");
+    ends.appendChild(el("span", "", dayText(days[0])));
+    ends.appendChild(el("span", "", "Today"));
+    box.appendChild(ends);
+    return box;
+  }
+
+  function renderTrends(d) {
+    var box = $("trends");
+    box.replaceChildren();
+    var t = (d.analytics || {}).trends || {};
+    if (t.error) { errorLine(box, "Could not load trends", t.error); return; }
+    var cols = el("div", "cols");
+    cols.appendChild(barChart("Students who practiced", t.days || [], t.students || [], "students", true));
+    cols.appendChild(barChart("Work turned in (recordings + worksheets)", t.days || [], t.turnedIn || [], "turned in"));
+    cols.appendChild(barChart("Teacher sign-ups", t.days || [], t.signups || [], "sign-ups"));
+    box.appendChild(cols);
+  }
+
+  function renderFunnel(d) {
+    var box = $("funnel");
+    box.replaceChildren();
+    var f = (d.analytics || {}).funnel || {};
+    if (f.error) { errorLine(box, "Could not load the funnel", f.error); return; }
+    var dl = (d.downloads || {}).totals;
+    var reach = [];
+    if (typeof f.visits_total === "number") reach.push(num(f.visits_total) + " website visits" + (f.visits_since ? " since " + dayText(f.visits_since) : ""));
+    if (dl) reach.push(num((dl.mac || 0) + (dl.windows || 0)) + " app downloads");
+    if (reach.length) box.appendChild(el("p", "muted", reach.join(" · ")));
+    var steps = [
+      ["Signed up", f.signed_up], ["Made a class", f.made_class], ["Added students", f.added_students],
+      ["Assigned homework or a worksheet", f.assigned], ["Got work turned in", f.got_work],
+      ["Active in the last 30 days", f.active_30d]
+    ];
+    var top = Math.max(1, f.signed_up || 0);
+    steps.forEach(function (s) {
+      var row = el("div", "funnel-row");
+      var line = el("div", "top");
+      line.appendChild(el("span", "", s[0]));
+      var pct = Math.round(((s[1] || 0) / top) * 100);
+      line.appendChild(el("span", "", num(s[1]) + (s === steps[0] ? "" : " (" + pct + "%)")));
+      row.appendChild(line);
+      var track = el("div", "bar"), fill = el("div", "");
+      fill.style.width = Math.min(100, pct) + "%";
+      track.appendChild(fill); row.appendChild(track);
+      box.appendChild(row);
+    });
+  }
+
+  var SOURCE_NAMES = { "": "Direct or search", yt: "YouTube", tiktok: "TikTok", ig: "Instagram", fb: "Facebook", reddit: "Reddit" };
+
+  function renderVisits(d) {
+    var box = $("visits");
+    box.replaceChildren();
+    var v = (d.analytics || {}).visits || {};
+    if (v.error) { errorLine(box, "Could not load visits", v.error); return; }
+    box.appendChild(barChart("Visits per day", v.days || [], v.perDay || [], "visits"));
+    if (!v.total) { box.appendChild(el("p", "muted", "No visits counted in the last 30 days.")); return; }
+    box.appendChild(dataTable(v.sources || [], [
+      ["Came from", function (r) { return SOURCE_NAMES[r.name] || r.name; }],
+      ["Visits", function (r) { return num(r.n); }, true]
+    ]));
+    box.appendChild(dataTable(v.pages || [], [
+      ["Page", function (r) { return r.name === "/" ? "/ (home)" : (r.name === "/other" ? "/other (older rows, mostly bots)" : r.name); }],
+      ["Visits", function (r) { return num(r.n); }, true]
+    ]));
+  }
+
+  var TOOL_NAMES = {
+    assignment: "Homework recordings", worksheet: "Worksheets", sight_reading: "Sight reading",
+    band_scales: "Band scales", vocab_games: "Vocab games", rhythm_rush: "Rhythm Rush",
+    solfege_rocket: "Solfege Rocket", practice_track: "Practice tracks"
+  };
+
+  function renderTools(d) {
+    var box = $("tools");
+    box.replaceChildren();
+    var t = (d.analytics || {}).tools || {};
+    if (t.error) { errorLine(box, "Could not load tool use", t.error); return; }
+    var rows = t.tools || [];
+    if (!rows.length) { box.appendChild(el("p", "muted", "No student activity in the last 30 days.")); return; }
+    box.appendChild(dataTable(rows, [
+      ["Tool", function (r) { return TOOL_NAMES[r.tool] || r.tool; }],
+      ["Students", function (r) { return num(r.students); }, true],
+      ["Classes", function (r) { return num(r.classes); }, true],
+      ["Opens", function (r) { return num(r.opens); }, true],
+      ["Minutes", function (r) { return num(Math.round((r.seconds || 0) / 60)); }, true],
+      ["Minutes per student", function (r) { return r.students ? num(Math.round((r.seconds || 0) / 60 / r.students)) : "–"; }, true],
+      ["Guest sessions", function (r) { return num(r.guest_sessions); }, true]
+    ]));
+  }
+
   // Each card draws on its own, so a mistake in one card can't blank the rest.
   var CARDS = [
     ["status", renderStatus], ["usage", renderUsage], ["beta", renderBeta],
+    ["trends", renderTrends], ["funnel", renderFunnel], ["visits", renderVisits], ["tools", renderTools],
     ["teachers", renderTeachers], ["betacodes", renderBetaCodes], ["downloads", renderDownloads],
     ["cloudflare", renderCloudflare], ["staging", renderStaging]
   ];
@@ -593,7 +759,7 @@
   };
 
   // Starting message in every card until the first load finishes.
-  ["status", "usage", "beta", "teachers", "betacodes", "downloads", "cloudflare", "staging"].forEach(function (id) {
+  ["status", "usage", "beta", "trends", "funnel", "visits", "tools", "teachers", "betacodes", "downloads", "cloudflare", "staging"].forEach(function (id) {
     $(id).appendChild(el("p", "muted", "Loading…"));
   });
 

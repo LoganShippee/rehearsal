@@ -24,6 +24,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import analytics
+
 HOST = "127.0.0.1"
 PORT = 8790
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
@@ -485,6 +487,10 @@ def gather():
         "betacodes.live": (safe, beta_codes_section, LIVE_DB, []),
         "downloads": (safe, downloads_section),
         "cloudflare": (safe, cloudflare_section, bool(staging_api)),
+        "trends": (safe, analytics.trends_section, run_query, LIVE_DB, []),
+        "visits": (safe, analytics.visits_section, run_query, LIVE_DB, []),
+        "funnel": (safe, analytics.funnel_section, run_query, LIVE_DB, []),
+        "tools": (safe, analytics.tools_section, run_query, LIVE_DB, []),
     }
     if staging_api:
         jobs["health.staging"] = (safe, health_for, staging_api)
@@ -499,7 +505,7 @@ def gather():
     not_set = {"configured": False}
     wrangler_needs_login = any(
         "Cloudflare sign-in" in str((res.get(k) or {}).get("error", ""))
-        for k in ("db.live", "teachers.live", "betacodes.live", "db.staging")
+        for k in ("db.live", "teachers.live", "betacodes.live", "db.staging", "trends", "visits", "funnel", "tools")
     )
     return {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
@@ -511,6 +517,7 @@ def gather():
         "betaCodes": res["betacodes.live"],
         "downloads": res["downloads"],
         "cloudflare": res["cloudflare"],
+        "analytics": {k: res[k] for k in ("trends", "visits", "funnel", "tools")},
     }
 
 
