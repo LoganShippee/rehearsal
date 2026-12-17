@@ -435,3 +435,19 @@ ALTER TABLE students ADD COLUMN sort_order INTEGER;
 
 -- 0018: worksheet results and the leaderboard read worksheet_submissions by class (same as migrations/0018_worksheet_submissions_class_index.sql)
 CREATE INDEX IF NOT EXISTS idx_worksheet_submissions_class ON worksheet_submissions(class_id, submitted_at DESC);
+
+-- 0020: gradebook marks: Excused, Absent or a typed-in score per student per assignment or worksheet (same as migrations/0020_grade_marks.sql)
+CREATE TABLE IF NOT EXISTS grade_marks (
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL CHECK (item_kind IN ('rec', 'ws')),
+  mark TEXT NOT NULL CHECK (mark IN ('excused', 'absent', 'score')),
+  score_pct INTEGER CHECK (score_pct IS NULL OR (score_pct >= 0 AND score_pct <= 100)),
+  note TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (student_id, item_id),
+  CHECK ((mark = 'score') = (score_pct IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_grade_marks_class ON grade_marks(class_id);
+CREATE INDEX IF NOT EXISTS idx_grade_marks_item ON grade_marks(item_id);

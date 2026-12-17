@@ -11,6 +11,7 @@ import {
 import { requireTeacherOrStudent } from './auth.js';
 import { assertClassTeacherWritable, assertTeacherWritable } from './billing.js';
 import { worksheetGradebook } from './worksheets.js';
+import { averageOf, classMarks, csvScore, markCell } from './marks.js';
 import { PRACTICE_JSON_SQL, practiceGoalOf } from './assignments.js';
 
 const VALID_NOTE_STATUSES = new Set(['ok', 'timing', 'pitch', 'wrong', 'missed']);
@@ -675,16 +676,14 @@ export async function handleGetGradebook(request, env, auth, classId) {
 
   // Theory worksheets sit in the same gradebook: their own columns, scored by the try the teacher picked.
   const wsg = await worksheetGradebook(env, classId);
+  const marks = await classMarks(env, classId);
 
   const now = nowMs(env);
   const studentRows = students.map(st => {
     const cells = {};
-    let scoreSum = 0;
-    let scoreCount = 0;
 
     for (const w of wsg.columns) {
       const c = wsg.cell(st.id, w.id);
-      if (c) { scoreSum += c.score; scoreCount++; }
       cells[w.id] = {
         status: c ? 'graded' : 'missing', score: c ? c.score : null, attempts: c ? c.attempts : 0, late: !!c?.late,
         hasFlags: false, submissionId: null, submittedAt: c ? c.submittedAt : null, audioAvailable: false, overridden: false, worksheet: true,
@@ -709,10 +708,6 @@ export async function handleGetGradebook(request, env, auth, classId) {
 
       const chosen = pickGradedSubmission(list, a.grade_policy);
       const score = effectiveSubmissionScore(chosen);
-      if (score !== null) {
-        scoreSum += score;
-        scoreCount++;
-      }
       const hasFlags = list.some(s => (safeJsonParse(s.integrity_flags_json, []) || []).length > 0);
       const chosenFlags = safeJsonParse(chosen.integrity_flags_json, []) || [];
       const audioAvailable = !!(
@@ -741,12 +736,15 @@ export async function handleGetGradebook(request, env, auth, classId) {
       };
     }
 
+    // The teacher's marks (Excused, Absent, a typed-in score) change the cell and what the average counts.
+    for (const id of Object.keys(cells)) markCell(cells[id], marks.get(`${st.id}:${id}`));
+
     return {
       id: st.id,
       displayName: st.display_name,
       email: st.email || null,
       part: st.part || '',
-      averagePct: scoreCount ? Math.round(scoreSum / scoreCount) : null,
+      averagePct: averageOf(Object.values(cells)),
       cells,
     };
   });
@@ -1145,16 +1143,23 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
 
   // One column list for recordings and worksheets, each knowing how to score a student.
   const columns = assignments.map(a => ({
-    title: a.title, sortAt: Number(a.due_at ?? a.created_at ?? 0),
+    id: a.id, title: a.title, sortAt: Number(a.due_at ?? a.created_at ?? 0),
     result(st) {
       const list = byPair.get(`${st.id}:${a.id}`) || [];
       const chosen = pickGradedSubmission(list, a.grade_policy);
       return { score: chosen ? effectiveSubmissionScore(chosen) : null, attempts: list.length, comment: chosen?.teacher_comment || '' };
     },
   })).concat(wsg.columns.map(w => ({
-    title: w.title, sortAt: w.sortAt,
+    id: w.id, title: w.title, sortAt: w.sortAt,
     result(st) { const c = wsg.cell(st.id, w.id); return { score: c ? c.score : null, attempts: c ? c.attempts : 0, comment: c?.late ? 'Late' : '' }; },
   }))).sort((x, y) => x.sortAt - y.sortAt);
+
+  // The teacher's marks: EX and AB in the score cell, a typed-in score in place of the turned-in one.
+  const marks = await classMarks(env, classId);
+  const marked = (a, st) => {
+    const r = a.result(st), m = marks.get(`${st.id}:${a.id}`);
+    return { ...r, text: csvScore(r.score, m), cell: markCell({ score: r.score }, m) };
+  };
 
   const lines = [];
   if (filterAssignmentId) {
@@ -1164,12 +1169,12 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
     ].map(csvCell).join(','));
 
     for (const st of students) {
-      const r = a.result(st);
+      const r = marked(a, st);
       lines.push([
         st.display_name,
         st.part || '',
         st.email || '',
-        r.score === null ? '' : r.score,
+        r.text,
         r.attempts,
         r.comment,
       ].map(csvCell).join(','));
@@ -1180,23 +1185,14 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
     ].map(csvCell).join(','));
 
     for (const st of students) {
-      let scoreSum = 0;
-      let scoreCount = 0;
-      const cells = columns.map(a => {
-        const score = a.result(st).score;
-        if (score !== null) {
-          scoreSum += score;
-          scoreCount++;
-        }
-        return score === null ? '' : score;
-      });
-      const avg = scoreCount ? Math.round(scoreSum / scoreCount) : '';
+      const results = columns.map(a => marked(a, st));
+      const avg = averageOf(results.map(r => r.cell));
       lines.push([
         st.display_name,
         st.part || '',
         st.email || '',
-        ...cells,
-        avg,
+        ...results.map(r => r.text),
+        avg === null ? '' : avg,
       ].map(csvCell).join(','));
     }
   }

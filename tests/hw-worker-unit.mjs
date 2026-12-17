@@ -2479,6 +2479,108 @@ async function main() {
     assert(/ON CONFLICT\(key\) DO UPDATE SET count = CASE WHEN[\s\S]*blocked_until = CASE/.test(rlQueries[1].q), 'recordRateFailure uses atomic conditional increment and block');
   }
 
+  // --- Gradebook marks (marks.js): Excused / Absent / a typed-in score, what the average counts, and who may set them
+  {
+    const mk = await import('../tools/hw-worker/src/marks.js');
+    const subsMod = await import('../tools/hw-worker/src/submissions.js');
+    const row = (mark, score_pct = null, note = '') => ({ mark, score_pct, note, updated_at: 1 });
+    assertEq(mk.averageOf([{ score: 80 }, { score: 60, mark: 'excused' }, { score: null, mark: 'absent' }, { score: null }]), 80,
+      'Excused and not-yet-made-up Absent cells stay out of the average');
+    assertEq(mk.averageOf([mk.markCell({ score: 40 }, row('score', 90)), { score: 70 }]), 80, 'A typed-in score replaces the turned-in one');
+    assertEq(mk.averageOf([mk.markCell({ score: 75 }, row('absent'))]), 75, 'Absent work that was made up counts');
+    assertEq(mk.averageOf([{ score: null, mark: 'excused' }]), null, 'Nothing to count gives no average');
+    assertEq([mk.csvScore(90, row('excused')), mk.csvScore(null, row('absent')), mk.csvScore(70, row('absent')),
+      mk.csvScore(null, row('score', 85)), mk.csvScore(null, undefined), mk.csvScore(64, undefined)],
+      ['EX', 'AB', 70, 85, '', 64], 'CSV shows EX, AB until made up, and typed-in scores');
+
+    // A fake class: one student, one recording assignment, one worksheet id; marks live in `saved`.
+    const saved = new Map();
+    const runs = [];
+    const env = { __now: () => 5000, DB: { prepare(sql) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      let p = [];
+      const st = {
+        bind(...a) { p = a; return st; },
+        async first() {
+          if (q.startsWith('SELECT * FROM classes')) return p[0] === 'cls_m' && p[1] === 'tch_m' ? { id: 'cls_m', name: 'Band', join_code: 'X' } : null;
+          if (q.includes('FROM students')) return p[0] === 'stu_m' && p[1] === 'cls_m' ? { id: 'stu_m' } : null;
+          if (q.includes('FROM assignments')) return ['asg_m', 'asg_2'].includes(p[0]) && p[1] === 'cls_m' ? { id: p[0] } : null;
+          if (q.includes('FROM worksheet_assignments')) return p[0] === 'ws_m' && p[1] === 'cls_m' ? { id: 'ws_m' } : null;
+          if (q.startsWith('SELECT note FROM grade_marks')) return saved.get(p[1]) || null;
+          return null;
+        },
+        async all() {
+          if (q.includes('FROM students')) return { results: [{ id: 'stu_m', display_name: 'Pat', email: null, part: '' }, { id: 'stu_n', display_name: 'Sam', email: null, part: '' }] };
+          if (q.includes('FROM assignments')) return { results: [{ id: 'asg_m', title: 'Scale', type: 'sight', grade_policy: 'best', due_at: 1, created_at: 1 }, { id: 'asg_2', title: 'Etude', type: 'sight', grade_policy: 'best', due_at: 2, created_at: 2 }] };
+          if (q.includes('FROM submissions')) return { results: [
+            { id: 's1', assignment_id: 'asg_m', student_id: 'stu_m', attempt_num: 1, overall_pct: 40, submitted_at: 10 },
+            { id: 's2', assignment_id: 'asg_2', student_id: 'stu_m', attempt_num: 1, overall_pct: 70, submitted_at: 11 },
+            { id: 's3', assignment_id: 'asg_m', student_id: 'stu_n', attempt_num: 1, overall_pct: 60, submitted_at: 12 },
+          ] };
+          if (q.includes('FROM grade_marks')) return { results: [...saved.entries()].map(([item_id, r]) => ({ student_id: 'stu_m', item_id, ...r })) };
+          return { results: [] };
+        },
+        async run() {
+          runs.push(q);
+          if (q.startsWith('INSERT INTO grade_marks')) {
+            const keep = saved.get(p[2])?.note ?? '';
+            saved.set(p[2], { mark: p[4], score_pct: p[5], note: p[8] ? p[6] : keep, updated_at: p[7] });
+          }
+          if (q.startsWith('DELETE FROM grade_marks')) saved.delete(p[1]);
+          return { meta: { changes: 1 } };
+        },
+      };
+      return st;
+    } } };
+    const auth = { teacher: { id: 'tch_m', plan_status: 'active', plan_ends_at: 10 ** 13 } };
+    const put = async (body, cls = 'cls_m', who = auth) => {
+      const r = await mk.handleSetMark(new Request(`https://hw.example.com/api/classes/${cls}/marks`, { method: 'PUT', body: JSON.stringify(body) }), env, who, cls);
+      return { status: r.status, data: JSON.parse(await r.text()) };
+    };
+
+    let r = await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'absent', note: 'Field trip' });
+    assertEq([r.status, r.data.mark.mark, r.data.mark.note], [200, 'absent', 'Field trip'], 'Absent saves with a private note');
+    r = await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'score', scorePct: 92 });
+    assertEq([r.status, r.data.mark.scorePct, r.data.mark.note], [200, 92, 'Field trip'], 'Changing to a typed-in score keeps the note');
+    r = await put({ studentId: 'stu_m', itemId: 'ws_m', mark: 'excused' });
+    assertEq(r.status, 200, 'Worksheets take marks too');
+    assert(runs.some(q => q.startsWith('INSERT INTO grade_marks') && q.includes('ON CONFLICT(student_id, item_id)')), 'Saving a mark again updates the one row');
+
+    assertEq((await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'late' })).data.code, 'INVALID_MARK', 'Unknown marks are refused');
+    for (const bad of [undefined, '', 101, -1, 85.5, 'abc', true, ' ', [50], '1e2']) {
+      assertEq((await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'score', scorePct: bad })).data.code, 'INVALID_SCORE', `A typed-in score of ${JSON.stringify(bad)} is refused`);
+    }
+    assertEq((await put({ studentId: 'stu_other', itemId: 'asg_m', mark: 'excused' })).status, 404, 'A student from another class cannot be marked');
+    assertEq((await put({ studentId: 'stu_m', itemId: 'asg_other', mark: 'excused' })).status, 404, 'Homework from another class cannot be marked');
+    assertEq((await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'excused' }, 'cls_m', { teacher: { id: 'tch_other', plan_status: 'active', plan_ends_at: 10 ** 13 } })).status, 404,
+      'Another teacher cannot mark this class');
+    assertEq((await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'excused' }, 'cls_m', { teacher: { id: 'tch_m', plan_status: 'canceled' } })).status, 402,
+      'A read-only plan cannot add marks');
+    assertEq([...saved.keys()].sort(), ['asg_m', 'ws_m'], 'Refused requests changed nothing');
+
+    // The gradebook: Pat has 40 on Scale (typed-in 92 replaces it) and 70 on Etude; Sam has 60 on Scale only.
+    const gb = async () => JSON.parse(await (await subsMod.handleGetGradebook(new Request('https://hw.example.com/api/classes/cls_m/gradebook'), env, auth, 'cls_m')).text());
+    let g = await gb();
+    let pat = g.students.find(s => s.id === 'stu_m');
+    assertEq([pat.cells.asg_m.mark, pat.cells.asg_m.score, pat.cells.asg_m.status, pat.cells.asg_m.markNote], ['score', 92, 'graded', 'Field trip'],
+      'The gradebook cell shows the typed-in score, the turned-in status and the private note');
+    assertEq(pat.averagePct, 81, 'The average uses the typed-in score (92 and 70)');
+    assertEq(g.students.find(s => s.id === 'stu_n').averagePct, 60, "Another student's average is untouched");
+
+    await put({ studentId: 'stu_m', itemId: 'asg_2', mark: 'excused' });
+    pat = (await gb()).students.find(s => s.id === 'stu_m');
+    assertEq([pat.cells.asg_2.mark, pat.cells.asg_2.score, pat.averagePct], ['excused', 70, 92], 'Excused work keeps its score on view but leaves the average');
+
+    r = await put({ studentId: 'stu_m', itemId: 'asg_m', mark: null });
+    assertEq([r.status, r.data.mark], [200, null], 'Clear mark removes it');
+    pat = (await gb()).students.find(s => s.id === 'stu_m');
+    assertEq([pat.cells.asg_m.mark, pat.cells.asg_m.score, pat.averagePct], [undefined, 40, 40], 'A cleared cell goes back to the turned-in score');
+
+    const csv = await (await subsMod.handleExportGradebookCsv(new Request('https://hw.example.com/api/classes/cls_m/gradebook.csv'), env, auth, 'cls_m')).text();
+    const patLine = csv.split('\r\n').find(l => l.startsWith('Pat'));
+    assertEq(patLine, 'Pat,,,40,EX,40', 'The CSV shows EX and leaves it out of the average');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

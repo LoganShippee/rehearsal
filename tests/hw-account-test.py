@@ -83,6 +83,8 @@ def fill_teacher(c, tid):
     c.execute("INSERT INTO class_points_ledger (id, class_id, kind, student_id, day, category, points, created_at) VALUES (?, ?, 'earn', ?, '2026-01-05', 'practice', 10, ?)",
               (f"led_{tid}", cid, sid, NOW))
     c.execute("INSERT INTO classroom_items (id, class_id, item_id, created_at, updated_at) VALUES (?, ?, 'plant', ?, ?)", (f"ci_{tid}", cid, NOW, NOW))
+    c.execute("INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, note, updated_at) VALUES (?, ?, ?, 'rec', 'excused', 'Sick', ?)",
+              (cid, sid, aid, NOW))
     c.execute("INSERT INTO oauth_handoffs (state, poll_secret_hash, status, teacher_id, expires_at, created_at) VALUES (?, 'p', 'complete', ?, ?, ?)",
               (f"st_{tid}", tid, NOW, NOW))
     c.execute("INSERT INTO auth_codes (id, email, code_hash, salt, expires_at, created_at) VALUES (?, ?, 'h', 's', ?, ?)",

@@ -29,6 +29,7 @@ import {
   handleRedeemBeta,
 } from './billing.js';
 import { handleVisit } from './visits.js';
+import { handleSetMark } from './marks.js';
 import { handleReorderStudents } from './student-order.js';
 import {
   handleAddStudents,
@@ -430,6 +431,10 @@ async function route(request, env) {
   if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/gradebook\.csv$/))) {
     const classId = decodeSeg(m[1]);
     return withTeacher(request, env, auth => handleExportGradebookCsv(request, env, auth, classId));
+  }
+  if (method === 'PUT' && (m = path.match(/^\/api\/classes\/([^/]+)\/marks$/))) {
+    const classId = decodeSeg(m[1]);
+    return withTeacher(request, env, auth => handleSetMark(request, env, auth, classId));
   }
   if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/activity$/))) {
     const classId = decodeSeg(m[1]);

@@ -4,6 +4,7 @@
 import { cleanText, corsHeaders, csvCell, errResponse, jsonResponse, makeId, nowMs, readJsonBody, requireOwnedClass, safeJsonParse } from './util.js';
 import { assertClassTeacherWritable, assertTeacherWritable } from './billing.js';
 import { WS } from './worksheets-core.js';
+import { studentMarks } from './marks.js';
 import {
   GRADE_POLICIES, LATE_POLICIES, SHOW_ANSWERS, answerText, closedReason, feedbackFor, isLate, isPastDue,
   itemAnalysis, keptScore, keptTry, partLabels, partOf,
@@ -396,6 +397,7 @@ export async function handleDeleteWorksheet(request, env, auth, id) {
   if (!existing) return notFound(request, env);
   await env.DB.prepare('DELETE FROM worksheet_submissions WHERE assignment_id = ?').bind(id).run();
   await env.DB.prepare('DELETE FROM worksheet_assignments WHERE id = ?').bind(id).run();
+  await env.DB.prepare('DELETE FROM grade_marks WHERE item_id = ?').bind(id).run().catch(() => null);   // marks have no foreign key to worksheets
   return jsonResponse({ ok: true, deleted: true, id }, 200, request, env);
 }
 
@@ -555,7 +557,10 @@ export async function handleStudentListWorksheets(request, env, auth) {
   const mine = new Map();
   for (const r of subs?.results || []) { if (!mine.has(r.assignment_id)) mine.set(r.assignment_id, []); mine.get(r.assignment_id).push(r); }
   const now = nowMs(env);
-  const list = (rows?.results || []).map(r => formatWorksheet(r, studentState(r, mine.get(r.id) || [], now)));
+  const marks = await studentMarks(env, auth.student.student_id, auth.student.class_id);
+  const list = (rows?.results || []).map(r => ({
+    ...formatWorksheet(r, studentState(r, mine.get(r.id) || [], now)), mark: null, markScorePct: null, ...marks.get(r.id),
+  }));
   return jsonResponse({ ok: true, worksheets: list }, 200, request, env);
 }
 

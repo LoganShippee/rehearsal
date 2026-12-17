@@ -39,7 +39,9 @@ EXPECTED_TABLES = {
     "student_devices",
     "class_points_ledger",
     "classroom_items",
+    "grade_marks",
 }
+TABLE_COUNT = len(EXPECTED_TABLES)
 
 passed = 0
 
@@ -60,6 +62,47 @@ def expect_integrity_error(conn, sql, params, label):
     raise AssertionError(f"FAIL: expected IntegrityError for {label}")
 
 
+def mark_upsert_sql():
+    import re
+    src = open(os.path.join(ROOT, "tools", "hw-worker", "src", "marks.js"), encoding="utf-8").read()
+    return next(s for s in re.findall(r"prepare\(\s*`([^`]*)`", src) if s.strip().startswith("INSERT INTO grade_marks"))
+
+
+def check_grade_marks(conn, now):
+    upsert = mark_upsert_sql()
+    save = lambda item, mark, score, note, has_note: conn.execute(
+        upsert, ("cls_1", "stu_1", item, "rec", mark, score, note, now, 1 if has_note else 0))
+    row = lambda item: conn.execute(
+        "SELECT mark, score_pct, note FROM grade_marks WHERE student_id = 'stu_1' AND item_id = ?", (item,)).fetchone()
+
+    save("asgn_1", "absent", None, "Field trip", True)
+    check(row("asgn_1") == ("absent", None, "Field trip"), "A mark saves with its private note")
+    save("asgn_1", "score", 88, "", False)
+    check(row("asgn_1") == ("score", 88, "Field trip"), "Changing the mark without a note keeps the note already saved")
+    save("asgn_1", "excused", None, "", True)
+    check(row("asgn_1") == ("excused", None, ""), "Sending an empty note clears it")
+    check(conn.execute("SELECT COUNT(*) FROM grade_marks WHERE student_id = 'stu_1' AND item_id = 'asgn_1'").fetchone()[0] == 1,
+          "One mark per student per assignment (saving again updates it)")
+    for label, args in [
+        ("CHECK grade_marks.mark", ("asgn_x", "late", None)),
+        ("A typed-in score needs a number", ("asgn_x", "score", None)),
+        ("Excused carries no number", ("asgn_x", "excused", 50)),
+        ("A typed-in score stays within 0-100", ("asgn_x", "score", 101)),
+    ]:
+        expect_integrity_error(
+            conn,
+            "INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, score_pct, updated_at) VALUES ('cls_1', 'stu_1', ?, 'rec', ?, ?, ?)",
+            (*args, now), label)
+    expect_integrity_error(
+        conn,
+        "INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, updated_at) VALUES ('cls_1', 'stu_1', 'w1', 'quiz', 'absent', ?)",
+        (now,), "CHECK grade_marks.item_kind")
+    expect_integrity_error(
+        conn,
+        "INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, updated_at) VALUES ('cls_1', 'stu_missing', 'w1', 'ws', 'absent', ?)",
+        (now,), "grade_marks.student_id must reference a real student")
+
+
 def main():
     with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
         schema_sql = f.read()
@@ -71,16 +114,16 @@ def main():
     fk_on = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
     check(fk_on == 1, "PRAGMA foreign_keys is ON")
 
-    # 1. Verify all 26 tables exist
+    # 1. Verify every expected table exists, and no others
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
     ).fetchall()
     actual_tables = {r[0] for r in rows}
     check(
         actual_tables == EXPECTED_TABLES,
-        f"Expected 26 tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
+        f"Expected {TABLE_COUNT} tables {sorted(EXPECTED_TABLES)}, got {sorted(actual_tables)}",
     )
-    check(len(actual_tables) == 26, "Exactly 26 tables created")
+    check(len(actual_tables) == TABLE_COUNT, f"Exactly {TABLE_COUNT} tables created")
 
     # 1b. schema.sql must match what the numbered migrations build (same tables, same columns, same indexes),
     #     so a fresh database and a long-lived one behave alike. Migrations are applied in order, as wrangler does.
@@ -98,9 +141,9 @@ def main():
             out[t] = sorted((r[1], r[2], r[3], r[4]) for r in c.execute(f"PRAGMA table_info({t})"))
         return out
 
-    check(shape(conn) == shape(migrated), "schema.sql has the same tables and columns as migrations 0001-0019")
+    check(shape(conn) == shape(migrated), "schema.sql has the same tables and columns as the numbered migrations")
     idx = lambda c: {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'")}
-    check(idx(conn) == idx(migrated), "schema.sql has the same indexes as migrations 0001-0019")
+    check(idx(conn) == idx(migrated), "schema.sql has the same indexes as the numbered migrations")
     migrated.close()
 
     now = 1_700_000_000_000
@@ -342,6 +385,9 @@ def main():
     check(conn.execute("SELECT placed FROM classroom_items WHERE id = 'ci_1'").fetchone()[0] == 0,
           "A bought classroom item starts in storage (placed = 0)")
 
+    # Gradebook marks (migration 0020): the save statement is read straight from marks.js, so this checks what really runs.
+    check_grade_marks(conn, now)
+
     # 5. ON DELETE CASCADE — deleting cls_1 wipes students, student_sessions, assignments, attempt_starts, submissions, student_activity
     conn.execute("DELETE FROM classes WHERE id = 'cls_1'")
     for table, where in [
@@ -356,6 +402,7 @@ def main():
         ("student_progress", "student_id = 'stu_1'"),
         ("class_points_ledger", "class_id = 'cls_1'"),
         ("classroom_items", "class_id = 'cls_1'"),
+        ("grade_marks", "class_id = 'cls_1'"),
     ]:
         cnt = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
         check(cnt == 0, f"ON DELETE CASCADE wiped {table} for cls_1 (remaining={cnt})")

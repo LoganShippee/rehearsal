@@ -20,6 +20,7 @@ import {
   safeJsonParse,
 } from './util.js';
 import { assertTeacherWritable } from './billing.js';
+import { studentMarks } from './marks.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { PREVIEW_TOKEN_TTL_MS, signPreviewToken, verifyPreviewToken } from './crypto.js';
 
@@ -465,6 +466,8 @@ export async function handleDeleteAssignment(request, env, auth, assignmentId) {
   await env.DB.prepare(
     'DELETE FROM assignments WHERE id = ? AND teacher_id = ?'
   ).bind(assignmentId, auth.teacher.id).run();
+  // Marks point at the assignment by id only (it may be a worksheet), so they go by hand.
+  await env.DB.prepare('DELETE FROM grade_marks WHERE item_id = ?').bind(assignmentId).run().catch(() => null);
 
   return jsonResponse({ ok: true, deleted: true, id: assignmentId }, 200, request, env);
 }
@@ -857,9 +860,12 @@ export async function handleStudentListAssignments(request, env, auth) {
     list.push(st);
   }
 
-  const assignments = rows.map(row =>
-    buildStudentAssignmentSummary(row, subsByAsgn.get(row.id) || [], startsByAsgn.get(row.id) || [], now)
-  );
+  // The teacher's Excused / Absent / typed-in score, so the list can say "nothing to do" or "make-up".
+  const marks = await studentMarks(env, studentId, classId);
+  const assignments = rows.map(row => ({
+    ...buildStudentAssignmentSummary(row, subsByAsgn.get(row.id) || [], startsByAsgn.get(row.id) || [], now),
+    mark: null, markScorePct: null, ...marks.get(row.id),
+  }));
 
   return jsonResponse({ ok: true, assignments }, 200, request, env);
 }

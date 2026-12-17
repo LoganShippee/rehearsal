@@ -524,6 +524,37 @@ async function main() {
   assertEq(ferpaRes.data.submissions[0].overallPct, 50, 'grade kept after audio deletion');
   assertEq(ferpaRes.data.submissions[0].teacherOverridePct, 88, 'FERPA export includes teacher override');
 
+  // Gradebook marks: Excused leaves the average, the student sees the mark but never the private note, Clear puts it back.
+  const markPut = await req('PUT', `/api/classes/${classId}/marks`, {
+    token: teacherToken,
+    json: { studentId: alex.studentId, itemId: tsrId, mark: 'excused', note: 'Out sick all week' },
+  });
+  assertEq([markPut.status, markPut.data.mark.mark], [200, 'excused'], 'PUT mark excused 200');
+  const badMark = await req('PUT', `/api/classes/${classId}/marks`, {
+    token: teacherToken, json: { studentId: alex.studentId, itemId: tsrId, mark: 'score', scorePct: 140 },
+  });
+  assertEq(badMark.status, 400, 'typed-in score over 100 refused');
+  const studentMarkTry = await req('PUT', `/api/classes/${classId}/marks`, {
+    token: alexToken, json: { studentId: alex.studentId, itemId: tsrId, mark: null },
+  });
+  assert(studentMarkTry.status === 401 || studentMarkTry.status === 403, 'a student cannot change marks');
+  const gbMarked = await req('GET', `/api/classes/${classId}/gradebook`, { token: teacherToken });
+  const alexMarked = gbMarked.data.students.find(s => s.id === alex.studentId);
+  assertEq([alexMarked.cells[tsrId].mark, alexMarked.cells[tsrId].markNote], ['excused', 'Out sick all week'], 'gradebook cell carries the mark and note');
+  assert(alexMarked.averagePct !== 88, 'excused work leaves the average');
+  const alexList = await req('GET', '/api/student/assignments', { token: alexToken });
+  const alexItem = alexList.data.assignments.find(a => a.id === tsrId);
+  assertEq(alexItem.mark, 'excused', 'student list shows the mark');
+  assert(!JSON.stringify(alexList.data).includes('Out sick'), 'student never sees the private note');
+  const csvMarked = await (await req('GET', `/api/classes/${classId}/gradebook.csv`, { token: teacherToken })).res.text();
+  assert(csvMarked.includes('EX'), 'CSV shows EX');
+  const markClear = await req('PUT', `/api/classes/${classId}/marks`, {
+    token: teacherToken, json: { studentId: alex.studentId, itemId: tsrId, mark: null },
+  });
+  assertEq([markClear.status, markClear.data.mark], [200, null], 'clear mark 200');
+  const gbCleared = await req('GET', `/api/classes/${classId}/gradebook`, { token: teacherToken });
+  assertEq(gbCleared.data.students.find(s => s.id === alex.studentId).averagePct, 88, 'clearing the mark restores the average');
+
   // ==========================================================================
   // 10. Stripe Webhooks (past_due grace & canceled read-only 402) + PO Grant
   // ==========================================================================
