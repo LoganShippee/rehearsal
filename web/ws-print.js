@@ -115,7 +115,7 @@ WS.print = (() => {
     return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1], ['edit', 'Edit text', 'Change the words in this lesson (on paper and online)', true]]
       .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
   };
-  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson')}</li>`;
+  const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson', true)}</li>`;
   // In the editing view each lesson in a box learns which lesson part it is (and its words, for Edit text), and
   // each of its pictures gets an X. Both change the lesson part itself (o.onContent), so online matches paper.
   function lessonTools(area, sets, tail) {
@@ -202,8 +202,10 @@ WS.print = (() => {
     }, 620);
     if (o.edit && o.onContent) lessonTools(area, sets, tail);
     else area.querySelectorAll('[data-l="edit-q"], [data-ll="edit"]').forEach(b => b.remove());   // nowhere to make the change
-    area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, LESSON_SCALE));   // pictures in a lesson print smaller, so a lesson leaves room for questions
+    // A lesson's staves print the same size as the questions', and a diagram's labels the same size as the lesson's words.
+    area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, s.closest('.ws-diagram') ? diagramScale(s) : STAFF_SCALE));
     pageH = PAGE_H - (o.mark ? MARK_H : 0);
+    fitLessons(area);
     paginate(area);
     if (o.mark) [...area.querySelectorAll('.wsp-page')].pop()?.insertAdjacentHTML('beforeend', mark());   // once, at the end
   }
@@ -216,6 +218,22 @@ WS.print = (() => {
   const MARK_H = 34;
   const mark = () => '<div class="wsp-mark"><img src="icon-192.png" alt="">Made with <b>rehearsalmusic.com</b></div>';
   let pageH = PAGE_H;
+  // Each lesson fits on one page: if one is a little taller, its diagrams shrink together just enough (never
+  // below MIN_FIT of their size). Only a much longer lesson (a teacher's own) still goes on to the next page.
+  const MIN_FIT = 0.7;
+  function fitLessons(area) {
+    const page = area.querySelector('.wsp-page'); if (!page) return;
+    const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
+    area.querySelectorAll('.wsp-lesson > .ws-lesson').forEach((les, i) => {
+      // The first lesson starts under the sheet's title; a later one may start a page, under "Learn it (continued)".
+      const r = les.getBoundingClientRect(), room = pageH - (i ? 40 : r.top - top) - 16;   // 16: the box's border and padding below
+      const pics = [...les.querySelectorAll('.ws-diagram svg')], ph = pics.reduce((t, s) => t + s.getBoundingClientRect().height, 0);
+      const over = r.height - room;
+      if (over <= 0 || !ph) return;
+      const f = Math.max(MIN_FIT, (ph - over) / ph);
+      pics.forEach(s => { s.style.width = parseFloat(s.style.width) * f + 'em'; });
+    });
+  }
   function paginate(area) {
     area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => { let p = page; while (p) p = overflow(p); });
   }
@@ -294,7 +312,8 @@ WS.print = (() => {
     return more;
   }
   // VexFlow leaves room above and below the staff for ledger lines; on paper that's just a gap.
-  const STAFF_SCALE = 0.75, LESSON_SCALE = 0.62;
+  const STAFF_SCALE = 0.75;
+  // scale: a number, or a function of the picture's trimmed width.
   function trim(svg, scale = STAFF_SCALE) {
     let b;
     try { b = svg && svg.getBBox(); } catch (e) { return; }   // not on screen: leave it as drawn
@@ -303,7 +322,17 @@ WS.print = (() => {
     svg.setAttribute('viewBox', `${b.x - pad} ${b.y - pad} ${w} ${h}`);
     svg.removeAttribute('width'); svg.removeAttribute('height');
     // In em (12pt text is 16px), so a staff grows and shrinks with its question's text size.
-    svg.style.width = (w * scale / 16) + 'em'; svg.style.height = 'auto';
+    svg.style.width = (w * (typeof scale === 'function' ? scale(w) : scale) / 16) + 'em'; svg.style.height = 'auto';
+  }
+  // A diagram is sized so its most-used label size prints at 1em (the lesson's own text size), unless that
+  // would be wider than the lesson box; then it fills the box's width.
+  function diagramScale(svg) {
+    const n = {};
+    svg.querySelectorAll('text').forEach(t => { const s = t.getAttribute('font-size'); if (s) n[s] = (n[s] || 0) + 1; });
+    const label = Number(Object.keys(n).sort((a, b) => n[b] - n[a])[0]) || 16;
+    const box = svg.closest('.ws-lesson-exs'), em = parseFloat(getComputedStyle(svg.parentElement).fontSize) || 16;
+    const room = box ? box.clientWidth / em * 16 : 640;   // the box's width, in the same 16-per-em units as w
+    return w => Math.min(16 / label, room / w);
   }
 
   function printNow(o) { printWith(area => build(area, o)); }

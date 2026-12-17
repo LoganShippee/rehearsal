@@ -31,7 +31,7 @@
 .wsp-doc .ws-lesson ul { padding-left: 1.2em; }
 .wsp-doc .ws-lesson-exs { display: flex; flex-wrap: wrap; gap: 4pt 14pt; }
 .wsp-doc .ws-lesson figure { margin: 0; }
-.wsp-doc .ws-lesson figcaption { color: #000; font-size: .83em; font-style: italic; }
+.wsp-doc .ws-lesson figcaption { color: #000; font-style: italic; }   /* the lesson's own size: one text size per box */
 /* Diagrams draw in the text color (ws.css), which is near-white in dark mode; on paper they are always black. */
 .wsp-doc .ws-diagram { color: #000; }
 /* "Made with rehearsalmusic.com" at the foot of Rehearsal's own printouts (WS.print.mark; MARK_H is its height). */

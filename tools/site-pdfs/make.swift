@@ -78,11 +78,13 @@ final class Maker: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
   var items: [[String: Any]] = []
   var done: [[String: Any]] = []
   var i = -1
+  var measured: [String: Any] = [:]   // the page's own count of question pages and how full the last one is
   let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("rehearsal-site-pdfs-\(getpid())")
 
   func start() {
     try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
     let cfg = WKWebViewConfiguration()
+    cfg.websiteDataStore = .nonPersistent()   // no cache kept between runs, so a changed app file is always the one printed
     cfg.userContentController.add(self, name: "native")
     wv = WKWebView(frame: win.contentView!.bounds, configuration: cfg)
     wv.navigationDelegate = self
@@ -111,7 +113,7 @@ final class Maker: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
   func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
     guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
     if cmd == "error" { fail("Page error: \(body["message"] ?? "")") }
-    if cmd == "print" { printNow() }
+    if cmd == "print" { measured = body; printNow() }
   }
 
   // The Mac app's print settings (native/main.swift), saved to a file instead of shown in a print window.
@@ -136,9 +138,10 @@ final class Maker: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let pdf = pdfDir.appendingPathComponent(file + ".pdf")
     let pages = finish(raw: tmp.appendingPathComponent("raw-\(i).pdf"), out: pdf, title: title)
     thumbnail(pdf: pdf, out: imgDir.appendingPathComponent(file + ".png"))
-    var row = it; row["pages"] = pages
+    let qpages = measured["qpages"] as? Int ?? 0, fill = measured["fill"] as? Int ?? 0
+    var row = it; row["pages"] = pages; row["questionPages"] = qpages; row["lastPageFull"] = fill
     done.append(row)
-    print("\(pages) pages  \(file).pdf  (\(title))")
+    print("\(pages) pages (\(qpages) of questions, last \(fill)% full)  \(file).pdf  (\(title))")
     // After this returns: until the print job has fully ended, the page doesn't answer.
     DispatchQueue.main.async { self.wv.evaluateJavaScript("SITE_PDFS.done()") { _, _ in self.next() } }
   }

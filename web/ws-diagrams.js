@@ -2,7 +2,7 @@
 /* Teaching diagrams for worksheet lessons, drawn as plain SVG from code (no images to load, so they work offline,
    print sharply and follow dark mode). Colors come from currentColor and soft tints, never fixed black or white.
      WS.DIAGRAMS[name] = { title, svg() }      svg() returns the markup for one diagram
-     WS.diagramHTML(name, caption)             the diagram as a figure, '' for a name that doesn't exist
+     WS.diagramHTML(name, caption, ink)        the diagram as a figure, '' for a name that doesn't exist (ink: for paper)
    A lesson example can be { diagram: 'rhythmTree', caption } in place of a staff (ws-render.js draws it). */
 var WS = globalThis.WS || (globalThis.WS = {});
 
@@ -510,9 +510,14 @@ var WS = globalThis.WS || (globalThis.WS = {});
   // The drawing helpers, so other printable sheets (res-sheets.js) look the same as these.
   WS.DRAW = { tint, wrap, text, line, rect, note, card, stext, staff5, pitchName };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  WS.diagramHTML = (name, caption) => {
+  // On paper (ink): no see-through shading or faded lines, which print grey and fuzzy. Text and lines print
+  // solid black, light shading becomes a white box with a thin outline, and strong shading (what a picture
+  // points out) a flat light grey.
+  const inked = s => s.replace(/ opacity="0?\.\d+"/g, '').replace(/fill="hsla\(215,14%,55%,([\d.]+)\)"/g,
+    (m, a) => Number(a) >= 0.25 ? 'fill="#dcdcdc"' : 'fill="#fff" stroke="#000" stroke-width="0.8"');
+  WS.diagramHTML = (name, caption, ink) => {
     const d = Object.prototype.hasOwnProperty.call(WS.DIAGRAMS, name) && WS.DIAGRAMS[name];
     // The caption explains the picture, so it comes first.
-    return d ? `${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}<div class="ws-diagram">${d.svg()}</div>` : '';
+    return d ? `${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}<div class="ws-diagram">${ink ? inked(d.svg()) : d.svg()}</div>` : '';
   };
 })();

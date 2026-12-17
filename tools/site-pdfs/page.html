@@ -46,11 +46,21 @@ const FILES = {
   'choir-minor': 'choir-minor-keys-and-la-worksheet', 'choir-words': 'choir-words-worksheet',
   'choir-review': 'choir-review-worksheet',
 };
+const ONLY = (new URLSearchParams(location.search).get('only') || '').split(',').filter(Boolean);
 const post = m => window.webkit.messageHandlers.native.postMessage(m);
 // ws-print.js hands the print to the Mac app when native('print') answers true; make.swift does the printing.
-window.native = cmd => { if (cmd !== 'print') return false; post({ cmd: 'print' }); return true; };
+// Before printing, it measures the pages (for make.swift's report): how many question pages, and how full the last one is.
+window.native = cmd => {
+  if (cmd !== 'print') return false;
+  const pages = [...document.querySelectorAll('#ws-print .wsp-page:not(.wsp-key)')], last = pages[pages.length - 1];
+  const top = last ? last.getBoundingClientRect().top + parseFloat(getComputedStyle(last).paddingTop || 0) : 0;
+  const bottom = last ? Math.max(...[...last.querySelectorAll('.wsp-qs > li, .wsp-mark')].map(li => li.getBoundingClientRect().bottom)) : 0;
+  post({ cmd: 'print', qpages: pages.length, fill: Math.round((bottom - top) / 8.8) });
+  return true;
+};
 window.SITE_PDFS = {
-  list: () => WS.starters.list().map(s => ({ k: s.k, title: s.title, group: s.group, blurb: s.blurb, file: FILES[s.k] || '',
+  // ?only=key1,key2 makes just those (for checking a change quickly).
+  list: () => WS.starters.list().filter(s => !ONLY.length || ONLY.includes(s.k)).map(s => ({ k: s.k, title: s.title, group: s.group, blurb: s.blurb, file: FILES[s.k] || '',
     questions: WS.expand(WS.starters.sheet(s.k).sheet, 'print-A').length })),
   // The same print Resources → Worksheets gives (res-worksheets.js): answer key, name line, the "Made with" mark.
   render(k) {

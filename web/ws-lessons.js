@@ -26,11 +26,11 @@ WS.LESSONS = (() => {
       text: 'Ledger lines are short extra lines used for notes above or below the staff. To read one, count letters up or down from a note you know, just as on the staff.',
       examples: [ex(staff('treble', 'F5 G5 A5 B5 C6', 'F G A B C'), 'Counting up from the top line (F): space, ledger line, space, ledger line.'), ex(staff('treble', 'E4 D4 C4 B3 A3', 'E D C B A'), 'Counting down from the bottom line (E): space, ledger line, space, ledger line.')] },
     enharmonic: { title: 'Accidentals and enharmonic notes',
-      text: 'Accidentals are signs that raise or lower a note by a half step (the very next key on a piano):\n- Sharp (♯): a half step higher\n- Flat (♭): a half step lower\n- Natural (♮): cancels a sharp or flat\n\nThe sign is written before the note, but said after it: "F sharp."\n\nEnharmonic notes are written differently but sound the same. F# and Gb are one key on the piano.\n- C# = Db, D# = Eb, F# = Gb, G# = Ab, A# = Bb\n- E and F have no black key between them, and neither do B and C. So E# = F, Fb = E, B# = C and Cb = B.',
-      examples: [ex(staff('treble', 'F#4 Bb4 C#5 Eb5', 'F# Bb C# Eb'), 'Accidentals sit just before the note they change.'), dg('enharmonicPairs', 'Each pair is one key with two names.'), dg('keyboard', 'E and F, and B and C, are only a half step apart, with no black key between.')] },
+      text: 'Accidentals move a note a half step: to the very next key on the piano.\n- Sharp (♯): a half step higher\n- Flat (♭): a half step lower\n- Natural (♮): cancels a sharp or flat\n\nEnharmonic notes are one key with two names, like F# and Gb.',
+      examples: [dg('keyboard', 'Each black key has two names. E–F and B–C have no black key between, so E# = F and Cb = B.'), ex(staff('treble', 'F#4 Bb4 C#5 Eb5', 'F# Bb C# Eb'), 'Write the sign before the note; say it after: "F sharp."')] },
     noteValues: { title: 'Note and rest values',
       text: 'A note\'s shape tells you how long it lasts. In 4/4 time the quarter note gets one beat, and the other notes are measured against it.',
-      examples: [dg('rhythmTree', 'Each note lasts as long as two of the next shorter note: a whole note is 2 half notes, 4 quarter notes, 8 eighth notes or 16 sixteenth notes.'), dg('restTree', 'Every note has a rest that lasts just as long. A rest is a silence, and it follows the same tree.'), dg('valueSteps', 'A dot adds half a note\'s value. A tie joins two notes of the same pitch into one sound. Syncopation puts notes between the beats. A count in brackets is held, not said.')] },
+      examples: [dg('rhythmTree', 'Each note lasts as long as two of the next shorter note: a whole note is 2 half notes, 4 quarter notes, 8 eighth notes or 16 sixteenth notes.'), dg('restTree', 'Every note has a rest that lasts just as long. A rest is a silence, and it follows the same tree.')] },
     counting: { title: 'Counting in 4/4',
       text: 'Count every beat out loud: "1 2 3 4." A note lasts until the next one starts, so keep counting inside long notes. Numbers in brackets are held or silent: think them, but don\'t say them.\n\nA measure is the space between two bar lines. In 4/4, each measure holds exactly 4 beats. To finish a measure, add up the beats that are already there. What is missing is the answer.',
       examples: [dg('countingSteps', 'Each kind of note, with how to count it.')] },
@@ -38,8 +38,11 @@ WS.LESSONS = (() => {
       text: 'The time signature is the two numbers at the start of the music. It tells you how to count every measure.',
       examples: [dg('timeSigAnatomy', 'What the two numbers mean.'), dg('timeSigGuide', 'The common time signatures, with a measure of each.')] },
     majorKeys: { title: 'Major key signatures',
-      text: 'The key signature is the group of sharps or flats at the start of every line. It tells you which notes are always sharp or flat, so the music doesn\'t need a sign on each one.\n\nSharps and flats always come in the same order. The circle of fifths shows it like a clock: going clockwise, each key adds one sharp; going counterclockwise, each key adds one flat.\n\nTwo to remember: C major has no sharps or flats, and F major has one flat (Bb).',
-      examples: [dg('orderOfAccidentals', 'Add them in this order, one more for each sharp or flat.'), dg('circleOfFifths', 'The circle of fifths: major keys outside, minor keys inside.'), dg('nameTheKey', 'To name the key, use the last sharp or the second-to-last flat.')] },
+      text: 'The key signature is the group of sharps or flats at the start of every line. It tells you which notes are always sharp or flat, so the music doesn\'t need a sign on each one.\n\nTwo to remember: C major has no sharps or flats, and F major has one flat (Bb).',
+      examples: [dg('orderOfAccidentals', 'Sharps and flats always come in this order, one more for each.'), dg('nameTheKey', 'To name the key, use the last sharp or the second-to-last flat.')] },
+    circle: { title: 'The circle of fifths',
+      text: 'The circle of fifths puts the major keys around a clock. Going clockwise, each key is a fifth higher and adds one sharp. Going counterclockwise, each key adds one flat. Each minor key inside shares the key signature of the major key next to it.',
+      examples: [dg('circleOfFifths', 'Major keys outside, minor keys inside.'), dg('orderOfAccidentals', 'The sharps and flats are added in this order.')] },
     minorKeys: { title: 'Minor keys and relative keys',
       text: 'Every key signature belongs to two keys: a major key and its relative minor. They use the very same notes, but each starts on a different one.',
       examples: [dg('relativeKeys', 'Find the relative minor 3 half steps below do, on la.')] },
@@ -97,7 +100,7 @@ WS.LESSONS = (() => {
     choirReview: { title: 'Choir review',
       text: 'Quick reminders before you start:\n- SATB: soprano, alto, tenor, bass, highest to lowest. Tenors read treble clef with an 8: an octave lower.\n- In closed score: soprano stems up and alto stems down on the treble staff; tenor up and bass down on the bass staff.\n- Solfège: do re mi fa sol la ti do. Do is the home note.\n- Last sharp is ti; last flat is fa. The key\'s name is do.\n- La-based minor starts on la: la ti do re mi fa sol la.' },
   };
-  // The key-signature lesson already covers the order of sharps and flats and the circle of fifths, so those worksheets open with it too.
-  L.orderOf = L.circle = L.majorKeys;
+  // The key-signature lesson already covers the order of sharps and flats, so that worksheet opens with it too.
+  L.orderOf = L.majorKeys;
   return L;
 })();

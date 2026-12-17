@@ -229,9 +229,10 @@ WS.lessonText = text => String(text || '').split(/\n\s*\n/).map(p => {
 // Every staff example takes the whole row and is drawn at one width, so the pictures in a lesson all match.
 const wsWideExample = nt => !!nt;
 // cls = the box's class; key = what ties each example's staff to its picture (data-lx="key:lesson:example").
-WS.lessonHTML = (lead, key, cls = 'ws-lesson') => (lead || []).map((l, li) => `<div class="${cls}"><div class="ws-lesson-tag">Learn it</div>
+// ink = for paper (ws-print.js): pictures in plain black, with no see-through shading.
+WS.lessonHTML = (lead, key, cls = 'ws-lesson', ink = false) => (lead || []).map((l, li) => `<div class="${cls}"><div class="ws-lesson-tag">Learn it</div>
   ${l.title ? `<h3>${WS.esc(WS.show(l.title))}</h3>` : ''}${WS.lessonText(l.text)}
-  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => x.diagram ? `<figure class="wide ws-dgfig">${WS.diagramHTML ? WS.diagramHTML(x.diagram, x.caption ? WS.show(x.caption) : '') : ''}</figure>` : `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}<div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div></figure>`).join('')}</div>` : ''}</div>`).join('');
+  ${(l.examples || []).length ? `<div class="ws-lesson-exs">${l.examples.map((x, xi) => x.diagram ? `<figure class="wide ws-dgfig">${WS.diagramHTML ? WS.diagramHTML(x.diagram, x.caption ? WS.show(x.caption) : '', ink) : ''}</figure>` : `<figure${wsWideExample(x.notation) ? ' class="wide"' : ''}>${x.caption ? `<figcaption>${WS.esc(WS.show(x.caption))}</figcaption>` : ''}<div class="ws-staff" data-lx="${WS.esc(key)}:${li}:${xi}"></div></figure>`).join('')}</div>` : ''}</div>`).join('');
 // Draws every lesson example inside box. find(key) gives back the lead the key was made from.
 WS.drawLessons = (box, find, width) => box.querySelectorAll('[data-lx]').forEach(el => {
   const [key, li, xi] = el.dataset.lx.split(':'), lead = find(key), x = lead && lead[li] && lead[li].examples[xi];

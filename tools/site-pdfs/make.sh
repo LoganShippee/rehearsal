@@ -20,6 +20,7 @@ for _ in $(seq 1 50); do curl -sf "http://127.0.0.1:$PORT/tools/site-pdfs/page.h
 # OUT=<folder> puts everything there instead (to look them over before they replace the website's copies).
 PDFS="${OUT:-$ROOT/site}/downloads" IMGS="${OUT:-$ROOT/site}/img/resources"
 mkdir -p "$PDFS" "$IMGS"
-"$BUILD/make" "http://127.0.0.1:$PORT/tools/site-pdfs/page.html" "$PDFS" "$IMGS"
+# ONLY=key1,key2 makes just those starters (for checking a change).
+"$BUILD/make" "http://127.0.0.1:$PORT/tools/site-pdfs/page.html${ONLY:+?only=$ONLY}" "$PDFS" "$IMGS"
 # The list of what was made (titles, groups, pages, questions), for writing the website's cards.
 cp "$BUILD/make.json" "${SITE_PDFS_LIST:-$BUILD/list.json}" 2>/dev/null || true
