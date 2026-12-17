@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="light" style="color-scheme: light">
+<head>
+<meta charset="utf-8">
+<!-- The website's free worksheet PDFs, printed by make.swift with the app's own worksheet printer (ws-print.js),
+     so each PDF is exactly what Resources → Worksheets prints in the app. Served from the repo root, so the app's
+     files load from /web/. -->
+<base href="/web/">
+<title>Website worksheet PDFs</title>
+<link rel="stylesheet" href="ws.css">
+<link rel="stylesheet" href="ws-builder.css">
+<link rel="stylesheet" href="ws-print.css">
+</head>
+<body>
+<div id="box"></div>
+<script src="vendor/vexflow.js"></script>
+<script src="ws-format.js"></script>
+<script src="ws-gens.js"></script>
+<script src="ws-gens-rhythm.js"></script>
+<script src="ws-gens-pitch.js"></script>
+<script src="ws-gens-words.js"></script>
+<script src="ws-marks.js"></script>
+<script src="notation-glyphs.js"></script>
+<script src="ws-diagrams.js"></script>
+<script src="ws-grade.js"></script>
+<script src="ws-render.js"></script>
+<script src="ws-print.js"></script>
+<script src="ws-lessons.js"></script>
+<script src="ws-starters.js"></script>
+<script>
+'use strict';
+// Each starter's PDF file name on the website (site/downloads/<name>.pdf). The first nine keep the names the
+// website already links to.
+const FILES = {
+  'treble-notes': 'treble-clef-notes-worksheet', 'note-values': 'note-rest-values-worksheet',
+  'major-keys': 'major-key-signatures-worksheet', 'counting-44': 'rhythm-counting-44-worksheet',
+  terms: 'dynamics-and-tempo-worksheet', articulation: 'articulation-and-road-signs-worksheet',
+  transposing: 'band-transposition-worksheet', 'choir-score': 'choir-score-reading-worksheet',
+  'choir-solfege': 'choir-solfege-worksheet',
+  'bass-notes': 'bass-clef-notes-worksheet', 'ledger-notes': 'ledger-lines-and-accidentals-worksheet',
+  'time-sigs': 'time-signatures-worksheet', 'minor-keys': 'minor-keys-and-relative-keys-worksheet',
+  'major-scales': 'major-scales-worksheet', circle: 'circle-of-fifths-worksheet', intervals: 'intervals-worksheet',
+  triads: 'major-and-minor-triads-worksheet', harmony: 'roman-numerals-and-cadences-worksheet',
+  sevenths: 'seventh-chords-worksheet', instruments: 'instrument-families-worksheet',
+  'review-pitch': 'theory-review-worksheet', 'review-rhythm': 'rhythm-review-worksheet',
+  'choir-minor': 'choir-minor-keys-and-la-worksheet', 'choir-words': 'choir-words-worksheet',
+  'choir-review': 'choir-review-worksheet',
+};
+const post = m => window.webkit.messageHandlers.native.postMessage(m);
+// ws-print.js hands the print to the Mac app when native('print') answers true; make.swift does the printing.
+window.native = cmd => { if (cmd !== 'print') return false; post({ cmd: 'print' }); return true; };
+window.SITE_PDFS = {
+  list: () => WS.starters.list().map(s => ({ k: s.k, title: s.title, group: s.group, blurb: s.blurb, file: FILES[s.k] || '',
+    questions: WS.expand(WS.starters.sheet(s.k).sheet, 'print-A').length })),
+  // The same print Resources → Worksheets gives (res-worksheets.js): answer key, name line, the "Made with" mark.
+  render(k) {
+    const st = WS.starters.sheet(k), box = document.getElementById('box');
+    WS.print.paper(box, { title: st.title, instructions: '', sheet: st.sheet, layout: null, mark: true });
+    document.fonts.ready.then(() => setTimeout(() => box.querySelector('[data-p="print"]').click(), 300));
+  },
+  // ws-print.js puts the page back after "afterprint".
+  done: () => window.dispatchEvent(new Event('afterprint')),
+};
+window.addEventListener('error', e => post({ cmd: 'error', message: String(e.message) }));
+</script>
+</body>
+</html>
