@@ -745,17 +745,26 @@ function hwCurrentTakesForAssignment() {
   });
 }
 
-function hwQueuedOfflineTakes() {
+// Only count live requests as sending. A previous session may have closed mid-upload.
+const hwSendingIds = new Set();
+function hwQueuedOfflineTakes(includeSending = false) {
   const sid = HW_STATE.session?.student?.id;
   return HW_STATE.takes.filter(t =>
     t.studentId !== 'teacher_preview' &&
-    t.uploadState === 'queued_offline' &&
+    (t.uploadState === 'queued_offline' || (includeSending && t.uploadState === 'uploading' && hwSendingIds.has(t.id))) &&
     (!sid || !t.studentId || t.studentId === 'local' || t.studentId === sid)
   );
 }
 
 // ---------- Upload Pipeline & IndexedDB Offline Queue
 async function hwUploadTake(id) {
+  if (hwSendingIds.has(id)) return;
+  hwSendingIds.add(id);
+  try { return await hwSendTake(id); }
+  finally { hwSendingIds.delete(id); }
+}
+
+async function hwSendTake(id) {
   if (HW_STATE.previewMode) {
     toast('Teacher Preview Sandbox — takes stay local and are never saved to your Gradebook.');
     return { ok: false, previewBlocked: true };
@@ -1532,7 +1541,7 @@ function hwRenderAssignmentList() {
     return;
   }
 
-  const queuedByAsgn = new Set(hwQueuedOfflineTakes().map(t => t.assignmentId));
+  const queuedByAsgn = new Set(hwQueuedOfflineTakes(true).map(t => t.assignmentId));
   const localSubmittedByAsgn = new Map();
   for (const t of HW_STATE.takes) {
     if (t.status === 'submitted' && t.assignmentId) {
@@ -1576,7 +1585,7 @@ function hwRenderAssignmentList() {
 
     let statusPill = `<span class="hw-pill draft">To do</span>`;
     if (queued) {
-      statusPill = `<span class="hw-pill queued">Saved, sending…</span>`;
+      statusPill = `<span class="hw-pill queued">Saved on this device</span>`;
     } else if (goal) {
       if (goal.met) statusPill = `<span class="hw-pill score">Done · ${esc(goal.label)}</span>`;
       else if (goal.practicedSec >= 60) statusPill = `<span class="hw-pill draft">${esc(goal.label)}</span>`;
@@ -2103,7 +2112,7 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
       HW_STATE.srState.ex = {};
     }
     HW_STATE.srTrueMode = a.mode === 'true_sight_read';
-    HW_STATE.srRhythmInput = cfg.rhythmInput || incomingSr.rhythmInput || (incomingSr.rhythm?.pattern ? 'mic' : 'tap');
+    HW_STATE.srRhythmInput = hwRhythmInput(cfg);
     HW_STATE.srStudySec = Number(cfg.studySeconds || 30);
     const gp = cfg.gradePlayhead || HW_STATE.srState.gradePlayhead;
     HW_STATE.srState.gradePlayhead = ['measure', 'beat', 'off'].includes(gp) ? gp : (HW_STATE.srTrueMode ? 'off' : 'measure');
@@ -2168,6 +2177,9 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
 }
 
 async function hwOpenAssignment(assignmentId) {
+  if (hwQueuedOfflineTakes(true).some(t => t.assignmentId === assignmentId)) {
+    return toast('Your take is saved on this device. Wait for it to upload.');
+  }
   const res = await HW_API.getAssignment(assignmentId);
   if (!res.ok || !res.assignment) {
     toast(res.error || 'Could not load assignment.');
@@ -2410,6 +2422,11 @@ function hwStopStudyTimer() {
   hwSyncSpaceSuppression();
 }
 
+function hwRhythmInput(cfg) {
+  const sr = cfg.srState || cfg;
+  return cfg.rhythmInput || sr.rhythmInput || (sr.rhythm?.pattern ? 'mic' : 'tap');
+}
+
 function hwSightEffectiveKind(st) {
   if (st.mode === 'build') return st.build?.kind === 'rhythm' ? 'rhythm' : 'solfege';
   if (st.mode === 'solfege' && st.solRhythm) return 'rhythm';
@@ -2601,11 +2618,12 @@ function hwMountSightRunner() {
           <div class="hw-study-cover" id="hw-study-cover">
             <h3>Sight-read</h3>
             <p>
-              You get <strong>${HW_STATE.srStudySec} seconds</strong> to study, then ${useMic ? 'recording starts' : 'tap the rhythm'}.
+              Study for <strong>${HW_STATE.srStudySec} seconds</strong>. ${useMic ? 'Recording starts automatically.' : 'Then tap the rhythm on screen or press Space.'}
+              ${HW_STATE.previewMode ? '' : 'Rehearsal sends your take to your teacher when you finish.'}
               ${HW_STATE.previewMode ? '<br><span class="small muted">Preview only — not saved to Gradebook.</span>' : ''}
             </p>
             <button type="button" class="hw-btn primary" id="hw-study-begin" style="padding:11px 20px;font-size:15px">
-              Show the music
+              Show music and start study time
             </button>
           </div>
         ` : (trueMode && lockedByLimit ? `
@@ -2641,7 +2659,7 @@ function hwMountSightRunner() {
       if (HW_STATE.teacherOpen) hwRenderTeacherOptions();
     });
   } else {
-    host.innerHTML = `<div class="hw-empty" style="padding-top:160px">The music shows when you click Show the music.</div>`;
+    host.innerHTML = `<div class="hw-empty" style="padding-top:160px">The music appears when study time starts.</div>`;
   }
   hwRenderLatestBanner();
 
@@ -2698,6 +2716,7 @@ function hwMountSightRunner() {
 
   const beginBtn = $('#hw-study-begin');
   if (beginBtn) {
+    const beginLabel = beginBtn.textContent.trim();
     beginBtn.onclick = async () => {
       if (useMic && hwNeedMicSyncGate()) {
         hwOpenSyncModal(true, () => beginBtn.click());
@@ -2713,7 +2732,7 @@ function hwMountSightRunner() {
         }
       } catch (err) {
         beginBtn.disabled = false;
-        beginBtn.textContent = 'Show the music';
+        beginBtn.textContent = beginLabel;
         toast(`Microphone required for grading: ${err?.message || 'permission denied'}`);
         return;
       }
@@ -2725,7 +2744,7 @@ function hwMountSightRunner() {
         const startRes = await HW_API.startAttempt(asgn.id);
         if (!startRes.ok) {
           beginBtn.disabled = false;
-          beginBtn.textContent = 'Show the music';
+          beginBtn.textContent = beginLabel;
           toast(startRes.error || 'Could not start assignment right now.');
           return;
         }

@@ -1002,7 +1002,7 @@
         <div class="hwt-header-actions">
           ${planNeedsAttention(plan, badge) ? `<button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>` : ''}
           <button type="button" class="btn small" data-hwt="refresh" title="Get the latest turned-in work and changes" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>
+          ${cls ? `<button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>` : ''}
           <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${escHtml((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${escHtml(teacherInitials(teacher))}</button>
         </div>
       </div>
@@ -1023,7 +1023,7 @@
   // The Class settings page: first-day steps and the class list, then join and sign-in rules, with archive and delete last.
   function renderClassSetupHTML() {
     const cls = getSelectedClass();
-    if (!cls) return renderClassesSubTabHTML();   // no class yet: the "Get started" card and the class list
+    if (!cls) return renderClassesSubTabHTML();
     const api = API();
     const writable = canWrite();
     const online = canDeleteOrExport();
@@ -1227,16 +1227,18 @@
   // ---------- Sub-tab: Classes & Roster
   // The class list with its "+ New Class" form. Lives on the Class settings page, and on Students before a first class exists.
   function renderClassListCardHTML() {
+    const first = !S_STATE.classes.length;
     const cf = S_STATE.classForm;
     const writable = canWrite();
     return `
         <div class="card">
           <div class="card-head">
-            <h3>Classes</h3>
+            <h3>${first ? 'Your first homework class' : 'Classes'}</h3>
             <span class="grow"></span>
-            <button type="button" class="btn small primary" data-hwt="toggle-new-class" ${writable ? '' : 'disabled'}>+ New Class</button>
+            ${cf.open ? '' : `<button type="button" class="btn small primary" data-hwt="toggle-new-class" ${writable ? '' : 'disabled'}>${first ? 'Create a homework class' : '+ New Class'}</button>`}
           </div>
 
+          ${first && !cf.open ? '<p class="desc">Already have a class in Rehearsal? You can copy its roster.</p>' : ''}
           ${cf.open ? renderNewClassFormHTML() : ''}
 
           <label class="chk" style="margin-bottom:8px">
@@ -1257,7 +1259,7 @@
                   <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="down" data-id="${escHtml(c.id)}" title="Move this class down" aria-label="Move ${escHtml(c.name)} down"${i === all.length - 1 ? ' disabled' : ''}>▼</button>
                 </span>` : ''}
               </div>
-            `).join('') : '<div class="empty">No online classes yet. Click "+ New Class" to create one.</div>'}
+            `).join('') : ''}
           </div>
         </div>
     `;
@@ -1268,30 +1270,7 @@
     const localClasses = getLocalClasses();
     const writable = canWrite();
     const online = canDeleteOrExport();
-    const sidebarHTML = `<aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>`;
-
-    if (!cls) {
-      return `
-        <div class="hwt-split">
-          ${sidebarHTML}
-          <div class="hwt-main">
-            <div class="hwt-banner hwt-no-class">Make your first class to unlock Gradebook, Assignments, Worksheets, Students and Activity.</div>
-            <div class="card">
-              <h2 style="margin-top:0">Get Started in 3 Easy Steps</h2>
-              <p class="desc">Set up your first Online Homework class in under 2 minutes — students sign in with simple 6-character codes (no student email addresses required).</p>
-              <ol style="margin:0 0 16px 20px;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14.5px">
-                <li><strong>Create a class</strong> (or copy the roster from one of your Rehearsal classroom periods).</li>
-                <li><strong>Add students &amp; print Student Code slips</strong> so everyone has their 6-character sign-in code.</li>
-                <li><strong>Assign Sight Reading, Score Practice, or Audio Check-Ins</strong> and listen to recordings in the Assignments grid.</li>
-              </ol>
-              <div class="row">
-                <button type="button" class="btn primary" data-hwt="toggle-new-class" ${writable ? '' : 'disabled'}>+ Create Your First Class</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
+    if (!cls) return renderClassListCardHTML();
 
     const rf = S_STATE.rosterForm;
     const localWithRoster = localClasses.filter(c => Array.isArray(c.roster) && c.roster.length > 0);

@@ -30,7 +30,8 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   await dismissModals(page);
   const root = await openTeacherHomework(page);
 
-  // No class yet: the Classes tab's own "Get Started" card is the guide, not the checklist.
+  // No class yet: one way to create a class, then the checklist.
+  assert.equal(await root.locator('[data-hwt="toggle-new-class"]:visible').count(), 1);
   assert.equal(await root.locator('.hwt-start').count(), 0, 'Checklist should wait until there is a class');
 
   await root.locator('[data-hwt="toggle-new-class"]').first().click();
@@ -169,6 +170,44 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await stu.page.goto(`${baseUrl}/hw.html?demo=1&hw=not-a-real-id`, { waitUntil: 'domcontentloaded' });
   await stu.page.getByText("That homework isn't open for your class right now").waitFor({ timeout: 8000 });
   assert.ok(await stu.page.locator('.hw-asgn-card').first().isVisible(), 'The homework list should show under the note');
+
+  const grid = stu.page.locator('#hw-asgn-grid');
+  assert.match(await grid.innerText(), /Tap the rhythm on screen or press Space/);
+  assert.equal(await grid.locator('.hw-next-btn').innerText(), 'View instructions');
+  // Exercise real IndexedDB saves and the demo upload path without recording audio.
+  await stu.page.evaluate(async () => {
+    const a = HW_STATE.assignments.find(x => x.mode === 'true_sight_read');
+    await hwIdbPut({ id: 'offline-test', assignmentId: a.id, studentId: HW_STATE.session.student.id,
+      status: 'draft', uploadState: 'draft', resultsJson: { notes: [{ status: 'ok' }] } });
+    await hwRefreshTakes();
+    HW_API.setDemoOffline(true);
+    await hwUploadTake('offline-test');
+  });
+  assert.match(await grid.innerText(), /Waiting to send/);
+  assert.equal(await grid.locator('.hw-next-btn').count(), 1, 'Other work stays available');
+  await stu.page.evaluate(async () => {
+    HW_STATE.assignments = HW_STATE.assignments.filter(a => a.mode === 'true_sight_read');
+    await hwRetryQueuedUploads();
+  });
+  assert.doesNotMatch(await grid.innerText(), /Completed|caught up|Everything is turned in/);
+  assert.equal(await grid.locator('[data-open-asgn]').count(), 0, 'No second one-try performance');
+  assert.match(await grid.innerText(), /Saved on this device/);
+  const duringRetry = await stu.page.evaluate(async () => {
+    const a = HW_STATE.assignments[0];
+    a.bestSubmission = { overallPct: 80 };
+    const sending = hwUploadTake('offline-test');
+    hwRenderAssignmentList();
+    const text = document.querySelector('#hw-asgn-grid').innerText;
+    await sending;
+    return text;
+  });
+  assert.match(duringRetry, /Earlier take turned in. New take waiting to send/);
+  assert.doesNotMatch(duringRetry, /Completed|Everything is turned in/);
+  await stu.page.evaluate(() => HW_API.setDemoOffline(false));
+  await stu.page.locator('#hw-retry-all').click();
+  await grid.locator('.is-done').filter({ hasText: 'True Sight-Reading' }).waitFor({ timeout: 5000 });
+  assert.doesNotMatch(await grid.innerText(), /Waiting to send/);
+  assert.ok(await stu.page.locator('#hw-offline-banner').isHidden());
 
   const allErrors = [...errors, ...stu.errors];
   assert.deepEqual(allErrors, [], `Unexpected browser errors in Flow 10: ${allErrors.join(' | ')}`);

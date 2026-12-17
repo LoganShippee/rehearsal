@@ -33,7 +33,11 @@
         <button type="button" class="bug-btn primary" data-wn="sample"></button>
         <button type="button" class="bug-btn" data-wn="empty">Start empty</button>
       </div>
-      <p class="fr-note">Everything stays ${IS_NATIVE ? 'on this computer' : 'in this browser'}. You can change any of it later in Setup.</p>
+      <p class="fr-note">${IS_NATIVE || HAS_SERVER
+        ? 'Classes are saved on this computer. Account backup is optional in Settings.'
+        : window.HWSYNC?.active
+          ? 'Your classes and settings are backed up to your account. Library files stay on this device.'
+          : 'Your classes and files stay in this browser.'} You can make changes later in Setup.</p>
     </div>`;
     const paint = () => {
       m.querySelectorAll('[data-fr-prog]').forEach(b => {

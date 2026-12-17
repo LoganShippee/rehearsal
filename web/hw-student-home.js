@@ -40,9 +40,8 @@
     const a = it.a || {}, cfg = a.config || {}, sr = cfg.srState || a.sr || a.sight || cfg;
     const gm = a.gradeMode || cfg.gradeMode || cfg.spState?.gradeMode || '';
     const tap = a.input === 'tap' || a.inputMode === 'tap' || cfg.input === 'tap' || gm === 'tap' || gm === 'rhythm';
-    const rhythm = a.srMode === 'rhythm' || sr.mode === 'rhythm' || (sr.mode === 'solfege' && !!sr.solRhythm) || (sr.mode === 'build' && sr.build?.kind === 'rhythm');
     if (a.type === 'score') return !tap;
-    if (a.type === 'sight') return !rhythm;
+    if (a.type === 'sight') return (a.srMode !== 'rhythm' && hwSightEffectiveKind(sr) !== 'rhythm') || hwRhythmInput(cfg) === 'mic';
     return true;
   }
 
@@ -90,9 +89,10 @@
       const a = aid ? (S.assignments || []).find(x => String(x.id) === aid) : null;
       const w = wid ? (S.worksheets || []).find(x => String(x.id) === wid) : null;
       if (!a && !w) return;
-      const done = card.classList.contains('is-done') || !!card.querySelector('.hw-pill.queued');
+      const pending = !!card.querySelector('.hw-pill.queued');
+      const done = card.classList.contains('is-done');
       const due = Number((a || w).dueAt) || Infinity;
-      out.push({ card, a, w, kind: w ? 'ws' : 'asgn', done, due, i });
+      out.push({ card, a, w, kind: w ? 'ws' : 'asgn', pending, done, due, i });
     });
     return out;
   }
@@ -106,9 +106,12 @@
     return 'NEXT UP · DUE ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase();
   }
   function summary(it) {
+    if (it.pending) return it.a.bestSubmission || it.a.latestSubmission
+      ? 'Earlier take turned in. New take waiting to send.' : 'Your teacher hasn’t received this take yet.';
     if (it.kind === 'ws') return 'Answer the questions on this worksheet.';
     const t = it.a.type, goal = window.HW_PGOAL?.listInfo(it.a);
     if (goal) return goal.met ? 'Practice goal met. Extra practice still counts.' : goal.practicedSec >= 60 ? `${goal.label} practiced. Nothing to turn in.` : `Practice for ${Math.round(goal.goalSec / 60)} minute${goal.goalSec === 60 ? '' : 's'}. Nothing to turn in.`;
+    if (!needsMic(it)) return 'Tap the rhythm on screen or press Space.' + (it.a.mode === 'true_sight_read' ? ' You get one try.' : '');
     if (t === 'sight') return it.a.mode === 'true_sight_read' ? 'Sight-read a new exercise. You get one try.' : 'Read the notes and play or sing them.';
     if (t === 'score') return 'Practice a piece of our music and turn in a take.';
     return 'Sing or play your part and turn in a recording.';
@@ -135,7 +138,8 @@
       return;
     }
     list.sort((x, y) => (x.done - y.done) || (x.due - y.due) || (x.i - y.i));
-    const todo = list.filter(x => !x.done), done = list.filter(x => x.done);
+    const pending = list.filter(x => x.pending);
+    const todo = list.filter(x => !x.pending && !x.done), done = list.filter(x => !x.pending && x.done);
     const next = todo[0], rest = todo.slice(1);
     const frag = document.createDocumentFragment();
     const mk = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -145,11 +149,11 @@
       const title = (it.a || it.w).title;
       const flag = c.querySelector('.hw-pill.flag');   // worksheet "Late" / "Past due"
       const status = (pill ? pill.outerHTML : `<span class="hw-due-date">${esc(dateText(it))}</span>`) + (flag ? flag.outerHTML : '');
-      c.className = 'hw-asgn-card hw-due-row' + (it.done ? ' is-done' : '');
+      c.className = 'hw-asgn-card hw-due-row' + (it.done && !it.pending ? ' is-done' : '');
       c.innerHTML = `<span class="hw-due-ico" aria-hidden="true">${icon(it)}</span>
         <div class="hw-due-main"><h3>${esc(title)}</h3><p class="hw-due-sum">${esc(summary(it))}</p></div>
         <div class="hw-due-side">${status}</div>`;
-      c.querySelector('.hw-due-side').appendChild(btn);
+      if (!it.pending) c.querySelector('.hw-due-side').appendChild(btn);
       return c;
     };
     if (next) {
@@ -165,12 +169,14 @@
         </div>
         <div class="hw-next-foot"></div>`;
       btn.className = 'hw-btn primary hw-next-btn';
-      btn.textContent = started || (next.a && (next.a.attemptsUsed > 0)) ? 'Keep going' : 'Start';
+      btn.textContent = next.a?.mode === 'true_sight_read' ? 'View instructions'
+        : started || next.a?.attemptsUsed > 0 ? 'Keep going' : 'Start';
       c.querySelector('.hw-next-foot').appendChild(btn);
       frag.appendChild(c);
-    } else if (done.length) {
+    } else if (done.length && !hwQueuedOfflineTakes(true).length) {
       frag.appendChild(mk('div', 'hw-caught-up', '<b>You’re all caught up</b><span>Nice work. Everything is turned in.</span>'));
     }
+    if (pending.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Waiting to send')); pending.forEach(it => frag.appendChild(rowize(it))); }
     if (rest.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Also due')); rest.forEach(it => frag.appendChild(rowize(it))); }
     if (done.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Completed')); done.forEach(it => frag.appendChild(rowize(it))); }
     grid.innerHTML = '';

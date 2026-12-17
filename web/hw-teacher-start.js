@@ -34,7 +34,7 @@
     try { if (localStorage.getItem(hideKey(teacherId)) === '1') return ''; } catch { }
     const list = steps(S);
     const left = list.filter(s => !s.done).length;
-    // With no class yet, the Classes tab's own "Get Started in 3 Easy Steps" card says the same thing.
+    // Class settings offers the first step until a class exists.
     if (!left || !list[0].done) return '';
     const next = list.find(s => !s.done);
     // "Copy student link" needs a class picked; the other buttons work from anywhere.
