@@ -10,6 +10,8 @@
   - "Missing" (past due) vs a gray dash (not in yet) vs an empty cell (not due yet)
   - a summary under each assignment title, and a "Grade N" button when takes are waiting
   - the average says what it counts, a "N missing" note under it, and a Class average row
+  - the teacher's own marks (Excused, Absent, a score typed in) from a small menu on each cell;
+    the server keeps them and leaves Excused and Absent work out of the student's average
 */
 (function () {
   'use strict';
@@ -45,9 +47,9 @@
   }
 
   // Not turned in, and the due day is over. Used by the "missing" count and the hw-teacher.js filter.
-  // A draft isn't missing: students can't see it yet.
+  // A draft isn't missing: students can't see it yet. Nor is anything the teacher marked (excused, absent, scored).
   function isPastDueMissing(cell, asgn, now) {
-    if (turnedIn(cell) || !asgn?.dueAt || asgn.published === false) return false;
+    if (turnedIn(cell) || cell?.mark || !asgn?.dueAt || asgn.published === false) return false;
     const due = Number(asgn.dueAt);
     const t = now || Date.now();
     return t > due && !sameDay(t, due);
@@ -61,9 +63,41 @@
     return !!(turnedIn(cell) && !cell.worksheet && cell.status === 'submitted' && cell.score == null && !(cell.goalSec > 0));
   }
 
+  // A score in this cell counts toward averages: one that came in or one the teacher typed in, unless excused.
+  function counted(cell) {
+    return !!cell && cell.mark !== 'excused' && !(cell.goalSec > 0) && cell.score != null && (turnedIn(cell) || cell.mark === 'score');
+  }
+
+  // The teacher's own mark wins over the automatic status. Absent with the make-up turned in shows the make-up.
+  function describeMark(cell) {
+    const note = cell.markNote ? ` Your note: ${cell.markNote}` : '';
+    if (cell.mark === 'excused') {
+      return { kind: 'mark', label: 'EX', sub: '', title: `Excused: left out of the average.${note}`, mark: true };
+    }
+    if (cell.mark === 'absent' && !turnedIn(cell)) {
+      return { kind: 'mark', label: 'AB', sub: '', title: `Absent: the make-up is open, and it stays out of the average until it's turned in.${note}`, mark: true };
+    }
+    if (cell.mark === 'score' && cell.score != null) {
+      const n = Math.round(Number(cell.score));
+      return { kind: band(n), label: `${n}%`, sub: '', title: `A score you typed in.${note}`, mark: true };
+    }
+    return null;
+  }
+
   // One description per cell: a short label, at most one quiet word beside it, and its look.
   // Color is only for what needs the teacher (low scores, missing, waiting); the rest is plain text.
   function describeCell(cell, asgn, ctx) {
+    const m = cell?.mark ? describeMark(cell) : null;
+    if (m) return m;
+    const d = describeStatus(cell, asgn, ctx);
+    if (cell?.mark === 'absent') {
+      d.sub = d.sub || 'make-up';
+      d.title = `Make-up after an absence. ${d.title}`;
+    }
+    return d;
+  }
+
+  function describeStatus(cell, asgn, ctx) {
     const { now, formatDateShort } = ctx;
     if (!turnedIn(cell)) {
       if (asgn?.published === false) {
@@ -116,14 +150,25 @@
     const d = describeCell(cell, asgn, ctx);
     const inner = `<span class="hwgb-label">${escHtml(d.label)}</span>${d.sub ? `<span class="hwgb-sub">${escHtml(d.sub)}</span>` : ''}`;
     const cls = `hwgb-chip hwgb-${d.kind}`;
-    if (!turnedIn(cell) || d.static) {
-      return `<td class="hwt-gb-cell"><span class="${cls}" title="${escHtml(d.title)}">${inner}</span></td>`;
+    // The cell knows its student and assignment, so a right-click anywhere can open the marks menu.
+    const td = `<td class="hwt-gb-cell" data-gb-stu="${escHtml(st.id)}" data-gb-asgn="${escHtml(asgn.id)}">`;
+    // Marked cells, and work that isn't in, open the marks menu. A draft stays plain: students can't see it yet.
+    if (d.mark || (!turnedIn(cell) && asgn.published !== false)) {
+      const tip = d.mark ? `${d.title} Click to change.` : `${d.title}. Click to mark Excused or Absent, or type a score.`;
+      return `${td}<button type="button" class="${cls}" data-hwt="gbx-mark-menu" title="${escHtml(tip)}">${inner}</button></td>`;
     }
-    // A worksheet cell opens that student's answers (hw-worksheets-results.js) instead of a recording.
+    if (!turnedIn(cell) || d.static) {
+      return `${td}<span class="${cls}" title="${escHtml(d.title)}">${inner}</span></td>`;
+    }
+    return `${td}<button type="button" class="${cls}" ${openAttrs(st, asgn, cell, escHtml)} title="${escHtml(d.title)}">${inner}</button></td>`;
+  }
+
+  // A worksheet cell opens that student's answers (hw-worksheets-results.js) instead of a recording.
+  function openAttrs(st, asgn, cell, escHtml) {
     const open = cell.worksheet
       ? `data-hwt="ws-student" data-id="${escHtml(asgn.id)}"`
       : `data-hwt="open-sub" data-asgn="${escHtml(asgn.id)}"`;
-    return `<td class="hwt-gb-cell"><button type="button" class="${cls}" ${open} data-stu="${escHtml(st.id)}" title="${escHtml(d.title)}">${inner}</button></td>`;
+    return `${open} data-stu="${escHtml(st.id)}"`;
   }
 
   // Per assignment, over the whole class (not just the rows a search shows): how many turned it in and their average.
@@ -133,9 +178,8 @@
     let scored = 0;
     for (const st of students) {
       const c = st.cells?.[asgn.id];
-      if (!turnedIn(c)) continue;
-      inCount++;
-      if (c.score != null && !(c.goalSec > 0)) { sum += Number(c.score); scored++; }
+      if (turnedIn(c) || c?.mark === 'score') inCount++;
+      if (counted(c)) { sum += Number(c.score); scored++; }
     }
     return {
       inCount,
@@ -216,6 +260,7 @@
           <span class="hwgb-k hwgb-mid">65–84%</span>
           <span class="hwgb-k hwgb-lo">under 65%</span>
           <span class="hwgb-k hwgb-wait">waiting for you</span>
+          <span title="Click a cell, or right-click one that's turned in, to mark it">EX excused, AB absent</span>
         </span>
         <details class="hwt-more hwgb-export">
           <summary class="btn small">Export ▾</summary>
@@ -252,6 +297,7 @@
     const { escHtml, S_STATE, typeLabel, now } = ctx;
     const gb = S_STATE.gradebook;
     if (!gb) return '';
+    lastCtx = ctx;
     if (!(gb.assignments || []).length) return '<div class="empty" style="padding:16px">No assignments in this class yet.</div>';
     const rows = ctx.students;
     if (!rows.length) return '<div class="empty" style="padding:16px">No matching students found.</div>';
@@ -299,7 +345,7 @@
           <tr>
             <th class="hwt-gb-sticky">Student</th>
             ${head}
-            <th title="Average of the scores turned in. Work not turned in is left out.">Average<div class="small muted hwgb-th-sub">of work in</div></th>
+            <th title="Average of the scores turned in or typed in. Work not turned in, Excused and Absent are left out.">Average<div class="small muted hwgb-th-sub">of work in</div></th>
           </tr>
         </thead>
         <tbody>${body}</tbody>
@@ -313,9 +359,183 @@
       </table>`;
   }
 
+  // ---------- Marks menu: Excused, Absent, a typed-in score, a private note, Clear.
+  // One small menu at a time, placed beside the cell. Its buttons go through hw-teacher.js's click
+  // handler like every other gradebook button, so it lives inside the page, next to the table.
+  let pop = null;
+  let popFrom = null;    // the cell button, to put focus back on Escape
+  let lastCtx = null;    // for right-click, which doesn't come through hw-teacher.js
+  const DONE = {
+    excused: 'Marked Excused.',
+    absent: 'Marked Absent. The make-up stays open.',
+    score: 'Score saved.',
+    clear: 'Mark cleared.',
+  };
+
+  function menuHTML(st, asgn, cell, escHtml) {
+    const has = cell?.mark || '';
+    const opt = (mark, word, hint) => `
+      <button type="button" class="hwgb-pop-opt" data-hwt="gbx-mark" data-mark="${mark}" aria-pressed="${has === mark}">
+        <span>${word}</span><span class="small muted">${hint}</span>
+      </button>`;
+    const open = turnedIn(cell)
+      ? `<button type="button" ${openAttrs(st, asgn, cell, escHtml)}>${cell.worksheet ? 'Open answers' : 'Open take'}</button>`
+      : '';
+    const score = has === 'score' && cell.score != null ? Math.round(Number(cell.score)) : '';
+    return `
+      <div class="hwgb-pop-head"><b>${escHtml(st.displayName)}</b><span class="small muted">${escHtml(asgn.title)}</span></div>
+      ${open}
+      ${opt('excused', 'Excused', 'Left out of the average')}
+      ${opt('absent', 'Absent', 'Make-up stays open')}
+      <div class="hwgb-pop-score">
+        <label>Score it myself <input type="number" min="0" max="100" step="1" inputmode="numeric" value="${score}" data-gb-score aria-label="Score out of 100"> %</label>
+        <button type="button" data-hwt="gbx-mark-score">Save</button>
+      </div>
+      <label class="hwgb-pop-note small">Private note
+        <input type="text" maxlength="500" value="${escHtml(cell?.markNote || '')}" placeholder="Only you see this" data-gb-note>
+      </label>
+      ${has ? '<button type="button" class="danger" data-hwt="gbx-mark" data-mark="clear">Clear mark</button>' : ''}`;
+  }
+
+  function openMenu(td, ctx) {
+    closeMenu();
+    if (!td) return;
+    const api = window.HW_TEACHER_API;
+    if (!api || api.isDemoMode?.()) {
+      ctx.showToast('Marks are saved on the homework server, so they aren\'t in Local Preview.');
+      return;
+    }
+    const gb = ctx.S_STATE.gradebook;
+    const st = (gb?.students || []).find(s => s.id === td.dataset.gbStu);
+    const asgn = (gb?.assignments || []).find(a => a.id === td.dataset.gbAsgn);
+    const host = td.closest('.hwgb-wrap')?.parentElement;
+    if (!st || !asgn || !host) return;
+
+    pop = document.createElement('div');
+    pop.className = 'hwt-more-menu hwgb-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', `Mark ${st.displayName}: ${asgn.title}`);
+    pop.dataset.stu = st.id;
+    pop.dataset.asgn = asgn.id;
+    pop.innerHTML = menuHTML(st, asgn, st.cells?.[asgn.id], ctx.escHtml);
+    host.appendChild(pop);
+    popFrom = td.querySelector('button');
+    place(pop, td.getBoundingClientRect());
+
+    pop.addEventListener('keydown', onMenuKey);
+    // Opening a take or worksheet from the menu is handled by hw-teacher.js; the menu just gets out of the way.
+    pop.addEventListener('click', e => {
+      if (e.target.closest('[data-hwt="open-sub"], [data-hwt="ws-student"]')) setTimeout(closeMenu, 0);
+    });
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
+    (pop.querySelector('[aria-pressed="true"]') || pop.querySelector('button'))?.focus({ preventScroll: true });
+  }
+
+  // Below the cell, or above it near the bottom of the window; a bottom sheet on a phone-size screen.
+  function place(el, r) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (vw < 640) { el.classList.add('sheet'); return; }
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    let top = r.bottom + 4;
+    if (top + h > vh - 8) top = Math.max(8, r.top - h - 4);
+    el.style.left = `${Math.min(Math.max(8, r.left), vw - w - 8)}px`;
+    el.style.top = `${top}px`;
+  }
+
+  function closeMenu(e) {
+    if (e?.type === 'scroll' && pop?.contains(e.target)) return;
+    document.removeEventListener('pointerdown', onOutside, true);
+    document.removeEventListener('scroll', closeMenu, true);
+    window.removeEventListener('resize', closeMenu);
+    pop?.remove();
+    pop = null;
+  }
+
+  function onOutside(e) {
+    if (pop && !pop.contains(e.target)) closeMenu();
+  }
+
+  function onMenuKey(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      const back = popFrom;
+      closeMenu();
+      if (back?.isConnected) back.focus();
+      return;
+    }
+    if (e.key === 'Enter' && e.target.matches('[data-gb-score]')) {
+      e.preventDefault();
+      pop?.querySelector('[data-hwt="gbx-mark-score"]')?.click();
+    }
+  }
+
+  async function saveMark(ctx, mark, scorePct) {
+    const api = window.HW_TEACHER_API;
+    if (!pop || !api) return;
+    const classId = ctx.S_STATE.selectedClassId;
+    const body = {
+      studentId: pop.dataset.stu,
+      itemId: pop.dataset.asgn,
+      mark: mark === 'clear' ? null : mark,
+      note: pop.querySelector('[data-gb-note]')?.value.trim() || '',
+    };
+    if (mark === 'score') body.scorePct = scorePct;
+    const controls = [...pop.querySelectorAll('button, input')];
+    controls.forEach(c => { c.disabled = true; });
+    const res = await api.liveFetch(`/api/classes/${encodeURIComponent(classId)}/marks`, { method: 'PUT', json: body });
+    if (!res?.ok) {
+      controls.forEach(c => { c.disabled = false; });
+      // An older homework server answers a plain "not found" for the marks address.
+      ctx.showToast(res?.code === 'NOT_FOUND' ? 'The homework server needs an update before marks can be saved.' : (res?.error || 'Could not save the mark.'));
+      return;
+    }
+    closeMenu();
+    // Reload the grid so averages, counts and the Needs-you line all agree; keep the grid scrolled where it was.
+    const wrap = document.getElementById('hwt-gb-table-wrap');
+    const keep = wrap ? [wrap.scrollLeft, wrap.scrollTop] : null;
+    const gb = await api.getGradebook(classId);
+    if (gb?.ok && ctx.S_STATE.selectedClassId === classId) ctx.S_STATE.gradebook = gb;
+    ctx.renderMain();
+    const again = document.getElementById('hwt-gb-table-wrap');
+    if (again && keep) [again.scrollLeft, again.scrollTop] = keep;
+    ctx.showToast(DONE[mark]);
+  }
+
+  // Right-click any cell (turned in or not) for the same menu; a plain click on a turned-in cell still opens the take.
+  document.addEventListener('contextmenu', e => {
+    const td = e.target.closest?.('.hwgb-tbl td[data-gb-stu]');
+    if (!td || !lastCtx) return;
+    e.preventDefault();
+    openMenu(td, lastCtx);
+  });
+
   async function act(name, btn, ctx) {
     const { S_STATE } = ctx;
     switch (name) {
+      case 'gbx-mark-menu': {
+        openMenu(btn.closest('td'), ctx);
+        return;
+      }
+      case 'gbx-mark': {
+        await saveMark(ctx, btn.dataset.mark);
+        return;
+      }
+      case 'gbx-mark-score': {
+        const input = pop?.querySelector('[data-gb-score]');
+        const raw = (input?.value || '').trim();
+        if (!/^\d{1,3}$/.test(raw) || Number(raw) > 100) {
+          ctx.showToast('Type a whole number from 0 to 100.');
+          input?.focus();
+          return;
+        }
+        await saveMark(ctx, 'score', Number(raw));
+        return;
+      }
       case 'gbx-needs': {
         const val = btn.dataset.val || 'all';
         S_STATE.gbFilter.status = S_STATE.gbFilter.status === val ? 'all' : val;

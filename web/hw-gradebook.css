@@ -177,6 +177,74 @@ button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96
   font-weight: 400;
 }
 
+/* EX and AB: the teacher's own marks, plain gray like the other quiet cells */
+.hwgb-mark { color: var(--e-muted); }
+
+/* Marks menu (hw-gradebook.js). Looks like the other small menus (.hwt-more-menu), placed by the cell. */
+.hwgb-pop {
+  position: fixed;
+  right: auto;
+  width: 250px;
+  padding: 6px;
+}
+.hwgb-pop-head {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid var(--e-line);
+  margin-bottom: 2px;
+}
+.hwgb-pop-head > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hwgb-pop .hwgb-pop-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.hwgb-pop .hwgb-pop-opt[aria-pressed="true"] {
+  background: var(--e-soft);
+  font-weight: 600;
+}
+.hwgb-pop-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0 4px 12px;
+  font-size: 14px;
+}
+.hwgb-pop-score input {
+  width: 4.2em;
+  margin-left: 4px;
+}
+.hwgb-pop .hwgb-pop-score button {
+  color: var(--e-accent);
+  font-weight: 600;
+}
+.hwgb-pop-note {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 12px 6px;
+  color: var(--e-muted);
+}
+.hwgb-pop-note input { width: 100%; box-sizing: border-box; }
+@media (max-width: 639px) {
+  .hwgb-pop.sheet {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .hwgb-pop.sheet button { min-height: 40px; }
+}
+
 /* Average column and class average row */
 .hwgb-miss {
   display: block;
