@@ -90,6 +90,84 @@ function scFold(key, title, summary, body) {
     <div class="sc-fold-body">${body}</div></details>`;
 }
 
+function scOverview(cls) {
+  const count = cls.agenda.length;
+  return scFold('overview', 'Class overview', `Today · ${count} ${count === 1 ? 'activity' : 'activities'}`, `
+    <div class="row">
+      <button class="btn primary" data-action="class-preview">Open classroom</button>
+      <button class="btn" data-action="paste-open" data-mode="type">Set up classes and times</button>
+    </div>
+    <h3>Homework</h3><div data-sc-homework="${esc(cls.id)}"></div>`);
+}
+
+// Only fetch Homework when the teacher opens this section. Links belong to this device and account.
+async function scLoadHomework(host) {
+  const api = window.HW_TEACHER_API;
+  const token = api?.getToken?.();
+  const current = () => host.isConnected && api?.getToken?.() === token;
+  function action(label, goal, parent = host, id, assignment) {
+    const button = document.createElement('button');
+    button.className = 'btn small';
+    button.textContent = label;
+    button.onclick = () => {
+      if (!current()) return scLoadHomework(host);
+      window.HW_TEACHER.openSetupGoal(goal, id, assignment?.value);
+    };
+    parent.appendChild(button);
+  }
+  host.textContent = '';
+  if (!token) {
+    action('Create assignment', 'assign');
+    action('Sign in to Homework', 'setup');
+    return;
+  }
+  host.textContent = 'Loading Homework…';
+  const [me, list] = await Promise.all([api.getMe(), api.listClasses(false)]).catch(() => []);
+  if (!current()) return;
+  const classes = list?.classes?.filter(c => !c.archivedAt);
+  if (!me?.teacher?.id || !classes?.length) {
+    host.textContent = me?.ok && list?.ok ? 'No Homework classes yet. ' : 'Homework unavailable. ';
+    action('Open Homework', 'setup');
+    return;
+  }
+  const key = ['rehearsal-homework-link', api.getApiBase(), me.teacher.id, host.dataset.scHomework].join(':');
+  host.innerHTML = `<label class="fld"><span>Linked Homework class on this device</span>
+    <select><option value="">Choose a class…</option></select></label><div class="row"></div>`;
+  const select = host.querySelector('select'), row = host.querySelector('.row');
+  for (const c of classes) select.add(new Option(c.name, c.id));
+  try { select.value = localStorage.getItem(key) || ''; } catch { }
+  if (!select.value) select.selectedIndex = 0;
+  async function show() {
+    const cls = classes.find(c => c.id === select.value);
+    row.textContent = '';
+    if (!cls) return action('Open Homework', 'setup', row);
+    const info = document.createElement('span');
+    row.appendChild(info);
+    info.textContent = `${Number(cls.studentCount || 0)} students`;
+    action('Manage students', 'students', row, cls.id);
+    action('Create assignment', 'assign', row, cls.id);
+    action('Assignments', 'assignments', row, cls.id);
+    const result = await api.listAssignments(cls.id, false).catch(() => null);
+    if (!current() || !info.isConnected) return;
+    if (!result?.ok) { info.textContent += ' · Assignments unavailable'; return; }
+    const active = result.assignments.filter(a => a.published && !a.archivedAt);
+    info.textContent += ` · ${active.length} published`;
+    const reports = active.filter(a => ['score', 'sight'].includes(a.type) && !a.config?.practiceGoal?.goalMinutes);
+    if (!reports.length) return;
+    const picker = document.createElement('select');
+    picker.setAttribute('aria-label', 'Assignment for Insights');
+    for (const a of reports) picker.add(new Option(a.title, a.id));
+    row.appendChild(picker);
+    action('View Insights', 'assignments', row, cls.id, picker);
+  }
+  select.onchange = () => {
+    if (!current()) return scLoadHomework(host);
+    try { select.value ? localStorage.setItem(key, select.value) : localStorage.removeItem(key); } catch { }
+    show();
+  };
+  show();
+}
+
 function scStudentsHTML(cls, base) {
   return `<div class="card-head"><p class="desc" style="margin:0">One name per line, for the name picker and group maker.</p><span class="grow"></span>
       <button class="btn small" data-action="tab" data-tab="homework">${IC('ico:users')} Homework roster →</button></div>
@@ -129,8 +207,8 @@ function classesTab() {
   const list = `<div class="card setup-cls-sidebar"><div class="card-head"><h3>Classes</h3><span class="grow"></span><button class="btn small ic-btn" data-action="class-add">${IC('ico:plus')} Add</button></div>
     <div class="list">${S.classes.map(c => `<div class="list-item setup-cls-item ${c.id === SEL_CLASS ? 'on' : ''}" data-action="class-sel" data-id="${c.id}"><span class="swatch" style="background:${c.theme.bg}"></span><span class="grow setup-cls-info"><b>${esc(c.name)}</b>${c.subtitle ? `<span class="small muted">${esc(c.subtitle)}</span>` : ''}<span class="setup-meta-pill">${c.resources.length} ${c.resources.length === 1 ? 'tab' : 'tabs'} · ${c.agenda.length} ${c.agenda.length === 1 ? 'step' : 'steps'}</span></span></div>`).join('') || '<div class="empty">No classes yet.</div>'}</div></div>`;
   if (!cls) return `<div class="split">${list}<div class="card"><div class="empty sp-start"><b>Add your classes</b>
-    <p>Paste your class list with times. Rehearsal makes the classes and your bell schedule together.</p>
-    <div class="row"><button class="btn primary" data-action="paste-open">Paste your class list</button><button class="btn" data-action="class-add">Add one class</button></div></div></div></div>`;
+    <p>Enter classes one at a time or paste a list to build your bell schedule.</p>
+    <div class="row"><button class="btn primary" data-action="paste-open" data-mode="type">Add classes and times</button><button class="btn" data-action="class-add">Add a class without times</button></div></div></div></div>`;
   const i = S.classes.indexOf(cls), base = `classes.${i}`, th = cls.theme;
   const students = cls.roster.length ? `${cls.roster.length} ${cls.roster.length === 1 ? 'name' : 'names'}` : 'None yet';
   const detail = `<div class="setup-cls-detail">
@@ -149,6 +227,7 @@ function classesTab() {
           <button type="button" class="danger" data-action="class-del">${IC('ico:trash')} Delete class</button>
         </div></details></div>
     </div></div>
+    <div class="sc-folds">${scOverview(cls)}</div>
     ${scPlanHTML(cls, base)}
     ${scTabsHTML(cls, base)}
     <div class="sc-folds">
@@ -180,6 +259,7 @@ document.addEventListener('change', e => { if (e.target.closest?.('.sc-main')) s
 document.addEventListener('toggle', e => {
   const k = e.target.dataset?.scFold; if (!k) return;
   e.target.open ? SC_OPEN.add(k) : SC_OPEN.delete(k);
+  if (k === 'overview' && e.target.open) scLoadHomework(e.target.querySelector('[data-sc-homework]'));
 }, true);
 
 // Library → "Add as a tab" puts a stored file on the class you were editing, then goes back to it.

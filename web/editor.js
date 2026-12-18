@@ -100,13 +100,30 @@ function tplSummaryMeta(t) {
   const hasBad = t.periods.some(p => p.start && p.end && p.start >= p.end);
   return `${n} ${n === 1 ? 'period' : 'periods'}${span ? ' · ' + span : ''}${hasBad ? ' · ⚠ check times' : ''}`;
 }
+// The first thing on the Bell schedule page: how to add classes and times, what runs today, and,
+// when the Present screen is held on one class, the way back to following the schedule.
+function schedStartCard() {
+  const has = id => S.templates.some(t => t.id === id);
+  const now = new Date(), t = templateFor(now);
+  const gaps = [1, 2, 3, 4, 5].filter(d => !has(S.weekdays[d]));
+  const status = !S.templates.length
+    ? 'Add your classes with the time each one starts and ends. Rehearsal then switches the Present screen to each class on time.'
+    : `${t ? `Today (${DAYS_SHORT[now.getDay()]}): ${esc(t.name)}, ${tplSummaryMeta(t)}.` : 'No bell schedule runs today.'}${gaps.length ? ` ${gaps.map(d => DAYS_SHORT[d]).join(', ')} ${gaps.length === 1 ? 'has' : 'have'} no bell schedule yet: set ${gaps.length === 1 ? 'it' : 'them'} under Weekly pattern.` : ''}`;
+  const held = P.pinned && S.classes.find(c => c.id === P.pinned);
+  return `<div class="card"><div class="card-head"><h2>Classes &amp; times</h2><span class="grow"></span>
+      <button class="btn small" data-action="paste-open" data-mode="paste">Paste a list</button>
+      <button class="btn small primary" data-action="paste-open" data-mode="type">Add classes &amp; times</button></div>
+    <p class="desc" style="margin:0">${status}</p>
+    ${held ? `<div class="row" style="margin-top:8px"><span class="small muted">The Present screen is showing <b>${esc(held.name)}</b> only, so it won’t switch classes by itself.</span><button class="btn small" data-action="sched-resume">Resume schedule</button></div>` : ''}
+  </div>`;
+}
 function scheduleTab() {
   const opts = (sel, extra = '') => `${extra}${S.templates.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}`;
   const today = new Date();
   const days = [...Array(14)].map((_, i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; });
   const ovs = Object.entries(S.overrides).sort(([a], [b]) => a.localeCompare(b));
   const sim = S.settings.sim;
-  return `
+  return `${schedStartCard()}
   <div class="setup-plan-grid">
     <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
       <div class="week">${DAYS_SHORT.map((d, i) => `<label class="fld"><span>${d}</span><select data-bind="weekdays.${i}" data-rerender>${opts(S.weekdays[i], `<option value="">No school</option>`)}</select></label>`).join('')}</div></div>
@@ -118,7 +135,7 @@ function scheduleTab() {
     ${ovs.length ? `<table class="tbl"><tr><th>Date</th><th>Schedule</th><th></th></tr>${ovs.map(([k, v]) => `<tr><td><input type="date" value="${esc(k)}" data-action-change="ov-date" data-old="${esc(k)}"> <span class="small muted">${longDate(parseKey(k))}</span></td><td><select data-bind="overrides.${k}" data-rerender>${opts(v, `<option value="none" ${v === 'none' ? 'selected' : ''}>No school</option>`)}</select></td><td style="width:30px"><button class="iconbtn" data-action="ov-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`).join('')}</table>` : '<div class="empty">No special days.</div>'}
   </div>
   <div class="setup-tpl-list">
-    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="paste-open">Paste classes &amp; times</button><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
+    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
     ${S.templates.map((t, ti) => {
       const open = OPEN_TPLS.has(t.id) || (S.templates.length === 1 && !OPEN_TPLS.size);
       return `<details class="card setup-tpl-card" data-tpl-id="${esc(t.id)}" ${open ? 'open' : ''}>
@@ -133,7 +150,7 @@ function scheduleTab() {
             <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" value="${p.end}"></td>
             <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
           }).join('')}</table>
-          <div class="row" style="margin-top:8px;gap:6px"><button class="btn small" data-action="per-add" data-k="${ti}">+ Period</button><button class="btn small" data-action="paste-open" data-tpl="${esc(t.id)}">Paste classes &amp; times</button></div>
+          <div class="row" style="margin-top:8px;gap:6px"><button class="btn small" data-action="per-add" data-k="${ti}">+ Period</button><button class="btn small" data-action="paste-open" data-mode="type" data-tpl="${esc(t.id)}">Add classes &amp; times</button></div>
         </div>
       </details>`;
     }).join('')}
@@ -1289,6 +1306,8 @@ async function loadBackups() {
 
 // ---------- Setup UI interactions (filters, Look sliders, collapsible schedules)
 Object.assign(A, {
+  // Same as Resume schedule on the Present screen, from the Bell schedule page.
+  'sched-resume': () => { P.pinned = null; S.settings.lastPinned = ''; P.layoutKey = ''; save(); renderEditor(); toast('The Present screen will follow your bell schedule.'); },
   'ev-filter': el => { EV_FILTER = el.dataset.f || 'all'; renderEditor(); },
   'lib-filter': el => { LIB_FILTER = el.dataset.f || 'all'; renderEditor(); },
   'web-sync-now': () => { window.HWSYNC?.push?.(); toast('Backing up to your account…'); },

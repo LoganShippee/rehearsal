@@ -105,10 +105,17 @@
     if (days === 1) return 'NEXT UP · DUE TOMORROW';
     return 'NEXT UP · DUE ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase();
   }
+  function hasDraft(it) {
+    if (!it.a || it.pending || it.done || it.a.mode === 'true_sight_read') return false;
+    const student = st().previewMode ? 'teacher_preview' : st().session?.student?.id;
+    return !!student && (st().takes || []).some(t => t.studentId === student &&
+      t.assignmentId === it.a.id && hwIsPracticeTake(t));
+  }
   function summary(it) {
     if (it.pending) return it.a.bestSubmission || it.a.latestSubmission
       ? 'Earlier take turned in. New take waiting to send.' : 'Your teacher hasn’t received this take yet.';
     if (it.kind === 'ws') return 'Answer the questions on this worksheet.';
+    if (hasDraft(it)) return 'Take saved on this device. Open it to review and turn it in.';
     const t = it.a.type, goal = window.HW_PGOAL?.listInfo(it.a);
     if (goal) return goal.met ? 'Practice goal met. Extra practice still counts.' : goal.practicedSec >= 60 ? `${goal.label} practiced. Nothing to turn in.` : `Practice for ${Math.round(goal.goalSec / 60)} minute${goal.goalSec === 60 ? '' : 's'}. Nothing to turn in.`;
     if (!needsMic(it)) return 'Tap the rhythm on screen or press Space.' + (it.a.mode === 'true_sight_read' ? ' You get one try.' : '');
@@ -178,7 +185,7 @@
         <div class="hw-next-foot"></div>`;
       btn.className = 'hw-btn primary hw-next-btn';
       btn.textContent = next.a?.mode === 'true_sight_read' ? 'View instructions'
-        : started || next.a?.attemptsUsed > 0 ? 'Keep going' : 'Start';
+        : hasDraft(next) ? 'Review take' : started || next.a?.attemptsUsed > 0 ? 'Keep going' : 'Start';
       c.querySelector('.hw-next-foot').appendChild(btn);
       frag.appendChild(c);
     } else if (done.length && !hwQueuedOfflineTakes(true).length) {

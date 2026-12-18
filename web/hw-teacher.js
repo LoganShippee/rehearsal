@@ -4508,7 +4508,13 @@
     if (!el) return;
     S_STATE.rootEl = el;
     bindRootEvents(el);
-    loadSessionAndWorkspace(true);
+    const report = pendingReport;
+    pendingReport = null;
+    loadSessionAndWorkspace(true).then(() => {
+      if (!report || !el.isConnected || report.classId !== S_STATE.selectedClassId) return;
+      const button = el.querySelector('[data-hwt="insights"]');
+      if (button?.dataset.id === report.id) button.click();
+    });
   }
 
   function renderSettingsCard() {
@@ -4645,24 +4651,44 @@
   // The Homework worksheet builder from outside the tab (the drawer's starters, Setup → Resources). Signed in with a
   // class to assign to, it's the Homework tab's builder; otherwise (local) it saves on this computer and prints.
   // Resources can be opened before the Homework tab ever loaded the account, so that's checked here first.
-  async function worksheetCtx() {
+  async function worksheetCtx(classId) {
     const api = API();
     if (api?.getToken() && !S_STATE.me && !S_STATE.loading) {
       const me = await api.getMe().catch(() => null);
       if (me?.ok) S_STATE.me = me;
     }
     if (S_STATE.me && !S_STATE.classes.length && api?.getToken()) await loadClassesAndActiveData().catch(() => {});
-    const local = !(S_STATE.me && S_STATE.classes.length && canWrite());
+    const target = classId ? { ...S_STATE, selectedClassId: classId } : S_STATE;
+    const local = !(target.me && target.classes.some(c => c.id === target.selectedClassId) && canWrite());
     return {
-      api, S_STATE, escHtml, showToast, local, online: !local && canDeleteOrExport(),
+      api, S_STATE: target, escHtml, showToast, local, online: !local && canDeleteOrExport(),
       reload: () => loadClassesAndActiveData().then(renderAll),
       refreshDrafts: local ? null : refreshWsDrafts,
     };
   }
 
-  function openWorksheetStarter(starterKey) {
+  let pendingReport = null;
+  function openSetupGoal(goal, classId, assignmentId) {
+    if (goal === 'assign') {
+      const opts = { classId, onSaved: onAssignmentSaved };
+      if (!classId) openHomeworkTab('assignments');
+      if (!API()?.getToken?.()) DRAWER().openAudio({ ...opts, firstDraft: true });
+      else DRAWER().openPicker({ ...opts, onWorksheet: () => openWorksheetStarter('', classId) });
+      return;
+    }
+    if (classId) {
+      S_STATE.selectedClassId = classId;
+      S_STATE.gbFilter.assignmentId = S_STATE.gbFilter.part = '';
+      S_STATE.asgnSel = assignmentId || '';
+      S_STATE.asgnOpen = !!assignmentId;
+      if (assignmentId) pendingReport = { classId, id: assignmentId };
+    }
+    openHomeworkTab(goal);
+  }
+
+  function openWorksheetStarter(starterKey, classId) {
     if (!window.HWT_WS?.openStarter) return false;
-    window.HWT_WS.openStarter(worksheetCtx(), starterKey);
+    window.HWT_WS.openStarter(worksheetCtx(classId), starterKey);
     return true;
   }
 
@@ -4672,6 +4698,7 @@
     renderSettingsCard,
     mountSettingsCard,
     openHomeworkTab,
+    openSetupGoal,
     openAssignFromSight,
     openAssignFromScore,
     openAssignmentPreview,

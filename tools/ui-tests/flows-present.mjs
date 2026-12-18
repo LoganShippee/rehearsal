@@ -44,41 +44,120 @@ async function drawStroke(page, x, y) {
   await page.waitForTimeout(150);
 }
 
+// The welcome card on a brand-new copy: each first goal goes to the right place, and what it set up is
+// still there after a reload with no welcome or tour coming back.
+const WELCOME_CHOICES = {
+  // Teach a class: pick a program, name the class, write the board, show it.
+  async teach(page) {
+    await page.locator('#wn-modal [data-wn="teach"]').click();
+    assert.ok(await page.locator('[data-fr-name]').evaluate(el => document.activeElement === el), 'Class name should have focus');
+    await page.locator('[data-fr-prog="1"]').click();
+    assert.match(await page.locator('[data-fr-warm]').inputValue(), /B♭ scale/, 'Band should bring its own example warm-up');
+    await page.locator('[data-fr-name]').fill('Concert Band');
+    await page.locator('[data-fr-warm]').fill('First rehearsal prompt');
+    await page.locator('[data-wn="show"]').click();
+    assert.match(await page.locator('#p-stage').innerText(), /First rehearsal prompt/, 'Warm-up should be on the classroom screen');
+    return { classes: 1, title: /Concert Band/, body: /First rehearsal prompt/ };
+  },
+  // Set up the class in full (the old "Start empty"): an empty class open in the class editor.
+  async empty(page) {
+    await page.locator('#wn-modal [data-wn="teach"]').click();
+    await page.locator('[data-fr-prog="3"]').click();
+    await page.locator('[data-wn="back"]').click();
+    await page.locator('#wn-modal [data-wn="teach"]').click();
+    assert.equal(await page.locator('[data-fr-prog="3"]').getAttribute('aria-checked'), 'true', 'Going back should keep the program');
+    await page.locator('[data-wn="empty"]').click();
+    const field = '[data-ie-pubnotes]';
+    assert.ok(await page.locator(field).evaluate(el => document.activeElement === el));
+    assert.equal(await page.locator('[data-ie-notes]').count(), 0);
+    for (const sel of ['.ie-done', '[data-action="ag-add"]', field]) {
+      assert.ok(await page.locator(sel).evaluate(el => {
+        const r = el.getBoundingClientRect(), side = el.closest('#p-side').getBoundingClientRect();
+        return r.top >= side.top - 1 && r.bottom <= side.bottom + 1;
+      }), `${sel} should be visible in the first editor`);
+    }
+    await page.keyboard.type('First rehearsal prompt');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(700); // public notes save after the teacher stops typing
+    await page.locator('.ie-done').click();
+    return { classes: 1, title: /General Music/, body: /First rehearsal prompt/ };
+  },
+  async close(page) {
+    await page.keyboard.press('Escape');
+    return { classes: 4 };
+  },
+  async explore(page) {
+    await page.locator('#wn-modal [data-wn="explore"]').click();
+    return { classes: 4, title: /Choir/ };
+  },
+  async skip(page) {
+    await page.locator('#wn-modal [data-wn="skip"]').click();
+    return { classes: 1, title: /My class/ };
+  },
+  // Add all my classes & bell times: Cancel brings the sample and the card back; Add keeps only the pasted classes.
+  async paste(page) {
+    await page.locator('#wn-modal [data-wn="paste"]').click();
+    await page.locator('.sp-r-name').fill('Strings');
+    await page.locator('.sp-r-start').fill('09:00');
+    await page.locator('[data-sp="row-add"]').click();
+    assert.equal(await page.locator('.sp-r-start').last().inputValue(), '09:55');
+    assert.ok(await page.locator('[data-sp="add"]').isDisabled(), 'An incomplete class needs attention');
+    await page.locator('#sp-modal [data-sp="close"]').first().click();
+    await page.locator('#wn-modal [data-wn="paste"]').waitFor({ timeout: 2000 });
+    assert.equal(await page.evaluate(() => S.classes.length), 4, 'Cancelling the paste should bring back the sample');
+    await page.locator('#wn-modal [data-wn="paste"]').click();
+    await page.locator('[data-sp="mode"][data-mode="paste"]').click();
+    await page.locator('#sp-modal .sp-text').fill('Period 1   Concert Choir   8:00 - 8:50\nPeriod 2   Treble Choir   8:55 - 9:45');
+    await page.locator('#sp-modal [data-sp="add"]').click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => [S.classes.map(c => c.name), S.templates.length]), [['Concert Choir', 'Treble Choir'], 1]);
+    return { classes: 2 };
+  },
+  async music(page) {
+    await page.locator('#wn-modal [data-wn="music"]').click();
+    await page.locator('#p-wins .score-host').waitFor({ timeout: 4000 });
+    return { classes: 4 };
+  },
+  // The worksheet builder opens without a sign-in.
+  async worksheet(page) {
+    await page.locator('#wn-modal [data-wn="worksheet"]').click();
+    await page.locator('#hwt-ws-modal').waitFor({ timeout: 4000 });
+    await page.waitForFunction(() => !/Opening the worksheet builder/.test(document.querySelector('#hwt-ws-modal .hwt-ws-body')?.innerText || 'Opening the worksheet builder'), null, { timeout: 15000 });
+    const text = await page.locator('#hwt-ws-modal').innerText();
+    assert.doesNotMatch(text, /Could not load|not found/i);
+    assert.match(text, /Starter worksheets/, 'A blank worksheet should offer the starters');
+    return { classes: 4 };
+  },
+  // Homework setup (HW_TEACHER.openSetupGoal) lives on the teacher's Homework screen.
+  async assign(page) {
+    await page.locator('#wn-modal [data-wn="assign"]').click();
+    await page.locator('#hw-teacher-root').waitFor({ timeout: 5000 });
+    const title = page.locator('[data-hwt-input="title"]:visible');
+    await title.fill('Warm-up for Friday');
+    await page.click('[data-hwt="draft-sign-in"]');
+    await page.click('[data-hwt="draft-back"]');
+    assert.equal(await title.inputValue(), 'Warm-up for Friday');
+    return { classes: 4 };
+  },
+};
+
 async function checkWelcome(browser, baseUrl) {
-  for (const choice of ['empty', 'sample', 'close']) {
+  for (const [choice, run] of Object.entries(WELCOME_CHOICES)) {
     const { ctx, page, errors } = await newPage(browser, { width: 900, height: 700 });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.locator(`[data-fr-prog="${choice === 'empty' ? 3 : 1}"]`).click();
-    if (choice === 'close') await page.keyboard.press('Escape');
-    else {
-      await page.locator(`[data-wn="${choice}"]`).click();
-      const field = choice === 'empty' ? '[data-ie-pubnotes]' : '#p-stage [data-board]';
-      assert.ok(await page.locator(field).evaluate(el => document.activeElement === el));
-      if (choice === 'empty') {
-        assert.equal(await page.locator('[data-ie-notes]').count(), 0);
-        for (const sel of ['.ie-done', '[data-action="ag-add"]', field]) {
-          assert.ok(await page.locator(sel).evaluate(el => {
-            const r = el.getBoundingClientRect(), side = el.closest('#p-side').getBoundingClientRect();
-            return r.top >= side.top - 1 && r.bottom <= side.bottom + 1;
-          }), `${sel} should be visible in the first editor`);
-        }
-      }
-      await page.keyboard.type('First rehearsal prompt');
-      await page.keyboard.press('Tab');
-      await page.waitForTimeout(700); // public notes save after the teacher stops typing
-      if (choice === 'empty') await page.locator('.ie-done').click();
-      assert.equal(await page.locator('[data-action="tour-skip"]').count(), 0);
-    }
+    await page.locator('#wn-modal [data-wn="teach"]').waitFor();
+    const want = await run(page);
+    assert.equal(await page.locator('#wn-modal').count(), 0, `${choice}: welcome should be closed`);
+    assert.equal(await page.locator('[data-action="tour-skip"]').count(), 0, `${choice}: no tour after the welcome`);
+    await page.waitForTimeout(500);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#p-title').waitFor();
     await page.waitForTimeout(850); // cover the delayed welcome and tour
-    assert.equal(await page.locator('#wn-modal, [data-action="tour-skip"]').count(), 0);
-    if (choice === 'close') assert.equal(await page.evaluate(() => S.classes.length), 4);
-    else {
-      assert.match(await page.locator('#p-title').innerText(), choice === 'sample' ? /Band/ : /General Music/);
-      assert.match(await page.locator('#p-body').innerText(), /First rehearsal prompt/);
-    }
-    assert.deepEqual(errors, []);
+    assert.equal(await page.locator('#wn-modal, [data-action="tour-skip"]').count(), 0, `${choice}: welcome came back after reload`);
+    assert.equal(await page.evaluate(() => S.classes.length), want.classes, `${choice}: class count after reload`);
+    if (want.title) assert.match(await page.locator('#p-title').innerText(), want.title, `${choice}: class shown`);
+    if (want.body) assert.match(await page.locator('#p-body').innerText(), want.body, `${choice}: board text kept`);
+    assert.deepEqual(errors, [], `${choice}: browser errors`);
     await ctx.close();
   }
 }

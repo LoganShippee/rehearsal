@@ -657,6 +657,11 @@
   async function handleAction(act, btn) {
     if (!D) return;
     const a = api();
+    if (act === 'draft-sign-in' || act === 'draft-back') {
+      D.composing = act === 'draft-back';
+      render();
+      return;
+    }
 
     if (act === 'close') {
       close();
@@ -2576,7 +2581,7 @@
     const blocked = offline || readOnly;
 
     const headTitle = !signedIn
-      ? 'Sign In to Assign Homework'
+      ? D.composing ? 'Create a practice assignment' : 'Sign In to Assign Homework'
       : D.editId
         ? 'Edit Homework Assignment'
         : D.curriculumMode
@@ -2591,7 +2596,14 @@
 
     let bodyHTML = '';
     if (!signedIn) {
-      bodyHTML = renderSignInBody();
+      bodyHTML = D.composing ? `
+        <p>Ask students to record a short performance. Edit this example to fit your class.</p>
+        <label class="fld"><span>Title</span><input data-hwt-input="title" value="${esc(D.title)}"></label>
+        <label class="fld"><span>Instructions for students</span>
+          <textarea rows="4" data-hwt-input="instructions">${esc(D.instructions)}</textarea></label>
+        <p class="small muted">This draft stays here until you close the window. Sign in to choose a class and save it.</p>
+        <button class="btn primary" data-hwt="draft-sign-in">Continue to sign in</button>`
+        : (D.firstDraft ? '<button class="btn small" data-hwt="draft-back">Back to draft</button>' : '') + renderSignInBody();
     } else if (D.curriculumMode) {
       bodyHTML = renderPlanBanners() + renderCurriculumBody();
     } else if (D.pickerMode) {
@@ -2722,6 +2734,12 @@
     D.audioPrompt = '';
     D.audioCountIn = true;
     D.audioBpm = 84;
+    if (opts.firstDraft) {
+      D.firstDraft = D.composing = D.optionalFieldsOpen = true;
+      D.title = 'Five-note warm-up';
+      D.instructions = 'Sing or play five notes up and back down at a steady tempo. Turn in one recording.';
+      D.published = false;
+    }
     render();
     loadTeacherContext();
   }

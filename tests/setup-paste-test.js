@@ -101,5 +101,18 @@ const TEXT = 'Period 1 Concert Choir 8:00 - 8:50\nPeriod 2 treble choir 8:55 - 9
   same(p.rows.map(r => r.status), ['new', 'dup'], 'duplicate line in paste');
 }
 
+{
+  const s = state(), before = { ...s.weekdays };
+  const p = plan([{ name: 'Strings', start: '09:00', end: '09:50' }, {},
+    { name: 'Strings', start: '09:55', end: '10:45' }, { name: 'Band', start: '11:00' }],
+    s, '__new', { newTpl: { name: 'Late start', days: [1, 2] } });
+  same(p.rows.map(r => [r.i, r.status]), [[0, 'new'], [2, 'second'], [3, 'skip']], 'typed rows keep their positions');
+  const done = apply(p, s, mkClass, mkId);
+  check(done.tpl.name === 'Late start' && done.tpl.periods.length === 2, 'two periods on the named schedule');
+  same(s.weekdays, { ...before, 1: done.tpl.id, 2: done.tpl.id }, 'only selected days change');
+  undo(done, s);
+  same(s.weekdays, before, 'undo restores both the previous schedule and a blank day');
+}
+
 print(`${passed} passed, ${failed} failed`);
 if (failed) throw new Error(LABEL + ' failed');

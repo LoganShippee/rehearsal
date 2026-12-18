@@ -58,6 +58,16 @@ by CLAUDE.md. This workflow supplements the standing rules in CLAUDE.md.
   measure 2 selected, the file attached and publishing off. Reopening a score
   offline in the native Test app still needs a hands-on check.
 
+## First teacher experience
+
+- Test Welcome in a fresh browser profile. Keep existing app data intact.
+  Exercise the five goals, Skip setup and cancelling class entry.
+- Check typed times and pasted lists, weekday replacement and Undo. Reload
+  after saving and verify the same classes and weekdays remain.
+- In Local Preview, link a classroom to a Homework class explicitly and
+  open Insights for a selected assignment. Check that a signed-out practice
+  draft survives sign-in and stays unpublished until the teacher chooses.
+
 ## Homework usability
 
 - The teacher drawer separates common fields from More settings. Getting

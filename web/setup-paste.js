@@ -1,10 +1,12 @@
 'use strict';
-/* Paste classes & times: a teacher pastes (or types) one class per line, like
-   "Period 1  Concert Choir  8:00 - 8:50", sees a preview, and Rehearsal adds the classes and the
-   bell schedule periods together. It only ever adds: existing classes, schedules and periods are
-   never renamed, moved or deleted. Opened from Setup → Classes (no classes yet) and from each
-   bell schedule card. parse/plan/apply/undo don't touch the page, so tests/setup-paste-test.js
-   can check them on their own. */
+/* Add classes & times: a teacher either types each class with its start and end time ("One at a
+   time"), or pastes one class per line, like "Period 1  Concert Choir  8:00 - 8:50" ("Paste a list").
+   They see a preview, and Rehearsal adds the classes and the bell schedule periods together, onto an
+   existing bell schedule or a new one on the days they tick. It only ever adds: existing classes,
+   schedules and periods are never renamed, moved or deleted, and a weekday that already has a bell
+   schedule only changes when the teacher ticks it. Opened from Setup → Classes (no classes yet) and
+   from Planning → Bell schedule. parse/plan/apply/undo don't touch the page, so
+   tests/setup-paste-test.js can check them on their own. */
 (function () {
   const pad2 = n => String(n).padStart(2, '0');
 
@@ -62,16 +64,31 @@
     return { raw: line, name, label: before.label || after.label, start, end };
   }
   const parse = text => String(text || '').split(/\r?\n/).map(parseLine).filter(Boolean);
+  // One typed row ({ name, label, start, end } with "HH:MM" times). A blank row is ignored; i is its place in the form.
+  function fromFields(f, i) {
+    const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
+    const name = clean(f.name), label = clean(f.label), start = f.start || '', end = f.end || '';
+    if (!name && !label && !start && !end) return null;
+    const raw = name || label;
+    if (!name) return { i, raw, why: 'Needs a class name' };
+    if (!start || !end) return { i, raw, why: 'Needs a start and end time' };
+    if (end <= start) return { i, raw, why: 'Ends before it starts' };
+    return { i, raw, name, label, start, end };
+  }
 
   // ---------------------------------------------------------------- what would be added
   // Names match ignoring capitals and extra spaces. The same class and time twice on one schedule is skipped.
   const key = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
-  function plan(text, state, tplId) {
+  // input is pasted text, or the typed rows as an array. With no matching tplId the periods go on a new
+  // schedule: opts.newTpl = { name, days } names it and picks its weekdays (left out: "Regular day" on empty Mon–Fri).
+  function plan(input, state, tplId, opts = {}) {
     const tpl = state.templates.find(t => t.id === tplId) || null;
+    const newTpl = tpl ? null : opts.newTpl || null;
+    const parsed = Array.isArray(input) ? input.map(fromFields).filter(Boolean) : parse(input);
     const byName = new Map(state.classes.map(c => [key(c.name), c]));
     const pasted = new Map();                 // name key → first row that makes a new class
     const taken = [];                         // { k, start, end, hasPeriod } for rows already planned
-    const rows = parse(text).map(r => {
+    const rows = parsed.map(r => {
       if (r.why) return { ...r, status: 'skip' };
       const k = key(r.name), cls = byName.get(k);
       const onTpl = cls && tpl ? tpl.periods.filter(p => p.classId === cls.id) : [];
@@ -93,18 +110,22 @@
       const hit = slots.find(o => o.k !== key(r.name) && o.start < r.end && r.start < o.end);
       if (hit) r.overlap = hit.name;
     }
-    return { rows, tpl, tplName: tpl ? tpl.name : 'Regular day', newCount: pasted.size, periodCount: adds.length };
+    // Weekdays the teacher ticked that another bell schedule runs on now: they switch only because they were ticked.
+    const tplName = id => state.templates.find(t => t.id === id)?.name;
+    const dayChanges = (newTpl?.days || []).filter(d => tplName(state.weekdays[d])).map(d => ({ d, from: tplName(state.weekdays[d]) }));
+    return { rows, tpl, newTpl, dayChanges, tplName: tpl ? tpl.name : (newTpl?.name || '').trim() || 'Regular day', newCount: pasted.size, periodCount: adds.length };
   }
 
   // ---------------------------------------------------------------- adding it (and undoing it)
   // mkClass(name) makes a new class with the app's usual defaults; mkId() makes a fresh id.
   function apply(p, state, mkClass, mkId) {
-    const done = { classIds: [], periodIds: [], subtitles: [], tplId: '', weekdays: [] };
+    const done = { classIds: [], periodIds: [], subtitles: [], tplId: '', weekdays: [], prevWeekdays: {} };
     let tpl = p.tpl;
     if (!tpl) {
-      tpl = { id: mkId(), name: 'Regular day', periods: [] };
+      tpl = { id: mkId(), name: p.tplName || 'Regular day', periods: [] };
       state.templates.push(tpl); done.tplId = tpl.id;
-      for (let d = 1; d <= 5; d++) if (!state.weekdays[d]) { state.weekdays[d] = tpl.id; done.weekdays.push(d); }
+      const days = p.newTpl?.days || [1, 2, 3, 4, 5].filter(d => !state.weekdays[d]);
+      for (const d of days) { done.prevWeekdays[d] = state.weekdays[d] || ''; state.weekdays[d] = tpl.id; done.weekdays.push(d); }
     }
     const byName = new Map(state.classes.map(c => [key(c.name), c]));
     for (const r of p.rows) {
@@ -129,7 +150,7 @@
     for (const c of state.classes) if (done.subtitles.includes(c.id)) c.subtitle = '';
     if (done.tplId) {
       state.templates = state.templates.filter(t => t.id !== done.tplId);
-      for (const d of done.weekdays) if (state.weekdays[d] === done.tplId) state.weekdays[d] = '';
+      for (const d of done.weekdays) if (state.weekdays[d] === done.tplId) state.weekdays[d] = done.prevWeekdays?.[d] || '';
     }
   }
 
@@ -148,66 +169,178 @@
     if (!p.periodCount) return '';
     const bits = [];
     if (p.newCount) bits.push(`${p.newCount} new ${p.newCount === 1 ? 'class' : 'classes'}`);
-    bits.push(`${p.periodCount} ${p.periodCount === 1 ? 'period' : 'periods'} on ${p.tplName}`);
+    bits.push(`${p.periodCount} ${p.periodCount === 1 ? 'period' : 'periods'} on ${p.tplName}${p.tpl ? '' : ' (new)'}`);
     return bits.join(' · ');
   }
   // The schedule that runs today, or the first one.
   const defaultTpl = () => S.templates.find(t => t.id === S.weekdays[new Date().getDay()]) || S.templates[0];
+  const NEW = '__new';
+  const dayList = ds => ds.map(d => DAYS_SHORT[d]).join(', ');
+  const tplById = id => S.templates.find(t => t.id === id);
+
+  // ---- "One at a time": one row per class meeting. Status cells fill in as the teacher types.
+  const typeRowHTML = (n, r = {}) => `<tr class="sp-row">
+    <td><input class="sp-r-name" list="sp-cls-list" aria-label="Class name" placeholder="${n ? 'Class name' : 'Concert Choir'}" value="${esc(r.name || '')}"></td>
+    <td><input class="sp-r-label" aria-label="Second line (optional)" placeholder="Period ${n + 1}" value="${esc(r.label || '')}"></td>
+    <td><input type="time" class="sp-r-start" aria-label="Starts" value="${esc(r.start || '')}"></td>
+    <td><input type="time" class="sp-r-end" aria-label="Ends" value="${esc(r.end || '')}"></td>
+    <td class="small sp-r-st"></td>
+    <td><button type="button" class="iconbtn" data-sp="row-del" title="Remove this row" aria-label="Remove this row">${IC('ico:close')}</button></td></tr>`;
+  const typePaneHTML = () => `<div class="sp-pane" data-pane="type">
+      <p class="sp-lead">Type each class with the time it starts and ends. A class that meets twice a day goes on two rows.</p>
+      <table class="tbl sp-rows"><tr><th>Class</th><th style="width:22%">Second line (optional)</th><th style="width:118px">Starts</th><th style="width:118px">Ends</th><th style="width:20%"></th><th style="width:30px"></th></tr>
+        ${typeRowHTML(0)}</table>
+      <datalist id="sp-cls-list">${S.classes.map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist>
+      <div class="row" style="margin-top:6px"><button type="button" class="btn small" data-sp="row-add">+ Another class</button></div></div>`;
+  const readRows = m => [...m.querySelectorAll('.sp-row')].map(tr => ({
+    name: tr.querySelector('.sp-r-name').value, label: tr.querySelector('.sp-r-label').value,
+    start: tr.querySelector('.sp-r-start').value, end: tr.querySelector('.sp-r-end').value,
+  }));
+  function typeStatus(m, p) {
+    const cells = m.querySelectorAll('.sp-r-st');
+    cells.forEach(c => { c.textContent = ''; });
+    for (const r of p.rows) {
+      const c = cells[r.i]; if (!c) continue;
+      c.innerHTML = r.status === 'skip' || r.status === 'dup' ? `<span class="muted">${esc(r.why)}</span>`
+        : `<span class="muted">${STATUS[r.status]}</span>${r.overlap ? `<div class="sp-skip">Same time as ${esc(r.overlap)}</div>` : ''}`;
+    }
+  }
+  // Fill in times the teacher probably wants: the next row starts 5 minutes after the last one ends, and runs 50 minutes.
+  function guessTimes(tr) {
+    const s = tr.querySelector('.sp-r-start'), e = tr.querySelector('.sp-r-end');
+    const prevEnd = tr.previousElementSibling?.querySelector('.sp-r-end')?.value;
+    if (!s.value && prevEnd) s.value = addMin(prevEnd, 5);
+    if (s.value && !e.value) e.value = addMin(s.value, 50);
+  }
+
+  // ---- where the periods go: an existing bell schedule, or a new one on the days the teacher ticks.
+  // A day that already has a bell schedule starts unticked, so nothing is replaced unless the teacher chooses it.
+  function schedHTML(pick) {
+    const opts = S.templates.map(t => `<option value="${esc(t.id)}" ${t === pick ? 'selected' : ''}>${esc(t.name || 'Untitled schedule')}</option>`).join('');
+    const days = DAYS_SHORT.map((d, i) => {
+      const cur = tplById(S.weekdays[i]);
+      return `<label class="chk"><input type="checkbox" class="sp-day" value="${i}" ${!cur && i >= 1 && i <= 5 ? 'checked' : ''}> ${d}${cur ? ` <span class="muted">(${esc(cur.name)})</span>` : ''}</label>`;
+    }).join('');
+    return `<div class="sp-to"><label class="small muted" for="sp-tpl">Add to</label>
+        <select id="sp-tpl">${opts}<option value="${NEW}" ${pick ? '' : 'selected'}>A new bell schedule</option></select>
+        <span class="small muted sp-tpl-note"></span></div>
+      <div class="sp-new" hidden>
+        <div class="row"><label class="small muted" for="sp-new-name">Name</label><input id="sp-new-name" class="sp-new-name" value="${S.templates.length ? '' : 'Regular day'}" placeholder="Like B Day or Early release"></div>
+        <div class="row" style="margin-top:6px"><span class="small muted">Runs on</span>${days}</div>
+        <div class="small muted sp-day-note" style="margin-top:4px"></div></div>`;
+  }
+  const readNewTpl = m => ({
+    name: m.querySelector('.sp-new-name').value.trim() || (S.templates.length ? 'New schedule' : 'Regular day'),
+    days: [...m.querySelectorAll('.sp-day:checked')].map(x => +x.value),
+  });
+  function schedNotes(m, p) {
+    const t = p.tpl;
+    m.querySelector('.sp-new').hidden = !!t;
+    const on = t ? [0, 1, 2, 3, 4, 5, 6].filter(d => S.weekdays[d] === t.id) : [];
+    m.querySelector('.sp-tpl-note').textContent = !t ? '' : on.length ? `Runs on ${dayList(on)}` : 'Not on any day yet. Set its days under Weekly pattern.';
+    const nd = p.newTpl?.days || [];
+    m.querySelector('.sp-day-note').textContent = !t && !nd.length ? 'Tick at least one day, or it won’t run until you set its days under Weekly pattern.'
+      : p.dayChanges.map(c => `${DAYS_SHORT[c.d]} switches from ${c.from} to this one.`).join(' ');
+  }
+
+  // What to do next, said once in the confirmation.
+  function nextStep(done) {
+    const hints = [];
+    if (done.tplId) hints.push(done.weekdays.length ? `It runs on ${dayList(done.weekdays)}.` : 'Set its days under Planning → Bell schedule → Weekly pattern.');
+    if (typeof P !== 'undefined' && P.pinned) hints.push('The Present screen is set to one class. Choose Resume schedule there (or on the Bell schedule page) to follow these times.');
+    else if (!(VIEW === 'edit' && TAB === 'planning' && typeof PLAN_SUB !== 'undefined' && PLAN_SUB === 'schedule')) hints.push('See it all under Planning → Bell schedule.');
+    return hints.join(' ');
+  }
 
   function open(opts = {}) {
     $('#sp-modal')?.remove();
     const pick = S.templates.find(t => t.id === opts.tplId) || defaultTpl();
+    let mode = opts.mode === 'type' ? 'type' : 'paste';
     const m = document.createElement('div');
     m.id = 'sp-modal';
     m.className = 'bug-backdrop';
     m.innerHTML = `<div class="bug-card sp-card" role="dialog" aria-label="Add classes and times">
       <div class="bug-head"><h3>Add classes &amp; times</h3>
         <button class="bug-x" data-sp="close" title="Close" aria-label="Close">${IC('ico:close')}</button></div>
-      <p class="sp-lead">One class per line, with its start and end time. Copying from a spreadsheet or your school’s bell schedule works too.</p>
-      <textarea class="sp-text" spellcheck="false" aria-label="Classes and times" placeholder="Period 1   Concert Choir   8:00 - 8:50&#10;Period 2   Treble Choir    8:55 - 9:45"></textarea>
-      <div class="sp-to"><label class="small muted" for="sp-tpl">Add to</label>
-        <select id="sp-tpl">${S.templates.length ? S.templates.map(t => `<option value="${esc(t.id)}" ${t === pick ? 'selected' : ''}>${esc(t.name || 'Untitled schedule')}</option>`).join('') : '<option value="">A new “Regular day” schedule (Mon–Fri)</option>'}</select>
-        <span class="grow"></span><span class="small muted">“Period 1” goes on the class’s second line</span></div>
-      <div class="sp-out"></div>
+      <div class="set-tabs" role="tablist" style="margin:0">${[['type', 'One at a time'], ['paste', 'Paste a list']].map(([k, v]) =>
+        `<button type="button" role="tab" class="set-tab" data-sp="mode" data-mode="${k}">${v}</button>`).join('')}</div>
+      ${typePaneHTML()}
+      <div class="sp-pane" data-pane="paste">
+        <p class="sp-lead">One class per line, with its start and end time. Copying from a spreadsheet or your school’s bell schedule works too.</p>
+        <textarea class="sp-text" spellcheck="false" aria-label="Classes and times" placeholder="Period 1   Concert Choir   8:00 - 8:50&#10;Period 2   Treble Choir    8:55 - 9:45"></textarea>
+        <div class="small muted" style="margin-top:4px">“Period 1” goes on the class’s second line.</div>
+        <div class="sp-out"></div></div>
+      ${schedHTML(pick)}
       <div class="bug-foot"><span class="small muted sp-sum"></span><span class="grow"></span>
         <button type="button" class="bug-btn" data-sp="close">Cancel</button>
         <button type="button" class="bug-btn primary" data-sp="add" disabled>Add</button></div>
     </div>`;
     document.body.appendChild(m);
     const ta = m.querySelector('.sp-text'), sel = m.querySelector('#sp-tpl'), addBtn = m.querySelector('[data-sp="add"]');
+    const rowsEl = m.querySelector('.sp-rows');
     let p = null;
     const refresh = () => {
-      p = plan(ta.value, S, sel.value);
-      m.querySelector('.sp-out').innerHTML = previewHTML(p);
+      const isNew = !tplById(sel.value);
+      p = plan(mode === 'type' ? readRows(m) : ta.value, S, sel.value, isNew ? { newTpl: readNewTpl(m) } : {});
+      if (mode === 'type') typeStatus(m, p);
+      else m.querySelector('.sp-out').innerHTML = previewHTML(p);
+      schedNotes(m, p);
       m.querySelector('.sp-sum').textContent = summaryText(p);
-      addBtn.disabled = !p.periodCount;
+      addBtn.disabled = !p.periodCount || (mode === 'type' && p.rows.some(r => r.status === 'skip'));
+    };
+    const setMode = k => {
+      mode = k;
+      m.querySelectorAll('[data-sp="mode"]').forEach(b => { const on = b.dataset.mode === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+      m.querySelectorAll('.sp-pane').forEach(el => { el.hidden = el.dataset.pane !== k; });
+      refresh();
+      (k === 'type' ? m.querySelector('.sp-r-name') : ta).focus();
+    };
+    const addRow = () => {
+      const n = rowsEl.querySelectorAll('.sp-row').length;
+      rowsEl.tBodies[0].insertAdjacentHTML('beforeend', typeRowHTML(n));
+      const tr = rowsEl.querySelector('.sp-row:last-child');
+      guessTimes(tr); tr.querySelector('.sp-r-name').focus(); refresh();
     };
     const close = () => { document.removeEventListener('keydown', onKey, true); m.remove(); };
     const onKey = ev => {
       if (!m.isConnected) { document.removeEventListener('keydown', onKey, true); return; }
       if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+      // Enter in a typed row moves on to a new row, like a spreadsheet.
+      else if (ev.key === 'Enter' && ev.target.closest?.('.sp-row')) { ev.preventDefault(); addRow(); }
     };
     document.addEventListener('keydown', onKey, true);
     ta.addEventListener('input', refresh);
     sel.addEventListener('change', refresh);
+    m.querySelector('.sp-new').addEventListener('input', refresh);
+    rowsEl.addEventListener('input', e => {
+      const tr = e.target.closest('.sp-row');
+      if (tr && e.target.matches('.sp-r-name') && e.target.value.trim()) guessTimes(tr);
+      else if (tr && e.target.matches('.sp-r-start')) { const end = tr.querySelector('.sp-r-end'); if (!end.value && e.target.value) end.value = addMin(e.target.value, 50); }
+      refresh();
+    });
     m.addEventListener('click', e => {
-      const act = e.target.closest('[data-sp]')?.dataset.sp;
+      const b = e.target.closest('[data-sp]'), act = b?.dataset.sp;
       if (act === 'close') close();
+      else if (act === 'mode') setMode(b.dataset.mode);
+      else if (act === 'row-add') addRow();
+      else if (act === 'row-del') {
+        b.closest('.sp-row').remove();
+        if (!rowsEl.querySelector('.sp-row')) addRow(); else refresh();
+      }
       else if (act === 'add' && p?.periodCount) add();
     });
     const add = () => {
       const done = apply(p, S, newClass, uid);
-      const msg = summaryText(p);
+      const msg = `Added ${summaryText(p)}. ${nextStep(done)}`.trim();
       close();
       if (typeof OPEN_TPLS !== 'undefined') OPEN_TPLS.add(done.tpl.id);
       if (done.classIds.length && !S.classes.some(c => c.id === SEL_CLASS)) SEL_CLASS = done.classIds[0];
       save(); if (VIEW === 'edit') renderEditor();
-      undoToast(`Added ${msg}.`, () => { undo(done, S); save(); if (VIEW === 'edit') renderEditor(); });
+      undoToast(msg, () => { undo(done, S); save(); if (VIEW === 'edit') renderEditor(); }, 9000);
     };
-    refresh();
-    ta.focus();
+    setMode(mode);
   }
 
   window.SETUP_PASTE = { parse, plan, apply, undo, open };
-  if (typeof A !== 'undefined') A['paste-open'] = el => open({ tplId: el.dataset.tpl });
+  if (typeof A !== 'undefined') A['paste-open'] = el => open({ tplId: el.dataset.tpl, mode: el.dataset.mode });
 })();
