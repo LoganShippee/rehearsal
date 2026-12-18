@@ -40,6 +40,7 @@ const jsFiles = [
   'web/looks.js',
   'web/settings.js',
   'web/first-run.js',
+  'web/dev-menu.js',
   'web/score.js',
   'web/tools.js',
   'web/band-audio.js',

@@ -40,6 +40,8 @@ find "$APP/Contents/Resources/web" -name .DS_Store -delete
 printf '{"version":"%s","native":%s,"nativeWin":%s}\n' "$VERSION" "$NATIVE" "$NATIVE_WIN" > "$APP/Contents/Resources/web/version.json"
 /usr/bin/python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(); assert "CACHE_VER = '\''dev'\''" in s; p.write_text(s.replace("CACHE_VER = '\''dev'\''", "CACHE_VER = '\''" + sys.argv[2] + "'\''", 1))' "$APP/Contents/Resources/web/sw.js" "$VERSION"
 [[ -f "$ICON" ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
+# the Test app's dev menu lists recent changes (web/dev-menu.js); the real app never gets this file
+[[ -n "$TEST" ]] && { /usr/bin/python3 tools/dev-changes.py "$APP/Contents/Resources/web/dev-changes.json" || echo "Could not write the dev menu's change list"; }
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -1,0 +1,167 @@
+/* Developer menu: Rehearsal Test app only (it sets window.HW_AUTO_SIGNIN), or a browser with ?dev=1.
+   Real teachers never see it. A small button sits next to the full-screen button on the Present screen
+   and next to Help & Tutorials in Class setup / Homework. The panel has two parts:
+     Try an experience  start any first-time popup, tour or guide again, or begin as a brand-new teacher
+                        (the current test data is set aside in this app's own storage and can be brought back)
+     Recent changes     dev-changes.json, written by tools/dev-changes.py during ./build.sh --test:
+                        what isn't released yet, uncommitted edits, then the last few releases. */
+(function () {
+  if (!window.HW_AUTO_SIGNIN && new URLSearchParams(location.search).get('dev') !== '1') return;
+  const SET_ASIDE = 'rehearsal-dev-setaside';
+  const SEEN_LS_PREFIXES = ['rehearsal.hw.start-hidden:', 'rehearsal-hw-glink-skip-'];
+  let changes = null;   // the loaded list, or 'none' when this copy has no list
+
+  loadOnce('dev-menu.css');
+
+  // ---------------------------------------------------------------- button (kept in place across renders)
+  function mount() {
+    const present = document.querySelector('#p-fs-btn');
+    if (present && !present.parentNode.querySelector('.dev-btn')) present.insertAdjacentHTML('beforebegin', buttonHTML('dev-btn dev-btn-present'));
+    const edit = document.querySelector('.setup-top-actions');
+    if (edit && !edit.querySelector('.dev-btn')) edit.insertAdjacentHTML('afterbegin', buttonHTML('dev-btn dev-btn-edit'));
+  }
+  const buttonHTML = cls => `<button type="button" class="${cls}" data-dev="toggle" title="Developer menu (Test app only)" aria-label="Developer menu">${IC('ico:sliders')}<span>Dev</span></button>`;
+  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  mount();
+
+  // ---------------------------------------------------------------- experiences
+  const go2 = (view, fn, wait = 160) => { if (VIEW !== view) go(view); setTimeout(fn, wait); };
+  const toEdit = tab => { TAB = tab; VIEW === 'edit' ? renderEditor() : go('edit'); };
+  const EXPERIENCES = [
+    { id: 'fresh', title: 'Start as a brand-new teacher', note: 'Sets your test data aside and opens the first-time welcome.', run: freshTeacher },
+    { id: 'whats-new', title: 'What’s New popup', note: 'The card returning teachers see after an update.', run: () => go2('present', () => openWhatsNewModal(true)) },
+    { id: 'tour', title: 'Present screen tour', note: 'The full walkthrough of the classroom screen.', run: () => A['tour-replay']() },
+    { id: 'setup-guide', title: 'Classroom Setup Guide', note: 'Classes, bell times, look, tabs and plan, step by step.', run: () => A['setup-guide'] ? A['setup-guide']() : toast('The Classroom Setup Guide isn’t loaded.') },
+    { id: 'hw-guide', title: 'Homework Setup Guide', note: 'Set up a class for Online Homework, step by step.', run: () => A['hw-guide'] ? A['hw-guide']() : toast('The Homework Setup Guide isn’t loaded.') },
+    { id: 'hw-start', title: 'Homework “Getting started” checklist', note: 'Shows it again if it was hidden.', run: showHwChecklist },
+    { id: 'student', title: 'Student view (test student)', note: 'Opens the selected Homework class as its test student.', run: openTestStudent },
+    { id: 'reset-seen', title: 'Reset all “seen it” flags', note: 'Every first-time popup shows again next time it would.', run: resetSeen },
+  ];
+
+  async function freshTeacher() {
+    if (localStorage.getItem(SET_ASIDE)) {
+      if (!confirm('Test data is already set aside from an earlier fresh start. Start fresh again without saving what you have now?')) return;
+    } else {
+      try { localStorage.setItem(SET_ASIDE, JSON.stringify({ at: Date.now(), data: S })); }
+      catch { toast('Couldn’t set your test data aside (too big for this app’s storage). Nothing changed.', 6000); return; }
+    }
+    if (HAS_SERVER) fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });   // a dated copy too
+    S = migrate(sampleData());   // exactly what a new copy starts with
+    IS_FRESH_INSTALL = true;
+    syncPinnedFromSettings();
+    saveNow();
+    closePanel();
+    go('present');
+    setTimeout(() => openWhatsNewModal(), 300);
+  }
+
+  async function restoreSetAside() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SET_ASIDE) || 'null'); } catch { }
+    if (!saved?.data) { toast('No test data is set aside.'); return; }
+    if (!confirm('Bring back the test data you set aside? What’s here now will be replaced.')) return;
+    S = migrate(saved.data);
+    IS_FRESH_INSTALL = false;
+    syncPinnedFromSettings();
+    await saveNow();
+    localStorage.removeItem(SET_ASIDE);
+    $('#wn-modal')?.remove();
+    closePanel();
+    P.layoutKey = P.sideKey = P.stageKey = '';
+    render();
+    toast('Your test data is back.');
+  }
+
+  function resetSeen() {
+    delete S.settings.seenWhatsNew; delete S.settings.seenBasicTour;
+    S.settings.tourDone = false;
+    save();
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    keys.filter(k => SEEN_LS_PREFIXES.some(p => k.startsWith(p))).forEach(k => localStorage.removeItem(k));
+    toast('Reset. Reopen the app (or switch screens) to see first-time popups again.', 4000);
+  }
+
+  function showHwChecklist() {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    keys.filter(k => k.startsWith('rehearsal.hw.start-hidden:')).forEach(k => localStorage.removeItem(k));
+    toEdit('homework');
+  }
+
+  function openTestStudent() {
+    // The Homework tab's own "Open as student" button knows the class; use it if it's on screen.
+    const btn = document.querySelector('[data-hwt="open-test-student"]:not([disabled])');
+    if (btn) { closePanel(); btn.click(); return; }
+    toEdit('homework');
+    toast('Pick a class, open its Students page, then click the menu again.', 5000);
+  }
+
+  // ---------------------------------------------------------------- recent changes
+  async function loadChanges() {
+    if (changes) return;
+    try {
+      const r = await fetch('dev-changes.json', { cache: 'no-store' });
+      changes = r.ok ? await r.json() : 'none';
+    } catch { changes = 'none'; }
+  }
+  const dateLabel = d => {
+    const t = new Date(d + 'T12:00:00');
+    return isNaN(t) ? '' : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  };
+  const listHTML = items => items.length
+    ? `<ul class="dev-list">${items.map(c => `<li><span class="dev-date">${esc(dateLabel(c.date))}</span><span>${esc(c.text)}</span></li>`).join('')}</ul>`
+    : '<p class="dev-empty">Nothing here.</p>';
+  function changesHTML() {
+    if (!changes) return '<p class="dev-empty">Loading…</p>';
+    if (changes === 'none') return '<p class="dev-empty">No change list in this copy. Run <code>./build.sh --test</code> to make one.</p>';
+    const c = changes;
+    return `
+      <h4>Not released yet <span class="dev-count">${c.unreleased.length}</span></h4>
+      <p class="dev-sub">Since ${esc(c.lastRelease || 'the start')}${c.lastReleaseDate ? ` (${esc(dateLabel(c.lastReleaseDate))})` : ''}. Built ${esc(c.built)} from ${esc(c.commit)}.</p>
+      ${listHTML(c.unreleased)}
+      ${c.uncommitted?.length ? `<h4>Edits not committed yet <span class="dev-count">${c.uncommitted.length}</span></h4>
+        <ul class="dev-list dev-files">${c.uncommitted.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
+      ${(c.releases || []).map(r => `<details class="dev-rel"><summary>${esc(r.tag)} <span class="dev-sub">${esc(dateLabel(r.date))}, ${r.items.length} change${r.items.length === 1 ? '' : 's'}</span></summary>${listHTML(r.items)}</details>`).join('')}`;
+  }
+
+  // ---------------------------------------------------------------- panel
+  function panelHTML() {
+    const setAside = !!localStorage.getItem(SET_ASIDE);
+    return `<div class="dev-head"><b>Developer menu</b><span class="dev-sub">Test app only</span><span class="grow"></span>
+        <button type="button" class="bug-x" data-dev="close" aria-label="Close">${IC('ico:close')}</button></div>
+      <div class="dev-body">
+        <section>
+          <h4>Try an experience</h4>
+          ${setAside ? `<div class="dev-aside">Your test data is set aside. <button type="button" class="btn small" data-dev="restore">Bring my test data back</button></div>` : ''}
+          <div class="dev-exps">${EXPERIENCES.map(x => `<button type="button" class="dev-exp" data-dev-exp="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.note)}</span></button>`).join('')}</div>
+        </section>
+        <section id="dev-changes">${changesHTML()}</section>
+      </div>`;
+  }
+  function openPanel() {
+    let p = $('#dev-panel');
+    if (!p) { p = document.createElement('div'); p.id = 'dev-panel'; p.className = 'dev-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Developer menu'); document.body.appendChild(p); }
+    p.innerHTML = panelHTML();
+    loadChanges().then(() => { const s = $('#dev-changes'); if (s) s.innerHTML = changesHTML(); });
+  }
+  function closePanel() { $('#dev-panel')?.remove(); }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-dev], [data-dev-exp]');
+    if (!t) {
+      if ($('#dev-panel') && !e.target.closest('#dev-panel')) closePanel();
+      return;
+    }
+    e.preventDefault(); e.stopPropagation();
+    const what = t.dataset.dev;
+    if (what === 'toggle') return $('#dev-panel') ? closePanel() : openPanel();
+    if (what === 'close') return closePanel();
+    if (what === 'restore') return restoreSetAside();
+    const x = EXPERIENCES.find(y => y.id === t.dataset.devExp);
+    if (!x) return;
+    if (x.id !== 'student') closePanel();
+    x.run();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#dev-panel')) { e.stopPropagation(); closePanel(); } }, true);
+})();
