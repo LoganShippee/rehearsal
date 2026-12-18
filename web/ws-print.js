@@ -44,7 +44,7 @@ WS.print = (() => {
     // 'l3' = the size of the lesson box that opens question 3, set apart from the question's own size.
     const fs = {}; Object.keys(L.fs || {}).forEach(k => { if ((ok(keyOf(k)) || (/^l(?:t)?\d+$/.test(k) && (k.startsWith('lt') || ok(Number(k.slice(1)))))) && STEP[L.fs[k]]) fs[k] = L.fs[k]; });
     return { cols: [1, 2, 3].includes(L.cols) ? L.cols : 2, space: SPACE[L.space] !== undefined ? L.space : 'some',
-      size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'auto', order, width, brk: (L.brk || []).filter(ok), fs, texts,
+      size: SIZE[L.size] ? L.size : 'normal', fit: FIT[L.fit] ? L.fit : 'half', order, width, brk: (L.brk || []).filter(ok), fs, texts,
       restart: [...new Set((L.restart || []).filter(k => Number.isInteger(k) && ok(k)))],
       cont: [...new Set((L.cont || []).filter(k => Number.isInteger(k) && ok(k)))],
       ab: !!L.ab, key: L.key !== false, nameLine: L.nameLine !== false, mc: L.mc !== false };
@@ -80,6 +80,7 @@ WS.print = (() => {
   }
   const SPACE = { none: 'Little', some: 'Some', lots: 'Lots' };
   // How wide questions are unless one is set on its own: picked by length, all in a column, or all across.
+  // A new sheet puts all in columns (two of them), which fits the most on a page; a saved choice is kept.
   const FIT = { auto: 'Automatic', half: 'All in columns', wide: 'All full width' };
   // Text size for the whole sheet, and one question's size next to it (as a step, so it follows the sheet's size).
   const SIZE = { small: ['Small', '10pt'], normal: ['Normal', '12pt'], large: ['Large', '14pt'], huge: ['Extra large', '17pt'] };
