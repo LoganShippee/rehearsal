@@ -70,6 +70,7 @@ const CHECK = {
     durs.forEach(d => {
       const len = len16(d);
       if (d.includes('r')) {
+        if (at % 4 === 2) words.push('(+)');
         for (let b = Math.ceil((at - 1e-6) / 4); b < (at + len - 1e-6) / 4; b++) words.push('(' + (b + 1) + ')');
       } else {
         words.push(at % 4 ? ['', 'e', '+', 'a'][at % 4] : String(at / 4 + 1));

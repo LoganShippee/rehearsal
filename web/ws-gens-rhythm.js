@@ -31,13 +31,14 @@ var WS = globalThis.WS || (globalThis.WS = {});
     }
     return out;
   }
-  // The counts each sounding note starts on: "1 + 2 3 e + a 4" (with whole beats of rests in parentheses: "1 (2) (3) + 4").
+  // Count each attack and mark silent counts, including an eighth rest on the "and".
   const SUB = { 0: '', 0.25: 'e', 0.5: '+', 0.75: 'a' };
   function counts(pieces) {
     const words = []; let at = 0;
     pieces.flat().forEach(d => {
       const dur = WS.durBeats(d);
       if (d.includes('r')) {
+        if (at % 1) words.push('(' + SUB[at % 1] + ')');
         for (let b = Math.ceil(at - 1e-6); b < at + dur - 1e-6; b++) words.push('(' + (b + 1) + ')');
       } else {
         const beat = Math.floor(at + 1e-9), sub = SUB[Math.round((at - beat) * 4) / 4]; words.push(sub ? sub : String(beat + 1));
@@ -157,7 +158,17 @@ var WS = globalThis.WS || (globalThis.WS = {});
         swap[at] = beatsOf(pieces[at]) === 2 ? r.pick(TWO.concat([['q', 'q'], ['8', '8', 'q']])) : r.pick(ones);
         if (swap.flat().some(d => !d.includes('r'))) wrongs.push(counts(swap));
       }
-      const q = K.choice(r, 'How do you count this rhythm?', right, wrongs.filter(w => w), { notation: staff(pieces.flat(), time), explain: 'The notes start on ' + right + '.' });
+      // Shuffle with the original labels so existing students keep the same answer indices.
+      // A quarter and an eighth followed by a rest used to share one label. Prefer the actual measure.
+      const labels = new Map();
+      const key = text => {
+        const old = text.replace(/ \(\+\)/g, '');
+        if (!labels.has(old)) labels.set(old, text);
+        return old;
+      };
+      const q = K.choice(r, 'How do you count this rhythm?', key(right), wrongs.filter(w => w).map(key),
+        { notation: staff(pieces.flat(), time), explain: right.includes('(') ? 'Count ' + right + '. Rest on the counts in parentheses.' : 'The notes start on ' + right + '.' });
+      q.options = q.options.map(k => labels.get(k));
       if (q.options.length === 4) out.push(q);
     }
     return out;
