@@ -4,7 +4,7 @@
 
 A Mac and Windows app (with a web version for any browser) for your classroom screen and music rehearsals. It switches classes by bell schedule and runs your timers, music, reminders and agenda on its own, and it has sight-reading, score practice and grading tools.
 
-Open the [free music tools](site/free-tools.html) for printable rhythms, sight-reading, worksheets, metronome, piano, staff paper and concert pitch conversion, or browse [instrument charts, daily warm-ups and printable teacher packs](site/resources.html).
+Open the [free music tools](site/free-tools.html) for printable rhythms, sight-reading, worksheets, metronome, piano, staff paper and concert pitch conversion, or browse [instrument charts, worksheets and printable teacher packs](site/resources.html).
 
 ## Install (for teachers)
 
