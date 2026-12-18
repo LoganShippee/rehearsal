@@ -514,6 +514,7 @@ window.CURRICULUM = (() => {
           trans: ins.t || 0,
           octaveShift: bandOctaveShift,
           band: true,
+          bandInstrument: matched.instId,
           countIn,
           showCounts,
         },

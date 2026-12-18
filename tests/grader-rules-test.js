@@ -93,5 +93,27 @@ const skipped = perform(STEPS.slice(1));
 r = grAnalyze(skipped.fr, STEPS, q, T0, skipped.end, true, null, null, STRICT, band);
 check('band: a missing first note stays missing', r.notes[0].status === 'missed' && r.pitchPct === 88, sum(r));
 
+const flute = { ...band, flute: true };
+const fluteScale = STEPS.map(e => ({ ...e, midi: e.midi + 10 }));
+const take = perform(fluteScale);
+const fluteGrade = frames => grAnalyze(frames, fluteScale, q, T0, take.end, true, null, null, STRICT, flute);
+const airy = take.fr.map(f => ({ ...f, clarity: 0.72 }));
+r = fluteGrade(airy);
+check('flute: consistently breathy notes still count', r.pitchPct === 100, sum(r));
+const noisy = airy.map(f => {
+  if (f.f <= 0) return f;
+  const phase = (f.t - T0 - 0.15) % q;
+  return phase < 0.2 ? { ...f, clarity: 0.96 } : { ...f, f: f.f * 0.7 };
+});
+r = fluteGrade(noisy);
+check('flute: lower noisy tails do not replace clear notes', r.pitchPct === 100, sum(r));
+r = fluteGrade(noisy.map(f => f.t > T0 + 1.14 && f.t < T0 + 1.64 ? { ...f, f: f.f * 1.2 } : f));
+check('flute: clear wrong pitch still loses credit', r.notes[2].pitch === 'wrong', sum(r));
+r = fluteGrade(airy.map(f => f.t > T0 + 1.14 && f.t < T0 + 1.64
+  ? { ...f, f: f.f * 1.2 } : { ...f, clarity: 0.96 }));
+check('flute: breathy wrong note between clear notes loses credit', r.notes[2].pitch === 'wrong', sum(r));
+r = fluteGrade(airy.map(f => f.t > T0 + 1.14 && f.t < T0 + 1.64 ? f : { ...f, clarity: 0.96 }));
+check('flute: breathy correct note between clear notes counts', r.pitchPct === 100, sum(r));
+
 if (fails) throw new Error(`grader-rules-test: ${fails} failed`);
 print('grader-rules-test: all passed');

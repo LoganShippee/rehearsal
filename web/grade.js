@@ -6,6 +6,7 @@ const GR = { on: false, stream: null, an: null, buf: null, poll: 0, frames: [], 
 const GR_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 // Pitch reading for singing: sung range only (about E2–C6), and only frames that are clearly a pitch.
 const GR_PITCH_OPTS = { minHz: 70, maxHz: 1100, minClarity: 0.6 };
+const GR_FLUTE_OPTS = { ...GR_PITCH_OPTS, octaveFix: true };
 // Pitch is read at any level the loudness detector would count as singing. A fixed level is wrong
 // here: built-in Mac mics often peak around 0.01–0.03, and the tuner's 0.012 hid most of a take.
 // Noise is kept out by the clarity check instead.
@@ -351,7 +352,21 @@ function grMarkOverRests(late, thr, notes, exp, rests, q, beat0, end, rhythmSec)
 function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null, strictness = null, opts = {}) {
   if (taps) gradePitch = false;
   const spec = grStrictnessSpec(strictness ?? grStrictnessValues(), q > 0 ? 60 / q : 80);
-  const { late, env, floor, peak, thr, det } = taps ? grTapDetect(taps, q, T0, end) : grDetect(frames.filter(fr => fr.t >= T0 - 0.1 && fr.t <= end), q, end);
+  let readings = taps ? [] : frames.filter(fr => fr.t >= T0 - 0.1 && fr.t <= end);
+  if (opts.flute && gradePitch) {
+    // A clear flute tone often trails into a noisy lower pitch. Keep the loudness
+    // for timing and keep softer, breathier passages when no clearer pitch is nearby.
+    const clear = readings.filter(fr => fr.f > 0 && fr.clarity >= 0.9);
+    // Leave the middle of even the shortest written note outside its neighbors' reach.
+    const shortest = exp.reduce((len, e) => Math.min(len, e.len), 1);
+    const radius = Math.min(0.35, 0.4 * shortest * q);
+    let j = 0;
+    readings = readings.map(fr => {
+      while (j < clear.length && clear[j].t < fr.t - radius) j++;
+      return fr.f > 0 && fr.clarity < 0.9 && clear[j]?.t <= fr.t + radius ? { ...fr, f: -1 } : fr;
+    });
+  }
+  const { late, env, floor, peak, thr, det } = taps ? grTapDetect(taps, q, T0, end) : grDetect(readings, q, end);
   const mid = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   // 3. timing offset: median gap between each written note and the nearest heard onset
   // Every offset from a little early to well late is tried; the one that lines up the most written
@@ -1110,7 +1125,7 @@ function grStop(show = true) {
   if (GR.mic) { clearTimeout(GR.mic.idle); GR.mic.idle = setTimeout(grMicClose, GR_MIC_IDLE); }
   const frames = GR.frames, rawExp = GR.exp, hostBtn = GR.host?.querySelector('[data-sr="grade"]'), btn = (GR.btn && GR.btn.isConnected) ? GR.btn : hostBtn, rec = GR.rec, tap = GR.input === 'tap', taps = GR.taps, onFinish = GR.onFinish, trimEarly = !!GR.trimEarlyStop;
   // Sight reading's rests and written-key rule belong to this take only, so Score practice never inherits them.
-  const ruleOpts = { band: !!GR.meta?.band, rests: GR.rests || [], writtenKey: !!GR.writtenKey };
+  const ruleOpts = { band: !!GR.meta?.band, flute: GR.meta?.bandInstrument === 'flute', rests: GR.rests || [], writtenKey: !!GR.writtenKey };
   GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.taps = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
   GR.quietUntil = performance.now() + 1500;                   // a last tap just after the end doesn't start playback
   const resetHTML = GR.idleHTML || (IC('ico:mic') + (GR.gradeLabelMenu ? ' Grade ▾' : ' Grade'));
@@ -1239,7 +1254,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   const an = tap ? null : mic.an;
   // raw (unfiltered) mic audio for the troubleshooting log; marks map sample numbers to audio-clock time
   const rec = tap ? null : { sr: c.sampleRate, chunks: [], marks: [], n: 0 };
-  const meta = { mode: st.mode, band: !!o.band, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs() };
+  const meta = { mode: st.mode, band: !!o.band, bandInstrument: o.bandInstrument, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs() };
   // Delay between a scheduled beat and the student hearing it: speaker buffer + Sound / playhead sync setting.
   let lat = null;
   try {
@@ -1277,7 +1292,8 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
     const W = Math.min(buf.length, Math.round(c.sampleRate * 0.02));
     let s = 0; for (let i = buf.length - W; i < buf.length; i++) s += buf[i] * buf[i];
     const rms = Math.sqrt(s / W);
-    const f = grPitchDue(now) ? muDetectPitch(buf, c.sampleRate, GR_MIN_RMS, GR_PITCH_OPTS).f : -1;
+    const flute = meta.bandInstrument === 'flute';
+    const pitch = grPitchDue(now) ? muDetectPitch(buf, c.sampleRate, GR_MIN_RMS, flute ? GR_FLUTE_OPTS : GR_PITCH_OPTS) : null;
     if (++GR.poll % 4 === 0) {
       const liveBtn = GR.host?.querySelector('[data-sr="grade"]') || GR.btn;
       const m = liveBtn?.querySelector('.gr-mic-m');
@@ -1288,7 +1304,9 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
         if (bar) bar.style.height = Math.min(100, Math.round((rms / 0.075) * 100)) + '%';
       }
     }
-    GR.frames.push({ t: now, rms, f });
+    const frame = { t: now, rms, f: pitch?.f ?? -1 };
+    if (flute && pitch) frame.clarity = pitch.clarity;
+    GR.frames.push(frame);
   }, 10);
 }
 

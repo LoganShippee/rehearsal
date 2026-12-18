@@ -88,6 +88,7 @@ for (const track of CURRICULUM.tracks) {
         check(svgChart.includes('<svg') && svgChart.includes('cur-fing-card'), `${u.id} -> ${ins.id}: renders visual SVG fingering chart`);
         const s = ad.srPatch.solfege;
         check(s.band, `${u.id} -> ${ins.id}: instrument feedback`);
+        check(s.bandInstrument === ins.id, `${u.id} -> ${ins.id}: correct microphone profile`);
         if (u.id === 'sc_2' && ins.id === 'flute') {
           const root = srSpell(s.key, s.scale, 0, s.clef, s.octaveShift);
           check(root.midi === 70 && root.key === 'bb/4', 'flute starts on Bb4');
