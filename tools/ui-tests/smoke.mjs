@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { webkit } from 'playwright';
 import { dismissModals } from './helpers.mjs';
 import { runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFlow8StandalonePages } from './flows-present.mjs';
-import { runFlow9GettingStarted, runFlow10TurnedInAndLinks } from './flows-homework.mjs';
+import { runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow13TurnInReminder } from './flows-homework.mjs';
 import { runFlow11Resources } from './flows-resources.mjs';
 import { runFlow12ClassSetup } from './flows-setup.mjs';
 
@@ -425,6 +425,7 @@ try {
   await runFlow10TurnedInAndLinks(browser, url);
   await runFlow11Resources(browser, url);
   await runFlow12ClassSetup(browser, url);
+  await runFlow13TurnInReminder(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();

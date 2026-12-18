@@ -8,6 +8,7 @@
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const sid = () => st().session?.student?.id || 'me';
   const streakKey = () => `rehearsal-hw-streak-v1:${sid()}`;
+  const NOT_IN = '<span class="hw-pill draft">Not turned in</span>';   // same pill as My takes
 
   function readDays() { try { const a = JSON.parse(localStorage.getItem(streakKey()) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
   function recordDay() {
@@ -115,7 +116,7 @@
     if (it.pending) return it.a.bestSubmission || it.a.latestSubmission
       ? 'Earlier take turned in. New take waiting to send.' : 'Your teacher hasn’t received this take yet.';
     if (it.kind === 'ws') return 'Answer the questions on this worksheet.';
-    if (hasDraft(it)) return 'Take saved on this device. Open it to review and turn it in.';
+    if (hasDraft(it)) return 'Recorded, but your teacher can’t hear it until you turn it in.';
     const t = it.a.type, goal = window.HW_PGOAL?.listInfo(it.a);
     if (goal) return goal.met ? 'Practice goal met. Extra practice still counts.' : goal.practicedSec >= 60 ? `${goal.label} practiced. Nothing to turn in.` : `Practice for ${Math.round(goal.goalSec / 60)} minute${goal.goalSec === 60 ? '' : 's'}. Nothing to turn in.`;
     if (!needsMic(it)) return 'Tap the rhythm on screen or press Space.' + (it.a.mode === 'true_sight_read' ? ' You get one try.' : '');
@@ -162,7 +163,8 @@
       const c = it.card, btn = c.querySelector('[data-open-asgn],[data-open-ws]'), pill = c.querySelector('.hw-pill.score,.hw-pill.queued,.hw-pill.locked');
       const title = (it.a || it.w).title;
       const flag = c.querySelector('.hw-pill.flag');   // worksheet "Late" / "Past due"
-      const status = (pill ? pill.outerHTML : `<span class="hw-due-date">${esc(dateText(it))}</span>`) + (flag ? flag.outerHTML : '');
+      const status = (pill ? pill.outerHTML : `<span class="hw-due-date">${esc(dateText(it))}</span>`) + (flag ? flag.outerHTML : '')
+        + (hasDraft(it) ? NOT_IN : '');
       c.className = 'hw-asgn-card hw-due-row' + (it.done && !it.pending ? ' is-done' : '');
       c.innerHTML = `<span class="hw-due-ico" aria-hidden="true">${icon(it)}</span>
         <div class="hw-due-main"><h3>${esc(title)}</h3><p class="hw-due-sum">${esc(summary(it))}</p></div>
@@ -180,12 +182,12 @@
           <div class="hw-next-eyebrow">${esc(dueLabel(next))}</div>
           <h3>${esc(x.title)}</h3>
           <p class="hw-next-desc">${esc(summary(next))}</p>
-          <div class="hw-next-meta">${mic ? 'Uses your microphone' : 'No microphone needed'}${tries ? ' · ' + esc(tries) : ''}</div>
+          <div class="hw-next-meta">${hasDraft(next) ? NOT_IN + ' ' : ''}${mic ? 'Uses your microphone' : 'No microphone needed'}${tries ? ' · ' + esc(tries) : ''}</div>
         </div>
         <div class="hw-next-foot"></div>`;
       btn.className = 'hw-btn primary hw-next-btn';
       btn.textContent = next.a?.mode === 'true_sight_read' ? 'View instructions'
-        : hasDraft(next) ? 'Review take' : started || next.a?.attemptsUsed > 0 ? 'Keep going' : 'Start';
+        : hasDraft(next) ? 'Turn in your take' : started || next.a?.attemptsUsed > 0 ? 'Keep going' : 'Start';
       c.querySelector('.hw-next-foot').appendChild(btn);
       frag.appendChild(c);
     } else if (done.length && !hwQueuedOfflineTakes(true).length) {
@@ -199,5 +201,46 @@
     ensureSectionStructure(grid);
   }
 
-  window.HW_STUDENT_HOME = { enhance, header, runnerStrip, recordDay, stopPreMic, resetMicReady, isMicReady, needsMic };
+  // Leaving an assignment with a take that was never turned in. Resolves true to leave, false to stay.
+  // Turning in from here still counts as the student's own choice; nothing is ever sent on its own.
+  function confirmLeave({ take, count, triesLeft, send }) {
+    return new Promise(resolve => {
+      const back = document.activeElement;
+      const pct = take?.overallPct != null ? ` (${take.overallPct}%)` : '';
+      const ov = document.createElement('div');
+      ov.className = 'hw-sync-overlay';
+      ov.innerHTML = `<div class="hw-sync-card" role="alertdialog" aria-modal="true" aria-labelledby="hw-leave-title" aria-describedby="hw-leave-msg">
+        <button type="button" class="hw-sync-x" data-leave="stay" aria-label="Keep working" title="Keep working">×</button>
+        <h2 id="hw-leave-title">Your take isn’t turned in</h2>
+        <p id="hw-leave-msg">You recorded ${count === 1 ? 'a take' : count + ' takes'}, but your teacher can’t hear ${count === 1 ? 'it' : 'them'} until you turn one in.${triesLeft != null ? ` This uses 1 of your ${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'}.` : ''}</p>
+        <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
+          <button type="button" class="hw-btn primary" data-leave="send">Turn in ${count === 1 ? 'my take' : 'my best take'}${esc(pct)}</button>
+          <button type="button" class="hw-btn" data-leave="go">Leave without turning in</button>
+        </div>
+      </div>`;
+      const done = ok => {
+        document.removeEventListener('keydown', onKey, true);
+        ov.remove();
+        if (!ok && back?.focus) back.focus();
+        resolve(ok);
+      };
+      const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+      ov.addEventListener('click', async e => {
+        const act = e.target.closest('[data-leave]')?.dataset.leave || (e.target === ov ? 'stay' : '');
+        if (act === 'stay') return done(false);
+        if (act === 'go') return done(true);
+        if (act !== 'send') return;
+        ov.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        e.target.closest('button').textContent = 'Turning in…';
+        const out = await send();
+        // Sent, or kept on this device to send once Wi-Fi is back: either way it's on its way.
+        done(!!(out?.ok || out?.networkError));
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(ov);
+      ov.querySelector('[data-leave="send"]').focus();
+    });
+  }
+
+  window.HW_STUDENT_HOME = { enhance, header, runnerStrip, recordDay, stopPreMic, resetMicReady, isMicReady, needsMic, confirmLeave };
 })();

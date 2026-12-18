@@ -311,3 +311,68 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await stu.ctx.close();
   console.log('  PASS Flow 10');
 }
+
+// A take saved on the device but never turned in: marked on the list, back at the top when reopened,
+// and leaving the assignment asks first (Escape stays, "Leave" leaves, "Turn in" sends it).
+export async function runFlow13TurnInReminder(browser, baseUrl) {
+  console.log('Flow 13: reminder to turn in a saved take…');
+  const { ctx, page, errors } = await newPage(browser);
+  await ctx.addInitScript(() => { try { localStorage.setItem('rehearsal-hw-sync-ok', '1'); } catch { } });
+  await page.goto(`${baseUrl}/hw.html?demo=1`, { waitUntil: 'domcontentloaded' });
+  await page.locator('[data-demo-stu="0"]').click();
+  const grid = page.locator('#hw-asgn-grid');
+  await grid.locator('.hw-asgn-card').first().waitFor({ timeout: 8000 });
+  const title = await page.evaluate(async () => {
+    const a = HW_STATE.assignments.find(x => x.type === 'sight' && x.mode !== 'true_sight_read' &&
+      !x.bestSubmission && !x.latestSubmission && !Number(x.attemptsUsed) && x.attemptsRemaining !== 0 && !window.HW_PGOAL?.isGoal(x));
+    window.__aid = a.id;
+    for (const [id, pct] of [['unsent-1', 64], ['unsent-2', 72]]) {
+      await hwIdbPut({ id, assignmentId: a.id, studentId: HW_STATE.session.student.id, type: 'sight', label: 'Sight Reading',
+        createdAt: Date.now(), status: 'draft', uploadState: 'draft', overallPct: pct, rhythmPct: pct, resultsJson: { notes: [{ status: 'ok' }] } });
+    }
+    await hwRefreshTakes();
+    hwRenderAssignmentList();
+    return a.title;
+  });
+  const card = grid.locator('.hw-asgn-card').filter({ hasText: title });
+  assert.match(await card.innerText(), /Not turned in/);
+  assert.match(await card.innerText(), /can’t hear it until you turn it in/);
+
+  const open = () => page.evaluate(() => hwOpenAssignment(window.__aid));
+  const dialog = page.locator('[aria-labelledby="hw-leave-title"]');
+  await open();
+  await page.locator('#hw-runner-wrap:not([hidden])').waitFor({ timeout: 8000 });
+  assert.match(await page.locator('#hw-latest-banner').innerText(), /Not turned in · 72%/, 'The best unsent take should be at the top');
+
+  await page.locator('#hw-back-list').click();
+  await dialog.waitFor({ timeout: 3000 });
+  assert.match(await dialog.innerText(), /2 takes/);
+  assert.equal(await dialog.locator('[data-leave="send"]').innerText(), 'Turn in my best take (72%)');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('#hw-runner-wrap').isVisible(), 'Escape keeps the student on the assignment');
+
+  await page.locator('#hw-back-list').click();
+  await dialog.locator('[data-leave="go"]').click();
+  await page.locator('#hw-list-view:not([hidden])').waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => HW_STATE.takes.filter(t => t.status === 'submitted').length), 0, 'Leaving must not send anything');
+
+  await open();
+  await page.locator('#hw-runner-wrap:not([hidden])').waitFor({ timeout: 8000 });
+  await page.locator('#hw-back-list').click();
+  await dialog.locator('[data-leave="send"]').click();
+  await page.locator('#hw-list-view:not([hidden])').waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(() => HW_STATE.takes.find(t => t.id === 'unsent-2')?.status), 'submitted', 'The best take is turned in');
+  assert.doesNotMatch(await card.innerText(), /Not turned in/);
+
+  // Once something is turned in, leaving again doesn't ask.
+  await open();
+  await page.locator('#hw-runner-wrap:not([hidden])').waitFor({ timeout: 8000 });
+  await page.locator('#hw-back-list').click();
+  await page.locator('#hw-list-view:not([hidden])').waitFor({ timeout: 5000 });
+  assert.equal(await dialog.count(), 0);
+
+  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 13: ${errors.join(' | ')}`);
+  await ctx.close();
+  console.log('  PASS Flow 13');
+}

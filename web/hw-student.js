@@ -764,6 +764,41 @@ function hwQueuedOfflineTakes(includeSending = false) {
   );
 }
 
+// ---------- Turn-in reminder
+// Students record a take and leave, thinking it was sent. These find the takes kept on this
+// device that were never turned in, so leaving an assignment can offer to turn in the best one.
+function hwUnsentTakes(assignmentId) {
+  const sid = HW_STATE.session?.student?.id;
+  return HW_STATE.takes.filter(t =>
+    t.assignmentId === assignmentId && t.studentId !== 'teacher_preview' && hwIsPracticeTake(t) &&
+    (!sid || !t.studentId || t.studentId === 'local' || t.studentId === sid)
+  );
+}
+function hwPickTakeToTurnIn(list) {
+  return list.slice().sort((x, y) => ((y.overallPct ?? -1) - (x.overallPct ?? -1)) || (y.createdAt - x.createdAt))[0] || null;
+}
+// Remind only when nothing is turned in yet and a take still could be: one take in the gradebook is enough.
+function hwNeedsTurnInReminder(a) {
+  if (!a || HW_STATE.previewMode || HW_STATE.teacherOpen || !HW_STATE.session || HW_STATE.session.guest) return false;
+  if (a.mode === 'true_sight_read' || window.HW_PGOAL?.isGoal(a)) return false;
+  if (HW_STATE.session.class?.acceptingSubmissions === false) return false;
+  if (a.bestSubmission || a.latestSubmission || Number(a.attemptsUsed) > 0) return false;
+  if (a.attemptsRemaining != null && a.attemptsRemaining <= 0) return false;
+  return hwUnsentTakes(a.id).length > 0;
+}
+// Resolves true when it's fine to leave the open assignment.
+async function hwConfirmLeaveAssignment() {
+  const a = HW_STATE.activeAssignment;
+  if (!a || HW_STATE.freePractice || !window.HW_STUDENT_HOME?.confirmLeave) return true;
+  if (typeof GR !== 'undefined' && (GR.on || GR.starting)) return true;
+  if (!hwNeedsTurnInReminder(a)) return true;
+  const list = hwUnsentTakes(a.id), take = hwPickTakeToTurnIn(list);
+  return window.HW_STUDENT_HOME.confirmLeave({
+    take, count: list.length, triesLeft: a.attemptsRemaining,
+    send: () => hwUploadTake(take.id),
+  });
+}
+
 // ---------- Upload Pipeline & IndexedDB Offline Queue
 async function hwUploadTake(id) {
   if (hwSendingIds.has(id)) return;
@@ -2171,6 +2206,8 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
 
   const takesCard = $('#hw-takes-card');
   if (takesCard) { takesCard.hidden = false; takesCard.open = HW_STATE.previewMode || HW_STATE.teacherOpen; }
+  // Coming back to a take that was never turned in: put it at the top with its Turn in button.
+  if (hwNeedsTurnInReminder(a)) HW_STATE.latestTakeId = hwPickTakeToTurnIn(hwUnsentTakes(a.id))?.id || null;
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   document.querySelectorAll('.hw-tab').forEach(b => b.classList.toggle('on', b.dataset.hwTab === HW_STATE.tab));
@@ -3479,6 +3516,7 @@ async function hwBoot() {
   }
   $('#hw-retry-all').onclick = () => hwRetryQueuedUploads(false);
   $('#hw-back-list').onclick = async () => {
+    if (!(await hwConfirmLeaveAssignment())) return;
     hwCleanupMediaAndMic();
     if (HW_STATE.freePractice && HW_STATE.practiceTrackId) { await hwOpenPracticeTracks(); return; }   // track -> track list -> assignments
     if (HW_STATE.previewMode) { hwClosePreviewWindow(); return; }   // teacher preview: close it, back to setup
