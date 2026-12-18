@@ -37,6 +37,10 @@ const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
 // Those now get 404.html with a 404 status, which isn't counted either.
 const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
   '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting',
+  '/daily-warmup', '/teacher-bundles', '/alto-sax-fingering-chart',
+  '/bass-clarinet-fingering-chart', '/clarinet-fingering-chart', '/euphonium-fingering-chart',
+  '/flute-fingering-chart', '/french-horn-fingering-chart', '/tenor-sax-fingering-chart',
+  '/trombone-fingering-chart', '/trumpet-fingering-chart', '/tuba-fingering-chart',
   '/rhythm-generator', '/sight-reading-generator', '/worksheet-generator', '/metronome',
   '/online-piano', '/staff-paper', '/concert-pitch',
   '/free-tools', '/resources', '/fingering-charts', '/band-transposition-chart', '/rhythm-counting-systems',

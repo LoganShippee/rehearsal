@@ -1,0 +1,70 @@
+.dw{max-width:760px;margin:0 auto;color:var(--ink)}
+.dw button,.dw select{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:8px 14px;cursor:pointer;touch-action:manipulation}
+.dw button:hover,.dw select:hover{border-color:var(--accent)}
+.dw button:focus-visible,.dw select:focus-visible,.dw-ensemble input:focus-visible+span{outline:3px solid color-mix(in srgb,var(--accent) 40%,transparent);outline-offset:2px}
+
+.dw-controls{display:grid;gap:14px;margin-bottom:16px}
+.dw-ensemble{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;border:0;margin:0;padding:0;min-width:0}
+.dw-ensemble legend{padding:0;margin-bottom:6px;font-size:.9rem;color:var(--muted)}
+.dw-ensemble label{display:block;position:relative}
+.dw-ensemble input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.dw-ensemble span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);text-align:center;font-weight:600;line-height:1.2}
+.dw-ensemble input:checked+span{background:var(--accent);border-color:var(--accent);color:#fff}
+.dw-row{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}
+.dw-field{display:grid;gap:4px}
+.dw-field label{font-size:.9rem;color:var(--muted)}
+.dw-nav{display:flex;gap:6px}
+.dw-nav [data-dw=today]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+
+.dw-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(14px,3vw,26px);box-shadow:0 12px 32px rgba(13,27,42,.07)}
+.dw-print-title{display:none}
+.dw-head{border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:6px}
+.dw-date{margin:0;color:var(--muted);font-size:.95rem}
+.dw-focus{margin:2px 0 4px;font-size:clamp(1.4rem,4.5vw,2rem);line-height:1.15}
+.dw-meta{margin:0;color:var(--muted);font-size:.95rem}
+
+.dw-steps{list-style:none;margin:0;padding:0}
+.dw-step{display:grid;grid-template-columns:64px 1fr;gap:6px 14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.dw-step:last-child{border-bottom:0;padding-bottom:0}
+.dw-time{align-self:start;justify-self:start;padding:4px 0;width:100%;text-align:center;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:.85rem}
+.dw-kind{margin:0;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.dw-title{margin:0;font-size:1.2rem;line-height:1.25}
+.dw-text{margin:4px 0 0;color:var(--ink-secondary);line-height:1.5}
+.dw-show{margin:10px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg-subtle,#f0f3f8);border:1px solid var(--line)}
+.dw-show strong{display:block;font-size:clamp(1.15rem,4.2vw,1.6rem);line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dw-show span{display:block;margin-top:2px;color:var(--muted);font-size:.9rem}
+
+.dw-actions{display:flex;justify-content:center;gap:10px;margin-top:16px}
+.dw-actions .dw-project[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* Projector view: bigger text for the back of the room. */
+.dw.is-projector{padding:clamp(12px,3vw,32px);background:var(--bg,#fff);max-width:none;overflow:auto}
+.dw.is-projector .dw-controls{max-width:760px;margin-inline:auto}
+.dw.is-projector .dw-card{max-width:1100px;margin-inline:auto;font-size:clamp(1.1rem,2.4vw,1.6rem)}
+.dw.is-projector .dw-focus{font-size:clamp(2rem,5vw,3.2rem)}
+.dw.is-projector .dw-title{font-size:1.35em}
+.dw.is-projector .dw-text,.dw.is-projector .dw-date,.dw.is-projector .dw-meta{font-size:1em}
+.dw.is-projector .dw-kind{font-size:.65em}
+.dw.is-projector .dw-show strong{font-size:1.5em}
+.dw.is-projector .dw-step{grid-template-columns:96px 1fr}
+.dw.is-projector .dw-time{font-size:1em}
+
+@media(max-width:520px){
+  .dw-ensemble{grid-template-columns:repeat(2,1fr)}
+  .dw-row{align-items:stretch;flex-direction:column}
+  .dw-field select{width:100%}
+  .dw-nav button{flex:1}
+  .dw-step{grid-template-columns:1fr}
+  .dw-time{width:auto;padding:3px 10px}
+}
+
+@media print{
+  body>:not(main){display:none}
+  main>*:not(.wrap),.wrap>*:not(.tool-stage),.tool-stage>*:not(.dw){display:none}
+  .dw-controls,.dw-actions{display:none}
+  .dw-print-title{display:block;margin:0 0 8px;font-weight:700}
+  .dw-card{border:0;box-shadow:none;padding:0}
+  .dw-step{break-inside:avoid}
+  .dw-time{background:none;border:1px solid #000;color:#000}
+  .dw-show{background:none;border:1px solid #000}
+}
