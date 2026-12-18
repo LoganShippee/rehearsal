@@ -376,10 +376,26 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
   // from Mac to Mac and from take to take, so comparing with a fixed delay gave inconsistent scores.
   const base = 0, hit = Math.max(0.05, Math.min(0.08, 0.2 * q));
   const nearest = c => exp.map(e => { let b = null; for (const d of det) { const g = d.t - (T0 + e.t * q + c); if (Math.abs(g) <= hit && (b === null || Math.abs(g) < Math.abs(b))) b = g; } return b; }).filter(g => g !== null);
-  let bestC = base, bestN = -1;
+  // Flute takes use a soft score instead of a hard count. Each written note adds how close its nearest onset
+  // lands (full credit when on the offset, none beyond W). A hard count flips between two stretches of a
+  // band that drifts (370 ms vs. 580 ms on the same 76 bpm take). The soft score peaks in the middle of
+  // the drift, and the offset is then the median of the onsets around that peak. Choir and tap takes keep
+  // the hard count.
+  const soft = !!opts.flute && gradePitch, W = Math.max(0.1, 0.25 * q);
+  const softScore = c => exp.reduce((sum, e) => {
+    let s = 0;
+    for (const d of det) { const g = Math.abs(d.t - (T0 + e.t * q + c)); if (g < W) s = Math.max(s, 1 - g / W); }
+    return sum + s;
+  }, 0);
+  let bestC = base, bestN = -Infinity;
   for (let c = -0.15; c <= 0.8 + 1e-9; c += 0.01) {
-    const k = nearest(c).length;
-    if (k > bestN || (k === bestN && Math.abs(c - base) < Math.abs(bestC - base))) { bestN = k; bestC = c; }
+    const k = soft ? softScore(c) : nearest(c).length;
+    if (k > bestN + 1e-9 || (Math.abs(k - bestN) <= 1e-9 && Math.abs(c - base) < Math.abs(bestC - base))) { bestN = k; bestC = c; }
+  }
+  if (soft) {
+    // median of every written note's nearest onset within 2W (not cut off at W, so a drift isn't lopsided)
+    const near = exp.map(e => { let b = null; for (const d of det) { const g = d.t - (T0 + e.t * q + bestC); if (Math.abs(g) < 2 * W && (b === null || Math.abs(g) < Math.abs(b))) b = g; } return b; }).filter(g => g !== null).sort((x, y) => x - y);
+    if (near.length) bestC += near.length % 2 ? near[(near.length - 1) / 2] : (near[near.length / 2 - 1] + near[near.length / 2]) / 2;
   }
   // In a steady scale, a late entrance can line up just as well one beat away.
   // Require several distinct pitches and a clear majority before changing the clock.
@@ -412,7 +428,8 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
   }
   const diffs = nearest(bestC);
   const med = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
-  const heardOffset = bestC + med(diffs);
+  // Flute takes were already centred above; a second upper-median nudge here would tilt the offset again.
+  const heardOffset = bestC + (soft ? 0 : med(diffs));
   const offset = heardOffset, latUsed = false;
   // 4. match each written note to one heard onset, closest first, within a window
   const used = new Set(); const notes = [];

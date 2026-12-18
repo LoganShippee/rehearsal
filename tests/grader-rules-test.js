@@ -115,5 +115,33 @@ check('flute: breathy wrong note between clear notes loses credit', r.notes[2].p
 r = fluteGrade(airy.map(f => f.t > T0 + 1.14 && f.t < T0 + 1.64 ? f : { ...f, clarity: 0.96 }));
 check('flute: breathy correct note between clear notes counts', r.pitchPct === 100, sum(r));
 
+// 5. band at 76 bpm, with the band drifting: starts 0.7 s late and ends 0.35 s late (the replay that flipped
+// the single offset between 370 and 580 ms). One steady offset can't fit every note, but the middle notes
+// are still on time, the offset sits between the two ends, and a note that is really late still shows.
+const Q76 = 60 / 76;
+function performAt(exp, qq, lateAt) {
+  const fr = [], end = T0 + (exp.at(-1).t + exp.at(-1).len) * qq + 0.8;
+  const starts = exp.map((e, i) => T0 + 0.15 + e.t * qq + lateAt(i));
+  for (let t = T0 - 0.3; t <= end; t += 0.01) {
+    let rms = 0.0015 + 0.0005 * Math.abs(rnd()), f = -1;
+    const k = exp.findIndex((e, i) => t >= starts[i] && t < starts[i] + e.len * qq - 0.02);
+    if (k >= 0) { rms = 0.08 * (1 + 0.1 * rnd()); f = 440 * Math.pow(2, (exp[k].midi - 69 + 0.08 * rnd()) / 12); }
+    fr.push({ t, rms, f });
+  }
+  return { fr, end };
+}
+const drift = i => 0.7 - 0.35 * i / (STEPS.length - 1);
+let dp = performAt(STEPS, Q76, drift);
+r = grAnalyze(dp.fr, STEPS, Q76, T0, dp.end, true, null, null, STRICT, flute);
+check('band drift: offset sits between the two ends', r.offsetMs >= 600 && r.offsetMs <= 750, sum(r) + ` offset ${r.offsetMs}`);
+check('band drift: middle notes are on time', r.notes.slice(2, 6).every(n => n.status === 'ok'), sum(r));
+check('band drift: pitch still fully credited', r.pitchPct === 100, sum(r));
+dp = performAt(STEPS, Q76, i => drift(i) + (i === 4 ? 0.3 : 0));
+r = grAnalyze(dp.fr, STEPS, Q76, T0, dp.end, true, null, null, STRICT, flute);
+check('band drift: a really late note still shows', r.notes[4].status === 'timing' && r.notes[3].status === 'ok', sum(r) + ` offset ${r.offsetMs}`);
+dp = performAt(STEPS, Q76, () => 0.5);
+r = grAnalyze(dp.fr, STEPS, Q76, T0, dp.end, true, null, null, STRICT, flute);
+check('band 76 bpm steady 0.5 s late: all on time', r.rhythmPct === 100 && r.pitchPct === 100, sum(r) + ` offset ${r.offsetMs}`);
+
 if (fails) throw new Error(`grader-rules-test: ${fails} failed`);
 print('grader-rules-test: all passed');
