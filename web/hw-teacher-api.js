@@ -1355,6 +1355,7 @@
             ok: true,
             fromCache: true,
             offline: true,
+            updatedAt: entry.updatedAt,
             assignment: clone(entry.assignment),
             submissions: clone(entry.submissions),
           };

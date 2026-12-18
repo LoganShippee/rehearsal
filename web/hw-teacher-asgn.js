@@ -87,6 +87,11 @@
         ${review ? `<span><b>${review}</b> to grade</span>` : ''}`}
         ${a.avgPct != null ? `<span>Average <b>${num(a.avgPct)}%</b></span>` : ''}
       </div>
+      ${!archived && ['score', 'sight'].includes(a.type) && !goalMin ? `
+        <div class="hwi">
+          <button type="button" class="btn small" data-hwt="insights" data-id="${e(a.id)}" aria-expanded="false" aria-controls="hwi-report">Insights</button>
+          <div id="hwi-report" aria-live="polite" hidden></div>
+        </div>` : ''}
       ${archived ? `<p class="small muted" style="margin:10px 0 0">This assignment is archived, so the class grid doesn't list it. Restore it from the ⋯ menu to see who has turned it in.</p>` : `<table class="hwt-adetail-tbl">
         <tbody>${rows.map(({ st, s }) => `<tr>
           <td><b>${e(st.displayName)}</b>${st.part ? ` <span class="small muted">${e(st.part)}</span>` : ''}</td>
