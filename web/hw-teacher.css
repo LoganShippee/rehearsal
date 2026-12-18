@@ -1509,6 +1509,7 @@
 .hwt-aback { display: none; }
 .hwt-adetail-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; font-size: 14.5px; color: var(--e-muted); }
 .hwt-adetail-stats b { color: var(--e-text); }
+.hwt-adetail-filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .hwt-adetail-tbl { width: 100%; border-collapse: collapse; }
 .hwt-adetail-tbl td { padding: 7px 9px; border-top: 1px solid var(--e-line); vertical-align: middle; }
 .hwt-astatus { display: inline-block; min-width: 72px; padding: 3px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; text-align: center; background: var(--e-soft); }

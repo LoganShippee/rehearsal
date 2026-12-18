@@ -171,6 +171,7 @@
       submitting: false,
       error: '',
       newClassOpen: false,
+      optionalFieldsOpen: false,
       newClassName: '',
       creatingClass: false,
 
@@ -851,6 +852,13 @@
       return;
     }
 
+    if (act === 'toggle-optional-fields') {
+      D.optionalFieldsOpen = !D.optionalFieldsOpen;
+      render();
+      ensureMount().querySelector('[data-hwt="toggle-optional-fields"]')?.focus({ preventScroll: true });
+      return;
+    }
+
     if (act === 'create-class') {
       if (!a) return;
       const name = String(D.newClassName || '').trim();
@@ -1139,6 +1147,8 @@
     }
     if (key === 'published') {
       D.published = !!el.checked;
+      render();
+      ensureMount().querySelector('[data-hwt-change="published"]')?.focus({ preventScroll: true });
       return;
     }
     if (key === 'target-group') {
@@ -1617,6 +1627,7 @@
       const m = Number(maxRaw);
       if (!Number.isFinite(m) || m < 1 || m > 1000) {
         D.error = 'Max tries must be blank (unlimited) or between 1 and 1000.';
+        D.optionalFieldsOpen = true;
         render();
         return;
       }
@@ -2513,14 +2524,22 @@
           <input type="text" data-hwt-input="title" value="${esc(D.title)}" placeholder="Assignment title">
         </label>
 
-        <label class="fld" style="grid-column:1 / -1">
-          <span>Instructions (optional)</span>
-          <textarea rows="2" data-hwt-input="instructions" placeholder="Guidance for students…">${esc(D.instructions)}</textarea>
-        </label>
-
         <label class="fld">
           <span>Due date (optional)</span>
           <input type="datetime-local" data-hwt-input="dueAt" value="${esc(D.dueAtStr)}">
+        </label>
+        <label class="chk">
+          <input type="checkbox" data-hwt-change="published" ${D.published ? 'checked' : ''}>
+          <span>Publish to students <small>${D.published ? '(visible after saving)' : '(draft, hidden from students)'}</small></span>
+        </label>
+        <div style="grid-column:1 / -1">
+          <button type="button" class="btn small" data-hwt="toggle-optional-fields" aria-expanded="${D.optionalFieldsOpen}">${D.optionalFieldsOpen ? 'Hide settings' : 'More settings'}</button>
+          <span class="small muted">${D.targetGroup === 'winds' ? 'Winds &amp; Brass only' : D.targetGroup === 'percussion' ? 'Percussion only' : 'Everyone'}${!D.goalMode && D.maxAttemptsStr ? ` · ${esc(D.maxAttemptsStr)} ${Number(D.maxAttemptsStr) === 1 ? 'try' : 'tries'}` : ''}${D.instructions ? ' · Instructions added' : ''}</span>
+        </div>
+        ${D.optionalFieldsOpen ? `
+        <label class="fld" style="grid-column:1 / -1">
+          <span>Instructions (optional)</span>
+          <textarea rows="2" data-hwt-input="instructions" placeholder="Guidance for students…">${esc(D.instructions)}</textarea>
         </label>
         ${D.goalMode ? '' : `<label class="fld">
           <span>Max tries (blank = unlimited)</span>
@@ -2542,10 +2561,7 @@
             <option value="percussion" ${D.targetGroup === 'percussion' ? 'selected' : ''}>Percussion only (hide from Winds &amp; Brass)</option>
           </select>
         </label>
-        <label class="chk" style="grid-column:1 / -1">
-          <input type="checkbox" data-hwt-change="published" ${D.published ? 'checked' : ''}>
-          <span>Published to students</span>
-        </label>
+        ` : ''}
       </div>
     `;
   }
@@ -2597,7 +2613,7 @@
       ${showSubmit && D.editId ? `<button type="button" class="btn" data-hwt="preview-assignment" ${offline || D.submitting ? 'disabled' : ''} title="Open this saved assignment in a Student Sandbox tab">Preview as Student ↗</button>` : ''}
       <span class="grow"></span>
       <button type="button" class="btn" data-hwt="close">${showSubmit ? 'Cancel' : 'Close'}</button>
-      ${showSubmit ? `<button type="button" class="btn primary" data-hwt="submit" ${blocked || D.submitting ? 'disabled' : ''}>${D.submitting ? 'Saving…' : D.editId ? 'Save Changes' : 'Create Assignment'}</button>` : ''}
+      ${showSubmit ? `<button type="button" class="btn primary" data-hwt="submit" ${blocked || D.submitting ? 'disabled' : ''}>${D.submitting ? 'Saving…' : D.editId ? 'Save Changes' : D.published ? 'Publish Assignment' : 'Save Draft'}</button>` : ''}
     `;
 
     const prevScroll = backdrop.querySelector('.hwt-drawer-body')?.scrollTop || 0;

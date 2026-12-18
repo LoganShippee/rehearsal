@@ -48,10 +48,22 @@ async function checkInsightsProgress(page) {
   const title = page.locator('[data-hwt-input="title"]:visible');
   await title.waitFor({ timeout: 5000 });
   assert.equal(await page.locator('[data-hwt-change="published"]').isChecked(), false);
+  const publish = page.locator('[data-hwt-change="published"]');
+  const submit = page.locator('[data-hwt="submit"]:visible');
+  assert.equal(await submit.innerText(), 'Save Draft');
+  await publish.check();
+  assert.equal(await submit.innerText(), 'Publish Assignment');
+  await publish.uncheck();
+  const more = page.locator('[data-hwt="toggle-optional-fields"]');
+  await more.click();
+  await page.locator('[data-hwt-input="instructions"]').fill('Count aloud first.');
+  await more.click();
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
   await page.locator('[data-hwt="submit"]:visible').click();
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).assignments
     .some(a => a.title.startsWith('Second reading · Measure') && !a.published &&
-      a.mode === 'practice' && a.config.srState.ex.solfege.rhythm.length === 1), DEMO_DB, { timeout: 5000 });
+      a.mode === 'practice' && a.instructions === 'Count aloud first.' &&
+      a.config.srState.ex.solfege.rhythm.length === 1), DEMO_DB, { timeout: 5000 });
   assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).assignments
     .filter(a => a.id === 'repeat' && a.published && a.title === 'Second reading').length, DEMO_DB), 1);
 }
@@ -201,6 +213,11 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   const m = /(\d+) of (\d+) turned in/.exec(meta);
   assert.ok(m && Number(m[1]) < Number(m[2]), `Expected "X of N turned in" with some missing, got: ${meta}`);
   const missing = Number(m[2]) - Number(m[1]);
+  const unfinished = card.locator('[data-hwt="asgn-outstanding"]');
+  await unfinished.click();
+  assert.equal(await card.locator('.hwt-adetail-tbl tr:visible').count(), missing);
+  await unfinished.click();
+  assert.equal(await card.locator('.hwt-adetail-tbl tr:visible').count(), Number(m[2]));
   const title = (await card.locator('h3').innerText()).trim();
 
   // Copy link: class code and this assignment.
@@ -251,6 +268,9 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
     await hwUploadTake('offline-test');
   });
   assert.match(await grid.innerText(), /Waiting to send/);
+  assert.equal(await grid.locator('a[href="#hw-waiting-work"]').innerText(), '1 waiting to send');
+  await grid.locator('a[href="#hw-waiting-work"]').click();
+  assert.ok(await grid.locator('#hw-waiting-work').isVisible());
   assert.equal(await grid.locator('.hw-next-btn').count(), 1, 'Other work stays available');
   await stu.page.evaluate(async () => {
     HW_STATE.assignments = HW_STATE.assignments.filter(a => a.mode === 'true_sight_read');
@@ -274,6 +294,8 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await stu.page.locator('#hw-retry-all').click();
   await grid.locator('.is-done').filter({ hasText: 'True Sight-Reading' }).waitFor({ timeout: 5000 });
   assert.doesNotMatch(await grid.innerText(), /Waiting to send/);
+  assert.equal(await grid.locator('a[href="#hw-waiting-work"]').count(), 0);
+  assert.equal(await grid.locator('a[href="#hw-finished-work"]').innerText(), '1 completed');
   assert.ok(await stu.page.locator('#hw-offline-banner').isHidden());
 
   const allErrors = [...errors, ...stu.errors];

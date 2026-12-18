@@ -9,14 +9,21 @@
 
   // How one student stands on one assignment, in words, so colour is never the only clue.
   function standing(cell, a, c) {
+    if (cell?.mark === 'excused') return { rank: 3, cls: 'none', label: 'Excused', exempt: true };
+    if (cell?.mark === 'score' && cell.score != null) {
+      return { rank: 2, cls: 'sub', label: `${num(cell.score)}% · teacher score`, open: !!cell.attempts };
+    }
     if (!cell || cell.status === 'missing' || !cell.attempts) {
-      const late = a.dueAt && Number(a.dueAt) < Date.now();
+      if (!a.isWs && a.published === false) return { rank: 3, cls: 'none', label: 'Draft' };
+      if (cell?.mark === 'absent') return { rank: 1, cls: 'none', label: 'Absent · make-up' };
+      if (a.config?.practiceGoal?.goalMinutes) return { rank: 1, cls: 'none', label: 'Not started' };
+      const late = window.HWT_GB.isPastDueMissing(cell, a);
       return { rank: 1, cls: late ? 'lo' : 'none', label: late ? 'Missing' : 'Not turned in', open: false };
     }
     // Practice time goal: minutes practiced out of the goal; nothing to open.
     if (cell.goalSec > 0) {
       const met = Number(cell.practicedSec || 0) >= cell.goalSec;
-      return { rank: 2, cls: met ? 'hi' : 'sub', label: `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min`, open: false };
+      return { rank: met ? 3 : 1, cls: met ? 'hi' : 'sub', label: `${Math.floor(Number(cell.practicedSec || 0) / 60)} / ${Math.round(cell.goalSec / 60)} min${met ? ' · goal met' : ' · in progress'}`, open: false, incomplete: !met };
     }
     if (cell.score != null) {
       const n = num(cell.score);
@@ -37,17 +44,32 @@
     return '';
   };
 
+  function assignedStudents(a, c) {
+    const group = a.config?.targetGroup;
+    return c.students.filter(st => {
+      if (st.isTest) return false;
+      if (!st.part?.trim() || st.cells?.[a.id]?.attempts || !['percussion', 'winds'].includes(group)) return true;
+      return (CURRICULUM.matchBandPart(st.part).kind === 'perc') === (group === 'percussion');
+    });
+  }
+
   function rowHTML(a, c) {
     const e = c.escHtml;
-    const turned = Math.min(c.roster || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
-    const pct = c.roster > 0 ? Math.min(100, Math.round((turned / c.roster) * 100)) : 0;
-    const review = c.students.filter(st => c.cellNeedsReview(st.cells?.[a.id])).length;
+    const students = assignedStudents(a, c).filter(st => st.cells?.[a.id]?.mark !== 'excused');
+    const roster = c.students.length ? students.length : c.roster;
+    const turned = !a.archivedAt && c.students.length
+      ? students.filter(st => {
+        const cell = st.cells?.[a.id];
+        return cell?.mark === 'score' || (cell?.goalSec ? cell.practicedSec >= cell.goalSec : !!cell?.attempts);
+      }).length : Math.min(roster || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
+    const pct = roster > 0 ? Math.min(100, Math.round((turned / roster) * 100)) : 0;
+    const review = students.filter(st => c.cellNeedsReview(st.cells?.[a.id])).length;
     const due = a.dueAt ? `Due ${c.formatDateTimeShort(a.dueAt)}` : 'No due date';
     return `<button type="button" class="hwt-arow ${a.id === c.selId ? 'on' : ''}" data-hwt="asgn-select" data-id="${e(a.id)}">
       <span class="hwt-arow-main">
         <span class="hwt-arow-title">${e(a.title)}${audBadge(a)}${!a.published ? ' <span class="hwt-pill muted">Draft</span>' : ''}${a.archivedAt ? ' <span class="hwt-pill muted">Archived</span>' : ''}</span>
         <span class="small muted">${e(c.typeLabel(a.type, a))} · ${e(due)}</span>
-        ${progHTML(turned, c.roster, pct, a.avgPct)}
+        ${progHTML(turned, roster, pct, a.avgPct)}
       </span>
       ${review ? `<span class="hwt-pill warn">${review} to grade</span>` : ''}
     </button>`;
@@ -55,13 +77,15 @@
 
   function detailHTML(a, c) {
     const e = c.escHtml;
-    const rows = c.students.filter(st => !st.isTest).map(st => ({ st, s: standing(st.cells?.[a.id], a, c) }))
+    const rows = assignedStudents(a, c).map(st => ({ st, s: standing(st.cells?.[a.id], a, c) }))
       .sort((x, y) => x.s.rank - y.s.rank);
     const review = rows.filter(r => r.s.rank === 0).length;
-    const missing = rows.filter(r => r.s.rank === 1).length;
-    const done = rows.length - missing;
+    const missing = rows.filter(r => r.s.rank === 1 && !r.s.incomplete).length;
+    const incomplete = rows.filter(r => r.s.incomplete).length;
+    const expected = rows.filter(r => !r.s.exempt).length;
+    const done = expected - missing - incomplete;
     // Before the due date, someone who hasn't turned it in yet isn't "missing" (the rows say "Not turned in").
-    const overdue = !!a.dueAt && Number(a.dueAt) < Date.now();
+    const overdue = window.HWT_GB.isPastDueMissing(null, a);
     // The gradebook leaves archived assignments out, so there are no per-student rows to show for them.
     const archived = !!a.archivedAt;
     const turnedCount = Math.min(rows.length || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
@@ -82,18 +106,22 @@
       <div class="hwt-adetail-stats">
         ${archived
           ? `<span><b>${turnedCount}</b> of ${rows.length} turned in</span>`
-          : `<span><b>${done}</b> of ${rows.length} turned in</span>
-        ${missing ? `<span><b>${missing}</b> ${overdue ? 'missing' : 'not turned in yet'}</span>` : ''}
+          : !a.isWs && a.published === false ? '<span>Draft · hidden from students</span>'
+          : `<span><b>${done}</b> of ${expected} ${goalMin ? 'met the goal' : 'turned in'}</span>
+        ${missing ? `<span><b>${missing}</b> ${goalMin ? 'not started' : overdue ? 'missing' : 'not turned in yet'}</span>` : ''}
+        ${incomplete ? `<span><b>${incomplete}</b> in progress</span>` : ''}
         ${review ? `<span><b>${review}</b> to grade</span>` : ''}`}
         ${a.avgPct != null ? `<span>Average <b>${num(a.avgPct)}%</b></span>` : ''}
       </div>
+      ${!archived && (a.published || a.isWs) && (missing || incomplete) ? `<div class="hwt-adetail-filter-row">
+        <button type="button" class="btn small" data-hwt="asgn-outstanding" aria-pressed="false">Show unfinished (${missing + incomplete})</button></div>` : ''}
       ${!archived && ['score', 'sight'].includes(a.type) && !goalMin ? `
         <div class="hwi">
           <button type="button" class="btn small" data-hwt="insights" data-id="${e(a.id)}" aria-expanded="false" aria-controls="hwi-report">Insights</button>
           <div id="hwi-report" aria-live="polite" hidden></div>
         </div>` : ''}
       ${archived ? `<p class="small muted" style="margin:10px 0 0">This assignment is archived, so the class grid doesn't list it. Restore it from the ⋯ menu to see who has turned it in.</p>` : `<table class="hwt-adetail-tbl">
-        <tbody>${rows.map(({ st, s }) => `<tr>
+        <tbody>${rows.map(({ st, s }) => `<tr${s.rank === 1 ? ' data-unfinished' : ''}>
           <td><b>${e(st.displayName)}</b>${st.part ? ` <span class="small muted">${e(st.part)}</span>` : ''}</td>
           <td><span class="hwt-astatus ${s.cls}">${e(s.label)}</span></td>
           <td class="small muted">${st.cells?.[a.id]?.attempts > 1 ? `${st.cells[a.id].attempts} tries` : ''}${st.cells?.[a.id]?.late ? ' · late' : ''}</td>

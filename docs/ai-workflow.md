@@ -57,3 +57,15 @@ by CLAUDE.md. This workflow supplements the standing rules in CLAUDE.md.
 - WebKit also saved a score draft using web/demo/ode-to-joy.musicxml with
   measure 2 selected, the file attached and publishing off. Reopening a score
   offline in the native Test app still needs a hands-on check.
+
+## Homework usability
+
+- The teacher drawer separates common fields from More settings. Getting
+  started opens a draft for review before offering a link. Assignment details
+  filter unfinished work, including partial time goals. Student home links
+  to each available status and free practice.
+- tests/run.sh, tests/quick.sh and all 11 WebKit flows passed. Extra Local
+  Preview checks covered publishing the first draft, a partial practice goal
+  with a restricted audience, and free practice at 375 pixels wide.
+- The orange Test app built and installed. Next, try the changes on a
+  physical device. No live homework data or production deployment was needed.

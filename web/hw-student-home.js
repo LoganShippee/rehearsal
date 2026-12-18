@@ -144,6 +144,13 @@
     const frag = document.createDocumentFragment();
     const mk = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; if (html != null) e.innerHTML = html; return e; };
     frag.appendChild(mk('h2', 'hw-section-card-title', 'Assignments'));
+    const overview = mk('nav', 'hw-student-overview', `
+      ${todo.length ? `<a href="#hw-next-work">${todo.length} to do</a>` : ''}
+      ${pending.length ? `<a href="#hw-waiting-work">${pending.length} waiting to send</a>` : ''}
+      ${done.length ? `<a href="#hw-finished-work">${done.length} completed</a>` : ''}
+      ${document.getElementById('hw-practice') ? '<a href="#hw-practice">Free practice</a>' : ''}`);
+    overview.setAttribute('aria-label', 'Homework overview');
+    frag.appendChild(overview);
     const rowize = it => {
       const c = it.card, btn = c.querySelector('[data-open-asgn],[data-open-ws]'), pill = c.querySelector('.hw-pill.score,.hw-pill.queued,.hw-pill.locked');
       const title = (it.a || it.w).title;
@@ -161,6 +168,7 @@
       const x = next.a || next.w, started = next.kind === 'ws' ? !!window.hwWsDraft?.(x.id) : false;
       const mic = needsMic(next), tries = triesText(next);
       c.className = 'hw-asgn-card hw-next-card is-next';
+      c.id = 'hw-next-work';
       c.innerHTML = `<div class="hw-next-main">
           <div class="hw-next-eyebrow">${esc(dueLabel(next))}</div>
           <h3>${esc(x.title)}</h3>
@@ -176,9 +184,9 @@
     } else if (done.length && !hwQueuedOfflineTakes(true).length) {
       frag.appendChild(mk('div', 'hw-caught-up', '<b>You’re all caught up</b><span>Nice work. Everything is turned in.</span>'));
     }
-    if (pending.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Waiting to send')); pending.forEach(it => frag.appendChild(rowize(it))); }
+    if (pending.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Waiting to send')).id = 'hw-waiting-work'; pending.forEach(it => frag.appendChild(rowize(it))); }
     if (rest.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Also due')); rest.forEach(it => frag.appendChild(rowize(it))); }
-    if (done.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Completed')); done.forEach(it => frag.appendChild(rowize(it))); }
+    if (done.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Completed')).id = 'hw-finished-work'; done.forEach(it => frag.appendChild(rowize(it))); }
     grid.innerHTML = '';
     grid.appendChild(frag);
     ensureSectionStructure(grid);

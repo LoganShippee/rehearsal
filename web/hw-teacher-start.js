@@ -12,17 +12,24 @@
   function steps(S) {
     const classes = (S.classes || []).filter(c => !c.archivedAt);
     const sum = key => classes.reduce((n, c) => n + Number(c[key] || 0), 0);
-    const worksheets = S.worksheets || [];
+    const worksheets = (S.worksheets || []).filter(w => !w.archivedAt);
     const turnedIn = classes.some(c => c.turnedInCount != null)
       ? sum('turnedInCount')
       : sum('submissionCount') + worksheets.reduce((n, w) => n + Number(w.studentsDone || 0), 0);
-    // Step 1 has no button: the checklist only shows once a class exists (see cardHTML).
+    // The class total includes drafts. A link only helps once students can open the work.
+    const assignments = (S.assignments || []).filter(a => a.classId === S.selectedClassId && !a.archivedAt);
+    const published = assignments.some(a => a.published) || worksheets.some(w => w.published !== false);
+    const draft = !published && assignments.find(a => a.published === false);
+    const selected = classes.find(c => c.id === S.selectedClassId);
+    const started = turnedIn > 0;
     return [
       { done: classes.length > 0, title: 'Make a class' },
-      { done: sum('studentCount') > 0, title: 'Add your students',
-        hint: 'Type or paste your roster so students can choose their names.' + (S.capabilities?.googleSignInEnabled ? ' They can also join with Google.' : ''), btn: ['start-add-students', 'Add students'] },
-      { done: sum('assignmentCount') + sum('worksheetCount') + worksheets.length > 0, title: 'Assign homework',
-        hint: 'Sight reading, a score to sing or play, a recording, or a theory worksheet.', btn: ['open-assign-picker', '+ Assign Homework'] },
+      { done: started || selected?.studentCount > 0, title: 'Add your students',
+        hint: 'Type a name or paste your roster, one student per line. Then show the class code so students can sign in.', btn: ['start-add-students', 'Add students'] },
+      { done: started || published, title: draft ? 'Publish your first assignment' : 'Assign homework',
+        hint: draft ? `“${draft.title}” is a draft. Open it, check Publish to students and save your changes.` :
+          'Choose a starter worksheet or create an exercise. Publish it so students can open it.',
+        btn: draft ? ['edit-asgn', 'Review draft'] : ['open-assign-picker', '+ Assign Homework'], id: draft?.id },
       { done: turnedIn > 0, title: 'Get the first homework turned in',
         hint: 'Post the student link in Google Classroom, or use "Copy link" on an assignment so it opens right after sign-in.', btn: ['copy-portal-link', 'Copy student link'] },
     ];
@@ -48,7 +55,7 @@
         ${list.map(s => `<li class="${s.done ? 'done' : ''}${s === next ? ' next' : ''}">
           <span class="hwt-start-mark" role="img" aria-label="${s.done ? 'Done' : 'Not done yet'}">${s.done ? '✓' : ''}</span>
           <span class="hwt-start-text"><b>${e(s.title)}</b>${s === next ? `<span class="small muted">${e(s.hint)}</span>` : ''}</span>
-          ${s === next ? `<button type="button" class="btn small primary" data-hwt="${s.btn[0]}" ${(!c.writable && s.btn[0] !== 'copy-portal-link') || (needsClass(s.btn[0]) && !S.selectedClassId) ? 'disabled' : ''}>${e(s.btn[1])}</button>` : ''}
+          ${s === next ? `<button type="button" class="btn small primary" data-hwt="${s.btn[0]}" ${s.id ? `data-id="${e(s.id)}"` : ''} ${(!c.writable && s.btn[0] !== 'copy-portal-link') || (needsClass(s.btn[0]) && !S.selectedClassId) ? 'disabled' : ''}>${e(s.btn[1])}</button>` : ''}
         </li>`).join('')}
       </ol>
       ${c.cls?.studentCount > 0 && !c.cls.archivedAt ? `<div class="hwt-start-join">

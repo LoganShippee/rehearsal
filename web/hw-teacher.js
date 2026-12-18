@@ -3633,6 +3633,14 @@
           window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, showToast) : undefined);
         break;
       }
+      case 'asgn-outstanding': {
+        const table = btn.closest('.hwt-adetail').querySelector('.hwt-adetail-tbl');
+        const filter = btn.getAttribute('aria-pressed') !== 'true';
+        for (const row of table.rows) row.hidden = filter && !row.hasAttribute('data-unfinished');
+        btn.setAttribute('aria-pressed', String(filter));
+        btn.textContent = filter ? 'Show everyone' : `Show unfinished (${table.querySelectorAll('[data-unfinished]').length})`;
+        break;
+      }
       case 'asgn-select':
         S_STATE.asgnSel = btn.dataset.id || '';
         S_STATE.asgnOpen = true;

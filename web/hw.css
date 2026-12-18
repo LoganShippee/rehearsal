@@ -1402,6 +1402,10 @@ body.hw-auto-demo #hw-mode-badge::after { content: 'Sample class: nothing is sav
 .hw-section-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: 0 2px 10px rgba(15, 23, 42, .04); }
 .hw-section-card-title { margin: 0 0 14px; font-size: 19px; font-weight: 800; color: #0f172a; }
 .hw-asgn-grid { display: flex; flex-direction: column; gap: 12px; }
+.hw-student-overview { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 4px; }
+.hw-student-overview a { display:flex; align-items:baseline; gap:6px; min-height:40px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; color:var(--text); text-decoration:none; background:var(--card); }
+.hw-student-overview a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hw-student-overview a:hover { color: var(--accent); text-decoration: underline; }
 .hw-asgn-card.hw-next-card { background: var(--card); color: var(--text); border: 1.5px solid #93c5fd; border-left: 4px solid #2563eb; border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; box-shadow: 0 2px 10px rgba(37, 99, 235, .07); }
 .hw-next-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 auto; }
 .hw-next-eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: #2563eb; }
