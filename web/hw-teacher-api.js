@@ -309,12 +309,37 @@
     }
   }
 
+  // Keep large scores out of the gradebook's localStorage quota.
+  const SCORE_CACHE = 'rehearsal-teacher-scores-v1';
+  function clearScores() {
+    try { caches.delete(SCORE_CACHE).catch(() => {}); } catch { }
+    if (typeof SP_XML !== 'undefined') {
+      for (const key of Object.keys(SP_XML)) if (key.startsWith('hwt-review-')) delete SP_XML[key];
+    }
+  }
+
+  async function savedScore(id, token, blob) {
+    if (!token || token !== getToken() || isEphemeral()) return;
+    try {
+      const cache = await caches.open(SCORE_CACHE);
+      const key = new URL('/teacher-score/' + encodeURIComponent(id), location.origin);
+      if (token !== getToken()) return;
+      if (blob === null) await cache.delete(key);
+      else if (blob) await cache.put(key, new Response(blob));
+      else {
+        const response = await cache.match(key);
+        if (response && token === getToken()) return await response.blob();
+      }
+    } catch { } // Storage may be disabled or full. Online viewing still works.
+  }
+
   function setSession(token, ephemeral) {
     try {
       if (!token) {
         clearSession();
         return;
       }
+      if (token !== getToken() || ephemeral) clearScores();
       if (ephemeral) {
         sessionStorage.setItem(TOKEN_KEY, token);
         localStorage.removeItem(TOKEN_KEY);
@@ -326,6 +351,7 @@
   }
 
   function clearSession() {
+    clearScores();
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { }
     try { localStorage.removeItem(TOKEN_KEY); } catch { }
   }
@@ -1071,10 +1097,16 @@
       // Use FormData with ONLY Authorization header (never manual Content-Type or X-Filename)
       const form = new FormData();
       form.append('file', checked.blob, checked.baseName);
-      return liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/score`, {
+      const token = getToken();
+      const result = await liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/score`, {
         method: 'PUT',
         formData: form,
       });
+      if (result.ok) {
+        if (typeof SP_XML !== 'undefined') delete SP_XML['hwt-review-' + assignmentId];
+        await savedScore(assignmentId, token, checked.blob);
+      }
+      return result;
     },
 
     // ---------- Theory worksheets (Local Preview: hw-teacher-demo-ws.js; results there always show nobody has turned one in)
@@ -1183,8 +1215,19 @@
     // The assignment's score file, so the submission review can show the graded notes on the real music.
     async downloadAssignmentScore(assignmentId) {
       if (isDemoMode()) return demo.downloadAssignmentScore(assignmentId);
-      if (isOffline()) return offlineErr('Showing the score needs an internet connection.');
-      return liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/score`, { responseType: 'blob' });
+      const token = getToken();
+      const result = await liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/score`, { responseType: 'blob' });
+      if (result.ok) await savedScore(assignmentId, token, result.blob);
+      else if ([401, 403, 404].includes(result.status)) {
+        await savedScore(assignmentId, token, null);
+        if (typeof SP_XML !== 'undefined') delete SP_XML['hwt-review-' + assignmentId];
+      }
+      else if (result.offline || result.networkError) {
+        const blob = await savedScore(assignmentId, token);
+        if (blob) return { ok: true, blob, offline: true, fromCache: true };
+        return offlineErr('Connect to the internet to load this score first.');
+      }
+      return result;
     },
 
     async createAssignmentPreview(assignmentId) {
