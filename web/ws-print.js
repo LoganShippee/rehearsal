@@ -192,9 +192,12 @@ WS.print = (() => {
     const L = layoutFor(o.layout, sets[0].length);
     lay(area, o, versions, sets, L);
     // Rehearsal's own sheets (o.mark) are two pages of lesson and questions, then the key: a question that runs
-    // onto a third page is left out, from every version so their keys still match.
-    const over = o.mark ? pastPage(area, MARK_PAGES) : [];
-    if (over.length) { sets.forEach(qs => over.forEach(k => { qs[k] = null; })); lay(area, o, versions, sets, L); }
+    // onto a third page is left out, from every version so their keys still match. (Checked again after: once the
+    // second page is the last, it keeps room for the mark, which can push one more row over.)
+    for (let i = 0, over; o.mark && i < 3 && (over = pastPage(area, MARK_PAGES)).length; i++) {
+      sets.forEach(qs => over.forEach(k => { qs[k] = null; }));
+      lay(area, o, versions, sets, L);
+    }
     // Once, at the foot of the last page of questions (the answer key, a page for the teacher, goes without it).
     const last = o.mark && [...area.querySelectorAll('.wsp-page:not(.wsp-key)')].pop();
     if (last) { last.insertAdjacentHTML('beforeend', mark()); toFoot(last.lastElementChild); }
@@ -236,9 +239,9 @@ WS.print = (() => {
     else area.querySelectorAll('[data-l="edit-q"], [data-ll="edit"]').forEach(b => b.remove());   // nowhere to make the change
     // A lesson's staves print the same size as the questions', and a diagram's labels the same size as the lesson's words.
     area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, s.closest('.ws-diagram') ? diagramScale(s) : STAFF_SCALE));
-    pageH = PAGE_H - (o.mark ? MARK_H : 0);
+    markRoom = o.mark ? MARK_H : 0;
     fitLessons(area);
-    if (o.grid) boxes(area);
+    if (o.grid) levelStaves(area);
     paginate(area);
     if (o.grid) spread(area);
   }
@@ -251,45 +254,42 @@ WS.print = (() => {
       const rows = new Set(lis.map(li => Math.round(li.getBoundingClientRect().top))).size;
       if (rows < 2) return;
       const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
-      const left = pageH - (Math.max(...lis.map(li => li.getBoundingClientRect().bottom)) - top);
+      const next = page.nextElementSibling, ends = !next || next.matches('.wsp-key') || !!next.querySelector('.wsp-head');
+      const left = PAGE_H - (ends ? markRoom : 0) - (Math.max(...lis.map(li => li.getBoundingClientRect().bottom)) - top);
       if (left > 0) ol.style.rowGap = parseFloat(getComputedStyle(ol).rowGap) + Math.min(SPREAD_MAX, left / (rows - 1)) + 'px';
     });
   }
-  // Starters set out in a grid (o.grid) put each part's questions in boxes of one size, so the rows line up and
-  // every new set of questions fills the pages the same way. Every staff in a part first gets the same height
-  // (from the part's highest note to its lowest), so the staff lines sit level from box to box; then every box
-  // takes the height of the part's tallest question of the same kind (a question the teacher made full width or
-  // gave bigger text is sized with the others like it, not stretched to match the rest).
-  function boxes(area) {
-    const lis = [...area.querySelectorAll('.wsp-grid > .wsp-q:not(.wsp-text)')], part = li => li.dataset.qid.split('.')[0];
+  // Starters set out in a grid (o.grid): the staves side by side in a row get the same height (from the row's
+  // highest note to its lowest), so their staff lines sit level. Only the row, not the whole part: a high and a
+  // low ledger note elsewhere on the sheet would make every staff tall and cost a row a page.
+  // (Each row is as tall as its tallest question, with the answers at its foot: ws-print.css.)
+  function levelStaves(area) {
+    const lis = [...area.querySelectorAll('.wsp-grid > .wsp-q:not(.wsp-text)')];
+    const group = lis.map(li => li.dataset.qid.split('.')[0] + '|' + Math.round(li.getBoundingClientRect().top));
     const svgs = lis.map(li => li.querySelector('.wsp-staff svg[viewBox]')), span = {};   // trimmed ones only
     svgs.forEach((s, i) => {
       if (!s) return;
-      const v = s.viewBox.baseVal, e = span[part(lis[i])] ||= [Infinity, -Infinity];
+      const v = s.viewBox.baseVal, e = span[group[i]] ||= [Infinity, -Infinity];
       e[0] = Math.min(e[0], v.y); e[1] = Math.max(e[1], v.y + v.height);
     });
     svgs.forEach((s, i) => {
       if (!s) return;
-      // Rounded out to whole staff spaces (10 units), so a sharp just above the staff in one set of questions
-      // doesn't make that set a little taller than the next.
-      const v = s.viewBox.baseVal, top = Math.floor(span[part(lis[i])][0] / 10) * 10, bottom = Math.ceil(span[part(lis[i])][1] / 10) * 10;
+      const v = s.viewBox.baseVal, [top, bottom] = span[group[i]];
       s.setAttribute('viewBox', `${v.x} ${top} ${v.width} ${bottom - top}`);
     });
-    const kind = li => [part(li), li.classList.contains('wide'), li.style.fontSize].join('|');
-    const hs = lis.map(li => li.getBoundingClientRect().height), kinds = lis.map(kind), tallest = {};
-    kinds.forEach((k, i) => { tallest[k] = Math.max(tallest[k] || 0, hs[i]); });
-    lis.forEach((li, i) => { li.style.height = Math.ceil(tallest[kinds[i]]) + 'px'; });
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
   // whatever runs past the bottom of a sheet moves onto a new one right after it.
   // How tall each page is filled. The Mac app's print window fits 900 CSS pixels on a letter page with half-inch
   // margins (not the 960 that 10 inches would be; see the page size note in ws-print.css), so pages stop at 880.
   const PAGE_H = 880;
-  // The mark (o.mark) goes once, under the last question; pages are filled that much less so it fits.
+  // The mark (o.mark) goes once, under the last question; the last page is filled that much less so it fits.
   const MARK_H = 34, MARK_PAGES = 2;
   const mark = () => '<div class="wsp-mark"><img src="icon-192.png" alt="">Made with <b>rehearsalmusic.com</b></div>';
-  const brand = site => `<div class="wsp-brand${site ? '' : ' wsp-brand-app'}"><img src="icon-192.png" alt="">${site ? 'Edit free at<b>rehearsalmusic.com</b>' : '<b>Rehearsal</b>'}</div>`;
-  let pageH = PAGE_H;
+  // The website's PDFs (site) say what the app adds: change the questions, or give students the sheet to do online.
+  const brand = site => `<div class="wsp-brand${site ? '' : ' wsp-brand-app'}"><img src="icon-192.png" alt="">${site
+    ? 'Edit and assign online<span>at <b>rehearsalmusic.com</b></span>' : '<b>Rehearsal</b>'}</div>`;
+  let markRoom = 0;
   // Each lesson fits on one page: if one is a little taller, its diagrams shrink together just enough (never
   // below MIN_FIT of their size). Only a much longer lesson (a teacher's own) still goes on to the next page.
   const MIN_FIT = 0.7;
@@ -298,7 +298,7 @@ WS.print = (() => {
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
     area.querySelectorAll('.wsp-lesson > .ws-lesson').forEach((les, i) => {
       // The first lesson starts under the sheet's title; a later one may start a page, under "Learn it (continued)".
-      const r = les.getBoundingClientRect(), room = pageH - (i ? 40 : r.top - top) - 16;   // 16: the box's border and padding below
+      const r = les.getBoundingClientRect(), room = PAGE_H - (i ? 40 : r.top - top) - 16;   // 16: the box's border and padding below
       const pics = [...les.querySelectorAll('.ws-diagram svg')], ph = pics.reduce((t, s) => t + s.getBoundingClientRect().height, 0);
       const over = r.height - room;
       if (over <= 0 || !ph) return;
@@ -315,9 +315,12 @@ WS.print = (() => {
   function overflow(page) {
     const ol = page.querySelector('.wsp-qs'), lis = ol ? [...ol.children] : [];
     const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
-    const room = li => pageH - (li.getBoundingClientRect().top - top), isLesson = li => li.classList.contains('wsp-lesson');
-    let cut = lis.findIndex(li => li.getBoundingClientRect().bottom - top > pageH);
+    const past = h => lis.findIndex(li => li.getBoundingClientRect().bottom - top > h);
+    // The rest of the sheet fits on this page: it's the last, so it also leaves room for the mark.
+    let pageH = PAGE_H, cut = past(pageH);
+    if (cut < 0 && markRoom) cut = past(pageH -= markRoom);
     if (cut < 0) return null;   // fits
+    const room = li => pageH - (li.getBoundingClientRect().top - top), isLesson = li => li.classList.contains('wsp-lesson');
     let more = null;   // the part of a split lesson that goes on the next page
     // Only a lesson too long for the page is split. One that fits stays whole, even if its first question then
     // starts the next page: moving its last picture over would leave its words alone above a blank half page.

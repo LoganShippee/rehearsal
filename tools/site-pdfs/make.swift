@@ -27,7 +27,7 @@ func footer(_ ctx: CGContext, page n: Int, of total: Int, width: CGFloat) {
   let plain: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 8.5), .foregroundColor: grey]
   let bold: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 8.5), .foregroundColor: grey]
   let left = NSAttributedString(string: "Page \(n) of \(total)", attributes: plain)
-  let right = NSMutableAttributedString(string: "Want to change the questions or the wording? Edit this worksheet free at ", attributes: plain)
+  let right = NSMutableAttributedString(string: "Edit and assign online at ", attributes: plain)
   right.append(NSAttributedString(string: "rehearsalmusic.com", attributes: bold))
   let y: CGFloat = 18, margin: CGFloat = 36
   left.draw(at: NSPoint(x: margin, y: y))
