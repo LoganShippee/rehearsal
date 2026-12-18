@@ -440,7 +440,14 @@ function clipSelectAll(on) {
 }
 function clipCopy() {
   const cls = clipClass(); if (!cls) return;
-  const s = clipSel(cls), clone = o => JSON.parse(JSON.stringify(o));
+  const c = clipBuild(cls, clipSel(cls));
+  if (!clipSummary(c)) return toast('Tick at least one thing to copy.');
+  S.clip = c; P.clipMode = {}; save(); renderClip();
+  toast(`Copied ${clipSummary(c)} from ${cls.name}. Switch class and press Paste.`, 3500);
+}
+// What a copy holds, from the ticked parts `s` of a class. Also used by Present screens → Copy (setup-screens.js).
+function clipBuild(cls, s) {
+  const clone = o => JSON.parse(JSON.stringify(o));
   const tabs = cls.resources.filter(r => s.tabs.has(r.id)).map(clone);
   const gids = new Set(tabs.map(r => r.group).filter(Boolean));
   const notes = Object.fromEntries(Object.entries(cls.screenNotes || {}).filter(([, v]) => v && v.trim()));
@@ -456,13 +463,18 @@ function clipCopy() {
     side: s.side ? { layout: cls.layout ? clone(cls.layout) : null, sideProgress: !!cls.sideProgress, sideProgOpen: !!cls.sideProgOpen, sideOrder: cls.sideOrder ? clone(cls.sideOrder) : null, sideHide: cls.sideHide ? clone(cls.sideHide) : null } : null,
     theme: s.look ? clone(cls.theme) : null,
   };
-  if (!clipSummary(c)) return toast('Tick at least one thing to copy.');
-  S.clip = c; P.clipMode = {}; save(); renderClip();
-  toast(`Copied ${clipSummary(c)} from ${cls.name}. Switch class and press Paste.`, 3500);
+  return c;
 }
 function clipPaste() {
   const cls = clipClass(), c = S.clip; if (!cls || !c) return;
-  const clone = o => JSON.parse(JSON.stringify(o)), mode = k => (P.clipMode || {})[k] === 'replace' ? 'replace' : 'add';
+  clipApply(cls, c, k => (P.clipMode || {})[k] === 'replace' ? 'replace' : 'add');
+  save(); P.stageKey = P.sideKey = P.layoutKey = ''; WIN.sig = '';
+  if (VIEW !== 'present') renderEditor(); else applySide(cls);
+  renderClip(); toast(`Pasted ${clipSummary(c)} into ${cls.name}.`, 3000);
+}
+// Puts copy `c` into class `cls`; mode(kind) says 'add' or 'replace' for lists. New ids, and automations follow their tabs.
+function clipApply(cls, c, mode) {
+  const clone = o => JSON.parse(JSON.stringify(o));
   const resMap = {};
   if (c.tabs?.length) {
     // folders come along with their tabs (matched by name if this class already has one)
@@ -501,9 +513,6 @@ function clipPaste() {
     if (c.side.sideHide) cls.sideHide = clone(c.side.sideHide); else delete cls.sideHide;
   }
   if (c.theme) cls.theme = clone(c.theme);
-  save(); P.stageKey = P.sideKey = P.layoutKey = ''; WIN.sig = '';
-  if (VIEW !== 'present') renderEditor(); else applySide(cls);
-  renderClip(); toast(`Pasted ${clipSummary(c)} into ${cls.name}.`, 3000);
 }
 // ---------- icons panel: which emojis show, and which ones
 function renderIcons() {

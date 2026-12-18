@@ -2,10 +2,10 @@
 /* Add classes & times: a teacher either types each class with its start and end time ("One at a
    time"), or pastes one class per line, like "Period 1  Concert Choir  8:00 - 8:50" ("Paste a list").
    They see a preview, and Rehearsal adds the classes and the bell schedule periods together, onto an
-   existing bell schedule or a new one on the days they tick. It only ever adds: existing classes,
-   schedules and periods are never renamed, moved or deleted, and a weekday that already has a bell
-   schedule only changes when the teacher ticks it. Opened from Setup → Classes (no classes yet) and
-   from Planning → Bell schedule. parse/plan/apply/undo don't touch the page, so
+   existing bell schedule or a new one on the days they tick. Nothing is renamed or deleted. A class
+   already on that schedule once gets the new time (or a second period if the teacher picks "Keep
+   both"), and a weekday that already has a bell schedule only changes when the teacher ticks it.
+   Opened from Class setup → Classes & times. parse/plan/apply/undo don't touch the page, so
    tests/setup-paste-test.js can check them on their own. */
 (function () {
   const pad2 = n => String(n).padStart(2, '0');
@@ -81,11 +81,18 @@
   const key = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
   // input is pasted text, or the typed rows as an array. With no matching tplId the periods go on a new
   // schedule: opts.newTpl = { name, days } names it and picks its weekdays (left out: "Regular day" on empty Mon–Fri).
+  // opts.keep lists class names whose existing period stays, so the pasted time is added as a second period.
   function plan(input, state, tplId, opts = {}) {
     const tpl = state.templates.find(t => t.id === tplId) || null;
     const newTpl = tpl ? null : opts.newTpl || null;
     const parsed = Array.isArray(input) ? input.map(fromFields).filter(Boolean) : parse(input);
     const byName = new Map(state.classes.map(c => [key(c.name), c]));
+    const keep = new Set([...(opts.keep || [])].map(key));
+    // A period whose exact time is in the paste stays where it is, so it is never the one that moves.
+    const claimed = new Set(tpl ? parsed.filter(r => !r.why).flatMap(r => {
+      const c = byName.get(key(r.name));
+      return c ? tpl.periods.filter(p => p.classId === c.id && p.start === r.start && p.end === r.end).map(p => p.id) : [];
+    }) : []);
     const pasted = new Map();                 // name key → first row that makes a new class
     const taken = [];                         // { k, start, end, hasPeriod } for rows already planned
     const rows = parsed.map(r => {
@@ -95,16 +102,20 @@
       const earlier = taken.filter(x => x.k === k);
       if (onTpl.some(p => p.start === r.start && p.end === r.end) || earlier.some(x => x.start === r.start && x.end === r.end))
         return { ...r, status: 'dup', why: 'Already on this schedule' };
+      // A class already on this schedule once gets its time changed, unless the teacher chose "Keep both".
+      const canMove = onTpl.length === 1 && !earlier.length && !claimed.has(onTpl[0].id);
       taken.push({ k, start: r.start, end: r.end });
-      if (onTpl.length || earlier.length) return { ...r, status: 'second' };
+      if (canMove && !keep.has(k)) return { ...r, status: 'move', movePeriodId: onTpl[0].id, was: { start: onTpl[0].start, end: onTpl[0].end } };
+      if (onTpl.length || earlier.length) return { ...r, status: 'second', canMove };
       if (cls) return { ...r, status: 'existing' };
       pasted.set(k, r);
       return { ...r, status: 'new' };
     });
-    const adds = rows.filter(r => r.status === 'new' || r.status === 'existing' || r.status === 'second');
+    const adds = rows.filter(r => ['new', 'existing', 'second', 'move'].includes(r.status));
     // Point out (but allow) a period that runs at the same time as a different class on this schedule.
     const nameOf = id => state.classes.find(c => c.id === id)?.name || '';
-    const slots = (tpl ? tpl.periods.map(x => ({ k: key(nameOf(x.classId)), name: nameOf(x.classId), start: x.start, end: x.end })) : [])
+    const moved = new Set(rows.filter(r => r.status === 'move').map(r => r.movePeriodId));
+    const slots = (tpl ? tpl.periods.filter(x => !moved.has(x.id)).map(x => ({ k: key(nameOf(x.classId)), name: nameOf(x.classId), start: x.start, end: x.end })) : [])
       .concat(adds.map(r => ({ k: key(r.name), name: r.name, start: r.start, end: r.end })));
     for (const r of adds) {
       const hit = slots.find(o => o.k !== key(r.name) && o.start < r.end && r.start < o.end);
@@ -113,13 +124,13 @@
     // Weekdays the teacher ticked that another bell schedule runs on now: they switch only because they were ticked.
     const tplName = id => state.templates.find(t => t.id === id)?.name;
     const dayChanges = (newTpl?.days || []).filter(d => tplName(state.weekdays[d])).map(d => ({ d, from: tplName(state.weekdays[d]) }));
-    return { rows, tpl, newTpl, dayChanges, tplName: tpl ? tpl.name : (newTpl?.name || '').trim() || 'Regular day', newCount: pasted.size, periodCount: adds.length };
+    return { rows, tpl, newTpl, dayChanges, tplName: tpl ? tpl.name : (newTpl?.name || '').trim() || 'Regular day', newCount: pasted.size, moveCount: rows.filter(r => r.status === 'move').length, periodCount: adds.length };
   }
 
   // ---------------------------------------------------------------- adding it (and undoing it)
   // mkClass(name) makes a new class with the app's usual defaults; mkId() makes a fresh id.
   function apply(p, state, mkClass, mkId) {
-    const done = { classIds: [], periodIds: [], subtitles: [], tplId: '', weekdays: [], prevWeekdays: {} };
+    const done = { classIds: [], periodIds: [], movedPeriods: [], subtitles: [], tplId: '', weekdays: [], prevWeekdays: {} };
     let tpl = p.tpl;
     if (!tpl) {
       tpl = { id: mkId(), name: p.tplName || 'Regular day', periods: [] };
@@ -135,6 +146,11 @@
         cls = mkClass(r.name); cls.subtitle = r.label || '';
         state.classes.push(cls); byName.set(key(r.name), cls); done.classIds.push(cls.id);
       } else if (r.label && !cls.subtitle) { cls.subtitle = r.label; done.subtitles.push(cls.id); }
+      if (r.status === 'move') {
+        const per = tpl.periods.find(x => x.id === r.movePeriodId);
+        if (per) { done.movedPeriods.push({ id: per.id, start: per.start, end: per.end }); per.start = r.start; per.end = r.end; }
+        continue;
+      }
       const per = { id: mkId(), classId: cls.id, start: r.start, end: r.end };
       tpl.periods.push(per); done.periodIds.push(per.id);
     }
@@ -145,7 +161,10 @@
   }
   function undo(done, state) {
     const ids = new Set(done.periodIds);
-    for (const t of state.templates) t.periods = t.periods.filter(x => !ids.has(x.id));
+    for (const t of state.templates || []) {
+      t.periods = (t.periods || []).filter(x => !ids.has(x.id));
+      for (const old of done.movedPeriods || []) { const p = t.periods.find(x => x.id === old.id); if (p) { p.start = old.start; p.end = old.end; } }
+    }
     state.classes = state.classes.filter(c => !done.classIds.includes(c.id));
     for (const c of state.classes) if (done.subtitles.includes(c.id)) c.subtitle = '';
     if (done.tplId) {
@@ -155,25 +174,32 @@
   }
 
   // ---------------------------------------------------------------- the dialog
-  const STATUS = { new: 'New class', existing: 'Already a class', second: 'Same class, 2nd period' };
+  const STATUS = { new: 'New class', existing: 'Already a class', second: 'Same class, 2nd period', move: 'New time' };
   const timeText = r => `${fmtHM(r.start)} – ${fmtHM(r.end)}`;
+  // The status cell. A class already on the schedule once can switch between a new time and a second period.
+  const toggle = (r, label) => `<button type="button" class="btn small ghost" data-sp="keep" data-k="${esc(r.name)}">${label}</button>`;
+  const statusHTML = r => `<span class="muted">${STATUS[r.status]}${r.status === 'move' ? ` (was ${esc(timeText(r.was))})` : ''}</span>`
+    + (r.status === 'move' ? ` ${toggle(r, 'Keep both')}` : r.canMove ? ` ${toggle(r, 'Change time instead')}` : '')
+    + (r.overlap ? `<div class="sp-skip">Same time as ${esc(r.overlap)}</div>` : '');
   function previewHTML(p) {
     if (!p.rows.length) return '';
     return `<div class="sp-prev"><table class="tbl"><tr><th>Class</th><th>Second line</th><th>Time</th><th></th></tr>
       ${p.rows.map(r => r.status === 'skip' || r.status === 'dup'
         ? `<tr><td colspan="3" class="muted">${esc(r.raw)}</td><td class="sp-skip">${esc(r.why)}, skipped</td></tr>`
-        : `<tr><td><b>${esc(r.name)}</b></td><td class="muted">${esc(r.label)}</td><td class="sp-time">${esc(timeText(r))}</td><td class="small muted">${STATUS[r.status]}${r.overlap ? `<div class="sp-skip">Same time as ${esc(r.overlap)}</div>` : ''}</td></tr>`).join('')}
+        : `<tr><td><b>${esc(r.name)}</b></td><td class="muted">${esc(r.label)}</td><td class="sp-time">${esc(timeText(r))}</td><td class="small">${statusHTML(r)}</td></tr>`).join('')}
     </table></div>`;
   }
   function summaryText(p) {
     if (!p.periodCount) return '';
     const bits = [];
     if (p.newCount) bits.push(`${p.newCount} new ${p.newCount === 1 ? 'class' : 'classes'}`);
-    bits.push(`${p.periodCount} ${p.periodCount === 1 ? 'period' : 'periods'} on ${p.tplName}${p.tpl ? '' : ' (new)'}`);
-    return bits.join(' · ');
+    const added = p.periodCount - (p.moveCount || 0);
+    if (added) bits.push(`${added} ${added === 1 ? 'period' : 'periods'}`);
+    if (p.moveCount) bits.push(`${p.moveCount} new ${p.moveCount === 1 ? 'time' : 'times'}`);
+    return `${bits.join(' · ')} on ${p.tplName}${p.tpl ? '' : ' (new)'}`;
   }
   // The schedule that runs today, or the first one.
-  const defaultTpl = () => S.templates.find(t => t.id === S.weekdays[new Date().getDay()]) || S.templates[0];
+  const defaultTpl = () => (typeof templateFor === 'function' && templateFor(new Date())) || S.templates.find(t => t.id === S.weekdays[new Date().getDay()]) || S.templates[0];
   const NEW = '__new';
   const dayList = ds => ds.map(d => DAYS_SHORT[d]).join(', ');
   const tplById = id => S.templates.find(t => t.id === id);
@@ -202,7 +228,7 @@
     for (const r of p.rows) {
       const c = cells[r.i]; if (!c) continue;
       c.innerHTML = r.status === 'skip' || r.status === 'dup' ? `<span class="muted">${esc(r.why)}</span>`
-        : `<span class="muted">${STATUS[r.status]}</span>${r.overlap ? `<div class="sp-skip">Same time as ${esc(r.overlap)}</div>` : ''}`;
+        : statusHTML(r);
     }
   }
   // Fill in times the teacher probably wants: the next row starts 5 minutes after the last one ends, and runs 50 minutes.
@@ -246,9 +272,9 @@
   // What to do next, said once in the confirmation.
   function nextStep(done) {
     const hints = [];
-    if (done.tplId) hints.push(done.weekdays.length ? `It runs on ${dayList(done.weekdays)}.` : 'Set its days under Planning → Bell schedule → Weekly pattern.');
-    if (typeof P !== 'undefined' && P.pinned) hints.push('The Present screen is set to one class. Choose Resume schedule there (or on the Bell schedule page) to follow these times.');
-    else if (!(VIEW === 'edit' && TAB === 'planning' && typeof PLAN_SUB !== 'undefined' && PLAN_SUB === 'schedule')) hints.push('See it all under Planning → Bell schedule.');
+    if (done.tplId) hints.push(done.weekdays.length ? `It runs on ${dayList(done.weekdays)}.` : 'Set its days under Class setup → Classes & times → Weekly pattern.');
+    if (typeof P !== 'undefined' && P.pinned) hints.push('The Present screen is set to one class. Choose Resume schedule there (or on the Classes & times page) to follow these times.');
+    else if (!(VIEW === 'edit' && TAB === 'classes' && typeof SETUP_SUB !== 'undefined' && SETUP_SUB === 'times')) hints.push('See it all under Class setup → Classes & times.');
     return hints.join(' ');
   }
 
@@ -279,9 +305,10 @@
     const ta = m.querySelector('.sp-text'), sel = m.querySelector('#sp-tpl'), addBtn = m.querySelector('[data-sp="add"]');
     const rowsEl = m.querySelector('.sp-rows');
     let p = null;
+    const keep = new Set();                   // class names the teacher chose "Keep both" for
     const refresh = () => {
       const isNew = !tplById(sel.value);
-      p = plan(mode === 'type' ? readRows(m) : ta.value, S, sel.value, isNew ? { newTpl: readNewTpl(m) } : {});
+      p = plan(mode === 'type' ? readRows(m) : ta.value, S, sel.value, isNew ? { newTpl: readNewTpl(m), keep } : { keep });
       if (mode === 'type') typeStatus(m, p);
       else m.querySelector('.sp-out').innerHTML = previewHTML(p);
       schedNotes(m, p);
@@ -323,6 +350,7 @@
       if (act === 'close') close();
       else if (act === 'mode') setMode(b.dataset.mode);
       else if (act === 'row-add') addRow();
+      else if (act === 'keep') { const k = key(b.dataset.k); keep.has(k) ? keep.delete(k) : keep.add(k); refresh(); }
       else if (act === 'row-del') {
         b.closest('.sp-row').remove();
         if (!rowsEl.querySelector('.sp-row')) addRow(); else refresh();
@@ -331,9 +359,9 @@
     });
     const add = () => {
       const done = apply(p, S, newClass, uid);
-      const msg = `Added ${summaryText(p)}. ${nextStep(done)}`.trim();
+      const msg = `Saved ${summaryText(p)}. ${nextStep(done)}`.trim();
       close();
-      if (typeof OPEN_TPLS !== 'undefined') OPEN_TPLS.add(done.tpl.id);
+      if (typeof ST_TPL !== 'undefined') ST_TPL = done.tpl.id;
       if (done.classIds.length && !S.classes.some(c => c.id === SEL_CLASS)) SEL_CLASS = done.classIds[0];
       save(); if (VIEW === 'edit') renderEditor();
       undoToast(msg, () => { undo(done, S); save(); if (VIEW === 'edit') renderEditor(); }, 9000);

@@ -2731,7 +2731,6 @@ function tickNoise() {
 // ============================================================ actions
 const A = {
   tab: el => { TAB = el.dataset.tab; renderEditor(); },
-  'plan-sub': el => { PLAN_SUB = el.dataset.sub; try { localStorage.setItem('rehearsal-plan-tab', PLAN_SUB); } catch { } renderEditor(); },
   present: () => go('present'),
   edit: () => { exitFullscreen(); go('edit'); },
   fullscreen: () => {
@@ -2802,7 +2801,8 @@ const A = {
     c.roster.push(...names); save(); rerenderTool('random');
     toast(`Added ${names.length} student${names.length === 1 ? '' : 's'} to ${c.name}.`);
   },
-  'rand-open-roster': () => { const c = currentClass(); if (c) SEL_CLASS = c.id; TAB = 'classes'; go('edit'); },
+  // The roster is under Present screens → More, which has every class (even one not on a bell schedule).
+  'rand-open-roster': () => { const c = currentClass(); if (c) SEL_CLASS = c.id; showSetupSub('screens'); SC_SEC = 'more'; go('edit'); },
   'rand-reset': () => { const c = currentClass(); if (!c) return; const rs = randState(c); rs.used.clear(); rerenderTool('random'); },
   'rand-pick': () => {
     const c = currentClass(); if (!c?.roster.length) return;
@@ -3285,8 +3285,6 @@ const A = {
     updateInkUI(); renderDock(); tick();
   },
   // classes
-  'class-sel': el => { SEL_CLASS = el.dataset.id; renderEditor(); renderClip(); $('#e-main').scrollTop = 0; },
-  'class-add': () => { const c = newClass('New class'); S.classes.push(c); SEL_CLASS = c.id; save(); renderEditor(); },
   'class-dup': () => { const c = S.classes.find(x => x.id === SEL_CLASS); const d = JSON.parse(JSON.stringify(c)); d.id = uid(); d.name += ' (copy)'; d.notes = {}; for (const k of ['automations', 'resources', 'progress']) (d[k] || []).forEach(x => { if (x && x.id) x.id = uid(); }); S.classes.push(d); SEL_CLASS = d.id; save(); renderEditor(); },
   'class-del': () => {
     const c = S.classes.find(x => x.id === SEL_CLASS);
@@ -3319,15 +3317,10 @@ const A = {
   'auto-del': el => { selClass().automations.splice(el.dataset.k, 1); save(); renderEditor(); },
   'test-sound': el => playSound(el.closest('.auto-row')?.querySelector('select[data-bind$=".sound"]')?.value || el.dataset.s),
   // schedule
-  'tpl-add': () => { const t = { id: uid(), name: 'New schedule', periods: [] }; S.templates.push(t); OPEN_TPLS.add(t.id); save(); renderEditor();
-    const name = document.querySelector(`.setup-tpl-card[data-tpl-id="${CSS.escape(t.id)}"] input[data-bind$=".name"]`); if (name) { name.focus(); name.select(); } },
-  'tpl-dup': el => { const t = JSON.parse(JSON.stringify(S.templates[el.dataset.k])); t.id = uid(); t.name += ' (copy)'; t.periods.forEach(p => p.id = uid()); S.templates.push(t); save(); renderEditor(); },
+  'tpl-dup': el => { const t = JSON.parse(JSON.stringify(S.templates[el.dataset.k])); t.id = uid(); t.name += ' (copy)'; t.periods.forEach(p => p.id = uid()); S.templates.push(t); if (typeof ST_TPL !== 'undefined') ST_TPL = t.id; save(); renderEditor(); },
   'tpl-del': el => { const t = S.templates[el.dataset.k]; if (!confirm(`Delete the “${t.name}” bell schedule?`)) return; const idx = +el.dataset.k, prevWeekdays = { ...S.weekdays }, prevOverrides = { ...S.overrides };
     S.templates.splice(idx, 1); for (const d in S.weekdays) if (S.weekdays[d] === t.id) S.weekdays[d] = ''; for (const k in S.overrides) if (S.overrides[k] === t.id) delete S.overrides[k]; save(); renderEditor();
     undoToast(`Deleted “${t.name}”.`, () => { S.templates.splice(Math.min(idx, S.templates.length), 0, t); S.weekdays = prevWeekdays; S.overrides = prevOverrides; save(); renderEditor(); }); },
-  'per-add': el => { if (!S.classes.length) return toast('Add a class first.'); const t = S.templates[el.dataset.k]; const last = t.periods[t.periods.length - 1]; const start = last ? addMin(last.end, 5) : '08:00'; t.periods.push({ id: uid(), classId: S.classes[0]?.id || '', start, end: addMin(start, 50) }); save(); renderEditor();
-    if (P.pinned) toast('To switch classes automatically, choose Resume schedule on the Present screen.', 5500);
-  },
   'per-del': el => { const ps = S.templates[el.dataset.k].periods, p = +el.dataset.p, [row] = ps.splice(p, 1); if (!row) return; save(); renderEditor(); undoToast('Period removed.', () => { ps.splice(Math.min(p, ps.length), 0, row); save(); renderEditor(); }); },
   'ov-add': () => { const d = new Date(); d.setDate(d.getDate() + 1); let k = dateKey(d); while (k in S.overrides) { d.setDate(d.getDate() + 1); k = dateKey(d); } S.overrides[k] = 'none'; save(); renderEditor(); },
   'ov-del': el => { const k = el.dataset.k, v = S.overrides[k]; delete S.overrides[k]; save(); renderEditor(); undoToast('Day override removed.', () => { S.overrides[k] = v; save(); renderEditor(); }); },

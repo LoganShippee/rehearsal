@@ -6,16 +6,17 @@
 (function () {
   const inMain = sel => document.querySelector(`#e-main ${sel}`);
   const cls = () => selClass() || S.classes[0];
-  const periodCount = () => S.templates.reduce((n, t) => n + t.periods.length, 0);
+  // Changes when a paste adds periods or gives a class a new time (a paste can do either).
+  const periodSig = () => JSON.stringify(S.templates.map(t => t.periods.map(p => [p.classId, p.start, p.end])));
   const pasteBox = () => document.querySelector('#sp-modal .sp-card');
   const SECTION = 'Classroom setup';
   let handoff = false;   // the teacher pressed Present: hand over to the Present-screen tour when the guide ends
 
-  // Show a Setup page, without rebuilding it when it's already on screen.
-  function showSetup(tab, sub) {
+  // Show a Class setup page (times or screens, and a Present screens section), without rebuilding it when it's already on screen.
+  function showSetup(sub, sec) {
     if (VIEW !== 'edit') go('edit');
-    if (TAB === tab && (!sub || PLAN_SUB === sub)) return;
-    TAB = tab; if (sub) PLAN_SUB = sub;
+    if (TAB === 'classes' && SETUP_SUB === sub && (!sec || SC_SEC === sec)) return;
+    showSetupSub(sub); if (sec) SC_SEC = sec;
     renderEditor();
   }
 
@@ -33,7 +34,7 @@
       title: 'What do you teach?',
       text: 'Pick one and Rehearsal makes a class for it, with a plan and music tabs you can change. Or skip this and paste your whole class list next.',
       skip: () => S.classes.length > 0,
-      open: () => showSetup('classes'),
+      open: () => showSetup('times'),
       get buttons() {
         return [...(window.FIRST_RUN?.PROGRAMS || []).map(p => ({ label: esc(p.label), next: true, run: () => addProgram(p) })),
           { label: 'Skip', next: true }];
@@ -44,38 +45,35 @@
       title: st => st.had ? 'Add more classes' : 'Paste classes &amp; times',
       nextLabel: 'Skip',
       open: st => {
-        st.base = periodCount(); st.had = S.classes.length > 0;
-        // With no classes, Classes shows the paste button; otherwise it's on the Bell schedules page.
-        if (st.had) showSetup('planning', 'schedule'); else showSetup('classes');
+        st.base = periodSig(); st.had = S.classes.length > 0;
+        showSetup('times');
       },
       text: () => pasteBox()
         ? 'One class per line with its start and end time, like <b>Period 1 &nbsp;Choir &nbsp;8:00 - 8:50</b>. Copying from your school’s bell schedule works too. Check the preview, then press <b>Add</b>.'
         : `Press <b>${inMain('[data-action="paste-open"]')?.textContent.trim() || 'Paste classes & times'}</b>. Rehearsal adds your classes and your bell schedule together.`,
-      note: st => st.had && !pasteBox() ? 'It only adds. A class you already have gets the new time as another period.' : '',
+      note: st => st.had && !pasteBox() ? 'A class you already have gets the new time. Press <b>Keep both</b> to add it as a second period instead.' : '',
       target: () => pasteBox() || inMain('[data-action="paste-open"]'),
-      done: st => st.base != null && periodCount() > st.base && !pasteBox(),
+      done: st => st.base != null && periodSig() !== st.base && !pasteBox(),
     },
     {
       section: SECTION,
       title: 'Pick a look',
       skip: () => !cls(),
       open: st => {
-        showSetup('classes');
-        SC_OPEN.add('look');
-        const fold = inMain('.sc-fold[data-sc-fold="look"]'); if (fold) fold.open = true;
+        showSetup('screens', 'look');
         st.base = JSON.stringify(cls().theme);
       },
       text: st => st.base && JSON.stringify(cls()?.theme) !== st.base
         ? 'Nice. The preview on the right shows it. Try another, or press <b>Next</b>.'
         : `Pick colors and a background for <b>${esc(cls().name)}</b>. The preview on the right changes right away.`,
       note: 'Each class has its own look, so you can tell them apart on the screen.',
-      target: () => [inMain('.sc-fold[data-sc-fold="look"] .themes'), inMain('.sc-fold[data-sc-fold="look"] .lp-bgs')].filter(Boolean),
+      target: () => [inMain('.scr-edit .themes'), inMain('.scr-edit .lp-bgs')].filter(Boolean),
     },
     {
       section: SECTION,
       title: 'Add a tab',
       skip: () => !cls(),
-      open: st => { showSetup('classes'); st.id = cls().id; st.base = cls().resources.length; },
+      open: st => { showSetup('screens', 'tabs'); st.id = cls().id; st.base = cls().resources.length; },
       text: () => TAB === 'library'
         ? 'Pick a file and press <b>Add as a tab</b>.'
         : `Tabs are what you show in class: Google Slides, a YouTube video, a web page, or a PDF or picture from your ${DEVICE}. Press <b>+ Link</b> or <b>+ File</b>.`,
@@ -90,7 +88,7 @@
       section: SECTION,
       title: 'Today’s plan',
       skip: () => !cls(),
-      open: st => { showSetup('classes'); st.base = cls().agenda.length; },
+      open: st => { showSetup('screens', 'plan'); st.base = cls().agenda.length; },
       // No moving on by itself here: the teacher is still typing after pressing + Step.
       text: st => {
         const n = cls()?.agenda.length || 0;

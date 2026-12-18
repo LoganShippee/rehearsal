@@ -114,5 +114,43 @@ const TEXT = 'Period 1 Concert Choir 8:00 - 8:50\nPeriod 2 treble choir 8:55 - 9
   same(s.weekdays, before, 'undo restores both the previous schedule and a blank day');
 }
 
+// 8. A class already on the schedule once gets its new time, and undo puts the old time back
+{
+  const s = state(), p = plan('Treble Choir 10:00-10:50\nBand 8:55-9:45', s, 't1');
+  same(p.rows.map(r => r.status), ['move', 'new'], 'existing class moves');
+  same(p.rows[0].was, { start: '08:55', end: '09:45' }, 'move remembers the old time');
+  check(!p.rows[1].overlap, 'no overlap with the moved period’s old time');
+  check(p.moveCount === 1 && p.periodCount === 2, `move counted ${p.moveCount}/${p.periodCount}`);
+  const done = apply(p, s, mkClass, mkId);
+  const p1 = s.templates[0].periods.find(x => x.id === 'p1');
+  check(p1.start === '10:00' && p1.end === '10:50', 'period gets the new time');
+  check(s.templates[0].periods.filter(x => x.classId === 'c1').length === 1, 'no second period added');
+  undo(done, s);
+  same(s, state(), 'undo restores the old time');
+}
+
+// 9. "Keep both" adds a second period instead
+{
+  const s = state(), p = plan('Treble Choir 10:00-10:50', s, 't1', { keep: ['treble  CHOIR'] });
+  same(p.rows.map(r => [r.status, r.canMove]), [['second', true]], 'kept class adds a second period');
+  apply(p, s, mkClass, mkId);
+  check(s.templates[0].periods.length === 2 && s.templates[0].periods.some(x => x.id === 'p1' && x.start === '08:55'), 'original period untouched');
+}
+
+// 10. A pasted time that matches the existing period keeps it; the other time is a second period
+{
+  const s = state(), p = plan('Treble Choir 13:00-13:50\nTreble Choir 8:55-9:45', s, 't1');
+  same(p.rows.map(r => r.status), ['second', 'dup'], 'matching period is never moved');
+}
+
+// 11. Undo after the schedule was deleted doesn't throw
+{
+  const s = state(), done = apply(plan('Treble Choir 10:00-10:50\nBand 11:00-11:50', s, 't1'), s, mkClass, mkId);
+  s.templates = [];
+  let ok = true;
+  try { undo(done, s); } catch (e) { ok = false; }
+  check(ok && s.classes.length === 2, 'undo skips what is gone');
+}
+
 print(`${passed} passed, ${failed} failed`);
 if (failed) throw new Error(LABEL + ' failed');

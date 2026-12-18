@@ -31,6 +31,8 @@ async function checkInsightsProgress(page) {
   await dismissModals(page);
   await openTeacherHomework(page);
   await page.click('.e-top [data-tab="classes"]');
+  await page.click('[data-action="setup-sub"][data-sub="screens"]');
+  await page.click('[data-action="scr-sec"][data-k="more"]');
   await page.click('[data-sc-fold="overview"] summary');
   const overview = page.locator('[data-sc-homework]');
   const linked = overview.locator('select').first();

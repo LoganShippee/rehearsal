@@ -1,7 +1,7 @@
 'use strict';
-// App settings → Classes: one page per class, in the order a class runs (name, today's plan, tabs on the
-// screen, Text tab), with Look, Automatic actions and Students folded underneath, and a live preview of
-// the class screen beside it. Library files are added from "Tabs on the screen" (loaded after editor.js).
+// Class setup → Present screens: every class's screen as a small card (copying between them is in
+// setup-screens.js), and below, a quick editor for the picked class (Plan, Tabs, Text, Look, More) beside a
+// big live preview. Library files are added from Tabs. Loaded after editor.js.
 
 const SC_OPEN = new Set();   // folded sections the teacher opened, kept while the app is open
 
@@ -35,8 +35,10 @@ function scTabsHTML(cls, base) {
       ${r.url != null && !r.filesBrowser && !r.widget && !r.music && !r.sight && !r.score ? `<input class="grow" data-bind="${base}.resources.${k}.url" value="${esc(r.url)}" placeholder="https://…" style="flex:2">` : scResPill(r)}
       ${resKind(r) === 'slides' || resKind(r) === 'doc' ? `<select data-bind="${base}.resources.${k}.mode" title="How it appears"><option value="embed" ${r.mode !== 'edit' ? 'selected' : ''}>Presenter view</option><option value="edit" ${r.mode === 'edit' ? 'selected' : ''}>Editor view</option></select>` : ''}</div>
       <span class="row" style="gap:2px"><button class="iconbtn" data-action="res-move" data-k="${k}" data-d="-1" aria-label="Move up">${IC('ico:up')}</button><button class="iconbtn" data-action="res-move" data-k="${k}" data-d="1" aria-label="Move down">${IC('ico:down')}</button><button class="iconbtn" data-action="res-del" data-k="${k}" aria-label="Remove tab">${IC('ico:close')}</button></span></div>`).join('') || '<div class="empty">No tabs yet.</div>'}
-  </div>
-  <div class="card"><h2>Text tab</h2><p class="desc">Shown big when no other tab is picked. You can also type and format it right on the Present screen.</p>
+  </div>`;
+}
+function scTextHTML(cls, base) {
+  return `<div class="card"><h2>Text tab</h2><p class="desc">Shown big when no other tab is picked. You can also type and format it right on the Present screen.</p>
     <label class="chk sc-chk sc-chk-top"><input type="checkbox" data-bind="${base}.hideWarmup" ${cls.hideWarmup ? 'checked' : ''}> Hide the Text tab for this class</label>
     <textarea rows="3" data-bind="${base}.warmup" placeholder="What do you notice? What do you wonder?">${esc(cls.warmup)}</textarea></div>`;
 }
@@ -73,17 +75,6 @@ function scLookHTML(cls, base) {
     </div>`;
 }
 
-// What each folded row says while it's closed
-function scLookName(th) {
-  const t = THEMES.find(x => x.bg === th.bg && x.accent === th.accent);
-  const bg = th.image?.startsWith('bg:') ? BACKGROUNDS.find(b => b[0] === th.image.slice(3))?.[1] : th.image ? 'your picture' : '';
-  return [t ? t.name : 'Custom colors', bg].filter(Boolean).join(' · ');
-}
-function scAutoSummary(cls) {
-  const on = cls.automations.filter(a => a.enabled !== false).length;
-  return !cls.automations.length ? 'None' : on ? `${on} on` : 'Off';
-}
-
 function scFold(key, title, summary, body) {
   return `<details class="sc-fold" data-sc-fold="${key}" ${SC_OPEN.has(key) ? 'open' : ''}>
     <summary><span class="sc-fold-t">${title}</span><span class="sc-fold-s">${summary}</span></summary>
@@ -91,13 +82,7 @@ function scFold(key, title, summary, body) {
 }
 
 function scOverview(cls) {
-  const count = cls.agenda.length;
-  return scFold('overview', 'Class overview', `Today · ${count} ${count === 1 ? 'activity' : 'activities'}`, `
-    <div class="row">
-      <button class="btn primary" data-action="class-preview">Open classroom</button>
-      <button class="btn" data-action="paste-open" data-mode="type">Set up classes and times</button>
-    </div>
-    <h3>Homework</h3><div data-sc-homework="${esc(cls.id)}"></div>`);
+  return scFold('overview', 'Online Homework', 'Linked class and assignments', `<div data-sc-homework="${esc(cls.id)}"></div>`);
 }
 
 // Only fetch Homework when the teacher opens this section. Links belong to this device and account.
@@ -195,48 +180,61 @@ function scScreenHTML(cls) {
   </div>`;
 }
 function scPreviewHTML(cls) {
-  return `<aside class="sc-prev"><div class="sc-prev-h">Live preview</div>
-    <div id="sc-screen-box">${scScreenHTML(cls)}</div>
-    <p class="small muted">Changes show here right away.</p>
-    <button class="btn small" data-action="class-preview">${IC('ico:play')} Preview on screen</button></aside>`;
+  return `<aside class="sc-prev scr-prev"><div class="sc-prev-h">Live preview</div>
+    <div id="sc-screen-box" class="scr-big">${scScreenHTML(cls)}</div>
+    <div class="row"><span class="small muted">Changes show here right away.</span><span class="grow"></span>
+      <button class="btn small" data-action="class-preview">${IC('ico:play')} Open on the Present screen</button></div></aside>`;
 }
 
-function classesTab() {
+// Quick edit sections; the one you used last is remembered on this device.
+const SC_SECS = [['plan', 'Plan'], ['tabs', 'Tabs'], ['text', 'Text'], ['look', 'Look'], ['more', 'More']];
+let SC_SEC = (() => { try { const v = localStorage.getItem('rehearsal-screen-sec'); return SC_SECS.some(s => s[0] === v) ? v : 'plan'; } catch { return 'plan'; } })();
+function scSectionHTML(cls, i) {
+  const base = `classes.${i}`;
+  switch (SC_SEC) {
+    case 'tabs': return scTabsHTML(cls, base);
+    case 'text': return scTextHTML(cls, base);
+    case 'look': return `<div class="card"><h2>Look</h2>${scLookHTML(cls, base)}</div>`;
+    case 'more': return `${timelineCard(cls, i)}
+      <div class="card"><h2>Roster</h2>${scStudentsHTML(cls, base)}</div>
+      <div class="sc-folds">${scOverview(cls)}</div>`;
+    default: return scPlanHTML(cls, base);
+  }
+}
+
+function scScreensPage() {
   if (!SEL_CLASS || !S.classes.find(c => c.id === SEL_CLASS)) SEL_CLASS = S.classes[0]?.id || null;
   const cls = S.classes.find(c => c.id === SEL_CLASS);
-  const list = `<div class="card setup-cls-sidebar"><div class="card-head"><h3>Classes</h3><span class="grow"></span><button class="btn small ic-btn" data-action="class-add">${IC('ico:plus')} Add</button></div>
-    <div class="list">${S.classes.map(c => `<div class="list-item setup-cls-item ${c.id === SEL_CLASS ? 'on' : ''}" data-action="class-sel" data-id="${c.id}"><span class="swatch" style="background:${c.theme.bg}"></span><span class="grow setup-cls-info"><b>${esc(c.name)}</b>${c.subtitle ? `<span class="small muted">${esc(c.subtitle)}</span>` : ''}<span class="setup-meta-pill">${c.resources.length} ${c.resources.length === 1 ? 'tab' : 'tabs'} · ${c.agenda.length} ${c.agenda.length === 1 ? 'step' : 'steps'}</span></span></div>`).join('') || '<div class="empty">No classes yet.</div>'}</div></div>`;
-  if (!cls) return `<div class="split">${list}<div class="card"><div class="empty sp-start"><b>Add your classes</b>
-    <p>Enter classes one at a time or paste a list to build your bell schedule.</p>
-    <div class="row"><button class="btn primary" data-action="paste-open" data-mode="type">Add classes and times</button><button class="btn" data-action="class-add">Add a class without times</button></div></div></div></div>`;
-  const i = S.classes.indexOf(cls), base = `classes.${i}`, th = cls.theme;
-  const students = cls.roster.length ? `${cls.roster.length} ${cls.roster.length === 1 ? 'name' : 'names'}` : 'None yet';
-  const detail = `<div class="setup-cls-detail">
-    <div class="card setup-cls-head"><div class="setup-cls-head-top">
-      <span class="swatch setup-cls-dot" style="background:${th.bg};box-shadow:0 0 0 2px ${th.accent}"></span>
-      <div class="row grow setup-cls-fields">
-        <label class="fld grow"><span>Class name</span><input data-bind="${base}.name" data-rerender-blur value="${esc(cls.name)}"></label>
-        <label class="fld grow"><span>Second line (period, room…)</span><input data-bind="${base}.subtitle" value="${esc(cls.subtitle)}"></label>
+  const head = `<div class="cs-head"><h2>Present screens</h2>
+    <p class="desc">Every class’s screen at once. Press Copy under a screen to copy its look or plan to other classes, or click a screen to change it below. You can also change a screen right on the Present screen with Edit.</p></div>`;
+  if (!cls) return `${head}<div class="card"><div class="empty sp-start"><b>No classes yet</b>
+    <p>Add your classes and their times first. Each class gets its own screen.</p>
+    <div class="row"><button class="btn primary" data-action="setup-sub" data-sub="times">Go to Classes &amp; times</button></div></div></div>`;
+  const i = S.classes.indexOf(cls), base = `classes.${i}`;
+  return `${head}${scrBarHTML()}${scrGridHTML()}
+    <h3 class="scr-qe-h">Quick edit: <span data-scr-name>${esc(cls.name)}</span></h3>
+    <div class="scr-qe">
+      <div class="scr-edit">
+        <div class="card scr-head">
+          <div class="scr-head-top">
+            <div class="scr-names">
+              <input class="scr-name" aria-label="Class name" data-bind="${base}.name" value="${esc(cls.name)}" placeholder="Class name">
+              <input class="scr-sub" aria-label="Second line" data-bind="${base}.subtitle" value="${esc(cls.subtitle || '')}" placeholder="Second line (period, room…)">
+            </div>
+            <details class="setup-overflow">
+              <summary class="btn small" title="More class actions" aria-label="More class actions">⋯</summary>
+              <div class="setup-overflow-menu">
+                <button type="button" data-action="icons-open">${IC('ico:icons')} Icons</button>
+                <button type="button" data-action="class-dup">Duplicate class</button>
+                <button type="button" class="danger" data-action="class-del">${IC('ico:trash')} Delete class</button>
+              </div></details>
+          </div>
+          <div class="set-tabs scr-secs" role="tablist" aria-label="Edit">${SC_SECS.map(([k, l]) => `<button type="button" role="tab" class="set-tab${SC_SEC === k ? ' on' : ''}" aria-selected="${SC_SEC === k}" data-action="scr-sec" data-k="${k}">${l}</button>`).join('')}</div>
+        </div>
+        ${scSectionHTML(cls, i)}
       </div>
-      <div class="setup-cls-acts"><details class="setup-overflow">
-        <summary class="btn small" title="More class actions" aria-label="More class actions">⋯</summary>
-        <div class="setup-overflow-menu">
-          <button type="button" data-action="clip-open">${IC('ico:clip')} Copy / paste</button>
-          <button type="button" data-action="icons-open">${IC('ico:icons')} Icons</button>
-          <button type="button" data-action="class-dup">Duplicate class</button>
-          <button type="button" class="danger" data-action="class-del">${IC('ico:trash')} Delete class</button>
-        </div></details></div>
-    </div></div>
-    <div class="sc-folds">${scOverview(cls)}</div>
-    ${scPlanHTML(cls, base)}
-    ${scTabsHTML(cls, base)}
-    <div class="sc-folds">
-      ${scFold('look', 'Look: colors and background', esc(scLookName(th)), scLookHTML(cls, base))}
-      ${scFold('auto', 'Automatic actions', scAutoSummary(cls), timelineCard(cls, i))}
-      ${scFold('students', 'Students', students, scStudentsHTML(cls, base))}
-    </div>
-  </div>`;
-  return `<div class="split sc-split">${list}<div class="sc-main">${detail}${scPreviewHTML(cls)}</div></div>`;
+      ${scPreviewHTML(cls)}
+    </div>`;
 }
 
 // The preview follows typing, ticking and sliding without rebuilding the page (which would lose focus).
@@ -249,12 +247,16 @@ function scRefreshPreview() {
     if (!cls || VIEW !== 'edit' || TAB !== 'classes') return;
     const box = $('#sc-screen-box');
     if (box) box.innerHTML = scScreenHTML(cls);
-    const stSum = document.querySelector('.sc-fold[data-sc-fold="students"] .sc-fold-s');
-    if (stSum) stSum.textContent = cls.roster.length ? `${cls.roster.length} ${cls.roster.length === 1 ? 'name' : 'names'}` : 'None yet';
+    const card = document.querySelector(`[data-scr-card="${CSS.escape(cls.id)}"]`);
+    if (card) {
+      card.querySelector('.scr-pick').innerHTML = scScreenHTML(cls);
+      const n = card.querySelector('[data-scr-cname]'); if (n) n.textContent = cls.name;
+    }
+    const h = document.querySelector('[data-scr-name]'); if (h) h.textContent = cls.name;
   });
 }
-document.addEventListener('input', e => { if (e.target.closest?.('.sc-main')) scRefreshPreview(); });
-document.addEventListener('change', e => { if (e.target.closest?.('.sc-main')) scRefreshPreview(); });
+document.addEventListener('input', e => { if (e.target.closest?.('.scr-qe')) scRefreshPreview(); });
+document.addEventListener('change', e => { if (e.target.closest?.('.scr-qe')) scRefreshPreview(); });
 // remember which folded sections are open across re-renders ('toggle' doesn't bubble, so listen while it travels down)
 document.addEventListener('toggle', e => {
   const k = e.target.dataset?.scFold; if (!k) return;
@@ -269,14 +271,16 @@ Object.assign(A, {
     if (!cls || !f) return;
     SEL_CLASS = cls.id;
     const cleanTitle = (f.name || 'File').replace(/\.[^.]+$/, '');
+    const back = () => { showSetupSub('screens'); SC_SEC = 'tabs'; renderEditor(); };
     if (cls.resources.some(r => r.fileId === id || r.score?.fileId === id)) {
-      TAB = 'classes'; renderEditor();
+      back();
       toast(`“${cleanTitle}” is already a tab in ${cls.name}.`);
       return;
     }
     const isScore = typeof fbCategoryOf === 'function' && fbCategoryOf(id, f) === 'score';
     cls.resources.push(isScore ? { id: uid(), title: cleanTitle, score: { fileId: id, name: f.name } } : { id: uid(), title: cleanTitle, fileId: id });
-    save(); TAB = 'classes'; renderEditor();
+    save(); back();
     toast(`Added “${cleanTitle}” as a tab in ${cls.name}.`);
   },
+  'scr-sec': el => { SC_SEC = el.dataset.k; try { localStorage.setItem('rehearsal-screen-sec', SC_SEC); } catch { } renderEditor(); },
 });

@@ -1,19 +1,11 @@
 'use strict';
 // Setup editor tabs, automation timeline, notes/print, events, library, tutorials, settings & updates (loaded after app.js).
 // ============================================================ EDITOR
-const TABS = [['classes', 'Classes'], ['planning', 'Planning'], ['homework', 'Homework'], ['resources', 'Resources'], ['settings', 'Settings']];
-// "Planning" holds what used to be four tabs. The one you used last is remembered on this device.
-const PLAN_SUBS = [['schedule', 'Bell schedule'], ['routines', 'Daily routines'], ['notes', 'Notes & print'], ['events', 'Events']];
-let PLAN_SUB = (() => { try { const v = localStorage.getItem('rehearsal-plan-tab'); return PLAN_SUBS.some(s => s[0] === v) ? v : 'schedule'; } catch { return 'schedule'; } })();
-const OPEN_TPLS = new Set();
+// "Class setup" (id 'classes') holds classes & times, Present screens and routines (see web/setup-times.js).
+const TABS = [['classes', 'Class setup'], ['homework', 'Homework'], ['resources', 'Resources'], ['settings', 'Settings']];
 let EV_FILTER = 'all';
 let LIB_FILTER = 'all';
 let LIB_SEARCH = '';
-
-function planningTab() {
-  const bar = `<div class="set-tabs" role="tablist">${PLAN_SUBS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${PLAN_SUB === k ? 'on' : ''}" aria-selected="${PLAN_SUB === k}" data-action="plan-sub" data-sub="${k}">${v}</button>`).join('')}</div>`;
-  return bar + ({ schedule: scheduleTab, routines: routinesTab, notes: notesTab, events: eventsTab }[PLAN_SUB])();
-}
 // Before import/reset replaces everything: keep the old data (a spare copy in the browser, if it fits) and return an undo.
 function keepOldData() {
   const old = JSON.stringify(S);
@@ -40,9 +32,10 @@ function renderEditor() {
 }
 function tabHTML() {
   switch (TAB) {
-    case 'classes': return classesTab();
+    case 'planning': TAB = 'classes';   // the older Planning tab now lives in Class setup
+    // falls through
+    case 'classes': return classSetupTab();
     case 'homework': return typeof window.HW_TEACHER?.renderTab === 'function' ? window.HW_TEACHER.renderTab() : '<div class="card"><div class="empty">Online Homework could not load.</div></div>';
-    case 'planning': return planningTab();
     case 'resources': return window.RESOURCES?.renderTab() || '<div class="card"><div class="empty">Resources could not load.</div></div>';
     case 'library': return libraryTab();
     case 'tutorials': return helpTutorialsCard();
@@ -90,8 +83,7 @@ function actionFields(a, base, cls) {
   }
 }
 
-// ---------- schedule
-const PER_ERR = '<div class="per-err">End time must be after start time (check AM/PM)</div>';
+// ---------- schedule (the Classes & times page is in web/setup-times.js)
 function tplSummaryMeta(t) {
   const n = t.periods.length;
   const starts = t.periods.map(p => p.start).filter(Boolean).sort();
@@ -100,69 +92,6 @@ function tplSummaryMeta(t) {
   const hasBad = t.periods.some(p => p.start && p.end && p.start >= p.end);
   return `${n} ${n === 1 ? 'period' : 'periods'}${span ? ' · ' + span : ''}${hasBad ? ' · ⚠ check times' : ''}`;
 }
-// The first thing on the Bell schedule page: how to add classes and times, what runs today, and,
-// when the Present screen is held on one class, the way back to following the schedule.
-function schedStartCard() {
-  const has = id => S.templates.some(t => t.id === id);
-  const now = new Date(), t = templateFor(now);
-  const gaps = [1, 2, 3, 4, 5].filter(d => !has(S.weekdays[d]));
-  const status = !S.templates.length
-    ? 'Add your classes with the time each one starts and ends. Rehearsal then switches the Present screen to each class on time.'
-    : `${t ? `Today (${DAYS_SHORT[now.getDay()]}): ${esc(t.name)}, ${tplSummaryMeta(t)}.` : 'No bell schedule runs today.'}${gaps.length ? ` ${gaps.map(d => DAYS_SHORT[d]).join(', ')} ${gaps.length === 1 ? 'has' : 'have'} no bell schedule yet: set ${gaps.length === 1 ? 'it' : 'them'} under Weekly pattern.` : ''}`;
-  const held = P.pinned && S.classes.find(c => c.id === P.pinned);
-  return `<div class="card"><div class="card-head"><h2>Classes &amp; times</h2><span class="grow"></span>
-      <button class="btn small" data-action="paste-open" data-mode="paste">Paste a list</button>
-      <button class="btn small primary" data-action="paste-open" data-mode="type">Add classes &amp; times</button></div>
-    <p class="desc" style="margin:0">${status}</p>
-    ${held ? `<div class="row" style="margin-top:8px"><span class="small muted">The Present screen is showing <b>${esc(held.name)}</b> only, so it won’t switch classes by itself.</span><button class="btn small" data-action="sched-resume">Resume schedule</button></div>` : ''}
-  </div>`;
-}
-function scheduleTab() {
-  const opts = (sel, extra = '') => `${extra}${S.templates.map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}`;
-  const today = new Date();
-  const days = [...Array(14)].map((_, i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; });
-  const ovs = Object.entries(S.overrides).sort(([a], [b]) => a.localeCompare(b));
-  const sim = S.settings.sim;
-  return `${schedStartCard()}
-  <div class="setup-plan-grid">
-    <div class="card"><h2>Weekly pattern</h2><p class="desc">Which bell schedule runs on each day of the week.</p>
-      <div class="week">${DAYS_SHORT.map((d, i) => `<label class="fld"><span>${d}</span><select data-bind="weekdays.${i}" data-rerender>${opts(S.weekdays[i], `<option value="">No school</option>`)}</select></label>`).join('')}</div></div>
-    <div class="card"><h2>Next 2 weeks</h2><p class="desc">Preview of upcoming school days with special days applied.</p>
-      <div class="days14">${days.map(d => { const t = templateFor(d); return `<div class="day-cell ${dateKey(d) === dateKey(today) ? 'today' : ''}"><b>${DAYS_SHORT[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</b>${t ? `<span data-tpl-label="${esc(t.id)}">${esc(t.name)}</span>` : '<span class="muted">—</span>'}</div>`; }).join('')}</div></div>
-  </div>
-  <div class="card"><div class="card-head"><h2>Special days</h2><span class="grow"></span><button class="btn small" data-action="ov-add">+ Add date</button></div>
-    <p class="desc">Early release, assemblies, holidays — swap in a different bell schedule (or no school) for one date.</p>
-    ${ovs.length ? `<table class="tbl"><tr><th>Date</th><th>Schedule</th><th></th></tr>${ovs.map(([k, v]) => `<tr><td><input type="date" value="${esc(k)}" data-action-change="ov-date" data-old="${esc(k)}"> <span class="small muted">${longDate(parseKey(k))}</span></td><td><select data-bind="overrides.${k}" data-rerender>${opts(v, `<option value="none" ${v === 'none' ? 'selected' : ''}>No school</option>`)}</select></td><td style="width:30px"><button class="iconbtn" data-action="ov-del" data-k="${k}">${IC('ico:close')}</button></td></tr>`).join('')}</table>` : '<div class="empty">No special days.</div>'}
-  </div>
-  <div class="setup-tpl-list">
-    <div class="row" style="margin-bottom:2px"><h2 style="margin:0;font-size:15px">Bell schedules</h2><span class="grow"></span><button class="btn small" data-action="tpl-add">+ New bell schedule</button></div>
-    ${S.templates.map((t, ti) => {
-      const open = OPEN_TPLS.has(t.id) || (S.templates.length === 1 && !OPEN_TPLS.size);
-      return `<details class="card setup-tpl-card" data-tpl-id="${esc(t.id)}" ${open ? 'open' : ''}>
-        <summary class="setup-tpl-sum"><span class="setup-tpl-name">${esc(t.name || 'Untitled schedule')}</span><span class="small muted setup-tpl-meta">${esc(tplSummaryMeta(t))}</span><span class="grow"></span><span class="setup-tpl-hint small muted">Edit</span></summary>
-        <div class="setup-tpl-body">
-          <div class="card-head"><input data-bind="templates.${ti}.name" value="${esc(t.name)}" style="font-weight:700;font-size:15px"><span class="grow"></span>
-            <button class="btn small" data-action="tpl-dup" data-k="${ti}">Duplicate</button><button class="btn small danger" data-action="tpl-del" data-k="${ti}">Delete</button></div>
-          <table class="tbl"><tr><th>Class</th><th style="width:150px">Starts</th><th style="width:150px">Ends</th><th style="width:30px"></th></tr>
-          ${t.periods.map((p, pi) => {
-            const bad = p.start && p.end && p.start >= p.end;
-            return `<tr class="${bad ? 'per-bad' : ''}"><td><select data-bind="templates.${ti}.periods.${pi}.classId">${S.classes.map(c => `<option value="${c.id}" ${p.classId === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>${bad ? PER_ERR : ''}</td>
-            <td><input type="time" data-bind="templates.${ti}.periods.${pi}.start" value="${p.start}"></td><td><input type="time" data-bind="templates.${ti}.periods.${pi}.end" value="${p.end}"></td>
-            <td><button class="iconbtn" data-action="per-del" data-k="${ti}" data-p="${pi}">${IC('ico:close')}</button></td></tr>`;
-          }).join('')}</table>
-          <div class="row" style="margin-top:8px;gap:6px"><button class="btn small" data-action="per-add" data-k="${ti}">+ Period</button><button class="btn small" data-action="paste-open" data-mode="type" data-tpl="${esc(t.id)}">Add classes &amp; times</button></div>
-        </div>
-      </details>`;
-    }).join('')}
-  </div>
-  <div class="card${sim.on ? ' st-sim-on' : ''}" id="st-sim-card">
-    <div class="card-head"><h2>Test mode</h2>${sim.on ? '<span class="setup-badge" data-sim-badge>On</span>' : ''}</div>
-    <p class="desc">Pretend it’s a different time so you can watch your bell schedule and automatic actions run. The Present screen shows a red TEST TIME badge while this is on.</p>
-    <div class="row"><label class="chk"><input type="checkbox" data-action-change="sim-on" ${sim.on ? 'checked' : ''}> Pretend the time is</label><input type="time" value="${sim.time}" data-action-change="sim-time">
-    <span class="small muted">Tip: set it to a minute before a class starts.</span></div>
-  </div>`;
-}
-
 // ---------- routines
 function routinesTab() {
   return `<div class="card"><div class="card-head"><h2>Daily routines</h2><span class="grow"></span><button class="btn small" data-action="routine-add">+ Add routine</button></div>
@@ -1304,9 +1233,9 @@ async function loadBackups() {
   } catch { box.innerHTML = '<div class="small muted">Backups are only available in the desktop app.</div>'; }
 }
 
-// ---------- Setup UI interactions (filters, Look sliders, collapsible schedules)
+// ---------- Setup UI interactions (filters, Look sliders, test mode)
 Object.assign(A, {
-  // Same as Resume schedule on the Present screen, from the Bell schedule page.
+  // Same as Resume schedule on the Present screen, from Class setup → Classes & times.
   'sched-resume': () => { P.pinned = null; S.settings.lastPinned = ''; P.layoutKey = ''; save(); renderEditor(); toast('The Present screen will follow your bell schedule.'); },
   'ev-filter': el => { EV_FILTER = el.dataset.f || 'all'; renderEditor(); },
   'lib-filter': el => { LIB_FILTER = el.dataset.f || 'all'; renderEditor(); },
@@ -1337,34 +1266,6 @@ Object.assign(CHANGE, {
     save(); renderEditor();
   },
 });
-document.addEventListener('toggle', e => {
-  const d = e.target;
-  if (!d || d.tagName !== 'DETAILS' || !d.dataset.tplId) return;
-  if (d.open) OPEN_TPLS.add(d.dataset.tplId); else OPEN_TPLS.delete(d.dataset.tplId);
-}, true);
-// Bell schedule names and times update the page in place. Redrawing the whole editor here
-// took focus away from the next box the teacher clicked, so their first edit there was lost.
-function refreshTplCard(card) {
-  const t = S.templates.find(x => x.id === card.dataset.tplId); if (!t) return;
-  const name = t.name || 'Untitled schedule';
-  card.querySelector('.setup-tpl-name').textContent = name;
-  card.querySelector('.setup-tpl-meta').textContent = tplSummaryMeta(t);
-  const editor = card.closest('.editor') || document;
-  editor.querySelectorAll(`option[value="${CSS.escape(t.id)}"]`).forEach(o => { o.textContent = t.name; });
-  editor.querySelectorAll(`[data-tpl-label="${CSS.escape(t.id)}"]`).forEach(s => { s.textContent = t.name; });
-  card.querySelectorAll('tr').forEach((tr, i) => {
-    const p = t.periods[i - 1]; if (!p) return; // first row is the header
-    const bad = !!(p.start && p.end && p.start >= p.end);
-    tr.classList.toggle('per-bad', bad);
-    const err = tr.querySelector('.per-err');
-    if (bad && !err) tr.querySelector('td')?.insertAdjacentHTML('beforeend', PER_ERR);
-    else if (!bad && err) err.remove();
-  });
-}
-['input', 'change'].forEach(type => document.addEventListener(type, e => {
-  const el = e.target, card = el.closest?.('.setup-tpl-card');
-  if (card && el.dataset.bind) refreshTplCard(card);
-}));
 document.addEventListener('input', e => {
   if (!e.target.matches('[data-lib-search]')) return;
   LIB_SEARCH = e.target.value;

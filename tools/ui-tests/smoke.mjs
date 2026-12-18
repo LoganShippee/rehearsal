@@ -8,6 +8,7 @@ import { dismissModals } from './helpers.mjs';
 import { runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFlow8StandalonePages } from './flows-present.mjs';
 import { runFlow9GettingStarted, runFlow10TurnedInAndLinks } from './flows-homework.mjs';
 import { runFlow11Resources } from './flows-resources.mjs';
+import { runFlow12ClassSetup } from './flows-setup.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -423,6 +424,7 @@ try {
   await runFlow9GettingStarted(browser, url);
   await runFlow10TurnedInAndLinks(browser, url);
   await runFlow11Resources(browser, url);
+  await runFlow12ClassSetup(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
