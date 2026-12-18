@@ -55,7 +55,7 @@ window.native = cmd => {
   if (cmd !== 'print') return false;
   const pages = [...document.querySelectorAll('#ws-print .wsp-page:not(.wsp-key)')], last = pages[pages.length - 1];
   const top = last ? last.getBoundingClientRect().top + parseFloat(getComputedStyle(last).paddingTop || 0) : 0;
-  const bottom = last ? Math.max(...[...last.querySelectorAll('.wsp-qs > li, .wsp-mark')].map(li => li.getBoundingClientRect().bottom)) : 0;
+  const bottom = last ? Math.max(...[...last.querySelectorAll('.wsp-qs > li')].map(li => li.getBoundingClientRect().bottom)) : 0;   // not the mark: it sits at the foot
   post({ cmd: 'print', qpages: pages.length, fill: Math.round((bottom - top) / 8.8) });
   return true;
 };
@@ -66,7 +66,7 @@ window.SITE_PDFS = {
   // The same print Resources → Worksheets gives (res-worksheets.js): answer key, name line, the "Made with" mark.
   render(k) {
     const st = WS.starters.sheet(k), box = document.getElementById('box');
-    WS.print.paper(box, { title: st.title, instructions: '', sheet: st.sheet, layout: null, mark: true });
+    WS.print.paper(box, { title: st.title, instructions: '', sheet: st.sheet, layout: null, mark: true, grid: st.grid });
     document.fonts.ready.then(() => setTimeout(() => box.querySelector('[data-p="print"]').click(), 300));
   },
   // ws-print.js puts the page back after "afterprint".

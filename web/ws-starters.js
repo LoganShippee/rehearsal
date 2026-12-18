@@ -12,8 +12,8 @@ WS.starters = (() => {
   const S = [
     { k: 'treble-notes', group: 'Beginning', title: 'Treble clef note names', blurb: 'Lines and spaces, no sharps or flats.',
       parts: [['noteNames', { count: 16, clef: 'treble' }]] },
-    { k: 'bass-notes', group: 'Beginning', title: 'Bass clef note names', blurb: 'Lines and spaces, no sharps or flats.',
-      parts: [['noteNames', { count: 20, clef: 'bass' }]] },
+    { k: 'bass-notes', group: 'Beginning', title: 'Bass clef note names', blurb: 'Lines and spaces, no sharps or flats.', grid: true,
+      parts: [['noteNames', { count: 16, clef: 'bass' }]] },
     { k: 'ledger-notes', group: 'Beginning', title: 'Ledger lines', blurb: 'Treble and bass notes above and below the staff.',
       parts: [['noteNames', { count: 18, clef: 'mixed', ledger: true, ledgerOnly: true }]] },
     { k: 'accidentals', group: 'Beginning', title: 'Sharps, flats and enharmonics', blurb: 'Notes with sharps and flats, and two names for the same sound.',
@@ -26,8 +26,8 @@ WS.starters = (() => {
       parts: [['timeSigs', { count: 6 }], ['counting', { count: 4, time: 'mixed' }]] },
     { k: 'major-keys', group: 'Keys and scales', title: 'Major key signatures', blurb: 'Every major key, by name and by number of sharps or flats.',
       parts: [['keySigs', { count: 6, maxAccidentals: 7 }], ['circle', { count: 6, kinds: ['order'] }]] },
-    { k: 'minor-keys', group: 'Keys and scales', title: 'Minor keys and relative keys', blurb: 'Minor key signatures with their relative majors.',
-      parts: [['keySigs', { count: 6, minor: true, kinds: ['key'] }], ['relKeys', { count: 8, kinds: ['relative'] }]] },
+    { k: 'minor-keys', group: 'Keys and scales', title: 'Minor keys and relative keys', blurb: 'Minor key signatures with their relative majors.', grid: true,
+      parts: [['keySigs', { count: 6, minor: true, kinds: ['key'] }], ['relKeys', { count: 6, kinds: ['relative'] }]] },
     { k: 'major-scales', group: 'Keys and scales', title: 'Major scales', blurb: 'Name and spell major scales, plus scale degrees.',
       parts: [['scales', { count: 4, forms: ['major'] }], ['scaleDegrees', { count: 4, kinds: ['note', 'number'] }]] },
     { k: 'circle', group: 'Keys and scales', title: 'Circle of fifths', blurb: 'Next key around the circle and the order of sharps and flats.',
@@ -94,8 +94,9 @@ WS.starters = (() => {
       if (l) blocks.push({ id: 'b' + (blocks.length + 1), type: 'lesson', title: l.title, text: l.text, examples: JSON.parse(JSON.stringify(l.examples || [])) });
       blocks.push({ id: 'b' + (blocks.length + 1), type: 'gen', gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[gen].opts, o) });
     });
+    // grid: printed with each question in a same-size box (ws-print.js boxes()); a print setting, not part of the sheet.
     return {
-      title: s.title, sheet: { v: 1, gv: WS.GV, blocks },
+      title: s.title, grid: !!s.grid, sheet: { v: 1, gv: WS.GV, blocks },
       settings: { perStudent: true, maxAttempts: 2, showAnswers: 'marks', latePolicy: 'accept', gradePolicy: 'best' },
     };
   }

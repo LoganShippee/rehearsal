@@ -168,7 +168,7 @@ WS.print = (() => {
     const tail = trailingLessons(o.sheet);
     const tailHTML = tail.map((tl, ti) => lessonBoxHTML([tl], v + '-t' + ti, 'lt' + ti, L, o.edit)).join('');
     const one = ([k, at, n]) => isText(k) ? textHTML(k, L, o.edit, at, items.length) : questionHTML(qs[k], n, k, v, L, o.edit, at, items.length);
-    const list = (pageItems, isLast) => `<ol class="wsp-qs wsp-space-${L.space}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${pageItems.map(one).join('')}${isLast ? tailHTML : ''}</ol>`;
+    const list = (pageItems, isLast) => `<ol class="wsp-qs wsp-space-${L.space}${o.grid ? ' wsp-grid' : ''}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${pageItems.map(one).join('')}${isLast ? tailHTML : ''}</ol>`;
     const head = `<h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
         ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
         ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}`;
@@ -195,8 +195,17 @@ WS.print = (() => {
     // onto a third page is left out, from every version so their keys still match.
     const over = o.mark ? pastPage(area, MARK_PAGES) : [];
     if (over.length) { sets.forEach(qs => over.forEach(k => { qs[k] = null; })); lay(area, o, versions, sets, L); }
-    // Once, under the last question (the answer key, a page for the teacher, goes without it).
-    if (o.mark) [...area.querySelectorAll('.wsp-page:not(.wsp-key)')].pop()?.insertAdjacentHTML('beforeend', mark());
+    // Once, at the foot of the last page of questions (the answer key, a page for the teacher, goes without it).
+    const last = o.mark && [...area.querySelectorAll('.wsp-page:not(.wsp-key)')].pop();
+    if (last) { last.insertAdjacentHTML('beforeend', mark()); toFoot(last.lastElementChild); }
+  }
+  // Moves the mark down to the foot of the page, just inside the half-inch margin: the Mac app's print window
+  // fits 900px (see PAGE_H), and FOOT keeps a few pixels spare so the mark can never spill onto a page of its own.
+  const FOOT = 892;
+  function toFoot(m) {
+    const page = m.parentElement, top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
+    const left = FOOT - (m.getBoundingClientRect().bottom - top);
+    if (left > 0) m.style.marginTop = parseFloat(getComputedStyle(m).marginTop) + left + 'px';
   }
   // The questions on a version's pages after the first `max` (each version's sheet starts with its header).
   function pastPage(area, max) {
@@ -229,7 +238,47 @@ WS.print = (() => {
     area.querySelectorAll('.wsp-lesson svg').forEach(s => trim(s, s.closest('.ws-diagram') ? diagramScale(s) : STAFF_SCALE));
     pageH = PAGE_H - (o.mark ? MARK_H : 0);
     fitLessons(area);
+    if (o.grid) boxes(area);
     paginate(area);
+    if (o.grid) spread(area);
+  }
+  // A grid page that ends short of the bottom (less than a row left) spreads its rows evenly down the page,
+  // up to SPREAD_MAX more between rows, so pages end level and students get a little more room.
+  const SPREAD_MAX = 28;
+  function spread(area) {
+    area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => {
+      const ol = page.querySelector('.wsp-grid'), lis = ol ? [...ol.children] : [];
+      const rows = new Set(lis.map(li => Math.round(li.getBoundingClientRect().top))).size;
+      if (rows < 2) return;
+      const top = page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).paddingTop || 0);
+      const left = pageH - (Math.max(...lis.map(li => li.getBoundingClientRect().bottom)) - top);
+      if (left > 0) ol.style.rowGap = parseFloat(getComputedStyle(ol).rowGap) + Math.min(SPREAD_MAX, left / (rows - 1)) + 'px';
+    });
+  }
+  // Starters set out in a grid (o.grid) put each part's questions in boxes of one size, so the rows line up and
+  // every new set of questions fills the pages the same way. Every staff in a part first gets the same height
+  // (from the part's highest note to its lowest), so the staff lines sit level from box to box; then every box
+  // takes the height of the part's tallest question of the same kind (a question the teacher made full width or
+  // gave bigger text is sized with the others like it, not stretched to match the rest).
+  function boxes(area) {
+    const lis = [...area.querySelectorAll('.wsp-grid > .wsp-q:not(.wsp-text)')], part = li => li.dataset.qid.split('.')[0];
+    const svgs = lis.map(li => li.querySelector('.wsp-staff svg[viewBox]')), span = {};   // trimmed ones only
+    svgs.forEach((s, i) => {
+      if (!s) return;
+      const v = s.viewBox.baseVal, e = span[part(lis[i])] ||= [Infinity, -Infinity];
+      e[0] = Math.min(e[0], v.y); e[1] = Math.max(e[1], v.y + v.height);
+    });
+    svgs.forEach((s, i) => {
+      if (!s) return;
+      // Rounded out to whole staff spaces (10 units), so a sharp just above the staff in one set of questions
+      // doesn't make that set a little taller than the next.
+      const v = s.viewBox.baseVal, top = Math.floor(span[part(lis[i])][0] / 10) * 10, bottom = Math.ceil(span[part(lis[i])][1] / 10) * 10;
+      s.setAttribute('viewBox', `${v.x} ${top} ${v.width} ${bottom - top}`);
+    });
+    const kind = li => [part(li), li.classList.contains('wide'), li.style.fontSize].join('|');
+    const hs = lis.map(li => li.getBoundingClientRect().height), kinds = lis.map(kind), tallest = {};
+    kinds.forEach((k, i) => { tallest[k] = Math.max(tallest[k] || 0, hs[i]); });
+    lis.forEach((li, i) => { li.style.height = Math.ceil(tallest[kinds[i]]) + 'px'; });
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
   // whatever runs past the bottom of a sheet moves onto a new one right after it.
