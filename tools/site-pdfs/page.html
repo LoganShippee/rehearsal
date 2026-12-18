@@ -66,7 +66,7 @@ window.SITE_PDFS = {
   // The same print Resources → Worksheets gives (res-worksheets.js): answer key, name line, the "Made with" mark.
   render(k) {
     const st = WS.starters.sheet(k), box = document.getElementById('box');
-    WS.print.paper(box, { title: st.title, instructions: '', sheet: st.sheet, layout: null, mark: true, grid: st.grid });
+    WS.print.paper(box, { title: st.title, instructions: '', sheet: st.sheet, layout: null, mark: true, site: true, grid: st.grid });
     document.fonts.ready.then(() => setTimeout(() => box.querySelector('[data-p="print"]').click(), 300));
   },
   // ws-print.js puts the page back after "afterprint".

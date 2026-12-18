@@ -172,8 +172,8 @@ WS.print = (() => {
     const head = `<h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
         ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
         ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}`;
-    // Rehearsal's own sheets (o.mark) carry the logo top right, saying where to change them.
-    const header = o.mark ? `<header class="wsp-head wsp-head-brand"><div>${head}</div>${brand()}</header>` : `<header class="wsp-head">${head}</header>`;
+    // Rehearsal's own sheets (o.mark) carry the logo top right; the website's copies (o.site) also say where to change them.
+    const header = o.mark ? `<header class="wsp-head wsp-head-brand"><div>${head}</div>${brand(o.site)}</header>` : `<header class="wsp-head">${head}</header>`;
     return pages.map((pageItems, p) => `<section class="wsp-page">${p ? '' : header}${list(pageItems, p === pages.length - 1)}</section>`).join('');
   }
   // The key is numbered like the sheet; where numbering starts again, a gap marks the new section.
@@ -288,7 +288,7 @@ WS.print = (() => {
   // The mark (o.mark) goes once, under the last question; pages are filled that much less so it fits.
   const MARK_H = 34, MARK_PAGES = 2;
   const mark = () => '<div class="wsp-mark"><img src="icon-192.png" alt="">Made with <b>rehearsalmusic.com</b></div>';
-  const brand = () => '<div class="wsp-brand"><img src="icon-192.png" alt="">Edit free at<b>rehearsalmusic.com</b></div>';
+  const brand = site => `<div class="wsp-brand${site ? '' : ' wsp-brand-app'}"><img src="icon-192.png" alt="">${site ? 'Edit free at<b>rehearsalmusic.com</b>' : '<b>Rehearsal</b>'}</div>`;
   let pageH = PAGE_H;
   // Each lesson fits on one page: if one is a little taller, its diagrams shrink together just enough (never
   // below MIN_FIT of their size). Only a much longer lesson (a teacher's own) still goes on to the next page.

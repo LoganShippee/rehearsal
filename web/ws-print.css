@@ -51,6 +51,7 @@
 .wsp-brand { display: flex; flex-direction: column; align-items: center; flex: none; font-size: 8pt; line-height: 1.25; color: #5f6673; text-align: center; }
 .wsp-brand img { width: 26pt; height: 26pt; margin-bottom: 2pt; }
 .wsp-brand b { font-weight: 600; color: #3f4652; }
+.wsp-brand-app { font-size: 9.5pt; }   /* just the name, in the app's prints: the size of the "Made with" line */
 .wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
 .wsp-q:not(.wide) .wsp-line span { width: 1in; }
 .wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */
