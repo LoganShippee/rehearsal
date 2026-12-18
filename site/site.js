@@ -164,6 +164,14 @@
     const imgs = document.querySelectorAll('img[data-zoom]');
     if (!imgs.length) return;
 
+    const grid = document.querySelector('img.pdf-thumb[data-zoom]')?.closest('.pdf-grid');
+    if (grid) {
+      const hint = document.createElement('p');
+      hint.className = 'pdf-meta';
+      hint.textContent = 'Select a page image to enlarge it before downloading.';
+      grid.before(hint);
+    }
+
     const backdrop = document.createElement('div');
     backdrop.className = 'lightbox-backdrop';
     backdrop.hidden = true;
