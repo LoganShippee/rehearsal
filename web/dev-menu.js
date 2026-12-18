@@ -39,13 +39,15 @@
   ];
 
   async function freshTeacher() {
+    // In a browser signed in to a real account, the sample data would replace that account's backup.
+    if (!HAS_SERVER && window.HWSYNC?.active) { toast('Not in a browser with account backup on. Use the Rehearsal Test app.', 5000); return; }
     if (localStorage.getItem(SET_ASIDE)) {
       if (!confirm('Test data is already set aside from an earlier fresh start. Start fresh again without saving what you have now?')) return;
     } else {
       try { localStorage.setItem(SET_ASIDE, JSON.stringify({ at: Date.now(), data: S })); }
       catch { toast('Couldn’t set your test data aside (too big for this app’s storage). Nothing changed.', 6000); return; }
     }
-    if (HAS_SERVER) fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });   // a dated copy too
+    if (HAS_SERVER) await fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });   // a dated copy too, before the sample replaces it
     S = migrate(sampleData());   // exactly what a new copy starts with
     IS_FRESH_INSTALL = true;
     syncPinnedFromSettings();
@@ -63,13 +65,18 @@
     S = migrate(saved.data);
     IS_FRESH_INSTALL = false;
     syncPinnedFromSettings();
+    // Keep the set-aside copy until the app has really saved the restored data.
+    let stored = !HAS_SERVER;
+    if (HAS_SERVER) {
+      try { stored = (await fetch('/api/data', { method: 'POST', headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body: JSON.stringify(S) })).ok; } catch { }
+    }
     await saveNow();
-    localStorage.removeItem(SET_ASIDE);
+    if (stored) localStorage.removeItem(SET_ASIDE);
     $('#wn-modal')?.remove();
     closePanel();
     P.layoutKey = P.sideKey = P.stageKey = '';
     render();
-    toast('Your test data is back.');
+    toast(stored ? 'Your test data is back.' : 'Couldn’t save the restored data. It’s still set aside; try again.', 6000);
   }
 
   function resetSeen() {

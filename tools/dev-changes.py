@@ -18,7 +18,8 @@ SKIP_PREFIXES = ('save:', 'save ', 'release v', 'merge ')
 
 
 def git(*args):
-    return subprocess.run(['git', *args], capture_output=True, text=True, check=False).stdout.strip()
+    # rstrip only: `git status --porcelain` lines start with a meaningful space.
+    return subprocess.run(['git', *args], capture_output=True, text=True, check=False).stdout.rstrip()
 
 
 def short(subject):
