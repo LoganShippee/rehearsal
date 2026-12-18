@@ -567,10 +567,14 @@ function hwInstallEngineHooks(onTakeSaved) {
 
   if (typeof grShowCard === 'function') {
     const origGrShowCard = window.grShowCard;
+    const seen = new WeakSet();   // Report reopens the same result without recording another take.
     window.grShowCard = function (res, gradePitch, hist, host, fromRecent) {
       const out = origGrShowCard.call(this, res, gradePitch, hist, host, fromRecent);
       if (HW_STATE.freePractice) { HW_GRADE_CAP.activeContext = null; hwAbortParallelRecorder(); return out; }   // just practice: the card is the result, nothing saved
       if (!fromRecent && host?.__grResult) {
+        if (seen.has(host.__grResult)) return out;
+        seen.add(host.__grResult);
+        const report = $('#gr-card');
         const ctx = HW_GRADE_CAP.activeContext || {
           type: host.classList?.contains('score-host') ? 'score' : 'sight',
           label: host.classList?.contains('score-host') ? 'Score Practice' : 'Sight Reading',
@@ -601,7 +605,13 @@ function hwInstallEngineHooks(onTakeSaved) {
           await hwIdbPut(take);
           await hwPruneTakes(take);
           HW_STATE.latestTakeId = take.id;
+          if (!HW_STATE.previewMode && !HW_STATE.teacherOpen && host.isConnected) {
+            HW_STATE.takeFeedback = { id: take.id, why: window.grWhy?.(res, gradePitch) };
+            if (host.querySelector('[data-grchip]')) report?.remove();
+            $('#hw-takes-card').open = false;
+          }
           await onTakeSaved(take);
+          if (!HW_STATE.previewMode && !HW_STATE.teacherOpen) $('#hw-latest-banner')?.scrollIntoView({ block: 'nearest' });
           if (HW_STATE.previewMode) {
             if (ctx.autoSubmit) {
               const msgEl = $('#hw-study-msg'), pWrap = $('#hw-study-pitches');
@@ -613,8 +623,6 @@ function hwInstallEngineHooks(onTakeSaved) {
             toast(`Preview take graded (${take.overallPct != null ? take.overallPct + '%' : 'audio'}) — sandbox only, not saved to Gradebook`);
           } else if (ctx.autoSubmit && HW_STATE.session && !HW_STATE.teacherOpen) {
             await hwUploadTake(take.id);
-          } else {
-            toast(`Take saved${take.overallPct != null ? ` (${take.overallPct}%)` : ''}. Turn it in when you're ready.`);
           }
         }).catch(err => console.error('Failed saving graded take:', err));
       }
@@ -778,8 +786,8 @@ async function hwSendTake(id) {
   take.uploadState = 'uploading';
   take.lastUploadError = null;
   await hwIdbPut(take);
-  hwRenderTakes();
   hwRenderLatestBanner();
+  hwRenderTakes();
 
   const payload = {
     attemptStartId: take.attemptStartId || take.meta?.attemptStartId || null,
@@ -899,19 +907,19 @@ function hwTakeAudioUrl(t) {
   return url || '';
 }
 
-// The take just recorded shows right under Record, with a player and a reminder that older takes are below.
+// The latest take owns the turn-in button. Earlier takes are available in My takes.
 function hwRenderLatestBanner() {
   const host = $('#hw-latest-banner');
   if (!host) return;
   const takeList = hwCurrentTakesForAssignment();
   const t = takeList.find(x => x.id === HW_STATE.latestTakeId && x.type === HW_STATE.tab) || null;
+  const record = $('#hw-sr-record') || $('#hw-sp-grade') || $('#hw-aud-rec');
+  if (record && !record.classList.contains('danger')) record.classList.toggle('primary', !t || HW_STATE.previewMode || HW_STATE.teacherOpen);
   if (!t) { host.innerHTML = ''; return; }
   const audioUrl = hwTakeAudioUrl(t);
-  // Player and reminder go inside the status box (one quiet box, not two stacked ones).
-  const tail = `<div class="hw-latest-take">
-      ${audioUrl ? `<audio class="hw-take-audio" controls preload="metadata" src="${audioUrl}"></audio>` : ''}
-      <span class="hw-latest-note">Your last ${HW_KEEP_TAKES} takes are saved below in My takes.</span>
-    </div>`;
+  const why = HW_STATE.takeFeedback?.id === t.id ? HW_STATE.takeFeedback.why : null;
+  const tail = (why ? `<div class="hw-take-feedback"><p><b>Why:</b> ${esc(why.why)}</p>${why.tip ? `<p><b>Try this:</b> ${esc(why.tip)}</p>` : ''}</div>` : '')
+    + (audioUrl ? `<div class="hw-latest-take"><audio class="hw-take-audio" controls preload="metadata" src="${audioUrl}"></audio></div>` : '');
   const addTail = () => host.firstElementChild?.insertAdjacentHTML('beforeend', tail);
 
   if (HW_STATE.previewMode) {
@@ -936,14 +944,13 @@ function hwRenderLatestBanner() {
     if (rbtn) rbtn.onclick = () => hwUploadTake(t.id);
   } else if (t.status === 'submitted') {
     host.innerHTML = `<div class="hw-submit-banner">
-      <span><strong>Turned in:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
-      <span class="small">Saved on this ${esc(DEVICE)}</span>
+      <span role="status"><strong>Turned in</strong>${t.overallPct != null ? ` · ${t.overallPct}%` : ''}</span>
     </div>`;
   } else {
     const canSub = hwCanSubmitActive();
     host.innerHTML = `<div class="hw-submit-banner draft">
-      <span><strong>Take ready:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}%` : ''} ${t.lastUploadError ? `(${esc(t.lastUploadError)})` : '(Not turned in yet. Listen, then turn it in or record again.)'}</span>
-      <button type="button" class="hw-btn good" id="hw-banner-submit" ${canSub ? '' : 'disabled'}>Turn in this take</button>
+      <span role="status"><strong>Saved · Not turned in</strong>${t.overallPct != null ? ` · ${t.overallPct}%` : ''} ${esc(t.lastUploadError || '')}</span>
+      <button type="button" class="hw-btn good" id="hw-banner-submit" data-take-id="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>
     </div>`;
     const btn = $('#hw-banner-submit');
     if (btn) btn.onclick = () => {
@@ -2163,15 +2170,15 @@ async function hwPopulateRunnerFromAssignment(a, scoreLoader, submissions = []) 
   }
 
   const takesCard = $('#hw-takes-card');
-  if (takesCard) takesCard.hidden = false;
+  if (takesCard) { takesCard.hidden = false; takesCard.open = HW_STATE.previewMode || HW_STATE.teacherOpen; }
   hwSetView('runner');
   hwRenderRunnerHeaderBar();
   document.querySelectorAll('.hw-tab').forEach(b => b.classList.toggle('on', b.dataset.hwTab === HW_STATE.tab));
   hwRenderTeacherOptions();
-  hwRenderTakes();
   if (HW_STATE.tab === 'sight') hwMountSightRunner();
   else if (HW_STATE.tab === 'score') hwMountScoreRunner();
   else hwMountAudioRunner();
+  hwRenderTakes();
   window.HW_STUDENT_HOME?.runnerStrip?.();
   hwActivityStart('assignment', a?.title || '');
 }
@@ -2836,6 +2843,7 @@ function hwMountScoreRunner() {
             <div class="hw-submeta">Score Download Issue</div>
           </div>
         </div>
+        <div id="hw-latest-banner"></div>
         <div class="hw-audio-body">
           <div class="hw-auth-err" role="alert">${esc(HW_STATE.scoreLoadError)}</div>
           <div class="row">
@@ -3145,7 +3153,8 @@ function hwStopAudioOnly() {
     HW_STATE.latestTakeId = take.id;
     await hwRefreshTakes();
     hwMountAudioRunner();
-    toast('Take saved. Turn it in when you\'re ready.');
+    $('#hw-takes-card').open = false;
+    $('#hw-latest-banner')?.scrollIntoView({ block: 'nearest' });
   };
   if (mr && mr.state !== 'inactive') {
     mr.addEventListener('stop', () => {
@@ -3197,13 +3206,13 @@ async function hwPruneTakes(take) {
 }
 async function hwRefreshTakes() {
   try { HW_STATE.takes = await hwIdbAll(); } catch { HW_STATE.takes = []; }
-  hwRenderTakes();
   hwRenderLatestBanner();
+  hwRenderTakes();
   hwRenderOfflineBanner();
   if (HW_STATE.view === 'list') hwRenderAssignmentList();
 }
 
-// Takes stay open (no Show/Hide) so a student sees the take they just recorded right away, newest first.
+// History is newest first. The latest take is also shown above the music.
 function hwRenderTakes() {
   const card = $('#hw-takes-card'), host = $('#hw-takes-list'), countEl = $('#hw-takes-count'), clearBtn = $('#hw-clear-takes');
   if (!host) return;
@@ -3221,6 +3230,7 @@ function hwRenderTakes() {
   const remoteOnlySubs = serverSubs.filter(s => !localServerIds.has(s.id));
 
   const bestId = list.filter(hwIsPracticeTake).length > 1 ? hwBestTakeId(list) : null;
+  const bannerTake = $('#hw-banner-submit')?.dataset.takeId;
   const nPractice = list.filter(hwIsPracticeTake).length, nLocalSub = list.filter(t => t.status === 'submitted').length;
   const nSubmitted = Math.max(serverSubs.length, nLocalSub);
   if (countEl) {
@@ -3306,7 +3316,7 @@ function hwRenderTakes() {
           ? `<span class="hw-pill preview">Sandbox Only · Not Sent to Gradebook</span>`
           : (isQueued
             ? `<button type="button" class="hw-btn primary" data-hw-submit="${esc(t.id)}">Retry upload</button>`
-            : (!isSubmitted && !isUploading
+            : (!isSubmitted && !isUploading && t.id !== bannerTake
               ? `<button type="button" class="hw-btn good" data-hw-submit="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>`
               : ''))}
         ${isSubmitted && !isPreview && !HW_STATE.srTrueMode && t.serverSubmissionId && !srv?.teacherComment && srv?.teacherOverridePct == null
@@ -3413,6 +3423,7 @@ function hwSwitchTab(tab) {
   if (tab === 'sight') hwMountSightRunner();
   else if (tab === 'score') hwMountScoreRunner();
   else hwMountAudioRunner();
+  hwRenderTakes();
 }
 
 async function hwBoot() {
@@ -3490,10 +3501,10 @@ async function hwBoot() {
     $('#hw-teacher-drawer').hidden = !HW_STATE.teacherOpen;
     hwRenderHeaderChips();
     hwRenderTeacherOptions();
-    hwRenderTakes();
     if (HW_STATE.tab === 'sight') hwMountSightRunner();
     else if (HW_STATE.tab === 'score') hwMountScoreRunner();
     else hwMountAudioRunner();
+    hwRenderTakes();
   };
   $('#hw-teacher-toggle').onclick = toggleTeacher;
   $('#hw-teacher-close').onclick = toggleTeacher;

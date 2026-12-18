@@ -95,7 +95,8 @@
     }
     const data = insights.analyze(response.submissions || []);
     const groups = data.groups;
-    const music = insights.music(assignment, api);
+    const music = insights.music ? insights.music(assignment, api) :
+      { draw: pane => { pane.textContent = 'Music view unavailable. Use Breakdown to review measures.'; } };
     const first = data.findings[0] || data.strengths[0];
     let part = first?.part || '';
     let bar = first?.bar ?? groups.get('')?.keys().next().value;

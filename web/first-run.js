@@ -1,5 +1,5 @@
 /* First run: on a brand-new copy, ask what the teacher teaches and set up one matching class
-   (the sample for that program, or an empty class), then play the full tour once.
+   (the sample for that program, or an empty class), ready to edit.
    app.js calls FIRST_RUN.open() from openWhatsNewModal() on a fresh install.
    Closing the welcome card with × or Escape keeps the full four-class sample, as before. */
 (function () {
@@ -22,7 +22,7 @@
     m.innerHTML = `<div class="bug-card wn-card fr-card" role="dialog" aria-label="Welcome to Rehearsal">
       <div class="bug-head">
         <h3>Welcome to Rehearsal</h3>
-        <button class="bug-x" data-wn="close" title="Close" aria-label="Close">${IC('ico:close')}</button>
+        <button class="bug-x" data-wn="close" title="Keep all four sample classes" aria-label="Close and keep all four sample classes">${IC('ico:close')}</button>
       </div>
       <p class="fr-lead">What do you teach? We’ll set up a class you can try right away.</p>
       <div class="fr-progs" role="radiogroup" aria-label="What you teach">
@@ -37,7 +37,7 @@
         ? 'Classes are saved on this computer. Account backup is optional in Settings.'
         : window.HWSYNC?.active
           ? 'Your classes and settings are backed up to your account. Library files stay on this device.'
-          : 'Your classes and files stay in this browser.'} You can make changes later in Setup.</p>
+          : 'Your classes and files stay in this browser.'} Close this window to keep all four sample classes.</p>
     </div>`;
     const paint = () => {
       m.querySelectorAll('[data-fr-prog]').forEach(b => {
@@ -51,6 +51,7 @@
     const close = () => {
       document.removeEventListener('keydown', onKey, true);
       m.remove();
+      S.settings.tourDone = true;   // Help & Tutorials can still start the full tour.
       if (S.settings.seenWhatsNew !== WHATS_NEW.id) { S.settings.seenWhatsNew = WHATS_NEW.id; save(); }
     };
     const onKey = ev => {
@@ -89,10 +90,19 @@
     S.settings.lastPinned = cls.id;
     syncPinnedFromSettings();
     P.stageSel = {};
+    P.editMode = !sample;
+    P.firstEditClass = sample ? null : cls.id;
+    P.showPrivNotes = false;
     P.layoutKey = P.sideKey = P.stageKey = ''; WIN.sig = '';
     render();
     save();
-    setTimeout(() => startTour(null, true), 350);
+    const field = $(sample ? '#p-stage [data-board]' : '[data-ie-pubnotes]');
+    field?.focus({ preventScroll: true });
+    if (!sample) field?.scrollIntoView({ block: 'nearest' });
+    if (sample && field) {
+      document.getSelection().selectAllChildren(field);
+      toast('Type your own warm-up here. The full tour is in Manage → Help & Tutorials.', 6000);
+    }
   }
 
   window.FIRST_RUN = { open, PROGRAMS };   // PROGRAMS: also the choices in the Classroom Setup Guide

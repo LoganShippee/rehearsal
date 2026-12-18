@@ -12,11 +12,11 @@ export async function newPage(browser, viewport = { width: 1280, height: 800 }) 
   return { ctx, page, errors };
 }
 
-// Setup → Homework, signed in to Local Preview (?demo=1), whose made-up server shows the code on screen.
+// Manage → Homework, signed in to Local Preview (?demo=1), whose made-up server shows the code on screen.
 // Returns the #hw-teacher-root locator. Call after the page is open and dismissModals has run.
 export async function openTeacherHomework(page) {
-  const setup = page.getByRole('button', { name: 'Setup', exact: true });
-  if (await setup.count()) await setup.click();
+  const manage = page.getByRole('button', { name: 'Manage', exact: true });
+  if (await manage.count()) await manage.click();
   await page.locator('.e-top .tabs [data-action="tab"][data-tab="homework"]').click();
   const root = page.locator('#hw-teacher-root');
   await root.waitFor();

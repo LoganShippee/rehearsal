@@ -1335,7 +1335,7 @@ function updateClassBody(ctx, t) {
         if (k === 'image') sc.innerHTML = `<img class="res" src="${src}">`;
         else if (k === 'video') sc.innerHTML = `<video src="${src}" controls style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`;
         else if (k === 'audio') sc.innerHTML = `<div class="aud-host" data-aud-file="${res.fileId}"></div>`;
-        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in Setup → Classes.</div>`;
+        else if (k === 'missing') sc.innerHTML = `<div class="res-fallback">This file is missing. Re-add it in Manage → Classes.</div>`;
         else if (k === 'pdf') sc.innerHTML = `<div class="pdf-host" data-pdf-res="${res.id}"></div>`;
         else sc.innerHTML = `<iframe src="${src}"></iframe>`;
       } else if (nat) {
@@ -3177,6 +3177,7 @@ const A = {
     });
   },
   'edit-mode': () => {
+    P.firstEditClass = null;
     document.activeElement?.blur?.();
     P.editMode = !P.editMode; if (!P.editMode) { P.lookOpen = P.autoDrawer = P.showPrivNotes = false; renderLook(); renderAutoDrawer(); }
     P.sideKey = P.stageKey = ''; if ($('#p-title')) $('#p-title')._h = ''; renderDock();
@@ -3324,7 +3325,9 @@ const A = {
   'tpl-del': el => { const t = S.templates[el.dataset.k]; if (!confirm(`Delete the “${t.name}” bell schedule?`)) return; const idx = +el.dataset.k, prevWeekdays = { ...S.weekdays }, prevOverrides = { ...S.overrides };
     S.templates.splice(idx, 1); for (const d in S.weekdays) if (S.weekdays[d] === t.id) S.weekdays[d] = ''; for (const k in S.overrides) if (S.overrides[k] === t.id) delete S.overrides[k]; save(); renderEditor();
     undoToast(`Deleted “${t.name}”.`, () => { S.templates.splice(Math.min(idx, S.templates.length), 0, t); S.weekdays = prevWeekdays; S.overrides = prevOverrides; save(); renderEditor(); }); },
-  'per-add': el => { if (!S.classes.length) return toast('Add a class first.'); const t = S.templates[el.dataset.k]; const last = t.periods[t.periods.length - 1]; const start = last ? addMin(last.end, 5) : '08:00'; t.periods.push({ id: uid(), classId: S.classes[0]?.id || '', start, end: addMin(start, 50) }); save(); renderEditor(); },
+  'per-add': el => { if (!S.classes.length) return toast('Add a class first.'); const t = S.templates[el.dataset.k]; const last = t.periods[t.periods.length - 1]; const start = last ? addMin(last.end, 5) : '08:00'; t.periods.push({ id: uid(), classId: S.classes[0]?.id || '', start, end: addMin(start, 50) }); save(); renderEditor();
+    if (P.pinned) toast('To switch classes automatically, choose Resume schedule on the Present screen.', 5500);
+  },
   'per-del': el => { const ps = S.templates[el.dataset.k].periods, p = +el.dataset.p, [row] = ps.splice(p, 1); if (!row) return; save(); renderEditor(); undoToast('Period removed.', () => { ps.splice(Math.min(p, ps.length), 0, row); save(); renderEditor(); }); },
   'ov-add': () => { const d = new Date(); d.setDate(d.getDate() + 1); let k = dateKey(d); while (k in S.overrides) { d.setDate(d.getDate() + 1); k = dateKey(d); } S.overrides[k] = 'none'; save(); renderEditor(); },
   'ov-del': el => { const k = el.dataset.k, v = S.overrides[k]; delete S.overrides[k]; save(); renderEditor(); undoToast('Day override removed.', () => { S.overrides[k] = v; save(); renderEditor(); }); },
@@ -3638,7 +3641,7 @@ const TOUR_STEPS = [
   { sel: '[data-dock-id="window"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '7. Open Windows (＋ Open)', get body() { return `Click ＋ Open to launch floating windows for Files, ${SHOW_SCAN_FIX ? 'Scan & fix, ' : ''}YouTube, Calendar, Progress tracker, Solfège board, extra Text boxes${IS_NATIVE ? ', web pages, or live windows from another app.' : ', Rhythm Rush, and Solfege Rocket.'}`; } },
   { sel: '.win[data-win="__tour_win"]', fallback: '.win[data-win="__tour_win"] .win-bar', sampleWin: true, setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '8. Pin & Arrange Windows', body: 'Every floating window can be dragged and resized. Use Pin in its title bar to save it as a permanent class tab, or Tile and Maximize to arrange your screen.' },
   { sel: '#p-side .side-edit-btn', fallback: '#p-side', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '9. Edit Class & Customize Toolbar', body: 'Click Edit on the Agenda card to change the class name, agenda, announcements, and colors right on screen, or ＋ to add a step. Use ⋯ → Customize toolbar to show, hide, or reorder any button.' },
-  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '10. Setup, Online Homework & Help', body: 'Open Setup to manage your classes, bell schedules, Library files, Online Homework & Theory Worksheets, and backups — or click ? Help & Tutorials inside Setup anytime for step-by-step guides.' },
+  { sel: '[data-dock-id="edit"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '10. Manage, Online Homework & Help', body: 'Open Manage for your classes, bell schedules, Library files, Online Homework & Theory Worksheets, and backups — or click ? Help & Tutorials inside Manage anytime for step-by-step guides.' },
 ];
 function activeTourSteps() { return P.tourSteps || TOUR_STEPS; }
 function startTour(customSteps = null, force = false) {
@@ -4312,7 +4315,7 @@ function openWhatsNewModal(force = false) {
     <p class="wn-intro">${esc(isFirstRun ? (WHATS_NEW.welcomeIntro || WHATS_NEW.intro) : WHATS_NEW.intro)}</p>
     ${WHATS_NEW.featured?.length ? `<div class="wn-sec">${isFirstRun ? 'Start here' : 'Highlights'}</div><ul class="wn-list wn-featured">${WHATS_NEW.featured.map(rowHTML).join('')}</ul>` : ''}
     ${!isFirstRun && WHATS_NEW.more?.length ? `<div class="wn-sec">More features</div><ul class="wn-compact">${WHATS_NEW.more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    ${isFirstRun ? '' : `<p class="wn-more">Walkthroughs are in <b>Setup → Help &amp; Tutorials</b>.</p>
+    ${isFirstRun ? '' : `<p class="wn-more">Walkthroughs are in <b>Manage → Help &amp; Tutorials</b>.</p>
     <div class="wn-bug">
       <span class="wn-ic">${IC('ico:warn')}</span>
       <div>
@@ -4363,7 +4366,7 @@ function openWhatsNewModal(force = false) {
   });
 }
 
-// Help search inside Setup → Tutorials
+// Help search inside Manage → Tutorials
 document.addEventListener('input', e => {
   if (e.target.matches('[data-help-search]')) {
     P.helpSearch = e.target.value;

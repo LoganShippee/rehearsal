@@ -28,7 +28,7 @@ const DOCK_ITEMS = {
   tile: { icon: 'ico:tile', label: 'Tile', act: 'win-tile' },
   classpick: { icon: 'ico:pin', label: 'Class picker', special: 'classpick' },
   fullscreen: { icon: 'ico:fullscreen', label: 'Full screen', act: 'fullscreen', on: () => !IS_NATIVE && isWebFullscreen() },
-  edit: { icon: 'ico:edit', label: 'Setup', act: 'edit', locked: true },
+  edit: { icon: 'ico:logo', label: 'Manage', act: 'edit', locked: true },
   sep1: { sep: true, label: '— divider —' }, sep2: { sep: true, label: '— divider —' }, sep3: { sep: true, label: '— divider —' },
 };
 // Tools that ＋ Open always lists: on the bar or off, never repeated in ⋯ (unless they don't fit on the bar)
@@ -59,12 +59,16 @@ function dockCfg() {
   d.pos ||= { mode: 'header' };
   return d;
 }
-function dockIcon(id, it) { if (!iconOn('dock')) return ''; const v = icoCfg().dock?.[id] ?? it.icon; return v === '-' ? '' : IC(v); }
+// Manage shows the existing app icon in monochrome by default (via .dock-logo-mono); Customize can switch it to full color.
+const DOCK_LOGO_COLOUR = '<img class="ico dock-logo" src="icon-192.png" alt="" width="18" height="18">';
+const DOCK_LOGO_MONO = '<img class="ico dock-logo dock-logo-mono" src="icon-192.png" alt="" width="18" height="18">';
+function dockIconFor(id, it, v) { if (id !== 'edit') return IC(v); if (v === 'ico:logo' || v === 'ico:edit') return DOCK_LOGO_MONO; if (v === 'logo-colour') return DOCK_LOGO_COLOUR; return IC(v); }
+function dockIcon(id, it) { if (!iconOn('dock')) return ''; const v = icoCfg().dock?.[id] ?? it.icon; return v === '-' ? '' : dockIconFor(id, it, v); }
 function renderDock() {
   const d = $('#p-dock'); if (!d) return;
   const cfg = dockCfg();
   const btn = (id, it) => `<button data-dock-id="${id}" data-action="${it.act}" ${it.tool ? `data-tool="${it.tool}"` : ''} ${it.kind ? `data-kind="${it.kind}"` : ''}
-      class="${(it.tool ? !!P.tools[it.tool] : it.on?.()) ? 'on' : ''}" title="${esc(it.label)}">${dockIcon(id, it) ? `<span class="i">${dockIcon(id, it)}</span>` : ''}${cfg.labels || !dockIcon(id, it) ? it.label : ''}</button>`;
+      class="${(it.tool ? !!P.tools[it.tool] : it.on?.()) ? 'on' : ''}${id === 'edit' ? ' dock-manage' : ''}" title="${esc(it.label)}">${dockIcon(id, it) ? `<span class="i">${dockIcon(id, it)}</span>` : ''}${cfg.labels || !dockIcon(id, it) ? it.label : ''}</button>`;
   const parts = cfg.order.filter(id => !cfg.hidden.includes(id) && !cfg.menu.includes(id) && !(cfg.inOpen || []).includes(id) && DOCK_ITEMS[id]).map(id => {
     const it = DOCK_ITEMS[id];
     if (it.sep) return '<span class="sep"></span>';
@@ -88,7 +92,7 @@ function dockClassPick(id = 'classpick') {
       <option value="">Follow schedule</option>
       ${list.map(c => `<option value="${c.id}" ${P.pinned === c.id ? 'selected' : ''}>${esc(c.name)}${c.subtitle ? ' · ' + esc(c.subtitle) : ''}</option>`).join('')}</select>`;
 }
-/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯. */
+/** When the bar doesn't fit (small screens, iPad), tuck buttons from the end into the ⋯ menu. ＋ Open, Manage, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯. */
 function fitDock() {
   const d = $('#p-dock'); if (!d) return;
   P.dockOverflow = [];
@@ -102,7 +106,7 @@ function fitDock() {
     return !!(more && more.getBoundingClientRect().right > d.getBoundingClientRect().right + 1);
   };
   if (!over()) { if (P.tour != null) positionTour(); return; }
-  // ＋ Open, Setup, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯
+  // ＋ Open, Manage, and Class picker go last (Class picker very last) so teachers can always switch classes and reach ＋ Open / ⋯
   // Buttons that are switched on (Annotate…) go after inactive ones, so you can always switch them off
   const tuck = kids.filter(k => k.dataset.dockId && k.dataset.dockId !== 'edit' && k.dataset.dockId !== 'classpick' && k.dataset.dockId !== 'window').reverse();
   const items = [
@@ -134,7 +138,7 @@ function renderDockMore() {
   const row = id => { const it = DOCK_ITEMS[id];
     if (it.special === 'classpick') return `<div class="dm-row">${IC('ico:pin')} <span class="dm-lbl">Showing</span> ${dockClassPick('classpick-menu')}</div>`;
     const on = it.tool ? !!P.tools[it.tool] : it.on?.();
-    return `<button class="dm-item ${on ? 'on' : ''}" data-action="${it.act}" ${it.tool ? `data-tool="${it.tool}"` : ''} ${it.kind ? `data-kind="${it.kind}"` : ''}><span class="i">${IC(icoCfg().dock?.[id] && icoCfg().dock[id] !== '-' ? icoCfg().dock[id] : it.icon)}</span>${esc(it.label)}</button>`; };
+    return `<button class="dm-item ${on ? 'on' : ''}" data-action="${it.act}" ${it.tool ? `data-tool="${it.tool}"` : ''} ${it.kind ? `data-kind="${it.kind}"` : ''}><span class="i">${dockIconFor(id, it, icoCfg().dock?.[id] && icoCfg().dock[id] !== '-' ? icoCfg().dock[id] : it.icon)}</span>${esc(it.label)}</button>`; };
   const groups = [['tools', over.length ? "Didn't fit on the bar" : 'More tools'], ['screen', 'Screen'], ['cls', 'This class'], ['setup', '']]
     .map(([g, title]) => [title, ids.filter(id => (DOCK_GROUP[id] || 'tools') === g)]).filter(([, list]) => list.length);
   m.innerHTML = groups.map(([title, list]) => `${title ? `<div class="dm-head">${title}</div>` : ''}${list.map(row).join('')}`).join('<div class="dm-sep"></div>')
@@ -254,12 +258,13 @@ function renderDockCustom() {
       <span class="dc-seg" role="group" aria-label="Where ${esc(it.label)} goes">${opts.map(([v, l]) => `<button type="button" data-dock-place="${id}" data-v="${v}" aria-pressed="${place === v}" ${v === 'open' ? 'title="Show in ＋ Open menu"' : ''}>${l}</button>`).join('')}</span></div>`; }).join('')}</div>
     <div class="dc-look">
       ${dcSeg('Size', 'size', [['s', 'S'], ['m', 'M'], ['l', 'L']], cfg.size || 'm')}
-      ${dcSeg('Colour', 'color', [['dark', 'Dark'], ['light', 'Light'], ['class', 'Class']], cfg.color || 'light')}
+      ${dcSeg('Color', 'color', [['dark', 'Dark'], ['light', 'Light'], ['class', 'Class']], cfg.color || 'light')}
       ${dcSeg('Shrink when idle', 'hide', (() => { const cur = Number(S.settings.hideDockAfter ?? 0), o = [[0, 'Never'], [3, '3 s'], [10, '10 s'], [30, '30 s']]; if (!o.some(([v]) => v === cur)) o.push([cur, `${cur} s`]); return o.sort((a, b) => a[0] - b[0]); })(), Number(S.settings.hideDockAfter ?? 0))}
       <div class="dc-lrow"><span>See-through</span><input type="range" min="25" max="100" step="5" data-dock-opt="alpha" value="${cfg.alpha ?? 90}"></div>
       <label class="dc-lrow"><span>Labels under icons</span><input type="checkbox" class="dc-sw" role="switch" data-dock-labels ${cfg.labels ? 'checked' : ''}></label>
       <label class="dc-lrow"><span>Icons</span><input type="checkbox" class="dc-sw" role="switch" data-dock-emoji ${iconOn('dock') ? 'checked' : ''}></label>
       <div class="dc-lrow"><span>Icon for each button</span><button data-action="icons-open">${IC('ico:icons')} Icons…</button></div>
+      ${dcSeg('Manage logo', 'logo', [['ico:logo', 'Mono'], ['logo-colour', 'Color'], ['-', 'None']], icoCfg().dock?.edit === 'ico:edit' ? 'ico:logo' : (icoCfg().dock?.edit ?? 'ico:logo'))}
       <div class="dc-lrow"><span>Position</span><span class="dc-seg" role="group" aria-label="Toolbar position">${(() => { const dp = cfg.pos || { mode: 'header' }; const spot = dp.mode === 'header' ? 'top' : dp.vertical ? ((dp.x ?? 0.5) < 0.5 ? 'left' : 'right') : ((dp.y ?? 0.5) < 0.5 ? 'top' : 'bottom'); return [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']].map(([v, l]) => `<button type="button" data-action="dock-spot" data-spot="${v}" aria-pressed="${spot === v}">${l}</button>`).join(''); })()}</span></div>
     </div>
     <div class="dc-btns"><button data-action="dock-reset">Reset toolbar</button></div>`;
@@ -293,6 +298,7 @@ function renderDockCustom() {
       if (v === 'off') hid.add(id); if (v === 'open') inOp.add(id);
       cfg.hidden = [...hid]; cfg.menu = []; cfg.inOpen = [...inOp];
     } else if (b.dataset.dcOpt === 'hide') S.settings.hideDockAfter = Number(b.dataset.v);
+    else if (b.dataset.dcOpt === 'logo') { const g = (icoCfg().dock ||= {}); if (b.dataset.v === 'ico:logo') delete g.edit; else g.edit = b.dataset.v; }   // Mono = the default, so nothing stored
     else cfg[b.dataset.dcOpt] = b.dataset.v;
     const keep = panel.querySelector('.dc-list')?.scrollTop || 0, keepP = panel.scrollTop;
     save(); renderDock(); renderDockCustom();

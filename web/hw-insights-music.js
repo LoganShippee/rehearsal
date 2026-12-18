@@ -17,7 +17,10 @@
 
   function sightMusic(sheet, assignment, line) {
     const state = JSON.parse(JSON.stringify(assignment.config.srState));
-    const view = state.mode === 'build' ? srBuildToView(state) : state;
+    let view = state;
+    if (state.mode === 'build' && typeof srBuildToView === 'function') {
+      try { view = srBuildToView(state); } catch { }
+    }
     const exercise = view.ex[view.mode];
     if (Array.isArray(exercise)) view.ex[view.mode] = { rhythm: exercise };
     if (line >= 0 && exercise.parts?.[line]) {
@@ -25,9 +28,10 @@
       view.ex[view.mode] = { ...exercise, ...chosen, parts: undefined };
       view[view.mode].clef = chosen.clef || view[view.mode].clef;
     }
-    view[view.mode].measureNums = true;
+    if (view[view.mode]) view[view.mode].measureNums = true;
     const timeline = srDraw(sheet, view);
     const svg = sheet.querySelector('svg');
+    if (!svg || !timeline?.geo?.measures) return [];
     const scale = svg.clientWidth / timeline.geo.W;
     return timeline.geo.measures.map((box, index) => ({
       bar: index + 1, left: svg.offsetLeft || (sheet.clientWidth - svg.clientWidth) / 2,
@@ -100,11 +104,24 @@
         mark.setAttribute('aria-label', title);
       });
     };
-    if (parts.length > 1) controls.append(choices('Results', parts.map(name => name || 'Whole class'), parts.indexOf(part), index => {
-      part = parts[index];
-      paint();
-      select(part, selected);
-    }));
+    let resultsPicker = null, showPicker = null;
+    const lineFor = name => name ? lines.findIndex(lineName => lineName.toLowerCase() === name.toLowerCase()) : -1;
+    if (parts.length > 1) {
+      const field = choices('Results', parts.map(name => name || 'Whole class'), parts.indexOf(part), async index => {
+        part = parts[index];
+        const match = lineFor(part);
+        const nextLine = match < 0 ? -1 : match;
+        if (nextLine !== line) {
+          line = nextLine;
+          if (showPicker) showPicker.selectedIndex = line + 1;
+          try { await drawLine(); }
+          catch { sheet.textContent = 'Unable to draw this part. Choose Full score.'; }
+        } else paint();
+        select(part, selected);
+      });
+      resultsPicker = field.querySelector('select');
+      controls.append(field);
+    }
     async function drawLine() {
       const canvas = document.createElement('div');
       sheet.replaceChildren(canvas);
@@ -115,7 +132,7 @@
         const mark = document.createElement('button');
         mark.type = 'button';
         mark.dataset.bar = box.bar;
-        mark.onclick = () => { selected = box.bar; };
+        mark.onclick = () => { selected = box.bar; select(part, box.bar); };
         Object.assign(mark.style, {
           left: (box.left || 0) + box.x + 'px', top: box.y + 'px',
           width: box.width + 'px', height: box.height + 'px',
@@ -131,11 +148,21 @@
         paper.scrollLeft = active.offsetLeft - paper.clientWidth / 3;
       }
     }
-    if (lines.length > 1) controls.append(choices('Show', ['Full score', ...lines], line + 1, async index => {
-      line = index - 1;
-      try { await drawLine(); }
-      catch { sheet.textContent = 'Unable to draw this part. Choose Full score.'; }
-    }));
+    if (lines.length > 1) {
+      const field = choices('Show', ['Full score', ...lines], line + 1, async index => {
+        line = index - 1;
+        const match = line >= 0 ? parts.findIndex(name => name && name.toLowerCase() === lines[line].toLowerCase()) : -1;
+        if (match >= 0 && parts[match] !== part) {
+          part = parts[match];
+          if (resultsPicker) resultsPicker.selectedIndex = match;
+        }
+        try { await drawLine(); }
+        catch { sheet.textContent = 'Unable to draw this part. Choose Full score.'; }
+        select(part, selected);
+      });
+      showPicker = field.querySelector('select');
+      controls.append(field);
+    }
     await drawLine();
   }
 

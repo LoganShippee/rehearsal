@@ -420,15 +420,17 @@ body.hw-page .small {
   color: #1e3a8a;
 }
 
-/* Latest take: player + quiet reminder on their own line inside the status box.
-   Text inherits the box color so it stays readable (the box is light in dark mode too). */
+#hw-takes-card > summary { cursor: pointer; padding: 14px 18px; font-weight: 600; }
+#hw-takes-card > summary span { font-weight: 400; }
+#hw-latest-banner { scroll-margin-block: 12px; }
+.hw-take-feedback { flex-basis: 100%; }
+.hw-take-feedback p { margin: 0; }
 .hw-latest-take {
   flex-basis: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.hw-latest-note { font-size: 13px; }
 
 .hw-pill.submitted {
   background: #15803d;

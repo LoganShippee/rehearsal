@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="styles.css?v=12">
 <link rel="stylesheet" href="notation-ui.css">
 <link rel="stylesheet" href="curriculum.css">
-<link rel="stylesheet" href="hw.css?v=19">
+<link rel="stylesheet" href="hw.css?v=21">
 <link rel="stylesheet" href="hw-leaderboard.css">
 <link rel="stylesheet" href="hw-join.css">
 <link rel="stylesheet" href="ws.css">
@@ -81,7 +81,7 @@
           </form>
           <div class="hw-auth-links">
             <button type="button" class="hw-code-toggle" id="hw-code-toggle" aria-expanded="false" aria-controls="hw-code-form">I have a student code</button>
-            <button type="button" class="hw-code-toggle" id="hw-practice-btn">Just practice</button>
+            <button type="button" class="hw-code-toggle" id="hw-practice-btn">Just practice <span class="small">· Homework won’t appear here</span></button>
           </div>
         </div>
 
@@ -136,17 +136,11 @@
       <section id="hw-runner-body" class="hw-student-view"></section>
 
       <!-- Offline-Safe Saved Takes Queue (for this assignment) -->
-      <section class="hw-card" id="hw-takes-card">
-        <div class="hw-card-head">
-          <div>
-            <h2>My takes <span class="muted small" id="hw-takes-count"></span></h2>
-          </div>
-          <div class="hw-controls">
-            <button class="hw-btn" id="hw-clear-takes">Clear my takes</button>
-          </div>
-        </div>
+      <details class="hw-card" id="hw-takes-card">
+        <summary>My takes <span class="muted small" id="hw-takes-count"></span></summary>
+        <button class="hw-btn" id="hw-clear-takes" hidden>Clear my takes</button>
         <div class="hw-takes-list" id="hw-takes-list"></div>
-      </section>
+      </details>
     </section>
 
     <!-- 4. Theory worksheet (opened from the list; filled in by hw-worksheets-student.js) -->
@@ -204,7 +198,7 @@
   <script src="band-fingerings.js"></script>
   <script src="perc-lessons.js"></script>
   <script src="curriculum.js"></script>
-  <script src="hw-student.js?v=26"></script>
+  <script src="hw-student.js?v=27"></script>
   <script src="hw-practice-goal.js?v=1"></script>
   <script src="ws-format.js"></script>
   <script src="notation-glyphs.js"></script>

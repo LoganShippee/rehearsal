@@ -39,6 +39,7 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   await root.locator('[data-hwt="create-class"]').click();
   await root.locator('.hwt-start').waitFor({ timeout: 5000 });
   assert.match(await startHead(root), /1 of 4 done/, 'Making a class should tick step 1');
+  assert.equal(await root.locator('.hwt-ready').count(), 0, 'Only one checklist at a time');
 
   // Its "Add students" button goes to the add-student box.
   await root.locator('.hwt-start [data-hwt="start-add-students"]').click();
@@ -46,6 +47,13 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   await root.locator('[data-hwt-input="stu-name"]').fill('Riley Testpupil');
   await root.locator('[data-hwt="add-single-student"]').click();
   await page.waitForFunction(() => /2 of 4 done/.test(document.querySelector('.hwt-start')?.innerText || ''), null, { timeout: 5000 });
+  await root.locator('[data-hwd-summary]').getByText(/Approve new devices/).waitFor({ timeout: 5000 });
+  await root.locator('.hwt-start [data-hwt="project-big"]').click();
+  const projected = await page.locator('#hw-project-modal').innerText();
+  assert.match(projected, /choose your name/);
+  assert.match(projected, /I have a student code/);
+  assert.doesNotMatch(projected, /Riley|Devices waiting|Approve|\?code=/);
+  await page.locator('#hw-project-modal [data-hwt="project-close"]').first().click();
 
   // Assign a starter worksheet from the checklist's own button (Local Preview can do this now).
   await root.locator('.hwt-start [data-hwt="open-assign-picker"]').click();
@@ -116,6 +124,21 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await page.goto(`${baseUrl}/?demo=1`, { waitUntil: 'domcontentloaded' });
   await dismissModals(page);
   const root = await openTeacherHomework(page);
+
+  // A class link skips typing. Approve one new device in another tab on this browser.
+  const join = await ctx.newPage();
+  await join.goto(`${baseUrl}/hw.html?demo=1&code=K7M-4P2`, { waitUntil: 'domcontentloaded' });
+  await join.locator('.hw-join-name').first().waitFor({ timeout: 5000 });
+  assert.match(await join.locator('#hw-practice-btn').innerText(), /Homework won’t appear/);
+  await join.locator('.hw-join-name').first().click();
+  await join.locator('.hw-join-wait').waitFor({ timeout: 5000 });
+  await page.bringToFront();
+  await root.locator('.hwt-subtab[data-subtab="setup"]').click();
+  await root.locator('[data-hwd-act="approve"]').first().click({ timeout: 5000 });
+  await join.bringToFront();
+  await join.locator('.hw-next-btn').waitFor({ timeout: 10000 });
+  await join.close();
+  await page.bringToFront();
 
   // The Assignments tab opens on the assignment list (the whole-class grid is the Gradebook tab).
   await root.locator('.hwt-subtab[data-subtab="assignments"]').click();

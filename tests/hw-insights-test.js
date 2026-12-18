@@ -1,6 +1,7 @@
 const window = {};
 load('web/hw-insights.js');
-const { analyze, report } = window.HWT_INSIGHTS;
+load('web/hw-insights-view.js');
+const { analyze, report, shade } = window.HWT_INSIGHTS;
 function check(value, message) {
   if (!value) throw new Error(message);
 }
@@ -48,4 +49,7 @@ const tap = take('8', 'missed');
 Object.assign(tap.resultsJson, { inputMode: 'tap', rmsPeak: 0, heard: 0 });
 check(analyze([tap]).used === 1, 'Tapping needs no microphone');
 check(report(analyze([]), String).includes('No students'), 'No submissions');
+check(!shade(null) && !shade({ total: 2, affected: 2 }), 'Shading needs three tries');
+check(!shade({ total: 10, affected: 1 }) && shade({ total: 10, affected: 2 }) === 'watch', 'Watch shading from 20%');
+check(shade({ total: 10, affected: 6 }) === 'high', 'High shading from 60%');
 print('Homework Insights passed');

@@ -44,7 +44,47 @@ async function drawStroke(page, x, y) {
   await page.waitForTimeout(150);
 }
 
+async function checkWelcome(browser, baseUrl) {
+  for (const choice of ['empty', 'sample', 'close']) {
+    const { ctx, page, errors } = await newPage(browser, { width: 900, height: 700 });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator(`[data-fr-prog="${choice === 'empty' ? 3 : 1}"]`).click();
+    if (choice === 'close') await page.keyboard.press('Escape');
+    else {
+      await page.locator(`[data-wn="${choice}"]`).click();
+      const field = choice === 'empty' ? '[data-ie-pubnotes]' : '#p-stage [data-board]';
+      assert.ok(await page.locator(field).evaluate(el => document.activeElement === el));
+      if (choice === 'empty') {
+        assert.equal(await page.locator('[data-ie-notes]').count(), 0);
+        for (const sel of ['.ie-done', '[data-action="ag-add"]', field]) {
+          assert.ok(await page.locator(sel).evaluate(el => {
+            const r = el.getBoundingClientRect(), side = el.closest('#p-side').getBoundingClientRect();
+            return r.top >= side.top - 1 && r.bottom <= side.bottom + 1;
+          }), `${sel} should be visible in the first editor`);
+        }
+      }
+      await page.keyboard.type('First rehearsal prompt');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(700); // public notes save after the teacher stops typing
+      if (choice === 'empty') await page.locator('.ie-done').click();
+      assert.equal(await page.locator('[data-action="tour-skip"]').count(), 0);
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#p-title').waitFor();
+    await page.waitForTimeout(850); // cover the delayed welcome and tour
+    assert.equal(await page.locator('#wn-modal, [data-action="tour-skip"]').count(), 0);
+    if (choice === 'close') assert.equal(await page.evaluate(() => S.classes.length), 4);
+    else {
+      assert.match(await page.locator('#p-title').innerText(), choice === 'sample' ? /Band/ : /General Music/);
+      assert.match(await page.locator('#p-body').innerText(), /First rehearsal prompt/);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+}
+
 export async function runFlow5OpenMenuSweep(browser, baseUrl) {
+  await checkWelcome(browser, baseUrl);
   console.log('Flow 5: Every ＋ Open menu item opens without errors…');
   const { ctx, page, errors } = await newPage(browser);
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });

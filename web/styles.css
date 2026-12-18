@@ -1872,6 +1872,19 @@ canvas.rec-pwave { height: 84px; cursor: pointer; touch-action: none; }
 .p-dock.dock-sm button .i .ico { width: 14px; height: 14px; }
 .p-dock.dock-lg button .i { height: 26px; }
 .p-dock.dock-lg button .i .ico { width: 26px; height: 26px; }
+/* Manage: logo on the left, word after it — bigger logo/word than the other buttons, same font (bold), but short
+   enough to fit inside the existing bar height, so the container itself doesn't grow. */
+.p-dock button.dock-manage { flex-direction: row; gap: 7px; padding-left: 12px; padding-right: 12px; font-size: 13px; font-weight: 700; }
+.p-dock button.dock-manage .i { height: 28px; font-size: 28px; }
+.p-dock button.dock-manage .i .ico { width: 28px; height: 28px; }
+.p-dock button.dock-manage .i .dock-logo { border-radius: 6px; }
+.dock-logo-mono { filter: grayscale(1); }
+.p-dock.dock-sm button.dock-manage { padding-left: 10px; padding-right: 10px; font-size: 12px; }
+.p-dock.dock-sm button.dock-manage .i { height: 22px; font-size: 22px; }
+.p-dock.dock-sm button.dock-manage .i .ico { width: 22px; height: 22px; }
+.p-dock.dock-lg button.dock-manage { padding-left: 14px; padding-right: 14px; font-size: 15px; }
+.p-dock.dock-lg button.dock-manage .i { height: 34px; font-size: 34px; }
+.p-dock.dock-lg button.dock-manage .i .ico { width: 34px; height: 34px; }
 .p-dock .dock-grip { color: rgba(255,255,255,.72); }
 
 /* 1. Signal banner sits clearly below header & above windows, without covering tool popovers/menus */

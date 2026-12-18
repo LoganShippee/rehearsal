@@ -606,8 +606,7 @@
   position: fixed;
   inset: 0;
   z-index: 140;
-  background: rgba(10, 14, 24, 0.86);
-  backdrop-filter: blur(6px);
+  background: #0b1220;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -615,6 +614,9 @@
 }
 
 .hwt-project-card {
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   background: #0b1220;
   color: #f8fafc;
   border: 2px solid #3b82f6;
@@ -630,6 +632,10 @@
   gap: 18px;
 }
 
+.hwt-project-steps { font-size: clamp(17px, 2vw, 23px); line-height: 1.4; }
+.hwt-project-steps div { margin-top: 10px; }
+.hwt-start-join { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--e-line); }
+.hwt-start-join [data-hwd-summary] { margin-top: 6px; }
 .hwt-project-card .muted {
   color: #94a3b8;
 }

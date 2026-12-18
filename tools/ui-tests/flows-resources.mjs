@@ -1,14 +1,14 @@
-// Setup → Resources (web/resources.js): the printable charts and sheets. Run from smoke.mjs.
+// Manage → Resources (web/resources.js): the printable charts and sheets. Run from smoke.mjs.
 import assert from 'node:assert/strict';
 import { newPage, dismissModals } from './helpers.mjs';
 
 export async function runFlow11Resources(browser, baseUrl) {
-  console.log('Flow 11: Setup → Resources opens sheets and band charts, and cleans up after itself…');
+  console.log('Flow 11: Manage → Resources opens sheets and band charts, and cleans up after itself…');
   const { ctx, page, errors } = await newPage(browser);
   await page.goto(`${baseUrl}/index.html`, { waitUntil: 'networkidle' });
   await dismissModals(page);
-  const setup = page.getByRole('button', { name: 'Setup', exact: true });
-  if (await setup.count()) await setup.click();
+  const manage = page.getByRole('button', { name: 'Manage', exact: true });
+  if (await manage.count()) await manage.click();
   await page.locator('.e-top .tabs [data-action="tab"][data-tab="resources"]').click();
 
   // Band: one fingering chart card per Band Scales instrument, each with a drawing.

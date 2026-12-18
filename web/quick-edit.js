@@ -15,20 +15,23 @@ function ieSide(ctx, step, evs) {
       <button class="ag-x" data-action="ag-del" data-i="${i}" title="Remove step" aria-label="Remove step">${IC('ico:close')}</button></div></li>`).join('')}</ol>
     <button class="ie-add" data-action="ag-add">${IC('ico:plus')} Add step</button>`;
   const todays = evs.map(e => `<li>${esc(eventLabel(e))}${e.time ? ` <span style="opacity:.7">${fmtHM(e.time)}</span>` : ''} <span class="ev-where">${e.classes?.length ? '· this class' : '· all classes'}</span><button class="ag-x" data-action="ie-ev-del" data-id="${e.id}" title="Remove">${IC('ico:close')}</button></li>`).join('');
+  const notes = `<div class="p-card"><h4>${IC('ico:notes')} Notes on screen <span style="opacity:.6;text-transform:none;letter-spacing:0">(students see these)</span></h4>
+      <textarea class="ie-notes" data-ie-pubnotes rows="3" placeholder="Reminders for students: bring your folder, concert dress, …">${esc((cls.screenNotes || {})[today] || (cls.screenNotes || {})._sticky || '')}</textarea>
+      <label class="chk small" style="margin-top:6px"><input type="checkbox" data-action-change="ie-sticky-note" ${cls.screenNotes?._sticky != null ? 'checked' : ''}> Keep showing until cleared (don't hide tomorrow)</label></div>`;
+  const firstEdit = P.firstEditClass === cls.id;
   return `
-    <div class="p-card ie-card"><h4><span class="ie-title">Editing ${esc(cls.name)}</span><button class="ie-done" data-action="edit-mode">Done</button></h4>
+    <div class="p-card ie-card${firstEdit ? ' ie-first-edit' : ''}"><h4><span class="ie-title">Editing ${esc(cls.name)}</span><button class="ie-done" data-action="edit-mode">Done</button></h4>
       <div class="ie-btns"><button data-action="look-open">Look &amp; background</button><button data-action="auto-open">Automations</button><button data-action="clip-open">Copy / paste</button><button data-action="icons-open">Icons</button><button data-action="side-cfg">Side widgets</button><button data-action="agenda-big" title="Pin the agenda as a tab on the main screen">Pin agenda</button>${ctx.cls.hideWarmup ? `<button data-action="warmup-show">Show Text tab</button>` : ''}</div>
       <div class="ie-tip">Click any text to change it.</div></div>
     <div class="p-card"><h4>Agenda <span class="mini-btns"><button data-action="agenda-prev" title="Previous step" aria-label="Previous step">${IC('ico:chevleft')}</button><button data-action="agenda-next" title="Next step" aria-label="Next step">${IC('ico:chevright')}</button></span></h4>${agenda}</div>
+    ${firstEdit ? notes : ''}
     <div class="p-card"><h4>Today</h4><ul class="ev-list">${todays || '<li style="opacity:.6">Nothing today.</li>'}</ul>
       <div class="ie-ev"><select data-ie-evkind><option value="announcement">Announcement</option><option value="birthday">Birthday</option><option value="event">Event</option></select>
         <input data-ie-evtext placeholder="Announcement or name…"><input type="time" data-ie-evtime title="Pop up at (optional)">
         <select data-ie-evwho title="Which classes see it"><option value="this">This class</option><option value="all">All classes</option></select>
         ${repeatSel({}, 'data-ie-evrep')}
         <button data-action="ie-ev-add">Add</button></div></div>
-    <div class="p-card"><h4>${IC('ico:notes')} Notes on screen <span style="opacity:.6;text-transform:none;letter-spacing:0">(students see these)</span></h4>
-      <textarea class="ie-notes" data-ie-pubnotes rows="3" placeholder="Reminders for students: bring your folder, concert dress, …">${esc((cls.screenNotes || {})[today] || (cls.screenNotes || {})._sticky || '')}</textarea>
-      <label class="chk small" style="margin-top:6px"><input type="checkbox" data-action-change="ie-sticky-note" ${cls.screenNotes?._sticky != null ? 'checked' : ''}> Keep showing until cleared (don't hide tomorrow)</label></div>
+    ${firstEdit ? '' : notes}
     <div class="p-card"><h4>${IC('ico:notes')} Private teacher notes <span class="mini-btns"><button type="button" data-action="ie-priv-toggle">${P.showPrivNotes ? 'Hide' : 'Show'}</button></span></h4>
       ${P.showPrivNotes
         ? `<textarea class="ie-notes" data-ie-notes rows="5" placeholder="What you covered, reminders for next time…">${esc(cls.notes[today] || '')}</textarea>`

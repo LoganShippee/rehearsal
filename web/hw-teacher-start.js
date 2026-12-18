@@ -20,7 +20,7 @@
     return [
       { done: classes.length > 0, title: 'Make a class' },
       { done: sum('studentCount') > 0, title: 'Add your students',
-        hint: 'Type or paste your roster to print sign-in codes, or share the class code so students join with Google.', btn: ['start-add-students', 'Add students'] },
+        hint: 'Type or paste your roster so students can choose their names.' + (S.capabilities?.googleSignInEnabled ? ' They can also join with Google.' : ''), btn: ['start-add-students', 'Add students'] },
       { done: sum('assignmentCount') + sum('worksheetCount') + worksheets.length > 0, title: 'Assign homework',
         hint: 'Sight reading, a score to sing or play, a recording, or a theory worksheet.', btn: ['open-assign-picker', '+ Assign Homework'] },
       { done: turnedIn > 0, title: 'Get the first homework turned in',
@@ -51,6 +51,13 @@
           ${s === next ? `<button type="button" class="btn small primary" data-hwt="${s.btn[0]}" ${(!c.writable && s.btn[0] !== 'copy-portal-link') || (needsClass(s.btn[0]) && !S.selectedClassId) ? 'disabled' : ''}>${e(s.btn[1])}</button>` : ''}
         </li>`).join('')}
       </ol>
+      ${c.cls?.studentCount > 0 && !c.cls.archivedAt ? `<div class="hwt-start-join">
+        <div class="row">
+          <button type="button" class="btn small" data-hwt="project-big">Show Class Code</button>
+          <span class="small grow">Students choose their name or use a printed Student Code.${S.capabilities?.googleSignInEnabled ? ' Google sign-in is also available.' : ''}</span>
+        </div>
+        <div data-hwd-summary="${e(c.cls.id)}" aria-live="polite"></div>
+      </div>` : ''}
     </div>`;
   }
 

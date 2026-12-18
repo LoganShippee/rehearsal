@@ -570,7 +570,10 @@
   function closeProjectModal() {
     S_STATE.projectModal.open = false;
     const el = document.getElementById('hw-project-modal');
-    if (el) el.remove();
+    if (el) {
+      el.remove();
+      document.dispatchEvent(new Event('hwt-project-closed'));
+    }
   }
 
   function openProjectModal(cls) {
@@ -580,6 +583,9 @@
       open: true,
       className: cls.name,
       joinCode: formatCodeDisplay(cls.joinCode),
+      portalHome: api.getStudentPortalUrl(),
+      hasRoster: Number(cls.studentCount) > 0,
+      google: !!S_STATE.capabilities?.googleSignInEnabled,
       portalUrl: api.getStudentPortalUrl(cls.joinCode),
     };
     renderProjectModal();
@@ -651,7 +657,8 @@
     S_STATE.subModal.assignment = res.assignment || null;
     S_STATE.subModal.attempts = stuSubs;
     const defaultIdx = pickCountedAttemptIndex(stuSubs, res.assignment?.gradePolicy || 'best');
-    await selectAttemptInModal(defaultIdx);
+    const requested = opts.attemptId ? stuSubs.findIndex(sub => sub.id === opts.attemptId) : -1;
+    await selectAttemptInModal(requested >= 0 ? requested : defaultIdx);
   }
 
   function pickCountedAttemptIndex(attempts, policy) {
@@ -984,6 +991,7 @@
     const offline = isOffline();
     const cls = getSelectedClass();
     const codeAlert = cls && S_STATE.generatedCodes && S_STATE.generatedCodes.classId === cls.id ? S_STATE.generatedCodes : null;
+    const start = window.HWT_START?.cardHTML({ S_STATE, cls, escHtml, writable: canWrite() }) || '';
 
     return `
       <div class="hwt-header">
@@ -1008,20 +1016,20 @@
       </div>
 
       ${renderBannersHTML(plan, offline)}
-      ${window.HWT_START ? window.HWT_START.cardHTML({ S_STATE, escHtml, writable: canWrite() }) : ''}
+      ${start}
       ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
       ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${escHtml(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
 
       ${window.HWT_NAV.tabsHTML(S_STATE.subTab)}
       ${window.HWT_NAV.viewSwitchHTML(S_STATE.subTab)}
 
-      ${renderActiveSubTabHTML()}
+      ${renderActiveSubTabHTML(!!start)}
       ${renderSidePanelHTML()}
     `;
   }
 
   // The Class settings page: first-day steps and the class list, then join and sign-in rules, with archive and delete last.
-  function renderClassSetupHTML() {
+  function renderClassSetupHTML(starting) {
     const cls = getSelectedClass();
     if (!cls) return renderClassesSubTabHTML();
     const api = API();
@@ -1036,7 +1044,7 @@
         <div class="hwt-split">
           <aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>
           <div class="hwt-main">
-            ${window.HWT_NAV.checklistHTML({ escHtml, studentCount: Number(cls.studentCount || 0), joinCode: joinCodeFmt })}
+            ${starting ? '' : window.HWT_NAV.checklistHTML({ escHtml, studentCount: Number(cls.studentCount || 0), joinCode: joinCodeFmt })}
             <h2 class="hwt-sect" id="hwt-join-card">Joining and sign-in</h2>
             <div class="card">
               <div class="hwt-joincode-card">
@@ -1173,7 +1181,7 @@
     }
   }
 
-  function renderActiveSubTabHTML() {
+  function renderActiveSubTabHTML(starting) {
     switch (S_STATE.subTab) {
       case 'assignments': return renderAssignmentsSubTabHTML();
       case 'worksheets': return renderWorksheetsSubTabHTML();
@@ -1182,7 +1190,7 @@
         escHtml, typeLabel, formatDateTimeShort,
       });
       case 'students': return renderClassesSubTabHTML();
-      case 'setup': return renderClassSetupHTML();
+      case 'setup': return renderClassSetupHTML(starting);
       case 'gradebook': return renderGradebookSubTabHTML();
       case 'activity': return renderActivitySubTabHTML();
       case 'board': return window.HW_BOARD ? window.HW_BOARD.teacherHTML(boardCtx()) : '';
@@ -2153,9 +2161,13 @@
         <div class="hwt-project-card" role="dialog" aria-modal="true" aria-label="Class Join Code" style="position:relative">
           <button type="button" class="iconbtn" data-hwt="project-close" title="Close" aria-label="Close" style="position:absolute;top:14px;right:14px">✕</button>
           <div class="small muted" style="font-size:16px;font-weight:600">${escHtml(pm.className)}</div>
-          <div style="font-size:15px;opacity:0.9">Go to the Student Portal and enter this Class Code:</div>
+          <div class="hwt-project-url">${escHtml(pm.portalHome)}</div>
           <div class="hwt-project-code">${escHtml(pm.joinCode)}</div>
-          <div class="hwt-project-url">${escHtml(pm.portalUrl)}</div>
+          <div class="hwt-project-steps">Enter the Class Code${pm.hasRoster ? ', then choose your name' : ''}. If you opened the class link, skip the code.
+            ${pm.hasRoster ? 'Keep the page open if asked to wait.' : ''}
+            ${pm.hasRoster ? '<div>Have a slip? Choose “I have a student code” and enter your Student Code.</div>' : ''}
+            ${pm.google ? '<div>You can also choose “Sign in with Google.”</div>' : ''}
+          </div>
           <div class="row" style="margin-top:6px">
             <button type="button" class="btn" data-hwt="project-copy-code">Copy code</button>
             <button type="button" class="btn" data-hwt="project-copy-url">Copy student link</button>
@@ -2721,7 +2733,7 @@
     const portalUrl = api.getStudentPortalUrl(codeAlert.joinCode);
 
     const slipsHtml = `
-      <p class="meta">Cut along the dashed lines and hand one slip to each student. Students open the Student Portal link and enter both the Class Code and their Student Code.</p>
+      <p class="meta">Cut along the dashed lines and give each student their own slip. Keep Student Codes private.</p>
       <div class="hwt-code-sheet">
         ${codeAlert.items.map(it => `
           <div class="hwt-code-slip">
@@ -2731,10 +2743,11 @@
             </div>
             <div class="hwt-slip-name">${escHtml(it.displayName)}</div>
             <div class="hwt-slip-codes">
-              <span>Class: <span class="hwt-slip-code">${escHtml(joinFmt)}</span></span>
-              <span>Code: <span class="hwt-slip-code">${escHtml(formatCodeDisplay(it.code))}</span></span>
+              <span>Class Code <span class="hwt-slip-code">${escHtml(joinFmt)}</span></span>
+              <span>Student Code <span class="hwt-slip-code">${escHtml(formatCodeDisplay(it.code))}</span></span>
             </div>
             <div class="hwt-slip-url">${escHtml(portalUrl)}</div>
+            <div>Open this link. If asked, enter the Class Code first. Choose “I have a student code” and enter your private Student Code.</div>
           </div>
         `).join('')}
       </div>
@@ -3612,6 +3625,10 @@
       }
 
       // ----- Assignments actions
+      case 'insights':
+        await window.HWT_INSIGHTS.open(btn, api, escHtml, S_STATE.assignments.find(item => item.id === btn.dataset.id),
+          take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }));
+        break;
       case 'asgn-select':
         S_STATE.asgnSel = btn.dataset.id || '';
         S_STATE.asgnOpen = true;
