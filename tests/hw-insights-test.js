@@ -16,9 +16,9 @@ function take(studentId, status, part = '') {
 }
 
 const tries = Array.from({ length: 10 }, (_, index) => take(String(index), 'ok'));
-for (const [count, level] of [[1, 'Individual difficulty'], [2, 'Worth watching'], [4, 'Rehearsal focus'], [6, 'High priority']]) {
+for (const count of [1, 2, 4, 6]) {
   const result = analyze(tries.map((item, index) => index < count ? take(item.studentId, 'pitch') : item));
-  check(result.findings.length === 1 && result.findings[0].level === level, level);
+  check(result.findings.length === 1 && result.findings[0].ratio === count / 10, 'Measure ratio ' + count);
   check(result.findings[0].count === count, 'One vote per student per measure');
   check(result.strengths.length === 1 && result.strengths[0].bar === 13, 'Accurate measure');
 }
@@ -40,9 +40,39 @@ const original = JSON.stringify(group);
 const data = analyze(group);
 check(data.used === 4 && data.submitted === 6 && data.review.size === 3, 'Warnings, legacy data and test accounts');
 check(data.findings[0].part === 'Alto' && data.findings[0].kind === 'late' && data.findings[0].count === 2, 'Latest reliable entrance');
-check(data.findings[1].total === 4 && data.findings[1].level === 'Rehearsal focus', 'Class denominator');
-const summary = report(data, String).split('</ol>')[0];
-check(summary.includes('Alto') && !summary.includes('Whole class'), 'Show each priority measure once');
+check(data.findings[1].total === 4 && data.findings[1].ratio === 0.5, 'Class denominator');
+check(!data.patterns.length && report(data, String).includes('enough students'), 'Two students is not a pattern');
+
+// Patterns: 4 bars of 4 notes; edits mark [bar, idx, changes] on one student's try.
+function piece(studentId, part, edits = []) {
+  const notes = [];
+  for (let bar = 1; bar <= 4; bar++) for (let idx = 0; idx < 4; idx++) {
+    notes.push({ bar, idx, status: 'ok', pitch: 'ok', cents: 0, errMs: 0 });
+  }
+  for (const [bar, idx, change] of edits) Object.assign(notes.find(n => n.bar === bar && n.idx === idx), change);
+  return { studentId, studentPart: part, submittedAt: 100, attemptNum: 1,
+    resultsJson: { inputMode: 'mic_pitch_rhythm', rmsPeak: 0.2, notes } };
+}
+const sections = ['Flute', 'Clarinet', 'Trumpet', 'Trombone'];
+const band = (edit = () => []) => Array.from({ length: 14 }, (_, i) =>
+  piece(String(i), sections[i % 4], edit(i)));
+const slips = analyze(band(i => [[1 + i % 4, i % 3, { status: 'pitch', pitch: 'wrong', cents: 100 }]]));
+check(!slips.patterns.length, 'Scattered single slips are not patterns');
+const flat = { status: 'pitch', pitch: 'wrong', cents: -100 };
+const keySig = analyze(band(i => i < 5 ? [[3, 1, flat]] : []));
+check(keySig.patterns.length === 1 && !keySig.patterns[0].part && keySig.patterns[0].way === 'low', 'Same note a half step low');
+check(report(keySig, String).includes('5 of 14 played the same note a half step low'), 'Half step wording');
+const passage = analyze(band(i => i < 5 ? [[3, 1, flat], [4, 0, flat]] : []));
+check(passage.patterns.length === 1 && report(passage, String).includes('Measures 3–4'), 'Neighbouring measures join');
+// 3 of 10 is a class pattern too, but every one of them is a clarinet, so it's named once, as Clarinet.
+const clarinets = analyze(band(i => i % 4 === 1 ? [[2, 2, { status: 'timing', errMs: -150 }]] : []).slice(0, 10));
+check(clarinets.patterns.length === 1 && clarinets.patterns[0].part === 'Clarinet' &&
+  report(clarinets, String).includes('came in early'), 'Section pattern named once');
+const rush = { status: 'timing', errMs: -120 };
+const rushing = analyze(band(i => i < 7 ? [[1, 1, rush], [2, 2, rush], [3, 3, rush], [4, 1, rush]] : []));
+check(rushing.patterns.some(p => p.habit && p.kind === 'rush' && !p.part), 'Rushing habit');
+check(report(rushing, String).includes('Whole class · Whole piece'), 'Habit shown for the whole piece');
+check(analyze(band()).going.some(g => !g.part && g.percent === 100), 'Going well by section');
 check(JSON.stringify(group) === original, 'No grade changes');
 check(report(data, String).includes('Needs review'), 'Review reasons shown');
 check(!analyze(group.slice(0, 4)).findings.length, 'Too few students');
