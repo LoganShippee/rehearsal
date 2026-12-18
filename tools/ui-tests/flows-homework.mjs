@@ -13,6 +13,49 @@ const catchCopies = page => page.evaluate(() => {
   try { navigator.clipboard.writeText = async t => { window.__copied.push(t); }; } catch { }
 });
 
+// Give the preview class a repeat of the same exercise with known measure results.
+async function checkInsightsProgress(page) {
+  await page.evaluate(key => {
+    const db = JSON.parse(localStorage.getItem(key));
+    const source = db.assignments.find(a => a.id === 'asgn_true_sr');
+    db.assignments.push({ ...source, id: 'repeat', title: 'Second reading', createdAt: Date.now() });
+    for (const take of db.submissions.filter(t => t.assignmentId === source.id)) {
+      // Match the grader's one-based attack index within each measure.
+      const counts = {};
+      for (const note of take.resultsJson.notes) note.idx = counts[note.bar] = (counts[note.bar] || 0) + 1;
+      db.submissions.push({ ...take, id: 'repeat-' + take.id, assignmentId: 'repeat' });
+    }
+    localStorage.setItem(key, JSON.stringify(db));
+  }, DEMO_DB);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  const root = await openTeacherHomework(page);
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
+  await root.locator('.hwt-arow[data-id="repeat"]').click();
+  await root.locator('[data-hwt="insights"]').click();
+  const dialog = page.locator('.hwi-window');
+  await dialog.locator('[data-tab="Progress"]').click();
+  await dialog.locator('[data-progress-choice]').selectOption('asgn_true_sr');
+  const reveal = dialog.locator('[data-progress-private]');
+  await reveal.waitFor({ timeout: 5000 });
+  assert.match(await dialog.innerText(), /Quarter/);
+  assert.doesNotMatch(await dialog.innerText(), /Maya Lin/);
+  await reveal.click();
+  assert.match(await dialog.innerText(), /Maya Lin/);
+  await reveal.click();
+  await dialog.locator('[data-progress-bar]').first().click();
+  await dialog.locator('[data-practice]').click();
+  const title = page.locator('[data-hwt-input="title"]:visible');
+  await title.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('[data-hwt-change="published"]').isChecked(), false);
+  await page.locator('[data-hwt="submit"]:visible').click();
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).assignments
+    .some(a => a.title.startsWith('Second reading · Measure') && !a.published &&
+      a.mode === 'practice' && a.config.srState.ex.solfege.rhythm.length === 1), DEMO_DB, { timeout: 5000 });
+  assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).assignments
+    .filter(a => a.id === 'repeat' && a.published && a.title === 'Second reading').length, DEMO_DB), 1);
+}
+
 export async function runFlow9GettingStarted(browser, baseUrl) {
   console.log('Flow 9: Getting-started checklist, and a theory worksheet assigned in Local Preview…');
   const { ctx, page, errors } = await newPage(browser);
@@ -179,6 +222,7 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await card.locator('[data-hwt="review-asgn"]').click();
   assert.equal(await root.locator('[data-gb-status]').getAttribute('data-gb-status'), 'all', 'Review Submissions should not keep the missing filter');
+  await checkInsightsProgress(page);
   await ctx.close();
 
   // A student opening the link lands on that assignment after signing in (the one-time mic check already done here).

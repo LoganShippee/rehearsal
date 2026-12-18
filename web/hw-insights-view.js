@@ -59,7 +59,7 @@
     }).join('');
   }
 
-  async function open(button, api, escape, assignment, review) {
+  async function open(button, api, escape, assignment, review, assignments = [], practice) {
     if (!assignment) return;
     const host = button.nextElementSibling;
     host.hidden = false;
@@ -68,7 +68,7 @@
     host.innerHTML = `<dialog class="hwi-window" aria-labelledby="hwi-title">
       <header class="hwt-modal-head"><div><div class="small muted">Assignment insights</div>
       <h2 id="hwi-title">${escape(assignment.title)}</h2></div><button class="btn small" type="button" data-close>Close</button></header>
-      <div class="hwi-content"><div role="status">Checking results…</div><nav aria-label="Insights"></nav>
+      <div class="hwi-content"><div role="status"></div><nav aria-label="Insights"></nav>
       <div class="hwi-pane"></div><div class="hwi-detail" hidden></div></div></dialog>`;
     const dialog = host.firstElementChild;
     const find = selector => dialog.querySelector(selector);
@@ -97,6 +97,48 @@
     const groups = data.groups;
     const music = insights.music ? insights.music(assignment, api) :
       { draw: pane => { pane.textContent = 'Music view unavailable. Use Breakdown to review measures.'; } };
+    let progressStudents = [];
+    const earlierWork = assignments.filter(a => a.classId === assignment.classId &&
+      a.type === assignment.type && a.createdAt < assignment.createdAt).sort((a, b) => b.createdAt - a.createdAt);
+    function renderProgress() {
+      if (!earlierWork.length) {
+        pane.textContent = 'Open a newer assignment to compare it with earlier work of the same type in this class.';
+        return;
+      }
+      pane.innerHTML = `<h3>Progress</h3>
+        <label class="hwi-progress-label">Earlier assignment <select data-progress-choice>
+        <option value="">Choose an assignment…</option>${earlierWork.map(a =>
+          `<option value="${escape(a.id)}">${escape(a.title)} · ${new Date(a.createdAt).toLocaleDateString()}</option>`).join('')}</select></label>
+        <div class="hwi-progress-results" aria-live="polite"></div>`;
+    }
+    async function compareWith(id) {
+      const earlier = earlierWork.find(a => String(a.id) === id);
+      const el = document.createElement('div');
+      find('.hwi-progress-results').replaceChildren(el);
+      progressStudents = [];
+      if (!earlier) return;
+      el.textContent = 'Comparing results…';
+      const previous = await api.listSubmissions(earlier.id).catch(() => null);
+      if (!el.isConnected) return;
+      if (!previous?.ok) {
+        el.textContent = previous?.error || 'Could not load results. Connect and choose the assignment again.';
+        return;
+      }
+      const before = insights.analyze(previous.submissions || []);
+      const [left, right] = await Promise.all([earlier, assignment].map(a => insights.identifyMusic(a, api)));
+      if (!el.isConnected) return;
+      const result = insights.compare({ ...earlier, scoreDigest: left }, before, { ...assignment, scoreDigest: right }, data);
+      progressStudents = result.students;
+      const change = r => `${r.before}% → ${r.after}%`;
+      el.innerHTML = `<h4>${escape(earlier.title)} → ${escape(assignment.title)}</h4>
+        ${previous.fromCache ? '<p class="small muted">Using saved results for the earlier assignment.</p>' : ''}
+        <p class="small muted">Average percentage of accurate notes for the same students, using each student’s latest reliable try. Difficulty may vary.</p>
+        ${result.rows.map(r => `<div class="hwi-row"><b>${escape(section(r.part))} (${r.count})</b> ${change(r)}</div>`).join('') || '<p>Group progress needs at least three students with reliable tries on both assignments.</p>'}
+        ${result.bars.length ? `<h4>Measures to revisit</h4><p class="small muted">Students with a flagged note in that measure</p>${result.bars.map(b => `<button type="button" class="btn small" data-progress-bar="${b.bar}" data-part="${escape(b.part)}">M. ${b.bar} · ${escape(section(b.part))} · ${change(b)}</button>`).join('')}` :
+          !result.sameMusic ? '<p class="small muted">Measure comparisons need the same music available on both assignments.</p>' : ''}
+        ${result.rhythms.length ? `<h4>Recurring rhythm issues</h4><p class="small muted">Students with an early, late or missed note in each pattern</p>${result.rhythms.map(r => `<p>${escape(r.label)} · ${change(r)}</p>`).join('')}` : ''}
+        ${progressStudents.length ? '<p class="small muted">Stop projecting before showing names.</p><button class="btn small" type="button" data-progress-private aria-expanded="false">Show student progress</button><div class="hwi-progress-people" hidden></div>' : ''}`;
+    }
     const first = data.findings[0] || data.strengths[0];
     let part = first?.part || '';
     let bar = first?.bar ?? groups.get('')?.keys().next().value;
@@ -104,7 +146,7 @@
     status.textContent = response.fromCache ? 'Offline · Saved results' +
       (response.updatedAt ? ' from ' + new Date(response.updatedAt).toLocaleString() : '') : '';
     status.hidden = !response.fromCache;
-    nav.innerHTML = ['Summary', 'Music', 'Breakdown'].map(name =>
+    nav.innerHTML = ['Summary', 'Music', 'Breakdown', 'Progress'].map(name =>
       `<button type="button" data-tab="${name}">${name}</button>`).join('');
 
     function select(nextPart, nextBar) {
@@ -120,6 +162,7 @@
         <div class="hwi-row"><button type="button" class="btn small" data-tab="${tab === 'Music' ? 'Breakdown' : 'Music'}">${tab === 'Music' ? 'Compare sections' : 'See music'}</button>
         ${stats ? `<button type="button" class="btn small" data-private aria-expanded="false">Show students (${stats.total})</button>` : ''}</div>
         ${stats ? '<p class="small muted">Teacher only · Stop projecting before showing names.</p><div class="hwi-people"></div>' : ''}`;
+      if (practice) detail.insertAdjacentHTML('beforeend', `<button type="button" class="btn small" data-practice>Practice this measure</button>`);
     }
 
     function show(name) {
@@ -129,6 +172,7 @@
       detail.hidden = true;
       pane.replaceChildren();
       if (tab === 'Summary') pane.innerHTML = insights.report(data, escape);
+      else if (tab === 'Progress') renderProgress();
       else if (!groups.size) pane.textContent = 'No reliable measure results yet. Check Summary for details.';
       else {
         if (tab === 'Breakdown') pane.innerHTML = grid(groups, escape);
@@ -159,12 +203,25 @@
         people.innerHTML = reveal ? studentRows(stats, escape) : '';
         target.setAttribute('aria-expanded', String(reveal));
         target.textContent = reveal ? 'Hide students' : `Show students (${stats.total})`;
+      } else if ('progressPrivate' in action) {
+        const box = find('.hwi-progress-people');
+        box.hidden = !box.hidden;
+        target.setAttribute('aria-expanded', String(!box.hidden));
+        target.textContent = box.hidden ? 'Show student progress' : 'Hide student progress';
+        box.innerHTML = box.hidden ? '' : progressStudents.map(s =>
+          `<div class="hwi-row"><b>${escape(s.name)}</b><span>${escape(section(s.part))} · ${s.before}% → ${s.after}%</span></div>`).join('');
+      } else if (action.progressBar != null) {
+        part = action.part; bar = Number(action.progressBar); show('Music');
+      } else if ('practice' in action) {
+        const selectedBar = bar, selectedPart = part;
+        dialog.close(); practice(selectedBar, selectedPart);
       } else if (action.review != null) {
         const { take } = groups.get(part).get(bar).students[Number(action.review)];
         dialog.close();
         review(take);
       }
     });
+    dialog.addEventListener('change', event => { if (event.target.matches('[data-progress-choice]')) compareWith(event.target.value); });
     show('Summary');
   }
 

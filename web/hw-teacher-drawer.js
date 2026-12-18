@@ -2412,16 +2412,6 @@
           </select>
         </label>
 
-        ${isRhythmOnly ? `
-          <label class="fld" style="grid-column:1 / -1">
-            <span>Rhythm grading input</span>
-            <select data-hwt-change="rhythm-input">
-              <option value="mic" ${D.rhythmInput === 'mic' ? 'selected' : ''}>Microphone (Percussion / Pad / Snare)</option>
-              <option value="tap" ${D.rhythmInput !== 'mic' ? 'selected' : ''}>Tap Rhythm (Space / Touch)</option>
-            </select>
-            ${D.rhythmInput === 'mic' ? '<span class="small muted">Records and grades rhythm from the microphone (best for practice pads, snare, and percussion).</span>' : ''}
-          </label>
-        ` : ''}
 
         <label class="fld" style="grid-column:1 / -1">
           <span>Graded playhead</span>
@@ -2818,11 +2808,41 @@
     loadTeacherContext();
   }
 
+  // A new, unpublished assignment seeded from Insights (hw-insights-practice.js builds the draft).
+  // The source assignment is never edited. Score drafts loop the one measure (spState.loop holds
+  // measure indexes; measureNums maps the printed number) and carry their own copy of the file.
+  function openPractice(draft, bar, part, opts = {}) {
+    if (!draft) return;
+    const { scoreFile, ...rest } = opts;
+    if (draft.type === 'score') {
+      if (!scoreFile?.blob) return;
+      const cfg = draft.config || (draft.config = {});
+      const sp = cfg.spState || (cfg.spState = {});
+      const idx = sp.measureNums.indexOf(String(bar));
+      if (idx < 0) return;
+      sp.loop = { on: true, a: idx, b: idx };
+      const line = part ? (sp.partNames || []).find(item => String(item?.name || '').trim() === String(part).trim()) : null;
+      if (line) sp.focus = line.index;
+    }
+    openEdit(draft, { ...rest, classId: draft.classId });
+    D.editId = null;
+    D.classIds = draft.classId ? [draft.classId] : [];
+    D.published = false;
+    D.dueAtStr = '';
+    if (draft.type === 'score') {
+      D.editHasScoreFile = false;
+      D.existingScoreFilename = null;
+      D.scoreFile = scoreFile;
+    }
+    render();
+  }
+
   window.HW_TEACHER_DRAWER = {
     openFromSight,
     openFromScore,
     openAudio,
     openEdit,
+    openPractice,
     openPicker,
     close,
   };

@@ -1,15 +1,19 @@
 (function () {
   'use strict';
 
+  async function scoreXml(blob) {
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    return bytes[0] === 80 && bytes[1] === 75 ? spMxlToXml(buffer) : new TextDecoder().decode(buffer);
+  }
+
   async function loadScore(assignment, api) {
     const cached = SP_XML['hwt-review-' + assignment.id];
     let xml = cached;
     if (!xml) {
       const result = await api.downloadAssignmentScore(assignment.id);
       if (!result?.ok || !result.blob) throw new Error('Score unavailable');
-      const buffer = await result.blob.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      xml = bytes[0] === 80 && bytes[1] === 75 ? await spMxlToXml(buffer) : new TextDecoder().decode(buffer);
+      xml = await scoreXml(result.blob);
     }
     await loadOnce('vendor/osmd.min.js');
     return { xml, score: spParse(xml) };
@@ -18,8 +22,8 @@
   function sightMusic(sheet, assignment, line) {
     const state = JSON.parse(JSON.stringify(assignment.config.srState));
     let view = state;
-    if (state.mode === 'build' && typeof srBuildToView === 'function') {
-      try { view = srBuildToView(state); } catch { }
+    if (state.mode === 'build' && typeof srBuildView === 'function') {
+      try { view = srBuildView(state); } catch { }
     }
     const exercise = view.ex[view.mode];
     if (Array.isArray(exercise)) view.ex[view.mode] = { rhythm: exercise };
@@ -184,5 +188,5 @@
     return { draw };
   }
 
-  window.HWT_INSIGHTS.music = music;
+  Object.assign(window.HWT_INSIGHTS, { music, scoreXml });
 })();

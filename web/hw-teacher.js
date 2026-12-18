@@ -3625,10 +3625,14 @@
       }
 
       // ----- Assignments actions
-      case 'insights':
-        await window.HWT_INSIGHTS.open(btn, api, escHtml, S_STATE.assignments.find(item => item.id === btn.dataset.id),
-          take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }));
+      case 'insights': {
+        const source = S_STATE.assignments.find(item => item.id === btn.dataset.id);
+        await window.HWT_INSIGHTS.open(btn, api, escHtml, source,
+          take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }),
+          S_STATE.assignments,
+          window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, showToast) : undefined);
         break;
+      }
       case 'asgn-select':
         S_STATE.asgnSel = btn.dataset.id || '';
         S_STATE.asgnOpen = true;

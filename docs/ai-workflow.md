@@ -41,5 +41,19 @@ by CLAUDE.md. This workflow supplements the standing rules in CLAUDE.md.
   A temporary WebKit profile lost the score on reload.
 - The worker error is expected. tests/hw-worker-unit.mjs deliberately throws
   "D1 down" to exercise failed practice track uploads.
-- Next, check a real score in the orange Test app after reopening offline.
-  Phase 3 remains a proposal.
+
+## Insights Phase 3
+
+- The Progress tab compares an assignment with earlier work of the same type
+  in that class. Group results require three matched students. A change in
+  accuracy can reflect different difficulty. Only matching music gets measure
+  comparisons. Rhythm names need a single identifiable sight-reading line.
+- web/hw-insights-progress.js and web/hw-insights-practice.js connect to the
+  existing Insights window, score reader and teacher assignment drawer.
+  Both scripts are registered in web/index.html and web/sw.js.
+- tests/hw-insights-test.js covers matched groups and recurring problems.
+  tools/ui-tests/flows-homework.mjs exercises private progress and saving a
+  separate one-measure practice assignment in Local Preview.
+- WebKit also saved a score draft using web/demo/ode-to-joy.musicxml with
+  measure 2 selected, the file attached and publishing off. Reopening a score
+  offline in the native Test app still needs a hands-on check.
