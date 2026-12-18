@@ -81,7 +81,10 @@ export async function runFlow11Resources(browser, baseUrl) {
   await page.locator('[data-res-ws]').first().click();
   await page.locator('.res-print-overlay .wsp-page.wsp-key').first().waitFor({ timeout: 8000 });
   assert.equal(await page.locator('.res-print-overlay .wsp-mark').count(), 1, 'a starter worksheet carries the mark once');
-  assert.equal(await page.locator('.res-print-overlay .wsp-page:last-child .wsp-mark').count(), 1, 'the mark goes on the last page');
+  assert.equal(await page.locator('.res-print-overlay .wsp-key .wsp-mark').count(), 0, 'the answer key goes without the mark');
+  assert.equal(await page.locator('.res-print-overlay .wsp-page:not(.wsp-key)').count(), 2, 'a starter is two pages before its key');
+  assert.equal(await page.locator('.res-print-overlay .wsp-page:not(.wsp-key)').last().locator('.wsp-mark').count(), 1, 'the mark goes under the last question');
+  assert.equal(await page.locator('.res-print-overlay .wsp-head .wsp-brand').count(), 1, 'page 1 carries the logo top right');
   const keyText = () => page.locator('.res-print-overlay .wsp-page.wsp-key').first().innerText();
   const before = await keyText();
   let changed = false;

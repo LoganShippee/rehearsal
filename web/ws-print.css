@@ -38,6 +38,13 @@
 .wsp-mark { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 8px; padding-top: 6pt; border-top: 1px solid #e6e8ee; font-size: 9.5pt; line-height: 1.2; color: #5f6673; break-inside: avoid; }
 .wsp-mark b { font-weight: 600; color: #3f4652; }
 .wsp-mark img { width: 12pt; height: 12pt; }
+/* The logo top right on page 1 of Rehearsal's own sheets, with where to edit them underneath. */
+/* The extra room below keeps the lesson box's A− / A+ (on screen only) clear of the logo's words. */
+.wsp-head-brand { display: flex; justify-content: space-between; align-items: flex-start; gap: 14pt; margin-bottom: 18pt; }
+.wsp-head-brand > :first-child { flex: 1; min-width: 0; }
+.wsp-brand { display: flex; flex-direction: column; align-items: center; flex: none; font-size: 8pt; line-height: 1.25; color: #5f6673; text-align: center; }
+.wsp-brand img { width: 26pt; height: 26pt; margin-bottom: 2pt; }
+.wsp-brand b { font-weight: 600; color: #3f4652; }
 .wsp-doc .ws-lesson .ws-staff { background: none; border: 0; padding: 0; margin: 0; }
 .wsp-q:not(.wide) .wsp-line span { width: 1in; }
 .wsp-prompt { margin-bottom: 4pt; font-size: 1.15em; }   /* the question reads a size above its choices */

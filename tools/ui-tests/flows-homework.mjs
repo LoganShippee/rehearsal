@@ -53,7 +53,7 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   await page.getByRole('tab', { name: /Starter\s*worksheets/ }).click({ timeout: 15000 });
   await page.locator('[data-pal-q]').fill('treble clef');   // searching opens the matching groups
   await page.locator('[data-a="starter"][data-k="treble-notes"]').click();
-  await page.locator('#hwt-ws-modal').getByText('12 questions').first().waitFor({ timeout: 5000 });
+  await page.locator('#hwt-ws-modal').getByText('16 questions').first().waitFor({ timeout: 5000 });
   // The catalog stays open so more starters can be stacked; Done closes it.
   await page.locator('.wb-add-overlay').getByText('1 added').waitFor({ timeout: 5000 });
   await page.locator('.wb-add-overlay [data-a="close-add"]').click();

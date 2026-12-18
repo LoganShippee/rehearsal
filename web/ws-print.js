@@ -169,10 +169,12 @@ WS.print = (() => {
     const tailHTML = tail.map((tl, ti) => lessonBoxHTML([tl], v + '-t' + ti, 'lt' + ti, L, o.edit)).join('');
     const one = ([k, at, n]) => isText(k) ? textHTML(k, L, o.edit, at, items.length) : questionHTML(qs[k], n, k, v, L, o.edit, at, items.length);
     const list = (pageItems, isLast) => `<ol class="wsp-qs wsp-space-${L.space}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${pageItems.map(one).join('')}${isLast ? tailHTML : ''}</ol>`;
-    return pages.map((pageItems, p) => `<section class="wsp-page">${p ? '' : `
-      <header class="wsp-head"><h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
+    const head = `<h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
         ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
-        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}</header>`}${list(pageItems, p === pages.length - 1)}</section>`).join('');
+        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}`;
+    // Rehearsal's own sheets (o.mark) carry the logo top right, saying where to change them.
+    const header = o.mark ? `<header class="wsp-head wsp-head-brand"><div>${head}</div>${brand()}</header>` : `<header class="wsp-head">${head}</header>`;
+    return pages.map((pageItems, p) => `<section class="wsp-page">${p ? '' : header}${list(pageItems, p === pages.length - 1)}</section>`).join('');
   }
   // The key is numbered like the sheet; where numbering starts again, a gap marks the new section.
   // Two columns, filled top to bottom (a grid with half the answers to a column: the Mac app's print window
@@ -187,7 +189,27 @@ WS.print = (() => {
   // The printed pages, built into `area` (the print area, or the paper preview).
   function build(area, o) {
     const versions = o.ab && o.sheet.blocks.some(b => b.type !== 'lesson') ? ['A', 'B'] : ['A'], sets = versions.map(v => version(o.sheet, v));
-    const L = layoutFor(o.layout, sets[0].length), tail = trailingLessons(o.sheet);
+    const L = layoutFor(o.layout, sets[0].length);
+    lay(area, o, versions, sets, L);
+    // Rehearsal's own sheets (o.mark) are two pages of lesson and questions, then the key: a question that runs
+    // onto a third page is left out, from every version so their keys still match.
+    const over = o.mark ? pastPage(area, MARK_PAGES) : [];
+    if (over.length) { sets.forEach(qs => over.forEach(k => { qs[k] = null; })); lay(area, o, versions, sets, L); }
+    // Once, under the last question (the answer key, a page for the teacher, goes without it).
+    if (o.mark) [...area.querySelectorAll('.wsp-page:not(.wsp-key)')].pop()?.insertAdjacentHTML('beforeend', mark());
+  }
+  // The questions on a version's pages after the first `max` (each version's sheet starts with its header).
+  function pastPage(area, max) {
+    const ks = new Set(); let p = 0;
+    area.querySelectorAll('.wsp-page:not(.wsp-key)').forEach(page => {
+      p = page.querySelector('.wsp-head') ? 0 : p + 1;
+      if (p >= max) page.querySelectorAll('.wsp-q:not(.wsp-text)').forEach(li => ks.add(keyOf(li.dataset.k)));
+    });
+    return [...ks];
+  }
+  // Draws the sheets and the key, then splits them into pages.
+  function lay(area, o, versions, sets, L) {
+    const tail = trailingLessons(o.sheet);
     area.innerHTML = sets.map((qs, v) => sheetHTML(o, qs, o.ab && sets[0].length ? versions[v] : '', v, L)).join('') +
       (o.key && sets[0].length ? sets.map((qs, v) => keyHTML(o, qs, o.ab ? versions[v] : '', L)).join('') : '');
     // Staves are drawn after the page is in place, as wide as their column. Then each is trimmed to what's
@@ -208,16 +230,16 @@ WS.print = (() => {
     pageH = PAGE_H - (o.mark ? MARK_H : 0);
     fitLessons(area);
     paginate(area);
-    if (o.mark) [...area.querySelectorAll('.wsp-page')].pop()?.insertAdjacentHTML('beforeend', mark());   // once, at the end
   }
   // The pages are split here rather than by the print window, so the preview shows exactly what prints:
   // whatever runs past the bottom of a sheet moves onto a new one right after it.
   // How tall each page is filled. The Mac app's print window fits 900 CSS pixels on a letter page with half-inch
   // margins (not the 960 that 10 inches would be; see the page size note in ws-print.css), so pages stop at 880.
   const PAGE_H = 880;
-  // The mark (o.mark) goes once, under the last page's last line; pages are filled that much less so it fits.
-  const MARK_H = 34;
+  // The mark (o.mark) goes once, under the last question; pages are filled that much less so it fits.
+  const MARK_H = 34, MARK_PAGES = 2;
   const mark = () => '<div class="wsp-mark"><img src="icon-192.png" alt="">Made with <b>rehearsalmusic.com</b></div>';
+  const brand = () => '<div class="wsp-brand"><img src="icon-192.png" alt="">Edit free at<b>rehearsalmusic.com</b></div>';
   let pageH = PAGE_H;
   // Each lesson fits on one page: if one is a little taller, its diagrams shrink together just enough (never
   // below MIN_FIT of their size). Only a much longer lesson (a teacher's own) still goes on to the next page.
