@@ -11,7 +11,9 @@ var WS = globalThis.WS || (globalThis.WS = {});
 WS.print = (() => {
   const esc = s => WS.esc(s);
   const LETTER = i => String.fromCharCode(65 + i);
-  const answerOf = q => (q.type === 'choice' ? LETTER(q.answer) + '. ' + q.options[q.answer] : q.answer);
+  // Choices are labelled "(A)", bold: answers are often note letters, so a plain "A." reads as part of the
+  // answer ("B. B D# F#"). The parentheses keep the label apart from the answer text.
+  const choiceLabel = i => `<b>(${LETTER(i)})</b>`;
 
   // Version B of a sheet shuffles choices on the teacher's own MCQ blocks, even when mixed with question sets.
   function version(sheet, v) {
@@ -135,7 +137,7 @@ WS.print = (() => {
     let ans;
     // Long choices (a run of note names, a full phrase) get a line each, so none wraps into the one beside it.
     const longest = q.type === 'choice' ? Math.max(...q.options.map(t => String(WS.show(t)).length)) : 0;
-    if (q.type === 'choice' && L.mc) ans = `<div class="wsp-choices${longest > 14 ? ' stack' : ''}">` + q.options.map((t, i) => `<span>${LETTER(i)}.&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
+    if (q.type === 'choice' && L.mc) ans = `<div class="wsp-choices${longest > 14 ? ' stack' : ''}">` + q.options.map((t, i) => `<span>${choiceLabel(i)}&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
     else ans = '<div class="wsp-line">Answer: <span></span></div>';
     const wide = isWide(q, k, L);
     // A lesson prints full width above the question it opens (it moves with that question).
@@ -183,7 +185,7 @@ WS.print = (() => {
     const num = numbering(L, qs);
     const ks = L.order.filter(k => !isText(k) && qs[k]);
     return `<section class="wsp-page wsp-key"><h1>${esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
-    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${esc(WS.show(L.mc || qs[k].type !== 'choice' ? answerOf(qs[k]) : qs[k].options[qs[k].answer]))}</li>`).join('')}</ol></section>`;
+    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${L.mc && qs[k].type === 'choice' ? `${choiceLabel(qs[k].answer)} ${esc(WS.show(qs[k].options[qs[k].answer]))}` : esc(WS.show(qs[k].type === 'choice' ? qs[k].options[qs[k].answer] : qs[k].answer))}</li>`).join('')}</ol></section>`;
   }
 
   // The printed pages, built into `area` (the print area, or the paper preview).
@@ -659,7 +661,7 @@ WS.print = (() => {
     if (q.options && q.options.length) {
       let row = '';
       q.options.forEach((t, i) => {
-        const item = LETTER(i) + '. ' + WS.show(t), joined = row ? row + '     ' + item : item;
+        const item = '(' + LETTER(i) + ') ' + WS.show(t), joined = row ? row + '     ' + item : item;   // "(A)", not "A.": answers are often note letters (see choiceLabel)
         if (probe.measureText(joined).width <= maxLineW) { row = joined; return; }
         if (row) choiceLines.push(row);
         const wrapped = wrap(probe, item, maxLineW);
