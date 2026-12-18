@@ -547,10 +547,10 @@
     }
   }
 
-  function getCurAdaptedPreview() {
+  function getCurAdaptedPreview(partOverride) {
     if (!D?.curriculumUnit || typeof CURRICULUM === 'undefined') return null;
     const defPart = D.curriculumUnit.kind === 'choir' ? 'soprano' : 'flute';
-    let part = D.curriculumPreviewPart || defPart;
+    let part = partOverride || D.curriculumPreviewPart || defPart;
     const tg = D.targetGroup || D.curriculumUnit.targetGroup || 'all';
     if (tg === 'winds' && part === 'percussion') part = 'flute';
     return CURRICULUM.adaptForStudent(D.curriculumUnit, part);
@@ -582,9 +582,9 @@
     D.curInstructions = after.instructions;
   }
 
-  function buildDrawerSightView() {
+  function buildDrawerSightView(partOverride) {
     if (!D || !D.srState) return null;
-    const ad = getCurAdaptedPreview();
+    const ad = getCurAdaptedPreview(partOverride);
     if (ad?.srPatch) {
       const sr = {
         ...clone(D.srState),
@@ -630,20 +630,42 @@
       staffEl.innerHTML = `<div class="small muted">${buildSightSummary(D.srState).map(esc).join(' · ')}</div>`;
       return;
     }
+    previewTimeline = drawSightView(staffEl, view);
+  }
+
+  // Draws one exercise with the assignment's counting system. Shared by the preview and All parts.
+  function drawSightView(staffEl, view) {
     const prevRhySys = typeof S !== 'undefined' && S?.settings ? S.settings.rhythmSystem : undefined;
     try {
       if (typeof S !== 'undefined' && S?.settings && D.countingSystem) {
         S.settings.rhythmSystem = D.countingSystem;
       }
       staffEl.__zoom = 1;
-      previewTimeline = srDraw(staffEl, view) || [];
+      return srDraw(staffEl, view) || [];
     } catch {
       staffEl.innerHTML = `<div class="small muted">${buildSightSummary(D.srState).map(esc).join(' · ')}</div>`;
+      return [];
     } finally {
       if (typeof S !== 'undefined' && S?.settings && prevRhySys !== undefined) {
         S.settings.rhythmSystem = prevRhySys;
       }
     }
+  }
+
+  // Every part's music in one window, so a wrong octave or key is easy to spot before assigning.
+  async function openAllParts() {
+    const unit = D?.curriculumUnit;
+    if (!unit || typeof CURRICULUM === 'undefined' || typeof srDraw !== 'function') return;
+    stopPreviewAudio();
+    try { await loadOnce('cur-all-parts.js'); } catch { notify('Couldn’t open All parts. Check your connection and try again.'); return; }
+    const tg = D.targetGroup || unit.targetGroup || 'all';
+    const parts = (unit.kind === 'choir' ? CURRICULUM.choirParts : CURRICULUM.bandParts)
+      .filter(it => tg !== 'winds' || it.id !== 'percussion');
+    window.CUR_ALL_PARTS.open({
+      title: D.title || unit.title || 'All parts',
+      parts: parts.map(it => ({ id: it.id, label: it.label, adapted: getCurAdaptedPreview(it.id), view: buildDrawerSightView(it.id) })),
+      draw: drawSightView,
+    });
   }
 
   function close() {
@@ -942,6 +964,8 @@
       render();
       return;
     }
+
+    if (act === 'cur-all-parts') { openAllParts(); return; }
 
     if (act === 'sr-preview-play') {
       if (previewPlaying) {
@@ -2105,6 +2129,7 @@
                     ${previewPartsList.map(it => `<option value="${esc(it.id)}" ${curPartVal === it.id ? 'selected' : ''}>${esc(it.label)}</option>`).join('')}
                   </select>
                 </label>
+                <button type="button" class="btn small" data-hwt="cur-all-parts" title="See every part's music at once">All parts</button>
               ` : ''}
               ${curUnit?.scaleShape ? `
                 <label class="chk small" title="Repeat the top note before descending (e.g. Do–Do on quarter notes) or turn around cleanly onto a half note">
