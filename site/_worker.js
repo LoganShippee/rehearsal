@@ -37,6 +37,8 @@ const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
 // Those now get 404.html with a 404 status, which isn't counted either.
 const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
   '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting',
+  '/rhythm-generator', '/sight-reading-generator', '/worksheet-generator', '/metronome',
+  '/online-piano', '/staff-paper', '/concert-pitch',
   '/free-tools', '/resources', '/fingering-charts', '/band-transposition-chart', '/rhythm-counting-systems',
   '/sight-reading-exercises', '/music-theory-worksheets', '/choir-warmups', '/solfege-hand-signs',
   '/music-terms-and-symbols']);

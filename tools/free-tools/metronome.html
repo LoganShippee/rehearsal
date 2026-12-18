@@ -1,0 +1,25 @@
+<section class="metro" aria-label="Metronome controls">
+  <div class="metro-beat" aria-hidden="true"><span class="metro-pulse"></span><span class="metro-beat-label">Ready</span></div>
+  <p class="metro-status" role="status" aria-live="polite">Stopped</p>
+  <div class="metro-tempo">
+    <label for="metro-bpm">Tempo</label>
+    <div class="metro-tempo-row">
+      <button type="button" data-metro="slower" aria-label="Decrease tempo">−</button>
+      <input id="metro-bpm" type="number" min="30" max="240" value="100" inputmode="numeric">
+      <span>BPM</span>
+      <button type="button" data-metro="faster" aria-label="Increase tempo">+</button>
+    </div>
+    <input class="metro-slider" type="range" min="30" max="240" value="100" aria-label="Tempo slider">
+  </div>
+  <div class="metro-meter">
+    <label for="metro-beats">Beats per bar</label>
+    <select id="metro-beats">
+      <option value="2">2 beats</option><option value="3">3 beats</option><option value="4" selected>4 beats</option><option value="5">5 beats</option><option value="6">6 beats</option><option value="7">7 beats</option><option value="8">8 beats</option>
+    </select>
+  </div>
+  <div class="metro-actions">
+    <button type="button" class="metro-start" data-metro="toggle">Start</button>
+    <button type="button" data-metro="tap">Tap tempo</button>
+  </div>
+  <p class="metro-hint">Tap the button several times to find a tempo.</p>
+</section>

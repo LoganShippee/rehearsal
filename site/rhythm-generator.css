@@ -1,0 +1,6 @@
+.rh-controls {display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:20px}
+.rh-controls select {font:inherit;color:inherit;padding:9px;border:1px solid var(--border-strong);border-radius:8px;background:white;max-width:100%}
+#rh-score {display:grid;grid-template-columns:repeat(2,1fr);gap:16px 0;background:white;color:#182235;border-radius:14px;padding:3%;border:1px solid var(--border-hairline)}
+#rh-score svg {width:100%;display:block}
+@media screen and (max-width:680px){#rh-score {grid-template-columns:1fr}}
+@media print {.rh-controls {display:none} #rh-score {border:none}}

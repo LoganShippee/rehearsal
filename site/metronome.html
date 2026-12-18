@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Free Online metronome — Rehearsal</title>
+  <meta name="description" content="Set the beat, follow the visual pulse or tap along to find a tempo.">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="canonical" href="https://rehearsalmusic.com/metronome">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Rehearsal">
+  <meta property="og:title" content="Free Online metronome">
+  <meta property="og:description" content="Set the beat, follow the visual pulse or tap along to find a tempo.">
+  <meta property="og:url" content="https://rehearsalmusic.com/metronome">
+  <meta property="og:image" content="https://rehearsalmusic.com/img/resources/clarinet-fingering-chart.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="resources.css?v=4">
+  <link rel="stylesheet" href="free-tools.css">
+  <link rel="stylesheet" href="metronome.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="nav-bar">
+      <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
+      <nav class="nav-links" id="site-nav" aria-label="Main navigation">
+        <a href="free-tools.html" class="active">Free Tools</a>
+        <a href="index.html#homework">Homework</a>
+        <a href="resources.html">Resources</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="faq.html">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="nav-quiet" href="download.html">Download</a>
+        <a class="btn primary sm" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+      </div>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="tool-intro">
+        <a href="free-tools.html">All free music tools</a>
+        <h1>Online metronome</h1>
+        <p>Set the beat, follow the visual pulse or tap along to find a tempo.</p>
+      </div>
+      <div class="tool-stage"><section class="metro" aria-label="Metronome controls">
+  <div class="metro-beat" aria-hidden="true"><span class="metro-pulse"></span><span class="metro-beat-label">Ready</span></div>
+  <p class="metro-status" role="status" aria-live="polite">Stopped</p>
+  <div class="metro-tempo">
+    <label for="metro-bpm">Tempo</label>
+    <div class="metro-tempo-row">
+      <button type="button" data-metro="slower" aria-label="Decrease tempo">−</button>
+      <input id="metro-bpm" type="number" min="30" max="240" value="100" inputmode="numeric">
+      <span>BPM</span>
+      <button type="button" data-metro="faster" aria-label="Increase tempo">+</button>
+    </div>
+    <input class="metro-slider" type="range" min="30" max="240" value="100" aria-label="Tempo slider">
+  </div>
+  <div class="metro-meter">
+    <label for="metro-beats">Beats per bar</label>
+    <select id="metro-beats">
+      <option value="2">2 beats</option><option value="3">3 beats</option><option value="4" selected>4 beats</option><option value="5">5 beats</option><option value="6">6 beats</option><option value="7">7 beats</option><option value="8">8 beats</option>
+    </select>
+  </div>
+  <div class="metro-actions">
+    <button type="button" class="metro-start" data-metro="toggle">Start</button>
+    <button type="button" data-metro="tap">Tap tempo</button>
+  </div>
+  <p class="metro-hint">Tap the button several times to find a tempo.</p>
+</section>
+<script src="metronome.js" defer></script></div>
+      <section class="tool-next">
+        <h2>Try this in rehearsal</h2>
+        <p>Set four beats per bar at 72 BPM. Clap on beats two and four. Keep the same pulse while switching to two even eighth notes per beat.</p>
+        <a href="rhythm-generator.html">Generate a rhythm</a>
+        <a href="free-tools.html">Explore more tools</a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <span>© 2026 Rehearsal · rehearsalmusic.com</span>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+        <a href="index.html#try">Try the demos</a>
+        <a href="resources.html">Resources</a>
+        <a href="download.html">Mac &amp; Windows</a>
+        <a href="homework.html">Online Homework</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="devices.html">Supported devices</a>
+        <a href="schools.html">Privacy note</a>
+        <a href="faq.html">FAQ</a>
+        <a href="changelog.html">What’s new</a>
+        <a href="contact.html">Contact and feedback</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="site.js?v=9"></script>
+</body>
+</html>

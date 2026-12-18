@@ -1,0 +1,38 @@
+<section class="cp-tool" id="concert-pitch-tool" aria-label="Concert pitch converter">
+  <div class="cp-card">
+    <div class="cp-row">
+      <div class="cp-field cp-wide">
+        <span class="cp-label" id="cp-dir-label">Which way?</span>
+        <div class="cp-seg" role="radiogroup" aria-labelledby="cp-dir-label">
+          <label><input type="radio" name="cp-dir" value="toConcert" checked><span>Written &rarr; Concert</span></label>
+          <label><input type="radio" name="cp-dir" value="toWritten"><span>Concert &rarr; Written</span></label>
+        </div>
+      </div>
+      <div class="cp-field cp-wide">
+        <label class="cp-label" for="cp-inst">Instrument</label>
+        <select id="cp-inst"></select>
+      </div>
+      <div class="cp-field cp-wide">
+        <span class="cp-label" id="cp-kind-label">Convert a</span>
+        <div class="cp-seg cp-seg3" role="radiogroup" aria-labelledby="cp-kind-label">
+          <label><input type="radio" name="cp-kind" value="note" checked><span>Note</span></label>
+          <label><input type="radio" name="cp-kind" value="major"><span>Major key</span></label>
+          <label><input type="radio" name="cp-kind" value="minor"><span>Minor key</span></label>
+        </div>
+      </div>
+      <div class="cp-field cp-wide">
+        <span class="cp-label" id="cp-pick-label">Written note</span>
+        <div class="cp-letters" id="cp-letters" role="radiogroup" aria-labelledby="cp-pick-label"></div>
+        <div class="cp-accs" id="cp-accs" role="radiogroup" aria-label="Flat, natural or sharp"></div>
+      </div>
+    </div>
+
+    <div class="cp-result" id="cp-result" aria-live="polite"></div>
+  </div>
+
+  <div class="cp-all">
+    <h3 id="cp-all-title">What every instrument reads</h3>
+    <div class="cp-table-wrap"><table class="cp-table" id="cp-table"></table></div>
+    <p class="cp-fine">Note names only. Instruments that sound in a different octave (like a tenor sax or piccolo) still read the same letter names shown here.</p>
+  </div>
+</section>

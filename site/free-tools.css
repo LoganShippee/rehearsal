@@ -1,0 +1,12 @@
+.tool-intro {padding:24px 0 18px}
+.tool-intro h1 {font-size:clamp(1.8rem,4vw,2.6rem);margin:8px 0}
+.tool-intro p,.tool-next p {color:var(--ink-secondary);max-width:70ch;margin:0}
+.tool-next {margin:26px 0 44px;border-top:1px solid var(--border-hairline);padding-top:20px}
+.tool-next h2 {font-size:1.3rem;margin:0 0 8px}
+.tool-next a,.tool-intro a {display:inline-block;font-weight:600}
+.tool-next a {margin:14px 20px 0 0}
+.tool-stage .demo-frame {--h:560px}
+@media print {
+  .site-header,.site-footer,.tool-intro,.tool-next {display:none!important}
+  body,main,.wrap {background:white!important;margin:0;padding:0;width:100%;max-width:none}
+}

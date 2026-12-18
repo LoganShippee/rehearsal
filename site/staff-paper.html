@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Free Blank staff paper — Rehearsal</title>
+  <meta name="description" content="Print fresh manuscript paper for notation practice or composition.">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="canonical" href="https://rehearsalmusic.com/staff-paper">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Rehearsal">
+  <meta property="og:title" content="Free Blank staff paper">
+  <meta property="og:description" content="Print fresh manuscript paper for notation practice or composition.">
+  <meta property="og:url" content="https://rehearsalmusic.com/staff-paper">
+  <meta property="og:image" content="https://rehearsalmusic.com/img/resources/clarinet-fingering-chart.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="resources.css?v=4">
+  <link rel="stylesheet" href="free-tools.css">
+  <link rel="stylesheet" href="staff-paper.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="nav-bar">
+      <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
+      <nav class="nav-links" id="site-nav" aria-label="Main navigation">
+        <a href="free-tools.html" class="active">Free Tools</a>
+        <a href="index.html#homework">Homework</a>
+        <a href="resources.html">Resources</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="faq.html">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="nav-quiet" href="download.html">Download</a>
+        <a class="btn primary sm" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+      </div>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="tool-intro">
+        <a href="free-tools.html">All free music tools</a>
+        <h1>Blank staff paper</h1>
+        <p>Print fresh manuscript paper for notation practice or composition.</p>
+      </div>
+      <div class="tool-stage"><section class="sp-tool" id="staff-paper-tool" aria-label="Blank staff paper generator">
+  <div class="sp-layout">
+    <form class="sp-controls" id="sp-form" autocomplete="off" onsubmit="return false">
+      <div class="sp-grid">
+        <div class="sp-field sp-wide">
+          <label for="sp-clef">Clef</label>
+          <select id="sp-clef">
+            <option value="treble">Treble clef</option>
+            <option value="bass">Bass clef</option>
+            <option value="grand">Grand staff (treble and bass)</option>
+            <option value="alto">Alto clef (viola)</option>
+            <option value="tenor">Tenor clef</option>
+            <option value="none">No clef (blank staves)</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-size">Staff size</label>
+          <select id="sp-size">
+            <option value="11">Large (young students)</option>
+            <option value="8" selected>Standard</option>
+            <option value="6">Small (more staves)</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-count">Staves per page</label>
+          <select id="sp-count"></select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-bars">Measures</label>
+          <select id="sp-bars">
+            <option value="0">None</option>
+            <option value="2">2 per line</option>
+            <option value="3">3 per line</option>
+            <option value="4">4 per line</option>
+            <option value="5">5 per line</option>
+            <option value="6">6 per line</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-paper">Paper</label>
+          <select id="sp-paper">
+            <option value="letter">US Letter</option>
+            <option value="a4">A4</option>
+          </select>
+        </div>
+        <fieldset class="sp-field sp-wide sp-orient">
+          <legend>Page direction</legend>
+          <div class="sp-seg">
+            <label><input type="radio" name="sp-orient" value="portrait" checked><span>Portrait</span></label>
+            <label><input type="radio" name="sp-orient" value="landscape"><span>Landscape</span></label>
+          </div>
+        </fieldset>
+        <div class="sp-field sp-wide">
+          <label for="sp-title">Title (optional)</label>
+          <input type="text" id="sp-title" maxlength="60" placeholder="Optional title">
+        </div>
+        <label class="sp-check sp-wide">
+          <input type="checkbox" id="sp-name">
+          <span>Add Name and Date lines</span>
+        </label>
+      </div>
+      <button type="button" class="btn primary sp-print" id="sp-print">Print or save as PDF</button>
+      <p class="sp-hint">In the print window, choose Save as PDF to keep a copy. Set Margins to None or Default and Scale to 100% for an exact fit.</p>
+    </form>
+    <div class="sp-preview" aria-label="Page preview">
+      <p class="sp-count" id="sp-summary" aria-live="polite"></p>
+      <div class="sp-sheet" id="sp-sheet" role="img" aria-label="Preview of the staff paper page"></div>
+    </div>
+  </div>
+</section>
+<script src="staff-paper.js" defer></script></div>
+      <section class="tool-next">
+        <h2>Try this in rehearsal</h2>
+        <p>Write a two-measure musical question. Trade papers and write an answer that ends on the tonic. Play both phrases together.</p>
+        <a href="music-theory-worksheets.html">Find theory worksheets</a>
+        <a href="free-tools.html">Explore more tools</a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <span>© 2026 Rehearsal · rehearsalmusic.com</span>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+        <a href="index.html#try">Try the demos</a>
+        <a href="resources.html">Resources</a>
+        <a href="download.html">Mac &amp; Windows</a>
+        <a href="homework.html">Online Homework</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="devices.html">Supported devices</a>
+        <a href="schools.html">Privacy note</a>
+        <a href="faq.html">FAQ</a>
+        <a href="changelog.html">What’s new</a>
+        <a href="contact.html">Contact and feedback</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="site.js?v=9"></script>
+</body>
+</html>

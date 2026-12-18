@@ -1,0 +1,70 @@
+<section class="sp-tool" id="staff-paper-tool" aria-label="Blank staff paper generator">
+  <div class="sp-layout">
+    <form class="sp-controls" id="sp-form" autocomplete="off" onsubmit="return false">
+      <div class="sp-grid">
+        <div class="sp-field sp-wide">
+          <label for="sp-clef">Clef</label>
+          <select id="sp-clef">
+            <option value="treble">Treble clef</option>
+            <option value="bass">Bass clef</option>
+            <option value="grand">Grand staff (treble and bass)</option>
+            <option value="alto">Alto clef (viola)</option>
+            <option value="tenor">Tenor clef</option>
+            <option value="none">No clef (blank staves)</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-size">Staff size</label>
+          <select id="sp-size">
+            <option value="11">Large (young students)</option>
+            <option value="8" selected>Standard</option>
+            <option value="6">Small (more staves)</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-count">Staves per page</label>
+          <select id="sp-count"></select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-bars">Measures</label>
+          <select id="sp-bars">
+            <option value="0">None</option>
+            <option value="2">2 per line</option>
+            <option value="3">3 per line</option>
+            <option value="4">4 per line</option>
+            <option value="5">5 per line</option>
+            <option value="6">6 per line</option>
+          </select>
+        </div>
+        <div class="sp-field">
+          <label for="sp-paper">Paper</label>
+          <select id="sp-paper">
+            <option value="letter">US Letter</option>
+            <option value="a4">A4</option>
+          </select>
+        </div>
+        <fieldset class="sp-field sp-wide sp-orient">
+          <legend>Page direction</legend>
+          <div class="sp-seg">
+            <label><input type="radio" name="sp-orient" value="portrait" checked><span>Portrait</span></label>
+            <label><input type="radio" name="sp-orient" value="landscape"><span>Landscape</span></label>
+          </div>
+        </fieldset>
+        <div class="sp-field sp-wide">
+          <label for="sp-title">Title (optional)</label>
+          <input type="text" id="sp-title" maxlength="60" placeholder="Optional title">
+        </div>
+        <label class="sp-check sp-wide">
+          <input type="checkbox" id="sp-name">
+          <span>Add Name and Date lines</span>
+        </label>
+      </div>
+      <button type="button" class="btn primary sp-print" id="sp-print">Print or save as PDF</button>
+      <p class="sp-hint">In the print window, choose Save as PDF to keep a copy. Set Margins to None or Default and Scale to 100% for an exact fit.</p>
+    </form>
+    <div class="sp-preview" aria-label="Page preview">
+      <p class="sp-count" id="sp-summary" aria-live="polite"></p>
+      <div class="sp-sheet" id="sp-sheet" role="img" aria-label="Preview of the staff paper page"></div>
+    </div>
+  </div>
+</section>
