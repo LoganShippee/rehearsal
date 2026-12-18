@@ -574,7 +574,6 @@ function hwInstallEngineHooks(onTakeSaved) {
       if (!fromRecent && host?.__grResult) {
         if (seen.has(host.__grResult)) return out;
         seen.add(host.__grResult);
-        const report = $('#gr-card');
         const ctx = HW_GRADE_CAP.activeContext || {
           type: host.classList?.contains('score-host') ? 'score' : 'sight',
           label: host.classList?.contains('score-host') ? 'Score Practice' : 'Sight Reading',
@@ -606,8 +605,6 @@ function hwInstallEngineHooks(onTakeSaved) {
           await hwPruneTakes(take);
           HW_STATE.latestTakeId = take.id;
           if (!HW_STATE.previewMode && !HW_STATE.teacherOpen && host.isConnected) {
-            HW_STATE.takeFeedback = { id: take.id, why: window.grWhy?.(res, gradePitch) };
-            if (host.querySelector('[data-grchip]')) report?.remove();
             $('#hw-takes-card').open = false;
           }
           await onTakeSaved(take);
@@ -952,9 +949,8 @@ function hwRenderLatestBanner() {
   if (record && !record.classList.contains('danger')) record.classList.toggle('primary', !t || HW_STATE.previewMode || HW_STATE.teacherOpen);
   if (!t) { host.innerHTML = ''; return; }
   const audioUrl = hwTakeAudioUrl(t);
-  const why = HW_STATE.takeFeedback?.id === t.id ? HW_STATE.takeFeedback.why : null;
-  const tail = (why ? `<div class="hw-take-feedback"><p><b>Why:</b> ${esc(why.why)}</p>${why.tip ? `<p><b>Try this:</b> ${esc(why.tip)}</p>` : ''}</div>` : '')
-    + (audioUrl ? `<div class="hw-latest-take"><audio class="hw-take-audio" controls preload="metadata" src="${audioUrl}"></audio></div>` : '');
+  // The "why" and "try this" stay in the report card, which now stays open after each take.
+  const tail = (audioUrl ? `<div class="hw-latest-take"><audio class="hw-take-audio" controls preload="metadata" src="${audioUrl}"></audio></div>` : '');
   const addTail = () => host.firstElementChild?.insertAdjacentHTML('beforeend', tail);
 
   if (HW_STATE.previewMode) {
@@ -2111,7 +2107,11 @@ function hwApplyCurriculumPart(partName) {
     st.showCounts = !!p.showCounts;
     st.solRhythm = false;
     HW_STATE.srRhythmInput = 'tap';
-    st.solfege = { ...(st.solfege || {}), ...(p.solfege || {}) };
+    // The saved settings come from whichever part the teacher looked at (often flute). Drop that
+    // part's octave and transposition so they never carry over to a trumpet or clarinet.
+    const base = { ...(st.solfege || {}) };
+    if (base.band) { delete base.octaveShift; delete base.trans; delete base.band; delete base.bandInstrument; }
+    st.solfege = { ...base, ...(p.solfege || {}) };
     if (prevMode !== 'solfege') st.ex = {};
   }
   return adapted;

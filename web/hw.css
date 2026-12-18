@@ -423,8 +423,6 @@ body.hw-page .small {
 #hw-takes-card > summary { cursor: pointer; padding: 14px 18px; font-weight: 600; }
 #hw-takes-card > summary span { font-weight: 400; }
 #hw-latest-banner { scroll-margin-block: 12px; }
-.hw-take-feedback { flex-basis: 100%; }
-.hw-take-feedback p { margin: 0; }
 .hw-latest-take {
   flex-basis: 100%;
   display: flex;

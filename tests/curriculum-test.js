@@ -94,6 +94,15 @@ for (const track of CURRICULUM.tracks) {
           check(root.midi === 70 && root.key === 'bb/4', 'flute starts on Bb4');
           check(svgChart.includes('data-cur-fing-midi="70"'), 'flute fingerings start in the same octave');
         }
+        // Every part starts where its fingering chart starts, inside the instrument's normal range
+        // (trumpets once saw C5 because the flute's octave carried over).
+        if (ins.id !== 'bells') {   // bells stay in the low octave the microphone grader can hear
+          const root = srSpell(s.key, s.scale, 0, s.clef, s.octaveShift);
+          const chart = BAND_FING.writtenKeyFor(ins.id, u.concertKey || 'Bb', u.scale || 'major');
+          check(svgChart.includes(`data-cur-fing-midi="${root.midi + ins.t}"`), `${u.id} -> ${ins.id}: staff starts on ${root.key}, same octave as the fingering chart`);
+          check(root.midi >= ins.lo - 5 && root.midi + 12 <= ins.hi + 5, `${u.id} -> ${ins.id}: start ${root.midi} within range ${ins.lo}-${ins.hi}`);
+          check(s.octaveShift === chart.octShift, `${u.id} -> ${ins.id}: octave matches chart`);
+        }
         check(s.clef === ins.clef && s.trans === ins.t, `${u.id} -> ${ins.id}: clef=${s.clef}, trans=${s.trans}`);
         const gen = srGenParts(s);
         check(gen && Array.isArray(gen.rhythm) && gen.rhythm.length === s.measures && Array.isArray(gen.pitches) && gen.pitches.length > 0,

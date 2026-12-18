@@ -466,12 +466,15 @@ window.CURRICULUM = (() => {
 
     const fing = typeof BAND_FING !== 'undefined' ? BAND_FING : null;
     const ins = (fing && fing.BY_ID[matched.instId]) || FALLBACK_INST[matched.instId] || FALLBACK_INST.flute;
-    const written = fing
-      ? fing.writtenKeyFor(matched.instId, unit.concertKey || 'Bb', unit.scale || 'major').written
-      : fallbackWrittenKey(unit.concertKey || 'Bb', ins.t || 0, unit.scale || 'major');
+    const wk = fing ? fing.writtenKeyFor(matched.instId, unit.concertKey || 'Bb', unit.scale || 'major') : null;
+    const written = wk ? wk.written : fallbackWrittenKey(unit.concertKey || 'Bb', ins.t || 0, unit.scale || 'major');
     const clef = ins.clef === 'bass' ? 'bass' : 'treble';
-    // The treble staff defaults to Bb3, below the flute’s lowest note.
-    const bandOctaveShift = matched.instId === 'flute' && written === 'Bb' ? 1 : 0;
+    // Start in the same octave as the fingering chart, which keeps each instrument in its normal
+    // range (tuba Bb1, flute Bb4). Without the chart, the staff's Bb3 is below the flute.
+    // Bells stay low: student kits have both octaves, and the higher one sounds above what the
+    // microphone grader listens for.
+    const bandOctaveShift = wk && matched.instId !== 'bells' ? wk.octShift
+      : (matched.instId === 'flute' && written === 'Bb' ? 1 : 0);
     const transDesc = ins.t === 0
       ? 'Concert pitch'
       : ins.t === -12
