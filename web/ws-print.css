@@ -39,11 +39,13 @@
 .wsp-mark b { font-weight: 600; color: #3f4652; }
 .wsp-mark img { width: 12pt; height: 12pt; }
 /* Starters in a grid (ws-print.js levelStaves()): each row is as tall as its tallest question, with the choices or
-   answer line at the foot of every question so they line up across the row. Nothing is drawn around them. */
+   answer line at the foot of every question so they line up across the row. Nothing is drawn around them.
+   A question with no staff or symbols between prompt and answers is the exception: leaving staff-height space
+   above its answers looks like a mistake, so they sit right under the prompt instead. */
 .wsp-grid > .wsp-q:not(.wsp-text) { display: flex; flex-direction: column; box-sizing: border-box; }
 .wsp-grid > .wsp-q > .wsp-choices, .wsp-grid > .wsp-q > .wsp-line { margin-top: auto; }
 .wsp-grid > .wsp-q > .wsp-prompt + .wsp-staff { margin-top: 0; }   /* margins don't overlap in a column, as they do outside the grid */
-.wsp-grid > .wsp-q > .wsp-prompt + .wsp-choices, .wsp-grid > .wsp-q > .wsp-prompt + .wsp-line { padding-top: 9pt; }
+.wsp-grid > .wsp-q > .wsp-prompt + .wsp-choices, .wsp-grid > .wsp-q > .wsp-prompt + .wsp-line { margin-top: 0; padding-top: 9pt; }
 /* The logo top right on page 1 of Rehearsal's own sheets, with where to edit them underneath. */
 /* The extra room below keeps the lesson box's A− / A+ (on screen only) clear of the logo's words. */
 .wsp-head-brand { display: flex; justify-content: space-between; align-items: flex-start; gap: 14pt; margin-bottom: 18pt; }
