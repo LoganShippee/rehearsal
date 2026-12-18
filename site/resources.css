@@ -60,6 +60,9 @@
   gap: 16px;
 }
 .pdf-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+/* Topic headings between grids (the Music Theory Worksheets page lists all starters by group) */
+.pdf-group-title { font-size: 19px; margin: 28px 0 12px; }
+.pdf-group-title:first-child { margin-top: 0; }
 .pdf-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
 
 .pdf-card {
