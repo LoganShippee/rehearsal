@@ -1,0 +1,56 @@
+/* Setup → Resources (resources.js): printable pages and charts to drag, copy or save. */
+.res .res-search { margin-left: auto; width: 220px; }
+.res-kind { margin: 0 0 22px; }
+.res-kind-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--e-line); }
+.res-kind-head h3 { margin: 0; font-size: 15px; }
+.res-sec { margin: 0 0 16px; }
+.res-sec-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.res-sec-head h4 { margin: 0; font-size: 13px; color: var(--e-muted); font-weight: 600; }
+.res-inst { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--e-muted); }
+.res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.res-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; text-align: left; padding: 8px; border: 1px solid var(--e-line); border-radius: var(--radius); background: var(--e-panel); cursor: pointer; }
+.res-card:hover { border-color: var(--e-accent); }
+.res-card:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+/* The thumbnail is a piece of paper, so it stays white with dark ink in dark mode too. */
+.res-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; margin-bottom: 4px; padding: 6px; overflow: hidden; background: #fff; color: #1d2330; border: 1px solid #e3e6ec; border-radius: 6px; }
+.res-thumb svg { display: block; width: 100%; height: 100%; }
+.res-thumb img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.res-chart .res-thumb { cursor: grab; }
+.res-name { font-weight: 600; font-size: 13px; }
+.res-meta { font-size: 12px; color: var(--e-muted); }
+/* A worksheet card shows its whole first page (res-worksheets.js thumb), scaled to the card's width (--res-ws-k). */
+.res-grid-ws { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.res-ws { gap: 4px; }
+.res-ws-thumb { display: block; position: relative; aspect-ratio: 8.5 / 11; padding: 0; }
+.res-ws-page { position: absolute; left: 0; top: 0; width: 816px; transform: scale(var(--res-ws-k, .22)); transform-origin: 0 0; pointer-events: none; }
+.res-ws-page .wsp-page { box-sizing: border-box; width: 816px; height: 1056px; padding: 48px 70.5px; overflow: hidden; }
+/* Where a page is laid out before it becomes a card's picture: off screen, since its staves must be measured. */
+.res-ws-stage { position: fixed; left: -10000px; top: 0; width: 900px; visibility: hidden; }
+.res-ws .res-ws-n { margin-top: auto; padding-top: 2px; }
+.res-kind-head .res-ws-new { margin-left: auto; align-self: center; }
+.res-head-acts { display: inline-flex; gap: 8px; align-items: center; }
+
+/* A chart's window: the picture as it will be pasted or saved. */
+.res-big { display: flex; justify-content: center; margin-top: 10px; padding: 10px; background: var(--e-panel); border-radius: var(--radius); }
+.res-big img { display: block; max-width: 100%; max-height: 62vh; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); cursor: grab; }
+.res-msg { margin-left: 4px; }
+/* The chart window's buttons sit together at the left (the print window pushes its one button to the right). */
+.wsp-opts.res-acts { gap: 8px; align-items: center; }
+.wsp-opts.res-acts .ws-btn { margin-left: 0; }
+
+/* The printed page: one, two or four copies, with dashed lines to cut along, and the mark at the foot. */
+.res-print-overlay .res-pv-title { margin: 0; font-size: 17px; }
+.res-page { display: flex; flex-direction: column; height: 880px; }
+.res-cells { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+.res-per-2 { --rows: 2; }
+.res-per-4 { --rows: 2; --cols: 2; }
+.res-cell { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10pt; overflow: hidden; }
+.res-per-2 .res-cell + .res-cell { border-top: 1px dashed #888; }
+.res-per-4 .res-cell:nth-child(even) { border-left: 1px dashed #888; }
+.res-per-4 .res-cell:nth-child(n + 3) { border-top: 1px dashed #888; }
+/* Quarter pages: a smaller title and name line (ws-print.css loads later, so these need the .wsp-doc in front). */
+.wsp-doc .res-per-4 h1 { font-size: 13pt; }
+.wsp-doc .res-per-4 .wsp-name span { width: 1.3in; }
+.wsp-doc .res-per-4 .wsp-name span:last-child { width: 0.8in; }
+.res-fig { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; margin-top: 12pt; color: #000; }
+.res-fig svg { width: 100%; height: auto; max-height: 100%; }

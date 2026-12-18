@@ -1,0 +1,260 @@
+/* Gradebook tab (hw-gradebook.js). Builds on the .hwt-gb-* table rules in hw-teacher.css
+   and the --hwt-* color tokens defined there, so light and dark mode follow automatically. */
+
+/* "Needs you" line */
+.hwgb-needs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--e-panel);
+  border: 1px solid var(--e-line);
+  border-radius: var(--radius);
+}
+.hwgb-needs-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.hwgb-need {
+  font: inherit;
+  font-weight: 600;
+  color: var(--e-accent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.hwgb-need:hover { background: var(--e-soft); }
+.hwgb-need.on {
+  background: var(--e-soft);
+  border-color: var(--e-accent);
+}
+.hwgb-dot { color: var(--e-muted); }
+.hwgb-showing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--e-muted);
+  margin-left: 6px;
+}
+
+/* Toolbar: search, part, compact, key, export */
+.hwgb-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+.hwgb-tools input[type="search"] { min-width: 170px; }
+.hwgb-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.hwgb-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-left: auto;
+}
+/* The key looks like the cells it explains. */
+.hwgb-k {
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+.hwgb-export { flex: none; }
+.hwgb-export > summary { list-style: none; }
+.hwgb-export > summary::-webkit-details-marker { display: none; }
+
+/* Fixed column widths: every assignment column is the same width, whatever its title.
+   The table is only as wide as its columns, and scrolls sideways when there are many. */
+.hwgb-wrap {
+  width: fit-content;
+  --hwgb-name-w: calc(190px * var(--hwt-gb-s));
+  --hwgb-col-w: calc(132px * var(--hwt-gb-s));
+  --hwgb-avg-w: calc(104px * var(--hwt-gb-s));
+}
+.hwgb-tbl {
+  table-layout: fixed;
+  width: calc(var(--hwgb-name-w) + var(--hwgb-n) * var(--hwgb-col-w) + var(--hwgb-avg-w));
+}
+.hwgb-col-name { width: var(--hwgb-name-w); }
+.hwgb-col { width: var(--hwgb-col-w); }
+.hwgb-col-avg { width: var(--hwgb-avg-w); }
+
+/* Column headers: title (up to two lines), due date and type, then how many are in */
+.hwgb-tbl th { vertical-align: top; }
+.hwgb-th-title {
+  color: var(--e-text);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hwgb-th-sub {
+  font-weight: 400;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hwgb-th-sum {
+  font-weight: 500;
+  color: var(--e-text);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.hwgb-grade-link {
+  margin-top: 4px;
+  font: inherit;
+  font-size: calc(12px * var(--hwt-gb-s));
+  font-weight: 600;
+  color: var(--e-accent);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.hwgb-name { font-weight: 600; }
+.hwgb-part { margin-left: 6px; }
+
+/* Cells: plain text on one line. Color only where the teacher needs to look:
+   amber text for 65–84%, a soft red tint under 65%, red "Missing", an outline for "To grade". */
+.hwgb-chip {
+  width: 100%;
+  min-height: calc(28px * var(--hwt-gb-s));
+  border-radius: 6px;
+  border: 1px solid transparent;
+  padding: 0 calc(6px * var(--hwt-gb-s));
+  background: transparent;
+  color: var(--e-text);
+  font: inherit;
+  font-size: calc(14px * var(--hwt-gb-s));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  line-height: calc(26px * var(--hwt-gb-s));
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+}
+button.hwgb-chip { cursor: pointer; }
+button.hwgb-chip:hover { background: var(--e-soft); }
+.hwgb-sub {
+  font-size: calc(11px * var(--hwt-gb-s));
+  font-weight: 500;
+  color: var(--e-muted);
+}
+.hwgb-mid { color: var(--hwt-warn-fg); }
+.hwgb-lo { background: var(--hwt-danger-bg); color: var(--hwt-danger-fg); }
+button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96); }
+.hwgb-lo .hwgb-sub { color: inherit; }
+.hwgb-goal { color: var(--e-muted); }
+.hwgb-wait {
+  color: var(--hwt-info-fg);
+  border: 2px solid var(--e-accent);
+}
+.hwgb-missing { color: var(--hwt-danger-fg); }
+.hwgb-notin,
+.hwgb-notdue {
+  color: var(--e-muted);
+  font-weight: 400;
+}
+
+/* EX and AB: the teacher's own marks, plain gray like the other quiet cells */
+.hwgb-mark { color: var(--e-muted); }
+
+/* Marks menu (hw-gradebook.js). Looks like the other small menus (.hwt-more-menu), placed by the cell. */
+.hwgb-pop {
+  position: fixed;
+  right: auto;
+  width: 250px;
+  padding: 6px;
+}
+.hwgb-pop-head {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid var(--e-line);
+  margin-bottom: 2px;
+}
+.hwgb-pop-head > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hwgb-pop .hwgb-pop-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.hwgb-pop .hwgb-pop-opt[aria-pressed="true"] {
+  background: var(--e-soft);
+  font-weight: 600;
+}
+.hwgb-pop-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0 4px 12px;
+  font-size: 14px;
+}
+.hwgb-pop-score input {
+  width: 4.2em;
+  margin-left: 4px;
+}
+.hwgb-pop .hwgb-pop-score button {
+  color: var(--e-accent);
+  font-weight: 600;
+}
+.hwgb-pop-note {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 12px 6px;
+  color: var(--e-muted);
+}
+.hwgb-pop-note input { width: 100%; box-sizing: border-box; }
+@media (max-width: 639px) {
+  .hwgb-pop.sheet {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .hwgb-pop.sheet button { min-height: 40px; }
+}
+
+/* Average column and class average row */
+.hwgb-miss {
+  display: block;
+  color: var(--hwt-danger-fg);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.hwgb-tbl tfoot td {
+  border-top: 2px solid var(--e-line);
+  font-weight: 600;
+  color: var(--e-muted);
+}
+.hwgb-tbl tfoot .hwt-gb-sticky { color: var(--e-text); }

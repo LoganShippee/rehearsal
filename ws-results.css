@@ -1,0 +1,32 @@
+/* Teacher Homework tab: a theory worksheet's results, one student's answers, settings and copy
+   (hw-worksheets-results.js). Shown in the .hwt-ws-modal popup; loaded with the builder. */
+.wsr-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.wsr-msg { font-size: 13px; color: var(--e-muted); }
+.wsr-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.wsr-tiles > div { flex: 1 1 140px; background: var(--e-panel); border: 1px solid var(--e-line); border-radius: 10px; padding: 8px 12px; }
+.wsr-tiles b { display: block; font-size: 20px; }
+.wsr-tiles span { font-size: 12px; color: var(--e-muted); }
+.hwt-ws-box h4 { margin: 16px 0 6px; font-size: 15px; }
+.wsr-parts { display: flex; flex-direction: column; gap: 4px; }
+.wsr-part { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(80px, 2fr) 48px; gap: 10px; align-items: center; font-size: 14px; }
+.wsr-part b { text-align: right; }
+.wsr-bar { display: block; height: 10px; border-radius: 5px; background: var(--e-line); overflow: hidden; }
+.wsr-bar span { display: block; height: 100%; background: var(--e-accent); }
+.wsr-low td:nth-child(3) { color: var(--e-bad); font-weight: 600; }
+.wsr-late { color: var(--e-bad); font-weight: 600; }
+.wsr-tries { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.wsr-qs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.wsr-q { border: 1px solid var(--e-line); border-left-width: 4px; border-radius: 10px; padding: 8px 12px; background: var(--e-panel); }
+.wsr-q.ok { border-left-color: var(--e-ok); }
+.wsr-q.bad { border-left-color: var(--e-bad); }
+.wsr-q-head { margin-bottom: 4px; }
+.wsr-q-ans { font-size: 14px; margin-top: 4px; }
+.wsr-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-width: 760px; }
+.wsr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.wsr-form input:not([type="checkbox"]), .wsr-form select, .wsr-form textarea {
+  font: inherit; font-weight: 400; padding: 7px 9px; border: 1px solid var(--e-line); border-radius: 8px; background: var(--e-panel); color: var(--e-text);
+}
+.wsr-form .wsr-check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+.wsr-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.wsr-row > label { flex: 1 1 180px; }
+.wsr-warn { margin-top: 4px; color: var(--e-bad); font-size: 13px; font-weight: 600; }

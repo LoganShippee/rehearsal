@@ -1,0 +1,19 @@
+/* Roster-pick join and "Which one are you?" (hw-join.js) */
+.hw-join-panel { margin-top: 4px; }
+.hw-join-class { font-size: 13px; color: var(--muted, #64748b); }
+.hw-auth-more { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25)); }
+.hw-auth-more[hidden] { display: none; }
+.hw-auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
+.hw-join-form { display: flex; flex-direction: column; gap: 8px; }
+.hw-join-pick, .hw-join-wait { display: flex; flex-direction: column; gap: 10px; }
+.hw-join-wait { align-items: center; text-align: center; padding: 8px 0; }
+.hw-join-names { display: flex; flex-wrap: wrap; gap: 8px; }
+.hw-join-name { min-height: 44px; }
+.hw-join-none { border-style: dashed; }
+.hw-join-spin {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid var(--line, #dce2ec); border-top-color: var(--accent, #2563eb);
+  animation: hw-join-spin 0.9s linear infinite;
+}
+@keyframes hw-join-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hw-join-spin { animation: none; } }
