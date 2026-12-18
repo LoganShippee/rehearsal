@@ -27,16 +27,16 @@ function grSlips(res, gradePitch) {
 // { why, tip, hearStart } in plain words, or null when nothing was heard (the card says so itself).
 function grWhy(res, gradePitch) {
   if (!res?.notes || !res.diag || res.diag.heard === 0) return null;
-  const tap = res.input === 'tap', unit = tap ? 'tap' : 'note';
+  const tap = res.input === 'tap', band = !!res.band, unit = tap ? 'tap' : 'note';
   const many = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
   const nm = n => gradePitch && n.written != null ? ` (${grBare(n.written)})` : '';
   const at = n => `bar ${n.bar}, note ${n.idx}`;
 
   if (gradePitch && res.keyOff) {
-    let why = `you sang the whole exercise about ${grHalfSteps(res.keyOff)} too ${res.keyOff < 0 ? 'low' : 'high'}.`;
+    let why = `you ${band ? 'played' : 'sang'} the whole exercise about ${grHalfSteps(res.keyOff)} too ${res.keyOff < 0 ? 'low' : 'high'}.`;
     const own = res.ownKey;
-    if (own && own.of >= 3 && own.ok / own.of >= 0.6) why += ` Your notes moved the right way — ${own.ok} of ${own.of} were right in the key you sang in.`;
-    return { why, tip: 'listen to the starting pitch, hum it, then sing your first note on it.', hearStart: res.startMidi != null };
+    if (own && own.of >= 3 && own.ok / own.of >= 0.6) why += ` Your notes moved the right way — ${own.ok} of ${own.of} were right in the key you ${band ? 'played' : 'sang'} in.`;
+    return { why, tip: band ? 'listen to the starting pitch, then match it on your instrument.' : 'listen to the starting pitch, hum it, then sing your first note on it.', hearStart: res.startMidi != null };
   }
 
   const S = grSlips(res, gradePitch);
@@ -53,19 +53,19 @@ function grWhy(res, gradePitch) {
   const TIP = {
     first: 'breathe in on the last count-in beat and come in right on beat 1.',
     rest: 'stop the sound right on each rest and count it in your head.',
-    octave: 'on leaps, hear the next note in your head before you sing it.',
-    none: 'sing on a clear, steady vowel and hold each note.',
-    missed: tap ? 'tap once at the start of every note, including held notes.' : 'sing a little louder and keep singing to the end, even after a mistake.',
+    octave: band ? 'on leaps, hear the next note in your head before you play it.' : 'on leaps, hear the next note in your head before you sing it.',
+    none: band ? 'use a clear, steady tone and hold each note.' : 'sing on a clear, steady vowel and hold each note.',
+    missed: tap ? 'tap once at the start of every note, including held notes.' : band ? 'play a little louder and keep playing to the end, even after a mistake.' : 'sing a little louder and keep singing to the end, even after a mistake.',
   };
 
   // what happened to one note, with or without saying where it is
   const sung = n => n.sungAs ? n.sungAs.replace(/-?\d+$/, '') : 'another note';
   const verb = {
     missed: () => tap ? 'got no tap' : 'wasn’t heard', early: () => 'came early', late: () => 'came late',
-    wrong: n => `came out as ${sung(n)}`, octave: n => `was the right note, an octave too ${n.octave > 0 ? 'high' : 'low'}`,
+    wrong: n => band ? `was played as ${sung(n)}` : `came out as ${sung(n)}`, octave: n => `was the right note, an octave too ${n.octave > 0 ? 'high' : 'low'}`,
     none: () => 'had no clear pitch',
   };
-  const said = s => s.kind === 'rest' ? `you sang over the rest after ${at(s.n)}` : `${at(s.n)}${nm(s.n)} ${verb[s.kind](s.n)}`;
+  const said = s => s.kind === 'rest' ? `you ${band ? 'played' : 'sang'} over the rest after ${at(s.n)}` : `${at(s.n)}${nm(s.n)} ${verb[s.kind](s.n)}`;
   const tipFor = s => firstTiming(s) ? TIP.first : s.kind !== 'missed' && TIP[s.kind] ? TIP[s.kind] : '';
   const catOf = k => k === 'early' || k === 'late' ? 'timing' : k === 'octave' ? 'wrong' : k;
 
@@ -89,7 +89,7 @@ function grWhy(res, gradePitch) {
   if (top.w <= 0.5 * total && order.length >= 2 && S.length >= 3) {
     const PART = {
       wrong: k => `${GR_NUM[k] || k} wrong note${k === 1 ? '' : 's'}`, early: k => `${GR_NUM[k] || k} early`, late: k => `${GR_NUM[k] || k} late`,
-      missed: k => `${GR_NUM[k] || k} ${tap ? 'with no tap' : 'not heard'}`, rest: k => `${GR_NUM[k] || k} sung over a rest`,
+      missed: k => `${GR_NUM[k] || k} ${tap ? 'with no tap' : 'not heard'}`, rest: k => `${GR_NUM[k] || k} ${band ? 'played' : 'sung'} over a rest`,
       octave: k => `${GR_NUM[k] || k} in the wrong octave`, none: k => `${GR_NUM[k] || k} with no clear pitch`,
     };
     const kinds = ['wrong', 'octave', 'none', 'early', 'late', 'missed', 'rest'].map(k => [k, S.filter(s => s.kind === k).length]).filter(([, k]) => k);
@@ -104,13 +104,13 @@ function grWhy(res, gradePitch) {
     const early = inBar.filter(s => s.kind === 'early').length, late = inBar.length - early;
     if (inBar.length >= 2 && inBar.length >= k / 2 && early !== late) return early > late
       ? { why: `bar ${bb} rushed — ${many(early, unit)} came early.`, tip: `tap your foot with the count-in and keep it steady through bar ${bb}.` }
-      : { why: `bar ${bb} dragged — ${many(late, unit)} came late.`, tip: `keep the beat moving through bar ${bb}: count it in your head as you sing.` };
+      : { why: `bar ${bb} dragged — ${many(late, unit)} came late.`, tip: `keep the beat moving through bar ${bb}: count it in your head as you ${band ? 'play' : 'sing'}.` };
     const e = L.filter(s => s.kind === 'early').length;
     const how = e === k ? 'early' : e === 0 ? 'late' : 'in early or late';
     return { why: `${many(k, unit)} came ${how}.`, tip: 'tap your foot with the count-in and keep it going the whole way.' };
   }
   if (top.c === 'missed') return { why: `${many(k, unit)} ${barText()} ${tap ? (k === 1 ? 'got no tap' : 'got no taps') : k === 1 ? 'wasn’t heard' : 'weren’t heard'}.`, tip: TIP.missed };
-  if (top.c === 'rest') return { why: `you sang over ${many(k, 'rest')}.`, tip: TIP.rest };
+  if (top.c === 'rest') return { why: `you ${band ? 'played' : 'sang'} over ${many(k, 'rest')}.`, tip: TIP.rest };
   if (top.c === 'none') return { why: `${many(k, unit)} ${barText()} had no clear pitch.`, tip: TIP.none };
   // pitch: wrong notes and octave slips together, so the count matches the purple marks
   const oct = L.filter(s => s.kind === 'octave').length, wrong = L.filter(s => s.kind === 'wrong');
@@ -129,8 +129,8 @@ function grWhy(res, gradePitch) {
       const heard = {}; for (const s of same) if (s.n.sungAs) { const h = s.n.sungAs.replace(/-?\d+$/, ''); heard[h] = (heard[h] || 0) + 1; }
       const near = Object.entries(heard).sort((a, b) => b[1] - a[1])[0]?.[0];
       return {
-        why: `${name} came out too ${up ? 'high' : 'low'} ${same.length === of ? `all ${of} times` : `${same.length} of ${of} times`}${near ? ` (closer to ${near})` : ''}.`,
-        tip: `sing ${name} a little ${up ? 'lower' : 'higher'}. Listen back and match it to the example.`,
+        why: `${name} ${band ? 'was played' : 'came out'} too ${up ? 'high' : 'low'} ${same.length === of ? `all ${of} times` : `${same.length} of ${of} times`}${near ? ` (closer to ${near})` : ''}.`,
+        tip: `${band ? 'play' : 'sing'} ${name} a little ${up ? 'lower' : 'higher'}. Listen back and match it to the example.`,
       };
     }
   }
@@ -146,16 +146,16 @@ function grWhy(res, gradePitch) {
 // The notes to find on the music, one row each: { i (note index, -1 for the whole take), cls, where, text }.
 function grFixList(res, gradePitch) {
   if (!res?.notes || !res.diag || res.diag.heard === 0) return [];
-  const tap = res.input === 'tap', key = !!(gradePitch && res.keyOff), rows = [];
+  const tap = res.input === 'tap', band = !!res.band, key = !!(gradePitch && res.keyOff), rows = [];
   if (key) rows.push({ i: -1, cls: 'pitch', where: 'All notes', text: grHalfSteps(res.keyOff) + (res.keyOff < 0 ? ' low' : ' high') });
   const byNote = new Map();
   for (const s of grSlips(res, gradePitch)) { if (!byNote.has(s.i)) byNote.set(s.i, []); byNote.get(s.i).push(s.kind); }
   for (const [i, kinds] of byNote) {
     const n = res.notes[i], has = k => kinds.includes(k);
-    const time = has('rest') ? 'Sang over the rest' : has('early') ? 'Early' : has('late') ? 'Late' : '';
+    const time = has('rest') ? `${band ? 'Played' : 'Sang'} over the rest` : has('early') ? 'Early' : has('late') ? 'Late' : '';
     const want = n.written != null ? grBare(n.written) : '';
     const sung = n.sungAs ? n.sungAs.replace(/-?\d+$/, '') : '';
-    const pitch = has('wrong') ? (key ? 'off even in your own key' : time ? `sang ${sung} (should be ${want})` : `sang ${sung}, should be ${want}`)
+    const pitch = has('wrong') ? (key ? 'off even in your own key' : time ? `${band ? 'played' : 'sang'} ${sung} (should be ${want})` : `${band ? 'played' : 'sang'} ${sung}, should be ${want}`)
       : has('octave') ? `${time ? '' : 'right note, '}an octave too ${n.octave > 0 ? 'high' : 'low'}`
       : has('none') ? 'no clear pitch' : '';
     const cap = s => s.charAt(0).toUpperCase() + s.slice(1);

@@ -87,6 +87,12 @@ for (const track of CURRICULUM.tracks) {
         const svgChart = CURRICULUM.renderFingeringChartHTML(ad, ad.srPatch.ex.solfege.pitches);
         check(svgChart.includes('<svg') && svgChart.includes('cur-fing-card'), `${u.id} -> ${ins.id}: renders visual SVG fingering chart`);
         const s = ad.srPatch.solfege;
+        check(s.band, `${u.id} -> ${ins.id}: instrument feedback`);
+        if (u.id === 'sc_2' && ins.id === 'flute') {
+          const root = srSpell(s.key, s.scale, 0, s.clef, s.octaveShift);
+          check(root.midi === 70 && root.key === 'bb/4', 'flute starts on Bb4');
+          check(svgChart.includes('data-cur-fing-midi="70"'), 'flute fingerings start in the same octave');
+        }
         check(s.clef === ins.clef && s.trans === ins.t, `${u.id} -> ${ins.id}: clef=${s.clef}, trans=${s.trans}`);
         const gen = srGenParts(s);
         check(gen && Array.isArray(gen.rhythm) && gen.rhythm.length === s.measures && Array.isArray(gen.pitches) && gen.pitches.length > 0,

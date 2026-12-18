@@ -131,7 +131,7 @@ function hwSightPitchInfo(st) {
   const o = st?.solfege || {};
   const firstDeg = st?.ex?.solfege?.pitches?.[0] ?? st?.ex?.solfege?.parts?.[0]?.pitches?.[0] ?? 0;
   const shift = (typeof grVoiceShift === 'function' ? grVoiceShift(st) : 0) + (Number(o.trans) || 0);
-  const sp = d => srSpell(o.key || 'C', o.scale || 'major', d, o.clef || 'treble');
+  const sp = d => srSpell(o.key || 'C', o.scale || 'major', d, o.clef || 'treble', o.octaveShift);
   const start = sp(firstDeg);
   const startMidi = start.midi + shift;
   return { sp, shift, startSyl: start.syl, startMidi, startName: hwMidiLabel(startMidi) };
@@ -2838,7 +2838,7 @@ function hwMountSightRunner() {
         if (timerEl) timerEl.textContent = 'LIVE';
         if (msgEl) {
           msgEl.innerHTML = useMic
-            ? `<strong>Recording.</strong> ${isPitch ? 'Sing' : 'Play'} after the count-in.`
+            ? `<strong>Recording.</strong> ${isPitch && !o.band ? 'Sing' : 'Play'} after the count-in.`
             : '<strong>Tap now.</strong> Press <strong>Space</strong> (or tap the screen) after the count-in.';
         }
         const pWrap = $('#hw-study-pitches');

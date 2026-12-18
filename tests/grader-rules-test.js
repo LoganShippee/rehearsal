@@ -84,5 +84,14 @@ check('rest: note let go 80 ms into the rest is not marked', r.overRests === 0, 
 r = grade(WITH_REST, { restFill: 'sing' });
 check('rest: no rests given (old saved takes) changes nothing', r.overRests === 0, sum(r));
 
+const band = { band: true, writtenKey: true };
+r = grade(STEPS, { delay: 0.55 }, band);
+check('band: steady late scale stays on its own notes', r.pitchPct === 100 && r.offsetMs > 450, sum(r));
+r = grade(STEPS, { delay: 0.55, transpose: 3 }, band);
+check('band: a wrong key still loses pitch credit', r.pitchPct < 50, sum(r));
+const skipped = perform(STEPS.slice(1));
+r = grAnalyze(skipped.fr, STEPS, q, T0, skipped.end, true, null, null, STRICT, band);
+check('band: a missing first note stays missing', r.notes[0].status === 'missed' && r.pitchPct === 88, sum(r));
+
 if (fails) throw new Error(`grader-rules-test: ${fails} failed`);
 print('grader-rules-test: all passed');

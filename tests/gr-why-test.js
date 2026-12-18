@@ -25,8 +25,15 @@ has(grWhy(take(clean(), { driftCents: -55 }), true).why, 'drifted flat', 'clean 
 ok(grKeyCounts(take(clean()), true).length === 1 && grKeyCounts(take(clean()), true)[0].label === 'right', 'clean take key counts: only "right"');
 ok(grFixList(take(clean()), true).length === 0, 'clean take: nothing to find');
 
+// Band feedback uses instrument language while choir and tap wording stays intact.
+let bandTake = take(clean(), { band: true });
+has(grWhy(bandTake, true).why, 'every note was on time', 'band clean feedback');
+let ns = clean(); ns[1] = { ...ns[1], status: 'pitch', pitch: 'wrong', cents: -80, sungAs: 'C♯4', match: { t: 0, midi: 61 } };
+has(grWhy(take(ns, { band: true }), true).why, 'played as C♯', 'band wrong-note wording');
+has(grWhy(take(ns), true).why, 'came out as C♯', 'choir wording preserved');
+
 // 3. one slip: the first note late gets the breathing tip
-let ns = clean(); ns[0] = N(1, 1, 60, { status: 'timing', errMs: 180 });
+ns = clean(); ns[0] = N(1, 1, 60, { status: 'timing', errMs: 180 });
 w = grWhy(take(ns), true);
 has(w.why, 'only one thing to fix: bar 1, note 1 (C) came late', 'one slip, first note late');
 has(w.tip, 'count-in beat', 'first-note timing tip');

@@ -247,7 +247,8 @@ window.RHYTHM_SYSTEMS = RHYTHM_SYSTEMS;
 window.RHY_DASHED = RHY_DASHED;
 
 // ---------- solfege melody on top of a rhythm
-function srSpell(key, scale, d, clef) {
+function srSpell(key, scale, d, clef, octaveShift = 0) {
+  d += 7 * octaveShift;
   const tonicLetter = key[0].toLowerCase();
   const acc = key.slice(1) === 'b' ? -1 : key.slice(1) === '#' ? 1 : 0;
   const tonicPc = (SR_LETTER_PC[tonicLetter] + acc + 12) % 12;
@@ -734,7 +735,7 @@ function srDraw(el, st) {
           let keys = ['b/4'], label = srCount(pos, kind, rest, val, c.id, ei), info = null;
           const tiedIn = !rest && tieOpen[p];                  // the held-over half of a tied note
           if (mode === 'rhythm') keys = ['b/4'];
-          else if (!rest) { info = srSpell(o.key, o.scale, part.pitches[pIdx[p]++], clef); if (tiedIn) info = tieOpen[p].info; keys = [info.key]; label = info.syl; }
+          else if (!rest) { info = srSpell(o.key, o.scale, part.pitches[pIdx[p]++], clef, o.octaveShift); if (tiedIn) info = tieOpen[p].info; keys = [info.key]; label = info.syl; }
           else keys = [clef === 'bass' ? 'd/3' : clef === 'alto' ? 'c/4' : 'b/4'];
           if (tiedIn) label = mode === 'rhythm' ? `(${srCount(pos, kind, false, val, c.id, ei)})` : '';
           const n = new VF.StaveNote({ keys, duration: dur.replace('d', '') + (rest ? 'r' : ''), clef, dots: dur.includes('d') ? 1 : 0, auto_stem: mode !== 'rhythm' });
@@ -1164,14 +1165,15 @@ function srPlay(st, timeline, onEnd) {
   const scheduleCountIn = tStartAudio => {
     for (let b = 0; b < countBeats; b++) click(tStartAudio + b * beatSec, b % beats === 0, 1.2);
     if (cuePitch !== 'none' && st.ex.solfege) {
-      const sp = d => srSpell(o.key, o.scale, d, o.clef), first = sp(st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0), barSec = beats * beatSec;
+      const sp = d => srSpell(o.key, o.scale, d, o.clef, o.octaveShift), trans = Number(o.trans) || 0;
+      const first = sp(st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0), barSec = beats * beatSec;
       if (cuePitch === 'start') {
         if ((timeline.parts || 1) > 1) {                         // each part hears its own first note
           for (let pp = 0; pp < timeline.parts; pp++) { const e = timeline.find(x => x.part === pp && !x.rest && x.t >= tStart - 1e-6); if (e) tone(tStartAudio + pp * 0.12, e.midi, beatSec, true); }
-        } else tone(tStartAudio, first.midi, beatSec, true);
+        } else tone(tStartAudio, first.midi + trans, beatSec, true);
       }
-      else if (cuePitch === 'chord') { [0, 2, 4].forEach((d, i) => tone(tStartAudio + i * Math.min(beatSec, barSec / 3) * 0.5, sp(d).midi, beatSec * 1.5, true)); }
-      else tone(tStartAudio, sp(0).midi, beatSec, true);
+      else if (cuePitch === 'chord') { [0, 2, 4].forEach((d, i) => tone(tStartAudio + i * Math.min(beatSec, barSec / 3) * 0.5, sp(d).midi + trans, beatSec * 1.5, true)); }
+      else tone(tStartAudio, sp(0).midi + trans, beatSec, true);
       cue = { heard: cuePitch === 'start' ? first.syl : cuePitch === 'chord' ? 'do – mi – sol' : 'do', start: first.syl };
     } else if (st.mode === 'solfege' && st.ex.solfege) {
       cue = { heard: null, start: srSpell(o.key, o.scale, st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0, o.clef).syl };
@@ -2510,7 +2512,7 @@ function mountSight(host, st, onChange) {
     const last = sing ? ((typeof S !== 'undefined' && S.settings?.gradeInput) || 'mic') : 'tap';
     const r = btn.getBoundingClientRect(), m = document.createElement('div');
     m.className = 'sr-grmenu';
-    m.innerHTML = `<button data-sr="gradego" data-v="mic" class="${last === 'mic' ? 'last' : ''}">${IC('ico:mic')}<span><b>${sing ? 'Microphone' : 'Microphone (Percussion)'}</b><small>${sing ? 'Sing it: rhythm and pitch' : 'Play pad, snare, or drum: rhythm only'}</small></span></button>
+    m.innerHTML = `<button data-sr="gradego" data-v="mic" class="${last === 'mic' ? 'last' : ''}">${IC('ico:mic')}<span><b>${sing ? 'Microphone' : 'Microphone (Percussion)'}</b><small>${sing ? (st.solfege?.band ? 'Play for rhythm and pitch' : 'Sing it: rhythm and pitch') : 'Play pad, snare, or drum: rhythm only'}</small></span></button>
       <button data-sr="gradego" data-v="tap" class="${last === 'tap' ? 'last' : ''}">${IC('ico:keyboard')}<span><b>Tap rhythm (Space / Touch)</b><small>Tap each note: rhythm only, no mic needed</small></span></button>
       ${typeof openAvCal === 'function' ? `<button data-sr="gradecal" class="sr-grm-cal">${IC('ico:settings')}<span><b>Check mic / speaker sync…</b><small>Calibrate if timing feels early or late</small></span></button>` : ''}`;
     Object.assign(m.style, { left: Math.max(8, Math.min(r.left, innerWidth - 268)) + 'px', top: r.bottom + 6 + 'px' });

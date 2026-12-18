@@ -366,6 +366,35 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     const k = nearest(c).length;
     if (k > bestN || (k === bestN && Math.abs(c - base) < Math.abs(bestC - base))) { bestN = k; bestC = c; }
   }
+  // In a steady scale, a late entrance can line up just as well one beat away.
+  // Require several distinct pitches and a clear majority before changing the clock.
+  if (opts.band && gradePitch && exp.length >= 6 && exp.every(e => e.len === 1 && e.midi != null)
+      && new Set(exp.map(e => e.midi)).size >= 4) {
+    const support = c => {
+      let count = 0;
+      for (const e of exp) {
+        const target = T0 + e.t * q + c;
+        let closest = null, gap = 0.42 * q;
+        for (const d of det) {
+          const g = Math.abs(d.t - target);
+          if (g < gap) { closest = d; gap = g; }
+        }
+        if (closest?.midi != null && Math.abs(closest.midi - e.midi) <= 0.75) count++;
+      }
+      return count;
+    };
+    const initial = support(bestC);
+    if (initial < exp.length / 2) {
+      let votes = initial, candidate = bestC;
+      for (let c = -0.15; c <= 0.8; c += 0.02) {
+        const n = support(c);
+        if (n > votes || (n === votes && nearest(c).length > nearest(candidate).length)) {
+          candidate = c; votes = n;
+        }
+      }
+      if (votes > exp.length / 2 && votes >= initial + 3 && Math.abs(candidate - bestC) > q * 0.45) bestC = candidate;
+    }
+  }
   const diffs = nearest(bestC);
   const med = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   const heardOffset = bestC + med(diffs);
@@ -595,7 +624,7 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     pitchPct: gradePitch ? Math.round(100 * pitchOk / N) : null,
     offsetMs: Math.round((latUsed ? heardOffset - lat : offset) * 1000), latUsed, extra, notes, total: N, driftCents: gradePitch ? driftCents : null,
     keyOff, keyRule: !!(gradePitch && opts.writtenKey), overRests, ownKey: keyOff ? ownKey : null,
-    input: taps ? 'tap' : 'mic', T0, q, offsetSec: offset,
+    band: !!opts.band, input: taps ? 'tap' : 'mic', T0, q, offsetSec: offset,
     strictness: { level: spec.level, rhythmLevel: spec.rhythmLevel, pitchLevel: spec.pitchLevel, label: spec.label, rhythmLabel: spec.rhythmLabel, pitchLabel: spec.pitchLabel, rhythmMs: spec.rhythmMs, beatPct: spec.beatPct, pitchCents: spec.pitchCents },
     det, diag: { frames: taps ? taps.length : frames.length, span: span.toFixed(1), peak: peak.toFixed(3), floor: floor.toFixed(4), thr: thr.toFixed(3), heard: det.length }
   };
@@ -613,7 +642,7 @@ function grCardHTML(res, gradePitch, hist = []) {
     ? `Mic heard silence — check if your microphone is muted or pick the right input${isMac ? ' in System Settings → Sound' : ' in your sound settings'}.`
     : floorN > 0.015
       ? 'Room noise drowned out individual notes — move closer to the mic or quiet the room.'
-      : `Clap, sing, or play a bit louder, or move closer to the mic${isMac ? ' (check input level in System Settings → Sound)' : ''}.`;
+      : `${res.band ? 'Play' : 'Clap, sing, or play'} a bit louder, or move closer to the mic${isMac ? ' (check input level in System Settings → Sound)' : ''}.`;
   const showCal = !tap && (d.heard === 0 || Math.abs(res.offsetMs || 0) > 120 || res.rhythmPct < 75);
   const calRow = showCal && typeof openAvCal === 'function' ? `<div class="gr-cal-row"><span>Playhead or timing feel off?</span><button type="button" class="gr-cal-btn">Calibrate sync…</button></div>` : '';
   if (d.heard === 0) return `<div class="gr-head">${tap
@@ -635,12 +664,12 @@ function grCardHTML(res, gradePitch, hist = []) {
   const onMusic = `<div class="gr-sec">On the music${shown.some(r => r.i >= 0) ? '<small>Pick one to find it</small>' : ''}</div>
     <div class="gr-key">${keys.map(k => `<span><i class="gr-dot ${k.cls}"></i><b>${k.k}</b> ${k.label}</span>`).join('')}</div>
     ${shown.length ? `<div class="gr-fix">${shown.map(row).join('')}${rest.length ? `<details class="gr-fix-more"><summary>${rest.length} more</summary>${rest.map(row).join('')}</details>` : ''}</div>` : ''}`;
-  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · sang over ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
+  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · ${res.band ? 'played' : 'sang'} over ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
   const rows = res.notes.map(n => {
     const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null ? ` (${grName(n.written)})` : ''}`;
-    const status = n.joined ? '✓ joined (re-sing it)' : n.overRest && n.status === 'timing' ? 'sang over the rest' : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
+    const status = n.joined ? (res.band ? '✓ joined (play it again)' : '✓ joined (re-sing it)') : n.overRest && n.status === 'timing' ? `${res.band ? 'played' : 'sang'} over the rest` : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
     const timing = n.errMs == null ? '—' : word(n.errMs);
-    const pitch = !gradePitch || n.written == null ? '—' : n.pitch === 'ok' ? (Math.abs(n.cents) >= 40 ? `✓ ${Math.abs(n.cents)}¢ ${n.cents < 0 ? 'flat' : 'sharp'}` : '✓') : n.pitch === 'none' ? 'no clear pitch' : n.pitch === 'octave' ? `wrong octave (${n.octave > 0 ? 'too high' : 'too low'})` : n.pitch === 'wrong' ? `sang ${n.sungAs.replace(/-?\d+$/, '')} (${n.cents > 0 ? '+' : ''}${n.cents}¢)` : '—';
+    const pitch = !gradePitch || n.written == null ? '—' : n.pitch === 'ok' ? (Math.abs(n.cents) >= 40 ? `✓ ${Math.abs(n.cents)}¢ ${n.cents < 0 ? 'flat' : 'sharp'}` : '✓') : n.pitch === 'none' ? 'no clear pitch' : n.pitch === 'octave' ? `wrong octave (${n.octave > 0 ? 'too high' : 'too low'})` : n.pitch === 'wrong' ? `${res.band ? 'played' : 'sang'} ${n.sungAs.replace(/-?\d+$/, '')} (${n.cents > 0 ? '+' : ''}${n.cents}¢)` : '—';
     return `<tr class="gr-${n.status}"><td>${where}</td><td>${status}</td><td>${timing}</td>${gradePitch ? `<td>${pitch}</td>` : ''}</tr>`;
   }).join('');
   return `<div class="gr-score"><div><span>Rhythm</span><b>${res.rhythmPct}%</b></div>${gradePitch ? `<div><span>Pitch</span><b>${res.pitchPct}%</b></div>` : ''}</div>
@@ -1081,7 +1110,7 @@ function grStop(show = true) {
   if (GR.mic) { clearTimeout(GR.mic.idle); GR.mic.idle = setTimeout(grMicClose, GR_MIC_IDLE); }
   const frames = GR.frames, rawExp = GR.exp, hostBtn = GR.host?.querySelector('[data-sr="grade"]'), btn = (GR.btn && GR.btn.isConnected) ? GR.btn : hostBtn, rec = GR.rec, tap = GR.input === 'tap', taps = GR.taps, onFinish = GR.onFinish, trimEarly = !!GR.trimEarlyStop;
   // Sight reading's rests and written-key rule belong to this take only, so Score practice never inherits them.
-  const ruleOpts = { rests: GR.rests || [], writtenKey: !!GR.writtenKey };
+  const ruleOpts = { band: !!GR.meta?.band, rests: GR.rests || [], writtenKey: !!GR.writtenKey };
   GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.taps = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
   GR.quietUntil = performance.now() + 1500;                   // a last tap just after the end doesn't start playback
   const resetHTML = GR.idleHTML || (IC('ico:mic') + (GR.gradeLabelMenu ? ' Grade ▾' : ' Grade'));
@@ -1190,8 +1219,8 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   // Solfege count-in: the same starting-pitch cue as playback ("hear do · start on …")
   let cue = tap ? { tap: true } : null;
   if (st.mode === 'solfege' && st.ex?.solfege && !tap) {
-    const sp = d => srSpell(o.key, o.scale, d, o.clef);
-    const first = sp(st.ex.solfege.pitches[0] ?? 0), barSec = beats * beatSec, shift = grVoiceShift(st);
+    const sp = d => srSpell(o.key, o.scale, d, o.clef, o.octaveShift);
+    const first = sp(st.ex.solfege.pitches[0] ?? 0), barSec = beats * beatSec, shift = grVoiceShift(st) + (Number(o.trans) || 0);
     if (cueMode === 'start') grTone(c, t0, grCueMidi(first.midi + shift), barSec * 0.95);
     else if (cueMode === 'chord') [0, 2, 4].forEach((d, i) => grTone(c, t0 + i * Math.min(beatSec, barSec / 3) * 0.5, grCueMidi(sp(d).midi + shift), barSec * 0.95));
     else if (cueMode !== 'none') grTone(c, t0, grCueMidi(sp(0).midi + shift), barSec * 0.95);
@@ -1210,7 +1239,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   const an = tap ? null : mic.an;
   // raw (unfiltered) mic audio for the troubleshooting log; marks map sample numbers to audio-clock time
   const rec = tap ? null : { sr: c.sampleRate, chunks: [], marks: [], n: 0 };
-  const meta = { mode: st.mode, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs() };
+  const meta = { mode: st.mode, band: !!o.band, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs() };
   // Delay between a scheduled beat and the student hearing it: speaker buffer + Sound / playhead sync setting.
   let lat = null;
   try {

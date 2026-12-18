@@ -470,6 +470,8 @@ window.CURRICULUM = (() => {
       ? fing.writtenKeyFor(matched.instId, unit.concertKey || 'Bb', unit.scale || 'major').written
       : fallbackWrittenKey(unit.concertKey || 'Bb', ins.t || 0, unit.scale || 'major');
     const clef = ins.clef === 'bass' ? 'bass' : 'treble';
+    // The treble staff defaults to Bb3, below the flute’s lowest note.
+    const bandOctaveShift = matched.instId === 'flute' && written === 'Bb' ? 1 : 0;
     const transDesc = ins.t === 0
       ? 'Concert pitch'
       : ins.t === -12
@@ -510,6 +512,8 @@ window.CURRICULUM = (() => {
           cells: (unit.cells || ['q']).slice(),
           gradeVoice: 'written',
           trans: ins.t || 0,
+          octaveShift: bandOctaveShift,
+          band: true,
           countIn,
           showCounts,
         },

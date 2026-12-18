@@ -2434,13 +2434,13 @@
       const st = n.status === 'wrong' ? 'pitch' : n.status;
       const cents = n.cents != null ? Math.round(Number(n.cents)) : 0;
       const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null && typeof grName === 'function' ? ` (${grName(n.written)})` : ''}`;
-      const status = n.joined ? '✓ joined (re-sing it)' : st === 'timing' ? (n.errMs < 0 ? 'early' : 'late') : ({ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[st] || st);
+      const status = n.joined ? '✓ joined (try it again)' : st === 'timing' ? (n.errMs < 0 ? 'early' : 'late') : ({ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[st] || st);
       const timing = n.errMs == null ? '—' : word(Math.round(Number(n.errMs)));
       const pitch = !gradePitch ? '—'
         : n.pitch === 'ok' ? (Math.abs(cents) >= 40 ? `✓ ${Math.abs(cents)}¢ ${cents < 0 ? 'flat' : 'sharp'}` : '✓')
           : n.pitch === 'none' ? 'no clear pitch'
             : n.pitch === 'octave' ? `wrong octave${n.octave ? ` (${n.octave > 0 ? 'too high' : 'too low'})` : ''}`
-              : n.pitch === 'wrong' ? (n.sungAs ? `sang ${String(n.sungAs).replace(/-?\d+$/, '')} (${cents > 0 ? '+' : ''}${cents}¢)` : `${cents > 0 ? '+' : ''}${cents}¢ off`) : '—';
+              : n.pitch === 'wrong' ? (n.sungAs ? `heard ${String(n.sungAs).replace(/-?\d+$/, '')} (${cents > 0 ? '+' : ''}${cents}¢)` : `${cents > 0 ? '+' : ''}${cents}¢ off`) : '—';
       return `<tr class="gr-${escHtml(st)}"><td>${escHtml(where)}</td><td>${escHtml(status)}</td><td>${escHtml(timing)}</td>${gradePitch ? `<td>${escHtml(pitch)}</td>` : ''}</tr>`;
     }).join('');
 
