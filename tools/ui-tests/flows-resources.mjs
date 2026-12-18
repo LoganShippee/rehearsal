@@ -74,6 +74,10 @@ export async function runFlow11Resources(browser, baseUrl) {
   await page.locator('[data-res-ws]').first().waitFor({ timeout: 10000 });
   assert.ok(await page.locator('[data-res-ws]').count() >= 20, 'the Worksheets tab should list the starter worksheets');
   assert.ok(await page.locator('.res-list h4').count() >= 5, 'worksheets should be in groups');
+  // Each card gets a picture of its first page, one at a time; a lesson that fits on the page keeps its pictures.
+  await page.locator('[data-res-ws] .res-ws-page').nth(3).waitFor({ timeout: 20000 });
+  await page.locator('[data-res-ws="major-scales"] .res-ws-page').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('[data-res-ws="major-scales"] .res-ws-page .ws-diagram').count(), 1, 'a lesson that fits stays whole on page 1');
   await page.locator('[data-res-ws]').first().click();
   await page.locator('.res-print-overlay .wsp-page.wsp-key').first().waitFor({ timeout: 8000 });
   assert.equal(await page.locator('.res-print-overlay .wsp-mark').count(), 1, 'a starter worksheet carries the mark once');

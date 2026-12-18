@@ -247,12 +247,9 @@ WS.print = (() => {
     let cut = lis.findIndex(li => li.getBoundingClientRect().bottom - top > pageH);
     if (cut < 0) return null;   // fits
     let more = null;   // the part of a split lesson that goes on the next page
-    if (isLesson(lis[cut]) && (cut === 0 || room(lis[cut]) >= SPLIT_ROOM)) more = splitLesson(lis[cut], room(lis[cut]), cut === 0, false);
-    else if (cut > 0 && !isLesson(lis[cut]) && isLesson(lis[cut - 1]) && room(lis[cut - 1]) >= SPLIT_ROOM) {
-      // A long lesson whose first question doesn't fit: the end of the lesson goes over with the question.
-      more = splitLesson(lis[cut - 1], room(lis[cut - 1]), false, true);
-      if (more) cut--;
-    }
+    // Only a lesson too long for the page is split. One that fits stays whole, even if its first question then
+    // starts the next page: moving its last picture over would leave its words alone above a blank half page.
+    if (isLesson(lis[cut]) && (cut === 0 || room(lis[cut]) >= SPLIT_ROOM)) more = splitLesson(lis[cut], room(lis[cut]), cut === 0);
     if (more) { lis[cut].after(more); lis.splice(cut + 1, 0, more); cut++; }
     else {
       if (cut < 1) return null;   // one question taller than a sheet, which can't be helped
@@ -267,10 +264,9 @@ WS.print = (() => {
   }
   // Splits a lesson box between its lessons or its pictures (never inside its words), keeping what fits in
   // `room` and returning a new box with the rest, or null if there's nowhere good to split. force: split even
-  // if the first part doesn't fit (a lesson at the top of a page, taller than the page). tail: the whole lesson
-  // fits, but its end should go on with the question after it, so split at the last place that fits.
+  // if the first part doesn't fit (a lesson at the top of a page, taller than the page).
   let splits = 0;
-  function splitLesson(li, room, force, tail) {
+  function splitLesson(li, room, force) {
     const top = li.getBoundingClientRect().top, cuts = [];
     li.querySelectorAll(':scope > .ws-lesson').forEach((les, i) => {
       if (i) cuts.push({ les });
@@ -284,9 +280,7 @@ WS.print = (() => {
       const words = [...c.les.querySelectorAll(':scope > :not(.ws-lesson-exs)')].map(x => x.getBoundingClientRect().bottom);
       return { top: c.les.getBoundingClientRect().top, bottom: Math.max(...words) };
     };
-    let at = cuts.findIndex(c => y(c).bottom - top > room);
-    if (at < 0) at = tail ? cuts.length - 1 : -1;
-    else if (tail) at = Math.max(0, at - 1);
+    const at = cuts.findIndex(c => y(c).bottom - top > room);
     if (at < 0 || (!force && y(cuts[at]).top - top > room)) return null;
     const { les: from, fig } = cuts[at];
     const more = li.cloneNode(false);

@@ -71,10 +71,11 @@
     return section('Fingering charts', fing) + section('Scales and blank pages', scales + BLANK.filter(sheet).map(sheetCard).join(''), pick);
   }
 
-  // ---------- worksheets (res-worksheets.js): words only, since a worksheet's questions change with each print
+  // ---------- worksheets (res-worksheets.js): each card shows its first page, a sample (each print has new questions)
   const wsCounts = new Map();
   const wsCount = k => { if (!wsCounts.has(k)) wsCounts.set(k, window.RES_WS.count(k)); return wsCounts.get(k); };
-  const wsCard = s => `<button type="button" class="res-card res-ws" data-res-ws="${h(s.k)}"><span class="res-name">${h(s.title)}</span>` +
+  const wsThumb = k => (window.RES_WS.hasThumb(k) ? window.RES_WS.thumb(k) : '');
+  const wsCard = s => `<button type="button" class="res-card res-ws" data-res-ws="${h(s.k)}"><span class="res-thumb res-ws-thumb" aria-hidden="true">${wsThumb(s.k)}</span><span class="res-name">${h(s.title)}</span>` +
     `<span class="res-meta">${h(s.blurb)}</span><span class="res-meta res-ws-n">${wsCount(s.k) ? wsCount(s.k) + ' questions, with answer key' : 'With answer key'}</span></button>`;
   const WS_SUB = 'Theory worksheets with an answer key. Each print can have new questions.';
   // The Homework worksheet builder (hw-teacher.js), empty or with a starter in it: assign it when signed in, else save and print.
@@ -145,7 +146,18 @@
       try { await pictureOf(name).blob; } catch { continue; }
       if (el.isConnected) el.querySelector('.res-thumb').innerHTML = imgTag(name);
     }
+    // Worksheet pages: one at a time, with a pause between, so the tab stays quick while they fill in.
+    for (const el of [...list.querySelectorAll('[data-res-ws]')]) {
+      const box = el.querySelector('.res-ws-thumb');
+      if (box) wsFit.observe(box);
+      if (!box || box.firstChild) continue;
+      if (!window.RES_WS.hasThumb(el.dataset.resWs)) await new Promise(r => setTimeout(r, 40));
+      if (run !== drawing || !el.isConnected) return;
+      box.innerHTML = window.RES_WS.thumb(el.dataset.resWs);
+    }
   }
+  // A worksheet picture is its real page (8.5in = 816px wide) scaled down to the card, whatever the card's width.
+  const wsFit = new ResizeObserver(es => es.forEach(e => e.target.style.setProperty('--res-ws-k', e.contentRect.width / 816)));
   // Dragging a chart's picture carries the PNG itself; Chrome and Edge also get its file name for a drop on the desktop.
   function onDragStart(e) {
     const c = e.target.closest?.('[data-res-chart]'), p = c && pngs.get(c.dataset.resChart);

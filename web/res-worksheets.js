@@ -2,7 +2,8 @@
 /* Setup → Resources → Worksheets: the Worksheet Builder's starter worksheets (ws-starters.js), ready to print with
    an answer key. Each opens in the builder's own print preview (WS.print.paper), where "Save as PDF" makes a PDF,
    and "New questions" draws a fresh set. The question sets load the first time this tab (or a search) needs them.
-   Exposes window.RES_WS = { load, ready, list(query), count(k), open(k, overlay, edit) } for resources.js. */
+   Exposes window.RES_WS = { load, ready, list(query), count(k), open(k, overlay, edit), thumb(k), hasThumb(k) }
+   for resources.js; thumb(k) is the markup of the starter's first page, for its card's picture. */
 (() => {
   // In order: each file uses the ones before it. loadOnce skips one already on the page (index.html has ws-format,
   // ws-marks and ws-render; the Homework tab may have loaded the rest).
@@ -45,5 +46,30 @@
     ov.querySelector('[data-p="print"]')?.focus();
   }
 
-  window.RES_WS = { load, ready, list, count, open };
+  // A starter's first page, for its card: the real printout, laid out off screen (its staves are measured, so it
+  // can't be hidden), with the editing buttons taken out. Kept while the app is open.
+  const thumbs = new Map();
+  let stage = null;
+  function thumb(k) {
+    if (thumbs.has(k)) return thumbs.get(k);
+    const st = WS.starters.sheet(k);
+    if (!st) return '';
+    if (!stage) { stage = document.createElement('div'); stage.className = 'res-ws-stage'; document.body.appendChild(stage); }
+    let html = '';
+    try {
+      WS.print.paper(stage, { title: st.title, instructions: '', sheet: st.sheet, mark: true });
+      const page = stage.querySelector('.wsp-paper .wsp-page');
+      if (page) {
+        const c = page.cloneNode(true);
+        c.querySelectorAll('button, input, select, .wsp-tools, .wsp-xdel').forEach(x => x.remove());
+        c.querySelectorAll('[id], [contenteditable], [draggable], [tabindex]').forEach(x => ['id', 'contenteditable', 'draggable', 'tabindex'].forEach(a => x.removeAttribute(a)));
+        html = `<div class="wsp-doc res-ws-page">${c.outerHTML}</div>`;
+      }
+    } catch (e) { html = ''; }
+    stage.innerHTML = '';
+    thumbs.set(k, html);
+    return html;
+  }
+
+  window.RES_WS = { load, ready, list, count, open, thumb, hasThumb: k => thumbs.has(k) };
 })();
