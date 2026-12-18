@@ -1,0 +1,4 @@
+/* Live grading feedback (gr-live.js). The note colors are the normal grading marks (styles.css);
+   a note checked only a moment ago stays pale, since it may still change. */
+.sr-staff .gr-live-new { opacity: .45; }
+.sr-staff svg .gr-live-pitch { fill: none; stroke: var(--e-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }

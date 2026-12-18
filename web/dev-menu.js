@@ -35,6 +35,7 @@
     { id: 'hw-guide', title: 'Homework Setup Guide', note: 'Set up a class for Online Homework, step by step.', run: () => A['hw-guide'] ? A['hw-guide']() : toast('The Homework Setup Guide isn’t loaded.') },
     { id: 'hw-start', title: 'Homework “Getting started” checklist', note: 'Shows it again if it was hidden.', run: showHwChecklist },
     { id: 'student', title: 'Student view (test student)', note: 'Opens the selected Homework class as its test student.', run: openTestStudent },
+    { id: 'gr-live', title: 'Live grading colors and pitch line (on / off)', note: 'While Grade listens in Sight Reading, notes color in as they are sung. On by default in this app.', run: () => toast(window.grLiveToggle?.() ? 'Live grading colors are on.' : 'Live grading colors are off.') },
     { id: 'reset-seen', title: 'Reset all “seen it” flags', note: 'Every first-time popup shows again next time it would.', run: resetSeen },
   ];
 
