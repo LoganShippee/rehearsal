@@ -200,6 +200,7 @@
       showCounts: false,
       countingSystem: rSys,
       strictness: { rhythm: 25, pitch: 25 },
+      pitchWeight: 50, // share of the score from right notes (the rest is rhythm); scales default to 70
 
       // Score Practice state
       scoreFile: null, // { blob, filename, size, source }
@@ -1144,6 +1145,7 @@
     D.showSolfege = !!def.showSolfege;
     D.showCounts = !!def.showCounts;
     D.strictness = { ...def.strictness };
+    D.pitchWeight = def.curriculumUnit.skill === 'scale' ? 70 : 50;   // scales are about playing the right notes
     D.gradePlayhead = def.gradePlayhead || 'measure';
     D.gradePlayheadTouched = true;
     D.gradePolicy = 'best';
@@ -1172,6 +1174,10 @@
     }
     if (key === 'gradePolicy') {
       D.gradePolicy = el.value === 'last' ? 'last' : 'best';
+      return;
+    }
+    if (key === 'pitchWeight') {
+      D.pitchWeight = cleanPitchWeight(el.value);
       return;
     }
     if (key === 'published') {
@@ -1499,6 +1505,7 @@
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
         },
+        pitchWeight: cleanPitchWeight(D.pitchWeight),
         srState: sr,
       };
       if (D.curriculumUnit) {
@@ -1552,6 +1559,7 @@
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
         },
+        pitchWeight: cleanPitchWeight(D.pitchWeight),
         spState,
       };
       return { title, instructions, type: 'score', mode: 'practice', dueAt, maxAttempts, gradePolicy, published, config };
@@ -1934,11 +1942,22 @@
     `;
   }
 
+  // How much of the overall score comes from right notes; the rest is rhythm. The server scores with the same number.
+  const PITCH_WEIGHTS = [
+    { w: 50, label: 'Rhythm and notes equally' },
+    { w: 70, label: 'Right notes more (70%)' },
+    { w: 30, label: 'Rhythm more (70%)' },
+  ];
+  function cleanPitchWeight(v) {
+    const n = Math.round(Number(v));
+    return PITCH_WEIGHTS.some(o => o.w === n) ? n : 50;
+  }
+
   function renderStrictnessSliders(tempo, rhythmOnlyNote) {
     const sp = computeStrictSpec(D.strictness.rhythm, D.strictness.pitch, tempo);
     return `
       <details class="hwt-strict-box">
-        <summary class="small" style="cursor:pointer;font-weight:600">Advanced Grading Settings (${esc(sp.label)} · ±${sp.rhythmMs} ms${rhythmOnlyNote ? '' : ` / ±${sp.pitchCents}¢`})</summary>
+        <summary class="small" style="cursor:pointer;font-weight:600">Advanced Grading Settings (${esc(sp.label)} · ±${sp.rhythmMs} ms${rhythmOnlyNote ? '' : ` / ±${sp.pitchCents}¢`}${rhythmOnlyNote || cleanPitchWeight(D.pitchWeight) === 50 ? '' : cleanPitchWeight(D.pitchWeight) > 50 ? ' · notes count more' : ' · rhythm counts more'})</summary>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
           <div class="hwt-strict-row">
             <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
@@ -1955,6 +1974,13 @@
             <input id="hwt-sr-p" type="range" min="0" max="100" step="1" data-hwt-input="strict-pitch" value="${D.strictness.pitch}">
             ${rhythmOnlyNote ? '<div class="small muted">Pitch is not graded in Rhythm-only mode.</div>' : ''}
           </div>
+          ${rhythmOnlyNote ? '' : `
+          <div class="hwt-strict-row" style="flex-direction:row;justify-content:space-between;gap:8px;align-items:center">
+            <label for="hwt-sr-w"><strong>Score counts</strong></label>
+            <select id="hwt-sr-w" data-hwt-change="pitchWeight">
+              ${PITCH_WEIGHTS.map(o => `<option value="${o.w}" ${cleanPitchWeight(D.pitchWeight) === o.w ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </div>`}
         </div>
       </details>
     `;
@@ -2801,6 +2827,7 @@
         pitch: Math.max(0, Math.min(100, Number(cfg.strictness.pitch ?? 25))),
       };
     }
+    D.pitchWeight = cleanPitchWeight(cfg.pitchWeight);
 
     if (D.type === 'sight') {
       const base = getSrDefaults();

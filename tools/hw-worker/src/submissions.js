@@ -175,7 +175,11 @@ export function validateAndRecomputeSubmission({
       n => n.status === 'ok' || (n.status === 'timing' && n.pitch === 'ok')
     ).length;
     pitchPct = clamp(Math.round((pOk / total) * 100), 0, 100);
-    overallPct = clamp(Math.round((rhythmPct + pitchPct) / 2), 0, 100);
+    // The teacher's "Score counts" choice: % of the score from right notes, 50 when unset (older assignments).
+    // Must match hwOverallPct in web/hw-student.js, or every take is flagged score_mismatch.
+    const pw = Number(cfg?.pitchWeight);
+    const w = Number.isFinite(pw) ? clamp(pw, 0, 100) : 50;
+    overallPct = clamp(Math.round((rhythmPct * (100 - w) + pitchPct * w) / 100), 0, 100);
   }
 
   // Amber integrity checks (never shown to students; server-recomputed score is always stored)

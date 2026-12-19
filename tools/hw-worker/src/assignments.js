@@ -172,6 +172,14 @@ export function sanitizeAssignmentConfig(type, mode, rawConfig) {
     pitch: Number.isFinite(pVal) ? clamp(Math.round(pVal), 0, 100) : 25,
   };
 
+  // "Score counts": % of the overall score from right notes. Left out means 50/50, as before.
+  if (cfg.pitchWeight !== undefined) {
+    const raw = cfg.pitchWeight;
+    const wVal = (typeof raw === 'number' || (typeof raw === 'string' && raw.trim())) ? Number(raw) : NaN;
+    if (Number.isFinite(wVal)) cfg.pitchWeight = clamp(Math.round(wVal), 0, 100);
+    else delete cfg.pitchWeight;
+  }
+
   if (mode === 'true_sight_read') {
     const sVal = Number(cfg.studySeconds);
     cfg.studySeconds = Number.isFinite(sVal) ? clamp(Math.round(sVal), 15, 60) : 30;

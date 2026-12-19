@@ -207,7 +207,9 @@
     if (expectsPitch) {
       const pOk = notes.filter(n => n.status === 'ok' || (n.status === 'timing' && n.pitch === 'ok')).length;
       pitchPct = Math.max(0, Math.min(100, Math.round((pOk / total) * 100)));
-      overallPct = Math.max(0, Math.min(100, Math.round((rhythmPct + pitchPct) / 2)));
+      const pw = Number(config?.pitchWeight);   // same mix as the real server (submissions.js)
+      const w = Number.isFinite(pw) ? Math.max(0, Math.min(100, pw)) : 50;
+      overallPct = Math.max(0, Math.min(100, Math.round((rhythmPct * (100 - w) + pitchPct * w) / 100)));
     }
     return {
       ok: true,

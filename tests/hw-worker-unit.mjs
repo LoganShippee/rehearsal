@@ -832,6 +832,23 @@ async function main() {
     assertEq(pr.overallPct, 82, 'pitch+rhythm overallPct exact');
     assertEq(pr.integrityFlags.length, 0, 'clean submission has 0 integrityFlags');
 
+    // 1b. "Score counts" weighting: 70% notes -> round(88*0.3 + 75*0.7) = round(78.9) = 79,
+    // and a student page sending the same weighted score isn't flagged.
+    const weighted = validateAndRecomputeSubmission({
+      assignment: { type: 'sight', mode: 'practice' },
+      config: { mode: 'melodic', pitchWeight: 70 },
+      payload: {
+        durationSec: 12, expectedSec: 12, claimedOverallPct: 79,
+        results: { inputMode: 'mic', rmsPeak: 0.12, notes: [{ status: 'ok' }, { status: 'ok' }, { status: 'timing', pitch: 'ok' }, { status: 'pitch' }] },
+      },
+      audioBytes: 24000, attemptStart: null, submittedAt: now,
+    });
+    assertEq(weighted.overallPct, 79, 'pitchWeight 70 weights the overall toward pitch');
+    assertEq(weighted.integrityFlags.includes('score_mismatch'), false, 'a matching weighted claim is not flagged');
+    const sw = assignmentsMod.sanitizeAssignmentConfig('sight', 'practice', { pitchWeight: '130' });
+    assertEq(sw.config.pitchWeight, 100, 'sanitize clamps pitchWeight to 0-100');
+    assertEq('pitchWeight' in assignmentsMod.sanitizeAssignmentConfig('sight', 'practice', {}).config, false, 'no pitchWeight stays unset (50/50)');
+
     // 2. Rhythm-only recomputation (pitchPct === null, overallPct === rhythmPct)
     const ro = validateAndRecomputeSubmission({
       assignment: { type: 'sight', mode: 'practice' },

@@ -372,6 +372,13 @@ async function hwRunSyncTest() {
 window.openAvCal = () => hwOpenSyncModal(false);
 
 // ---------- Local summary builder before uploading to Worker
+// Overall = rhythm and pitch mixed by the teacher's "Score counts" choice (pitchWeight = % from right notes,
+// 50 when unset). Must match validateAndRecomputeSubmission in tools/hw-worker/src/submissions.js.
+function hwOverallPct(rhythmPct, pitchPct, pitchWeight) {
+  const n = Number(pitchWeight);
+  const w = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+  return Math.max(0, Math.min(100, Math.round((rhythmPct * (100 - w) + pitchPct * w) / 100)));
+}
 function hwBuildSubmissionSummary(type, label, gradeResult, audioBlob, durationSec, expectedSec, meta = {}, autoSubmit = false) {
   const flags = [];
   let overallPct = null, rhythmPct = null, pitchPct = null, resultsJson = null;
@@ -386,7 +393,7 @@ function hwBuildSubmissionSummary(type, label, gradeResult, audioBlob, durationS
     if (gradeResult.gradePitch && total) {
       const pOk = notes.filter(n => n.status === 'ok' || (n.status === 'timing' && n.pitch === 'ok')).length;
       pitchPct = Math.round((pOk / total) * 100);
-      overallPct = Math.round((rhythmPct + pitchPct) / 2);
+      overallPct = hwOverallPct(rhythmPct, pitchPct, HW_STATE.activeAssignment?.config?.pitchWeight);
     } else {
       overallPct = rhythmPct;
     }
