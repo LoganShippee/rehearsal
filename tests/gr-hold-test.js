@@ -120,6 +120,11 @@ has(grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | '), 'Bar 1, r
 ok(grKeyCounts(r, false).some(c => c.label === 'rest held into' && c.k === 1), 'key counts the rest held into');
 r = holdInto(T0 + 1.2 * q);   // let go 0.1 s after the rest starts: a normal lift
 ok(!r.restHits.length && r.rhythmPct === 100, 'let go just after the rest starts: not marked');
+r = holdInto(T0 + 1.4 * q);   // 0.2 s after: a lift on hearing the rest's beat
+ok(!r.restHits.length, 'let go 0.2 s into the rest: not marked');
+// presses all 0.06 s early: the offset follows them, but the key-up allowance doesn't move earlier
+r = grHoldApply(grAnalyze([], restExp, q, T0, heldEnd, false, null, heldTaps.map(t => t - 0.06), null, { rests: heldRests }), restExp, [T0 + 1.45 * q, T0 + 2.5 * q], heldEnd, beatSec, heldRests);
+ok(!r.restHits.length, 'early presses don\'t make a normal lift count as held into the rest');
 r = holdInto(T0 + 0.9 * q);
 ok(!r.restHits.length, 'let go before the rest: not marked');
 // tapped during the rest and also held into it: one mark, one slip

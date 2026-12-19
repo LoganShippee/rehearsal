@@ -15,8 +15,9 @@ const GR_HOLD_MIN_Q = 1.5;   // notes this long (in quarter notes) or longer mus
 
 // Holding the key past a note's end into the rest after it is wrong too (Logan's call, 2026-12-18): the
 // rest turns orange like a rest tapped during, and the note before keeps its own color but gets half
-// rhythm credit (once, even if it was also tapped in). A key-up a little after the rest starts still
-// counts: a quarter beat (at least 0.15 s), but never more than half the rest. Adds each rest held into
+// rhythm credit (once, even if it was also tapped in). A key-up after the rest starts still counts for
+// half a beat (at least 0.25 s), but never more than half the rest (a quarter beat felt too strict:
+// natural lifts on the rest's beat were marked, 2026-12-19). Adds each rest held into
 // to res.restHits with held: true. A note still held while live is judged once it passes that point.
 function grHoldIntoRests(res, exp, ups, end, beatSec, rests) {
   if (!rests?.length) return false;
@@ -28,7 +29,9 @@ function grHoldIntoRests(res, exp, ups, end, beatSec, rests) {
     const n = res.notes[i];
     // one hold is one slip: only the first rest after a note (rests in a row), and not a rest already tapped in
     if (!n?.match || res.restHits.some(h => h.t === r.t || (h.held && h.i === i))) continue;
-    const late = T0 + r.t * q + off + Math.min(Math.max(0.15, 0.25 * beatSec), 0.5 * r.len * q);
+    // presses usually come a little early and the offset follows them, but a key-up isn't anticipated:
+    // students let go on hearing the rest's beat, so an early offset must not pull this point earlier
+    const late = T0 + r.t * q + Math.max(0, off) + Math.min(Math.max(0.25, 0.5 * beatSec), 0.5 * r.len * q);
     const up = ups.find(u => u > n.match.t);
     if ((up ?? end) <= late) continue;   // let go in time (or, live, not yet past that point)
     res.restHits.push({ bar: n.bar, ...r, i, held: true });
