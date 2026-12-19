@@ -367,10 +367,14 @@ function grMarkExtraTaps(det, notes, exp, rests, q, beat0, rhythmSec, hits) {
     // a second finger or a palm on the Tap pad lands within a few ms of the real tap: not a tap of its own
     if ((j > 0 && d.t - det[j - 1].t < 0.05) || (det[j + 1] && det[j + 1].t - d.t < 0.05 && used.has(det[j + 1]))) return;
     const t = d.t - beat0;
-    // when the note before already has its tap, an extra tap right as the rest begins is in the rest too
-    // (a slip either way, but the mark belongs on the rest); otherwise it may be that note's late tap
-    const before = r => { let i = -1; exp.forEach((e, k) => { if (e.t < r.t) i = k; }); return notes[i]; };
-    const r = (rests || []).find(r => t >= r.t * q + (before(r)?.match ? 0 : margin) && t <= (r.t + r.len) * q - margin);
+    // when the note before already has its tap, an extra tap on the rest's beat (or a hair before it, as
+    // taps on a beat often are) is in the rest too: a slip either way, but the mark belongs on the rest.
+    // Never more than halfway back to that note. Otherwise it may be that note's late tap.
+    const restFrom = r => {
+      let i = -1; exp.forEach((e, k) => { if (e.t < r.t) i = k; });
+      return !notes[i]?.match ? r.t * q + margin : r.t * q - Math.min(near, 0.5 * (r.t - exp[i].t) * q);
+    };
+    const r = (rests || []).find(r => t >= restFrom(r) && t <= (r.t + r.len) * q - margin);
     if (r) {
       if (!tapped.has(r)) { let i = 0; exp.forEach((e, k) => { if (e.t < r.t) i = k; }); tapped.set(r, { i, k: 0 }); }
       tapped.get(r).k++;

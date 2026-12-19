@@ -99,6 +99,12 @@ has(rows2, 'Bar 1, note 1: No credit: taps in the rest after it', 'fix list says
 r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1 * q + 0.03, T0 + 2 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }] });
 ok(r.restHits.length === 1 && grNoteMark(r.notes[0]) === 'ok' && !r.notes[0].extraTaps, 'a tap just as the rest begins marks the rest');
 ok(r.rhythmPct === 75, `it costs the same half note as before (${r.rhythmPct}%)`);
+for (const early of [0, 0.05, 0.12]) {
+  r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1 * q - early, T0 + 2 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }] });
+  ok(r.restHits.length === 1 && grNoteMark(r.notes[0]) === 'ok', `a tap on the rest's beat (${early} s early) marks the rest, not the note before`);
+}
+r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 0.5 * q, T0 + 2 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }] });
+ok(!r.restHits.length && r.notes[0].extraTaps === 1, 'a tap on the & of the note before is that note\'s extra tap');
 
 // 10. holding the key past a quarter note into the rest after it (q q-rest q at 0.5 s a beat)
 const heldRests = [{ t: 1, len: 1, bar: 1, beat: 2 }];
