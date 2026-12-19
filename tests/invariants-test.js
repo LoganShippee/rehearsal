@@ -28,6 +28,7 @@ const jsFiles = [
   'web/sight.js',
   'web/music.js',
   'web/grade.js',
+  'web/gr-onset.js',
   'web/gr-why.js',
   'web/pdfview.js',
   'web/app.js',

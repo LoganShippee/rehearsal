@@ -17,6 +17,7 @@ done
 echo "== gr-why-test"; "$J" tests/gr-why-test.js -- web/music.js web/grade.js web/gr-why.js gr-why-test || exit 1
 echo "== gr-live-test"; "$J" tests/gr-live-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-live.js gr-live-test || exit 1
 echo "== gr-hold-test"; "$J" tests/gr-hold-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-hold.js gr-hold-test || exit 1
+echo "== gr-onset-test"; "$J" tests/gr-onset-test.js -- web/music.js web/grade.js web/gr-onset.js gr-onset-test || exit 1
 echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web/grade.js grader-takes-test || exit 1
 echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1
 echo "== setup-paste-test"; "$J" tests/setup-paste-test.js -- web/setup-paste.js setup-paste-test || exit 1

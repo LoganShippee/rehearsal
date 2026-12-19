@@ -513,12 +513,33 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     if (bj >= 0) { used.add(bj); n.match = det[bj]; n.errMs = Math.round((det[bj].t - target) * 1000); n.status = Math.abs(det[bj].t - target) <= tol ? 'ok' : 'timing'; }
     notes.push(n);
   }
+  // 4a. rhythm only: spoken syllables ("ti-ka-ti-ka") often run together with no quiet between them.
+  // opts.syllables are syllable starts found in the recording (gr-onset.js). A written note that
+  // matched nothing (or only loosely), in the middle of a sound that began earlier, takes the syllable
+  // start closest to it. Only near written notes, so loudness wobble in a held note is never a note.
+  const runSyllableSplit = () => {
+    const syl = opts.syllables; if (!syl?.length || taps) return;
+    const within = t => det.find(d => d.t < t && d.end > t);
+    notes.forEach((n, i) => {
+      if (n.match && n.status !== 'timing') return;
+      const e = exp[i], target = T0 + e.t * q + offset, tol = noteTol(e), win = Math.max(tol, 0.25 * q);
+      let best = null;
+      for (const t of syl) {
+        if (Math.abs(t - target) > win || !within(t) || det.some(d => Math.abs(d.t - t) < 0.07)) continue;
+        if (best === null || Math.abs(t - target) < Math.abs(best - target)) best = t;
+      }
+      if (best === null || (n.match && Math.abs(best - target) >= Math.abs(n.match.t - target))) return;
+      const p = within(best), nd = { t: best, end: p.end, midi: null, syllable: true };
+      p.end = best; det.push(nd); det.sort((a, b) => a.t - b.t);
+      n.match = nd; n.errMs = Math.round((best - target) * 1000); n.status = Math.abs(best - target) <= tol ? 'ok' : 'timing';
+    });
+  };
   // 4b. guided split: a written note that matched nothing, while the note before it was still
   // sounding, is looked for inside that note: where the sung pitch moves by the written step
   // (e.g. F down to E), or where a consonant loudness dip re-articulates the note. A smooth glide
   // between close notes has no clear jump to find otherwise, and the two notes were graded as one.
   const runGuidedSplit = () => {
-    if (!gradePitch) return;
+    if (!gradePitch) { runSyllableSplit(); return; }
     const pitched = late.filter(fr => fr.f > 0).map(fr => ({ t: fr.t, m: 69 + 12 * Math.log2(fr.f / 440) }));
     notes.forEach((n, i) => {
       // also retried for a note matched only loosely (outside the on-time margin): a split inside
@@ -706,6 +727,12 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
   const rhythmOk = notes.filter(n => n.status === 'ok' || n.status === 'pitch').length
     + 0.5 * notes.filter(n => n.status === 'timing').length;
   const pitchOk = gradePitch ? notes.filter(n => n.status === 'ok' || (n.status === 'timing' && n.pitch === 'ok')).length : null;
+  // Rhythm only: a speaking voice rises and falls on its own ("taaa-ah"), so a change of pitch that
+  // matched no written note is not an extra sound.
+  if (!gradePitch && !taps) {
+    const matched = new Set(notes.map(n => n.match));
+    for (let k = det.length - 1; k >= 0; k--) if (det[k].pitchOnly && !matched.has(det[k])) det.splice(k, 1);
+  }
   const extra = det.length - notes.filter(n => n.match).length;
   const span = taps ? (taps.length ? Math.max(...taps) - Math.min(...taps) : 0) : frames.length ? frames[frames.length - 1].t - frames[0].t : 0;
   return {
@@ -764,6 +791,7 @@ function grCardHTML(res, gradePitch, hist = []) {
   }).join('');
   return `<div class="gr-score"><div><span>Rhythm</span><b>${res.rhythmPct}%</b></div>${gradePitch ? `<div><span>Pitch</span><b>${res.pitchPct}%</b></div>` : ''}</div>
     ${rangeBadge}${tryLine ? `<span class="gr-sub">${tryLine}</span>` : ''}
+    ${res.clickBleed ? '<span class="gr-sub">The mic picked up the metronome. Use headphones for the best results.</span>' : ''}
     ${why}${onMusic}
     <details class="gr-details"><summary>Every note, with timing in ms</summary>
       <table class="gr-table"><thead><tr><th>Note</th><th>Result</th><th>Timing</th>${gradePitch ? '<th>Pitch</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>
@@ -1017,6 +1045,7 @@ window.grShowMicError = grShowMicError;
 const grOut = c => GR.out || c.destination;
 function grClick(c, time, accent, gain = 1) {
   gain *= typeof metVol === 'function' ? metVol() : 1; if (gain < 0.002) return;   // the metronome's own volume
+  if (Array.isArray(GR.clickLog)) GR.clickLog.push([time, !!accent, gain]);           // so grading can take them out of the mic (gr-onset.js)
   const os = c.createOscillator(), g = c.createGain();
   os.frequency.value = accent ? 3200 : 2500;
   g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.22 * gain, time + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
@@ -1057,7 +1086,7 @@ function grSaveLog(rec, meta, frames, res) {
     if (!window.HW_AUTO_SIGNIN && (typeof S === 'undefined' || !S.settings?.saveGradeRecordings)) return null;
     const d = new Date(), p = x => String(x).padStart(2, '0');
     const id = `grlog${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-    const summary = { input: res.input, rhythmPct: res.rhythmPct, pitchPct: res.pitchPct, offsetMs: res.offsetMs, offsetSec: res.offsetSec, latUsed: res.latUsed, extra: res.extra, driftCents: res.driftCents, diag: res.diag, restHits: res.restHits,
+    const summary = { input: res.input, rhythmPct: res.rhythmPct, pitchPct: res.pitchPct, offsetMs: res.offsetMs, offsetSec: res.offsetSec, latUsed: res.latUsed, extra: res.extra, driftCents: res.driftCents, diag: res.diag, restHits: res.restHits, clickBleed: res.clickBleed,
       notes: res.notes.map(n => ({ bar: n.bar, idx: n.idx, written: n.written, status: n.status, pitch: n.pitch, cents: n.cents, errMs: n.errMs, heardT: n.match?.t, heardMidi: n.match?.midi,
         extraTaps: n.extraTaps, restTaps: n.restTaps, restOnly: n.restOnly, lost: n.lost, short: n.short })) };
     // the hold experiment's key-up times, when it is on (gr-hold.js)
@@ -1208,7 +1237,7 @@ function grStop(show = true) {
   const frames = GR.frames, rawExp = GR.exp, hostBtn = GR.host?.querySelector('[data-sr="grade"]'), btn = (GR.btn && GR.btn.isConnected) ? GR.btn : hostBtn, rec = GR.rec, tap = GR.input === 'tap', taps = GR.taps, keys = GR.keys, onFinish = GR.onFinish, trimEarly = !!GR.trimEarlyStop;
   // Sight reading's rests and written-key rule belong to this take only, so Score practice never inherits them.
   const ruleOpts = { band: !!GR.meta?.band, flute: GR.meta?.bandInstrument === 'flute', rests: GR.rests || [], writtenKey: !!GR.writtenKey };
-  GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.taps = null; GR.keys = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
+  GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.clickLog = null; GR.taps = null; GR.keys = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
   GR.quietUntil = performance.now() + 1500;                   // a last tap just after the end doesn't start playback
   const resetHTML = GR.idleHTML || (IC('ico:mic') + (GR.gradeLabelMenu ? ' Grade ▾' : ' Grade'));
   if (btn) { btn.innerHTML = resetHTML; btn.classList.remove('on'); }
@@ -1222,7 +1251,17 @@ function grStop(show = true) {
     const tr = grTrimEarlyExp(frames, rawExp, GR.q, GR.T0, GR.end, stopTime, tap ? taps : null, GR.lat);
     exp = tr.exp; endT = tr.end; trimmed = tr.trimmed;
   }
-  const res = grAnalyze(frames, exp, GR.q, GR.T0, endT, GR.gradePitch, GR.lat, tap ? taps : null, null, ruleOpts);
+  // From the take's own recording: the metronome taken out of the mic, and for rhythm only, syllable
+  // starts and loudness every 10 ms (gr-onset.js). If that can't be worked out, grade as before.
+  let graded = frames, prep = null;
+  if (!tap && rec && typeof grOnsetPrep === 'function') {
+    try {
+      prep = grOnsetPrep(rec, frames, { clicks: GR.meta?.clicks, t0: GR.meta?.t0, T0: GR.T0, end: endT, q: GR.q, rhythmOnly: !GR.gradePitch });
+      if (prep) { graded = prep.frames; if (prep.syllables) ruleOpts.syllables = prep.syllables; }
+    } catch { prep = null; }
+  }
+  const res = grAnalyze(graded, exp, GR.q, GR.T0, endT, GR.gradePitch, GR.lat, tap ? taps : null, null, ruleOpts);
+  if (prep?.clickBleed) res.clickBleed = true;
   // the first written note (voice shift included), for the card's "Hear the starting pitch"
   if (ruleOpts.writtenKey) res.startMidi = exp.find(e => e.midi != null)?.midi ?? null;
   let range = GR.meta?.range ? { ...GR.meta.range } : null;
@@ -1312,6 +1351,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   // Count-in: the Count-in setting (at least 1 bar, so the singer hears the tempo)
   const cueMode = st.mode === 'solfege' ? (o.countPitch ?? 'do') : 'none';
   const bars = Math.max(1, Number(o.countIn ?? 1) || 0), countBeats = beats * bars;
+  GR.clickLog = [];                                            // every click of this take, as played (see grClick)
   for (let b = 0; b < countBeats; b++) grClick(c, t0 + b * beatSec, b % beats === 0);
   // Solfege count-in: the same starting-pitch cue as playback ("hear do · start on …")
   let cue = tap ? { tap: true } : null;
@@ -1336,7 +1376,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   const an = tap ? null : mic.an;
   // raw (unfiltered) mic audio for the troubleshooting log; marks map sample numbers to audio-clock time
   const rec = tap ? null : { sr: c.sampleRate, chunks: [], marks: [], n: 0 };
-  const meta = { mode: st.mode, band: !!o.band, bandInstrument: o.bandInstrument, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs() };
+  const meta = { mode: st.mode, band: !!o.band, bandInstrument: o.bandInstrument, settings: Object.fromEntries(['ts', 'tempo', 'key', 'scale', 'clef', 'gradeVoice', 'countIn', 'countPitch', 'metronome'].map(k => [k, o[k]])), beatSec, countBeats, t0, avDelay: avDelayMs(), clicks: GR.clickLog };
   // Delay between a scheduled beat and the student hearing it: speaker buffer + Sound / playhead sync setting.
   let lat = null;
   try {
