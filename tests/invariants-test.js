@@ -30,6 +30,7 @@ const jsFiles = [
   'web/grade.js',
   'web/gr-onset.js',
   'web/gr-why.js',
+  'web/gr-wave.js',
   'web/pdfview.js',
   'web/app.js',
   'web/widgets.js',

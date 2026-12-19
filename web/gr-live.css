@@ -1,5 +1,8 @@
-/* Live grading feedback (gr-live.js). The note colors are the normal grading marks (styles.css).
-   The meter sits over the music, which stays white in every theme, so it uses fixed light colors. */
+/* Live feedback (gr-live.js) and the sound wave under the music (gr-wave.js). The music stays white in
+   every theme, so these use fixed light colors. */
+/* notes the playhead has passed during a take: gray, but the playhead's own highlight still shows */
+.sr-staff .gr-n-passed:not(.sr-cur) path, .sr-staff .gr-n-passed:not(.sr-cur) rect { fill: #a3abb5 !important; stroke: #a3abb5 !important; }
+.sr-staff svg .gr-wave { fill: #6f8299; opacity: .4; stroke: none; pointer-events: none; }
 .sr-staff svg .gr-live-pitch { fill: none; stroke: var(--e-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }
 
 /* A wide level meter along the bottom of the music while a take is recorded */

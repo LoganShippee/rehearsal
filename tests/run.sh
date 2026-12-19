@@ -15,7 +15,7 @@ for t in grader-test grader-test2 grader-rules-test tap-test; do
   echo "== $t"; "$J" tests/$t.js -- web/music.js web/grade.js "$t" || exit 1
 done
 echo "== gr-why-test"; "$J" tests/gr-why-test.js -- web/music.js web/grade.js web/gr-why.js gr-why-test || exit 1
-echo "== gr-live-test"; "$J" tests/gr-live-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-live.js gr-live-test || exit 1
+echo "== gr-live-test"; "$J" tests/gr-live-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-live.js web/gr-wave.js gr-live-test || exit 1
 echo "== gr-hold-test"; "$J" tests/gr-hold-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-hold.js gr-hold-test || exit 1
 echo "== gr-onset-test"; "$J" tests/gr-onset-test.js -- web/music.js web/grade.js web/gr-onset.js gr-onset-test || exit 1
 echo "== grader-takes-test"; "$J" tests/grader-takes-test.js -- web/music.js web/grade.js grader-takes-test || exit 1

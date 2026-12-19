@@ -1280,7 +1280,8 @@ function grStop(show = true) {
   // the result is kept on the widget so the marks are drawn again whenever the music is redrawn
   // the take itself (the mic recording, or the taps) is kept for listening back against the example
   const gradePitchNow = GR.gradePitch && !tap;
-  const take = { rec: tap ? null : rec, frames, taps: tap ? taps : null, T0: GR.T0, q: GR.q, end: endT, offsetSec: res.offsetSec, tempo: GR.meta?.settings?.tempo, range, lineIdx: GR.meta?.lineIdx };
+  // graded: the readings the grade used (metronome taken out), for the sound wave on the result (gr-wave.js)
+  const take = { rec: tap ? null : rec, frames, graded, taps: tap ? taps : null, T0: GR.T0, q: GR.q, end: endT, offsetSec: res.offsetSec, tempo: GR.meta?.settings?.tempo, range, lineIdx: GR.meta?.lineIdx };
   const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const modeLabel = res.rangeLabel
     ? `${res.partName || 'Score'} (${res.rangeLabel})`
