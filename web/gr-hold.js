@@ -1,14 +1,16 @@
 // Hold long notes (experiment, Rehearsal Test app only, off until turned on in the dev menu): in a Tap
 // take, a half note, dotted quarter or longer must be held down, not just tapped. The press is graded
 // as before; the release only has to come close to the note's end.
-// The key may come up any time in the second half of the note's last beat (never less than 0.2 s,
-// the time it takes to lift a finger): students naturally let go "on 2" of a half note, and that
-// counts. Letting go on beat 1 of a half note, or beat 3 of a whole note, is short (Logan's call,
-// 2026-12-18; a fixed 0.2 s felt finicky on half and whole notes). Holding into the next note can't
+// The key may come up any time in the note's last beat, plus a little slack (GR_HOLD_SLACK) for a lift
+// right on that beat: students naturally let go "on 2" of a half note, and that counts. Letting go
+// during beat 1 of a half note, or beat 3 of a whole note, is short (Logan's call, 2026-12-18; a fixed
+// 0.2 s, then the last half beat, both felt unforgiving). A dotted quarter must be held at least 0.6 of
+// a beat, so it isn't just tapped. Holding into the next note can't
 // happen (the key has to come up before the next press), but holding into a rest is marked on the rest.
 // grade.js is not changed: grAnalyze is wrapped here, so the final report and the live colors
 // (gr-live.js) both use it. Loaded before grade.js, so its key-up listener runs before grade.js's.
 const GR_HOLD_LIFT = 0.2;    // the least time (seconds) before the written end that the key may come up
+const GR_HOLD_SLACK = 0.12;  // seconds before the last beat that still count as letting go on it
 const GR_HOLD_MIN_Q = 1.5;   // notes this long (in quarter notes) or longer must be held
 
 // Holding the key past a note's end into the rest after it is wrong too (Logan's call, 2026-12-18): the
@@ -42,11 +44,12 @@ function grHoldIntoRests(res, exp, ups, end, beatSec, rests) {
 // still held is not judged yet.
 function grHoldApply(res, exp, ups, end, beatSec, rests) {
   if (!res?.notes || !ups || res.input !== 'tap') return res;
-  const { q, T0 } = res, off = res.offsetSec || 0, lift = Math.max(GR_HOLD_LIFT, 0.5 * beatSec);
+  const { q, T0 } = res, off = res.offsetSec || 0;
   let changed = false;
   res.notes.forEach((n, i) => {
     const e = exp[i];
     if (!e || !n.match || !(e.len >= GR_HOLD_MIN_Q - 1e-6)) return;
+    const lift = Math.max(GR_HOLD_LIFT, Math.min(beatSec + GR_HOLD_SLACK, e.len * q - 0.6 * beatSec));
     const press = n.match.t, need = T0 + (e.t + e.len) * q + off - lift;
     const up = ups.find(u => u > press);
     if (up == null || up >= need) return;   // held long enough, or still held

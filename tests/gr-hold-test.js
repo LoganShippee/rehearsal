@@ -1,6 +1,6 @@
 // usage: jsc tests/gr-hold-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-hold.js gr-hold-test
-// Checks "hold long notes" in Tap grading (gr-hold.js) on made-up takes: a held half note passes, one let go
-// on beat 2 turns orange with half credit, and a quick lift before the next press never costs anything.
+// Checks "hold long notes" in Tap grading (gr-hold.js) on made-up takes: a half note let go on beat 2 passes,
+// one let go during beat 1 turns orange with half credit, and a quick lift before the next press never costs anything.
 const [MUSIC, GRADE, WHY, HOLD, LABEL] = arguments;
 var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
 load(MUSIC); load(GRADE); load(WHY); load(HOLD);
@@ -25,28 +25,28 @@ let r = grade(ups(0.08));
 ok(r.notes.every(n => n.status === 'ok' && !n.short), 'quick 0.08 s lift before every next note: all on time');
 ok(r.rhythmPct === 100, 'quick lift keeps 100% rhythm');
 
-// 2. a lift right at the allowance still passes; a bit more than it does not
-r = grade(ups(0.19));
-ok(r.notes.every(n => !n.short), 'lift 0.19 s early still counts as held');
-r = grade(ups(i => i === 0 ? 0.3 : 0.05));
-ok(r.notes[0].short && r.notes[0].status === 'timing', 'half note let go 0.3 s early is flagged');
-// the allowance is half a beat when that is more than 0.2 s: letting go late in beat 2 of a half note counts
-r = grade(ups(i => i === 0 ? 0.24 : 0.05));
-ok(!r.notes[0].short, 'let go 0.24 s early (inside the last half beat at 0.5 s a beat) still counts as held');
-r = grHoldApply(grAnalyze([], exp, q, T0, end, false, null, presses), exp, ups(i => i === 0 ? 0.24 : 0.05), end, 0.3);
-ok(r.notes[0].short, 'at a faster beat (0.3 s) the same lift is flagged');
+// 2. the key may come up any time in the last beat: letting go right on beat 2 of a half note counts
+const halfAndWhole = lift => ups(i => writ[i][1] >= 2 ? lift : 0.05);
+r = grade(halfAndWhole(beatSec));
+ok(r.notes.every(n => !n.short), 'let go right on the last beat (1 beat early) still counts as held');
+r = grade(halfAndWhole(beatSec + 0.1));
+ok(r.notes.every(n => !n.short), 'let go 0.1 s before the last beat (a lift a hair early) still counts');
+r = grade(ups(i => i === 0 ? beatSec + 0.2 : 0.05));
+ok(r.notes[0].short && r.notes[0].status === 'timing', 'half note let go 0.2 s before beat 2 is flagged');
+r = grHoldApply(grAnalyze([], exp, q, T0, end, false, null, presses), exp, ups(i => i === 0 ? 0.55 : 0.05), end, 0.3);
+ok(r.notes[0].short, 'at a faster beat (0.3 s) a lift 0.55 s early is flagged');
 
-// 3. half note let go on beat 2: orange, half credit, "held 1 of 2 beats"
-r = grade(ups(i => i === 1 ? 2 * q - beatSec : 0.05));   // second half note: up 1 beat after the press
+// 3. half note let go during beat 1: orange, half credit, "held ½ of 2 beats"
+r = grade(ups(i => i === 1 ? 2 * q - 0.5 * beatSec : 0.05));   // second half note: up half a beat after the press
 const n1 = r.notes[1];
-ok(n1.status === 'timing' && n1.shortOnly, 'half note let go on beat 2 turns orange');
-ok(Math.abs(n1.short.held - 1) < 0.1 && n1.short.of === 2, `held about 1 of 2 beats (${n1.short.held.toFixed(2)} of ${n1.short.of})`);
+ok(n1.status === 'timing' && n1.shortOnly, 'half note let go during beat 1 turns orange');
+ok(Math.abs(n1.short.held - 0.5) < 0.1 && n1.short.of === 2, `held about ½ of 2 beats (${n1.short.held.toFixed(2)} of ${n1.short.of})`);
 ok(grNoteMark(n1) === 'timing', 'its mark is the orange timing mark');
 ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `half rhythm credit for it (${r.rhythmPct}%)`);
-has(grWhy(r, false).why, 'bar 1, note 2 was held 1 of 2 beats', 'why names the short hold');
+has(grWhy(r, false).why, 'bar 1, note 2 was held ½ of 2 beats', 'why names the short hold');
 has(grWhy(r, false).tip, 'count every beat of a long note', 'tip for holding');
 const fx = grFixList(r, false);
-ok(fx.length === 1 && fx[0].text === 'Held 1 of 2 beats' && fx[0].where === 'Bar 1, note 2', `fix list row (${fx[0] && fx[0].text})`);
+ok(fx.length === 1 && fx[0].text === 'Held ½ of 2 beats' && fx[0].where === 'Bar 1, note 2', `fix list row (${fx[0] && fx[0].text})`);
 ok(grKeyCounts(r, false).some(c => c.cls === 'timing' && c.label === 'early, late or let go early'), 'key label mentions letting go early');
 
 // 4. quarter and eighth notes are never judged, even when only tapped
@@ -54,13 +54,15 @@ r = grade(ups(i => writ[i][1] < 1.5 ? 0.4 : 0.05));
 ok(r.notes.every(n => !n.short), 'quarter and eighth notes tapped short are not judged');
 
 // 5. the dotted quarter (1½ beats) and the whole note are judged
-r = grade(ups(i => i === 4 || i === 6 ? 0.6 : 0.05));
-ok(r.notes[4].short && r.notes[6].short, 'dotted quarter and whole note let go 0.6 s early are flagged');
+r = grade(ups(i => i === 4 ? 0.6 : i === 6 ? 0.8 : 0.05));
+ok(r.notes[4].short && r.notes[6].short, 'dotted quarter let go 0.6 s early and whole note 0.8 s early are flagged');
 has(grFixList(r, false).find(x => x.where === 'Bar 2, note 3').text, 'Held ½ of 1½ beats', 'dotted quarter wording in halves');
+r = grade(ups(i => i === 4 ? 0.4 : 0.05));
+ok(!r.notes[4].short, 'dotted quarter held 0.7 of a beat counts');
 
 // 6. a late press that is also let go early says both
 const late = presses.map((t, i) => i === 1 ? t + 0.15 : t);
-r = grade(ups(i => i === 1 ? 0.6 : 0.05), late);
+r = grade(ups(i => i === 1 ? 0.75 : 0.05), late);
 ok(r.notes[1].short && !r.notes[1].shortOnly, 'late press + short hold: flagged once, not marked twice');
 has(grFixList(r, false)[0].text, 'Late, held', 'fix list says late and the hold');
 
@@ -93,6 +95,10 @@ r = grAnalyze([], twoRests, q, T0, T0 + 5 * q, false, null, [T0, T0 + 1.5 * q, T
 const rows2 = grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | ');
 ok(r.notes[0].lost && !/No tap/.test(rows2) && !/no tap/.test(grWhy(r, false).why), `a note lost to taps in rests is not called "no tap" (${rows2} / ${grWhy(r, false).why})`);
 has(rows2, 'Bar 1, note 1: No credit: taps in the rest after it', 'fix list says why the note got no credit');
+// an extra tap right as the rest begins (inside its forgiving edge) is a tap in the rest, not on the note before
+r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1 * q + 0.03, T0 + 2 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }] });
+ok(r.restHits.length === 1 && grNoteMark(r.notes[0]) === 'ok' && !r.notes[0].extraTaps, 'a tap just as the rest begins marks the rest');
+ok(r.rhythmPct === 75, `it costs the same half note as before (${r.rhythmPct}%)`);
 
 // 10. holding the key past a quarter note into the rest after it (q q-rest q at 0.5 s a beat)
 const heldRests = [{ t: 1, len: 1, bar: 1, beat: 2 }];
