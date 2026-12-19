@@ -318,13 +318,15 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 // go a little late is not marked. The note before the rest (the one held over it) is marked
 // 'timing', half rhythm credit like a note sung early or late; the gradebook recounts scores from
 // these marks, so it agrees. A note already marked late or missed is not marked twice.
-// beat0: the time of beat 0 in the singer's own pulse. Returns how many rests were sung over.
-function grMarkOverRests(late, thr, notes, exp, rests, q, beat0, end, rhythmSec) {
+// beat0: the time of beat 0 in the singer's own pulse. Returns how many rests were sung over, and adds
+// each rest sung over to hits ({...rest, i: the note charged}) so the rest itself gets the mark.
+// n.restOnly: the rest was that note's only slip, so the note keeps its own color on the music.
+function grMarkOverRests(late, thr, notes, exp, rests, q, beat0, end, rhythmSec, hits) {
   if (!rests?.length || !late.length || !notes.length) return 0;
   const spans = [];   // rests in a row are one silence
   rests.slice().sort((a, b) => a.t - b.t).forEach(r => {
     const l = spans[spans.length - 1];
-    if (l && r.t <= l.end + 1e-6) l.end = Math.max(l.end, r.t + r.len); else spans.push({ t: r.t, end: r.t + r.len });
+    if (l && r.t <= l.end + 1e-6) { l.end = Math.max(l.end, r.t + r.len); l.rests.push(r); } else spans.push({ t: r.t, end: r.t + r.len, rests: [r] });
   });
   const margin = Math.max(0.1, rhythmSec);
   let count = 0;
@@ -336,50 +338,58 @@ function grMarkOverRests(late, thr, notes, exp, rests, q, beat0, end, rhythmSec)
     if (inRest.filter(fr => fr.f > 0 && fr.rms >= thr).length < 0.5 * inRest.length) continue;
     count++;
     let i = -1; exp.forEach((e, k) => { if (e.t < s.t) i = k; });
-    const n = notes[i >= 0 ? i : 0];
+    const ni = i >= 0 ? i : 0, n = notes[ni];
     n.overRest = true;
-    if (n.status === 'ok' || n.status === 'pitch') n.status = 'timing';
+    for (const r of s.rests) hits.push({ bar: n.bar, ...r, i: ni });   // rests from grStart carry their own bar and beat
+    if (n.status === 'ok' || n.status === 'pitch') { n.status = 'timing'; n.restOnly = true; }
   }
   return count;
 }
 
 // Tap takes: one tap per note (Logan's call, 2026-12-18). Without this, tapping as fast as possible
 // put a tap near every note and scored 100%. Each tap that matched no note belongs to the written note
-// before it (or the next note, when it lands just before that one, like a double-tap a hair early);
-// a tap inside a rest belongs to the note before the rest. One extra tap: that note gets half credit,
-// like a note a bit early or late. Two or more: no credit, and the note is unmatched so every view
-// (student card, teacher review, gradebook) marks it the same way. n.extraTaps says how many;
-// n.tapRest that one came during a rest. Returns how many taps landed in rests.
-function grMarkExtraTaps(det, notes, exp, rests, q, beat0, rhythmSec) {
+// before it (or the next note, when it lands just before that one, like a double-tap a hair early).
+// A tap inside a rest belongs to the rest instead, and the rest gets the mark; the note before the
+// rest pays for each tap in it. Each extra tap, in a rest or not, is one
+// slip: one costs the note half its credit, like a note a bit early or late; two or more cost all
+// of it, and the note is unmatched so every view (student card, teacher review, gradebook) marks it
+// the same way. n.extraTaps: extra taps outside rests; n.restTaps: taps inside rests; n.restOnly: a
+// tapped rest was the note's only slip, so the note keeps its own color. Adds each tapped rest to
+// hits ({...rest, i: the note charged}) and returns how many rests were tapped in.
+function grMarkExtraTaps(det, notes, exp, rests, q, beat0, rhythmSec, hits) {
   if (!notes.length || !exp.length) return 0;
   const used = new Set(notes.map(n => n.match).filter(Boolean));
   const near = Math.max(0.15, rhythmSec);   // seconds before a note that still count as that note's
   const margin = Math.max(0.1, rhythmSec);  // a rest's edges, where a late or early tap is forgiven
-  const tapped = new Set();   // rests tapped in, each counted once
+  const tapped = new Map();   // rest -> { i: the note charged, k: taps in it }
   det.forEach((d, j) => {
     if (used.has(d)) return;
     // a second finger or a palm on the Tap pad lands within a few ms of the real tap: not a tap of its own
     if ((j > 0 && d.t - det[j - 1].t < 0.05) || (det[j + 1] && det[j + 1].t - d.t < 0.05 && used.has(det[j + 1]))) return;
     const t = d.t - beat0;
-    let i = 0; exp.forEach((e, k) => { if (e.t * q <= t + near) i = k; });
-    const n = notes[i];
-    n.extraTaps = (n.extraTaps || 0) + 1;
     const r = (rests || []).find(r => t >= r.t * q + margin && t <= (r.t + r.len) * q - margin);
-    if (r) { n.tapRest = true; tapped.add(r); }
+    if (r) {
+      if (!tapped.has(r)) { let i = 0; exp.forEach((e, k) => { if (e.t < r.t) i = k; }); tapped.set(r, { i, k: 0 }); }
+      tapped.get(r).k++;
+      return;
+    }
+    let i = 0; exp.forEach((e, k) => { if (e.t * q <= t + near) i = k; });
+    notes[i].extraTaps = (notes[i].extraTaps || 0) + 1;
   });
+  for (const [r, { i, k }] of tapped) { notes[i].restTaps = (notes[i].restTaps || 0) + k; hits.push({ bar: notes[i].bar, ...r, i }); }
   for (const n of notes) {
-    if (!n.extraTaps) continue;
-    n.taps = n.extraTaps + (n.match ? 1 : 0);   // how many taps the note got, for the card
-    if (!n.match) continue;
-    if (n.extraTaps >= 2) { n.match = null; n.status = 'missed'; n.errMs = null; }
-    else if (n.status === 'ok' || n.status === 'pitch') n.status = 'timing';
+    const slips = (n.extraTaps || 0) + (n.restTaps || 0);
+    if (n.extraTaps) n.taps = n.extraTaps + (n.match ? 1 : 0);   // how many taps the note got, for the card
+    if (!slips || !n.match) continue;
+    // n.lost: tapped, but its slips cost all of it (so the card doesn't say "no tap")
+    if (slips >= 2) { n.match = null; n.status = 'missed'; n.errMs = null; n.lost = true; }
+    else if (n.status === 'ok' || n.status === 'pitch') { n.status = 'timing'; if (!n.extraTaps) n.restOnly = true; }
   }
   return tapped.size;
 }
-// Whether a note lost credit to extra taps (a missed note with one stray tap nearby is just missed),
-// and the words for it.
-const grHasExtraTaps = n => !!n.extraTaps && (!!n.match || n.extraTaps >= 2);
-const grExtraTapText = n => n.tapRest ? 'tapped during a rest' : `${n.taps} taps, should be one`;
+// Whether a note got extra taps worth telling (a missed note with one stray tap nearby is just missed).
+const grHasExtraTaps = n => (n.taps || 0) >= 2;
+const grExtraTapText = n => `${n.taps} taps, should be one`;
 
 // Returns the rhythm and pitch results, one entry per expected note, and the notes played that were not written.
 // lat (seconds, optional): the expected delay between a written beat and hearing it sung on time
@@ -680,8 +690,9 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
       });
     }
   }
-  const overRests = gradePitch ? grMarkOverRests(late, thr, notes, exp, opts.rests, q, T0 + offset, end, spec.rhythmSec)
-    : taps ? grMarkExtraTaps(det, notes, exp, opts.rests, q, T0 + offset, spec.rhythmSec) : 0;
+  const restHits = [];   // the rests sung, played or tapped over, each marked on the music
+  const overRests = gradePitch ? grMarkOverRests(late, thr, notes, exp, opts.rests, q, T0 + offset, end, spec.rhythmSec, restHits)
+    : taps ? grMarkExtraTaps(det, notes, exp, opts.rests, q, T0 + offset, spec.rhythmSec, restHits) : 0;
   const N = exp.length || 1;
   // Same scoring as Online Homework's gradebook (Logan's call, 2026-11-23): a note a bit early or late
   // ('timing') earns half rhythm credit, and keeps its pitch credit when the pitch was right.
@@ -694,7 +705,7 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
     rhythmPct: Math.round(100 * rhythmOk / N),
     pitchPct: gradePitch ? Math.round(100 * pitchOk / N) : null,
     offsetMs: Math.round((latUsed ? heardOffset - lat : offset) * 1000), latUsed, extra, notes, total: N, driftCents: gradePitch ? driftCents : null,
-    keyOff, keyRule: !!(gradePitch && opts.writtenKey), overRests, ownKey: keyOff ? ownKey : null,
+    keyOff, keyRule: !!(gradePitch && opts.writtenKey), overRests, restHits, ownKey: keyOff ? ownKey : null,
     band: !!opts.band, input: taps ? 'tap' : 'mic', T0, q, offsetSec: offset,
     strictness: { level: spec.level, rhythmLevel: spec.rhythmLevel, pitchLevel: spec.pitchLevel, label: spec.label, rhythmLabel: spec.rhythmLabel, pitchLabel: spec.pitchLabel, rhythmMs: spec.rhythmMs, beatPct: spec.beatPct, pitchCents: spec.pitchCents },
     det, diag: { frames: taps ? taps.length : frames.length, span: span.toFixed(1), peak: peak.toFixed(3), floor: floor.toFixed(4), thr: thr.toFixed(3), heard: det.length }
@@ -732,13 +743,14 @@ function grCardHTML(res, gradePitch, hist = []) {
     ? `<div class="gr-fix-row all"><i class="gr-dot ${r.cls}"></i><span class="where">${r.where}</span><span>${r.text}</span></div>`
     : `<button type="button" class="gr-fix-row" data-i="${r.i}"><i class="gr-dot ${r.cls}"></i><span class="where">${r.where}</span><span>${r.text}</span></button>`;
   const shown = fix.slice(0, 6), rest = fix.slice(6);
-  const onMusic = `<div class="gr-sec">On the music${shown.some(r => r.i >= 0) ? '<small>Pick one to find it</small>' : ''}</div>
+  const onMusic = `<div class="gr-sec">On the music${shown.some(r => r.i !== -1) ? '<small>Pick one to find it</small>' : ''}</div>
     <div class="gr-key">${keys.map(k => `<span><i class="gr-dot ${k.cls}"></i><b>${k.k}</b> ${k.label}</span>`).join('')}</div>
     ${shown.length ? `<div class="gr-fix">${shown.map(row).join('')}${rest.length ? `<details class="gr-fix-more"><summary>${rest.length} more</summary>${rest.map(row).join('')}</details>` : ''}</div>` : ''}`;
-  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · ${tap ? 'tapped during' : res.band ? 'played over' : 'sang over'} ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
+  const restsHit = res.restHits ? new Set(res.restHits.map(r => r.t)).size : res.overRests || 0;   // the same count as the marks
+  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${restsHit > 0 ? ` · ${tap ? 'tapped during' : res.band ? 'played over' : 'sang over'} ${restsHit} rest${restsHit > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
   const rows = res.notes.map(n => {
     const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null ? ` (${grName(n.written)})` : ''}`;
-    const status = n.joined ? (res.band ? '✓ joined (play it again)' : '✓ joined (re-sing it)') : grHasExtraTaps(n) ? grExtraTapText(n) : n.overRest && n.status === 'timing' ? `${res.band ? 'played' : 'sang'} over the rest` : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
+    const status = n.joined ? (res.band ? '✓ joined (play it again)' : '✓ joined (re-sing it)') : grHasExtraTaps(n) ? grExtraTapText(n) : n.lost ? 'tapped during the rest after it' : (n.overRest || n.restTaps) && n.status === 'timing' ? `${tap ? 'tapped during' : res.band ? 'played over' : 'sang over'} the rest after it` : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
     const timing = n.errMs == null ? '—' : word(n.errMs);
     const pitch = !gradePitch || n.written == null ? '—' : n.pitch === 'ok' ? (Math.abs(n.cents) >= 40 ? `✓ ${Math.abs(n.cents)}¢ ${n.cents < 0 ? 'flat' : 'sharp'}` : '✓') : n.pitch === 'none' ? 'no clear pitch' : n.pitch === 'octave' ? `wrong octave (${n.octave > 0 ? 'too high' : 'too low'})` : n.pitch === 'wrong' ? `${res.band ? 'played' : 'sang'} ${n.sungAs.replace(/-?\d+$/, '')} (${n.cents > 0 ? '+' : ''}${n.cents}¢)` : '—';
     return `<tr class="gr-${n.status}"><td>${where}</td><td>${status}</td><td>${timing}</td>${gradePitch ? `<td>${pitch}</td>` : ''}</tr>`;
@@ -914,9 +926,11 @@ function grShowCard(res, gradePitch, hist = [], host = null, fromRecent = false)
   const picks = card.querySelectorAll('.gr-fix-row[data-i]');
   if (!G) { picks.forEach(b => { b.disabled = true; }); card.querySelector('.gr-sec small')?.remove(); }
   else picks.forEach(b => {
-    if (G.pick === +b.dataset.i) b.classList.add('sel');
+    // a note's index, or 'r' + index for a rest
+    const pickOf = v => /^r/.test(v) ? v : +v;
+    if (G.pick === pickOf(b.dataset.i)) b.classList.add('sel');
     b.onclick = () => {
-      const i = +b.dataset.i;
+      const i = pickOf(b.dataset.i);
       G.pick = G.pick === i ? null : i;
       picks.forEach(x => x.classList.toggle('sel', x === b && G.pick != null));
       if (G.hidden && G.pick != null) { G.hidden = false; const m = card.querySelector('.gr-marks'); if (m) m.textContent = 'Hide marks'; }
@@ -1320,7 +1334,12 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
   } catch { lat = null; }
   // written rests (singing over one counts against the singer) and whether a starting tone was played
   // (then the written key is required). Clicks only, or score practice: any key is fine, as before.
-  const rests = timeline.filter(e => e.rest).map(e => ({ t: e.t, len: e.len }));
+  // each rest knows its bar and beat, so the report can name it
+  const RM = timeline.geo?.measures || [];
+  const rests = timeline.filter(e => e.rest).map(e => {
+    const k = RM.reduce((b, m, i) => m.t0 <= e.t + 1e-6 ? i : b, 0);
+    return { t: e.t, len: e.len, bar: k + 1, beat: RM[k] ? 1 + (e.t - RM[k].t0) / beatQ : null };
+  });
   const writtenKey = !tap && st.mode === 'solfege' && !!st.ex?.solfege && cueMode !== 'none';
   Object.assign(GR, { on: true, input, c, taps: tap ? [] : null, an, rec, meta, rests, writtenKey, buf: new Float32Array(2048), poll: 0, frames: [], host, exp, q, T0, end, btn, lat, gradePitch: !tap && timeline.some(e => e.midi != null), tl: timeline, idleHTML, retry: () => grStart(host, st, host.__timeline || timeline, host.querySelector('[data-sr="grade"]') || btn, input) });
   btn.innerHTML = grBtnHTML(input); btn.classList.add('on');
@@ -1503,7 +1522,8 @@ function grDrawMarks(host, tl) {
   res.notes.forEach((n, i) => {
     const e = atk[i], m = mAt(e.t), x = xAt(m, e.t), y = laneY(m);
     const pitchBad = n.pitch && n.pitch !== 'ok';
-    const cls = !n.match ? 'missed' : pitchBad ? 'pitch' : n.status === 'timing' ? 'timing' : 'ok';
+    const late = n.status === 'timing' && !n.restOnly;   // a rest sung or tapped over is marked on the rest
+    const cls = !n.match ? 'missed' : pitchBad ? 'pitch' : late ? 'timing' : 'ok';
     if (e.el?.classList) {
       e.el.classList.add('gr-n-' + cls);
       const bh = e.el.getAttribute?.('data-bh'); if (bh) document.getElementById(bh)?.classList.add('gr-n-' + cls);
@@ -1511,7 +1531,7 @@ function grDrawMarks(host, tl) {
     mk('line', { x1: x, x2: x, y1: y - 6, y2: y + 6, class: 'gr-tick' }, g);   // where the note is written
     if (G.pick === i) mk('circle', { cx: x, cy: e.y ?? (m.y0 + m.y1) / 2, r: 15, class: 'gr-pick' }, g);   // the note picked in the report card
     if (!n.match) { mk('circle', { cx: x, cy: e.y ?? (m.y0 + m.y1) / 2, r: 11, class: 'gr-ring' }, g); return; }
-    const tcls = n.status === 'timing' ? 'timing' : 'ok';
+    const tcls = late ? 'timing' : 'ok';
     // a little early or late stays on the note's own measure (an early first note of a line must not
     // jump to the end of the line above)
     const hp = e.t + (n.errMs || 0) / 1000 / res.q, hm = hp > m.t0 - 0.75 && hp < m.t1 + 0.75 ? m : mAt(hp), hx = xAt(hm, hp), hy = laneY(hm);
@@ -1522,6 +1542,15 @@ function grDrawMarks(host, tl) {
     const lbl = keyOnly ? '' : n.pitch === 'wrong' && n.sungAs ? n.sungAs.replace(/-?\d+$/, '') : n.pitch === 'octave' ? (n.octave > 0 ? 'oct ↑' : 'oct ↓') : n.pitch === 'none' ? '?' : n.joined ? 'joined' : '';
     if (lbl) mk('text', { x: hx, y: hy - 9, 'text-anchor': 'middle', class: 'gr-lbl' + (n.joined && !pitchBad ? ' soft' : '') }, g).textContent = lbl;
     if (lbl && hm === M[0]) bar1Lbl = true;
+  });
+  // rests sung, played or tapped over: the rest itself turns orange (ringed in blue only when picked on the card)
+  (res.restHits || []).forEach((r, k) => {
+    const e = tl.find(x => x.rest && Math.abs(x.t - r.t) < 1e-6); if (!e) return;
+    const m = mAt(e.t);
+    let x = xAt(m, e.t), cy = (m.y0 + m.y1) / 2;
+    try { const b = e.el?.getBBox?.(); if (b && b.width) { x = b.x + b.width / 2; cy = b.y + b.height / 2; } } catch { }   // centered on the rest itself
+    if (e.el?.classList) e.el.classList.add('gr-n-timing');
+    if (G.pick === 'r' + k) mk('circle', { cx: x, cy, r: 15, class: 'gr-pick' }, g);
   });
   if (res.keyOff && G.gradePitch) {
     const m0 = M[0], k = Math.abs(res.keyOff);

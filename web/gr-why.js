@@ -4,8 +4,20 @@
 
 // The mark a note gets on the music. Same rule as grDrawMarks, score.js and the teacher review.
 function grNoteMark(n) {
-  return !n.match ? 'missed' : (n.pitch && n.pitch !== 'ok') ? 'pitch' : n.status === 'timing' ? 'timing' : 'ok';
+  // n.restOnly: its only slip was the rest after it, which gets the mark instead
+  return !n.match ? 'missed' : (n.pitch && n.pitch !== 'ok') ? 'pitch' : n.status === 'timing' && !n.restOnly ? 'timing' : 'ok';
 }
+// Where a rest is, as a student counts it: "bar 2, beat 3", "bar 2, the & of 3", or just "bar 2".
+const grRestAt = r => {
+  const b = r.beat, w = b == null ? null : Math.round(b * 2) / 2;
+  return `bar ${r.bar}${w == null || Math.abs(b - w) > 0.01 ? '' : w % 1 ? `, the & of ${Math.floor(w)}` : `, beat ${w}`}`;
+};
+// The rests sung, played or tapped over (res.restHits), one each, with their index for the picker.
+const grRestSlips = res => {
+  const seen = new Set(), out = [];
+  (res.restHits || []).forEach((r, k) => { if (!seen.has(r.t)) { seen.add(r.t); out.push({ k, r }); } });
+  return out;
+};
 const grBare = m => grName(m).replace(/-?\d+$/, '');
 const grHalfSteps = k => `${Math.abs(k)} half step${Math.abs(k) === 1 ? '' : 's'}`;
 // beats to the nearest half, as a student counts them: 1½, 2, ½
@@ -19,13 +31,16 @@ const GR_NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'ei
 function grSlips(res, gradePitch) {
   const out = [], key = !!(gradePitch && res.keyOff);
   res.notes.forEach((n, i) => {
-    if (typeof grHasExtraTaps === 'function' && grHasExtraTaps(n)) { out.push({ i, n, kind: n.tapRest ? 'tapRest' : 'extra' }); return; }
+    if (typeof grHasExtraTaps === 'function' && grHasExtraTaps(n)) { out.push({ i, n, kind: 'extra' }); return; }
+    if (n.lost) return;   // tapped, but taps in the rest after it cost all of it: the rest is the slip
     if (!n.match) { out.push({ i, n, kind: 'missed' }); return; }
-    if (n.status === 'timing' && !n.shortOnly) out.push({ i, n, kind: n.overRest ? 'rest' : (n.errMs || 0) < 0 ? 'early' : 'late' });
+    if (n.status === 'timing' && !n.shortOnly && !n.restOnly) out.push({ i, n, kind: (n.errMs || 0) < 0 ? 'early' : 'late' });
     if (n.short) out.push({ i, n, kind: 'short' });   // a long note let go too early (gr-hold.js)
     if (gradePitch && n.pitch && n.pitch !== 'ok' && !(key && n.ownOk && n.pitch !== 'none'))
       out.push({ i, n, kind: n.pitch === 'none' ? 'none' : n.pitch === 'octave' ? 'octave' : 'wrong' });
   });
+  // a rest sung, played or tapped over is a slip of its own, found on the rest (i: 'r' + its index)
+  for (const { k, r } of grRestSlips(res)) out.push({ i: 'r' + k, n: { bar: r.bar, match: !res.notes[r.i]?.lost }, r, kind: res.input === 'tap' ? 'tapRest' : 'rest' });
   return out;
 }
 
@@ -74,8 +89,8 @@ function grWhy(res, gradePitch) {
     none: () => 'had no clear pitch', short: n => `was ${grHeld(n.short)}`,
     extra: n => `got ${n.taps} taps instead of one`,
   };
-  const said = s => s.kind === 'rest' ? `you ${band ? 'played' : 'sang'} over the rest after ${at(s.n)}`
-    : s.kind === 'tapRest' ? `you tapped during a rest, near ${at(s.n)}` : `${at(s.n)}${nm(s.n)} ${verb[s.kind](s.n)}`;
+  const said = s => s.kind === 'rest' ? `you ${band ? 'played' : 'sang'} over the rest in ${grRestAt(s.r)}`
+    : s.kind === 'tapRest' ? `you tapped during the rest in ${grRestAt(s.r)}` : `${at(s.n)}${nm(s.n)} ${verb[s.kind](s.n)}`;
   const tipFor = s => firstTiming(s) ? TIP.first : s.kind !== 'missed' && TIP[s.kind] ? TIP[s.kind] : '';
   const catOf = k => k === 'early' || k === 'late' ? 'timing' : k === 'octave' ? 'wrong' : k === 'tapRest' ? 'extra' : k;
 
@@ -90,7 +105,7 @@ function grWhy(res, gradePitch) {
   // group the slips; the biggest group (by how much it cost) is the one explained
   const W = { missed: gradePitch ? 2 : 1, early: 0.5, late: 0.5, rest: 0.5, wrong: 1, octave: 1, none: 1, short: 0.5 };
   // one extra tap cost half the note, two or more all of it
-  const cost = s => s.kind === 'extra' || s.kind === 'tapRest' ? (s.n.match ? 0.5 : 1) : W[s.kind];
+  const cost = s => s.kind === 'extra' ? (s.n.match ? 0.5 : 1) : s.kind === 'tapRest' ? (s.n.match ? 0.5 : 1) : W[s.kind];
   const cats = {};
   for (const s of S) { const c = catOf(s.kind); (cats[c] ||= { c, list: [], w: 0 }).list.push(s); cats[c].w += cost(s); }
   const order = Object.values(cats).sort((a, b) => b.w - a.w), total = order.reduce((p, c) => p + c.w, 0), top = order[0];
@@ -127,7 +142,7 @@ function grWhy(res, gradePitch) {
   if (top.c === 'missed') return { why: `${many(k, unit)} ${barText()} ${tap ? (k === 1 ? 'got no tap' : 'got no taps') : k === 1 ? 'wasn’t heard' : 'weren’t heard'}.`, tip: TIP.missed };
   if (top.c === 'extra') {
     const inRest = L.filter(s => s.kind === 'tapRest').length;
-    return { why: inRest === k ? `you tapped during ${many(k, 'rest')}.` : `${many(k, 'note')} ${barText()} got extra taps${inRest ? `, ${inRest} during a rest` : ''}.`, tip: TIP.extra };
+    return { why: inRest === k ? `you tapped during ${many(k, 'rest')}.` : `${many(k - inRest, 'note')} ${barText()} got extra taps${inRest ? `, and you tapped during ${many(inRest, 'rest')}` : ''}.`, tip: TIP.extra };
   }
   if (top.c === 'rest') return { why: `you ${band ? 'played' : 'sang'} over ${many(k, 'rest')}.`, tip: TIP.rest };
   if (top.c === 'none') return { why: `${many(k, unit)} ${barText()} had no clear pitch.`, tip: TIP.none };
@@ -170,8 +185,9 @@ function grFixList(res, gradePitch) {
   const byNote = new Map();
   for (const s of grSlips(res, gradePitch)) { if (!byNote.has(s.i)) byNote.set(s.i, []); byNote.get(s.i).push(s.kind); }
   for (const [i, kinds] of byNote) {
+    if (typeof i === 'string') continue;   // rests: listed after the notes
     const n = res.notes[i], has = k => kinds.includes(k);
-    const when = has('rest') ? `${band ? 'Played' : 'Sang'} over the rest` : has('early') ? 'Early' : has('late') ? 'Late' : '';
+    const when = has('early') ? 'Early' : has('late') ? 'Late' : '';
     const hold = has('short') ? grHeld(n.short) : '';
     const time = when && hold ? `${when}, ${hold}` : when || (hold && hold.charAt(0).toUpperCase() + hold.slice(1));
     const want = n.written != null ? grBare(n.written) : '';
@@ -180,10 +196,17 @@ function grFixList(res, gradePitch) {
       : has('octave') ? `${time ? '' : 'right note, '}an octave too ${n.octave > 0 ? 'high' : 'low'}`
       : has('none') ? 'no clear pitch' : '';
     const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-    const text = has('tapRest') ? 'Tapped during a rest' : has('extra') ? `${n.taps} taps, should be one`
+    const text = has('extra') ? `${n.taps} taps, should be one`
       : has('missed') ? (tap ? 'No tap' : 'Not heard')
       : time && pitch ? `${time}, ${has('none') ? 'with' : 'and'} ${pitch}` : cap(time || pitch);
     rows.push({ i, cls: grNoteMark(n), where: `Bar ${n.bar}, note ${n.idx}`, text });
+  }
+  res.notes.forEach((n, i) => {
+    if (n.lost && !(typeof grHasExtraTaps === 'function' && grHasExtraTaps(n))) rows.push({ i, cls: 'missed', where: `Bar ${n.bar}, note ${n.idx}`, text: 'No credit: taps in the rest after it' });
+  });
+  for (const { k, r } of grRestSlips(res)) {
+    const at = grRestAt(r);
+    rows.push({ i: 'r' + k, cls: 'timing', where: `Bar ${r.bar}, rest`, text: `${tap ? 'Tapped during it' : band ? 'Played over it' : 'Sang over it'}${at.includes(',') ? ` (${at.split(', ')[1]})` : ''}` });
   }
   return rows;
 }
@@ -194,9 +217,11 @@ function grKeyCounts(res, gradePitch) {
   const tap = res.input === 'tap', key = !!(gradePitch && res.keyOff), c = { ok: 0, timing: 0, missed: 0, pitch: 0 };
   for (const n of res.notes) c[grNoteMark(n)]++;
   const out = key
-    ? [{ cls: 'ok', k: res.notes.filter(n => n.match && n.status !== 'timing').length, label: 'on time' }]
+    ? [{ cls: 'ok', k: res.notes.filter(n => n.match && (n.status !== 'timing' || n.restOnly)).length, label: 'on time' }]
     : [{ cls: 'ok', k: c.ok, label: gradePitch ? 'right' : 'on time' }];
-  out.push({ cls: 'timing', k: c.timing, label: res.notes.some(n => n.short) ? 'early, late or let go early' : res.notes.some(n => n.match && n.extraTaps) ? 'early, late or extra tap' : 'early or late' }, { cls: 'missed', k: c.missed, label: !tap ? 'not heard' : res.notes.some(n => !n.match && n.extraTaps >= 2) ? 'no tap or extra taps' : 'no tap' });
+  out.push({ cls: 'timing', k: c.timing, label: res.notes.some(n => n.short) ? 'early, late or let go early' : res.notes.some(n => n.match && n.extraTaps) ? 'early, late or extra tap' : 'early or late' }, { cls: 'missed', k: c.missed, label: !tap ? 'not heard' : res.notes.some(n => n.lost || (!n.match && n.extraTaps >= 2)) ? 'no tap or extra taps' : 'no tap' });
+  const rests = grRestSlips(res).length;
+  if (rests) out.push({ cls: 'timing', k: rests, label: `${rests === 1 ? 'rest' : 'rests'} ${tap ? 'tapped during' : res.band ? 'played over' : 'sung over'}` });
   if (gradePitch) out.push({ cls: 'pitch', k: c.pitch, label: key ? `too ${res.keyOff < 0 ? 'low' : 'high'}` : c.pitch === 1 ? 'wrong note' : 'wrong notes' });
   out.push({ cls: 'extra', k: res.extra > 0 ? res.extra : 0, label: 'extra' });
   return out.filter(x => x.k > 0);

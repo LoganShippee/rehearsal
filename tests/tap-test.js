@@ -36,12 +36,13 @@ ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `one extra tap costs half a note (
 r = grade([...on(), T0 + 1 * q + 0.15, T0 + 1 * q + 0.3]);
 ok(r.notes[1].extraTaps === 2 && !r.notes[1].match && r.notes[1].status === 'missed', 'two extra taps: no credit for that note');
 r = grade([...on(), T0 + 6.5 * q]);   // in the middle of the rest
-ok(r.notes[5].tapRest && r.notes[5].extraTaps === 1 && r.overRests === 1, 'a tap in the rest is marked on the note before it');
+ok(r.notes[5].restTaps === 1 && !r.notes[5].extraTaps && r.notes[5].restOnly && r.overRests === 1, 'a tap in the rest is charged to the note before it');
+ok(r.restHits.length === 1 && r.restHits[0].t === 6 && r.restHits[0].i === 5, 'the rest itself is listed to be marked');
 ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `a tap in the rest costs half a note (${r.rhythmPct}%)`);
 r = grade(on().map((t, i) => i === 4 ? t + 0.15 : t));
 ok(r.notes.every(n => !n.extraTaps), 'a late tap is late, not an extra tap');
 r = grade([...on(), T0 + 6.3 * q, T0 + 6.5 * q, T0 + 6.7 * q]);
-ok(r.overRests === 1 && r.notes[5].taps === 4, `three taps in one rest count as one rest (${r.overRests}), the note got 4 taps`);
+ok(r.overRests === 1 && r.restHits.length === 1 && r.notes[5].restTaps === 3 && r.notes[5].lost && r.rhythmPct === Math.round(100 * 6 / 7), `three taps in one rest: one rest marked, the note before loses all its credit (${r.rhythmPct}%)`);
 r = grade([...on(), T0 + 1 * q + 0.02].sort((a, b) => a - b));   // a second finger a hair after the real tap
 ok(r.rhythmPct === 100, `a touch 20 ms after a tap is not an extra tap (${r.rhythmPct}%)`);
 r = grade([...on().filter((_, i) => i !== 5), T0 + 5.4 * q, T0 + 5.8 * q].sort((a, b) => a - b));

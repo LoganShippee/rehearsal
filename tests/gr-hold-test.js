@@ -80,7 +80,19 @@ has(grWhy(r, false).tip, 'tap once at the start of each note', 'tip for extra ta
 has(grFixList(r, false)[0].text, '2 taps, should be one', 'fix list row for a double tap');
 const restExp = [{ t: 0, len: 1, bar: 1, idx: 1 }, { t: 2, len: 1, bar: 1, idx: 2 }];
 r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1.5 * q, T0 + 2 * q], null, { rests: [{ t: 1, len: 1 }] });
-has(grWhy(r, false).why, 'you tapped during a rest, near bar 1, note 1', 'why names a tap during a rest');
+has(grWhy(r, false).why, 'you tapped during the rest in bar 1', 'why names the rest tapped during');
+r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1.5 * q, T0 + 2 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }] });
+has(grWhy(r, false).why, 'you tapped during the rest in bar 1, beat 2', 'why names the rest by bar and beat');
+has(grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | '), 'Bar 1, rest: Tapped during it (beat 2)', 'fix list row for the rest');
+ok(grFixList(r, false).find(x => x.where === 'Bar 1, rest')?.i === 'r0', 'the rest row picks the rest');
+ok(grNoteMark(r.notes[0]) === 'ok', 'the note before the rest keeps its own color');
+ok(grKeyCounts(r, false).some(c => c.label === 'rest tapped during' && c.k === 1), 'key counts the rest');
+// a note tapped right, then a tap in each of the two rests after it: no credit, but never "No tap"
+const twoRests = [{ t: 0, len: 1, bar: 1, idx: 1 }, { t: 3, len: 1, bar: 1, idx: 2 }];
+r = grAnalyze([], twoRests, q, T0, T0 + 5 * q, false, null, [T0, T0 + 1.5 * q, T0 + 2.5 * q, T0 + 3 * q], null, { rests: [{ t: 1, len: 1, bar: 1, beat: 2 }, { t: 2, len: 1, bar: 1, beat: 3 }] });
+const rows2 = grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | ');
+ok(r.notes[0].lost && !/No tap/.test(rows2) && !/no tap/.test(grWhy(r, false).why), `a note lost to taps in rests is not called "no tap" (${rows2} / ${grWhy(r, false).why})`);
+has(rows2, 'Bar 1, note 1: No credit: taps in the rest after it', 'fix list says why the note got no credit');
 
 print(fails ? `${fails} FAILED` : 'all passed');
 if (fails) throw new Error('gr-hold-test failed');

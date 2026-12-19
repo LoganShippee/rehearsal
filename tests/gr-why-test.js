@@ -101,9 +101,13 @@ ok(grFixList(take(ns, { input: 'tap' }), false)[0].text === 'No tap', 'taps: fix
 ok(grKeyCounts(take(ns, { input: 'tap' }), false).some(c => c.cls === 'missed' && c.label === 'no tap'), 'taps: key counts say no tap');
 
 // 10. sang over a rest
-ns = clean(); ns[3] = { ...ns[3], status: 'timing', errMs: 120, overRest: true };
-has(grWhy(take(ns), true).why, 'you sang over the rest after bar 1, note 4', 'one slip: over a rest');
-ok(grFixList(take(ns), true)[0].text === 'Sang over the rest', 'fix list: over a rest');
+// the rest is the slip (and gets the mark); the note before it keeps its own color
+ns = clean(); ns[3] = { ...ns[3], status: 'timing', errMs: 20, overRest: true, restOnly: true };
+const overRest = take(ns, { restHits: [{ t: 4, len: 1, bar: 2, beat: 1, i: 3 }] });
+has(grWhy(overRest, true).why, 'you sang over the rest in bar 2, beat 1', 'one slip: over a rest');
+ok(grFixList(overRest, true).length === 1 && grFixList(overRest, true)[0].where === 'Bar 2, rest' && grFixList(overRest, true)[0].text === 'Sang over it (beat 1)', 'fix list: the rest, not the note');
+ok(grNoteMark(ns[3]) === 'ok', 'the note before the rest is not orange');
+has(grWhy(take(ns, { band: true, restHits: [{ t: 4.5, len: 0.5, bar: 2, beat: 1.5, i: 3 }] }), true).why, 'you played over the rest in bar 2, the & of 1', 'band: played over, off-beat rest');
 
 // 11. wording found on real takes
 const wrongAt = (n, midi, cents, sungAs) => ({ ...n, status: 'pitch', pitch: 'wrong', cents, sungAs, match: { t: 0, midi } });
