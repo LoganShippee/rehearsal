@@ -1,4 +1,18 @@
-/* Live grading feedback (gr-live.js). The note colors are the normal grading marks (styles.css);
-   a note checked only a moment ago stays pale, since it may still change. */
-.sr-staff .gr-live-new { opacity: .45; }
+/* Live grading feedback (gr-live.js). The note colors are the normal grading marks (styles.css).
+   The meter sits over the music, which stays white in every theme, so it uses fixed light colors. */
 .sr-staff svg .gr-live-pitch { fill: none; stroke: var(--e-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }
+
+/* A wide level meter along the bottom of the music while a take is recorded */
+.gr-live-meter {
+  position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 3;
+  display: flex; align-items: center; gap: 10px; width: min(420px, 70%);
+  padding: 8px 14px; border-radius: 999px; pointer-events: none;
+  background: rgba(255, 255, 255, .92); box-shadow: 0 1px 6px rgba(0, 0, 0, .12), inset 0 0 0 1px rgba(0, 0, 0, .06);
+}
+.gr-live-meter .ico { width: 20px; height: 20px; flex: none; color: #9aa3ad; transition: color .1s; }
+.gr-live-meter.hot .ico { color: #1b7a2a; }
+.gr-live-meter-track { flex: 1; height: 12px; border-radius: 6px; background: #e6e9ee; overflow: hidden; }
+.gr-live-meter-track > i { display: block; width: 100%; height: 100%; border-radius: 6px; background: #b8c0ca; transform-origin: left center; transform: scaleX(0); }
+.gr-live-meter.hot .gr-live-meter-track > i { background: #1b7a2a; }
+/* the meter replaces the small tap flash in the corner (shown when the playhead is off) */
+.sr-main-col:has(> .gr-live-meter) .gr-tapflash.corner { display: none; }
