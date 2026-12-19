@@ -2,7 +2,7 @@
 /* All parts: every instrument's (or voice's) music for one curriculum assignment, in one window.
    Opened from the assign drawer's Exercise preview (hw-teacher-drawer.js), loaded on first use.
    The drawer hands over each part's ready-made view and its own draw function, so what shows here
-   is exactly what that part's students will see. */
+   is exactly what that part's students will see. Band parts get Octave ↓/↑ buttons (onOctave). */
 window.CUR_ALL_PARTS = (() => {
   const ID = 'cur-all-parts';
   const escH = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -33,7 +33,18 @@ window.CUR_ALL_PARTS = (() => {
     close();
   }
 
-  function open({ title, parts, draw }) {
+  // One part's heading (name, transposition, start note, octave buttons) and an empty staff.
+  function sectionHTML(p, i) {
+    return `<section data-ap-s="${i}">
+        <div class="row" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;align-items:center"><strong>${escH(p.label)}</strong>
+          <span class="small muted">${escH(p.adapted?.badge?.replace(/^[^·]*·\s*/, '') || '')}</span>
+          <span class="small" style="margin-left:auto">${escH(startLine(p.view))}</span>
+          ${p.octaveHTML || ''}</div>
+        <div class="sr-staff hwt-sr-preview-staff" data-ap-i="${i}"></div>
+      </section>`;
+  }
+
+  function open({ title, parts, draw, onOctave }) {
     close();
     const el = document.createElement('div');
     el.id = ID;
@@ -43,17 +54,22 @@ window.CUR_ALL_PARTS = (() => {
           <h3>All parts <span class="small muted">· ${escH(title)}</span></h3>
           <button type="button" class="iconbtn" data-ap-close title="Close" aria-label="Close">✕</button>
         </div>
-        <div class="hwt-modal-body">
-          ${parts.map((p, i) => `<section>
-              <div class="row" style="margin-bottom:6px"><strong>${escH(p.label)}</strong>
-                <span class="small muted">${escH(p.adapted?.badge?.replace(/^[^·]*·\s*/, '') || '')}</span>
-                <span class="small" style="margin-left:auto">${escH(startLine(p.view))}</span></div>
-              <div class="sr-staff hwt-sr-preview-staff" data-ap-i="${i}"></div>
-            </section>`).join('')}
-        </div>
+        <div class="hwt-modal-body">${parts.map(sectionHTML).join('')}</div>
       </div>`;
     el.addEventListener('click', e => {
-      if (e.target === el || e.target.closest('[data-ap-close]')) close();
+      if (e.target === el || e.target.closest('[data-ap-close]')) { close(); return; }
+      const ob = e.target.closest('[data-ap-oct]');
+      const sec = ob?.closest('[data-ap-s]');
+      if (!ob || !sec || typeof onOctave !== 'function') return;
+      const i = Number(sec.dataset.apS);
+      const p = onOctave(i, Number(ob.dataset.apOct) || 0);
+      if (!p) return;
+      parts[i] = p;
+      sec.outerHTML = sectionHTML(p, i);
+      const staff = el.querySelector(`[data-ap-i="${i}"]`);
+      if (staff && p.view) draw(staff, p.view);
+      // Keep keyboard focus on the same button after the row is rebuilt.
+      el.querySelector(`[data-ap-s="${i}"] [data-ap-oct="${ob.dataset.apOct}"]:not([disabled])`)?.focus();
     });
     document.body.appendChild(el);
     window.addEventListener('keydown', onKey, true);

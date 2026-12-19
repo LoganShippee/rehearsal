@@ -108,6 +108,21 @@ for (const track of CURRICULUM.tracks) {
         check(gen && Array.isArray(gen.rhythm) && gen.rhythm.length === s.measures && Array.isArray(gen.pitches) && gen.pitches.length > 0,
           `${u.id} -> ${ins.id}: srGenParts produces notes in key ${s.key}`);
       }
+      if (u.id === 'sc_2') {
+        // A teacher's octave nudge moves that one part (staff and fingering chart), never another.
+        const unit = { ...CURRICULUM.buildAssignmentDefaults(u.id).curriculumUnit, partOctaves: { trumpet: 1, bells: 1, flute: 'x', clarinet: 5, tuba: -1 } };
+        const base = CURRICULUM.adaptForStudent(u.id, 'Trumpet').srPatch.solfege;
+        const tp = CURRICULUM.adaptForStudent(unit, 'Trumpet');
+        check(tp.srPatch.solfege.octaveShift === base.octaveShift + 1 && tp.octaveNudge === 1, 'trumpet nudged up one octave');
+        check(CURRICULUM.adaptForStudent(unit, 'Tuba').octaveNudge === 0, 'tuba never goes below its range (Bb0)');
+        check(CURRICULUM.adaptForStudent({ ...unit, partOctaves: { horn: -1 } }, 'Horn').octaveNudge === -1, 'horn can move down an octave');
+        const tRoot = srSpell(base.key, base.scale, 0, base.clef, base.octaveShift + 1);
+        check(CURRICULUM.renderFingeringChartHTML(tp, tp.srPatch.ex.solfege.pitches).includes(`data-cur-fing-midi="${tRoot.midi - 2}"`), 'trumpet fingering chart follows the nudge');
+        check(CURRICULUM.adaptForStudent(unit, 'Bells').octaveNudge === 0, 'bells never move up (above the grader)');
+        check(CURRICULUM.adaptForStudent(unit, 'Flute').octaveNudge === 0, 'junk nudge ignored');
+        check(CURRICULUM.adaptForStudent(unit, 'Clarinet').octaveNudge === 1, 'nudge capped at one octave');
+        check(CURRICULUM.adaptForStudent(unit, 'Alto Sax').octaveNudge === 0, 'other parts untouched');
+      }
       const perc = CURRICULUM.adaptForStudent(u.id, 'Percussion');
       check(perc && perc.kind === 'perc' && perc.srPatch.mode === 'rhythm' && perc.srPatch.rhythmInput === 'mic', `${u.id} -> percussion adapts with mic`);
       check(!!perc.instructions && !/Concert\s+[A-G]/i.test(perc.instructions), `${u.id} -> percussion instructions exclude Concert key text`);

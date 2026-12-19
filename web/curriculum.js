@@ -475,6 +475,7 @@ window.CURRICULUM = (() => {
     // microphone grader listens for.
     const bandOctaveShift = wk && matched.instId !== 'bells' ? wk.octShift
       : (matched.instId === 'flute' && written === 'Bb' ? 1 : 0);
+    const nudge = partOctaveNudge(unit, matched.instId);
     const transDesc = ins.t === 0
       ? 'Concert pitch'
       : ins.t === -12
@@ -489,6 +490,7 @@ window.CURRICULUM = (() => {
       partLabel: ins.name,
       concertKey: unit.concertKey || 'Bb',
       writtenKey: written,
+      octaveNudge: nudge,
       scale: unit.scale || 'major',
       lessonKey: unit.lessonKey || 'majorKeys',
       wsStarter: unit.wsStarter || 'note-values',
@@ -515,7 +517,7 @@ window.CURRICULUM = (() => {
           cells: (unit.cells || ['q']).slice(),
           gradeVoice: 'written',
           trans: ins.t || 0,
-          octaveShift: bandOctaveShift,
+          octaveShift: bandOctaveShift + nudge,
           band: true,
           bandInstrument: matched.instId,
           countIn,
@@ -559,6 +561,27 @@ window.CURRICULUM = (() => {
     };
   }
 
+  // The teacher can move one band part up or down an octave (unit.partOctaves = { trumpet: -1 }).
+  // One octave either way, and only where every note of the scale is on the fingering chart (no tuba
+  // Bb0, no trumpet below its low C). Bells never go up: that sounds above what the grader hears.
+  function octaveNudgeRange(unit, instId) {
+    const fing = typeof BAND_FING !== 'undefined' ? BAND_FING : null;
+    const fits = n => {
+      if (!fing?.BY_ID?.[instId]) return true;
+      try {
+        const seq = fing.scaleFor(instId, unit?.concertKey || 'Bb', unit?.scale || 'major', 'oct1', { octShift: n });
+        return seq.length > 0 && seq.every(it => it.entry);
+      } catch { return false; }
+    };
+    return { min: fits(-1) ? -1 : 0, max: instId !== 'bells' && fits(1) ? 1 : 0 };
+  }
+  function partOctaveNudge(unit, instId) {
+    const n = Math.round(Number(unit?.partOctaves?.[instId]) || 0);
+    if (!n) return 0;
+    const r = octaveNudgeRange(unit, instId);
+    return Math.max(r.min, Math.min(r.max, n));
+  }
+
   // Clean, interactive SVG fingering chart cards shared by Teacher preview and Student runner.
   // Matches the Scale Board: ascending-only notes, letter above diagram, click-to-hear data attrs.
   function renderFingeringChartHTML(ad, pitches, escFn, opts = {}) {
@@ -567,7 +590,7 @@ window.CURRICULUM = (() => {
     const showLabels = !!opts?.labels;
     try {
       const pat = opts?.pattern || 'oct1';
-      const seq = BAND_FING.scaleFor(ad.partId, ad.concertKey || 'Bb', ad.scale || 'major', pat);
+      const seq = BAND_FING.scaleFor(ad.partId, ad.concertKey || 'Bb', ad.scale || 'major', pat, { octShift: ad.octaveNudge || 0 });
       const asc = BAND_FING.ascendingUnique ? BAND_FING.ascendingUnique(seq) : seq;
       const usedDegs = Array.isArray(pitches) && pitches.length
         ? new Set(pitches.map(p => ((p % 7) + 7) % 7 + 1))
@@ -615,5 +638,7 @@ window.CURRICULUM = (() => {
     retitle,
     bandKeys: BAND_KEYS,
     renderFingeringChartHTML,
+    partOctaveNudge,
+    octaveNudgeRange,
   };
 })();

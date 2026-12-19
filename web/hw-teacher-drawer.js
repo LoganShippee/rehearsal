@@ -653,6 +653,35 @@
     }
   }
 
+  // Moves one band part up or down an octave. It's saved in the lesson (curriculumUnit.partOctaves),
+  // so that part's students get the same octave the teacher sees.
+  function canNudgeOctave(partId) {
+    const u = D?.curriculumUnit;
+    return !!u && u.kind !== 'choir' && partId !== 'percussion' && typeof CURRICULUM?.octaveNudgeRange === 'function';
+  }
+  function nudgePartOctave(partId, delta) {
+    if (!canNudgeOctave(partId)) return;
+    const u = D.curriculumUnit;
+    const r = CURRICULUM.octaveNudgeRange(D.curriculumUnit, partId);
+    const n = Math.max(r.min, Math.min(r.max, CURRICULUM.partOctaveNudge(u, partId) + delta));
+    const map = { ...(u.partOctaves || {}) };
+    if (n) map[partId] = n; else delete map[partId];
+    if (Object.keys(map).length) u.partOctaves = map; else delete u.partOctaves;
+  }
+  function octaveButtonsHTML(partId, attr) {
+    if (!canNudgeOctave(partId)) return '';
+    const r = CURRICULUM.octaveNudgeRange(D.curriculumUnit, partId);
+    const n = CURRICULUM.partOctaveNudge(D.curriculumUnit, partId);
+    const note = n > 0 ? 'up an octave' : n < 0 ? 'down an octave' : '';
+    const btn = (d, word, off) => `<button type="button" class="btn small" ${attr}="${d}" ${off ? 'disabled' : ''}
+        title="${!off ? `Move this part ${word} an octave` : n * d > 0 ? `Already moved ${word} an octave` : `An octave ${word} is outside this instrument's range`}">Octave ${d < 0 ? '↓' : '↑'}</button>`;
+    return `<span class="row" style="gap:4px;align-items:center">
+        ${btn(-1, 'down', n <= r.min)}
+        ${btn(1, 'up', n >= r.max)}
+        ${note ? `<span class="small muted">${note}</span>` : ''}
+      </span>`;
+  }
+
   // Every part's music in one window, so a wrong octave or key is easy to spot before assigning.
   async function openAllParts() {
     const unit = D?.curriculumUnit;
@@ -662,10 +691,23 @@
     const tg = D.targetGroup || unit.targetGroup || 'all';
     const parts = (unit.kind === 'choir' ? CURRICULUM.choirParts : CURRICULUM.bandParts)
       .filter(it => tg !== 'winds' || it.id !== 'percussion');
+    const partView = it => ({
+      id: it.id, label: it.label,
+      adapted: getCurAdaptedPreview(it.id),
+      view: buildDrawerSightView(it.id),
+      octaveHTML: octaveButtonsHTML(it.id, 'data-ap-oct'),
+    });
     window.CUR_ALL_PARTS.open({
       title: D.title || unit.title || 'All parts',
-      parts: parts.map(it => ({ id: it.id, label: it.label, adapted: getCurAdaptedPreview(it.id), view: buildDrawerSightView(it.id) })),
+      parts: parts.map(partView),
       draw: drawSightView,
+      // Returns the part redrawn at its new octave; the drawer's own preview follows too.
+      onOctave: (i, delta) => {
+        if (!D) return null;
+        nudgePartOctave(parts[i].id, delta);
+        render();
+        return partView(parts[i]);
+      },
     });
   }
 
@@ -967,6 +1009,12 @@
     }
 
     if (act === 'cur-all-parts') { openAllParts(); return; }
+    if (act === 'cur-octave') {
+      stopPreviewAudio();
+      nudgePartOctave(getCurAdaptedPreview()?.partId, Number(btn.dataset.octave) || 0);
+      render();
+      return;
+    }
 
     if (act === 'sr-preview-play') {
       if (previewPlaying) {
@@ -2155,6 +2203,7 @@
                     ${previewPartsList.map(it => `<option value="${esc(it.id)}" ${curPartVal === it.id ? 'selected' : ''}>${esc(it.label)}</option>`).join('')}
                   </select>
                 </label>
+                ${octaveButtonsHTML(adaptedCur?.partId, 'data-hwt="cur-octave" data-octave')}
                 <button type="button" class="btn small" data-hwt="cur-all-parts" title="See every part's music at once">All parts</button>
               ` : ''}
               ${curUnit?.scaleShape ? `
