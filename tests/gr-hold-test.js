@@ -94,5 +94,30 @@ const rows2 = grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | ');
 ok(r.notes[0].lost && !/No tap/.test(rows2) && !/no tap/.test(grWhy(r, false).why), `a note lost to taps in rests is not called "no tap" (${rows2} / ${grWhy(r, false).why})`);
 has(rows2, 'Bar 1, note 1: No credit: taps in the rest after it', 'fix list says why the note got no credit');
 
+// 10. holding the key past a quarter note into the rest after it (q q-rest q at 0.5 s a beat)
+const heldRests = [{ t: 1, len: 1, bar: 1, beat: 2 }];
+const heldTaps = [T0, T0 + 2 * q], heldEnd = T0 + 4 * q;
+const holdInto = upAt => grHoldApply(grAnalyze([], restExp, q, T0, heldEnd, false, null, heldTaps, null, { rests: heldRests }), restExp, [upAt, T0 + 2.5 * q], heldEnd, beatSec, heldRests);
+r = holdInto(T0 + 1.6 * q);   // let go 0.3 s into the rest
+ok(r.restHits.length === 1 && r.restHits[0].held && r.restHits[0].i === 0, 'held into the rest: the rest is marked');
+ok(grNoteMark(r.notes[0]) === 'ok' && r.notes[0].status === 'timing', 'the note before keeps its color but gets half credit');
+ok(r.rhythmPct === 75, `half rhythm credit for it (${r.rhythmPct}%)`);
+has(grWhy(r, false).why, 'you held the key into the rest in bar 1, beat 2', 'why names the rest held into');
+has(grWhy(r, false).tip, 'let go of the key when a note ends', 'tip for holding into a rest');
+has(grFixList(r, false).map(x => x.where + ': ' + x.text).join(' | '), 'Bar 1, rest: Held into it (beat 2)', 'fix list row for the rest held into');
+ok(grKeyCounts(r, false).some(c => c.label === 'rest held into' && c.k === 1), 'key counts the rest held into');
+r = holdInto(T0 + 1.2 * q);   // let go 0.1 s after the rest starts: a normal lift
+ok(!r.restHits.length && r.rhythmPct === 100, 'let go just after the rest starts: not marked');
+r = holdInto(T0 + 0.9 * q);
+ok(!r.restHits.length, 'let go before the rest: not marked');
+// tapped during the rest and also held into it: one mark, one slip
+r = grHoldApply(grAnalyze([], restExp, q, T0, heldEnd, false, null, [T0, T0 + 1.5 * q, T0 + 2 * q], null, { rests: heldRests }), restExp, [T0 + 1.8 * q], heldEnd, beatSec, heldRests);
+ok(r.restHits.length === 1 && !r.restHits[0].held, 'a rest already tapped in is not marked twice');
+// live: still held past the rest's start is marked; not yet past the allowance is not
+r = grHoldApply(grAnalyze([], restExp, q, T0, T0 + 1.8 * q, false, null, [T0], null, { rests: heldRests }), restExp, [], T0 + 1.8 * q, beatSec, heldRests);
+ok(r.restHits.length === 1 && r.restHits[0].held, 'live: key still down 0.4 s into the rest is marked');
+r = grHoldApply(grAnalyze([], restExp, q, T0, T0 + 1.1 * q, false, null, [T0], null, { rests: heldRests }), restExp, [], T0 + 1.1 * q, beatSec, heldRests);
+ok(!(r.restHits || []).length, 'live: just reached the rest is not marked yet');
+
 print(fails ? `${fails} FAILED` : 'all passed');
 if (fails) throw new Error('gr-hold-test failed');
