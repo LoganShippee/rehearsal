@@ -93,6 +93,7 @@ if (typeof window !== 'undefined' && window.addEventListener && typeof location 
       return res;
     };
   });
+  window.grHoldLastUps = () => (on() ? H.ups.slice() : null);   // for grade.js's troubleshooting log
   window.grHoldToggle = () => {
     const now = localStorage.getItem('rehearsal-gr-hold') === 'on' ? 'off' : 'on';
     localStorage.setItem('rehearsal-gr-hold', now);

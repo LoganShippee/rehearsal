@@ -4472,8 +4472,9 @@ async function boot() {
   if (!IS_NATIVE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
   native('hello');   // native replies with notch spacing if we're covering the screen
   native('updateStatus');
-  // grading recordings are only kept on disk when troubleshooting is turned on (then the newest 20)
-  if (HAS_SERVER) fetch(`/api/purge-grlogs?keep=${S.settings.saveGradeRecordings ? 20 : 0}`, { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });
+  // grading recordings are only kept on disk when troubleshooting is turned on, or in the Rehearsal Test
+  // app (then the newest 20)
+  if (HAS_SERVER) fetch(`/api/purge-grlogs?keep=${S.settings.saveGradeRecordings || window.HW_AUTO_SIGNIN ? 20 : 0}`, { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });
   if (S.settings.sim.on && !S.settings.sim.setAt) S.settings.sim.setAt = Date.now();
   render();
   if (VIEW === 'present') {

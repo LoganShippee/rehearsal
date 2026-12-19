@@ -1051,15 +1051,20 @@ function grWav(chunks, sr) {
 }
 function grSaveLog(rec, meta, frames, res) {
   try {
-    if (typeof HAS_SERVER === 'undefined' || !HAS_SERVER || !rec) return null;
-    if (typeof S === 'undefined' || !S.settings?.saveGradeRecordings) return null;   // only when troubleshooting is on (Settings)
+    if (typeof HAS_SERVER === 'undefined' || !HAS_SERVER || (!rec && !meta.taps)) return null;
+    // only when troubleshooting is on (Settings), or always in the Rehearsal Test app (it sets HW_AUTO_SIGNIN),
+    // so "my last try" can be looked at without a screenshot
+    if (!window.HW_AUTO_SIGNIN && (typeof S === 'undefined' || !S.settings?.saveGradeRecordings)) return null;
     const d = new Date(), p = x => String(x).padStart(2, '0');
     const id = `grlog${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-    const summary = { rhythmPct: res.rhythmPct, pitchPct: res.pitchPct, offsetMs: res.offsetMs, latUsed: res.latUsed, extra: res.extra, driftCents: res.driftCents, diag: res.diag,
-      notes: res.notes.map(n => ({ bar: n.bar, idx: n.idx, written: n.written, status: n.status, pitch: n.pitch, cents: n.cents, errMs: n.errMs, heardT: n.match?.t, heardMidi: n.match?.midi })) };
-    const json = JSON.stringify({ v: 1, when: d.toISOString(), ...meta, sampleRate: rec.sr, marks: rec.marks, frames, result: summary });
+    const summary = { input: res.input, rhythmPct: res.rhythmPct, pitchPct: res.pitchPct, offsetMs: res.offsetMs, offsetSec: res.offsetSec, latUsed: res.latUsed, extra: res.extra, driftCents: res.driftCents, diag: res.diag, restHits: res.restHits,
+      notes: res.notes.map(n => ({ bar: n.bar, idx: n.idx, written: n.written, status: n.status, pitch: n.pitch, cents: n.cents, errMs: n.errMs, heardT: n.match?.t, heardMidi: n.match?.midi,
+        extraTaps: n.extraTaps, restTaps: n.restTaps, restOnly: n.restOnly, lost: n.lost, short: n.short })) };
+    // the hold experiment's key-up times, when it is on (gr-hold.js)
+    const ups = rec ? null : (typeof grHoldLastUps === 'function' ? grHoldLastUps() : null);
+    const json = JSON.stringify({ v: 1, when: d.toISOString(), ...meta, ups, sampleRate: rec?.sr, marks: rec?.marks, frames: rec ? frames : undefined, result: summary });
     const post = (suffix, body) => fetch(`/api/file?id=${id}${suffix}`, { method: 'POST', headers: { 'X-Token': TOKEN }, body });
-    Promise.all([post('w', grWav(rec.chunks, rec.sr)), post('j', json)])
+    Promise.all([rec && post('w', grWav(rec.chunks, rec.sr)), post('j', json)])
       .then(() => fetch('/api/purge-grlogs?keep=20', { method: 'POST', headers: { 'X-Token': TOKEN } })).catch(() => { });
     return id;
   } catch { return null; }
@@ -1200,10 +1205,10 @@ function grStop(show = true) {
   GR.out = null;
   const stopTime = GR.c ? GR.c.currentTime : GR.end;
   if (GR.mic) { clearTimeout(GR.mic.idle); GR.mic.idle = setTimeout(grMicClose, GR_MIC_IDLE); }
-  const frames = GR.frames, rawExp = GR.exp, hostBtn = GR.host?.querySelector('[data-sr="grade"]'), btn = (GR.btn && GR.btn.isConnected) ? GR.btn : hostBtn, rec = GR.rec, tap = GR.input === 'tap', taps = GR.taps, onFinish = GR.onFinish, trimEarly = !!GR.trimEarlyStop;
+  const frames = GR.frames, rawExp = GR.exp, hostBtn = GR.host?.querySelector('[data-sr="grade"]'), btn = (GR.btn && GR.btn.isConnected) ? GR.btn : hostBtn, rec = GR.rec, tap = GR.input === 'tap', taps = GR.taps, keys = GR.keys, onFinish = GR.onFinish, trimEarly = !!GR.trimEarlyStop;
   // Sight reading's rests and written-key rule belong to this take only, so Score practice never inherits them.
   const ruleOpts = { band: !!GR.meta?.band, flute: GR.meta?.bandInstrument === 'flute', rests: GR.rests || [], writtenKey: !!GR.writtenKey };
-  GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.taps = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
+  GR.on = false; GR.frames = []; GR.an = null; GR.rec = null; GR.taps = null; GR.keys = null; GR.onFinish = null; GR.trimEarlyStop = false; GR.rests = null; GR.writtenKey = false;
   GR.quietUntil = performance.now() + 1500;                   // a last tap just after the end doesn't start playback
   const resetHTML = GR.idleHTML || (IC('ico:mic') + (GR.gradeLabelMenu ? ' Grade ▾' : ' Grade'));
   if (btn) { btn.innerHTML = resetHTML; btn.classList.remove('on'); }
@@ -1230,7 +1235,7 @@ function grStop(show = true) {
       if (lastE.pq != null) range.b = Math.min(range.b, lastE.pq + (lastE.dur || 1));
     }
   }
-  if (!tap) res.logId = grSaveLog(rec, { ...GR.meta, exp, q: GR.q, T0: GR.T0, end: endT, lat: GR.lat, gradePitch: GR.gradePitch, ...ruleOpts }, frames, res);
+  res.logId = grSaveLog(tap ? null : rec, { ...GR.meta, exp, q: GR.q, T0: GR.T0, end: endT, lat: GR.lat, gradePitch: GR.gradePitch, ...ruleOpts, ...(tap ? { taps, keys } : {}) }, frames, res);
   const host = GR.host, tl = (host && host.__timeline) || GR.tl;
   if (tl) { tl.grHist = tl.grHist || []; tl.grHist.push({ rhythmPct: res.rhythmPct, pitchPct: res.pitchPct, tap }); }
   // the result is kept on the widget so the marks are drawn again whenever the music is redrawn
@@ -1348,7 +1353,7 @@ async function grStart(host, st, timeline, btn, input = 'mic') {
     return { t: e.t, len: e.len, bar: k + 1, beat: RM[k] ? 1 + (e.t - RM[k].t0) / beatQ : null };
   });
   const writtenKey = !tap && st.mode === 'solfege' && !!st.ex?.solfege && cueMode !== 'none';
-  Object.assign(GR, { on: true, input, c, taps: tap ? [] : null, an, rec, meta, rests, writtenKey, buf: new Float32Array(2048), poll: 0, frames: [], host, exp, q, T0, end, btn, lat, gradePitch: !tap && timeline.some(e => e.midi != null), tl: timeline, idleHTML, retry: () => grStart(host, st, host.__timeline || timeline, host.querySelector('[data-sr="grade"]') || btn, input) });
+  Object.assign(GR, { on: true, input, c, taps: tap ? [] : null, keys: tap ? [] : null, an, rec, meta, rests, writtenKey, buf: new Float32Array(2048), poll: 0, frames: [], host, exp, q, T0, end, btn, lat, gradePitch: !tap && timeline.some(e => e.midi != null), tl: timeline, idleHTML, retry: () => grStart(host, st, host.__timeline || timeline, host.querySelector('[data-sr="grade"]') || btn, input) });
   btn.innerHTML = grBtnHTML(input); btn.classList.add('on');
   if (tap) grMountTapPad(host);
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();   // so Space taps, not clicks
@@ -1427,6 +1432,11 @@ function grRecordTap(e) {
   GR.taps.push(t);
   grTapFlash();
 }
+// Every Space press (d), key-repeat (r), release (u) and Tap pad press (p) in a Tap take, with its
+// audio-clock time, for the troubleshooting log: shows whether a tap was lost or added on the way in.
+function grLogKey(kind, e) {
+  if (GR.on && GR.keys && GR.c) GR.keys.push([kind, +grTapTime(GR.c, e).toFixed(4)]);
+}
 let grTapEl = null, grTapHandler = null, grTapClickBlocker = null;
 function grMountTapPad(host) {
   grRemoveTapPad();
@@ -1435,6 +1445,7 @@ function grMountTapPad(host) {
   grTapHandler = e => {
     if (e.target.closest?.('button, a, input, select, textarea')) return;
     e.preventDefault(); e.stopPropagation();
+    grLogKey('p', e);
     grRecordTap(e);
   };
   grTapClickBlocker = e => {
@@ -1460,11 +1471,12 @@ window.addEventListener('keydown', e => {
   if (e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+  grLogKey(e.repeat ? 'r' : 'd', e);
   if (!GR.on || GR.input !== 'tap' || e.repeat || !GR.taps) return;
   grRecordTap(e);
 }, true);
 window.addEventListener('keyup', e => {
-  if (e.code === 'Space' && grOwnsSpace()) { e.preventDefault(); e.stopImmediatePropagation(); }
+  if (e.code === 'Space' && grOwnsSpace()) { grLogKey('u', e); e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 }
 
