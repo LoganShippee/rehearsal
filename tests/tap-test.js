@@ -19,3 +19,32 @@ run('note 4 missed', on().filter((_, i) => i !== 3));
 run('note 5 tapped 150 ms late', on().map((t, i) => i === 4 ? t + 0.15 : t));
 run('extra tap on the rest (beat 7)', [...on(), T0 + 6 * q]);
 run('no taps', []);
+
+// One tap per note (2026-12-18): mashing, double taps and taps during a rest cost credit.
+let fails = 0;
+const ok = (cond, msg) => { if (!cond) { fails++; print('FAIL: ' + msg); } else print('ok   ' + msg); };
+const rests = [{ t: 6, len: 1 }];
+const grade = taps => grAnalyze([], exp, q, T0, end, false, null, taps, null, { rests });
+let r = grade(on());
+ok(r.rhythmPct === 100 && r.notes.every(n => !n.extraTaps), 'clean take: 100%, no extra taps');
+const mash = []; for (let t = T0 - 0.2; t < end - 0.3; t += 0.08) mash.push(t);
+r = grade(mash);
+ok(r.rhythmPct <= 15, `tapping as fast as possible scores near zero (${r.rhythmPct}%)`);
+r = grade([...on(), T0 + 1 * q + 0.25]);   // a second tap halfway through note 2
+ok(r.notes[1].extraTaps === 1 && r.notes[1].status === 'timing' && r.notes[1].match, 'one extra tap: the note gets half credit');
+ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `one extra tap costs half a note (${r.rhythmPct}%)`);
+r = grade([...on(), T0 + 1 * q + 0.15, T0 + 1 * q + 0.3]);
+ok(r.notes[1].extraTaps === 2 && !r.notes[1].match && r.notes[1].status === 'missed', 'two extra taps: no credit for that note');
+r = grade([...on(), T0 + 6.5 * q]);   // in the middle of the rest
+ok(r.notes[5].tapRest && r.notes[5].extraTaps === 1 && r.overRests === 1, 'a tap in the rest is marked on the note before it');
+ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `a tap in the rest costs half a note (${r.rhythmPct}%)`);
+r = grade(on().map((t, i) => i === 4 ? t + 0.15 : t));
+ok(r.notes.every(n => !n.extraTaps), 'a late tap is late, not an extra tap');
+r = grade([...on(), T0 + 6.3 * q, T0 + 6.5 * q, T0 + 6.7 * q]);
+ok(r.overRests === 1 && r.notes[5].taps === 4, `three taps in one rest count as one rest (${r.overRests}), the note got 4 taps`);
+r = grade([...on(), T0 + 1 * q + 0.02].sort((a, b) => a - b));   // a second finger a hair after the real tap
+ok(r.rhythmPct === 100, `a touch 20 ms after a tap is not an extra tap (${r.rhythmPct}%)`);
+r = grade([...on().filter((_, i) => i !== 5), T0 + 5.4 * q, T0 + 5.8 * q].sort((a, b) => a - b));
+ok(r.notes[5].taps === 2 && !r.notes[5].match && r.notes[5].errMs == null, 'a missed note with two stray taps says 2 taps');
+print(fails ? `${fails} FAILED` : 'all tap checks passed');
+if (fails) throw new Error('tap-test failed');

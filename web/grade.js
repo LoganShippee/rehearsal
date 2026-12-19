@@ -343,6 +343,44 @@ function grMarkOverRests(late, thr, notes, exp, rests, q, beat0, end, rhythmSec)
   return count;
 }
 
+// Tap takes: one tap per note (Logan's call, 2026-12-18). Without this, tapping as fast as possible
+// put a tap near every note and scored 100%. Each tap that matched no note belongs to the written note
+// before it (or the next note, when it lands just before that one, like a double-tap a hair early);
+// a tap inside a rest belongs to the note before the rest. One extra tap: that note gets half credit,
+// like a note a bit early or late. Two or more: no credit, and the note is unmatched so every view
+// (student card, teacher review, gradebook) marks it the same way. n.extraTaps says how many;
+// n.tapRest that one came during a rest. Returns how many taps landed in rests.
+function grMarkExtraTaps(det, notes, exp, rests, q, beat0, rhythmSec) {
+  if (!notes.length || !exp.length) return 0;
+  const used = new Set(notes.map(n => n.match).filter(Boolean));
+  const near = Math.max(0.15, rhythmSec);   // seconds before a note that still count as that note's
+  const margin = Math.max(0.1, rhythmSec);  // a rest's edges, where a late or early tap is forgiven
+  const tapped = new Set();   // rests tapped in, each counted once
+  det.forEach((d, j) => {
+    if (used.has(d)) return;
+    // a second finger or a palm on the Tap pad lands within a few ms of the real tap: not a tap of its own
+    if ((j > 0 && d.t - det[j - 1].t < 0.05) || (det[j + 1] && det[j + 1].t - d.t < 0.05 && used.has(det[j + 1]))) return;
+    const t = d.t - beat0;
+    let i = 0; exp.forEach((e, k) => { if (e.t * q <= t + near) i = k; });
+    const n = notes[i];
+    n.extraTaps = (n.extraTaps || 0) + 1;
+    const r = (rests || []).find(r => t >= r.t * q + margin && t <= (r.t + r.len) * q - margin);
+    if (r) { n.tapRest = true; tapped.add(r); }
+  });
+  for (const n of notes) {
+    if (!n.extraTaps) continue;
+    n.taps = n.extraTaps + (n.match ? 1 : 0);   // how many taps the note got, for the card
+    if (!n.match) continue;
+    if (n.extraTaps >= 2) { n.match = null; n.status = 'missed'; n.errMs = null; }
+    else if (n.status === 'ok' || n.status === 'pitch') n.status = 'timing';
+  }
+  return tapped.size;
+}
+// Whether a note lost credit to extra taps (a missed note with one stray tap nearby is just missed),
+// and the words for it.
+const grHasExtraTaps = n => !!n.extraTaps && (!!n.match || n.extraTaps >= 2);
+const grExtraTapText = n => n.tapRest ? 'tapped during a rest' : `${n.taps} taps, should be one`;
+
 // Returns the rhythm and pitch results, one entry per expected note, and the notes played that were not written.
 // lat (seconds, optional): the expected delay between a written beat and hearing it sung on time
 // (speaker delay + the Sound / playhead sync setting). Without it, any steady lateness is forgiven.
@@ -642,7 +680,8 @@ function grAnalyze(frames, exp, q, T0, end, gradePitch, lat = null, taps = null,
       });
     }
   }
-  const overRests = gradePitch ? grMarkOverRests(late, thr, notes, exp, opts.rests, q, T0 + offset, end, spec.rhythmSec) : 0;
+  const overRests = gradePitch ? grMarkOverRests(late, thr, notes, exp, opts.rests, q, T0 + offset, end, spec.rhythmSec)
+    : taps ? grMarkExtraTaps(det, notes, exp, opts.rests, q, T0 + offset, spec.rhythmSec) : 0;
   const N = exp.length || 1;
   // Same scoring as Online Homework's gradebook (Logan's call, 2026-11-23): a note a bit early or late
   // ('timing') earns half rhythm credit, and keeps its pitch credit when the pitch was right.
@@ -696,10 +735,10 @@ function grCardHTML(res, gradePitch, hist = []) {
   const onMusic = `<div class="gr-sec">On the music${shown.some(r => r.i >= 0) ? '<small>Pick one to find it</small>' : ''}</div>
     <div class="gr-key">${keys.map(k => `<span><i class="gr-dot ${k.cls}"></i><b>${k.k}</b> ${k.label}</span>`).join('')}</div>
     ${shown.length ? `<div class="gr-fix">${shown.map(row).join('')}${rest.length ? `<details class="gr-fix-more"><summary>${rest.length} more</summary>${rest.map(row).join('')}</details>` : ''}</div>` : ''}`;
-  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · ${res.band ? 'played' : 'sang'} over ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
+  const heardLine = `${d.heard} ${tap ? 'tap' : 'note'}${d.heard > 1 ? 's' : ''} ${tap ? 'counted' : 'heard'}${res.latUsed ? ` · overall ${word(res.offsetMs).replace(/ms late$/, 'ms behind the beat').replace(/ms early$/, 'ms ahead of the beat')}` : ''}${res.extra > 0 ? ` · ${res.extra} extra` : ''}${res.overRests > 0 ? ` · ${tap ? 'tapped during' : res.band ? 'played over' : 'sang over'} ${res.overRests} rest${res.overRests > 1 ? 's' : ''}` : ''}${Math.abs(res.driftCents ?? 0) >= 25 ? ` · went ${Math.abs(res.driftCents)}¢ ${res.driftCents < 0 ? 'flat' : 'sharp'} by the end` : ''}`;
   const rows = res.notes.map(n => {
     const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null ? ` (${grName(n.written)})` : ''}`;
-    const status = n.joined ? (res.band ? '✓ joined (play it again)' : '✓ joined (re-sing it)') : n.overRest && n.status === 'timing' ? `${res.band ? 'played' : 'sang'} over the rest` : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
+    const status = n.joined ? (res.band ? '✓ joined (play it again)' : '✓ joined (re-sing it)') : grHasExtraTaps(n) ? grExtraTapText(n) : n.overRest && n.status === 'timing' ? `${res.band ? 'played' : 'sang'} over the rest` : n.status === 'timing' ? (n.errMs < 0 ? 'early' : 'late') :{ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[n.status];
     const timing = n.errMs == null ? '—' : word(n.errMs);
     const pitch = !gradePitch || n.written == null ? '—' : n.pitch === 'ok' ? (Math.abs(n.cents) >= 40 ? `✓ ${Math.abs(n.cents)}¢ ${n.cents < 0 ? 'flat' : 'sharp'}` : '✓') : n.pitch === 'none' ? 'no clear pitch' : n.pitch === 'octave' ? `wrong octave (${n.octave > 0 ? 'too high' : 'too low'})` : n.pitch === 'wrong' ? `${res.band ? 'played' : 'sang'} ${n.sungAs.replace(/-?\d+$/, '')} (${n.cents > 0 ? '+' : ''}${n.cents}¢)` : '—';
     return `<tr class="gr-${n.status}"><td>${where}</td><td>${status}</td><td>${timing}</td>${gradePitch ? `<td>${pitch}</td>` : ''}</tr>`;

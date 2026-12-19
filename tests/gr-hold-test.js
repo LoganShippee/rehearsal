@@ -30,6 +30,11 @@ r = grade(ups(0.19));
 ok(r.notes.every(n => !n.short), 'lift 0.19 s early still counts as held');
 r = grade(ups(i => i === 0 ? 0.3 : 0.05));
 ok(r.notes[0].short && r.notes[0].status === 'timing', 'half note let go 0.3 s early is flagged');
+// the allowance is half a beat when that is more than 0.2 s: letting go late in beat 2 of a half note counts
+r = grade(ups(i => i === 0 ? 0.24 : 0.05));
+ok(!r.notes[0].short, 'let go 0.24 s early (inside the last half beat at 0.5 s a beat) still counts as held');
+r = grHoldApply(grAnalyze([], exp, q, T0, end, false, null, presses), exp, ups(i => i === 0 ? 0.24 : 0.05), end, 0.3);
+ok(r.notes[0].short, 'at a faster beat (0.3 s) the same lift is flagged');
 
 // 3. half note let go on beat 2: orange, half credit, "held 1 of 2 beats"
 r = grade(ups(i => i === 1 ? 2 * q - beatSec : 0.05));   // second half note: up 1 beat after the press
@@ -67,6 +72,15 @@ ok(r.notes.every(n => !n.short), 'note still held while live is not judged');
 // 8. sung takes are never touched
 const sung = { input: 'mic', notes: [{ status: 'ok', match: { t: 2 } }], q, T0 };
 ok(!grHoldApply(sung, exp, [2.1], end, beatSec).notes[0].short, 'sung takes are left alone');
+
+// 9. extra taps (grade.js) get their own words on the card
+r = grAnalyze([], exp, q, T0, end, false, null, [...presses, T0 + 4 * q + 0.25].sort((a, b) => a - b));
+has(grWhy(r, false).why, 'bar 2, note 1 got 2 taps instead of one', 'why names the double tap');
+has(grWhy(r, false).tip, 'tap once at the start of each note', 'tip for extra taps');
+has(grFixList(r, false)[0].text, '2 taps, should be one', 'fix list row for a double tap');
+const restExp = [{ t: 0, len: 1, bar: 1, idx: 1 }, { t: 2, len: 1, bar: 1, idx: 2 }];
+r = grAnalyze([], restExp, q, T0, T0 + 4 * q, false, null, [T0, T0 + 1.5 * q, T0 + 2 * q], null, { rests: [{ t: 1, len: 1 }] });
+has(grWhy(r, false).why, 'you tapped during a rest, near bar 1, note 1', 'why names a tap during a rest');
 
 print(fails ? `${fails} FAILED` : 'all passed');
 if (fails) throw new Error('gr-hold-test failed');

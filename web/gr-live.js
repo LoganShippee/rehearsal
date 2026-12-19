@@ -28,7 +28,10 @@ function grLiveStep(st, frames, exp, q, T0, now, gradePitch, lat, taps, opts, st
   if (!k || (k === st.k && nTaps === st.taps)) return false;
   st.k = k; st.taps = nTaps;
   const part = exp.slice(0, k), last = part[k - 1], upTo = last.t + last.len;
-  const res = grAnalyze(frames, part, q, T0, now, gradePitch, lat, taps, strictness, { ...opts, rests: (opts.rests || []).filter(r => r.t < upTo) });
+  // taps for notes not checked yet would read as extra taps on the last checked note
+  // (halfway to the next note, moved by the tapper's own steady delay)
+  const cut = k < exp.length ? T0 + (last.t + exp[k].t) / 2 * q + (st.off ?? 0) : Infinity;
+  const res = grAnalyze(frames, part, q, T0, now, gradePitch, lat, taps && taps.filter(t => t < cut), strictness, { ...opts, rests: (opts.rests || []).filter(r => r.t < upTo) });
   st.off = res.offsetSec;
   const sing = gradePitch && !taps;
   const marks = res.notes.map((n, i) => {
