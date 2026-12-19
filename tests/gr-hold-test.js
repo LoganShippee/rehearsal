@@ -1,0 +1,72 @@
+// usage: jsc tests/gr-hold-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-hold.js gr-hold-test
+// Checks "hold long notes" in Tap grading (gr-hold.js) on made-up takes: a held half note passes, one let go
+// on beat 2 turns orange with half credit, and a quick lift before the next press never costs anything.
+const [MUSIC, GRADE, WHY, HOLD, LABEL] = arguments;
+var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
+load(MUSIC); load(GRADE); load(WHY); load(HOLD);
+print('==== ' + LABEL);
+let fails = 0;
+const ok = (cond, msg) => { if (!cond) { fails++; print('FAIL: ' + msg); } else print('ok   ' + msg); };
+const has = (s, frag, msg) => ok(typeof s === 'string' && s.includes(frag), `${msg} — got "${s}"`);
+
+const q = 0.5, T0 = 2.0, beatSec = 0.5;
+// bar 1: h h | bar 2: q q dotted-q 8 | bar 3: whole
+const writ = [[0, 2], [2, 2], [4, 1], [5, 1], [6, 1.5], [7.5, 0.5], [8, 4]];
+const exp = writ.map(([t, len], i) => ({ t, len, midi: 60, bar: 1 + Math.floor(t / 4), idx: 1 + writ.slice(0, i).filter(([t]) => Math.floor(t / 4) === Math.floor(writ[i][0] / 4)).length }));
+const end = T0 + 12 * q + 0.8;
+const presses = writ.map(([t]) => T0 + t * q);
+const endOf = i => T0 + (writ[i][0] + writ[i][1]) * q;
+// key-up times: each note let go `lift` seconds before its written end (the next press)
+const ups = lift => writ.map((_, i) => endOf(i) - (typeof lift === 'function' ? lift(i) : lift));
+const grade = (u, taps = presses, e = end) => grHoldApply(grAnalyze([], exp, q, T0, e, false, null, taps), exp, u, e, beatSec);
+
+// 1. held to just before the next note: nothing changes
+let r = grade(ups(0.08));
+ok(r.notes.every(n => n.status === 'ok' && !n.short), 'quick 0.08 s lift before every next note: all on time');
+ok(r.rhythmPct === 100, 'quick lift keeps 100% rhythm');
+
+// 2. a lift right at the allowance still passes; a bit more than it does not
+r = grade(ups(0.19));
+ok(r.notes.every(n => !n.short), 'lift 0.19 s early still counts as held');
+r = grade(ups(i => i === 0 ? 0.3 : 0.05));
+ok(r.notes[0].short && r.notes[0].status === 'timing', 'half note let go 0.3 s early is flagged');
+
+// 3. half note let go on beat 2: orange, half credit, "held 1 of 2 beats"
+r = grade(ups(i => i === 1 ? 2 * q - beatSec : 0.05));   // second half note: up 1 beat after the press
+const n1 = r.notes[1];
+ok(n1.status === 'timing' && n1.shortOnly, 'half note let go on beat 2 turns orange');
+ok(Math.abs(n1.short.held - 1) < 0.1 && n1.short.of === 2, `held about 1 of 2 beats (${n1.short.held.toFixed(2)} of ${n1.short.of})`);
+ok(grNoteMark(n1) === 'timing', 'its mark is the orange timing mark');
+ok(r.rhythmPct === Math.round(100 * 6.5 / 7), `half rhythm credit for it (${r.rhythmPct}%)`);
+has(grWhy(r, false).why, 'bar 1, note 2 was held 1 of 2 beats', 'why names the short hold');
+has(grWhy(r, false).tip, 'count every beat of a long note', 'tip for holding');
+const fx = grFixList(r, false);
+ok(fx.length === 1 && fx[0].text === 'Held 1 of 2 beats' && fx[0].where === 'Bar 1, note 2', `fix list row (${fx[0] && fx[0].text})`);
+ok(grKeyCounts(r, false).some(c => c.cls === 'timing' && c.label === 'early, late or let go early'), 'key label mentions letting go early');
+
+// 4. quarter and eighth notes are never judged, even when only tapped
+r = grade(ups(i => writ[i][1] < 1.5 ? 0.4 : 0.05));
+ok(r.notes.every(n => !n.short), 'quarter and eighth notes tapped short are not judged');
+
+// 5. the dotted quarter (1½ beats) and the whole note are judged
+r = grade(ups(i => i === 4 || i === 6 ? 0.6 : 0.05));
+ok(r.notes[4].short && r.notes[6].short, 'dotted quarter and whole note let go 0.6 s early are flagged');
+has(grFixList(r, false).find(x => x.where === 'Bar 2, note 3').text, 'Held ½ of 1½ beats', 'dotted quarter wording in halves');
+
+// 6. a late press that is also let go early says both
+const late = presses.map((t, i) => i === 1 ? t + 0.15 : t);
+r = grade(ups(i => i === 1 ? 0.6 : 0.05), late);
+ok(r.notes[1].short && !r.notes[1].shortOnly, 'late press + short hold: flagged once, not marked twice');
+has(grFixList(r, false)[0].text, 'Late, held', 'fix list says late and the hold');
+
+// 7. live: the whole note is still held (no key-up yet), so it is not judged
+const liveEnd = T0 + 10 * q, liveTaps = presses.filter(t => t <= liveEnd);
+r = grade(ups(0.05).slice(0, 6), liveTaps, liveEnd);
+ok(r.notes.every(n => !n.short), 'note still held while live is not judged');
+
+// 8. sung takes are never touched
+const sung = { input: 'mic', notes: [{ status: 'ok', match: { t: 2 } }], q, T0 };
+ok(!grHoldApply(sung, exp, [2.1], end, beatSec).notes[0].short, 'sung takes are left alone');
+
+print(fails ? `${fails} FAILED` : 'all passed');
+if (fails) throw new Error('gr-hold-test failed');

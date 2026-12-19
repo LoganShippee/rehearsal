@@ -41,7 +41,7 @@ for f in $changed; do
   [[ -z "$f" ]] && continue
   case "$f" in
     tests/edit-guard-test.py|tests/protected-zones.json|.claude/hooks/*|.agents/*) run_edit_guard=1 ;;
-    web/music.js|web/grade.js|web/gr-why.js|web/gr-live.js|tests/grader-*|tests/tap-test.js|tests/gr-why-test.js|tests/gr-live-test.js) run_grader=1 ;;
+    web/music.js|web/grade.js|web/gr-why.js|web/gr-live.js|web/gr-hold.js|tests/grader-*|tests/tap-test.js|tests/gr-why-test.js|tests/gr-live-test.js|tests/gr-hold-test.js) run_grader=1 ;;
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
     web/sight.js|tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
@@ -67,6 +67,7 @@ if (( run_grader )); then
   done
   echo "== gr-why-test"; "$J" tests/gr-why-test.js -- web/music.js web/grade.js web/gr-why.js gr-why-test || exit 1
   echo "== gr-live-test"; "$J" tests/gr-live-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-live.js gr-live-test || exit 1
+  echo "== gr-hold-test"; "$J" tests/gr-hold-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-hold.js gr-hold-test || exit 1
 fi
 if (( run_migrate )); then
   ran_any=1; echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test || exit 1

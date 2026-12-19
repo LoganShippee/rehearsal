@@ -36,6 +36,7 @@
     { id: 'hw-start', title: 'Homework “Getting started” checklist', note: 'Shows it again if it was hidden.', run: showHwChecklist },
     { id: 'student', title: 'Student view (test student)', note: 'Opens the selected Homework class as its test student.', run: openTestStudent },
     { id: 'gr-live', title: 'Live grading colors and pitch line (on / off)', note: 'While Grade listens in Sight Reading, notes color in as they are sung. On by default in this app.', run: () => toast(window.grLiveToggle?.() ? 'Live grading colors are on.' : 'Live grading colors are off.') },
+    { id: 'gr-hold', title: 'Hold long notes in Tap grading (on / off)', note: 'Half notes, dotted quarters and longer must be held down until about 0.2 s before they end. Off by default.', run: () => toast(window.grHoldToggle?.() ? 'Hold long notes is on.' : 'Hold long notes is off.') },
     { id: 'reset-seen', title: 'Reset all “seen it” flags', note: 'Every first-time popup shows again next time it would.', run: resetSeen },
   ];
 
