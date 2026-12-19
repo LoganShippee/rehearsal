@@ -513,25 +513,25 @@ WS.print = (() => {
       else if (p === 'mc') { L.mc = e.target.checked; keep(); }   // off: choice questions print an answer line instead
       else if (p) show();
     };
-    // Edit text: each lesson in the box becomes a box of its words. Leaving them all saves the changed ones to
-    // their lesson parts (moving between two lessons of one box saves nothing yet, so neither box is lost).
+    // Edit text opens the lesson text fields together, with a single save for the box.
     // A box split across pages (splitLesson) is edited as one: its later parts carry data-lk-part.
     const editLessons = li => {
       const parts = [li, ...(li.dataset.splitOf ? paperEl.querySelectorAll(`[data-lk-part][data-split-of="${li.dataset.splitOf}"]`) : [])], tas = () => parts.flatMap(p => [...p.querySelectorAll('.wsp-lt')]);
-      if (tas().length) return;
+      if (tas().length) { tas()[0].focus(); return; }
       parts.forEach(p => p.querySelectorAll(':scope > .ws-lesson[data-bid]').forEach(les => {
         les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
-        (les.querySelector(':scope > h3') || les.querySelector('.ws-lesson-tag')).insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" aria-label="Lesson text">${esc(les.dataset.raw || '')}</textarea>`);
+        (les.querySelector(':scope > h3') || les.querySelector('.ws-lesson-tag')).insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" maxlength="1500" aria-label="Lesson text">${esc(les.dataset.raw || '')}</textarea>`);
       }));
-      tas()[0]?.focus();
-      const out = e => {
-        if (parts.some(p => p.contains(e.relatedTarget))) return;
-        parts.forEach(p => p.removeEventListener('focusout', out));
-        const changes = tas().map(ta => ({ id: ta.closest('.ws-lesson').dataset.bid, text: ta.value.trim().slice(0, 1500), was: ta.closest('.ws-lesson').dataset.raw || '' }))
+      const fields = tas(), last = fields[fields.length - 1];
+      if (!last) return;
+      last.insertAdjacentHTML('afterend', '<div><button type="button" class="ws-btn" data-lt-save>Save lesson text</button> <button type="button" class="ws-btn" data-lt-cancel>Cancel</button></div>');
+      last.nextElementSibling.querySelector('[data-lt-save]').onclick = () => {
+        const changes = fields.map(ta => ({ id: ta.closest('.ws-lesson').dataset.bid, text: ta.value.trim(), was: ta.closest('.ws-lesson').dataset.raw || '' }))
           .filter(c => c.text !== c.was.trim()).map(({ id, text }) => ({ id, text }));
         if (changes.length) o.onContent(changes); else show();
       };
-      parts.forEach(p => p.addEventListener('focusout', out));
+      last.nextElementSibling.querySelector('[data-lt-cancel]').onclick = show;
+      fields[0].focus();
     };
     box.onclick = e => {
       if (e.shiftKey) {   // pick or un-pick (the page keeps its place; only the outline changes)

@@ -74,14 +74,21 @@ packs = [
     ('choir-starter', 'Choir starter', 'Hand signs, sight-singing, finding do, solfège and score reading.', 'curwen-hand-signs-poster', 12),
     ('music-theory', 'Music theory', 'Treble and bass clefs, note values, time signatures, major keys and a review.', 'treble-clef-notes-worksheet', 18),
 ]
+print_ranges = {
+    'beginning-band': ('1–10', '11'),
+    'choir-starter': ('1–2, 4–5, 7–8, 10–11', '3, 6, 9, 12'),
+    'music-theory': ('1–2, 4–5, 7–8, 10–11, 13–14, 16–17', '3, 6, 9, 12, 15, 18'),
+}
 cards = []
 for slug, name, text, image, count in packs:
+    student, keys = print_ranges[slug]
     cards.append(f'''<article class="pdf-card">
           <img class="pdf-thumb" src="img/resources/{image}.png" alt="{name} first page" data-zoom>
           <h2>{name}</h2><p>{text}</p>
+          <p>Student pages: {student}<br>Answer key {'page' if keys.isdecimal() else 'pages'}: {keys}</p>
           <a class="btn sm" download href="downloads/{slug}-pack.pdf">Download {count}-page PDF</a>
         </article>''')
 page('teacher-bundles', 'Music Teacher Resource Packs',
-     'Download a complete band, choir or theory pack. Preview the answer keys before choosing which pages to copy for students.',
+     'Download a band, choir or theory pack. Use the page ranges below to print student copies and answer keys separately.',
      '<div class="pdf-grid cols-3">' + '\n'.join(cards) + '</div>',
      '<h2>Need a single activity?</h2><a href="music-theory-worksheets.html">Individual worksheets</a><a href="fingering-charts.html">Fingering charts</a>')

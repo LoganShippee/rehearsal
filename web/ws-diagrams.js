@@ -321,13 +321,14 @@ var WS = globalThis.WS || (globalThis.WS = {});
   const treb = d => 38 - d, bass = d => 26 - d;   // steps down from the top line: F5 on a treble staff, A3 on a bass staff
   function choirScore() {
     const W = 780, H = 480, x0 = 130, sw = 330, tops = [56, 156, 256, 356], nx = [x0 + 100, x0 + 180, x0 + 260], parts = [
-      ['Soprano', 'g', [35, 36, 37]], ['Alto', 'g', [32, 33, 34]], ['Tenor', 't', [30, 31, 32]], ['Bass', 'f', [21, 22, 23]]], words = ['Glo-', 'ri-', 'a'];
+      ['Soprano', 'g', [35, 36, 37]], ['Alto', 'g', [32, 33, 34]], ['Tenor', 't', [30, 31, 32]], ['Bass', 'f', [21, 22, 23]]], words = ['Glo', 'ri', 'a'];
     let s = text(x0 + sw / 2, 16, 'Open score: one staff for each voice', { bold: true, size: 14 });
     parts.forEach(([nm, c, ds], i) => {
       const t = tops[i];
       s += staff5(x0, t, sw) + line(x0 + sw, t, x0 + sw, t + 40, 1.5, 0.9) + text(8, t + 24, nm, { anchor: 'start', size: 15, bold: true });
       s += c === 'f' ? WS.glyph('fClef', x0 + 8, t + 10, 10) : WS.glyph('gClef', x0 + 8, t + 30, 10) + (c === 't' ? text(x0 + 16, t + 64, '8', { size: 13, bold: true }) : '');
       ds.forEach((d, j) => { const y = t + (c === 'f' ? bass(d) : treb(d)) * 5; s += note(nx[j], y, 'q') + text(nx[j], t + 62, words[j], { size: 14 }); });
+      nx.slice(1).forEach((x, j) => { s += text((nx[j] + x) / 2, t + 62, '-', { size: 14 }); });
     });
     s += line(x0, tops[0], x0, tops[3] + 40, 1.5, 0.9) + rect(x0 - 12, tops[0], 4, tops[3] + 40 - tops[0], 'currentColor', 2) + `<path d="M${x0 - 8} ${tops[0]} q10 -2 14 -6 M${x0 - 8} ${tops[3] + 40} q10 2 14 6" fill="none" stroke="currentColor" stroke-width="2.5"/>`;
     const call = (y, ty, a, b) => line(x0 + sw + 8, y, 488, ty, 1.2, 0.5) + text(496, ty + 4, a, { anchor: 'start', bold: true, size: 14 }) + text(496, ty + 21, b, { anchor: 'start', size: 12.5, op: 0.85 });

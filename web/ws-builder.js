@@ -200,7 +200,7 @@ WS.builder = (() => {
     // A chart can be taken out without opening the lesson for editing.
     const charts = (b.examples || []).map((x, j) => x.diagram ? `<button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove chart: ${esc((WS.DIAGRAMS && WS.DIAGRAMS[x.diagram] && WS.DIAGRAMS[x.diagram].title) || 'diagram')}</button>` : '').join(' ');
     if (b.done && !open) return `<section class="wb-card" data-i="${i}">${head}${WS.lessonHTML(lead, 'c' + i)}${charts ? `<div class="wb-sumrow">${charts}</div>` : ''}
-      <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit</button></div></section>`;
+      <div class="wb-sumrow"><span class="wb-sum">Shown above the next question · not graded</span><button type="button" class="ws-btn" data-a="own-edit" data-i="${i}">Edit lesson text</button></div></section>`;
     const list = b.examples || [];
     const exs = list.map((x, j) => `<div class="wb-music wb-lx"><div class="wb-sample-head"><span>${x.diagram ? 'Diagram' : 'Example'} ${j + 1}</span><button type="button" class="wb-link danger" data-a="del-ex" data-i="${i}" data-j="${j}">Remove</button></div>
       ${x.diagram ? (WS.diagramHTML ? WS.diagramHTML(x.diagram, '') : '') : `<div class="wb-se" data-ex-se="${i}:${j}"></div>`}
@@ -210,7 +210,7 @@ WS.builder = (() => {
       ${dgs ? `<select data-i="${i}" data-add-dg aria-label="Add a diagram"><option value="">+ Add a diagram…</option>${dgs}</select>` : ''}<span class="wb-hint">Show a musical example or a ready-made diagram inside this lesson (optional).</span></div>` : '';
     return `<section class="wb-card" data-i="${i}">${head}
       <label class="wb-f wide">Heading <input type="text" value="${esc(b.title || '')}" maxlength="100" data-i="${i}" data-s="title" placeholder="The treble clef"></label>
-      <label class="wb-f wide">Explanation <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
+      <label class="wb-f wide">Lesson text <textarea rows="7" maxlength="1500" data-i="${i}" data-s="text" placeholder="Explain the idea in a few short sentences.">${esc(b.text || '')}</textarea></label>
       <div class="wb-hint">Leave a blank line between paragraphs. Start a line with "- " to make a list.</div>${exs}${addEx}
       <div class="wb-foot wb-own-foot"><span></span><button type="button" class="ws-btn primary" data-a="own-done" data-i="${i}">Done</button></div></section>`;
   }
@@ -774,7 +774,8 @@ WS.builder = (() => {
         pv.querySelector('.wb-modal-note').innerHTML = html;
         return;
       }
-      if (viewMode === 'edit') render();
+      if (viewMode === 'preview') paintPreview();
+      else if (viewMode === 'edit') render();
       msg(html, false, true);
     }
     function openPart(i) {
@@ -1023,7 +1024,11 @@ WS.builder = (() => {
       }
       if (a === 'add') { if (addOpen) addedMap['q:' + t.dataset.gen] = (addedMap['q:' + t.dataset.gen] || 0) + 1; addBlock({ type: 'gen', gen: t.dataset.gen, points: 1, opts: Object.assign({}, WS.GEN_INFO[t.dataset.gen].opts) }, addOpen); }
       else if (a === 'add-own') { if (addOpen) addedMap.own = (addedMap.own || 0) + 1; addBlock({ type: 'choice', points: 1, prompt: '', options: ['', '', '', ''], answer: 0, accept: '' }, addOpen); }
-      else if (a === 'add-lesson') { if (addOpen) addedMap.lesson = (addedMap.lesson || 0) + 1; addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, addOpen); }
+      else if (a === 'add-lesson') {
+        if (partsFull(1)) return;
+        addBlock({ type: 'lesson', points: 1, title: '', text: '', examples: [] }, false);
+        host.querySelector(`.wb-card[data-i="${sel}"] textarea[data-s="text"]`)?.focus();
+      }
       else if (a === 'add-ex') { const exs = (state.blocks[i].examples ||= []); if (exs.length < 3) { exs.push({ notation: { clef: 'treble', notes: [], durs: [] }, caption: '' }); edited(); render(); host.querySelector(`[data-ex-se="${i}:${exs.length - 1}"] .se-staff`)?.focus(); } }
       else if (a === 'del-ex') { lastContent = lessonChange([{ id: state.blocks[i].id, drop: [j] }]); lastDeleted = null; afterContent('Picture removed.', true); }
       else if (a === 'undo-content' && lastContent) {
@@ -1074,7 +1079,7 @@ WS.builder = (() => {
         edited(); render();
         const card = host.querySelector(`.wb-card[data-i="${i}"]`);
         card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        if (!b.done) card?.querySelector('textarea, input[type="text"]')?.focus({ preventScroll: true });
+        if (!b.done) card?.querySelector(b.type === 'lesson' ? 'textarea[data-s="text"]' : 'textarea, input[type="text"]')?.focus({ preventScroll: true });
       }
       else if (a === 'add-opt') { state.blocks[i].options.push(''); edited(); render(); }
       else if (a === 'del-opt') { const b = state.blocks[i]; b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; edited(); render(); }

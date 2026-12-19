@@ -35,7 +35,7 @@ for marker, value in [('<title>', title + ' — Rehearsal'), ('name="description
 activities = {
     'rhythm-generator': 'Clap the first four measures with counts, then hide the counts and repeat. Hold through beats in parentheses. Ask a student to lead the final four measures.',
     'sight-reading-generator': 'Choose Solfège and sing the starting note together. Scan for the largest leap, then sing the phrase without stopping. Switch to Rhythm for a clapping exercise.',
-    'worksheet-generator': 'Start with a note-reading worksheet. Project the first question, solve it together, then print the remaining questions for independent practice. Use the answer key to check the work.',
+    'worksheet-generator': 'Open Starter worksheets and choose a topic. In Print preview, turn on Answer key page if you want a key, then select Print. Choose Save as PDF in the print dialog to keep a copy.',
     'metronome': 'Set four beats per bar at 72 BPM. Clap on beats two and four. Keep the same pulse while switching to two even eighth notes per beat.',
     'online-piano': 'Play a starting pitch and have the choir hum it back. Sing a short pattern together, then move the starting pitch up a half step.',
     'staff-paper': 'Write a two-measure musical question. Trade papers and write an answer that ends on the tonic. Play both phrases together.',
@@ -48,6 +48,8 @@ def build_page(name, lesson, slug, resource, label):
     page = header.replace('rehearsalmusic.com/free-tools"', f'rehearsalmusic.com/{slug}"')
     page = page.replace(title, 'Free ' + name).replace(description, escape(lesson))
     page = page.replace(' aria-current="page"', '')
+    if slug == 'worksheet-generator':
+        page = page.replace('img/resources/clarinet-fingering-chart.png', 'img/resources/treble-clef-notes-worksheet.png')
     styles = '<link rel="stylesheet" href="free-tools.css">'
     if slug in embeds:
         src = 'https://app.rehearsalmusic.com/' + embeds[slug]
@@ -70,7 +72,7 @@ def build_page(name, lesson, slug, resource, label):
       </div>
       <div class="tool-stage">{stage}</div>
       <section class="tool-next">
-        <h2>Try this in rehearsal</h2>
+        <h2>{'Print a starter worksheet' if slug == 'worksheet-generator' else 'Try this in rehearsal'}</h2>
         <p>{activities[slug]}</p>
         <a href="{resource}.html">{label}</a>
         <a href="free-tools.html">Explore more tools</a>

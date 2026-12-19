@@ -100,7 +100,9 @@
 .wsp-q:hover .wsp-tools, .wsp-q:focus-within .wsp-tools, .wsp-q.tools-on .wsp-tools { display: flex; }
 /* A lesson box shows its own A− / A+ (its text size apart from the questions) when pointed at */
 .wsp-paper .wsp-lesson { position: relative; }
-.wsp-paper .wsp-lesson:hover .wsp-tools, .wsp-paper .wsp-lesson.tools-on .wsp-tools { display: flex; }
+.wsp-paper .wsp-lesson > .wsp-tools { display: flex; bottom: auto; top: 0; padding: 0; }
+.wsp-paper .wsp-lesson > .ws-lesson:first-of-type > .ws-lesson-tag { padding-right: 150px; }
+.wsp-paper .wsp-lesson:not(:hover):not(:focus-within):not(.tools-on) [data-ll]:not([data-ll="edit"]) { opacity: 0; }
 .wsp-paper .wsp-q.tools-on { outline-color: #9aa7c7; }
 .wsp-tools button { border: 1px solid #c4cad8; background: #fff; color: #222; border-radius: 6px; padding: 2px 7px; font-size: 12px; cursor: pointer; }
 .wsp-tools button:disabled { opacity: .35; cursor: default; }
