@@ -825,7 +825,7 @@ function sfAnalyzeFlags(model, opts) {
       const beats = (m.time && m.time.beats) || 4;
       const bt = (m.time && m.time.beatType) || 4;
       const expectedQ = beats * 4 / bt;
-      const isPickup = (mi === 0 || m.implicit || m.number === '0');
+      const isPickup = !m.explicitFullBar && (mi === 0 || m.implicit || m.number === '0');
       const fifths = (m.key && m.key.fifths) || 0;
 
       // ----- Rule 1: duration_mismatch

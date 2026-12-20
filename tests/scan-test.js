@@ -3143,6 +3143,12 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   const sum3 = sfMeasureVoiceSum(easeModel, 0, 2, 1, '1');
   check('sfMeasureVoiceSum counts a full dotted-quarter bar complete',
     sum3 && sum3.complete);
+  const delayedModel = sfCloneModel(easeModel);
+  const lastNote = delayedModel.parts[0].measures[2].entries.filter(e => e.kind === 'note').at(-1);
+  lastNote.onsetQ += 0.5;
+  const delayed = sfMeasureVoiceSum(delayedModel, 0, 2, 1, '1');
+  check('voice readout catches a late onset even when note durations sum to the meter',
+    delayed.sumQ === 3.5 && !delayed.complete);
 
   // Spoken entries over an explicit id list (note-range selection)
   const spkIds = easeModel.parts[0].measures[0].entries.filter(en => en.kind === 'note').map(en => en.id);
@@ -3160,7 +3166,11 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   check('sfSetPickupBar marks bar 1 implicit number 0 and renumbers the rest',
     pkRes.changed && pkMeasures[0].implicit && pkMeasures[0].number === '0' &&
     pkMeasures[1].number === '1' && pkMeasures[2].number === '2');
+  check('short first bar marked implicit is identified as a pickup',
+    sfMeasureVoiceSum(easeModel, 0, 0, 1, '1').pickup);
   sfSetPickupBar(easeModel, false);
+  check('explicit Full flags a short opening bar as a duration mismatch',
+    sfAnalyzeFlags(easeModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
   check('sfSetPickupBar(false) restores full numbering from bar 1',
     !pkMeasures[0].implicit && pkMeasures[0].number === '1' && pkMeasures[2].number === '3');
 
@@ -4696,8 +4706,13 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     </part>`);
   const hemModel = sfParseMusicXml(hemiolaXml);
   const hemNotes = hemModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  check('selected tuplet cannot change notes outside the selection',
+    !sfSetTupletGroup(hemModel, hemNotes[0].id, 'duplet', new Set([hemNotes[0].id])).changed);
   // Select second chord tone (hemNotes[3])
-  const hemRes = sfSetTupletGroup(hemModel, hemNotes[3].id, 'duplet');
+  const hemSelection = new Set(hemNotes.slice(0, 4).map(e => e.id));
+  const hemRes = sfSetTupletGroup(hemModel, hemNotes[3].id, 'duplet', hemSelection);
+  check('tuplet reports every affected note so range editing can skip the group',
+    hemRes.groupIds?.length === 4 && hemRes.groupIds.every(id => hemSelection.has(id)));
   const hemAnchors = hemModel.parts[0].measures[0].entries.filter(e => e.kind === 'note' && !e.isChord);
   const hemSumQ = hemAnchors.reduce((acc, n) => acc + n.durationQ, 0);
   const hemFlags = sfAnalyzeFlags(hemModel, { instrument: 'auto' });

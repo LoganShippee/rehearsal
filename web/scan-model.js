@@ -6684,7 +6684,7 @@ function sfEnsureTupletNotations(model) {
 }
 
 // Manually convert a note group to duplet (2:3), triplet (3:2), or plain ('none').
-function sfSetTupletGroup(model, entryId, kind) {
+function sfSetTupletGroup(model, entryId, kind, availableIds) {
   const found = sfFindEntry(model, entryId);
   if (!found) return { ok: false, changed: false };
   const { measure, entry } = found;
@@ -6770,6 +6770,11 @@ function sfSetTupletGroup(model, entryId, kind) {
     if (gStart < 0 || gEnd < 0) return { ok: false, changed: false, reason: 'need_group' };
   }
 
+  const groupIds = anchors.slice(gStart, gEnd + 1).flatMap(({ anchor, chords }) =>
+    [anchor.id, ...chords.map(e => e.id)]);
+  if (availableIds && groupIds.some(id => !availableIds.has(id))) {
+    return { ok: false, changed: false, reason: 'need_group' };
+  }
   const newQs = [];
   for (let idx = gStart; idx <= gEnd; idx++) {
     const plainQ = sfTupletPlainQ(anchors[idx].anchor);
@@ -6815,7 +6820,7 @@ function sfSetTupletGroup(model, entryId, kind) {
   sfRecalcMeasureOnsets(measure);
   sfSyncMeasureBackups(measure);
   sfStripOverflowForwards(model, { partIndex: found.partIndex, measureIndex: found.measureIndex });
-  return { ok: true, changed: true, kind: effectiveTm ? kind : 'none', count: gEnd - gStart + 1, entry };
+  return { ok: true, changed: true, kind: effectiveTm ? kind : 'none', count: gEnd - gStart + 1, entry, groupIds };
 }
 
 // Mark or toggle spoken X-noteheads across a measure range and staff target list.
@@ -6905,6 +6910,7 @@ function sfMeasureVoiceSum(model, partIndex, measureIndex, staff, voice) {
   const bt = (m.time && m.time.beatType) || 4;
   const expectedQ = beats * 4 / bt;
   let sumQ = 0;
+  let endQ = 0;
   let found = false;
   let wholeRest = false;
   for (const e of m.entries || []) {
@@ -6913,15 +6919,18 @@ function sfMeasureVoiceSum(model, partIndex, measureIndex, staff, voice) {
     if (String(e.voice || '1') !== String(voice || '1')) continue;
     found = true;
     sumQ += e.durationQ || 0;
+    endQ = Math.max(endQ, (e.onsetQ || 0) + (e.durationQ || 0));
     if (e.isRest && (e.measureRest || (e.type === 'whole' && !e.dots))) wholeRest = true;
   }
+  sumQ = Math.max(sumQ, endQ);
   return {
     sumQ,
     expectedQ,
     beats,
     beatType: bt,
     found,
-    complete: wholeRest || Math.abs(sumQ - expectedQ) <= 0.01
+    pickup: measureIndex === 0 && !!m.implicit && sumQ < expectedQ - 0.01,
+    complete: Math.abs(sumQ - expectedQ) <= 0.01 || (wholeRest && sumQ < expectedQ)
   };
 }
 
@@ -6934,10 +6943,13 @@ function sfSetPickupBar(model, on) {
   for (const part of model.parts) {
     const measures = part.measures || [];
     if (!measures.length) continue;
-    if (!!measures[0].implicit !== wantImplicit) {
-      measures[0].implicit = wantImplicit;
+    if (!!measures[0].explicitFullBar === wantImplicit) {
+      measures[0].explicitFullBar = !wantImplicit;
       changed = true;
     }
+    if (!!measures[0].implicit === wantImplicit) continue;
+    measures[0].implicit = wantImplicit;
+    changed = true;
     measures.forEach((m, mi) => {
       const num = wantImplicit ? (mi === 0 ? '0' : String(mi)) : String(mi + 1);
       if (String(m.number) !== num) {

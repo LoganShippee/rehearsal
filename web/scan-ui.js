@@ -1309,7 +1309,8 @@
               return;
             }
             if (state.destroyed || signal?.aborted || state.jobId !== jobId || state.liveScan !== ls) return;
-            const pm = sfParseMusicXml(res.xml, effectiveHints ? { hints: effectiveHints } : undefined);
+            const hints = pNum === 1 ? effectiveHints : { ...effectiveHints, pickupMode: 'auto' };
+            const pm = sfParseMusicXml(res.xml, hints ? { hints } : undefined);
             if (typeof sfFilterScoreByMode === 'function' && effectiveMode && effectiveMode !== 'full') {
               sfFilterScoreByMode(pm, effectiveMode);
             }
@@ -2832,7 +2833,7 @@
         if (sumInfo && sumInfo.found) {
           const fmtB = q => String(Math.round(q * 100) / 100);
           const sumBeats = sumInfo.sumQ * sumInfo.beatType / 4;
-          selText += ` · Bar ${fmtB(sumBeats)}/${sumInfo.beats} beats${sumInfo.complete ? '' : ' \u2014 does not add up'}`;
+          selText += ` · ${sumInfo.pickup ? 'Pickup' : 'Bar'} ${fmtB(sumBeats)}/${sumInfo.beats} beats${sumInfo.complete || sumInfo.pickup ? '' : ' \u2014 does not add up'}`;
         }
       }
 
@@ -5536,12 +5537,12 @@
           return off ? 'Remove tuplet' : (val === 'duplet' ? 'Set duplet' : 'Set triplet');
         },
         onFailToast: 'Select a pair of notes for a duplet (2) or three notes of the same value for a triplet (3).',
-        run: (w, id, val, found) => {
+        run: (w, id, val, found, availableIds) => {
           if (typeof sfSetTupletGroup !== 'function') return null;
           const tm = found.entry.timeModification;
           const off = (val === 'duplet' && tm?.actualNotes === 2 && tm?.normalNotes === 3) ||
             (val === 'triplet' && tm?.actualNotes === 3 && tm?.normalNotes === 2);
-          return sfSetTupletGroup(w, id, off ? 'none' : val);
+          return sfSetTupletGroup(w, id, off ? 'none' : val, availableIds);
         }
       },
       'tie': {
@@ -5681,18 +5682,27 @@
         const working = sfCloneModel(state.model);
         let changed = 0;
         let firstFound = null;
+        const available = new Set(state.noteRangeIds);
+        let label;
         for (const id of state.noteRangeIds.slice()) {
+          if (!available.has(id)) continue;
           const f = sfFindEntry(working, id);
           if (!f) continue;
+          if ((act === 'dot' || act === 'dur') && f.entry.isChord) continue;
+          if (act === 'tie' && !available.has(sfCanTieNext(working, id).nextId)) continue;
           if (!firstFound) firstFound = f;
-          const r = op.run(working, id, val, f);
-          if (r && r.ok && r.changed) changed++;
+          const editLabel = typeof op.label === 'function' ? op.label(f, val) : op.label;
+          const r = op.run(working, id, val, f, available);
+          if (r && r.ok && r.changed) {
+            label ??= editLabel;
+            changed += r.groupIds?.length || 1;
+            for (const groupId of r.groupIds || []) available.delete(groupId);
+          }
         }
         if (!changed || !firstFound) {
           if (op.onFailToast) showToast(op.onFailToast);
           return;
         }
-        const label = typeof op.label === 'function' ? op.label(firstFound, val) : op.label;
         const shouldPreview = typeof op.preview === 'function' ? op.preview(firstFound) : !!op.preview;
         commitModelChange(`${label} (${changed} notes)`, working, firstFound.measureIndex, state.selectedNoteId, shouldPreview);
         return;
