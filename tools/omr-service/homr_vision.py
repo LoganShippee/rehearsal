@@ -511,6 +511,9 @@ def main():
                     img_path = Path(image)
                     if img_path.is_file():
                         shutil.copyfile(img_path, p_dir / f"page_{p_cur}.png")
+                    staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
+                    # Lyrics rewrite the partial MusicXML without HOMR's position comments.
+                    measure_boxes = extract_page_measure_boxes(partial_xml_path, img_path, staff_boxes)
                     page_cues = []
                     vision_bin = os.environ.get("OMR_VISION_BIN")
                     if lyrics and vision_bin:
@@ -543,8 +546,6 @@ def main():
                                 file=sys.stderr,
                             )
                     summary = summarize_page_xml(partial_xml_path)
-                    staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
-                    measure_boxes = extract_page_measure_boxes(partial_xml_path, img_path, staff_boxes)
                     payload = {
                         "page": p_cur,
                         "totalPages": p_tot,

@@ -732,7 +732,7 @@ function sfAnalyzeFlags(model, opts) {
     const bucket = perMeasure[mi];
     if (!bucket) return;
     bucket.findings.push(finding);
-    if (finding.noteId && !bucket.noteIds.includes(finding.noteId)) {
+    if (!finding.advisory && finding.noteId && !bucket.noteIds.includes(finding.noteId)) {
       bucket.noteIds.push(finding.noteId);
     }
   }
@@ -1017,7 +1017,7 @@ function sfAnalyzeFlags(model, opts) {
   if (typeof sfAnalyzeCrossPartConsensus === 'function') {
     const crossReport = sfAnalyzeCrossPartConsensus(model, options);
     for (const f of (crossReport && crossReport.findings) || []) {
-      addFinding(f.measureIndex, f);
+      addFinding(f.measureIndex, f.rule === 'cross_part_rhythm_mismatch' ? { ...f, advisory: true } : f);
     }
   }
   if (options.alternateModels && options.alternateModels.length && typeof sfCompareOcrRuns === 'function') {
@@ -1033,11 +1033,12 @@ function sfAnalyzeFlags(model, opts) {
     let penalty = 0;
     let hasHigh = false;
     for (const f of bucket.findings) {
+      if (f.advisory) continue;
       penalty += f.weight || 0.25;
       if (f.severity === 'high') hasHigh = true;
     }
     const confidence = Math.max(0, Math.round((1 - Math.min(1, penalty)) * 100) / 100);
-    const flagged = bucket.findings.length > 0;
+    const flagged = bucket.findings.some(f => !f.advisory);
     const level = !flagged ? 'clean' : ((confidence <= 0.55 || hasHigh) ? 'high' : 'medium');
     if (flagged) flaggedCount++;
     confSum += confidence;
@@ -1085,7 +1086,7 @@ function sfAnalyzeFlags(model, opts) {
         });
         mB.flagged = true;
         mB.level = 'high';
-        const oldPenalty = mB.findings.slice(0, -1).reduce((acc, f) => acc + (f.weight || 0.25), 0);
+        const oldPenalty = mB.findings.slice(0, -1).reduce((acc, f) => acc + (f.advisory ? 0 : f.weight || 0.25), 0);
         mB.confidence = Math.max(0, Math.round((1 - Math.min(1, oldPenalty + w)) * 100) / 100);
         if (!wasFlagged) flaggedCount++;
       } else if (!attached && aHasDur && mA) {
@@ -1111,10 +1112,16 @@ function sfAnalyzeFlags(model, opts) {
   };
 }
 
+function sfFlagReviewPriority(finding) {
+  if (finding.advisory) return 2;
+  return finding.rule === 'duration_mismatch' || finding.rule === 'split_measure' ? 0 : 1;
+}
+
 // ---------- Verification Save Gate
 function sfFindingsSignature(findings) {
   if (!findings || !findings.length) return '';
-  return findings.map(f => `${f.rule}:${f.noteId || ''}:${f.message || ''}`).sort().join('|');
+  return findings.filter(f => !f.advisory)
+    .map(f => `${f.rule}:${f.noteId || ''}:${f.message || ''}`).sort().join('|');
 }
 
 class SfSaveGate {

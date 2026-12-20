@@ -2555,6 +2555,10 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   check('sfAnalyzeCrossPartConsensus flags minority rhythm and lyric mismatch across 4 homophonic parts',
     homoRes.findings.some(f => f.rule === 'cross_part_rhythm_mismatch' && f.partIndex === 3) &&
     homoRes.findings.some(f => f.rule === 'cross_part_lyric_mismatch' && f.partIndex === 3));
+  const advisoryReport = sfAnalyzeFlags(homoModel, { rules: ['cross_part_rhythm_mismatch'] });
+  check('A different rhythm with the same beat total is advisory and does not block saving',
+    advisoryReport.measures[0].findings.some(f => f.rule === 'cross_part_rhythm_mismatch' && f.advisory) &&
+    advisoryReport.flaggedCount === 0 && new SfSaveGate(advisoryReport).canSave());
 }
 
 // 23d. sfCompareOcrRuns (measure count mismatch + 2-of-3 majority suggestion in sfAnalyzeFlags)

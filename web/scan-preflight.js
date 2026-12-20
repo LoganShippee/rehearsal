@@ -202,6 +202,19 @@ function sfRenderPreflightScreen(host, ctx) {
   ).join('');
 
   const pageRangeVal = isMultiPdf ? sfFormatPageRange(getSortedPages(), totalPages) : '';
+  let previewPage = getSortedPages()[0] || 1;
+  let previewZoom = 1;
+  const previewHtml = pdfDoc ? `
+    <section class="sf-pf-preview" aria-label="Original PDF preview">
+      <div class="sf-pf-preview-bar">
+        <button type="button" class="sf-btn" id="sf-pf-prev" aria-label="Previous PDF page">‹</button>
+        <span id="sf-pf-preview-page" aria-live="polite"></span>
+        <button type="button" class="sf-btn" id="sf-pf-next" aria-label="Next PDF page">›</button>
+        <button type="button" class="sf-btn" id="sf-pf-zoom-out" aria-label="Zoom out of PDF">−</button>
+        <button type="button" class="sf-btn" id="sf-pf-zoom-in" aria-label="Zoom in on PDF">+</button>
+      </div>
+      <div class="sf-pf-preview-view" id="sf-pf-preview-view" tabindex="0" aria-label="Scroll PDF preview"></div>
+    </section>` : '';
 
   const pagesSectionHtml = isMultiPdf ? `
     <div class="sf-pf-section">
@@ -210,35 +223,28 @@ function sfRenderPreflightScreen(host, ctx) {
         <span class="sf-pf-count" id="sf-pf-count">${selectedSet.size} of ${totalPages} selected</span>
       </div>
       <div class="sf-pg-controls">
-        <button type="button" class="sf-btn" id="sf-pg-all">All</button>
-        <button type="button" class="sf-btn" id="sf-pg-skip-first" aria-pressed="${!selectedSet.has(1)}">Skip first</button>
-        <button type="button" class="sf-btn" id="sf-pg-skip-last" aria-pressed="${!selectedSet.has(totalPages)}">Skip last</button>
+        <button type="button" class="sf-btn" id="sf-pg-all">Select all</button>
         <label class="sf-pg-range-wrap">
           <span class="sf-pg-range-lbl">Range</span>
           <input type="text" class="sf-pg-range-in" id="sf-pg-range" value="${hEsc(pageRangeVal)}" placeholder="e.g. 2-11" aria-label="Page range">
         </label>
       </div>
-      <div class="sf-pg-grid" id="sf-pg-grid" role="group" aria-label="Page thumbnails">
-        ${sfAllPages(totalPages).map((p) => {
-          const on = selectedSet.has(p);
-          return `<button type="button" class="sf-pg-card ${on ? '' : 'skip'}" data-sf-page="${p}" aria-pressed="${on}">
-            <div class="sf-pg-thumb">
-              <canvas data-sf-thumb="${p}" width="105" height="136"></canvas>
-              <span class="sf-pg-badge">${on ? `${iconHtml('check', '')}<span>Page ${p}</span>` : '<span>Skipped</span>'}</span>
-            </div>
-            <span class="sf-pg-num">${p}</span>
-          </button>`;
-        }).join('')}
+      <div class="sf-pg-grid" role="group" aria-label="Include PDF pages">
+        ${sfAllPages(totalPages).map(p => `
+          <div class="sf-pg-choice">
+            <input type="checkbox" data-sf-page="${p}" aria-label="Scan page ${p}" ${selectedSet.has(p) ? 'checked' : ''}>
+            <button type="button" class="sf-btn" data-sf-preview-page="${p}" aria-label="Preview page ${p}">Page ${p}</button>
+          </div>`).join('')}
       </div>
     </div>
   ` : '';
 
   const showInstField = hints.setup === 'auto' || hints.setup === 'single-part';
-  const showVoiceRow = hints.setup === 'choir-piano';
+  const showVoiceRow = hints.setup === 'choir-piano' || hints.setup === 'choir-acappella';
 
   host.innerHTML = `<div class="sf-root">
     <div class="sf-center">
-      <div class="sf-card sf-preflight-card">
+      <div class="sf-card sf-preflight-card ${pdfDoc ? 'has-pdf' : ''}">
         <div class="sf-pf-head">
           <div class="sf-pf-file">
             <h2>Before we scan</h2>
@@ -251,6 +257,8 @@ function sfRenderPreflightScreen(host, ctx) {
           <button type="button" class="sf-btn" id="sf-pf-cancel">Choose another file</button>
         </div>
 
+        ${previewHtml}
+        <div class="sf-pf-options">
         ${pagesSectionHtml}
 
         <div class="sf-pf-section">
@@ -260,7 +268,7 @@ function sfRenderPreflightScreen(host, ctx) {
           <div class="sf-mode-seg" role="group" aria-label="What to scan">
             <button type="button" class="sf-mode-btn ${scanMode === 'notes-only' ? 'on' : ''}" data-sf-pf-mode="notes-only">
               <strong>Notes only</strong>
-              <span>Fastest — skips OCR &amp; lyrics</span>
+              <span>Review rhythm first</span>
             </button>
             <button type="button" class="sf-mode-btn ${scanMode === 'notes-lyrics' ? 'on' : ''}" data-sf-pf-mode="notes-lyrics">
               <strong>Notes &amp; lyrics</strong>
@@ -289,8 +297,8 @@ function sfRenderPreflightScreen(host, ctx) {
           </div>
 
           <div class="sf-hint-row sf-hint-subrow" id="sf-hint-voices-row" ${showVoiceRow ? '' : 'hidden'}>
-            <span class="sf-hint-lbl">Voices</span>
-            <div class="sf-hint-pills" role="group" aria-label="Number of choir voices">
+            <span class="sf-hint-lbl">Choir staves</span>
+            <div class="sf-hint-pills" role="group" aria-label="Number of choir staves">
               ${voiceOptions.map(([val, lbl]) => {
                 const isOn = (val === '' && hints.voiceCount === null) || (val !== '' && String(hints.voiceCount) === val);
                 return `<button type="button" class="sf-hint-pill ${isOn ? 'on' : ''}" data-sf-hint-voices="${val}" aria-pressed="${isOn}">${hEsc(lbl)}</button>`;
@@ -343,51 +351,30 @@ function sfRenderPreflightScreen(host, ctx) {
             ${iconHtml('scan', '')}<span id="sf-pf-start-lbl">${hEsc(primaryLabel())}</span>
           </button>
         </div>
+        </div>
       </div>
     </div>
   </div>`;
 
   let disposed = false;
-  let rafId = null;
+  let previewTask = null;
+  let previewObserver = null;
   const dispose = () => {
     disposed = true;
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    previewObserver?.disconnect();
+    previewTask?.cancel();
   };
 
   function syncSelectionUI(updateRangeInput) {
     if (!isMultiPdf) return;
     const countEl = host.querySelector('#sf-pf-count');
     if (countEl) countEl.textContent = `${selectedSet.size} of ${totalPages} selected`;
-    const skipFirstBtn = host.querySelector('#sf-pg-skip-first');
-    if (skipFirstBtn) {
-      const skipped = !selectedSet.has(1);
-      skipFirstBtn.setAttribute('aria-pressed', String(skipped));
-      skipFirstBtn.classList.toggle('on', skipped);
-    }
-    const skipLastBtn = host.querySelector('#sf-pg-skip-last');
-    if (skipLastBtn) {
-      const skipped = !selectedSet.has(totalPages);
-      skipLastBtn.setAttribute('aria-pressed', String(skipped));
-      skipLastBtn.classList.toggle('on', skipped);
-    }
     if (updateRangeInput) {
       const rangeIn = host.querySelector('#sf-pg-range');
       if (rangeIn) rangeIn.value = sfFormatPageRange(getSortedPages(), totalPages);
     }
-    host.querySelectorAll('[data-sf-page]').forEach((btn) => {
-      const p = Number(btn.dataset.sfPage);
-      const on = selectedSet.has(p);
-      btn.classList.toggle('skip', !on);
-      btn.setAttribute('aria-pressed', String(on));
-      const badge = btn.querySelector('.sf-pg-badge');
-      if (badge) {
-        badge.innerHTML = on
-          ? `${iconHtml('check', '')}<span>Page ${p}</span>`
-          : '<span>Skipped</span>';
-      }
+    host.querySelectorAll('[data-sf-page]').forEach(input => {
+      input.checked = selectedSet.has(Number(input.dataset.sfPage));
     });
     const startBtn = host.querySelector('#sf-pf-start');
     const startLbl = host.querySelector('#sf-pf-start-lbl');
@@ -425,7 +412,7 @@ function sfRenderPreflightScreen(host, ctx) {
       b.setAttribute('aria-pressed', String(on));
     });
     const voicesRow = host.querySelector('#sf-hint-voices-row');
-    if (voicesRow) voicesRow.hidden = hints.setup !== 'choir-piano';
+    if (voicesRow) voicesRow.hidden = hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella';
     const instWrap = host.querySelector('#sf-pf-inst-wrap');
     if (instWrap) instWrap.hidden = !(hints.setup === 'auto' || hints.setup === 'single-part');
   }
@@ -444,24 +431,6 @@ function sfRenderPreflightScreen(host, ctx) {
     if (allBtn) {
       allBtn.addEventListener('click', () => {
         selectedSet = new Set(sfAllPages(totalPages));
-        syncSelectionUI(true);
-        emitChange();
-      });
-    }
-    const skipFirstBtn = host.querySelector('#sf-pg-skip-first');
-    if (skipFirstBtn) {
-      skipFirstBtn.addEventListener('click', () => {
-        if (selectedSet.has(1)) selectedSet.delete(1);
-        else selectedSet.add(1);
-        syncSelectionUI(true);
-        emitChange();
-      });
-    }
-    const skipLastBtn = host.querySelector('#sf-pg-skip-last');
-    if (skipLastBtn) {
-      skipLastBtn.addEventListener('click', () => {
-        if (selectedSet.has(totalPages)) selectedSet.delete(totalPages);
-        else selectedSet.add(totalPages);
         syncSelectionUI(true);
         emitChange();
       });
@@ -489,11 +458,11 @@ function sfRenderPreflightScreen(host, ctx) {
         emitChange();
       });
     }
-    host.querySelectorAll('[data-sf-page]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const p = Number(btn.dataset.sfPage);
-        if (selectedSet.has(p)) selectedSet.delete(p);
-        else selectedSet.add(p);
+    host.querySelectorAll('[data-sf-page]').forEach(input => {
+      input.addEventListener('change', () => {
+        const p = Number(input.dataset.sfPage);
+        if (input.checked) selectedSet.add(p);
+        else selectedSet.delete(p);
         syncSelectionUI(true);
         emitChange();
       });
@@ -512,7 +481,7 @@ function sfRenderPreflightScreen(host, ctx) {
   host.querySelectorAll('[data-sf-hint-setup]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.setup = btn.dataset.sfHintSetup || 'auto';
-      if (hints.setup !== 'choir-piano') hints.voiceCount = null;
+      if (hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella') hints.voiceCount = null;
       syncHintUI();
       emitChange();
     });
@@ -584,46 +553,88 @@ function sfRenderPreflightScreen(host, ctx) {
     });
   }
 
-  // Lazy thumbnail rendering (a few pages per rAF batch, cancellable)
-  if (isMultiPdf && pdfDoc && typeof requestAnimationFrame === 'function') {
-    const queue = Array.from(host.querySelectorAll('canvas[data-sf-thumb]'));
-    let nextIdx = 0;
-    const BATCH = 2;
-    const THUMB_W = 105;
+  if (pdfDoc) {
+    const view = host.querySelector('#sf-pf-preview-view');
+    const pageLabel = host.querySelector('#sf-pf-preview-page');
+    const prev = host.querySelector('#sf-pf-prev');
+    const next = host.querySelector('#sf-pf-next');
+    const zoomOut = host.querySelector('#sf-pf-zoom-out');
+    const zoomIn = host.querySelector('#sf-pf-zoom-in');
+    const pageButtons = [...host.querySelectorAll('[data-sf-preview-page]')];
+    let renderId = 0;
+    let lastWidth = 0;
 
-    const renderThumb = async (canvas) => {
-      if (disposed || !canvas || !canvas.isConnected) return;
-      const pNum = Number(canvas.dataset.sfThumb);
-      if (!pNum || pNum < 1 || pNum > totalPages) return;
+    const renderPreview = async () => {
+      const id = ++renderId;
+      const pageNum = previewPage;
+      const current = () => !disposed && id === renderId && view.isConnected;
+      previewTask?.cancel();
+      pageLabel.textContent = `Page ${pageNum} / ${totalPages}`;
+      prev.disabled = pageNum <= 1;
+      next.disabled = pageNum >= totalPages;
+      zoomOut.disabled = previewZoom <= 1;
+      zoomIn.disabled = previewZoom >= 3;
+      for (const btn of pageButtons) {
+        btn.setAttribute('aria-current', Number(btn.dataset.sfPreviewPage) === pageNum ? 'page' : 'false');
+      }
+      view.setAttribute('aria-busy', 'true');
+      view.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
+      view.classList.add('is-loading');
       try {
-        const page = await pdfDoc.getPage(pNum);
-        if (disposed || !canvas.isConnected) return;
+        const page = await pdfDoc.getPage(pageNum);
+        if (!current()) return;
         const baseVp = page.getViewport({ scale: 1 });
-        const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-        const scale = (THUMB_W / Math.max(1, baseVp.width)) * dpr;
-        const vp = page.getViewport({ scale });
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        lastWidth = view.clientWidth;
+        const scale = Math.max(1, lastWidth - 12) * previewZoom / baseVp.width;
+        const vp = page.getViewport({ scale: scale * dpr });
+        const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(vp.width));
         canvas.height = Math.max(1, Math.round(vp.height));
-        const c2d = canvas.getContext('2d');
-        if (!c2d) return;
-        c2d.fillStyle = '#ffffff';
-        c2d.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: c2d, viewport: vp }).promise;
-      } catch { }
+        canvas.style.width = Math.round(vp.width / dpr) + 'px';
+        canvas.style.height = Math.round(vp.height / dpr) + 'px';
+        previewTask = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+        await previewTask.promise;
+        if (!current()) return;
+        canvas.dataset.sfPdfPage = String(pageNum);
+        view.replaceChildren(canvas);
+      } catch {
+        if (current()) view.textContent = 'Could not open this PDF page.';
+      } finally {
+        if (current()) {
+          view.removeAttribute('aria-busy');
+          view.classList.remove('is-loading');
+          previewTask = null;
+        }
+      }
     };
-
-    const step = () => {
-      if (disposed || nextIdx >= queue.length) return;
-      const batch = queue.slice(nextIdx, nextIdx + BATCH);
-      nextIdx += BATCH;
-      Promise.all(batch.map(renderThumb)).finally(() => {
-        if (!disposed && nextIdx < queue.length) {
-          rafId = requestAnimationFrame(step);
+    const go = page => {
+      previewPage = sfClampPage(page, totalPages);
+      view.scrollTo(0, 0);
+      renderPreview();
+    };
+    prev.addEventListener('click', () => go(previewPage - 1));
+    next.addEventListener('click', () => go(previewPage + 1));
+    for (const btn of pageButtons) btn.addEventListener('click', () => go(Number(btn.dataset.sfPreviewPage)));
+    zoomOut.addEventListener('click', () => {
+      previewZoom = Math.max(1, previewZoom - 0.5);
+      renderPreview();
+    });
+    zoomIn.addEventListener('click', () => {
+      previewZoom = Math.min(3, previewZoom + 0.5);
+      renderPreview();
+    });
+    lastWidth = view.clientWidth;
+    if (typeof ResizeObserver === 'function') {
+      previewObserver = new ResizeObserver(() => {
+        if (!disposed && view.clientWidth !== lastWidth) {
+          lastWidth = view.clientWidth;
+          renderPreview();
         }
       });
-    };
-
-    rafId = requestAnimationFrame(step);
+      previewObserver.observe(view);
+    }
+    renderPreview();
   }
 
   return { dispose };
