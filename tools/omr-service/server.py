@@ -50,6 +50,7 @@ VALID_SCAN_MODES = ("full", "notes-lyrics", "notes-only")
 VALID_MULTI_RUN_MODES = ("off", "all", "flagged")
 VALID_SCAN_SETUPS = ("auto", "choir-piano", "choir-acappella", "single-part", "piano-solo")
 VALID_HINT_MODES = ("auto", "single", "changes")
+VALID_PICKUP_MODES = ("auto", "pickup", "full")
 MAX_SELECTED_PAGES = 500
 
 
@@ -171,11 +172,16 @@ def normalize_scan_hints(raw: Any) -> Dict[str, Any]:
     if meter_mode not in VALID_HINT_MODES:
         meter_mode = "auto"
 
+    pickup_mode = str(data.get("pickupMode") or "auto").strip().lower()
+    if pickup_mode not in VALID_PICKUP_MODES:
+        pickup_mode = "auto"
+
     return {
         "setup": setup,
         "voiceCount": voice_count,
         "keyMode": key_mode,
         "meterMode": meter_mode,
+        "pickupMode": pickup_mode,
     }
 
 
@@ -186,6 +192,7 @@ def has_custom_scan_hints(hints: Any) -> bool:
         or norm["voiceCount"] is not None
         or norm["keyMode"] != "auto"
         or norm["meterMode"] != "auto"
+        or norm.get("pickupMode", "auto") != "auto"
     )
 
 
@@ -1182,6 +1189,22 @@ def read_engine_spoken_cues(export_path: Optional[str]) -> List[Dict[str, Any]]:
     if not isinstance(data, list):
         return []
     return merge_spoken_cues([], [c for c in data if isinstance(c, dict) and c.get("text")])
+
+
+def read_engine_lyrics_ocr(export_path: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Read the lyrics-OCR sidecar (per-page Vision lines + staff geometry)
+    homr_vision writes beside its export, for a later lyrics re-match pass."""
+    if not export_path:
+        return None
+    sidecar = os.path.splitext(export_path)[0] + ".lyrics-ocr.json"
+    try:
+        with open(sidecar, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("pages"), list):
+        return data
+    return None
 
 
 def _friendly_step_detail(
@@ -2398,6 +2421,7 @@ class OMRService:
                 "isMxl": is_mxl,
                 "seconds": elapsed,
                 "spokenCues": read_engine_spoken_cues(exp),
+                "lyricsOcr": read_engine_lyrics_ocr(exp),
             }
         except Exception as exc:
             return {"variant": variant, "status": "failed", "error": str(exc), "seconds": elapsed}
@@ -2482,6 +2506,7 @@ class OMRService:
                     prep_bin=prep_bin,
                     stage_detail="Scan complete (v300).",
                     extra_spoken_cues=primary_result.get("spokenCues"),
+                    lyrics_ocr=primary_result.get("lyricsOcr"),
                     alternate_runs_json=json.dumps(initial_alts),
                 )
 
@@ -2640,6 +2665,7 @@ class OMRService:
                 prep_bin=prep_bin,
                 stage_detail=f"Scan complete ({primary_result['variant']}).",
                 extra_spoken_cues=primary_result.get("spokenCues"),
+                lyrics_ocr=primary_result.get("lyricsOcr"),
                 alternate_runs_json=json.dumps(initial_all_alts),
             )
 
@@ -2671,12 +2697,19 @@ class OMRService:
         prep_bin: Optional[str] = None,
         stage_detail: str = "Scan complete.",
         extra_spoken_cues: Optional[List[Dict[str, Any]]] = None,
+        lyrics_ocr: Optional[Dict[str, Any]] = None,
         **extra_fields: Any,
     ) -> None:
         jdir = self._job_dir(job_id)
         raw_dest = os.path.join(jdir, "raw.mxl" if is_mxl else "raw.musicxml")
         with open(raw_dest, "wb") as f:
             f.write(raw_bytes)
+        if isinstance(lyrics_ocr, dict) and isinstance(lyrics_ocr.get("pages"), list) and lyrics_ocr["pages"]:
+            try:
+                with open(os.path.join(jdir, "lyrics-ocr.json"), "w", encoding="utf-8") as f:
+                    json.dump(lyrics_ocr, f)
+            except OSError:
+                pass
 
         pdf_meta: Dict[str, Any] = {}
         # Spoken cues matter in notes-only mode too (they are rhythm markings),
@@ -3260,6 +3293,7 @@ class OMRService:
                 enable_ocr=enable_ocr,
                 original_path=original_path,
                 extra_spoken_cues=read_engine_spoken_cues(export_file),
+                lyrics_ocr=read_engine_lyrics_ocr(export_file),
                 skipped_pages_json=json.dumps(skipped_pages),
                 warning=warning_msg,
             )
@@ -4040,6 +4074,16 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
                     else "application/vnd.recordare.musicxml+xml"
                 )
                 self._send_bytes(200, data, ctype)
+                return
+
+            if sub == "lyrics-ocr":
+                ocr_path = os.path.join(self.service._job_dir(job_id), "lyrics-ocr.json")
+                if not os.path.isfile(ocr_path):
+                    self._send_error(404, "NOT_FOUND", "Lyrics OCR data is not available for this job.")
+                    return
+                with open(ocr_path, "rb") as f:
+                    data = f.read()
+                self._send_bytes(200, data, "application/json; charset=utf-8")
                 return
 
             if sub == "corrected.mxl":

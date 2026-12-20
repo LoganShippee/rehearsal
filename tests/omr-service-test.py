@@ -116,6 +116,8 @@ elif mode == "mxl_sidecar":
         f.write(xml_text)
     with open(os.path.join(sub, stem + ".spoken-cues.json"), "w", encoding="utf-8") as f:
         f.write('[{"text": "whisper", "count": 2}]')
+    with open(os.path.join(sub, stem + ".lyrics-ocr.json"), "w", encoding="utf-8") as f:
+        f.write('{"pages": [{"page": 1, "width": 1000, "height": 1300, "staffs": [{"x": 100, "y": 200, "height": 40}], "lines": [{"text": "Sing on", "tokens": [{"text": "Sing", "box": [100, 260, 40, 16], "hyphen": false}]}]}]}')
     sys.exit(0)
 elif mode == "empty_dir":
     sys.exit(0)
@@ -1423,6 +1425,19 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(job["detectedSpokenCues"], expected)
         self.assertEqual(job["pdfTextMeta"]["spokenCues"], expected)
 
+        # Retained lyrics OCR is served for a later lyrics re-match pass.
+        st_ocr, _h_ocr, ocr_data = http_json(base, "GET", f"/api/scan/jobs/{created['jobId']}/lyrics-ocr")
+        self.assertEqual(st_ocr, 200)
+        self.assertEqual(ocr_data["pages"][0]["page"], 1)
+        self.assertEqual(ocr_data["pages"][0]["lines"][0]["text"], "Sing on")
+
+        # Pickup hint normalization (preflight "First bar" question).
+        self.assertEqual(
+            omr_server.normalize_scan_hints({"pickupMode": "pickup"})["pickupMode"], "pickup")
+        self.assertEqual(
+            omr_server.normalize_scan_hints({"pickupMode": "bogus"})["pickupMode"], "auto")
+        self.assertTrue(omr_server.has_custom_scan_hints({"pickupMode": "full"}))
+
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
         # 1) EngineAdapter abstraction
@@ -2554,7 +2569,7 @@ class OMRServiceTestSuite(unittest.TestCase):
         default_hints = omr_server.normalize_scan_hints({})
         self.assertEqual(
             default_hints,
-            {"setup": "auto", "voiceCount": None, "keyMode": "auto", "meterMode": "auto"},
+            {"setup": "auto", "voiceCount": None, "keyMode": "auto", "meterMode": "auto", "pickupMode": "auto"},
         )
         self.assertFalse(omr_server.has_custom_scan_hints(default_hints))
         self.assertFalse(omr_server.has_custom_scan_hints(None))
@@ -2564,7 +2579,7 @@ class OMRServiceTestSuite(unittest.TestCase):
         )
         self.assertEqual(
             custom_hints,
-            {"setup": "choir-piano", "voiceCount": 2, "keyMode": "single", "meterMode": "changes"},
+            {"setup": "choir-piano", "voiceCount": 2, "keyMode": "single", "meterMode": "changes", "pickupMode": "auto"},
         )
         self.assertTrue(omr_server.has_custom_scan_hints(custom_hints))
 

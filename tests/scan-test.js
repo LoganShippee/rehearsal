@@ -3109,6 +3109,88 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 }
 
 // =========================================================================
+// 25e. Editor ease: voice-sum readout, spoken entries, pickup bar, hints
+// =========================================================================
+{
+  const easeXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+    </measure>
+    <measure number="2">
+      <note><rest/><duration>6</duration><voice>1</voice><type>quarter</type><dot/></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const easeModel = sfParseMusicXml(easeXml);
+  const sum1 = sfMeasureVoiceSum(easeModel, 0, 0, 1, '1');
+  check('sfMeasureVoiceSum reports a short 6/8 bar as 2.5 of 3 quarters, incomplete',
+    sum1 && sum1.found && approx(sum1.sumQ, 2.5, 1e-9) && approx(sum1.expectedQ, 3, 1e-9) && !sum1.complete);
+  const sum2 = sfMeasureVoiceSum(easeModel, 0, 1, 1, '1');
+  check('sfMeasureVoiceSum counts a dotted-half rest bar complete',
+    sum2 && sum2.complete && approx(sum2.sumQ, 3, 1e-9));
+  const sum3 = sfMeasureVoiceSum(easeModel, 0, 2, 1, '1');
+  check('sfMeasureVoiceSum counts a full dotted-quarter bar complete',
+    sum3 && sum3.complete);
+
+  // Spoken entries over an explicit id list (note-range selection)
+  const spkIds = easeModel.parts[0].measures[0].entries.filter(en => en.kind === 'note').map(en => en.id);
+  const spkRes = sfSetSpokenEntries(easeModel, spkIds, null);
+  const spkAfter = easeModel.parts[0].measures[0].entries.filter(en => en.kind === 'note');
+  check('sfSetSpokenEntries marks every selected note spoken',
+    spkRes.ok && spkRes.changed && spkRes.count === 5 && spkAfter.every(en => en.spoken && en.notehead === 'x'));
+  const spkRes2 = sfSetSpokenEntries(easeModel, spkIds, null);
+  check('sfSetSpokenEntries toggles a fully-spoken selection back to sung',
+    spkRes2.ok && spkRes2.changed && spkAfter.every(en => !en.spoken));
+
+  // Pickup bar marking + renumbering, both directions
+  const pkRes = sfSetPickupBar(easeModel, true);
+  const pkMeasures = easeModel.parts[0].measures;
+  check('sfSetPickupBar marks bar 1 implicit number 0 and renumbers the rest',
+    pkRes.changed && pkMeasures[0].implicit && pkMeasures[0].number === '0' &&
+    pkMeasures[1].number === '1' && pkMeasures[2].number === '2');
+  sfSetPickupBar(easeModel, false);
+  check('sfSetPickupBar(false) restores full numbering from bar 1',
+    !pkMeasures[0].implicit && pkMeasures[0].number === '1' && pkMeasures[2].number === '3');
+
+  // Parse-time pickup hint from preflight
+  const pkHintModel = sfParseMusicXml(easeXml, { hints: { pickupMode: 'pickup' } });
+  check('sfParseMusicXml applies pickupMode pickup hint at parse',
+    pkHintModel.parts[0].measures[0].implicit && pkHintModel.parts[0].measures[0].number === '0');
+  const pkFullModel = sfParseMusicXml(easeXml.replace('<measure number="1">', '<measure number="0" implicit="yes">'), { hints: { pickupMode: 'full' } });
+  check('sfParseMusicXml applies pickupMode full hint over an implicit first bar',
+    !pkFullModel.parts[0].measures[0].implicit && pkFullModel.parts[0].measures[0].number === '1');
+
+  // Preflight hint normalization
+  check('sfNormalizeScanHints accepts pickupMode pickup/full and rejects junk',
+    sfNormalizeScanHints({ pickupMode: 'pickup' }).pickupMode === 'pickup' &&
+    sfNormalizeScanHints({ pickupMode: 'full' }).pickupMode === 'full' &&
+    sfNormalizeScanHints({ pickupMode: 'bogus' }).pickupMode === 'auto' &&
+    sfHasCustomHints({ pickupMode: 'pickup' }) === true &&
+    sfHasCustomHints({ pickupMode: 'auto' }) === false);
+
+  // Static wiring guards in scan-ui.js (closure-private, not directly callable)
+  const scanUiSrc25e = tryRead('web/scan-ui.js') || '';
+  check('scan-ui wires note-range selection, beat readout, pickup toggle, and sliced mapping',
+    scanUiSrc25e.includes('noteRangeIds') &&
+    scanUiSrc25e.includes('sfMeasureVoiceSum') &&
+    scanUiSrc25e.includes('sf-bar-pickup') &&
+    scanUiSrc25e.includes('Digit2') &&
+    scanUiSrc25e.includes('slicedPdfLoadedJobId === state.jobId'));
+}
+
+// =========================================================================
 // 26. Dedupe Doubled Identical Chord Heads (sfDedupeChordNotes)
 // =========================================================================
 {

@@ -1097,6 +1097,8 @@ function sfParseMusicXml(xmlString, opts) {
   sfStripOverflowForwards(model);
   sfAutoInferTimeSigChanges(model, hints);
   sfAutoFixOverfullMeasureRests(model);
+  if (hints && hints.pickupMode === 'pickup') sfSetPickupBar(model, true);
+  else if (hints && hints.pickupMode === 'full') sfSetPickupBar(model, false);
   return model;
 }
 
@@ -6861,6 +6863,92 @@ function sfSetSpokenRange(model, targets, startMeasure, endMeasure, forceSpoken)
   return { ok: true, changed: changedCount > 0, count: changedCount, totalNotes: notes.length, spoken: nextSpoken };
 }
 
+// Set spoken/sung on an explicit list of entry ids (note-range selection).
+// forceSpoken null means: spoken unless every note already is spoken.
+function sfSetSpokenEntries(model, ids, forceSpoken) {
+  if (!model || !Array.isArray(ids) || !ids.length) {
+    return { ok: false, changed: false, count: 0, totalNotes: 0, spoken: false };
+  }
+  const seen = new Set();
+  const notes = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const found = sfFindEntry(model, id);
+    const e = found && found.entry;
+    if (!e || e.kind !== 'note' || e.isRest || e.isGrace) continue;
+    notes.push(e);
+  }
+  if (!notes.length) {
+    return { ok: false, changed: false, count: 0, totalNotes: 0, spoken: false };
+  }
+  const nextSpoken = (forceSpoken === true || forceSpoken === false)
+    ? forceSpoken
+    : notes.some(n => !n.spoken);
+  let changedCount = 0;
+  for (const n of notes) {
+    if (!!n.spoken !== nextSpoken) {
+      const res = sfToggleSpoken(model, n.id);
+      if (res && res.changed) changedCount++;
+    }
+  }
+  return { ok: true, changed: changedCount > 0, count: changedCount, totalNotes: notes.length, spoken: nextSpoken };
+}
+
+// Beat sum for one voice stream in one measure, for the editor readout.
+// complete=true when the voice fills the bar (whole-bar rests count complete).
+function sfMeasureVoiceSum(model, partIndex, measureIndex, staff, voice) {
+  const part = model && model.parts && model.parts[partIndex];
+  const m = part && part.measures && part.measures[measureIndex];
+  if (!m) return null;
+  const beats = (m.time && m.time.beats) || 4;
+  const bt = (m.time && m.time.beatType) || 4;
+  const expectedQ = beats * 4 / bt;
+  let sumQ = 0;
+  let found = false;
+  let wholeRest = false;
+  for (const e of m.entries || []) {
+    if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+    if ((e.staff || 1) !== (staff || 1)) continue;
+    if (String(e.voice || '1') !== String(voice || '1')) continue;
+    found = true;
+    sumQ += e.durationQ || 0;
+    if (e.isRest && (e.measureRest || (e.type === 'whole' && !e.dots))) wholeRest = true;
+  }
+  return {
+    sumQ,
+    expectedQ,
+    beats,
+    beatType: bt,
+    found,
+    complete: wholeRest || Math.abs(sumQ - expectedQ) <= 0.01
+  };
+}
+
+// Mark (or clear) the first bar as a pickup/anacrusis across all parts and
+// renumber: pickup bar becomes implicit number "0", following bars 1..N.
+function sfSetPickupBar(model, on) {
+  if (!model || !Array.isArray(model.parts)) return { ok: false, changed: false };
+  const wantImplicit = !!on;
+  let changed = false;
+  for (const part of model.parts) {
+    const measures = part.measures || [];
+    if (!measures.length) continue;
+    if (!!measures[0].implicit !== wantImplicit) {
+      measures[0].implicit = wantImplicit;
+      changed = true;
+    }
+    measures.forEach((m, mi) => {
+      const num = wantImplicit ? (mi === 0 ? '0' : String(mi)) : String(mi + 1);
+      if (String(m.number) !== num) {
+        m.number = num;
+        changed = true;
+      }
+    });
+  }
+  return { ok: changed, changed };
+}
+
 // ---------- Phantom Overflow <forward> Cleanup ----------
 // HOMR's MusicXML writer occasionally inserts voiceless <forward> gaps between
 // notes of a single voice stream whose note durations already fill the bar
@@ -8275,6 +8363,9 @@ if (typeof window !== 'undefined') {
   window.sfEnsureTupletNotations = sfEnsureTupletNotations;
   window.sfSetTupletGroup = sfSetTupletGroup;
   window.sfSetSpokenRange = sfSetSpokenRange;
+  window.sfSetSpokenEntries = sfSetSpokenEntries;
+  window.sfMeasureVoiceSum = sfMeasureVoiceSum;
+  window.sfSetPickupBar = sfSetPickupBar;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
   window.sfClearAllLyrics = sfClearAllLyrics;
   window.sfDeleteMeasure = sfDeleteMeasure;

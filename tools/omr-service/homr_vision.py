@@ -273,6 +273,42 @@ def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None,
     ]
 
 
+def collect_lyrics_ocr(pages):
+    """Snapshot per-page Vision OCR (lines + staff geometry) for a later
+    lyrics re-match pass onto user-corrected notes. Pages are in processed
+    (selected-page) order; the client maps them back via selectedPages."""
+    out = []
+    for idx, (image, _page) in enumerate(pages, 1):
+        ocr_path = image.with_suffix(".ocr.json")
+        if not ocr_path.exists():
+            continue
+        try:
+            ocr = json.loads(ocr_path.read_text())
+        except (OSError, ValueError):
+            continue
+        width = ocr.get("width") or 0
+        height = ocr.get("height") or 0
+        staffs = []
+        staff_path = image.with_suffix(".txt")
+        if staff_path.exists():
+            try:
+                for line in staff_path.read_text().splitlines():
+                    if not line.strip():
+                        continue
+                    _n, x, y, _w, h = map(float, line.split())
+                    staffs.append({"x": x * width, "y": y * height, "height": h * height})
+            except (OSError, ValueError):
+                staffs = []
+        out.append({
+            "page": idx,
+            "width": width,
+            "height": height,
+            "staffs": staffs,
+            "lines": ocr.get("lines") or [],
+        })
+    return out
+
+
 def _parse_selected_pages_env():
     raw = (os.environ.get("OMR_SELECTED_PAGES") or "").strip()
     if not raw:
@@ -530,6 +566,11 @@ def main():
         # (HOMR itself never emits X-noteheads for them).
         sidecar = args.output / "input.spoken-cues.json"
         sidecar.write_text(json.dumps(spoken_cues), encoding="utf-8")
+        # Retain OCR text + staff geometry so a later lyrics pass can re-match
+        # syllables onto notes the teacher has since corrected.
+        lyrics_ocr = collect_lyrics_ocr(located_pages) if (lyrics and located_pages) else []
+        ocr_sidecar = args.output / "input.lyrics-ocr.json"
+        ocr_sidecar.write_text(json.dumps({"pages": lyrics_ocr}), encoding="utf-8")
 
 
 if __name__ == "__main__":

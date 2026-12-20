@@ -6,13 +6,15 @@
 const SF_VALID_SETUPS = ['auto', 'choir-piano', 'choir-acappella', 'single-part', 'piano-solo'];
 const SF_VALID_KEY_MODES = ['auto', 'single', 'changes'];
 const SF_VALID_METER_MODES = ['auto', 'single', 'changes'];
+const SF_VALID_PICKUP_MODES = ['auto', 'pickup', 'full'];
 
 function sfDefaultScanHints() {
   return {
     setup: 'auto',
     voiceCount: null,
     keyMode: 'auto',
-    meterMode: 'auto'
+    meterMode: 'auto',
+    pickupMode: 'auto'
   };
 }
 
@@ -26,7 +28,8 @@ function sfNormalizeScanHints(raw) {
   }
   const keyMode = SF_VALID_KEY_MODES.includes(src.keyMode) ? src.keyMode : 'auto';
   const meterMode = SF_VALID_METER_MODES.includes(src.meterMode) ? src.meterMode : 'auto';
-  return { setup, voiceCount, keyMode, meterMode };
+  const pickupMode = SF_VALID_PICKUP_MODES.includes(src.pickupMode) ? src.pickupMode : 'auto';
+  return { setup, voiceCount, keyMode, meterMode, pickupMode };
 }
 
 function sfHasCustomHints(hints) {
@@ -34,7 +37,8 @@ function sfHasCustomHints(hints) {
   return norm.setup !== 'auto' ||
     norm.voiceCount !== null ||
     norm.keyMode !== 'auto' ||
-    norm.meterMode !== 'auto';
+    norm.meterMode !== 'auto' ||
+    norm.pickupMode !== 'auto';
 }
 
 function sfAllPages(totalPages) {
@@ -180,6 +184,11 @@ function sfRenderPreflightScreen(host, ctx) {
     ['single', 'One meter'],
     ['changes', 'Changes meter']
   ];
+  const pickupOptions = [
+    ['auto', 'Auto'],
+    ['pickup', 'Pickup bar first'],
+    ['full', 'Full bar first']
+  ];
   const voiceOptions = [
     ['', 'Auto'],
     ['1', '1'],
@@ -306,6 +315,15 @@ function sfRenderPreflightScreen(host, ctx) {
               ).join('')}
             </div>
           </div>
+
+          <div class="sf-hint-row">
+            <span class="sf-hint-lbl">First bar</span>
+            <div class="sf-hint-pills" role="group" aria-label="First bar">
+              ${pickupOptions.map(([val, lbl]) =>
+                `<button type="button" class="sf-hint-pill ${hints.pickupMode === val ? 'on' : ''}" data-sf-hint-pickup="${val}" aria-pressed="${hints.pickupMode === val}">${hEsc(lbl)}</button>`
+              ).join('')}
+            </div>
+          </div>
         </div>
 
         <div class="sf-form-row">
@@ -398,6 +416,11 @@ function sfRenderPreflightScreen(host, ctx) {
     });
     host.querySelectorAll('[data-sf-hint-meter]').forEach((b) => {
       const on = b.dataset.sfHintMeter === hints.meterMode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    host.querySelectorAll('[data-sf-hint-pickup]').forEach((b) => {
+      const on = b.dataset.sfHintPickup === hints.pickupMode;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
@@ -515,6 +538,14 @@ function sfRenderPreflightScreen(host, ctx) {
   host.querySelectorAll('[data-sf-hint-meter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.meterMode = btn.dataset.sfHintMeter || 'auto';
+      syncHintUI();
+      emitChange();
+    });
+  });
+
+  host.querySelectorAll('[data-sf-hint-pickup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hints.pickupMode = btn.dataset.sfHintPickup || 'auto';
       syncHintUI();
       emitChange();
     });
