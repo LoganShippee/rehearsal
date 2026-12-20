@@ -7,7 +7,7 @@
    The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
    Exposes window.RESOURCES = { renderTab, mount } (editor.js calls both). */
 (() => {
-  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets']];
+  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix']];
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
   // Each tab's printables and charts, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and
   // scales come first (bandHTML). [group title, names]; an empty title means no sub-heading.
@@ -86,6 +86,7 @@
   const PRINT_SUB = 'Full pages to print or save as PDF', CHART_SUB = 'Pictures to drag onto a slide or document, or click to copy, save or print';
   function listHTML() {
     const q = query.trim().toLowerCase();
+    if (ens === 'scan' && !q) return '<div class="res-scan-host" id="res-scan-host"><div class="empty">Loading Scan &amp; Fix…</div></div>';
     if (ens === 'worksheets' && !q) return window.RES_WS?.ready() ? kind('Worksheets', WS_SUB, wsHTML(), WS_NEW) : '<div class="empty">Loading the worksheets…</div>';
     if (q) {
       const match = n => (sheet(n)?.title || '').toLowerCase().includes(q);
@@ -105,7 +106,7 @@
   }
 
   function renderTab() {
-    return `<div class="card res" id="res-root">
+    return `<div class="card res${ens === 'scan' && !query.trim() ? ' res-is-scan' : ''}" id="res-root">
       <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search resources" value="${h(query)}" aria-label="Search printables, charts and worksheets"></div>
       <p class="desc">Printable pages, classroom charts and theory worksheets for band, choir and orchestra. They work offline.</p>
       <div class="set-tabs" role="tablist">${ENS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${ens === k ? 'on' : ''}" aria-selected="${ens === k}" data-res-ens="${k}">${v}</button>`).join('')}</div>
@@ -113,9 +114,29 @@
   }
 
   function fillList(root) {
+    root.classList.toggle('res-is-scan', ens === 'scan' && !query.trim());
     const list = root.querySelector('#res-list');
+    const oldScan = list?.querySelector('#res-scan-host');
+    if (oldScan && typeof oldScan.__sfCleanup === 'function') {
+      try { oldScan.__sfCleanup(); } catch { }
+    }
     if (list) { list.innerHTML = listHTML(); makePictures(list); }
     root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && !query.trim(); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    if (list && ens === 'scan' && !query.trim()) {
+      const hostEl = list.querySelector('#res-scan-host');
+      if (hostEl) {
+        const files = typeof SCAN_FIX_FILES !== 'undefined' ? SCAN_FIX_FILES
+          : ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-ui.js'];
+        loadInOrder(files).then(() => {
+          if (!hostEl.isConnected || typeof mountScanFix !== 'function') return;
+          hostEl.innerHTML = '';
+          mountScanFix(hostEl, (window.S ? (S.resScan ||= {}) : {}), () => typeof save === 'function' && save());
+        }, () => {
+          if (hostEl.isConnected) hostEl.innerHTML = '<div class="empty">Scan &amp; Fix could not load. Reload the page and try again.</div>';
+        });
+      }
+      return;
+    }
     // The worksheets' question sets load only once the Worksheets tab or a search needs them, then the list redraws.
     const R = window.RES_WS;
     if (list && R && !R.ready() && (ens === 'worksheets' || query.trim())) {

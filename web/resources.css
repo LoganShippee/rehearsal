@@ -54,3 +54,17 @@
 .wsp-doc .res-per-4 .wsp-name span:last-child { width: 0.8in; }
 .res-fig { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; margin-top: 12pt; color: #000; }
 .res-fig svg { width: 100%; height: auto; max-height: 100%; }
+
+/* Scan & Fix sub-tab: full-width/full-height workspace with a compact tab strip. */
+.e-main:has(.res.res-is-scan) { display: flex; flex-direction: column; padding: 6px 10px 8px; overflow: hidden; }
+.e-wrap:has(.res.res-is-scan) { max-width: none; width: 100%; flex: 1; min-height: 0; gap: 0; }
+.card.res.res-is-scan { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 8px 8px; }
+.card.res.res-is-scan .card-head,
+.card.res.res-is-scan > .desc { display: none; }
+.card.res.res-is-scan .set-tabs { margin-bottom: 6px; flex: 0 0 auto; }
+.card.res.res-is-scan .res-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.card.res.res-is-scan .res-scan-host { flex: 1; min-height: 0; height: auto; }
+@media (max-width: 900px) {
+  .e-main:has(.res.res-is-scan) { overflow: auto; }
+  .card.res.res-is-scan .res-scan-host { min-height: 520px; }
+}

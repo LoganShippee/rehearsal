@@ -67,9 +67,9 @@
 .sf-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 5px 10px;
   background: transparent;
   border-bottom: 1px solid var(--sf-line);
   color: var(--sf-text);
@@ -78,12 +78,12 @@
 }
 
 .sf-title-in {
-  flex: 1 1 150px;
-  min-width: 120px;
-  max-width: 240px;
-  height: 30px;
+  flex: 0 1 155px;
+  min-width: 100px;
+  max-width: 185px;
+  height: 28px;
   padding: 0 9px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   border: 1px solid var(--sf-btn-line);
   border-radius: 9px;
@@ -92,10 +92,10 @@
 }
 
 .sf-inst-sel {
-  flex: 0 1 160px;
-  height: 30px;
+  flex: 0 1 135px;
+  height: 28px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: 12px;
   border: 1px solid var(--sf-btn-line);
   border-radius: 9px;
   background: var(--sf-btn-bg);
@@ -109,17 +109,17 @@
   border-radius: 9px;
   padding: 2px;
   gap: 2px;
-  height: 30px;
+  height: 28px;
   align-items: center;
 }
 
 .sf-seg button {
   border: none;
   background: transparent;
-  padding: 0 10px;
-  height: 24px;
+  padding: 0 8px;
+  height: 22px;
   border-radius: 7px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--sf-muted);
   white-space: nowrap;
@@ -136,13 +136,13 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 30px;
-  padding: 0 11px;
+  min-height: 28px;
+  padding: 0 9px;
   border-radius: 9px;
   border: 1px solid var(--sf-btn-line);
   background: var(--sf-btn-bg);
   color: var(--sf-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -182,8 +182,8 @@
 }
 
 .sf-btn.icon {
-  min-width: 32px;
-  padding: 0 8px;
+  min-width: 28px;
+  padding: 0 7px;
 }
 
 .sf-spacer {
@@ -197,7 +197,7 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 14px;
+  padding: 4px 10px;
   font-size: 12.5px;
   border-bottom: 1px solid var(--sf-line);
   flex: 0 0 auto;
@@ -575,7 +575,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 4px 10px;
+  min-height: 28px;
   font-size: 12px;
   font-weight: 600;
   border-bottom: 1px solid var(--sf-line);
@@ -619,6 +620,18 @@
   line-height: 0;
 }
 
+.sf-orig-stage-crop {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.sf-orig-crop-canvas {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
 .sf-orig-spotlight {
   position: absolute;
   pointer-events: none;
@@ -660,7 +673,7 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 7px 12px;
+  padding: 5px 10px;
   background: #fffbeb;
   border-bottom: 1px solid #fde68a;
   color: #78350f;
@@ -1068,18 +1081,54 @@
   color: #166534;
 }
 
-/* ---------- Notation toolbar ---------- */
+/* ---------- Notation toolbar (single compact contextual row) ---------- */
 .sf-editbar {
   position: relative;
   display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 4px 10px;
+  min-height: 36px;
   background: var(--sf-bg);
   border-bottom: 1px solid var(--sf-line);
   color: var(--sf-text);
   flex: 0 0 auto;
   z-index: 7;
+}
+
+.sf-edit-ctx {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sf-edit-ctx::-webkit-scrollbar {
+  display: none;
+}
+
+.sf-edit-ctx .sf-ebtn {
+  flex: 0 0 auto;
+}
+
+.sf-edit-util {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.sf-eb-div {
+  width: 1px;
+  height: 18px;
+  background: var(--sf-line);
+  margin: 0 2px;
+  flex: 0 0 auto;
 }
 
 .sf-edit-actions,
@@ -1106,7 +1155,7 @@
 .sf-edit-pop {
   position: absolute;
   inset-block-start: calc(100% + 3px);
-  inset-inline-start: 6px;
+  inset-inline: auto 6px;
   width: max-content;
   max-width: min(360px, calc(100% - 12px));
   max-height: min(52vh, 420px);
@@ -1117,6 +1166,7 @@
   border-radius: 10px;
   background: var(--sf-bg);
   box-shadow: 0 8px 24px #0003;
+  z-index: 20;
 }
 
 .sf-edit-pop[role="group"],
@@ -1129,6 +1179,7 @@
 
 .sf-edit-more .sf-edit-pop {
   inset-inline: auto 6px;
+  inset-block-start: calc(100% + 3px);
 }
 
 .sf-eb-grp + .sf-eb-grp {
@@ -1159,8 +1210,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 31px;
-  padding: 0 9px;
+  min-height: 27px;
+  padding: 0 7px;
   border-radius: 7px;
   border: 1px solid var(--sf-btn-line);
   background: var(--sf-btn-bg);
@@ -1168,6 +1219,20 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.sf-ebtn-nav {
+  min-width: 26px;
+  padding: 0 6px;
+}
+
+@media (pointer: coarse) {
+  .sf-ebtn {
+    min-height: 40px;
+  }
+  .sf-ebtn-nav {
+    min-width: 36px;
+  }
 }
 
 .sf-root .sf-ebtn:hover:not(:disabled) {
@@ -1219,8 +1284,8 @@
 }
 
 .sf-sel-lbl {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1275,10 +1340,12 @@
 
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
 @container sfroot (max-width: 899px) {
-  .sf-workspace[data-layout="split"] {
+  .sf-workspace[data-layout="split"],
+  .sf-workspace[data-layout="focus"] {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sf-workspace[data-layout="split"] .sf-orig-pane {
+  .sf-workspace[data-layout="split"] .sf-orig-pane,
+  .sf-workspace[data-layout="focus"] .sf-orig-pane {
     display: none;
   }
   .sf-btn-split {
@@ -1301,9 +1368,16 @@
   }
   .sf-editbar {
     padding-inline: 6px;
+    gap: 4px;
+  }
+  .sf-sel-lbl {
+    max-width: 112px;
   }
   .sf-ebtn {
     min-height: 40px;
+  }
+  .sf-ebtn-nav {
+    min-width: 36px;
   }
   .sf-mode-seg {
     grid-template-columns: 1fr;
@@ -2649,4 +2723,18 @@
     background: rgba(251, 191, 36, 0.18);
     box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28);
   }
+}
+
+/* Scan & Fix embedded inside Setup → Resources */
+.res-scan-host {
+  height: max(580px, calc(100vh - 240px));
+  min-height: 580px;
+  border: 1px solid var(--e-line, #e3e6ec);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.res-scan-host > .sf-root {
+  height: 100%;
 }
