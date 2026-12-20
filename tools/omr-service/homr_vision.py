@@ -19,6 +19,7 @@ if _SCRIPT_DIR not in sys.path:
 from homr_merge import (  # noqa: E402
     emit_page_ready,
     emit_progress,
+    extract_page_measure_boxes,
     merge_pages_with_maps,
     parse_scan_hints,
     parse_staff_boxes_file,
@@ -398,6 +399,7 @@ def main():
                         shutil.copyfile(img_path, p_dir / f"page_{p_cur}.png")
                     summary = summarize_page_xml(path)
                     staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
+                    measure_boxes = extract_page_measure_boxes(path, img_path, staff_boxes)
                     payload = {
                         "page": p_cur,
                         "totalPages": p_tot,
@@ -405,6 +407,7 @@ def main():
                         "partCount": summary["partCount"],
                         "parts": summary["parts"],
                         "staffBoxes": staff_boxes,
+                        "measureBoxes": measure_boxes,
                     }
                     (p_dir / f"page_{p_cur}.meta.json").write_text(
                         json.dumps(payload), encoding="utf-8"

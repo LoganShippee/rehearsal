@@ -11,7 +11,12 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import struct
 import xml.etree.ElementTree as ET
+
+
+_IMGPOS_RE = re.compile(r"imgpos:\s*(-?\d+),\s*(-?\d+)")
 
 
 VALID_SETUPS = ("auto", "choir-piano", "choir-acappella", "single-part", "piano-solo")
@@ -769,6 +774,89 @@ def parse_staff_boxes_file(txt_path):
             "y": round(max(0.0, yc - h / 2.0), 4),
             "w": round(min(1.0, max(0.0, w)), 4),
             "h": round(min(1.0, max(0.0, h)), 4),
+        })
+    return boxes
+
+
+def png_dimensions(path):
+    """Read (width, height) from a PNG file's IHDR header, or return None."""
+    try:
+        with open(path, "rb") as fp:
+            data = fp.read(24)
+    except OSError:
+        return None
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", data[16:24])
+    return (width, height)
+
+
+def extract_page_measure_boxes(xml_path, img_path, staff_boxes=None):
+    """Extract normalized per-measure bounding boxes from HOMR imgpos comments."""
+    dims = png_dimensions(img_path)
+    if not dims or dims[0] <= 0 or dims[1] <= 0:
+        return []
+    width, height = float(dims[0]), float(dims[1])
+
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+    root = ET.parse(xml_path, parser).getroot()
+
+    points_by_measure = {}
+    for part_el in root.findall("part"):
+        for mi, measure_el in enumerate(part_el.findall("measure")):
+            for node in measure_el.iter():
+                if node.tag is ET.Comment:
+                    match = _IMGPOS_RE.search(node.text or "")
+                    if match:
+                        x, y = int(match.group(1)), int(match.group(2))
+                        points_by_measure.setdefault(mi, []).append((x, y))
+
+    norm_staffs = []
+    if staff_boxes:
+        for sb in staff_boxes:
+            if not isinstance(sb, dict):
+                continue
+            try:
+                sy0 = float(sb["y"])
+                sy1 = sy0 + float(sb["h"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            norm_staffs.append((sy0, sy1))
+
+    boxes = []
+    for mi in sorted(points_by_measure.keys()):
+        pts = points_by_measure[mi]
+        if not pts:
+            continue
+        x_min = min(p[0] for p in pts) / width
+        x_max = max(p[0] for p in pts) / width
+        y_min = min(p[1] for p in pts) / height
+        y_max = max(p[1] for p in pts) / height
+
+        matching_staffs = [
+            (sy0, sy1)
+            for sy0, sy1 in norm_staffs
+            if sy1 >= y_min - 0.06 and sy0 <= y_max + 0.06
+        ]
+        if matching_staffs:
+            y_top = min(y_min, min(sy0 for sy0, _ in matching_staffs))
+            y_bot = max(y_max, max(sy1 for _, sy1 in matching_staffs))
+            y0 = max(0.0, y_top - 0.012)
+            y1 = min(1.0, y_bot + 0.012)
+        else:
+            y0 = max(0.0, y_min - 0.03)
+            y1 = min(1.0, y_max + 0.03)
+
+        x0 = max(0.0, x_min - 0.025)
+        x1 = min(1.0, x_max + 0.025)
+
+        boxes.append({
+            "measureIndex": mi,
+            "measureNumber": str(mi + 1),
+            "x": round(x0, 4),
+            "y": round(y0, 4),
+            "w": round(max(0.02, x1 - x0), 4),
+            "h": round(max(0.02, y1 - y0), 4),
         })
     return boxes
 

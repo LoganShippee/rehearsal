@@ -2814,6 +2814,64 @@ class OMRServiceTestSuite(unittest.TestCase):
             st_bad, _h_bad, _b_bad = http_request(base, "GET", bad_path)
             self.assertEqual(st_bad, 404, msg=f"expected 404 for {bad_path}")
 
+    # 23. Per-measure bounding boxes from HOMR imgpos XML comments + PNG dimensions
+    def test_23_measure_boxes_extraction(self) -> None:
+        import struct
+        import homr_merge
+
+        png_path = os.path.join(self.tmpdir.name, "page1.png")
+        ihdr = struct.pack(">II", 1000, 2000) + b"\x08\x02\x00\x00\x00"
+        png_bytes = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + b"\x00\x00\x00\x00"
+        with open(png_path, "wb") as fp:
+            fp.write(png_bytes)
+
+        self.assertEqual(homr_merge.png_dimensions(png_path), (1000, 2000))
+        self.assertIsNone(homr_merge.png_dimensions(os.path.join(self.tmpdir.name, "missing.png")))
+
+        xml_path = os.path.join(self.tmpdir.name, "page1.musicxml")
+        xml_content = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>'
+            '<part id="P1">'
+            '<measure number="1">'
+            '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+            '<note><!-- imgpos: 100, 300 --><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>'
+            '<note><!-- imgpos: 300, 320 --><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>'
+            '</measure>'
+            '<measure number="2">'
+            '<note><!-- imgpos: 500, 300 --><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>'
+            '</measure>'
+            '</part>'
+            '</score-partwise>'
+        )
+        with open(xml_path, "w", encoding="utf-8") as fp:
+            fp.write(xml_content)
+
+        staff_boxes = [
+            {"x": 0.05, "y": 0.10, "w": 0.90, "h": 0.08},
+            {"x": 0.05, "y": 0.21, "w": 0.90, "h": 0.08},
+            {"x": 0.05, "y": 0.60, "w": 0.90, "h": 0.08},
+        ]
+        boxes = homr_merge.extract_page_measure_boxes(xml_path, png_path, staff_boxes=staff_boxes)
+        self.assertEqual(len(boxes), 2)
+        self.assertEqual([b["measureIndex"] for b in boxes], [0, 1])
+        self.assertEqual([b["measureNumber"] for b in boxes], ["1", "2"])
+
+        for b in boxes:
+            for key in ("x", "y", "w", "h"):
+                self.assertGreaterEqual(b[key], 0.0)
+                self.assertLessEqual(b[key], 1.0)
+            # Expanded vertically to cover matching staves (y=0.10..0.29 +/- 0.012), ignoring y=0.60
+            self.assertAlmostEqual(b["y"], 0.088, places=4)
+            self.assertAlmostEqual(b["y"] + b["h"], 0.302, places=4)
+
+        self.assertLess(boxes[0]["x"], boxes[1]["x"])
+        self.assertAlmostEqual(boxes[0]["x"], 0.075, places=4)
+        self.assertAlmostEqual(boxes[0]["w"], 0.25, places=4)
+        self.assertAlmostEqual(boxes[1]["x"], 0.475, places=4)
+        self.assertAlmostEqual(boxes[1]["w"], 0.05, places=4)
+
 
 def main() -> int:
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRServiceTestSuite)

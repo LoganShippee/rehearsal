@@ -1788,6 +1788,7 @@
           <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
           <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>
           <button type="button" class="sf-ebtn" id="sf-meter-btn" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
+          <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Merge split bars or delete this bar">Bar ▾</button>
           <button type="button" class="sf-ebtn" id="sf-tempo-btn" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
           <button type="button" class="sf-ebtn" id="sf-key-btn" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
         </div>
@@ -1823,6 +1824,10 @@
         ev.stopPropagation();
         toggleMeterPopover(ev.currentTarget);
       });
+      bar.querySelector('#sf-bar-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        toggleBarPopover(ev.currentTarget);
+      });
       bar.querySelector('#sf-tempo-btn')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         toggleTempoPopover(ev.currentTarget);
@@ -1837,7 +1842,7 @@
       if (typeof rootEl?.__sfCloseBarPop === 'function') {
         rootEl.__sfCloseBarPop();
       }
-      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop').forEach(el => el.remove());
+      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-bar-pop').forEach(el => el.remove());
     }
 
     function bindBarPopoverLifecycle(rootEl, pop, anchorBtn) {
@@ -1893,6 +1898,92 @@
       rootEl.appendChild(pop);
       const closePop = bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
       bind(pop, closePop);
+    }
+
+    function applyDeleteMeasure(mi) {
+      if (typeof sfDeleteMeasure !== 'function' || !state.model) return;
+      const working = sfCloneModel(state.model);
+      const res = sfDeleteMeasure(working, mi);
+      if (!res?.ok) {
+        showToast(res?.reason || 'Could not delete this bar.');
+        return;
+      }
+      state.saveGate?.removeMeasure?.(mi);
+      const newLen = Math.max(1, ...(working.parts || []).map(p => (p.measures || []).length));
+      const nextActive = Math.max(0, Math.min(res.newActiveMeasure ?? mi, newLen - 1));
+      state.activeMeasure = nextActive;
+      if (state.copyRange) {
+        const s = Math.max(0, Math.min(state.copyRange.start ?? 0, newLen - 1));
+        const en = Math.max(s, Math.min(state.copyRange.end ?? s, newLen - 1));
+        const an = Math.max(0, Math.min(state.copyRange.anchor ?? s, newLen - 1));
+        state.copyRange = { partIndex: state.copyRange.partIndex || 0, anchor: an, start: s, end: en };
+      }
+      state.selectedNoteId = null;
+      state.selectedDirId = null;
+      state.selectedTieId = null;
+      commitModelChange(`Delete bar ${mi + 1}`, working, nextActive, null, false);
+      showToast(`Deleted bar ${mi + 1}. Undo with ⌘Z.`);
+    }
+
+    function applyMergeMeasures(firstMi) {
+      if (typeof sfMergeMeasures !== 'function' || !state.model) return;
+      const working = sfCloneModel(state.model);
+      const res = sfMergeMeasures(working, firstMi);
+      if (!res?.ok) {
+        showToast(res?.reason || 'Could not merge those bars.');
+        return;
+      }
+      state.saveGate?.mergeMeasure?.(firstMi);
+      const newLen = Math.max(1, ...(working.parts || []).map(p => (p.measures || []).length));
+      const nextActive = Math.max(0, Math.min(firstMi, newLen - 1));
+      state.activeMeasure = nextActive;
+      if (state.copyRange) {
+        const s = Math.max(0, Math.min(state.copyRange.start ?? 0, newLen - 1));
+        const en = Math.max(s, Math.min(state.copyRange.end ?? s, newLen - 1));
+        const an = Math.max(0, Math.min(state.copyRange.anchor ?? s, newLen - 1));
+        state.copyRange = { partIndex: state.copyRange.partIndex || 0, anchor: an, start: s, end: en };
+      }
+      state.selectedNoteId = null;
+      state.selectedDirId = null;
+      state.selectedTieId = null;
+      commitModelChange(`Merge bars ${firstMi + 1}–${firstMi + 2}`, working, nextActive, null, false);
+      showToast(`Merged bars ${firstMi + 1}–${firstMi + 2} into one bar.`);
+    }
+
+    function toggleBarPopover(anchorBtn) {
+      if (!state.model) return;
+      const rootEl = host.querySelector('.sf-root') || host;
+      const wasOpen = !!rootEl.querySelector('.sf-bar-pop');
+      closeBarPopovers(rootEl);
+      if (wasOpen) return;
+      const mi = state.activeMeasure || 0;
+      const totalMeasures = Math.max(0, ...(state.model.parts || []).map(p => (p.measures || []).length));
+      const pop = document.createElement('div');
+      pop.className = 'sf-meter-pop sf-bar-pop';
+      pop.innerHTML = `
+        <div class="sf-meter-head">Bar ${mi + 1} of ${totalMeasures}</div>
+        <button type="button" class="sf-ebtn" id="sf-bar-merge-prev" ${mi === 0 ? 'disabled' : ''}>Merge with previous bar</button>
+        <button type="button" class="sf-ebtn" id="sf-bar-merge-next" ${mi >= totalMeasures - 1 ? 'disabled' : ''}>Merge with next bar</button>
+        <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Delete this bar</button>
+      `;
+      const rRoot = rootEl.getBoundingClientRect();
+      const rBtn = anchorBtn.getBoundingClientRect();
+      pop.style.top = `${Math.max(8, rBtn.bottom - rRoot.top + 6)}px`;
+      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 256, rBtn.left - rRoot.left))}px`;
+      rootEl.appendChild(pop);
+      const closePop = bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
+      pop.querySelector('#sf-bar-merge-prev')?.addEventListener('click', () => {
+        closePop();
+        applyMergeMeasures(mi - 1);
+      });
+      pop.querySelector('#sf-bar-merge-next')?.addEventListener('click', () => {
+        closePop();
+        applyMergeMeasures(mi);
+      });
+      pop.querySelector('#sf-bar-delete')?.addEventListener('click', () => {
+        closePop();
+        applyDeleteMeasure(mi);
+      });
     }
 
     function toggleMeterPopover(anchorBtn) {
@@ -2477,6 +2568,7 @@
 
     function rebuildTapMapAndOverlays() {
       if (!state.osmd || !state.model) return;
+      state.measureBoxes = [];
       const osmdHost = host.querySelector('#sf-osmd');
       const ML = state.osmd.GraphicSheet?.MeasureList || [];
       const insts = state.osmd.Sheet?.Instruments || [];
@@ -2828,9 +2920,11 @@
             const stCls = entry.status === 'fixed' ? 'fixed' : entry.status === 'confirmed' ? 'confirmed' : 'pending';
             const stLbl = entry.status === 'fixed' ? 'Fixed ✓' : entry.status === 'confirmed' ? 'Confirmed ✓' : 'Needs check';
             const msLabel = ms ? (ms.label || `Set m. ${mi + 1} to ${ms.beats}/${ms.beatType}${ms.thisBarOnly ? ' (1 bar)' : ''}`) : '';
+            const splitFinding = findings.find(f => f && typeof f.splitMergeWith === 'number');
             return `<div class="sf-drawer-row ${mi === state.activeMeasure ? 'cur' : ''}" data-sf-dfm="${mi}">
               <span><b>m. ${mi + 1}</b> — ${hEsc(reason)}${hints.map(h => `<div class="sf-flag-hint">${hEsc(h)}</div>`).join('')}</span>
               <span class="sf-banner-acts">
+                ${splitFinding ? `<button type="button" class="sf-btn primary" data-sf-mergebars="${splitFinding.splitMergeWith}">Merge into 1 bar</button>` : ''}
                 ${ms ? `<button type="button" class="sf-btn primary" data-sf-setmeter="${mi}" data-beats="${ms.beats}" data-btype="${ms.beatType}" data-baronly="${ms.thisBarOnly ? '1' : '0'}">${hEsc(msLabel)}</button>` : ''}
                 <span class="sf-drawer-status ${stCls}">${stLbl}</span>
                 ${entry.status === 'confirmed' ? `<button type="button" class="sf-btn" data-sf-recheck="${mi}">Re-check</button>` : ''}
@@ -2881,6 +2975,13 @@
       });
       drawer.querySelectorAll('[data-sf-dtab]').forEach((b) => {
         b.addEventListener('click', () => { state.drawerTab = b.dataset.sfDtab; renderDrawer(); });
+      });
+      drawer.querySelectorAll('[data-sf-mergebars]').forEach((b) => {
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          applyMergeMeasures(Number(b.dataset.sfMergebars));
+          renderDrawer();
+        });
       });
       drawer.querySelectorAll('[data-sf-setmeter]').forEach((b) => {
         b.addEventListener('click', (ev) => {
@@ -3144,6 +3245,10 @@
         const reasons = (activeFlag.findings || []).map(f => `<li>${hEsc(f.message || f.rule || f.code)}</li>`).join('');
         const hasDurMismatch = (activeFlag.findings || []).some(f => (f.rule === 'duration_mismatch' || f.code === 'duration_mismatch'));
         const tenorFinding = (activeFlag.findings || []).find(f => (f.rule === 'tenor_octave_clef' || f.code === 'tenor_octave_clef'));
+        const splitFinding = (activeFlag.findings || []).find(f => f && typeof f.splitMergeWith === 'number');
+        const splitMergeBtnHtml = splitFinding
+          ? `<button type="button" class="sf-btn primary" data-sf-mergebars="${splitFinding.splitMergeWith}" title="Combine these two split bars into one measure (undoable with ⌘Z)">Merge into 1 bar</button>`
+          : '';
         const suggestions = (hasDurMismatch && typeof sfSuggestRhythmFixes === 'function')
           ? sfSuggestRhythmFixes(state.model, state.flagReport)
               .filter(s => s.measureIndex === state.activeMeasure)
@@ -3195,6 +3300,7 @@
             ${aiNoteHtml}
           </div>
           <div class="sf-banner-acts">
+            ${splitMergeBtnHtml}
             ${fixBtns}
             ${tenorBtnHtml}
             ${aiPatchBtnsHtml}
@@ -3228,6 +3334,11 @@
           }
         }
 
+        strip.querySelectorAll('[data-sf-mergebars]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            applyMergeMeasures(Number(btn.dataset.sfMergebars));
+          });
+        });
         strip.querySelectorAll('[data-sf-autofix]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const s = suggestions[Number(btn.dataset.sfAutofix)];

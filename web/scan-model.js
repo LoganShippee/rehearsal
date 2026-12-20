@@ -6474,9 +6474,535 @@ function sfExtractMeasureBoxes(xmlString) {
   return boxes;
 }
 
+function _sfEnsureAttributesSlot(m, partIndex, measureIndex) {
+  if (!m.entries) m.entries = [];
+  const existingIdx = m.entries.findIndex(e => e && e.isAttributesSlot);
+  if (existingIdx >= 0) return existingIdx;
+  m.entries.unshift({
+    id: '',
+    kind: 'other',
+    partIndex: partIndex ?? 0,
+    measureIndex: measureIndex ?? 0,
+    tag: 'attributes',
+    isAttributesSlot: true,
+    rawXml: '',
+    tempoBpm: 0,
+    onsetQ: 0
+  });
+  return 0;
+}
+
+function _sfRenumberMeasures(part) {
+  let num = 1;
+  for (let mi = 0; mi < (part.measures || []).length; mi++) {
+    const mm = part.measures[mi];
+    if (mm.implicit && mm.number === '0') {
+      mm.number = '0';
+    } else {
+      mm.number = String(num++);
+    }
+    if (mm.attrs) mm.attrs.number = mm.number;
+  }
+}
+
+function _sfClassifyBarline(rawXml) {
+  const raw = String(rawXml || '');
+  const locMatch = raw.match(/\blocation=["'](left|right|middle)["']/i);
+  const loc = locMatch ? locMatch[1].toLowerCase() : 'right';
+  const hasFwd = /<repeat\b[^>]*direction=["']forward["']/i.test(raw);
+  const hasBack = /<repeat\b[^>]*direction=["']backward["']/i.test(raw);
+  const isLeft = loc === 'left' || (hasFwd && loc !== 'right' && loc !== 'middle');
+  const isRight = !isLeft && (loc === 'right' || hasBack);
+  return { loc, hasFwd, hasBack, isLeft, isRight };
+}
+
+function _sfUpdateRepeatBarlineEntries(m) {
+  if (!m) return;
+  if (!Array.isArray(m.entries)) m.entries = [];
+  m.repeats = Object.assign({ fwd: false, back: 0, ending: null, endClose: false }, m.repeats);
+
+  const leftEndings = [];
+  const rightEndings = [];
+  let leftBarStyle = '';
+  let rightBarStyle = '';
+  const kept = [];
+
+  for (const e of m.entries) {
+    if (e && e.kind === 'other' && e.tag === 'barline') {
+      const raw = String(e.rawXml || '');
+      const info = _sfClassifyBarline(raw);
+      if (info.isLeft || info.isRight) {
+        const endings = raw.match(/<ending\b[^>]*\/>|<ending\b[^>]*>[\s\S]*?<\/ending>/gi) || [];
+        const bsMatch = raw.match(/<bar-style\b[^>]*>[\s\S]*?<\/bar-style>/i);
+        if (info.isLeft) {
+          for (const endXml of endings) leftEndings.push(endXml);
+          if (!info.hasFwd && bsMatch && !leftBarStyle) leftBarStyle = bsMatch[0];
+        } else {
+          for (const endXml of endings) rightEndings.push(endXml);
+          if (!info.hasBack && bsMatch && !rightBarStyle) rightBarStyle = bsMatch[0];
+        }
+        continue;
+      }
+    }
+    kept.push(e);
+  }
+
+  let leftXml = '';
+  if (m.repeats.fwd) {
+    leftXml = '<barline location="left"><bar-style>heavy-light</bar-style>' +
+      leftEndings.join('') +
+      '<repeat direction="forward"/></barline>';
+  } else if (leftEndings.length || leftBarStyle) {
+    leftXml = '<barline location="left">' + leftBarStyle + leftEndings.join('') + '</barline>';
+  }
+
+  const backCount = Number(m.repeats.back) || 0;
+  let rightXml = '';
+  if (backCount >= 2) {
+    const timesAttr = backCount > 2 ? ` times="${Math.round(backCount)}"` : '';
+    rightXml = '<barline location="right"><bar-style>light-heavy</bar-style>' +
+      rightEndings.join('') +
+      `<repeat direction="backward"${timesAttr}/></barline>`;
+  } else if (rightEndings.length || rightBarStyle) {
+    rightXml = '<barline location="right">' + rightBarStyle + rightEndings.join('') + '</barline>';
+  }
+
+  if (leftXml) {
+    const attrIdx = kept.findIndex(e => e && e.isAttributesSlot);
+    kept.splice(attrIdx >= 0 ? attrIdx + 1 : 0, 0, {
+      id: '',
+      kind: 'other',
+      partIndex: m.partIndex ?? 0,
+      measureIndex: m.index ?? 0,
+      tag: 'barline',
+      rawXml: leftXml,
+      tempoBpm: 0,
+      onsetQ: 0
+    });
+  }
+  if (rightXml) {
+    kept.push({
+      id: '',
+      kind: 'other',
+      partIndex: m.partIndex ?? 0,
+      measureIndex: m.index ?? 0,
+      tag: 'barline',
+      rawXml: rightXml,
+      tempoBpm: 0,
+      onsetQ: 0
+    });
+  }
+  m.entries = kept;
+}
+
+function sfSyncMeasureBarlines(m) {
+  return _sfUpdateRepeatBarlineEntries(m);
+}
+
+function sfDeleteMeasure(model, measureIndex) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) {
+    return { ok: false, reason: 'No score loaded' };
+  }
+  let maxMeasures = 0;
+  for (const p of model.parts) {
+    if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
+  }
+  if (maxMeasures <= 1) {
+    return { ok: false, reason: 'Cannot delete the only measure' };
+  }
+  if (!Number.isInteger(measureIndex) || measureIndex < 0 || measureIndex >= maxMeasures) {
+    return { ok: false, reason: 'Invalid measure index' };
+  }
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const part = model.parts[pi];
+    const measures = part.measures || [];
+    if (measureIndex >= measures.length) continue;
+    const m = measures[measureIndex];
+    const prev = measureIndex - 1 >= 0 ? measures[measureIndex - 1] : null;
+    const next = measureIndex + 1 < measures.length ? measures[measureIndex + 1] : null;
+    const nb = next || prev;
+
+    if (nb) {
+      let transferred = false;
+      if (measureIndex === 0) {
+        nb.hasDivisionsAttr = true;
+        nb.hasKeyAttr = true;
+        nb.hasTimeAttr = true;
+        nb.hasClefAttr = true;
+        if (m.stavesAttr && !nb.stavesAttr) nb.stavesAttr = m.stavesAttr;
+        if (m.transposeAttr && !nb.transposeAttr) nb.transposeAttr = Object.assign({}, m.transposeAttr);
+        if (m.extraAttributesXml && !nb.extraAttributesXml) nb.extraAttributesXml = m.extraAttributesXml;
+        if (!nb.divisions && m.divisions) nb.divisions = m.divisions;
+        if (!nb.key && m.key) nb.key = Object.assign({}, m.key);
+        if (!nb.time && m.time) nb.time = Object.assign({}, m.time);
+        if ((!nb.clefs || !nb.clefs.length) && m.clefs && m.clefs.length) {
+          nb.clefs = m.clefs.map(c => Object.assign({}, c));
+        }
+        transferred = true;
+      } else if (next) {
+        if (m.hasDivisionsAttr && !next.hasDivisionsAttr) { next.hasDivisionsAttr = true; transferred = true; }
+        if (m.hasKeyAttr && !next.hasKeyAttr) { next.hasKeyAttr = true; transferred = true; }
+        if (m.hasTimeAttr && !next.hasTimeAttr) { next.hasTimeAttr = true; transferred = true; }
+        if (m.hasClefAttr && !next.hasClefAttr) { next.hasClefAttr = true; transferred = true; }
+        if (m.stavesAttr && !next.stavesAttr) { next.stavesAttr = m.stavesAttr; transferred = true; }
+        if (m.transposeAttr && !next.transposeAttr) { next.transposeAttr = Object.assign({}, m.transposeAttr); transferred = true; }
+      }
+      if (transferred) {
+        _sfEnsureAttributesSlot(nb, pi, measureIndex);
+      }
+    }
+
+    if (m.repeats && m.repeats.fwd && next && !(next.repeats && next.repeats.fwd)) {
+      next.repeats = Object.assign({ fwd: false, back: 0, ending: null, endClose: false }, next.repeats);
+      next.repeats.fwd = true;
+      _sfUpdateRepeatBarlineEntries(next);
+    }
+    if (m.repeats && m.repeats.back && prev && !(prev.repeats && prev.repeats.back)) {
+      prev.repeats = Object.assign({ fwd: false, back: 0, ending: null, endClose: false }, prev.repeats);
+      prev.repeats.back = m.repeats.back;
+      _sfUpdateRepeatBarlineEntries(prev);
+    }
+
+    measures.splice(measureIndex, 1);
+    _sfRenumberMeasures(part);
+  }
+
+  sfReindexModelParts(model);
+  let newLen = 0;
+  for (const p of model.parts) {
+    if (p.measures && p.measures.length > newLen) newLen = p.measures.length;
+  }
+  return { ok: true, deletedIndex: measureIndex, newActiveMeasure: Math.min(measureIndex, Math.max(0, newLen - 1)) };
+}
+
+function sfMergeMeasures(model, firstMeasureIndex) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) {
+    return { ok: false, reason: 'No score loaded' };
+  }
+  let maxMeasures = 0;
+  for (const p of model.parts) {
+    if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
+  }
+  if (!Number.isInteger(firstMeasureIndex) || firstMeasureIndex < 0 || firstMeasureIndex + 1 >= maxMeasures) {
+    return { ok: false, reason: 'No adjacent measure to merge' };
+  }
+
+  const isNonRest = e => e && e.kind === 'note' && !e.isRest;
+  const isWholeRestEntry = e => e && (e.kind === 'rest' || e.isRest) &&
+    !!(e.measureRest || e.isWholeMeasureRest || (e.type === 'whole' && !e.dots));
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const part = model.parts[pi];
+    const measures = part.measures || [];
+    const mA = measures[firstMeasureIndex];
+    const mB = measures[firstMeasureIndex + 1];
+    if (!mA || !mB) continue;
+
+    const divA = Math.max(1, Math.round(mA.divisions || 1));
+    const divB = Math.max(1, Math.round(mB.divisions || 1));
+    const commonDiv = sfLcm(divA, divB);
+    const scaleA = commonDiv / divA;
+    const scaleB = commonDiv / divB;
+
+    const scaleEntries = (list, scale) => {
+      if (scale === 1) return;
+      for (const e of list || []) {
+        if (!e) continue;
+        if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward') {
+          e.durationDivs = Math.round((e.durationDivs || 0) * scale);
+        }
+      }
+    };
+    scaleEntries(mA.entries, scaleA);
+    scaleEntries(mB.entries, scaleB);
+    mA.divisions = commonDiv;
+    if (scaleA !== 1) mA.hasDivisionsAttr = true;
+
+    const beats = (mA.time && mA.time.beats) || 4;
+    const bt = (mA.time && mA.time.beatType) || 4;
+    const expectedQ = beats * 4 / bt;
+    const expectedDivs = Math.max(1, Math.round(expectedQ * commonDiv));
+
+    const leftFwd = !!(mA.repeats && mA.repeats.fwd);
+    const rightBack = (mB.repeats && mB.repeats.back) || 0;
+    const rightEnding = (mB.repeats && mB.repeats.ending) || null;
+    const rightEndClose = !!(mB.repeats && mB.repeats.endClose);
+
+    // Keep mA's attributes slot, left barlines, and non-barline directions/prints/sounds
+    const attrSlots = [];
+    const keptLeftBars = [];
+    const keptRightBars = [];
+    const dirEntries = [];
+    const seenRaw = new Set();
+
+    for (const e of mA.entries || []) {
+      if (!e) continue;
+      if (e.isAttributesSlot) {
+        if (!attrSlots.length) attrSlots.push(e);
+        continue;
+      }
+      if (e.kind === 'other' && e.tag === 'barline') {
+        const info = _sfClassifyBarline(e.rawXml);
+        if (info.isLeft) keptLeftBars.push(e);
+        continue;
+      }
+      if (e.kind === 'other') {
+        dirEntries.push(e);
+        if (e.rawXml) seenRaw.add(e.rawXml);
+      }
+    }
+
+    // From mB: drop redundant attributes slot and left barlines; keep right barlines and non-duplicate directions/prints
+    for (const e of mB.entries || []) {
+      if (!e || e.isAttributesSlot) continue;
+      if (e.kind === 'other' && e.tag === 'barline') {
+        const info = _sfClassifyBarline(e.rawXml);
+        if (info.isRight) keptRightBars.push(e);
+        continue;
+      }
+      if (e.kind === 'other') {
+        if (e.rawXml && seenRaw.has(e.rawXml)) continue;
+        dirEntries.push(e);
+        if (e.rawXml) seenRaw.add(e.rawXml);
+      }
+    }
+
+    const playableA = (mA.entries || []).filter(e => e && (e.kind === 'note' || e.kind === 'rest'));
+    const playableB = (mB.entries || []).filter(e => e && (e.kind === 'note' || e.kind === 'rest'));
+    let maxStaffInAB = 1;
+    for (const e of playableA.concat(playableB)) {
+      const st = e.staff || 1;
+      if (st > maxStaffInAB) maxStaffInAB = st;
+    }
+    const numStaves = Math.max(part.staves || 1, mA.stavesAttr || 1, maxStaffInAB, 1);
+
+    const streams = [];
+    for (let s = 1; s <= numStaves; s++) {
+      const aStaff = playableA.filter(e => (e.staff || 1) === s);
+      const bStaff = playableB.filter(e => (e.staff || 1) === s);
+      const hasAnyNote = aStaff.some(isNonRest) || bStaff.some(isNonRest);
+
+      if (!hasAnyNote) {
+        const wr = sfMakeEntry({
+          kind: 'rest',
+          partIndex: pi,
+          measureIndex: firstMeasureIndex,
+          voice: s === 2 ? '5' : '1',
+          staff: s,
+          isRest: true,
+          measureRest: true,
+          type: 'whole',
+          dots: 0,
+          durationDivs: expectedDivs,
+          durationQ: expectedQ,
+          onsetQ: 0
+        });
+        wr.isWholeMeasureRest = true;
+        streams.push([wr]);
+        continue;
+      }
+
+      const voiceOrder = [];
+      for (const e of aStaff.concat(bStaff)) {
+        const v = e.voice || '1';
+        if (!voiceOrder.includes(v)) voiceOrder.push(v);
+      }
+
+      for (const v of voiceOrder) {
+        const aV = aStaff.filter(e => (e.voice || '1') === v);
+        const bV = bStaff.filter(e => (e.voice || '1') === v);
+        const sumDivs = list => list.reduce((acc, item) => acc + ((item.isGrace || item.isChord) ? 0 : (item.durationDivs || 0)), 0);
+
+        let combined;
+        if (aV.length === 1 && isWholeRestEntry(aV[0]) && bV.some(isNonRest) && sumDivs(bV) >= expectedDivs - 1) {
+          combined = bV.slice();
+        } else if (bV.length === 1 && isWholeRestEntry(bV[0]) && aV.some(isNonRest) && sumDivs(aV) >= expectedDivs - 1) {
+          combined = aV.slice();
+        } else {
+          combined = aV.concat(bV);
+          if (combined.length > 1 && combined.every(isWholeRestEntry)) {
+            const wr = sfMakeEntry({
+              kind: 'rest',
+              partIndex: pi,
+              measureIndex: firstMeasureIndex,
+              voice: v,
+              staff: s,
+              isRest: true,
+              measureRest: true,
+              type: 'whole',
+              dots: 0,
+              durationDivs: expectedDivs,
+              durationQ: expectedQ,
+              onsetQ: 0
+            });
+            wr.isWholeMeasureRest = true;
+            combined = [wr];
+          }
+        }
+        if (combined.length) streams.push(combined);
+      }
+    }
+
+    const rebuilt = [];
+    for (const slot of attrSlots) rebuilt.push(slot);
+    if (!attrSlots.length && (mA.hasDivisionsAttr || mA.hasKeyAttr || mA.hasTimeAttr || mA.hasClefAttr || mA.stavesAttr || mA.transposeAttr)) {
+      rebuilt.push({
+        id: '',
+        kind: 'other',
+        partIndex: pi,
+        measureIndex: firstMeasureIndex,
+        tag: 'attributes',
+        isAttributesSlot: true,
+        rawXml: '',
+        tempoBpm: 0,
+        onsetQ: 0
+      });
+    }
+    for (const lb of keptLeftBars) rebuilt.push(lb);
+    for (const de of dirEntries) rebuilt.push(de);
+
+    let prevStreamEndDivs = 0;
+    for (let si = 0; si < streams.length; si++) {
+      if (si > 0 && prevStreamEndDivs > 0) {
+        rebuilt.push({
+          id: '',
+          kind: 'backup',
+          partIndex: pi,
+          measureIndex: firstMeasureIndex,
+          durationDivs: prevStreamEndDivs,
+          targetDivs: 0,
+          durationQ: prevStreamEndDivs / commonDiv,
+          onsetQ: 0
+        });
+      }
+      const stream = streams[si];
+      let streamDivs = 0;
+      for (const item of stream) {
+        rebuilt.push(item);
+        if (!item.isGrace && !item.isChord) streamDivs += (item.durationDivs || 0);
+      }
+      prevStreamEndDivs = streamDivs;
+    }
+    for (const rb of keptRightBars) rebuilt.push(rb);
+
+    mA.repeats = { fwd: leftFwd, back: rightBack, ending: rightEnding, endClose: rightEndClose };
+    mA.entries = rebuilt;
+    _sfUpdateRepeatBarlineEntries(mA);
+    sfRecalcMeasureOnsets(mA);
+
+    measures.splice(firstMeasureIndex + 1, 1);
+    _sfRenumberMeasures(part);
+  }
+
+  sfReindexModelParts(model);
+  return { ok: true, mergedIndex: firstMeasureIndex };
+}
+
+function sfDetectSplitMeasures(model) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return [];
+  let maxMeasures = 0;
+  for (const p of model.parts) {
+    if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
+  }
+  const results = [];
+  const isWholeRestEntry = e => e && (e.kind === 'rest' || e.isRest) &&
+    !!(e.measureRest || e.isWholeMeasureRest || (e.type === 'whole' && !e.dots));
+
+  const staffStats = (m, staff, expectedQ) => {
+    const voiceSums = {};
+    let hasNotes = false;
+    let hasWholeRest = false;
+    for (const e of (m && m.entries) || []) {
+      if (!e || (e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+      if ((e.staff || 1) !== staff) continue;
+      if (e.kind === 'note' && !e.isRest) hasNotes = true;
+      if (isWholeRestEntry(e)) hasWholeRest = true;
+      const v = e.voice || '1';
+      voiceSums[v] = (voiceSums[v] || 0) + (e.durationQ || 0);
+    }
+    let sumQ = 0;
+    const keys = Object.keys(voiceSums);
+    for (const k of keys) {
+      if (voiceSums[k] > sumQ) sumQ = voiceSums[k];
+    }
+    if (!hasNotes && hasWholeRest) {
+      sumQ = expectedQ;
+    }
+    return { sumQ, hasNotes, hasEntries: keys.length > 0 };
+  };
+
+  let mi = 0;
+  while (mi + 1 < maxMeasures) {
+    const refA = model.parts[0].measures && model.parts[0].measures[mi];
+    const refB = model.parts[0].measures && model.parts[0].measures[mi + 1];
+    if (!refA || !refB || !refA.time || !refB.time) { mi++; continue; }
+    const beats = refA.time.beats;
+    const beatType = refA.time.beatType;
+    if (!beats || !beatType || refB.time.beats !== beats || refB.time.beatType !== beatType) {
+      mi++;
+      continue;
+    }
+    const expectedQ = beats * 4 / beatType;
+
+    let foundMatch = false;
+    let disqualified = false;
+
+    for (let pi = 0; pi < model.parts.length; pi++) {
+      const part = model.parts[pi];
+      const mA = part.measures && part.measures[mi];
+      const mB = part.measures && part.measures[mi + 1];
+      if (!mA || !mB) continue;
+
+      const staves = new Set();
+      for (const e of (mA.entries || []).concat(mB.entries || [])) {
+        if (e && (e.kind === 'note' || e.kind === 'rest')) staves.add(e.staff || 1);
+      }
+
+      for (const s of staves) {
+        const a = staffStats(mA, s, expectedQ);
+        const b = staffStats(mB, s, expectedQ);
+        if (a.hasNotes && b.hasNotes && a.sumQ + b.sumQ > expectedQ + 0.05) {
+          disqualified = true;
+          break;
+        }
+        if ((a.hasNotes || b.hasNotes) &&
+            a.sumQ > 0 && a.sumQ < expectedQ - 0.05 &&
+            b.sumQ > 0 && b.sumQ < expectedQ - 0.05 &&
+            Math.abs(a.sumQ + b.sumQ - expectedQ) <= 0.05) {
+          foundMatch = true;
+        }
+      }
+      if (disqualified) break;
+    }
+
+    if (foundMatch && !disqualified) {
+      const numA = String(refA.number || (mi + 1));
+      const numB = String(refB.number || (mi + 2));
+      results.push({
+        firstMeasureIndex: mi,
+        secondMeasureIndex: mi + 1,
+        measureNumbers: [numA, numB],
+        beats,
+        beatType,
+        label: 'Bars ' + numA + '–' + numB + ' look like one ' + beats + '/' + beatType + ' bar split in two'
+      });
+      mi += 2;
+    } else {
+      mi += 1;
+    }
+  }
+
+  return results;
+}
+
 if (typeof window !== 'undefined') {
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
   window.sfClearAllLyrics = sfClearAllLyrics;
+  window.sfDeleteMeasure = sfDeleteMeasure;
+  window.sfMergeMeasures = sfMergeMeasures;
+  window.sfDetectSplitMeasures = sfDetectSplitMeasures;
+  window.sfSyncMeasureBarlines = sfSyncMeasureBarlines;
 }

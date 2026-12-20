@@ -108,7 +108,8 @@ const SF_FLAG_WEIGHTS = {
   cross_part_rhythm_mismatch: 0.25,
   cross_part_lyric_mismatch: 0.20,
   multi_run_measure_count: 0.45,
-  multi_run_disagreement: 0.30
+  multi_run_disagreement: 0.30,
+  split_measure: 0.45
 };
 
 // ---------- Choir Voice Ranges & Modular Choir Rules
@@ -1051,6 +1052,54 @@ function sfAnalyzeFlags(model, opts) {
     };
   });
 
+  if (typeof sfDetectSplitMeasures === 'function') {
+    const splits = sfDetectSplitMeasures(model) || [];
+    for (const sp of splits) {
+      const iA = sp.firstMeasureIndex;
+      const iB = sp.secondMeasureIndex;
+      const mA = measuresOut[iA];
+      const mB = measuresOut[iB];
+      if (!mB) continue;
+      let attached = false;
+      for (const f of mB.findings || []) {
+        if (f && f.rule === 'duration_mismatch') {
+          f.splitMergeWith = iA;
+          f.suggestion = 'Merge with previous bar — ' + sp.label + '.';
+          attached = true;
+        }
+      }
+      const aHasDur = !!(mA && (mA.findings || []).some(f => f && f.rule === 'duration_mismatch'));
+      if (!attached && !aHasDur) {
+        const wasFlagged = mB.flagged;
+        const w = SF_FLAG_WEIGHTS.split_measure || 0.45;
+        mB.findings.push({
+          rule: 'split_measure',
+          severity: 'high',
+          weight: w,
+          partIndex: 0,
+          voice: '1',
+          noteId: null,
+          splitMergeWith: iA,
+          message: sp.label + '.',
+          suggestion: 'Merge with previous bar to combine them.'
+        });
+        mB.flagged = true;
+        mB.level = 'high';
+        const oldPenalty = mB.findings.slice(0, -1).reduce((acc, f) => acc + (f.weight || 0.25), 0);
+        mB.confidence = Math.max(0, Math.round((1 - Math.min(1, oldPenalty + w)) * 100) / 100);
+        if (!wasFlagged) flaggedCount++;
+      } else if (!attached && aHasDur && mA) {
+        for (const f of mA.findings || []) {
+          if (f && f.rule === 'duration_mismatch') {
+            f.splitMergeWith = iA;
+            f.suggestion = 'Merge with next bar — ' + sp.label + '.';
+          }
+        }
+      }
+    }
+    confSum = measuresOut.reduce((acc, m) => acc + m.confidence, 0);
+  }
+
   const overallConfidence = measuresOut.length
     ? Math.round((confSum / measuresOut.length) * 100) / 100
     : 1;
@@ -1165,9 +1214,52 @@ class SfSaveGate {
     return this.getMeasureState(measureIndex);
   }
 
+  removeMeasure(measureIndex) {
+    if (!Number.isInteger(measureIndex) || measureIndex < 0) return;
+    const next = new Map();
+    const keys = [...this._records.keys()].sort((a, b) => a - b);
+    for (const k of keys) {
+      if (k === measureIndex) continue;
+      const rec = this._records.get(k);
+      if (k > measureIndex) {
+        rec.measureIndex = k - 1;
+        rec.measureNumber = String(k);
+        next.set(k - 1, rec);
+      } else {
+        next.set(k, rec);
+      }
+    }
+    this._records = next;
+  }
+
+  mergeMeasure(firstIndex) {
+    if (!Number.isInteger(firstIndex) || firstIndex < 0) return;
+    const dropIndex = firstIndex + 1;
+    const next = new Map();
+    const keys = [...this._records.keys()].sort((a, b) => a - b);
+    for (const k of keys) {
+      if (k === dropIndex) continue;
+      const rec = this._records.get(k);
+      if (k > dropIndex) {
+        rec.measureIndex = k - 1;
+        rec.measureNumber = String(k);
+        next.set(k - 1, rec);
+      } else {
+        next.set(k, rec);
+      }
+    }
+    this._records = next;
+  }
+
   syncFlags(newFlagReport, editedMeasureIndex) {
     const list = (newFlagReport && newFlagReport.measures) || [];
     const now = new Date().toISOString();
+
+    if (list.length > 0) {
+      for (const k of [...this._records.keys()]) {
+        if (k >= list.length) this._records.delete(k);
+      }
+    }
 
     for (const m of list) {
       const mi = m.measureIndex;

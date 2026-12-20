@@ -78,6 +78,7 @@ const requiredGlobals = [
   'sfFilterScoreByMode', 'sfGetHeaderTexts', 'sfRemoveHeaderText', 'sfClearHeaderCredits',
   'sfExtractMeasureBoxes',
   'sfGetEffectiveTimeSig', 'sfSetMeasureTimeSig', 'sfRemoveMeasureTimeSig', 'sfSuggestTimeSigChanges', 'sfAutoInferTimeSigChanges',
+  'sfDeleteMeasure', 'sfMergeMeasures', 'sfDetectSplitMeasures', 'sfSyncMeasureBarlines',
   'sfGetMeasureTempo', 'sfSetMeasureTempo', 'sfRemoveMeasureTempo',
   'sfGetEffectiveKeySig', 'sfSetMeasureKeySig', 'sfRemoveMeasureKeySig',
   'sfCloneModel', 'SfHistory', 'sfBuildTapMap',
@@ -3579,6 +3580,288 @@ check('SfSaveGate.syncFlags preserves confirmed teacher_check and keeps saveable
 gateTcPersist.recheckMeasure(0);
 check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   gateTcPersist.getMeasureState(0).status === 'pending' && gateTcPersist.canSave() === false);
+
+// ---- Step 1: Delete measure, Merge split measures, Split-bar detection ----
+{
+  const makeBasic3BarXml = () => `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staves>2</staves>
+        <clef number="1"><sign>G</sign><line>2</line></clef>
+        <clef number="2"><sign>F</sign><line>4</line></clef>
+        <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>
+      </attributes>
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>8</duration></backup>
+      <note><rest measure="yes"/><duration>8</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>8</duration></backup>
+      <note><rest measure="yes"/><duration>8</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>8</duration></backup>
+      <note><rest measure="yes"/><duration>8</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward" times="3"/></barline>
+    </measure>
+  </part>
+</score-partwise>`;
+
+  // Delete middle bar
+  const mMid = sfParseMusicXml(makeBasic3BarXml());
+  const delMid = sfDeleteMeasure(mMid, 1);
+  check('sfDeleteMeasure middle bar ok', delMid.ok === true && delMid.newActiveMeasure === 1);
+  check('sfDeleteMeasure middle bar count & renumber',
+    mMid.parts[0].measures.length === 2 &&
+    mMid.parts[0].measures[0].number === '1' &&
+    mMid.parts[0].measures[1].number === '2');
+
+  // Delete bar 0 transfers divisions/key/time/clef/stavesAttr/transposeAttr and fwd repeat
+  const mFirst = sfParseMusicXml(makeBasic3BarXml());
+  const delFirst = sfDeleteMeasure(mFirst, 0);
+  check('sfDeleteMeasure bar 0 ok', delFirst.ok === true && delFirst.newActiveMeasure === 0);
+  const newBar0 = mFirst.parts[0].measures[0];
+  check('sfDeleteMeasure bar 0 transfers attrs & slot',
+    newBar0.hasDivisionsAttr === true &&
+    newBar0.hasKeyAttr === true &&
+    newBar0.hasTimeAttr === true &&
+    newBar0.hasClefAttr === true &&
+    newBar0.stavesAttr === 2 &&
+    newBar0.transposeAttr && newBar0.transposeAttr.chromatic === -2 &&
+    newBar0.entries[0].isAttributesSlot === true);
+  check('sfDeleteMeasure bar 0 transfers fwd repeat', newBar0.repeats.fwd === true);
+  const xmlAfterDel0 = sfExportMusicXml(mFirst);
+  const reparsedDel0 = sfParseMusicXml(xmlAfterDel0);
+  check('sfDeleteMeasure bar 0 exported XML re-parses validly',
+    reparsedDel0.parts[0].measures.length === 2 &&
+    reparsedDel0.parts[0].measures[0].key.fifths === -2 &&
+    reparsedDel0.parts[0].measures[0].stavesAttr === 2 &&
+    reparsedDel0.parts[0].measures[0].repeats.fwd === true);
+
+  // Delete last bar transfers backward repeat (times=3) to previous bar
+  const mLast = sfParseMusicXml(makeBasic3BarXml());
+  const delLast = sfDeleteMeasure(mLast, 2);
+  check('sfDeleteMeasure last bar ok', delLast.ok === true && delLast.newActiveMeasure === 1);
+  const newLast = mLast.parts[0].measures[1];
+  check('sfDeleteMeasure last bar preserves backward repeat times=3',
+    newLast.repeats.back === 3 &&
+    newLast.entries.some(e => e.tag === 'barline' && /times="3"/.test(e.rawXml)));
+
+  // Refuse deleting only measure & invalid index
+  const mOne = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><rest measure="yes"/><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  const delOne = sfDeleteMeasure(mOne, 0);
+  check('sfDeleteMeasure refuses 1-bar score', delOne.ok === false && /only measure/i.test(delOne.reason));
+  check('sfDeleteMeasure refuses out-of-bounds index', sfDeleteMeasure(mMid, 99).ok === false);
+
+  // Preserve pickup measure number='0'
+  const mPickup = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="1">
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  sfDeleteMeasure(mPickup, 1);
+  check('sfDeleteMeasure preserves pickup 0 and renumbers rest',
+    mPickup.parts[0].measures[0].number === '0' &&
+    mPickup.parts[0].measures[1].number === '1');
+
+  // sfSyncMeasureBarlines preserves <ending> XML and writes times="N"
+  const mEnd = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <barline location="left"><ending number="1" type="start"/></barline>
+      <note><rest measure="yes"/><duration>4</duration><type>whole</type></note>
+      <barline location="right"><ending number="1" type="stop"/></barline>
+    </measure>
+  </part>
+</score-partwise>`);
+  mEnd.parts[0].measures[0].repeats.fwd = true;
+  mEnd.parts[0].measures[0].repeats.back = 3;
+  sfSyncMeasureBarlines(mEnd.parts[0].measures[0]);
+  const endBars = mEnd.parts[0].measures[0].entries.filter(e => e.tag === 'barline').map(e => e.rawXml).join('\n');
+  check('sfSyncMeasureBarlines preserves ending XML and writes times=3',
+    /ending number="1" type="start"/.test(endBars) &&
+    /ending number="1" type="stop"/.test(endBars) &&
+    /direction="forward"/.test(endBars) &&
+    /direction="backward" times="3"/.test(endBars));
+
+  // Logan's exact screenshot: 6/8, 3 parts / 4 staves (Voice 1, Voice 2, Piano)
+  // Bar 1: |: quarter (in piano bass) :|  +  Bar 2: |: eighth + dotted quarter :|
+  // Bar 3: normal full 6/8 bar
+  const loganXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Voice 1</part-name></score-part>
+    <score-part id="P2"><part-name>Voice 2</part-name></score-part>
+    <score-part id="P3"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>1</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice><type>whole</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="2">
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice><type>whole</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>1</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice><type>whole</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="2">
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice><type>whole</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+  </part>
+  <part id="P3">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>1</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>2</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="2">
+      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>eighth</type><staff>2</staff></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>3</duration><voice>5</voice><type>quarter</type><dot/><staff>2</staff></note>
+      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>half</type><dot/><staff>1</staff></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>6</duration><voice>5</voice><type>half</type><dot/><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+  const mLogan = sfParseMusicXml(loganXml);
+  const splits = sfDetectSplitMeasures(mLogan);
+  check('sfDetectSplitMeasures detects Logan split 6/8 pair',
+    splits.length === 1 &&
+    splits[0].firstMeasureIndex === 0 &&
+    splits[0].secondMeasureIndex === 1 &&
+    splits[0].beats === 6 &&
+    splits[0].beatType === 8);
+
+  const preFlags = sfAnalyzeFlags(mLogan);
+  const bar2Dur = (preFlags.measures[1].findings || []).find(f => f.rule === 'duration_mismatch');
+  check('sfAnalyzeFlags attaches splitMergeWith on duration_mismatch',
+    !!bar2Dur && bar2Dur.splitMergeWith === 0 && /Merge with previous bar/i.test(bar2Dur.suggestion || ''));
+
+  const mergeRes = sfMergeMeasures(mLogan, 0);
+  check('sfMergeMeasures ok', mergeRes.ok === true && mergeRes.mergedIndex === 0);
+  check('sfMergeMeasures collapses bar count & renumbers',
+    mLogan.parts[0].measures.length === 2 &&
+    mLogan.parts[1].measures.length === 2 &&
+    mLogan.parts[2].measures.length === 2 &&
+    mLogan.parts[0].measures[0].number === '1' &&
+    mLogan.parts[0].measures[1].number === '2');
+
+  const v1Playable = mLogan.parts[0].measures[0].entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+  const v2Playable = mLogan.parts[1].measures[0].entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+  const pnoTreble = mLogan.parts[2].measures[0].entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && e.staff === 1);
+  const pnoBass = mLogan.parts[2].measures[0].entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && e.staff === 2);
+  check('sfMergeMeasures collapses empty/rest voices and piano treble to 1 whole rest',
+    v1Playable.length === 1 && v1Playable[0].isRest && v1Playable[0].measureRest && v1Playable[0].isWholeMeasureRest &&
+    v2Playable.length === 1 && v2Playable[0].isRest && v2Playable[0].measureRest && v2Playable[0].isWholeMeasureRest &&
+    pnoTreble.length === 1 && pnoTreble[0].isRest && pnoTreble[0].measureRest && pnoTreble[0].isWholeMeasureRest);
+  check('sfMergeMeasures concatenates piano bass quarter + eighth + dotted quarter = 6/8',
+    pnoBass.length === 3 &&
+    approx(pnoBass[0].onsetQ, 0) && approx(pnoBass[0].durationQ, 1) &&
+    approx(pnoBass[1].onsetQ, 1) && approx(pnoBass[1].durationQ, 0.5) &&
+    approx(pnoBass[2].onsetQ, 1.5) && approx(pnoBass[2].durationQ, 1.5));
+
+  const pnoBars = mLogan.parts[2].measures[0].entries.filter(e => e.tag === 'barline');
+  check('sfMergeMeasures preserves left fwd and right back repeats with no mid-bar barline',
+    mLogan.parts[2].measures[0].repeats.fwd === true &&
+    mLogan.parts[2].measures[0].repeats.back === 2 &&
+    pnoBars.length === 2 &&
+    /direction="forward"/.test(pnoBars[0].rawXml) &&
+    /direction="backward"/.test(pnoBars[1].rawXml));
+
+  const postFlags = sfAnalyzeFlags(mLogan);
+  const postDurFlags = (postFlags.measures[0].findings || []).filter(f => f.rule === 'duration_mismatch');
+  check('sfMergeMeasures yields 0 duration flags on merged 6/8 bar', postDurFlags.length === 0);
+  check('sfDetectSplitMeasures returns empty after merge', sfDetectSplitMeasures(mLogan).length === 0);
+
+  // SfSaveGate.removeMeasure, mergeMeasure, syncFlags pruning
+  const gateShift = new SfSaveGate({
+    measures: [
+      { measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] },
+      { measureIndex: 1, measureNumber: '2', flagged: true, confidence: 0.5, level: 'high', findings: [{ rule: 'duration_mismatch', message: 'm2' }] },
+      { measureIndex: 2, measureNumber: '3', flagged: true, confidence: 0.5, level: 'high', findings: [{ rule: 'teacher_check', message: 'keep me' }] },
+      { measureIndex: 3, measureNumber: '4', flagged: false, confidence: 1, level: 'clean', findings: [] }
+    ]
+  });
+  gateShift.removeMeasure(1);
+  check('SfSaveGate.removeMeasure deletes index and shifts higher records down',
+    gateShift.getMeasureState(1).measureIndex === 1 &&
+    gateShift.getMeasureState(1).measureNumber === '2' &&
+    gateShift.getMeasureState(1).findings.some(f => f.message === 'keep me') &&
+    gateShift.getMeasureState(3) === null);
+
+  gateShift.mergeMeasure(0);
+  check('SfSaveGate.mergeMeasure drops firstIndex+1 and shifts higher records down',
+    gateShift.getMeasureState(0) !== null &&
+    gateShift.getMeasureState(1).measureIndex === 1 &&
+    gateShift.getMeasureState(1).measureNumber === '2' &&
+    gateShift.getMeasureState(2) === null);
+
+  // syncFlags prunes stale trailing keys beyond report length
+  gateShift.syncFlags({
+    measures: [
+      { measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] }
+    ]
+  }, 0);
+  check('SfSaveGate.syncFlags prunes stale trailing indices',
+    gateShift.getMeasureState(0) !== null &&
+    gateShift.getMeasureState(1) === null);
+}
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
