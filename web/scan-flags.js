@@ -102,6 +102,7 @@ const SF_FLAG_WEIGHTS = {
   lyric_broken_hyphen: 0.25,
   lyric_unknown_word: 0.18,
   voice_crossing: 0.30,
+  silent_lower_staff: 0.40,
   cross_part_measure_count: 0.40,
   cross_part_signature_mismatch: 0.35,
   cross_part_rhythm_mismatch: 0.25,
@@ -645,6 +646,46 @@ function sfIsKeyboardPart(part, instKey) {
   return false;
 }
 
+// A keyboard lower staff that plays for a while and then vanishes for a long
+// run almost always means the scanner dropped that staff (common when the
+// printed system changes shape), not that the left hand stopped for bars.
+// Flag the run so the teacher compares it with the original in Split view.
+function sfRuleSilentLowerStaff(part, pi, instKey, addFinding) {
+  if (!sfIsKeyboardPart(part, instKey)) return;
+  const measures = part.measures || [];
+  if (!measures.length) return;
+  const hasTwoStaves = (part.staves || 1) >= 2 ||
+    measures.some(m => (m.entries || []).some(e => (e.staff || 1) === 2));
+  if (!hasTwoStaves) return;
+  const present = measures.map(m =>
+    (m.entries || []).some(e => e.kind === 'note' && !e.isRest && !e.isGrace && (e.staff || 1) === 2));
+  const firstPresent = present.indexOf(true);
+  if (firstPresent < 0) return;
+  let runStart = -1;
+  const emitRun = endIdx => {
+    if (runStart < 0 || endIdx - runStart + 1 < 4) return;
+    const m0 = measures[runStart];
+    const firstNote = (m0.entries || []).find(e => e.kind === 'note' && !e.isRest && !e.isGrace);
+    const label = endIdx === runStart
+      ? `measure ${m0.number}`
+      : `measures ${m0.number}–${measures[endIdx].number}`;
+    addFinding(runStart, {
+      rule: 'silent_lower_staff',
+      severity: 'high',
+      weight: SF_FLAG_WEIGHTS.silent_lower_staff,
+      partIndex: pi,
+      voice: firstNote ? (firstNote.voice || '1') : '1',
+      noteId: firstNote ? firstNote.id : null,
+      message: `${part.name || 'Keyboard'} lower staff has no notes in ${label} — the scan may have missed a whole staff. Compare with the original in Split view.`
+    });
+  };
+  for (let mi = firstPresent + 1; mi <= measures.length; mi++) {
+    const silent = mi < measures.length && !present[mi];
+    if (silent && runStart < 0) runStart = mi;
+    else if (!silent && runStart >= 0) { emitRun(mi - 1); runStart = -1; }
+  }
+}
+
 function sfClefFallbackRange(measure, staff) {
   const clefs = (measure && measure.clefs) || [];
   const clef = clefs.find(c => c.number === staff) || clefs[0] || { sign: 'G', line: 2, octaveChange: 0 };
@@ -736,6 +777,9 @@ function sfAnalyzeFlags(model, opts) {
     }
     if (choirKey && isRuleEnabled('voice_crossing')) {
       sfRuleVoiceCrossing(part, pi, choirKey, addFinding);
+    }
+    if (isRuleEnabled('silent_lower_staff')) {
+      sfRuleSilentLowerStaff(part, pi, instKey, addFinding);
     }
 
     // Precompute pitched non-chord note counts for Rule 4 (rhythm_density_anomaly)

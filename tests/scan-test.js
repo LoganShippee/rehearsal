@@ -2787,9 +2787,9 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
       ${tupNote('E', 4, 4, tm32)}${tupNote('F', 4, 4, tm32)}${tupNote('G', 4, 4, tm32)}
       <note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
     </measure>
-    <!-- Plain eighths that overfill 2/4: the first three are really a triplet -->
+    <!-- Plain beamed eighths that overfill 2/4: the first three are really a triplet -->
     <measure number="8">
-      ${tupNote('E', 4, 6, '')}${tupNote('F', 4, 6, '')}${tupNote('G', 4, 6, '')}
+      ${tupNote('E', 4, 6, '<beam number="1">begin</beam>')}${tupNote('F', 4, 6, '<beam number="1">continue</beam>')}${tupNote('G', 4, 6, '<beam number="1">end</beam>')}
       <note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
     </measure>
     <!-- Ambiguous short bar: three plain quarters in 4/4 - untouched -->
@@ -2798,6 +2798,15 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
       <note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
       <note><pitch><step>D</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
       <note><pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <!-- Mixed run: rest + plain beamed pair + beamed pair that is really a duplet (6/8) -->
+    <measure number="10">
+      <attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest/><duration>6</duration><voice>1</voice><type>eighth</type></note>
+      ${tupNote('D', 5, 6, '<beam number="1">begin</beam>')}
+      ${tupNote('A', 4, 6, '<beam number="1">end</beam>')}
+      ${tupNote('C', 5, 6, '<beam number="1">begin</beam>')}
+      ${tupNote('G', 4, 6, '<beam number="1">end</beam>')}
     </measure>
   </part>
 </score-partwise>`;
@@ -2831,11 +2840,63 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   const ambiguous = anchorsOf(tms[4], 1);
   check('sfAutoFixTuplets leaves an ambiguous short bar untouched and records autoRepairs',
     ambiguous.every(n => !n.timeModification && approx(n.durationQ, 1, 1e-9)) &&
-    tupModel.autoFixedTuplets === 4 &&
+    tupModel.autoFixedTuplets === 5 &&
     tupModel.autoRepairs.some(r => r.kind === 'tuplet'));
+
+  const mixed = anchorsOf(tms[5], 1);
+  const mixedRest = tms[5].entries.find(e => e.kind === 'rest');
+  check('sfAutoFixTuplets converts only the second beamed pair of a mixed run to a duplet',
+    mixed.length === 4 && mixedRest && approx(mixedRest.durationQ, 0.5, 1e-9) &&
+    mixed.slice(0, 2).every(n => !n.timeModification && approx(n.durationQ, 0.5, 1e-9)) &&
+    mixed.slice(2).every(n => n.timeModification && n.timeModification.actualNotes === 2 &&
+      n.timeModification.normalNotes === 3 && approx(n.durationQ, 0.75, 1e-9)));
 
   check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
     sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
+}
+
+// =========================================================================
+// 25c. Silent Lower Staff Flag (sfRuleSilentLowerStaff)
+// =========================================================================
+{
+  const buildXml = bassThroughout => {
+    const voiceSteps = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+    const voiceMeasures = Array.from({ length: 8 }, (_, mi) =>
+      `<measure number="${mi + 1}">${[0, 1, 2, 3].map(k =>
+        `<note><pitch><step>${voiceSteps[(mi + k) % 7]}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>`).join('')}</measure>`).join('');
+    const pianoMeasures = Array.from({ length: 8 }, (_, mi) => {
+      const treble = [0, 1, 2, 3].map(k =>
+        `<note><pitch><step>${voiceSteps[(mi + k + 2) % 7]}</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>`).join('');
+      const hasBass = bassThroughout || mi < 2;
+      const bass = hasBass
+        ? [0, 1, 2, 3].map(k =>
+          `<note><pitch><step>${voiceSteps[(mi + k) % 7]}</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>`).join('')
+        : '<note><rest/><duration>4</duration><voice>5</voice><type>whole</type><staff>2</staff></note>';
+      const attrs = mi === 0
+        ? '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
+        : '';
+      return `<measure number="${mi + 1}">${attrs}${treble}<backup><duration>4</duration></backup>${bass}</measure>`;
+    }).join('');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">${voiceMeasures}</part>
+  <part id="P2">${pianoMeasures}</part>
+</score-partwise>`;
+  };
+  const allFindings = res => (res.measures || []).flatMap(mz => mz.findings || []);
+
+  const missingRes = sfAnalyzeFlags(sfParseMusicXml(buildXml(false)));
+  check('silent_lower_staff flags a piano lower staff silent from measure 3 to 8',
+    missingRes.measures[2].findings.some(f => f.rule === 'silent_lower_staff' && f.partIndex === 1 &&
+      /measures 3–8/.test(f.message)));
+
+  const presentRes = sfAnalyzeFlags(sfParseMusicXml(buildXml(true)));
+  check('silent_lower_staff does not fire when the lower staff plays throughout',
+    !allFindings(presentRes).some(f => f.rule === 'silent_lower_staff'));
 }
 
 // =========================================================================

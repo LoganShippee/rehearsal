@@ -6034,6 +6034,20 @@ function sfAutoFixTuplets(model) {
               for (let i = 0; i < n; i += 3) groups.push([i, i + 2]);
               addOpt(seg.items.map(() => ({ ...TRIPLET })), groups);
             }
+            // Mixed tilings (plain segments only): cover the segment with
+            // plain singles, duplet pairs and triplet triples in any
+            // combination (a printed bar often mixes plain pairs with one
+            // duplet pair in a single run). Already-marked tuplet runs are
+            // relabelled whole-segment only, never partially.
+            if (n <= 8 && cur.every(t => t === null)) {
+              const rec = (pos, assign, groups) => {
+                if (pos === n) { addOpt(assign.slice(), groups.slice()); return; }
+                rec(pos + 1, [...assign, null], groups);
+                if (pos + 1 < n) rec(pos + 2, [...assign, { ...DUPLET }, { ...DUPLET }], [...groups, [pos, pos + 1]]);
+                if (pos + 2 < n) rec(pos + 3, [...assign, { ...TRIPLET }, { ...TRIPLET }, { ...TRIPLET }], [...groups, [pos, pos + 2]]);
+              };
+              rec(0, [], []);
+            }
           }
           seg.options = opts;
           seg.current = cur;
@@ -6044,7 +6058,28 @@ function sfAutoFixTuplets(model) {
         if (combos > 4096) continue;
 
         // Search for a relabelling that fills the bar exactly, preferring
-        // the fewest changed segments, then the fewest changed notes.
+        // the fewest changed segments, then the fewest changed notes, then
+        // groups that start on a beat, then groups matching a printed beam
+        // group (the scanner kept the beams even when it lost the "2").
+        const beatQ = (bt === 8 && beats % 3 === 0) ? 1.5 : 4 / bt;
+        const segStart = [];
+        segments.reduce((acc, seg) => { segStart.push(acc); return acc + seg.items.length; }, 0);
+        const beamGroups = [];
+        {
+          const openBeam = {};
+          anchors.forEach((x, gi) => {
+            for (const t of String(x.anchor.extraXml || '').matchAll(/<beam number="(\d+)">(begin|continue|end)<\/beam>/g)) {
+              if (t[2] === 'begin') openBeam[t[1]] = gi;
+              else if (t[2] === 'end' && openBeam[t[1]] != null) {
+                beamGroups.push([openBeam[t[1]], gi]);
+                delete openBeam[t[1]];
+              }
+            }
+          });
+        }
+        const sigDiffers = (tm, cur) => (tm && cur)
+          ? (tm.actualNotes !== cur.actualNotes || tm.normalNotes !== cur.normalNotes)
+          : tm !== cur;
         let best = null;
         const choice = new Array(segments.length).fill(0);
         const search = idx => {
@@ -6052,23 +6087,45 @@ function sfAutoFixTuplets(model) {
             let total = 0;
             let changedSegs = 0;
             let changedNotes = 0;
+            let offBeat = 0;
+            let beamHit = 0;
+            let invalid = false;
+            let onset = 0;
+            const onsets = [];
             segments.forEach((seg, si) => {
               const opt = seg.options[choice[si]];
               if (choice[si] !== 0) changedSegs++;
               seg.items.forEach((x, ai) => {
+                onsets.push(onset);
                 const tm = opt.assign[ai];
-                const cur = seg.current[ai];
-                const sigDiff = (tm && cur)
-                  ? (tm.actualNotes !== cur.actualNotes || tm.normalNotes !== cur.normalNotes)
-                  : tm !== cur;
-                if (sigDiff) changedNotes++;
-                if (x.plainQ != null) total += x.plainQ * (tm ? tm.normalNotes / tm.actualNotes : 1);
-                else total += x.anchor.durationQ || 0;
+                if (sigDiffers(tm, seg.current[ai])) changedNotes++;
+                const dq = x.plainQ != null
+                  ? x.plainQ * (tm ? tm.normalNotes / tm.actualNotes : 1)
+                  : (x.anchor.durationQ || 0);
+                total += dq;
+                onset += dq;
               });
+              for (const gr of opt.groups || []) {
+                let groupChanged = false;
+                for (let ai = gr[0]; ai <= gr[1]; ai++) {
+                  if (sigDiffers(opt.assign[ai], seg.current[ai])) groupChanged = true;
+                }
+                if (!groupChanged) continue;
+                const gOnset = onsets[segStart[si] + gr[0]];
+                if (Math.abs(gOnset / beatQ - Math.round(gOnset / beatQ)) > 0.001) offBeat++;
+                const beamMatched = beamGroups.some(bg => bg[0] === segStart[si] + gr[0] && bg[1] === segStart[si] + gr[1]);
+                if (beamMatched) beamHit++;
+                // A brand-new tuplet group in a plain run needs printed
+                // evidence: it must match a beam group exactly. Without
+                // this, any short bar (e.g. a missing note) could be
+                // "explained" by inventing a duplet somewhere.
+                if (!beamMatched && seg.current.every(t => t === null)) invalid = true;
+              }
             });
-            if (!changedSegs || Math.abs(total - expectedQ) >= 0.001) return;
-            const score = changedSegs * 100 + changedNotes;
-            if (!best || score < best.score) best = { score, choice: choice.slice(), changedSegs };
+            if (!changedSegs || invalid || Math.abs(total - expectedQ) >= 0.001) return;
+            const rank = [changedSegs, changedNotes, offBeat, -beamHit];
+            const better = !best || rank.some((v, i) => v !== best.rank[i] && rank.slice(0, i).every((u, j) => u === best.rank[j]) && v < best.rank[i]);
+            if (better) best = { rank, choice: choice.slice(), changedSegs };
             return;
           }
           for (let oi = 0; oi < segments[idx].options.length; oi++) {
