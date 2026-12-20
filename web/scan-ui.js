@@ -1810,15 +1810,17 @@
       } else {
         canvas.hidden = true;
         img.hidden = false;
+        // Refresh the handler every call: assigning only on src change would
+        // leave a stale superseded() closure in place on same-src poll ticks.
+        img.onerror = () => {
+          if (superseded()) return;
+          if (state.liveImageFailedKey !== `${state.jobId}:${viewPage}`) {
+            state.liveImageFailedKey = `${state.jobId}:${viewPage}`;
+            const fallback = state.fileObjectUrl || (state.jobId && client ? client.originalUrl(state.jobId) : '');
+            if (fallback && img.getAttribute('src') !== fallback) img.src = fallback;
+          }
+        };
         if (img.getAttribute('src') !== imgUrl) {
-          img.onerror = () => {
-            if (superseded()) return;
-            if (state.liveImageFailedKey !== `${state.jobId}:${viewPage}`) {
-              state.liveImageFailedKey = `${state.jobId}:${viewPage}`;
-              const fallback = state.fileObjectUrl || (state.jobId && client ? client.originalUrl(state.jobId) : '');
-              if (fallback && img.getAttribute('src') !== fallback) img.src = fallback;
-            }
-          };
           img.src = imgUrl;
         }
         state.liveCropCacheKey = renderKey;
