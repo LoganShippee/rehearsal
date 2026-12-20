@@ -12,23 +12,51 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-import homr.main as homr
-
-
 POSITION = re.compile(r"imgpos: (-?\d+), (-?\d+)")
 WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*([.,!?;:]?)")
 MARKINGS = {"P", "J", "mf", "mt", "mp", "cresc", "S", "T", "B", "ALTO", "TENOR", "BASS", "SOPRANO"}
+RIGHTS_NOTICE = re.compile(
+    r"[©℗]|\bcopyright\b\W*\d{4}|\ball rights reserved\b|"
+    r"\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b",
+    re.IGNORECASE,
+)
 
 
 def note_key(note):
     return tuple(note.findtext(field) for field in ("pitch/step", "pitch/alter", "pitch/octave", "voice", "staff"))
 
 
-def locate_notes(page, parts, offsets, staffs):
+def accompaniment_parts(score):
+    """HOMR calls any two-staff part Piano, including paired choral staves."""
+    parts = score.findall("part")
+    if len(parts) < 2:
+        return set()
+    sounds = {
+        part.get("id"): part.findtext("score-instrument/instrument-sound", "")
+        for part in score.findall("part-list/score-part")
+    }
+    bass = parts[-1]
+    bass_id = bass.get("id")
+    if sounds.get(bass_id) != "keyboard.piano" or not any(
+        sounds.get(part.get("id")) == "voice" for part in parts[:-1]
+    ):
+        return set()
+    # Repeated simultaneous pitches in the lower staff corroborate a piano
+    # accompaniment. Two staves or a piano label alone don't establish it.
+    bass_chord_measures = sum(
+        any(note.findtext("staff") == "2" for note in measure.findall("note[chord]"))
+        for measure in bass.findall("measure")
+    )
+    return {bass_id} if bass_chord_measures >= 3 else set()
+
+
+def locate_notes(page, parts, offsets, staffs, excluded_parts):
     for part_index, part in enumerate(page.findall("part")[:len(parts)]):
         measures = part.findall("measure")
         targets = parts[part_index][offsets[part_index]:offsets[part_index] + len(measures)]
         offsets[part_index] += len(measures)
+        if part_index in excluded_parts:
+            continue
         for source, target in zip(measures, targets):
             source_notes = source.findall("note[pitch]")
             target_notes = target.findall("note[pitch]")
@@ -47,11 +75,32 @@ def locate_notes(page, parts, offsets, staffs):
                         break
 
 
+def lyric_lines(lines, staffs):
+    last_staff = max(staffs, key=lambda staff: staff["y"])
+    footer_region = last_staff["y"] + 1.2 * last_staff["height"]
+    candidates = []
+    footer_start = float("inf")
+    for line in lines:
+        tokens = line["tokens"]
+        if not tokens:
+            continue
+        baseline = median(token["box"][1] + token["box"][3] / 2 for token in tokens)
+        notice = RIGHTS_NOTICE.search(line["text"])
+        below_music = baseline > footer_region
+        if notice or (below_music and re.search(r"\bcopyright\b", line["text"], re.IGNORECASE)):
+            if below_music:
+                footer_start = min(footer_start, baseline)
+            continue
+        candidates.append((baseline, line))
+    return [line for baseline, line in candidates if baseline < footer_start]
+
+
 def lyric_hits(ocr, staffs):
     width, height = ocr["width"], ocr["height"]
     scale = width / 2500
     slopes = []
-    for line in ocr["lines"]:
+    lines = lyric_lines(ocr["lines"], staffs)
+    for line in lines:
         boxes = [token["box"] for token in line["tokens"] if token["box"][2] > 5 * scale]
         if len(boxes) >= 4:
             first, last = boxes[0], boxes[-1]
@@ -60,7 +109,7 @@ def lyric_hits(ocr, staffs):
                 slopes.append((last[1] + last[3] / 2 - first[1] - first[3] / 2) / dx)
     slope = max(-0.035, min(0.035, median(slopes))) if slopes else 0
 
-    for line in ocr["lines"]:
+    for line in lines:
         punctuation = WORD.findall(line["text"])
         for index, token in enumerate(line["tokens"]):
             word = token["text"]
@@ -92,7 +141,10 @@ def lyric_hits(ocr, staffs):
 
 def add_lyrics(score_path, pages):
     score = ET.parse(score_path)
-    parts = [part.findall("measure") for part in score.findall("part")]
+    score_parts = score.findall("part")
+    parts = [part.findall("measure") for part in score_parts]
+    accompaniment = accompaniment_parts(score)
+    excluded_parts = {index for index, part in enumerate(score_parts) if part.get("id") in accompaniment}
     offsets = [0] * len(parts)
     attached = 0
     for image, page in pages:
@@ -113,7 +165,7 @@ def add_lyrics(score_path, pages):
             for index, part in enumerate(page.findall("part")[:len(parts)]):
                 offsets[index] += len(part.findall("measure"))
             continue
-        locate_notes(page, parts, offsets, staffs)
+        locate_notes(page, parts, offsets, staffs, excluded_parts)
         lyric_hits(ocr, staffs)
         for staff in staffs:
             lanes = []
@@ -138,6 +190,8 @@ def add_lyrics(score_path, pages):
 
 
 def main():
+    import homr.main as homr
+
     parser = argparse.ArgumentParser()
     # Match the service's existing OMR_ENGINE_CMD interface.
     for flag in ("-batch", "-transcribe", "-export", "-swap"):

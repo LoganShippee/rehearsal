@@ -13,11 +13,90 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "omr-bench"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "omr-service"))
 
 import grade as omr_bench  # noqa: E402
+from homr_vision import add_lyrics, accompaniment_parts  # noqa: E402
+
+
+class HOMRLyricTestSuite(unittest.TestCase):
+    def test_only_vocal_lyrics_attach_above_accompaniment_and_footer(self):
+        def note(x, y, staff=1, chord=False):
+            return (
+                "<note>" + ("<chord/>" if chord else "") +
+                f"<pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                f"<voice>1</voice><staff>{staff}</staff><!-- imgpos: {x}, {y} --></note>"
+            )
+
+        def part(part_id, measures):
+            return ET.fromstring(
+                f'<part id="{part_id}">' +
+                "".join(f'<measure number="{i}">{notes}</measure>' for i, notes in enumerate(measures, 1)) +
+                "</part>", ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)),
+            )
+
+        def text_line(y, first, second):
+            return {
+                "text": f"{first} {second}",
+                "tokens": [
+                    {"text": word, "box": [x - 20, y - 8, 40, 16], "hyphen": False}
+                    for x, word in [(400, first), (550, second)]
+                ],
+            }
+
+        vocal = part("P1", [note(400, 650) + note(550, 650)])
+        piano = part("P2", [note(400, 800, 2) + note(550, 800, 2) + note(550, 800, 2, chord=True)] * 3)
+        score = ET.fromstring(
+            '<score-partwise><part-list>'
+            '<score-part id="P1"><score-instrument><instrument-sound>voice</instrument-sound></score-instrument></score-part>'
+            '<score-part id="P2"><score-instrument><instrument-sound>keyboard.piano</instrument-sound></score-instrument></score-part>'
+            '</part-list></score-partwise>'
+        )
+        score.extend([vocal, piano])
+        original_notes = [(n.findtext("pitch/step"), n.findtext("staff")) for n in score.findall(".//note")]
+        self.assertEqual(accompaniment_parts(score), {"P2"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "page.png"
+            xml = image.with_suffix(".musicxml")
+            ET.ElementTree(score).write(xml)
+            image.with_suffix(".txt").write_text("0 .15 .65 .70 .040\n1 .15 .73 .70 .040\n2 .15 .80 .70 .040\n")
+            image.with_suffix(".ocr.json").write_text(json.dumps({
+                "width": 1000, "height": 1000,
+                "lines": [text_line(680, "Sing", "on"), text_line(835, "Publisher", "Imprint"),
+                          text_line(857, "Copyright", "2026"), text_line(880, "Printed", "locally")],
+            }))
+            add_lyrics(xml, [(image, ET.ElementTree(score))])
+            result = ET.parse(xml)
+            lyrics = [item.text for item in result.findall(".//lyric/text")]
+            self.assertEqual(lyrics, ["Sing", "on"])
+            self.assertEqual(
+                [(n.findtext("pitch/step"), n.findtext("staff")) for n in result.findall(".//note")],
+                original_notes,
+            )
+
+            # On an unaccompanied page the footer can still be within lyric
+            # matching distance of the lowest vocal part.
+            score.remove(piano)
+            ET.ElementTree(score).write(xml)
+            image.with_suffix(".txt").write_text("0 .15 .65 .70 .040\n")
+            image.with_suffix(".ocr.json").write_text(json.dumps({
+                "width": 1000, "height": 1000,
+                "lines": [text_line(680, "Sing", "on"), text_line(710, "Copyright", "2026"),
+                          text_line(740, "Printed", "locally")],
+            }))
+            add_lyrics(xml, [(image, ET.ElementTree(score))])
+            self.assertEqual([item.text for item in ET.parse(xml).findall(".//lyric/text")], ["Sing", "on"])
+
+            # HOMR assigns "keyboard.piano" to a paired vocal score too.
+            score.remove(vocal)
+            score.append(piano)
+            self.assertEqual(accompaniment_parts(score), set())
 
 
 class OMRBenchTestSuite(unittest.TestCase):
@@ -174,7 +253,7 @@ class OMRBenchTestSuite(unittest.TestCase):
 
 
 def main() -> int:
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRBenchTestSuite)
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     runner = unittest.TextTestRunner(verbosity=2)
     res = runner.run(suite)
     return 0 if res.wasSuccessful() else 1
