@@ -711,7 +711,8 @@ function sfRecalcMeasureOnsets(measure) {
   measure.tempos = tempos;
 }
 
-function sfParseMusicXml(xmlString) {
+function sfParseMusicXml(xmlString, opts) {
+  const hints = opts && opts.hints ? opts.hints : null;
   const root = sfParseXml(xmlString);
   if (root.tag === 'score-timewise') {
     throw new Error('timewise MusicXML is not supported — re-export as partwise MusicXML');
@@ -1087,17 +1088,17 @@ function sfParseMusicXml(xmlString) {
   };
   sfNormalizeMusicalMarkings(model);
   sfMergeSplitParts(model);
-  sfStabilizeKeySignatures(model);
+  sfStabilizeKeySignatures(model, hints);
   sfAlignPartSignatures(model);
   sfDedupeChordNotes(model);
   sfAutoFixMissingDots(model);
   sfAutoFixTuplets(model);
-  sfAutoInferTimeSigChanges(model);
+  sfAutoInferTimeSigChanges(model, hints);
   return model;
 }
 
 // ---------- Async .mxl & Auto-Detect Input Loaders
-async function sfParseMxl(bufOrUint8) {
+async function sfParseMxl(bufOrUint8, opts) {
   const z = sfUnzipMxlSync(bufOrUint8);
   let rootPath = null;
   if (z['META-INF/container.xml']) {
@@ -1113,19 +1114,19 @@ async function sfParseMxl(bufOrUint8) {
     throw new Error('no MusicXML file found inside .mxl archive');
   }
   const xmlBytes = await sfInflateEntry(z[rootPath]);
-  return sfParseMusicXml(sfUtf8Decode(xmlBytes));
+  return sfParseMusicXml(sfUtf8Decode(xmlBytes), opts);
 }
 
-async function sfParseScoreInput(input) {
-  if (typeof input === 'string') return sfParseMusicXml(input);
+async function sfParseScoreInput(input, opts) {
+  if (typeof input === 'string') return sfParseMusicXml(input, opts);
   if (input && typeof input.arrayBuffer === 'function') {
     input = await input.arrayBuffer();
   }
   const bytes = sfToUint8(input);
   if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    return sfParseMxl(bytes);
+    return sfParseMxl(bytes, opts);
   }
-  return sfParseMusicXml(sfUtf8Decode(bytes));
+  return sfParseMusicXml(sfUtf8Decode(bytes), opts);
 }
 
 // ---------- Export Model -> MusicXML 3.1 & .mxl
@@ -4555,11 +4556,14 @@ function sfReconcileMeasureUnmarkedPitches(m, oldFifths, newFifths, partTranspos
   return updated;
 }
 
-function sfStabilizeKeySignatures(model) {
+function sfStabilizeKeySignatures(model, hints) {
   if (!model || !Array.isArray(model.parts)) return 0;
   if (!Array.isArray(model.autoRepairs)) model.autoRepairs = [];
   model.stabilizedKeyMeasures = 0;
   if (!model.parts.length) return 0;
+
+  const keyMode = hints && hints.keyMode ? hints.keyMode : 'auto';
+  if (keyMode === 'changes') return 0;
 
   const byTrans = new Map();
   for (const part of model.parts) {
@@ -4597,42 +4601,47 @@ function sfStabilizeKeySignatures(model) {
 
     if (distinctFifths.size < 2 || totalPM === 0) continue;
 
-    let revisitCount = 0;
-    for (const part of group) {
-      const visited = new Set();
-      let prev = null;
-      const measures = part.measures || [];
-      for (let mi = 0; mi < measures.length; mi++) {
-        const m = measures[mi];
-        if (!m || !m.key) continue;
-        const f = m.key.fifths || 0;
-        if (f !== prev) {
-          if (visited.has(f)) revisitCount++;
-          visited.add(f);
-          prev = f;
-        }
-      }
-    }
-
     const uniq = Array.from(distinctFifths);
-    const allNonPos = uniq.every(f => f <= 0);
-    const allNonNeg = uniq.every(f => f >= 0);
-    if (!(allNonPos || allNonNeg)) continue;
-
-    if (group.length >= 2) {
-      if (!(disagreementMeasures >= 1 && (revisitCount >= 1 || disagreementMeasures >= 2))) continue;
-    } else {
-      if (!(revisitCount >= 2)) continue;
-    }
-
-    const qualified = uniq.filter(f => counts[f] >= totalPM * 0.20);
     let targetFifths;
-    if (qualified.length) {
-      qualified.sort((a, b) => (Math.abs(b) - Math.abs(a)) || (counts[b] - counts[a]));
-      targetFifths = qualified[0];
-    } else {
+    if (keyMode === 'single') {
       uniq.sort((a, b) => (counts[b] - counts[a]) || (Math.abs(b) - Math.abs(a)));
       targetFifths = uniq[0];
+    } else {
+      let revisitCount = 0;
+      for (const part of group) {
+        const visited = new Set();
+        let prev = null;
+        const measures = part.measures || [];
+        for (let mi = 0; mi < measures.length; mi++) {
+          const m = measures[mi];
+          if (!m || !m.key) continue;
+          const f = m.key.fifths || 0;
+          if (f !== prev) {
+            if (visited.has(f)) revisitCount++;
+            visited.add(f);
+            prev = f;
+          }
+        }
+      }
+
+      const allNonPos = uniq.every(f => f <= 0);
+      const allNonNeg = uniq.every(f => f >= 0);
+      if (!(allNonPos || allNonNeg)) continue;
+
+      if (group.length >= 2) {
+        if (!(disagreementMeasures >= 1 && (revisitCount >= 1 || disagreementMeasures >= 2))) continue;
+      } else {
+        if (!(revisitCount >= 2)) continue;
+      }
+
+      const qualified = uniq.filter(f => counts[f] >= totalPM * 0.20);
+      if (qualified.length) {
+        qualified.sort((a, b) => (Math.abs(b) - Math.abs(a)) || (counts[b] - counts[a]));
+        targetFifths = qualified[0];
+      } else {
+        uniq.sort((a, b) => (counts[b] - counts[a]) || (Math.abs(b) - Math.abs(a)));
+        targetFifths = uniq[0];
+      }
     }
 
     for (const part of group) {
@@ -5479,7 +5488,73 @@ function sfSuggestTimeSigChanges(model) {
   return suggestions;
 }
 
-function sfAutoInferTimeSigChanges(model) {
+function sfAutoInferTimeSigChanges(model, hints) {
+  const meterMode = hints && hints.meterMode ? hints.meterMode : 'auto';
+  if (meterMode === 'single') {
+    const parts = (model && model.parts) || [];
+    if (!parts.length) return model;
+    let maxMeasures = 0;
+    const counts = {};
+    for (const p of parts) {
+      const measures = p.measures || [];
+      if (measures.length > maxMeasures) maxMeasures = measures.length;
+      for (const m of measures) {
+        if (!m || !m.time) continue;
+        const b = m.time.beats || 4;
+        const bt = m.time.beatType || 4;
+        const k = `${b}/${bt}`;
+        counts[k] = (counts[k] || 0) + 1;
+      }
+    }
+    const keys = Object.keys(counts);
+    if (keys.length < 2 || maxMeasures === 0) return model;
+    keys.sort((a, b) => counts[b] - counts[a]);
+    const [domBStr, domBtStr] = keys[0].split('/');
+    const domBeats = Number(domBStr);
+    const domBeatType = Number(domBtStr);
+
+    const outliers = [];
+    for (let mi = 0; mi < maxMeasures; mi++) {
+      let differs = false;
+      for (const p of parts) {
+        const m = p.measures && p.measures[mi];
+        if (!m || !m.time) continue;
+        if ((m.time.beats || 4) !== domBeats || (m.time.beatType || 4) !== domBeatType) {
+          differs = true;
+          break;
+        }
+      }
+      if (differs) outliers.push(mi);
+    }
+
+    if (outliers.length > 0 && outliers.length < maxMeasures / 2) {
+      model.autoRepairs = model.autoRepairs || [];
+      for (const mi of outliers) {
+        const nextKeepDom = [];
+        if (mi + 1 < maxMeasures) {
+          for (const p of parts) {
+            const nextM = p.measures && p.measures[mi + 1];
+            if (nextM && !nextM.hasTimeAttr && nextM.time &&
+                (nextM.time.beats || 4) === domBeats && (nextM.time.beatType || 4) === domBeatType) {
+              nextKeepDom.push(nextM);
+              nextM.hasTimeAttr = true;
+            }
+          }
+        }
+        sfSetMeasureTimeSig(model, mi, domBeats, domBeatType, { thisBarOnly: true });
+        for (const nm of nextKeepDom) nm.hasTimeAttr = false;
+        const mNum = (parts[0] && parts[0].measures[mi] && parts[0].measures[mi].number) || String(mi + 1);
+        model.autoRepairs.push({
+          kind: 'time_signature_infer',
+          measureNumber: mNum,
+          partName: 'All parts',
+          detail: `Kept single meter ${domBeats}/${domBeatType}`
+        });
+      }
+    }
+    return model;
+  }
+
   const sugs = sfSuggestTimeSigChanges(model);
   if (!sugs.length) return model;
   model.autoRepairs = model.autoRepairs || [];
@@ -5495,7 +5570,8 @@ function sfAutoInferTimeSigChanges(model) {
            sugs[j + 1].beatType === sugs[i].beatType) {
       j++;
     }
-    if (j - i + 1 >= 2) {
+    const runLen = j - i + 1;
+    if (runLen >= 2) {
       const startMi = sugs[i].measureIndex;
       const b = sugs[i].beats, bt = sugs[i].beatType;
       sfSetMeasureTimeSig(model, startMi, b, bt, { thisBarOnly: false });
@@ -5504,7 +5580,18 @@ function sfAutoInferTimeSigChanges(model) {
         kind: 'time_signature_infer',
         measureNumber: mNum,
         partName: 'All parts',
-        detail: `Inferred ${b}/${bt} across ${j - i + 1} consecutive measures`
+        detail: `Inferred ${b}/${bt} across ${runLen} consecutive measures`
+      });
+    } else if (meterMode === 'changes' && runLen === 1) {
+      const startMi = sugs[i].measureIndex;
+      const b = sugs[i].beats, bt = sugs[i].beatType;
+      sfSetMeasureTimeSig(model, startMi, b, bt, { thisBarOnly: true });
+      const mNum = (model.parts[0] && model.parts[0].measures[startMi] && model.parts[0].measures[startMi].number) || String(startMi + 1);
+      model.autoRepairs.push({
+        kind: 'time_signature_infer',
+        measureNumber: mNum,
+        partName: 'All parts',
+        detail: `Inferred ${b}/${bt} for 1 measure`
       });
     }
     i = j + 1;

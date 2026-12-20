@@ -2501,6 +2501,185 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(job["totalPages"], 3)
         self.assertEqual(job["currentPage"], 2)
 
+    # 21. Selected page slicing, scan hints normalization, cache key isolation, and env propagation
+    def test_21_pages_slicing_and_scan_hints(self) -> None:
+        import shutil
+        import subprocess
+
+        # 1) Pure helpers
+        self.assertEqual(omr_server.normalize_selected_pages("2-4, 6"), [2, 3, 4, 6])
+        self.assertEqual(omr_server.normalize_selected_pages([3, 1, 3]), [1, 3])
+        self.assertEqual(omr_server.normalize_selected_pages(""), [])
+        self.assertEqual(omr_server.normalize_selected_pages("[5, 2, 2]"), [2, 5])
+        self.assertEqual(omr_server.normalize_selected_pages("1-999"), list(range(1, 501)))
+
+        default_hints = omr_server.normalize_scan_hints({})
+        self.assertEqual(
+            default_hints,
+            {"setup": "auto", "voiceCount": None, "keyMode": "auto", "meterMode": "auto"},
+        )
+        self.assertFalse(omr_server.has_custom_scan_hints(default_hints))
+        self.assertFalse(omr_server.has_custom_scan_hints(None))
+
+        custom_hints = omr_server.normalize_scan_hints(
+            '{"setup":"CHOIR-PIANO","voiceCount":2,"keyMode":"single","meterMode":"changes"}'
+        )
+        self.assertEqual(
+            custom_hints,
+            {"setup": "choir-piano", "voiceCount": 2, "keyMode": "single", "meterMode": "changes"},
+        )
+        self.assertTrue(omr_server.has_custom_scan_hints(custom_hints))
+
+        bad_hints = omr_server.normalize_scan_hints(
+            {"setup": "bogus", "voiceCount": 9, "keyMode": "weird", "meterMode": ""}
+        )
+        self.assertEqual(bad_hints, default_hints)
+
+        # 2) Cache key legacy equality and isolation
+        h = "a" * 64
+        self.assertEqual(omr_server.scan_cache_key(h, "full"), h)
+        self.assertEqual(omr_server.scan_cache_key(h, "full", [], {}), h)
+        self.assertEqual(omr_server.scan_cache_key(h, "notes-only", "", default_hints), f"{h}:notes-only")
+        k_pages = omr_server.scan_cache_key(h, "notes-only", "2,3", None)
+        k_hints = omr_server.scan_cache_key(h, "notes-only", None, custom_hints)
+        k_both = omr_server.scan_cache_key(h, "notes-only", "2,3", custom_hints)
+        self.assertEqual(len({f"{h}:notes-only", k_pages, k_hints, k_both}), 4)
+        self.assertEqual(
+            omr_server.scan_cache_key(h, "notes-only", "3,2", custom_hints),
+            k_both,
+        )
+
+        # 3) HTTP POST multipart with pages + hints -> GET exposes them, subprocess env receives them when unsliced
+        env_log = os.path.join(self.tmpdir.name, "hints_env.json")
+        env_script = os.path.join(self.tmpdir.name, "fake_hints_engine.py")
+        with open(env_script, "w", encoding="utf-8") as fp:
+            fp.write(
+                "import json, os, sys\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                f"with open({env_log!r}, 'w', encoding='utf-8') as ef:\n"
+                "    json.dump({\n"
+                "        'OMR_SCAN_HINTS': os.environ.get('OMR_SCAN_HINTS'),\n"
+                "        'OMR_SELECTED_PAGES': os.environ.get('OMR_SELECTED_PAGES'),\n"
+                "    }, ef)\n"
+                "with open(os.path.join(out, 'input.musicxml'), 'w', encoding='utf-8') as f:\n"
+                "    f.write('<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Voice</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>')\n"
+            )
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, env_script],
+            job_timeout=15.0,
+            subdir="data_hints_unsliced",
+            preprocess=False,
+        )
+        hints_payload = '{"setup":"choir-piano","voiceCount":2,"keyMode":"single","meterMode":"changes"}'
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only", "pages": "2,3", "hints": hints_payload},
+            ("file", "multi.pdf", "application/pdf", b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n%%EOF\n"),
+        )
+        st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self.assertEqual(st, 202)
+        job = self._poll_job(base, created["jobId"], timeout=10.0)
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["selectedPages"], [2, 3])
+        self.assertEqual(job["hints"], custom_hints)
+
+        with open(env_log, "r", encoding="utf-8") as ef:
+            captured_env = json.load(ef)
+        self.assertEqual(json.loads(captured_env["OMR_SCAN_HINTS"]), custom_hints)
+        self.assertEqual(captured_env["OMR_SELECTED_PAGES"], "2,3")
+
+        # 4) Direct preprocess.swift slice verification (if swiftc is available)
+        swiftc = shutil.which("swiftc")
+        if swiftc:
+            prep_src = os.path.join(OMR_DIR, "preprocess.swift")
+            prep_bin = os.path.join(self.tmpdir.name, "rehearsal-omr-prep")
+            swift_cache = os.path.join(self.tmpdir.name, ".swift-cache-test")
+            os.makedirs(swift_cache, exist_ok=True)
+            res_build = subprocess.run(
+                [swiftc, "-O", "-module-cache-path", swift_cache, prep_src, "-o", prep_bin],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60.0,
+                check=False,
+            )
+            self.assertEqual(
+                res_build.returncode,
+                0,
+                msg=res_build.stderr.decode("utf-8", errors="replace"),
+            )
+
+            # Build a valid 3-page PDF with distinct text on each page
+            pdf_in = os.path.join(self.tmpdir.name, "three_pages.pdf")
+            pdf_out = os.path.join(self.tmpdir.name, "sliced_2_3.pdf")
+            objs: List[bytes] = [
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>",
+            ]
+            for idx, marker in enumerate(("PAGE_ONE_ALPHA", "PAGE_TWO_BETA", "PAGE_THREE_GAMMA")):
+                content_obj_num = 4 + idx * 2
+                stream = f"BT /F1 18 Tf 72 700 Td ({marker}) Tj ET".encode("ascii")
+                objs.append(
+                    (
+                        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                        f"/Resources << /Font << /F1 9 0 R >> >> /Contents {content_obj_num} 0 R >>"
+                    ).encode("ascii")
+                )
+                objs.append(
+                    b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream"
+                )
+            objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+            out_buf = bytearray(b"%PDF-1.4\n")
+            offsets: List[int] = [0]
+            for i, obj in enumerate(objs, start=1):
+                offsets.append(len(out_buf))
+                out_buf.extend(f"{i} 0 obj\n".encode("ascii") + obj + b"\nendobj\n")
+            xref_pos = len(out_buf)
+            out_buf.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+            for off in offsets[1:]:
+                out_buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+            out_buf.extend(
+                f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+            )
+            with open(pdf_in, "wb") as pf:
+                pf.write(out_buf)
+
+            res_slice = subprocess.run(
+                [prep_bin, "slice", pdf_in, pdf_out, "2,3"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=30.0,
+                check=False,
+            )
+            self.assertEqual(
+                res_slice.returncode,
+                0,
+                msg=res_slice.stderr.decode("utf-8", errors="replace"),
+            )
+            self.assertTrue(os.path.isfile(pdf_out))
+            self.assertGreater(os.path.getsize(pdf_out), 0)
+
+            res_text = subprocess.run(
+                [prep_bin, "text", pdf_out],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+            self.assertEqual(res_text.returncode, 0, msg=res_text.stderr)
+            self.assertNotIn("PAGE_ONE_ALPHA", res_text.stdout)
+            self.assertIn("PAGE_TWO_BETA", res_text.stdout)
+            self.assertIn("PAGE_THREE_GAMMA", res_text.stdout)
+
+            # Out-of-range page numbers fail cleanly
+            res_bad = subprocess.run(
+                [prep_bin, "slice", pdf_in, os.path.join(self.tmpdir.name, "bad.pdf"), "99"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=30.0,
+                check=False,
+            )
+            self.assertEqual(res_bad.returncode, 1)
+
 
 def main() -> int:
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRServiceTestSuite)

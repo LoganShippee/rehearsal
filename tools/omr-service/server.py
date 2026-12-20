@@ -48,6 +48,9 @@ SERVICE_VERSION = "1.0.0"
 
 VALID_SCAN_MODES = ("full", "notes-lyrics", "notes-only")
 VALID_MULTI_RUN_MODES = ("off", "all", "flagged")
+VALID_SCAN_SETUPS = ("auto", "choir-piano", "choir-acappella", "single-part", "piano-solo")
+VALID_HINT_MODES = ("auto", "single", "changes")
+MAX_SELECTED_PAGES = 500
 
 
 def normalize_scan_mode(val: Optional[str]) -> str:
@@ -64,9 +67,143 @@ def normalize_multi_run_mode(val: Optional[str]) -> str:
     return "off"
 
 
-def scan_cache_key(upload_hash: str, scan_mode: str) -> str:
+def normalize_selected_pages(raw: Any) -> List[int]:
+    if raw is None:
+        return []
+    items: List[Any] = []
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                return []
+            if isinstance(parsed, list):
+                items = parsed
+            else:
+                return []
+        else:
+            items = [tok.strip() for tok in text.split(",")]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        items = [raw]
+    else:
+        return []
+
+    pages: set = set()
+    for item in items:
+        if len(pages) >= MAX_SELECTED_PAGES:
+            break
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            if item >= 1:
+                pages.add(item)
+            continue
+        if isinstance(item, str):
+            tok = item.strip()
+            if not tok:
+                continue
+            m_range = re.match(r"^(\d+)\s*-\s*(\d+)$", tok)
+            if m_range:
+                a = int(m_range.group(1))
+                b = int(m_range.group(2))
+                lo, hi = (a, b) if a <= b else (b, a)
+                if lo < 1:
+                    lo = 1
+                if hi < 1:
+                    continue
+                for p in range(lo, hi + 1):
+                    pages.add(p)
+                    if len(pages) >= MAX_SELECTED_PAGES:
+                        break
+            else:
+                try:
+                    p = int(tok)
+                except ValueError:
+                    continue
+                if p >= 1:
+                    pages.add(p)
+    return sorted(pages)[:MAX_SELECTED_PAGES]
+
+
+def normalize_scan_hints(raw: Any) -> Dict[str, Any]:
+    data: Dict[str, Any] = {}
+    if isinstance(raw, dict):
+        data = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text:
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except ValueError:
+                data = {}
+
+    setup = str(data.get("setup") or "auto").strip().lower()
+    if setup not in VALID_SCAN_SETUPS:
+        setup = "auto"
+
+    raw_vc = data.get("voiceCount")
+    voice_count: Optional[int] = None
+    if not isinstance(raw_vc, bool) and raw_vc is not None:
+        if isinstance(raw_vc, int):
+            vc = raw_vc
+        elif isinstance(raw_vc, str) and raw_vc.strip():
+            try:
+                vc = int(raw_vc.strip())
+            except ValueError:
+                vc = 0
+        else:
+            vc = 0
+        if 1 <= vc <= 4:
+            voice_count = vc
+
+    key_mode = str(data.get("keyMode") or "auto").strip().lower()
+    if key_mode not in VALID_HINT_MODES:
+        key_mode = "auto"
+
+    meter_mode = str(data.get("meterMode") or "auto").strip().lower()
+    if meter_mode not in VALID_HINT_MODES:
+        meter_mode = "auto"
+
+    return {
+        "setup": setup,
+        "voiceCount": voice_count,
+        "keyMode": key_mode,
+        "meterMode": meter_mode,
+    }
+
+
+def has_custom_scan_hints(hints: Any) -> bool:
+    norm = normalize_scan_hints(hints)
+    return (
+        norm["setup"] != "auto"
+        or norm["voiceCount"] is not None
+        or norm["keyMode"] != "auto"
+        or norm["meterMode"] != "auto"
+    )
+
+
+def scan_cache_key(
+    upload_hash: str,
+    scan_mode: str,
+    selected_pages: Any = None,
+    hints: Any = None,
+) -> str:
     mode = normalize_scan_mode(scan_mode)
-    return upload_hash if mode == "full" else f"{upload_hash}:{mode}"
+    key = upload_hash if mode == "full" else f"{upload_hash}:{mode}"
+    norm_pages = normalize_selected_pages(selected_pages)
+    if norm_pages:
+        key += ":p=" + ",".join(str(p) for p in norm_pages)
+    norm_hints = normalize_scan_hints(hints)
+    if has_custom_scan_hints(norm_hints):
+        key += ":h=" + json.dumps(norm_hints, sort_keys=True, separators=(",", ":"))
+    return key
 
 ALLOWED_EXTENSIONS = {
     ".pdf": "application/pdf",
@@ -1327,6 +1464,8 @@ class OMRService:
                         title TEXT NOT NULL DEFAULT '',
                         scan_mode TEXT NOT NULL DEFAULT 'full',
                         multi_run_mode TEXT NOT NULL DEFAULT 'off',
+                        hints_json TEXT NOT NULL DEFAULT '{}',
+                        selected_pages_json TEXT NOT NULL DEFAULT '[]',
                         alternate_runs_json TEXT NOT NULL DEFAULT '[]',
                         original_path TEXT NOT NULL DEFAULT '',
                         raw_path TEXT NOT NULL DEFAULT '',
@@ -1372,6 +1511,8 @@ class OMRService:
                 for col_name, col_def in (
                     ("scan_mode", "TEXT NOT NULL DEFAULT 'full'"),
                     ("multi_run_mode", "TEXT NOT NULL DEFAULT 'off'"),
+                    ("hints_json", "TEXT NOT NULL DEFAULT '{}'"),
+                    ("selected_pages_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("alternate_runs_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("stage_detail", "TEXT NOT NULL DEFAULT ''"),
                     ("current_page", "INTEGER"),
@@ -1558,6 +1699,38 @@ class OMRService:
             finally:
                 conn.close()
 
+    def _slice_pdf_if_needed(
+        self, src_path: str, dst_path: str, selected_pages: List[int]
+    ) -> bool:
+        if not selected_pages:
+            return False
+        prep_bin = self._ensure_preprocess_bin(for_text=True)
+        if not prep_bin:
+            return False
+        try:
+            res = subprocess.run(
+                [prep_bin, "slice", src_path, dst_path, ",".join(str(p) for p in selected_pages)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60.0,
+                check=False,
+            )
+            return res.returncode == 0 and os.path.isfile(dst_path) and os.path.getsize(dst_path) > 0
+        except (subprocess.TimeoutExpired, OSError):
+            return False
+
+    @staticmethod
+    def _unsliced_pages_for_row(row: Dict[str, Any]) -> List[int]:
+        selected_pages = normalize_selected_pages(row.get("selected_pages_json"))
+        if not selected_pages:
+            return []
+        original_path = row.get("original_path") or ""
+        if original_path:
+            marker = os.path.join(os.path.dirname(original_path), ".sliced")
+            if os.path.isfile(marker):
+                return []
+        return selected_pages
+
     def create_job(
         self,
         filename: str,
@@ -1569,19 +1742,39 @@ class OMRService:
         skip_cache: bool = False,
         scan_mode: str = "full",
         multi_run_mode: Optional[str] = None,
+        selected_pages: Any = None,
+        hints: Any = None,
     ) -> Dict[str, Any]:
         norm_mode = normalize_scan_mode(scan_mode)
         eff_multi_run = normalize_multi_run_mode(
             multi_run_mode if multi_run_mode is not None else self.config.multi_run_mode
         )
+        norm_pages = normalize_selected_pages(selected_pages)
+        norm_hints = normalize_scan_hints(hints)
+        hints_json = json.dumps(norm_hints, sort_keys=True, separators=(",", ":"))
+        selected_pages_json = json.dumps(norm_pages)
         upload_hash = hashlib.sha256(data).hexdigest()
-        cache_key = scan_cache_key(upload_hash, norm_mode)
+        cache_key = scan_cache_key(upload_hash, norm_mode, norm_pages, norm_hints)
         job_id = uuid.uuid4().hex
         now = utc_now_iso()
         jdir = self._job_dir(job_id)
         original_path = os.path.join(jdir, f"original{ext}")
         with open(original_path, "wb") as f:
             f.write(data)
+
+        sliced_total_pages: Optional[int] = None
+        if ext.lower() == ".pdf" and norm_pages:
+            sliced_dst = os.path.join(jdir, "original_sliced.pdf")
+            if self._slice_pdf_if_needed(original_path, sliced_dst, norm_pages):
+                os.replace(sliced_dst, original_path)
+                with open(os.path.join(jdir, ".sliced"), "w", encoding="utf-8") as mf:
+                    mf.write(",".join(str(p) for p in norm_pages))
+                sliced_total_pages = len(norm_pages)
+            elif os.path.exists(sliced_dst):
+                try:
+                    os.remove(sliced_dst)
+                except OSError:
+                    pass
 
         cached = None if skip_cache else self.get_cache(cache_key)
         if cached is not None:
@@ -1597,12 +1790,13 @@ class OMRService:
                     conn.execute(
                         """
                         INSERT INTO scan_jobs (
-                            job_id, status, progress, stage, stage_detail, cache_hit, upload_hash,
+                            job_id, status, progress, stage, stage_detail, total_pages, cache_hit, upload_hash,
                             filename, mime_type, instrument, title, scan_mode,
+                            hints_json, selected_pages_json,
                             original_path, raw_path, raw_musicxml,
                             corrected_musicxml, flagged_log_json, verified,
                             created_at, updated_at, completed_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             job_id,
@@ -1610,6 +1804,7 @@ class OMRService:
                             100,
                             "cache_hit",
                             "Loaded from verified scan cache.",
+                            sliced_total_pages,
                             1,
                             upload_hash,
                             os.path.basename(filename) or f"upload{ext}",
@@ -1617,6 +1812,8 @@ class OMRService:
                             eff_instrument,
                             eff_title,
                             norm_mode,
+                            hints_json,
+                            selected_pages_json,
                             original_path,
                             raw_path,
                             cached_xml,
@@ -1647,10 +1844,11 @@ class OMRService:
                 conn.execute(
                     """
                     INSERT INTO scan_jobs (
-                        job_id, status, progress, stage, stage_detail, cache_hit, upload_hash,
+                        job_id, status, progress, stage, stage_detail, total_pages, cache_hit, upload_hash,
                         filename, mime_type, instrument, title, scan_mode, multi_run_mode,
+                        hints_json, selected_pages_json,
                         original_path, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         job_id,
@@ -1658,6 +1856,7 @@ class OMRService:
                         5,
                         "queued",
                         "Queued for scanning…",
+                        sliced_total_pages,
                         0,
                         upload_hash,
                         os.path.basename(filename) or f"upload{ext}",
@@ -1666,6 +1865,8 @@ class OMRService:
                         eff_title,
                         norm_mode,
                         eff_multi_run,
+                        hints_json,
+                        selected_pages_json,
                         original_path,
                         now,
                         now,
@@ -1722,6 +1923,8 @@ class OMRService:
                 alternate_runs = []
         except Exception:
             alternate_runs = []
+        hints = normalize_scan_hints(row.get("hints_json"))
+        selected_pages = normalize_selected_pages(row.get("selected_pages_json"))
         raw_exists = bool(row.get("raw_path") and os.path.isfile(row["raw_path"]))
         mxl_exists = bool(
             row.get("verified")
@@ -1745,6 +1948,8 @@ class OMRService:
             "title": row["title"],
             "scanMode": normalize_scan_mode(row.get("scan_mode")),
             "multiRun": normalize_multi_run_mode(row.get("multi_run_mode")),
+            "hints": hints,
+            "selectedPages": selected_pages,
             "alternateRuns": alternate_runs,
             "verified": bool(row["verified"]),
             "createdAt": row["created_at"],
@@ -2002,7 +2207,12 @@ class OMRService:
             flagged_pages.add(p)
         return sorted(flagged_pages)
 
-    def _build_sub_env(self, enable_ocr: bool) -> Dict[str, str]:
+    def _build_sub_env(
+        self,
+        enable_ocr: bool,
+        hints: Any = None,
+        selected_pages: Any = None,
+    ) -> Dict[str, str]:
         sub_env = os.environ.copy()
         sub_env["PYTHONUNBUFFERED"] = "1"
         sub_env["OMR_ENABLE_OCR"] = "1" if enable_ocr else "0"
@@ -2018,6 +2228,14 @@ class OMRService:
             sub_env["TESSDATA_PREFIX"] = self.config.tessdata_dir
         elif not enable_ocr:
             sub_env.pop("TESSDATA_PREFIX", None)
+        if hints is not None:
+            norm_hints = normalize_scan_hints(hints)
+            if has_custom_scan_hints(norm_hints):
+                sub_env["OMR_SCAN_HINTS"] = json.dumps(norm_hints, separators=(",", ":"))
+        if selected_pages is not None:
+            norm_pages = normalize_selected_pages(selected_pages)
+            if norm_pages:
+                sub_env["OMR_SELECTED_PAGES"] = ",".join(str(p) for p in norm_pages)
         return sub_env
 
     def _run_variant_once(
@@ -2112,7 +2330,9 @@ class OMRService:
             multi_run_mode = normalize_multi_run_mode(row.get("multi_run_mode"))
             scan_mode = normalize_scan_mode(row.get("scan_mode"))
             enable_ocr = scan_mode != "notes-only"
-            sub_env = self._build_sub_env(enable_ocr)
+            row_hints = normalize_scan_hints(row.get("hints_json"))
+            unsliced_pages = self._unsliced_pages_for_row(row)
+            sub_env = self._build_sub_env(enable_ocr, hints=row_hints, selected_pages=unsliced_pages)
             effective_timeout = self._effective_timeout(total_pages)
 
             if multi_run_mode == "flagged":
@@ -2256,7 +2476,7 @@ class OMRService:
 
             scan_mode = normalize_scan_mode(row.get("scan_mode"))
             enable_ocr = scan_mode != "notes-only"
-            sub_env = self._build_sub_env(enable_ocr)
+            sub_env = self._build_sub_env(enable_ocr, hints=row_hints, selected_pages=unsliced_pages)
             effective_timeout = self._effective_timeout(total_pages)
             max_workers = max(1, min(self.config.workers, os.cpu_count() or 2, 3))
 
@@ -2528,7 +2748,9 @@ class OMRService:
             else:
                 cmd = adapter.build_command(engine_input, out_dir, enable_ocr=enable_ocr)
                 timed_out = threading.Event()
-                sub_env = self._build_sub_env(enable_ocr)
+                row_hints = normalize_scan_hints(row.get("hints_json"))
+                unsliced_pages = self._unsliced_pages_for_row(row)
+                sub_env = self._build_sub_env(enable_ocr, hints=row_hints, selected_pages=unsliced_pages)
 
                 try:
                     proc = subprocess.Popen(
@@ -3084,7 +3306,12 @@ class OMRService:
         now = utc_now_iso()
         flagged_json = json.dumps(flagged_log)
         upload_hash = row["upload_hash"]
-        cache_key = scan_cache_key(upload_hash, row.get("scan_mode") or "full")
+        cache_key = scan_cache_key(
+            upload_hash,
+            row.get("scan_mode") or "full",
+            row.get("selected_pages_json"),
+            row.get("hints_json"),
+        )
 
         with self._db_lock:
             conn = self._connect()
@@ -3454,7 +3681,7 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Authorization, Content-Type, X-Filename, X-Instrument, X-Title, X-Skip-Cache",
+            "Authorization, Content-Type, X-Filename, X-Instrument, X-Title, X-Skip-Cache, X-Scan-Pages, X-Scan-Hints",
         )
         self.send_header("Access-Control-Max-Age", "86400")
 
@@ -3700,6 +3927,8 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             title = fields.get("title", "")
             scan_mode = fields.get("scanMode", "") or (qs.get("scanMode") or [""])[0]
             multi_run = fields.get("multiRun") or (qs.get("multiRun") or [None])[0]
+            pages = fields.get("pages") or (qs.get("pages") or [None])[0]
+            hints = fields.get("hints") or (qs.get("hints") or [None])[0]
             skip_cache = _parse_bool(fields.get("skipCache")) or _parse_bool(
                 (qs.get("skipCache") or [None])[0]
             )
@@ -3711,6 +3940,8 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             title = self.headers.get("X-Title", "")
             scan_mode = self.headers.get("X-Scan-Mode", "") or (qs.get("scanMode") or [""])[0]
             multi_run = self.headers.get("X-Multi-Run") or (qs.get("multiRun") or [None])[0]
+            pages = self.headers.get("X-Scan-Pages") or (qs.get("pages") or [None])[0]
+            hints = self.headers.get("X-Scan-Hints") or (qs.get("hints") or [None])[0]
             skip_cache = _parse_bool(self.headers.get("X-Skip-Cache")) or _parse_bool(
                 (qs.get("skipCache") or [None])[0]
             )
@@ -3732,6 +3963,8 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             skip_cache=skip_cache,
             scan_mode=scan_mode,
             multi_run_mode=multi_run,
+            selected_pages=pages,
+            hints=hints,
         )
         self._send_json(202, result)
 

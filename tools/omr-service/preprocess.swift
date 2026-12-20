@@ -306,6 +306,56 @@ private func runText(args: [String]) -> Int32 {
     return 0
 }
 
+private func runSlice(args: [String]) -> Int32 {
+    guard args.count >= 3 else {
+        fputs("Usage: rehearsal-omr-prep slice <input.pdf> <output.pdf> <1-based-comma-pages>\n", stderr)
+        return 2
+    }
+    let inputURL = URL(fileURLWithPath: args[0])
+    let outURL = URL(fileURLWithPath: args[1])
+    let pagesArg = args[2]
+
+    guard let doc = PDFDocument(url: inputURL) else {
+        fputs("Failed to open PDF: \(inputURL.path)\n", stderr)
+        return 1
+    }
+    let count = doc.pageCount
+    guard count > 0 else {
+        fputs("PDF has 0 pages\n", stderr)
+        return 1
+    }
+
+    var seen = Set<Int>()
+    var selected: [Int] = []
+    for rawTok in pagesArg.split(separator: ",") {
+        let tok = rawTok.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let p = Int(tok), p >= 1, p <= count else { continue }
+        if !seen.contains(p) {
+            seen.insert(p)
+            selected.append(p)
+        }
+    }
+    guard !selected.isEmpty else {
+        fputs("No valid page numbers in '\(pagesArg)' (pageCount=\(count))\n", stderr)
+        return 1
+    }
+
+    let outDoc = PDFDocument()
+    for p in selected {
+        guard let page = doc.page(at: p - 1) else { continue }
+        outDoc.insert(page, at: outDoc.pageCount)
+    }
+    guard outDoc.pageCount > 0 else {
+        fputs("No pages could be extracted from PDF\n", stderr)
+        return 1
+    }
+    if !outDoc.write(to: outURL) {
+        fputs("Failed to write sliced PDF: \(outURL.path)\n", stderr)
+        return 1
+    }
+    return 0
+}
+
 private func runRasterPDF(args: [String]) -> Int32 {
     guard args.count >= 2 else {
         fputs("Usage: rehearsal-omr-prep rasterpdf <input.pdf> <out.pdf> [dpi] [contrast]\n", stderr)
@@ -395,7 +445,7 @@ private func runVariants(args: [String]) -> Int32 {
 
 let argv = Array(CommandLine.arguments.dropFirst())
 guard let mode = argv.first else {
-    fputs("Usage: rehearsal-omr-prep <pdf|image|rasterpdf|variants|text> ...\n", stderr)
+    fputs("Usage: rehearsal-omr-prep <pdf|image|rasterpdf|variants|text|slice> ...\n", stderr)
     exit(2)
 }
 
@@ -411,6 +461,8 @@ case "variants":
     exit(runVariants(args: rest))
 case "text":
     exit(runText(args: rest))
+case "slice":
+    exit(runSlice(args: rest))
 default:
     fputs("Unknown mode: \(mode)\n", stderr)
     exit(2)

@@ -65,6 +65,7 @@ client.write_text(re.sub(r'function getBaseUrl\(\) \{.*?\n  \}', "function getBa
 stamp("scan-client.js", "    const auth = getMemberAuth();\n", "")
 stamp("scan-client.js", "    if (auth.token) headers.Authorization = 'Bearer ' + auth.token;\n", "")
 stamp("scan-client.js", "rehearsal-scan-cache-v1", "rehearsal-scan-prototype-cache-v1")
+stamp("scan-ui.js", "const ALLOW_FULL_SCAN_MODE = true;", "const ALLOW_FULL_SCAN_MODE = false;")
 stamp("scan-ui.js", "winState.scanMode || 'notes-only'", "winState.scanMode === 'notes-lyrics' ? 'notes-lyrics' : 'notes-only'")
 path = web / "scan-ui.js"
 source = re.sub(r'<button [^\n]*data-sf-scanmode="full"[^\n]*>.*?</button>', '', path.read_text(), count=1, flags=re.S)

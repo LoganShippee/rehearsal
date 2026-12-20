@@ -26,7 +26,7 @@ function tryRead(path) {
 print('==== scan-test');
 
 // 1. Syntax-check Scan & Fix scripts
-const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js'];
+const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js'];
 const optionalScripts = ['web/scan-client.js', 'web/scan-ui.js'];
 
 for (const f of requiredScripts) {
@@ -59,6 +59,7 @@ load('web/scan-model.js');
 if (typeof sfIsKnownChoirWord === 'undefined') load('web/scan-wordlist.js');
 if (typeof sfAnalyzeCrossPartConsensus === 'undefined') load('web/scan-consensus.js');
 load('web/scan-flags.js');
+load('web/scan-preflight.js');
 
 // Verify required global API exports
 const requiredGlobals = [
@@ -85,7 +86,9 @@ const requiredGlobals = [
   'sfDetectChoirPart', 'sfGetChoirVoiceRange',
   'sfRuleTenorOctaveClef', 'sfRuleChoirVoiceRange',
   'sfRuleVocalLeaps', 'sfRuleLyricChecks', 'sfRuleVoiceCrossing',
-  'sfAnalyzeCrossPartConsensus', 'sfCompareOcrRuns'
+  'sfAnalyzeCrossPartConsensus', 'sfCompareOcrRuns',
+  'sfDefaultScanHints', 'sfNormalizeScanHints', 'sfHasCustomHints',
+  'sfParsePageRange', 'sfFormatPageRange', 'sfRenderPreflightScreen'
 ];
 for (const g of requiredGlobals) {
   let exists = false;
@@ -3346,6 +3349,103 @@ Promise.all([
   check('async .mxl tests completed without error', false, String(err));
   asyncDone = true;
 });
+
+// =========================================================================
+// Preflight helpers & scan hint overrides (keyMode / meterMode)
+// =========================================================================
+check('sfParsePageRange "2-4, 6" of 8',
+  JSON.stringify(sfParsePageRange('2-4, 6', 8)) === '[2,3,4,6]');
+check('sfParsePageRange "all" of 4',
+  JSON.stringify(sfParsePageRange('all', 4)) === '[1,2,3,4]');
+check('sfParsePageRange "" of 4',
+  JSON.stringify(sfParsePageRange('', 4)) === '[1,2,3,4]');
+check('sfParsePageRange clamps and dedupes',
+  JSON.stringify(sfParsePageRange('0, 2-5, 4, 99, 6–5', 6)) === '[1,2,3,4,5,6]');
+check('sfFormatPageRange [2,3,4,6] of 8 -> "2–4, 6"',
+  sfFormatPageRange([2, 3, 4, 6], 8) === '2\u20134, 6');
+check('sfFormatPageRange full set -> "All"',
+  sfFormatPageRange([1, 2, 3, 4], 4) === 'All');
+check('sfFormatPageRange empty -> ""',
+  sfFormatPageRange([], 4) === '');
+check('sfFormatPageRange unsorted with dupes',
+  sfFormatPageRange([8, 5, 6, 5, 1, 2, 3], 10) === '1\u20133, 5\u20136, 8');
+
+const defHints = sfDefaultScanHints();
+check('sfHasCustomHints false for defaults', sfHasCustomHints(defHints) === false);
+check('sfHasCustomHints false for empty/invalid', sfHasCustomHints({ setup: 'bogus', voiceCount: 9, keyMode: 'nope', meterMode: 'bad' }) === false);
+const normHints = sfNormalizeScanHints({ setup: 'choir-piano', voiceCount: '3', keyMode: 'single', meterMode: 'changes' });
+check('sfNormalizeScanHints normalizes valid fields',
+  normHints.setup === 'choir-piano' && normHints.voiceCount === 3 && normHints.keyMode === 'single' && normHints.meterMode === 'changes');
+check('sfHasCustomHints true when customized', sfHasCustomHints(normHints) === true);
+
+// Key signature hint modes: changes vs single
+function makeModulationXml() {
+  const qNote = (step, oct, alter) =>
+    `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${oct}</octave></pitch><duration>4</duration><type>quarter</type></note>`;
+  const attrKey = f => `<attributes><key><fifths>${f}</fifths></key></attributes>`;
+  const m1 = `<measure number="1"><attributes><divisions>4</divisions><key><fifths>-1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${qNote('F',4)}${qNote('G',4)}${qNote('A',4)}${qNote('B',4,-1)}</measure>`;
+  const m2 = `<measure number="2">${qNote('F',4)}${qNote('G',4)}${qNote('A',4)}${qNote('B',4,-1)}</measure>`;
+  const m3 = `<measure number="3">${attrKey(2)}${qNote('D',4)}${qNote('E',4)}${qNote('F',4,1)}${qNote('G',4)}</measure>`;
+  const m4 = `<measure number="4">${attrKey(-1)}${qNote('F',4)}${qNote('G',4)}${qNote('A',4)}${qNote('B',4,-1)}</measure>`;
+  const m5 = `<measure number="5">${qNote('F',4)}${qNote('G',4)}${qNote('A',4)}${qNote('B',4,-1)}</measure>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><work><work-title>ModTest</work-title></work>
+<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
+<part id="P1">${m1}${m2}${m3}${m4}${m5}</part></score-partwise>`;
+}
+const modXml = makeModulationXml();
+const modKeep = sfParseMusicXml(modXml, { hints: { keyMode: 'changes' } });
+check('keyMode "changes" preserves modulation in m3',
+  modKeep.parts[0].measures[0].key.fifths === -1 &&
+  modKeep.parts[0].measures[2].key.fifths === 2 &&
+  modKeep.stabilizedKeyMeasures === 0);
+const modLock = sfParseMusicXml(modXml, { hints: { keyMode: 'single' } });
+check('keyMode "single" locks dominant key (-1) across all measures',
+  modLock.parts[0].measures.every(m => m.key.fifths === -1) &&
+  modLock.stabilizedKeyMeasures === 1 &&
+  modLock.autoRepairs.some(r => r.kind === 'key_signature_stabilize'));
+
+// Meter hint modes: single vs changes
+function makeOutlierMeterXml() {
+  const q = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>';
+  const bar = (num, extraAttr, n) => `<measure number="${num}">${extraAttr}${q.repeat(n)}</measure>`;
+  const a1 = '<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+  const a3 = '<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>';
+  const a4 = '<attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><work><work-title>MeterSingle</work-title></work>
+<part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1">${bar(1,a1,4)}${bar(2,'',4)}${bar(3,a3,3)}${bar(4,a4,4)}${bar(5,'',4)}</part></score-partwise>`;
+}
+const meterSingle = sfParseMusicXml(makeOutlierMeterXml(), { hints: { meterMode: 'single' } });
+check('meterMode "single" resets outlier m3 back to 4/4',
+  meterSingle.parts[0].measures.every(m => m.time.beats === 4 && m.time.beatType === 4) &&
+  meterSingle.autoRepairs.some(r => r.kind === 'time_signature_infer'));
+
+function makeOneBarMeterChangeXml() {
+  const q = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>';
+  const a1 = '<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+  const partBody = (id) => `<part id="${id}">
+    <measure number="1">${a1}${q.repeat(4)}</measure>
+    <measure number="2">${q.repeat(3)}</measure>
+    <measure number="3">${q.repeat(4)}</measure>
+    <measure number="4">${q.repeat(4)}</measure>
+  </part>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><work><work-title>MeterChanges</work-title></work>
+<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part><score-part id="P2"><part-name>Alto</part-name></score-part></part-list>
+${partBody('P1')}${partBody('P2')}</score-partwise>`;
+}
+const meterAuto = sfParseMusicXml(makeOneBarMeterChangeXml());
+check('meterMode "auto" ignores 1-bar meter change',
+  meterAuto.parts[0].measures[1].time.beats === 4);
+const meterChanges = sfParseMusicXml(makeOneBarMeterChangeXml(), { hints: { meterMode: 'changes' } });
+check('meterMode "changes" accepts unanimous 1-bar meter change with thisBarOnly',
+  meterChanges.parts[0].measures[1].time.beats === 3 &&
+  meterChanges.parts[0].measures[1].time.beatType === 4 &&
+  meterChanges.parts[0].measures[2].time.beats === 4 &&
+  meterChanges.parts[0].measures[2].hasTimeAttr === true &&
+  meterChanges.autoRepairs.some(r => r.kind === 'time_signature_infer'));
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();

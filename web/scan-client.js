@@ -316,6 +316,12 @@
     if (opts.title) fd.append('title', String(opts.title));
     if (opts.scanMode) fd.append('scanMode', String(opts.scanMode));
     if (opts.multiRun != null) fd.append('multiRun', String(opts.multiRun));
+    if (Array.isArray(opts.pages) && opts.pages.length) {
+      fd.append('pages', opts.pages.join(','));
+    }
+    if (opts.hints && typeof opts.hints === 'object' && Object.keys(opts.hints).length) {
+      fd.append('hints', JSON.stringify(opts.hints));
+    }
     if (opts.skipCache) fd.append('skipCache', '1');
     return apiRequest('/api/scan/jobs', {
       method: 'POST',

@@ -4,6 +4,7 @@
    pixel-locked re-renders, continuous spPlay() playback, and verified save gate. */
 
 (function () {
+  const ALLOW_FULL_SCAN_MODE = true;
   const DEFAULT_INSTRUMENTS = [
     ['auto', 'Auto-detect (all parts)'],
     ['choir', 'Choir / Vocal (SATB)'],
@@ -234,6 +235,11 @@
       saving: false,
       savedFileId: null,
       savedName: '',
+      selectedPages: [],
+      scanHints: (typeof sfDefaultScanHints === 'function' ? sfDefaultScanHints() : { setup: 'auto', voiceCount: null, keyMode: 'auto', meterMode: 'auto' }),
+      preflightDispose: null,
+      lastJobHints: null,
+      isSlicedPreview: false,
       destroyed: false
     };
 
@@ -325,6 +331,13 @@
 
     host.classList.add('sf-host');
 
+    function disposePreflight() {
+      if (typeof state.preflightDispose === 'function') {
+        try { state.preflightDispose(); } catch { }
+        state.preflightDispose = null;
+      }
+    }
+
     function cleanupMedia() {
       if (state.fileObjectUrl) {
         try { URL.revokeObjectURL(state.fileObjectUrl); } catch { }
@@ -369,6 +382,7 @@
 
     // ---------- Upload screen
     function renderUpload() {
+      disposePreflight();
       const instOpts = getInstrumentList().map(([k, label]) =>
         `<option value="${hEsc(k)}" ${state.instrument === k ? 'selected' : ''}>${hEsc(label)}</option>`
       ).join('');
@@ -506,7 +520,93 @@
         await openExistingMusicXmlFile(file);
         return;
       }
-      await startScanUpload(file);
+      await openPreflight(file);
+    }
+
+    async function openPreflight(file) {
+      disposePreflight();
+      await loadOriginalFilePreview(file);
+      if (state.destroyed) return;
+      const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
+      state.selectedPages = isMultiPdf
+        ? Array.from({ length: state.pdfTotalPages }, (_, i) => i + 1)
+        : [];
+      state.scanHints = typeof sfDefaultScanHints === 'function'
+        ? sfDefaultScanHints()
+        : { setup: 'auto', voiceCount: null, keyMode: 'auto', meterMode: 'auto' };
+      if (!state.title) {
+        state.title = (file.name || 'Scanned Score').replace(/\.[^.]+$/, '');
+      }
+      if (!ALLOW_FULL_SCAN_MODE && state.scanMode === 'full') {
+        state.scanMode = 'notes-only';
+      }
+      state.screen = 'preflight';
+
+      if (typeof sfRenderPreflightScreen !== 'function') {
+        await startScanUpload(file, { selectedPages: state.selectedPages, hints: state.scanHints });
+        return;
+      }
+
+      const handle = sfRenderPreflightScreen(host, {
+        file,
+        pdfDoc: state.pdfDoc,
+        totalPages: state.pdfTotalPages,
+        selectedPages: state.selectedPages,
+        scanMode: state.scanMode,
+        allowFullMode: ALLOW_FULL_SCAN_MODE,
+        hints: state.scanHints,
+        instrument: state.instrument,
+        instrumentList: getInstrumentList(),
+        title: state.title,
+        iconHtml,
+        hEsc,
+        onCancel: () => {
+          disposePreflight();
+          cleanupMedia();
+          state.file = null;
+          state.selectedPages = [];
+          state.screen = 'upload';
+          renderUpload();
+        },
+        onChange: (next) => {
+          state.selectedPages = Array.isArray(next.selectedPages) ? next.selectedPages : [];
+          state.scanMode = next.scanMode || state.scanMode;
+          winState.scanMode = state.scanMode;
+          state.scanHints = next.hints || state.scanHints;
+          state.instrument = next.instrument || state.instrument;
+          state.title = next.title != null ? next.title : state.title;
+        },
+        onStart: (next) => {
+          state.selectedPages = Array.isArray(next.selectedPages) ? next.selectedPages : [];
+          state.scanMode = next.scanMode || state.scanMode;
+          winState.scanMode = state.scanMode;
+          state.scanHints = next.hints || state.scanHints;
+          state.instrument = next.instrument || state.instrument;
+          state.title = next.title != null ? next.title : state.title;
+          winState.instrument = state.instrument;
+          winState.title = state.title;
+          if (typeof onChange === 'function') onChange();
+          startScanUpload(file, { selectedPages: state.selectedPages, hints: state.scanHints });
+        }
+      });
+      state.preflightDispose = handle && typeof handle.dispose === 'function' ? handle.dispose : null;
+    }
+
+    async function reloadSlicedPdfPreview(jobId) {
+      if (!state.isSlicedPreview || state.fileKind !== 'pdf' || !window.pdfjsLib || !client || !jobId) return;
+      try {
+        if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+        }
+        const resp = await fetch(client.originalUrl(jobId));
+        if (!resp.ok) return;
+        const ab = await resp.arrayBuffer();
+        const slicedDoc = await window.pdfjsLib.getDocument({ data: ab, isEvalSupported: false }).promise;
+        if (state.destroyed) return;
+        state.pdfDoc = slicedDoc;
+        state.pdfPage = 1;
+        state.pdfTotalPages = slicedDoc.numPages || 1;
+      } catch { /* fallback cleanly to original preview */ }
     }
 
     async function openExistingMusicXmlFile(file) {
@@ -553,28 +653,50 @@
       }
     }
 
-    async function startScanUpload(file) {
+    async function startScanUpload(file, opts) {
+      disposePreflight();
       if (!client) {
         showErrorScreen('Scan client unavailable', 'Reload the page and try again.');
         return;
       }
-      await loadOriginalFilePreview(file);
+      const o = opts || {};
+      const selectedPages = Array.isArray(o.selectedPages) ? o.selectedPages : state.selectedPages;
+      const hints = o.hints || state.scanHints;
+      const hasCustomHints = typeof sfHasCustomHints === 'function' ? sfHasCustomHints(hints) : false;
+      const effectiveHints = hasCustomHints
+        ? (typeof sfNormalizeScanHints === 'function' ? sfNormalizeScanHints(hints) : hints)
+        : null;
+
+      if (!state.fileObjectUrl || state.file !== file) {
+        await loadOriginalFilePreview(file);
+      }
       if (!state.title) {
         state.title = (file.name || 'Scanned Score').replace(/\.[^.]+$/, '');
       }
 
+      const isMultiPdf = state.fileKind === 'pdf' && state.pdfTotalPages > 1;
+      const isSubsetPages = isMultiPdf &&
+        Array.isArray(selectedPages) &&
+        selectedPages.length > 0 &&
+        selectedPages.length < state.pdfTotalPages;
+
+      state.lastJobHints = effectiveHints;
+      state.isSlicedPreview = isSubsetPages;
+
       const buf = await file.arrayBuffer();
       state.uploadHash = await client.hashBytes(buf);
 
-      const localHit = client.getLocalCache(state.uploadHash);
-      if (localHit && localHit.musicxml) {
-        try {
-          const model = sfParseMusicXml(localHit.musicxml);
-          if (localHit.instrument && state.instrument === 'auto') state.instrument = localHit.instrument;
-          if (localHit.title) state.title = localHit.title;
-          enterReview(model, 'Loaded your previously verified copy from this browser.', '', null, { rawXml: localHit.musicxml });
-          return;
-        } catch { }
+      if (!isSubsetPages && !hasCustomHints) {
+        const localHit = client.getLocalCache(state.uploadHash);
+        if (localHit && localHit.musicxml) {
+          try {
+            const model = sfParseMusicXml(localHit.musicxml);
+            if (localHit.instrument && state.instrument === 'auto') state.instrument = localHit.instrument;
+            if (localHit.title) state.title = localHit.title;
+            enterReview(model, 'Loaded your previously verified copy from this browser.', '', null, { rawXml: localHit.musicxml });
+            return;
+          } catch { }
+        }
       }
 
       state.screen = 'scanning';
@@ -583,7 +705,7 @@
       state.scanProgress = 5;
       state.scanElapsedMs = 0;
       state.scanCurrentPage = null;
-      state.scanTotalPages = state.pdfTotalPages || null;
+      state.scanTotalPages = isSubsetPages ? selectedPages.length : (state.pdfTotalPages || null);
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       state.pollAbort = ctrl;
       renderScanning();
@@ -593,6 +715,9 @@
         instrument: state.instrument,
         title: state.title,
         scanMode: state.scanMode,
+        pages: isSubsetPages ? selectedPages : undefined,
+        hints: effectiveHints || undefined,
+        skipCache: (isSubsetPages || hasCustomHints) ? true : undefined,
         signal: ctrl?.signal
       });
 
@@ -617,8 +742,11 @@
       if (created.status === 'completed' && created.cacheHit) {
         const doneJob = await client.getJob(created.jobId, ctrl?.signal);
         if (doneJob.ok && (doneJob.correctedMusicxml || doneJob.rawMusicxml)) {
+          await reloadSlicedPdfPreview(doneJob.jobId);
           const xml = doneJob.correctedMusicxml || doneJob.rawMusicxml;
-          const model = sfParseMusicXml(xml);
+          const jobHints = doneJob.hints || effectiveHints;
+          state.lastJobHints = jobHints || null;
+          const model = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
           const effectiveMode = doneJob?.scanMode || state.scanMode || 'full';
           if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
             sfFilterScoreByMode(model, effectiveMode);
@@ -672,7 +800,10 @@
         return;
       }
       try {
-        const model = sfParseMusicXml(xml);
+        await reloadSlicedPdfPreview(job.jobId);
+        const jobHints = job.hints || effectiveHints;
+        state.lastJobHints = jobHints || null;
+        const model = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
         const effectiveMode = job?.scanMode || state.scanMode || 'full';
         if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
           sfFilterScoreByMode(model, effectiveMode);
@@ -774,7 +905,7 @@
         renderUpload();
       });
       host.querySelector('#sf-err-retry')?.addEventListener('click', () => {
-        if (state.file) startScanUpload(state.file);
+        if (state.file) startScanUpload(state.file, { selectedPages: state.selectedPages, hints: state.scanHints });
       });
     }
 
@@ -1660,6 +1791,7 @@
       host.__sfCleanup = () => {
         state.destroyed = true;
         host.__sfMounted = false;
+        disposePreflight();
         stopPlayback();
         if (state.pollAbort) state.pollAbort.abort();
         if (state._onKey) {
@@ -3680,7 +3812,9 @@
         state.fileKind = 'image';
       }
       try {
-        const model = sfParseMusicXml(xml);
+        const jobHints = job.hints || state.lastJobHints;
+        state.lastJobHints = jobHints || null;
+        const model = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
         const effectiveMode = job?.scanMode || state.scanMode || 'full';
         if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
           sfFilterScoreByMode(model, effectiveMode);
