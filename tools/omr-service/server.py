@@ -1951,6 +1951,7 @@ class OMRService:
 
     def _build_sub_env(self, enable_ocr: bool) -> Dict[str, str]:
         sub_env = os.environ.copy()
+        sub_env["OMR_ENABLE_OCR"] = "1" if enable_ocr else "0"
         legacy_sort_flag = "-Djava.util.Arrays.useLegacyMergeSort=true"
         existing_java_opts = sub_env.get("JAVA_TOOL_OPTIONS", "").strip()
         if legacy_sort_flag not in existing_java_opts:

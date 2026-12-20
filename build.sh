@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "Rehearsal.app" into ./build. Usage: ./build.sh [--install]
+# Builds "Rehearsal.app" into ./build. Usage: ./build.sh [--install | --test [--scan-prototype]]
 # ./build.sh --test builds and installs "Rehearsal Test.app" instead: an orange copy made from the files
 # on this Mac right now, for trying changes before a release. It runs next to the real app with its own
 # data folder, its own port, no auto-updates (they would swap in the live version) and the staging
@@ -7,6 +7,11 @@
 set -e
 cd "$(dirname "$0")"
 TEST=""; [[ " $* " == *" --test "* ]] && TEST=1
+SCAN_PROTOTYPE=""; [[ " $* " == *" --scan-prototype "* ]] && SCAN_PROTOTYPE=1
+if [[ -n "$SCAN_PROTOTYPE" && -z "$TEST" ]]; then
+  echo "--scan-prototype requires --test." >&2
+  exit 1
+fi
 NAME="Rehearsal"; BUNDLE_ID="local.rehearsal.app"; ICON="icon/AppIcon.icns"; EXTRA=""
 if [[ -n "$TEST" ]]; then
   NAME="Rehearsal Test"; BUNDLE_ID="local.rehearsal.test"; ICON="icon/AppIcon-Test.icns"
@@ -39,6 +44,39 @@ cp -R web/. "$APP/Contents/Resources/web/"
 find "$APP/Contents/Resources/web" -name .DS_Store -delete
 printf '{"version":"%s","native":%s,"nativeWin":%s}\n' "$VERSION" "$NATIVE" "$NATIVE_WIN" > "$APP/Contents/Resources/web/version.json"
 /usr/bin/python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(); assert "CACHE_VER = '\''dev'\''" in s; p.write_text(s.replace("CACHE_VER = '\''dev'\''", "CACHE_VER = '\''" + sys.argv[2] + "'\''", 1))' "$APP/Contents/Resources/web/sw.js" "$VERSION"
+if [[ -n "$SCAN_PROTOTYPE" ]]; then
+  /usr/bin/python3 - "$APP/Contents/Resources/web" "$VERSION" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+web = Path(sys.argv[1])
+
+def stamp(name, old, new):
+    path = web / name
+    source = path.read_text()
+    if source.count(old) != 1:
+        raise SystemExit(f"Can't set the Scan & Fix prototype in {name}")
+    path.write_text(source.replace(old, new, 1))
+
+stamp("dock.js", "const SHOW_SCAN_FIX = false;", "const SHOW_SCAN_FIX = true;")
+client = web / "scan-client.js"
+client.write_text(re.sub(r'function getBaseUrl\(\) \{.*?\n  \}', "function getBaseUrl() { return 'http://127.0.0.1:8789'; }", client.read_text(), count=1, flags=re.S))
+stamp("scan-client.js", "    const auth = getMemberAuth();\n", "")
+stamp("scan-client.js", "    if (auth.token) headers.Authorization = 'Bearer ' + auth.token;\n", "")
+stamp("scan-client.js", "rehearsal-scan-cache-v1", "rehearsal-scan-prototype-cache-v1")
+stamp("scan-ui.js", "winState.scanMode || 'full'", "winState.scanMode === 'notes-only' ? 'notes-only' : 'notes-lyrics'")
+path = web / "scan-ui.js"
+source = re.sub(r'<button [^\n]*data-sf-scanmode="full"[^\n]*>.*?</button>', '', path.read_text(), count=1, flags=re.S)
+source = re.sub(r'<details class="sf-srv-details">.*?</details>', '', source, count=1, flags=re.S)
+source = source.replace("querySelector('#sf-srv-save').", "querySelector('#sf-srv-save')?.")
+source = source.replace("querySelector('#sf-srv-reset').", "querySelector('#sf-srv-reset')?.")
+source = source.replace("Audiveris", "HOMR").replace("HOMR 5.x", "HOMR")
+source = source.replace("Start the local scan service (<span class=\"sf-code-hint\">tools/omr-service/run.sh</span>)", "Start the local Scan &amp; Fix prototype service")
+path.write_text(source)
+stamp("sw.js", f"CACHE_VER = '{sys.argv[2]}'", f"CACHE_VER = '{sys.argv[2]}-scan-prototype'")
+PY
+fi
 [[ -f "$ICON" ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 # the Test app's dev menu lists recent changes (web/dev-menu.js); the real app never gets this file
 [[ -n "$TEST" ]] && { /usr/bin/python3 tools/dev-changes.py "$APP/Contents/Resources/web/dev-changes.json" || echo "Could not write the dev menu's change list"; }
