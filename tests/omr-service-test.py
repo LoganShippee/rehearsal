@@ -1438,6 +1438,40 @@ class OMRServiceTestSuite(unittest.TestCase):
             omr_server.normalize_scan_hints({"pickupMode": "bogus"})["pickupMode"], "auto")
         self.assertTrue(omr_server.has_custom_scan_hints({"pickupMode": "full"}))
 
+    def test_08c_second_lyrics_pass_after_deleted_bar(self) -> None:
+        from homr_vision import rematch_lyrics
+
+        def note(x, duration=4):
+            return (
+                f"<note><!--imgpos: {x}, 200--><pitch><step>C</step><octave>4</octave></pitch>"
+                f"<duration>{duration}</duration><voice>1</voice></note>"
+            )
+
+        def score(bars):
+            return '<score-partwise><part id="P1">' + bars + "</part></score-partwise>"
+
+        original = score(
+            '<measure number="1">' + note(180) + note(280) + '</measure>'
+            '<measure number="2">' + note(560) + note(660) + '</measure>'
+        )
+        corrected = score('<measure number="1">' + note(560, 6) + note(660, 2) + '</measure>')
+        tokens = [
+            {"text": text, "box": [x - 16, 228, 32, 12], "hyphen": False}
+            for text, x in (("Old", 180), ("bar", 280), ("Sing", 560), ("on", 660))
+        ]
+        geometry = {
+            "partIds": ["P1"], "partMaps": [{"0": 0}], "measureCounts": [2],
+            "sourcePages": [{"xml": original, "staffs": "1 0.1 0.2 0.8 0.04"}],
+            "pages": [{"page": 1, "width": 1000, "height": 1000,
+                       "lines": [{"text": "Old bar Sing on", "tokens": tokens}]}],
+        }
+        result, added = rematch_lyrics(corrected, geometry, self.tmpdir.name, None, {}, [[1]])
+        notes = ET.fromstring(result).findall("part/measure/note")
+        self.assertEqual(added, 2)
+        self.assertEqual([n.findtext("lyric/text") for n in notes], ["Sing", "on"])
+        self.assertEqual([n.findtext("duration") for n in notes], ["6", "2"])
+        self.assertEqual(rematch_lyrics(result, geometry, self.tmpdir.name, None, {}, [[1]])[1], 0)
+
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
         # 1) EngineAdapter abstraction

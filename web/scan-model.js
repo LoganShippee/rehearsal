@@ -1047,6 +1047,7 @@ function sfParseMusicXml(xmlString, opts) {
 
       const measureObj = {
         index: mi,
+        sourceMeasureIndex: mi,
         number,
         implicit,
         attrs: measureAttrs,
@@ -2815,6 +2816,48 @@ function sfParseExtraWrap(extraXml) {
   if (!extraXml || !extraXml.trim()) return [];
   const doc = sfParseXml('<sf-wrap>' + extraXml + '</sf-wrap>');
   return doc.children || [];
+}
+
+// Apply only new verses from a lyric pass. Check the note sequence against
+// the submitted export before using its position to address an editable note.
+function sfMergeMatchedLyrics(model, submittedXml, matchedXml) {
+  const notesIn = xml => sfXmlChildren(sfParseXml(xml), 'part').map(part => ({
+    id: part.attrs.id,
+    bars: sfXmlChildren(part, 'measure').map(bar => sfXmlChildren(bar, 'note'))
+  }));
+  const noteSignature = note => sfSerializeXmlNode({
+    ...note,
+    children: note.children.filter(child => child.tag !== 'lyric' &&
+      (child.type !== 'text' || child.text.trim()))
+  });
+  const submitted = notesIn(submittedXml);
+  const matched = notesIn(matchedXml);
+  if (submitted.length !== matched.length || submitted.length !== model.parts.length) return null;
+  const additions = [];
+  for (const [pi, part] of model.parts.entries()) {
+    if (submitted[pi].id !== part.id || matched[pi].id !== part.id ||
+        submitted[pi].bars.length !== part.measures.length ||
+        matched[pi].bars.length !== part.measures.length) return null;
+    for (const [mi, bar] of part.measures.entries()) {
+      const entries = bar.entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+      const before = submitted[pi].bars[mi];
+      const after = matched[pi].bars[mi];
+      if (entries.length !== before.length || entries.length !== after.length) return null;
+      for (const [i, entry] of entries.entries()) {
+        if (noteSignature(before[i]) !== noteSignature(after[i])) return null;
+        if (entry.kind !== 'note' || entry.isRest || entry.isGrace || entry.isCue || entry.isChord) continue;
+        const verses = new Set((entry.lyrics || []).map(lyric => String(lyric.number || '1')));
+        for (const element of sfXmlChildren(after[i], 'lyric')) {
+          const lyric = sfParseLyricElement(element);
+          if (!lyric.text.trim() || verses.has(lyric.number)) continue;
+          additions.push({ entry, lyric });
+          verses.add(lyric.number);
+        }
+      }
+    }
+  }
+  for (const { entry, lyric } of additions) (entry.lyrics ||= []).push(lyric);
+  return additions.length;
 }
 
 function sfGetNoteLyric(entry, verse) {
@@ -7785,6 +7828,7 @@ function sfMergeMeasures(model, firstMeasureIndex) {
 
     mA.repeats = { fwd: leftFwd, back: rightBack, ending: rightEnding, endClose: rightEndClose };
     mA.entries = rebuilt;
+    mA.sourceMeasureIndex = null;
     _sfUpdateRepeatBarlineEntries(mA);
     sfRecalcMeasureOnsets(mA);
 

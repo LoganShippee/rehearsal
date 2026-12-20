@@ -26,11 +26,11 @@
   ];
 
   const DURATIONS = [
-    ['whole', 'Whole'],
-    ['half', 'Half'],
-    ['quarter', 'Quarter'],
-    ['eighth', '8th'],
-    ['16th', '16th']
+    ['whole', 'Whole', '𝅝'],
+    ['half', 'Half', '𝅗𝅥'],
+    ['quarter', 'Quarter', '♩'],
+    ['eighth', '8th', '♪'],
+    ['16th', '16th', '𝅘𝅥𝅯']
   ];
 
   const DUR_LABELS = {
@@ -235,6 +235,7 @@
       playingMeasure: -1,
       inlineEditor: null, // { kind: 'lyric' | 'dir', targetId, measureIndex, partIndex }
       saving: false,
+      lyricPass: null,
       savedFileId: null,
       savedName: '',
       selectedPages: [],
@@ -2525,6 +2526,8 @@
     }
 
     function enterReview(model, cacheBanner, scanWarning, pdfTextMeta, opts) {
+      state.lyricPass?.abort();
+      state.lyricPass = null;
       state.screen = 'review';
       state.model = model;
       resetLiveScanState();
@@ -2612,6 +2615,7 @@
             <button type="button" class="sf-btn warn" id="sf-next-flag">Next flagged →</button>
           </div>
           <div class="sf-spacer"></div>
+          ${state.jobId ? '<button type="button" class="sf-btn" id="sf-match-lyrics" title="Fill missing lyrics from the original scan after checking the rhythms">Match lyrics</button>' : ''}
           <button type="button" class="sf-btn primary" id="sf-save-btn">Save to Library</button>
         </div>
 
@@ -2872,23 +2876,20 @@
         : 'Toggle Spoken / X-notehead (X)';
 
       bar.innerHTML = `
-        <div class="sf-eb-grp">
-          <button type="button" class="sf-ebtn ${state.mode === 'select' ? 'on' : ''}" data-sf-mode="select" title="Select and edit notes (Esc)">Select</button>
-          <button type="button" class="sf-ebtn eraser ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="erase" title="1-click Eraser: click any note, rest, lyric, or text to remove it (E)">${iconHtml('erase', '⌫')} Erase</button>
-          <div class="sf-sel-pill">
-            <button type="button" class="sf-sel-nav" data-sf-nav="-1" title="Previous note or rest (←)" ${!state.model.parts?.length ? 'disabled' : ''}>‹</button>
-            <button type="button" class="sf-sel-nav" data-sf-nav="1" title="Next note or rest (→)" ${!state.model.parts?.length ? 'disabled' : ''}>›</button>
-          </div>
+        <div class="sf-eb-grp" role="group" aria-label="Rhythm">
+          <span class="sf-eb-label" aria-hidden="true">Rhythm</span>
+          ${DURATIONS.map(([val, lbl, glyph]) =>
+            `<button type="button" class="sf-ebtn sf-duration-btn ${hasNote && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''} title="${lbl} note value"><span class="sf-duration-glyph" aria-hidden="true">${glyph}</span><span class="sf-duration-name">${lbl}</span></button>`
+          ).join('')}
+          <button type="button" class="sf-ebtn ${hasNote && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle dot (.)">Dot ·</button>
+          <button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)">2</button>
+          <button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)">3</button>
+          <button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(spokenTitle)}">${spokenLabel}</button>
+          <button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}">${iconHtml('tie', '⌒')} Tie</button>
         </div>
 
-        <div class="sf-eb-grp">
-          <button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote ? 'disabled' : ''} title="Convert Note ↔ Rest (R)">Note↔Rest</button>
-          <button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>
-          <button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>
-          <button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>
-        </div>
-
-        <div class="sf-eb-grp">
+        <div class="sf-eb-grp" role="group" aria-label="Pitch">
+          <span class="sf-eb-label" aria-hidden="true">Pitch</span>
           <button type="button" class="sf-ebtn" data-sf-ed="step" data-v="-1" ${!isPitched ? 'disabled' : ''} title="Step down (↓)">↓</button>
           <button type="button" class="sf-ebtn" data-sf-ed="step" data-v="1" ${!isPitched ? 'disabled' : ''} title="Step up (↑)">↑</button>
           <button type="button" class="sf-ebtn" data-sf-ed="oct" data-v="-1" ${!isPitched ? 'disabled' : ''} title="Octave down (Shift+↓)">−8va</button>
@@ -2900,18 +2901,26 @@
           <button type="button" class="sf-ebtn" data-sf-ed="respell" ${!isPitched ? 'disabled' : ''} title="Respell enharmonic (♯↔♭)">♯↔♭</button>
         </div>
 
-        <div class="sf-eb-grp">
-          ${DURATIONS.map(([val, lbl]) =>
-            `<button type="button" class="sf-ebtn ${hasNote && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''}>${lbl}</button>`
-          ).join('')}
-          <button type="button" class="sf-ebtn ${hasNote && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle dot (.)">Dot ·</button>
-          <button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)">2</button>
-          <button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)">3</button>
-          <button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(spokenTitle)}">${spokenLabel}</button>
-          <button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}">${iconHtml('tie', '⌒')} Tie</button>
+        <div class="sf-eb-grp" role="group" aria-label="Insert">
+          <span class="sf-eb-label" aria-hidden="true">Insert</span>
+          <button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote ? 'disabled' : ''} title="Convert Note ↔ Rest (R)">Note↔Rest</button>
+          <button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>
+          <button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>
+          <button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>
         </div>
 
-        <div class="sf-eb-grp">
+        <div class="sf-eb-grp" role="group" aria-label="Selection">
+          <span class="sf-eb-label" aria-hidden="true">Selection</span>
+          <button type="button" class="sf-ebtn ${state.mode === 'select' ? 'on' : ''}" data-sf-mode="select" title="Select and edit notes (Esc)">Select</button>
+          <button type="button" class="sf-ebtn eraser ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="erase" title="1-click Eraser: click any note, rest, lyric, or text to remove it (E)">${iconHtml('erase', '⌫')} Erase</button>
+          <div class="sf-sel-pill">
+            <button type="button" class="sf-sel-nav" data-sf-nav="-1" title="Previous note or rest (←)" ${!state.model.parts?.length ? 'disabled' : ''}>‹</button>
+            <button type="button" class="sf-sel-nav" data-sf-nav="1" title="Next note or rest (→)" ${!state.model.parts?.length ? 'disabled' : ''}>›</button>
+          </div>
+        </div>
+
+        <div class="sf-eb-grp" role="group" aria-label="Text and cleanup">
+          <span class="sf-eb-label" aria-hidden="true">Text and cleanup</span>
           <button type="button" class="sf-ebtn" data-sf-ed="lyric" ${!isPitched ? 'disabled' : ''} title="Add or edit lyric under selected note (L)">Lyric</button>
           <button type="button" class="sf-ebtn" data-sf-ed="text" title="Add or edit expression, dynamic, or direction text">Text</button>
           <button type="button" class="sf-ebtn danger" data-sf-ed="del" ${!(hasNote || d || tieFound || lyrFound || state.selectedHeaderText) ? 'disabled' : ''} title="Remove selected item (Delete / Backspace)">Delete</button>
@@ -2920,12 +2929,14 @@
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
         </div>
 
-        <div class="sf-eb-grp">
+        <div class="sf-eb-grp" role="group" aria-label="Measures">
+          <span class="sf-eb-label" aria-hidden="true">Measures</span>
           <button type="button" class="sf-ebtn" data-sf-ed="copy-all" title="Copy all notes, rhythm, lyrics, and markings from selected measure(s) (⌘C)">Copy all</button>
           <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
           <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>
           <button type="button" class="sf-ebtn" id="sf-meter-btn" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
-          <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Merge split bars or delete this bar">Bar ▾</button>
+          <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Bar settings and merge options">Bar ▾</button>
+          <button type="button" class="sf-ebtn danger" id="sf-delete-bar" ${state.model.parts.some(part => part.measures.length > 1) ? '' : 'disabled'} title="Delete the selected bar from every staff. You can undo this.">Delete bar</button>
           <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, repeat count, and when this part plays">Repeat ▾</button>
           <button type="button" class="sf-ebtn" id="sf-tempo-btn" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
           <button type="button" class="sf-ebtn" id="sf-key-btn" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
@@ -2952,6 +2963,7 @@
         renderEditBar();
         updateMeasureOverlays();
       });
+      bar.querySelector('#sf-delete-bar')?.addEventListener('click', () => applyDeleteMeasure(state.activeMeasure));
       bar.querySelectorAll('[data-sf-nav]').forEach((btn) => {
         btn.addEventListener('click', () => stepSelection(Number(btn.dataset.sfNav)));
       });
@@ -3587,13 +3599,56 @@
       renderEditBar();
     }
 
+    async function matchReviewLyrics() {
+      if (!client || !state.jobId || !state.model || state.lyricPass) return;
+      const model = state.model;
+      const jobId = state.jobId;
+      const request = new AbortController();
+      state.lyricPass = request;
+      updateTopBarState();
+      try {
+        const musicxml = sfExportMusicXml(model);
+        const sourceBars = model.parts.map(part => part.measures.map(bar => bar.sourceMeasureIndex ?? null));
+        const result = await client.matchLyrics(jobId, musicxml, sourceBars, request.signal);
+        if (request.signal.aborted || state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
+        if (!result.ok) {
+          showToast(result.error || 'Could not match lyrics.');
+          return;
+        }
+        if (state.model !== model || sfExportMusicXml(state.model) !== musicxml) {
+          showToast('The score changed while matching lyrics. Click Match lyrics again.');
+          return;
+        }
+        const working = sfCloneModel(model);
+        const added = sfMergeMatchedLyrics(working, musicxml, result.musicxml);
+        if (added === null) {
+          showToast('The lyric results could not be lined up with this score.');
+        } else if (added === 0) {
+          showToast('No additional lyrics could be matched confidently.');
+        } else {
+          commitModelChange('Match lyrics', working, undefined, undefined, false);
+          showToast(`Added ${added} lyric syllable${added === 1 ? '' : 's'}. You can undo this pass.`);
+        }
+      } catch {
+        if (!request.signal.aborted && !state.destroyed) showToast('Could not match lyrics. Try again.');
+      } finally {
+        if (state.lyricPass === request) {
+          state.lyricPass = null;
+          if (!state.destroyed && state.screen === 'review') updateTopBarState();
+        }
+      }
+    }
+
     function bindReviewEvents() {
+      host.querySelector('#sf-match-lyrics')?.addEventListener('click', matchReviewLyrics);
       host.querySelector('#sf-new-scan').addEventListener('click', () => {
         stopPlayback();
         if (state.pollAbort) {
           try { state.pollAbort.abort(); } catch { }
           state.pollAbort = null;
         }
+        state.lyricPass?.abort();
+        state.lyricPass = null;
         resetLiveScanState();
         state.jobId = '';
         winState.jobId = null;
@@ -3802,6 +3857,7 @@
       document.addEventListener('keydown', onKey);
       host.__sfCleanup = () => {
         state.destroyed = true;
+        state.lyricPass?.abort();
         host.__sfMounted = false;
         disposePreflight();
         stopPlayback();
@@ -4855,6 +4911,11 @@
       const redoBtn = host.querySelector('#sf-redo');
       const nextBtn = host.querySelector('#sf-next-flag');
       const saveBtn = host.querySelector('#sf-save-btn');
+      const lyricsBtn = host.querySelector('#sf-match-lyrics');
+      if (lyricsBtn) {
+        lyricsBtn.disabled = !!state.lyricPass;
+        lyricsBtn.textContent = state.lyricPass ? 'Matching lyrics…' : 'Match lyrics';
+      }
       if (undoBtn) undoBtn.disabled = !state.history?.canUndo();
       if (redoBtn) redoBtn.disabled = !state.history?.canRedo();
 

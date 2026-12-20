@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+
 SERVICE_NAME = "rehearsal-omr"
 SERVICE_VERSION = "1.0.0"
 
@@ -2704,7 +2705,7 @@ class OMRService:
         raw_dest = os.path.join(jdir, "raw.mxl" if is_mxl else "raw.musicxml")
         with open(raw_dest, "wb") as f:
             f.write(raw_bytes)
-        if isinstance(lyrics_ocr, dict) and isinstance(lyrics_ocr.get("pages"), list) and lyrics_ocr["pages"]:
+        if isinstance(lyrics_ocr, dict) and (lyrics_ocr.get("pages") or lyrics_ocr.get("sourcePages")):
             try:
                 with open(os.path.join(jdir, "lyrics-ocr.json"), "w", encoding="utf-8") as f:
                     json.dump(lyrics_ocr, f)
@@ -4124,6 +4125,11 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             self._send_json(status, result)
             return
 
+        m_lyrics = re.match(r"^/api/scan/jobs/([^/]+)/lyrics-ocr$", path)
+        if m_lyrics:
+            self._handle_match_lyrics(m_lyrics.group(1))
+            return
+
         m_confirm = re.match(r"^/api/scan/jobs/([^/]+)/confirm$", path)
         if m_confirm:
             job_id = m_confirm.group(1)
@@ -4223,6 +4229,49 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
 
         status, resp = self.service.confirm_job(job_id, payload, identity)
         self._send_json(status, resp)
+
+    def _handle_match_lyrics(self, job_id: str) -> None:
+        ok, _identity = self.service.resolve_auth(self.headers.get("Authorization"))
+        if not ok:
+            self._send_error(401, "UNAUTHORIZED", "Sign in to Rehearsal to match lyrics.")
+            return
+        row = self.service.get_job_row(job_id) if JOB_ID_RE.match(job_id) else None
+        if not row:
+            self._send_error(404, "JOB_NOT_FOUND", "Scan job not found.")
+            return
+        if row["status"] != "completed":
+            self._send_error(409, "JOB_NOT_COMPLETE", "Wait for the scan to finish before matching lyrics.")
+            return
+        payload = self._read_json_object(25 * 1024 * 1024)
+        if payload is None:
+            return
+        musicxml = payload.get("musicxml")
+        if not isinstance(musicxml, str) or not musicxml.strip():
+            self._send_error(400, "INVALID_MUSICXML", "A MusicXML score is required.")
+            return
+        job_dir = self.service._job_dir(job_id)
+        try:
+            with open(os.path.join(job_dir, "lyrics-ocr.json"), encoding="utf-8") as f:
+                geometry = json.load(f)
+        except (OSError, ValueError):
+            geometry = {}
+        if not (geometry.get("sourcePages") and geometry.get("measureCounts") and geometry.get("partMaps")):
+            self._send_error(409, "LYRICS_OCR_UNAVAILABLE", "Start a fresh HOMR scan to capture positions for matching lyrics.")
+            return
+        try:
+            from homr_vision import rematch_lyrics
+            result, added = rematch_lyrics(
+                musicxml, geometry, os.path.join(job_dir, "partials"),
+                os.environ.get("OMR_VISION_BIN"), normalize_scan_hints(row.get("hints_json")),
+                payload.get("sourceBars"),
+            )
+        except (ET.ParseError, ValueError) as error:
+            self._send_error(422, "LYRIC_MATCH_FAILED", str(error))
+            return
+        except (OSError, subprocess.SubprocessError):
+            self._send_error(503, "LYRIC_OCR_FAILED", "The scan service could not read lyrics from the source pages. Try again.")
+            return
+        self._send_json(200, {"ok": True, "musicxml": result, "added": added})
 
     def _handle_verify_measures(self, job_id: str) -> None:
         ok, _identity = self.service.resolve_auth(self.headers.get("Authorization"))

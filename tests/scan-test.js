@@ -4895,6 +4895,21 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     mmFlags.measures.every(m => !m.findings.some(f => f.rule === 'duration_mismatch')));
 }
 
+{
+  const score = sfParseMusicXml(tryRead('web/demo/ode-to-joy.musicxml'));
+  const first = score.parts[0].measures[0].entries.find(e => e.kind === 'note' && !e.isRest);
+  sfSetNoteLyric(score, first.id, 'Kept', { verse: 1 });
+  const original = sfExportMusicXml(score);
+  const matched = original.replace('</note>', '<lyric number="1"><text>Replace</text></lyric><lyric number="2"><syllabic>begin</syllabic><text>Found</text></lyric></note>');
+  const invalid = matched.replace(/<duration>\d+<\/duration>/, '<duration>999</duration>');
+  check('lyric pass rejects changed note data atomically',
+    sfMergeMatchedLyrics(score, original, invalid) === null && sfGetNoteLyric(first, 2) === '');
+  check('lyric pass adds another verse and preserves the existing verse',
+    sfMergeMatchedLyrics(score, original, matched) === 1 &&
+    sfGetNoteLyric(first, 1) === 'Kept' && sfGetNoteLyric(first, 2) === 'Found-');
+  check('identical lyric pass does not duplicate syllables', sfMergeMatchedLyrics(score, original, matched) === 0);
+}
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

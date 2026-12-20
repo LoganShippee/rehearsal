@@ -1063,13 +1063,13 @@
   color: #166534;
 }
 
-/* ---------- Docked Notation Palette Bar (Flat.io / MuseScore style) ---------- */
+/* ---------- Notation toolbar ---------- */
 .sf-editbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px 9px;
+  padding: 7px 12px;
   background: var(--sf-bg);
   border-bottom: 1px solid var(--sf-line);
   color: var(--sf-text);
@@ -1079,10 +1079,19 @@
 
 .sf-eb-grp {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 3px;
-  padding-right: 6px;
+  padding-right: 8px;
   border-right: 1px solid var(--sf-line);
+}
+
+.sf-eb-label {
+  color: var(--e-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  margin-inline-end: 3px;
 }
 
 .sf-eb-grp:last-child {
@@ -1095,8 +1104,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 0 8px;
+  min-height: 31px;
+  padding: 0 9px;
   border-radius: 7px;
   border: 1px solid var(--sf-btn-line);
   background: var(--sf-btn-bg);
@@ -1108,6 +1117,46 @@
 
 .sf-ebtn:hover:not(:disabled) {
   background: var(--sf-btn-hover);
+}
+
+.sf-eb-grp[aria-label="Rhythm"] .sf-eb-label,
+.sf-eb-grp[aria-label="Pitch"] .sf-eb-label {
+  flex: 0 0 100%;
+  padding: 0 2px 1px;
+}
+
+.sf-eb-grp[aria-label="Rhythm"],
+.sf-eb-grp[aria-label="Pitch"] {
+  align-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--sf-line);
+  border-radius: 10px;
+  background: var(--sf-btn-bg);
+}
+
+.sf-duration-btn {
+  flex-direction: column;
+  gap: 0;
+  width: 42px;
+  height: 43px;
+  padding: 2px 3px;
+  line-height: 1;
+}
+
+.sf-duration-glyph {
+  height: 23px;
+  font-family: "Bravura", "Noto Music", "Segoe UI Symbol", serif;
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.sf-duration-name {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: .82;
 }
 
 .sf-ebtn.on {
@@ -1261,7 +1310,7 @@
     -webkit-overflow-scrolling: touch;
   }
   .sf-ebtn {
-    min-height: 34px;
+    min-height: 40px;
   }
   .sf-mode-seg {
     grid-template-columns: 1fr;

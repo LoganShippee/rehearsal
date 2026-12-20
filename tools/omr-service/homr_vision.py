@@ -65,7 +65,12 @@ def spoken_cue_counts(lines):
 
 
 def note_key(note):
-    return tuple(note.findtext(field) for field in ("pitch/step", "pitch/alter", "pitch/octave", "voice", "staff"))
+    return (
+        note.findtext("pitch/step"), note.findtext("pitch/alter") or "0",
+        note.findtext("pitch/octave"), note.findtext("voice") or "1",
+        note.findtext("staff") or "1", note.find("chord") is not None,
+        note.find("grace") is not None, note.find("cue") is not None,
+    )
 
 
 def accompaniment_parts(score, hints=None):
@@ -97,7 +102,8 @@ def accompaniment_parts(score, hints=None):
     return {bass_id} if bass_chord_measures >= 3 else set()
 
 
-def locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=None, page_measures=None):
+def locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=None, page_measures=None,
+                 source_targets=None):
     for part_index, part in enumerate(page.findall("part")):
         target_index = part_map.get(part_index) if part_map is not None else part_index
         if target_index is None or target_index < 0 or target_index >= len(parts):
@@ -105,14 +111,22 @@ def locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=None, pa
         if target_index in excluded_parts:
             continue
         measures = part.findall("measure")
-        targets = parts[target_index][offsets[target_index]:offsets[target_index] + len(measures)]
+        start = offsets[target_index]
+        if source_targets is None:
+            targets = parts[target_index][start:start + len(measures)]
+        else:
+            targets = (source_targets[target_index].get(start + index) for index in range(len(measures)))
         for source, target in zip(measures, targets):
+            if target is None:
+                continue
             source_notes = source.findall("note[pitch]")
             target_notes = target.findall("note[pitch]")
             if list(map(note_key, source_notes)) != list(map(note_key, target_notes)):
                 continue
             for original, note in zip(source_notes, target_notes):
-                if note.findtext("voice") != "1" or note.find("chord") is not None:
+                if (note.findtext("voice", "1") != "1" or any(
+                    note.find(tag) is not None for tag in ("chord", "grace", "cue")
+                )):
                     continue
                 for comment in original:
                     position = POSITION.search(comment.text or "") if comment.tag is ET.Comment else None
@@ -196,10 +210,16 @@ def lyric_hits(ocr, staffs):
             staff["hits"].append((dy, distance, note, word, token["hyphen"]))
 
 
-def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None, hints=None):
+def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None, hints=None,
+               source_targets=None):
     score = ET.parse(score_path)
     score_parts = score.findall("part")
     parts = [part.findall("measure") for part in score_parts]
+    if source_targets is not None:
+        source_targets = [
+            {origin: bar for origin, bar in zip(origins, measures) if origin is not None}
+            for origins, measures in zip(source_targets, parts)
+        ]
     accompaniment = accompaniment_parts(score, hints=hints)
     excluded_parts = {index for index, part in enumerate(score_parts) if part.get("id") in accompaniment}
     offsets = [0] * len(parts)
@@ -245,7 +265,8 @@ def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None,
                 for index, part in enumerate(page.findall("part")[:len(parts)]):
                     offsets[index] += len(part.findall("measure"))
             continue
-        locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=part_map, page_measures=page_m)
+        locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=part_map,
+                     page_measures=page_m, source_targets=source_targets)
         lyric_hits(ocr, staffs)
         for staff in staffs:
             lanes = []
@@ -260,6 +281,8 @@ def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None,
                     if note in used:
                         continue
                     used.add(note)
+                    if any(lyric.get("number", "1") == str(verse) for lyric in note.findall("lyric")):
+                        continue
                     lyric = ET.SubElement(note, "lyric", number=str(verse))
                     ET.SubElement(lyric, "syllabic").text = "begin" if hyphen else "single"
                     ET.SubElement(lyric, "text").text = word
@@ -307,6 +330,60 @@ def collect_lyrics_ocr(pages):
             "lines": ocr.get("lines") or [],
         })
     return out
+
+
+def rematch_lyrics(musicxml, geometry, partial_dir, vision_bin, hints, source_bars=None):
+    target = ET.fromstring(musicxml)
+    if target.tag != "score-partwise":
+        raise ValueError("Expected a MusicXML score.")
+    parts = target.findall("part")
+    counts = geometry["measureCounts"]
+    if [part.get("id") for part in parts] != geometry["partIds"]:
+        raise ValueError("The parts have changed and could not be lined up with the original scan.")
+    bar_count = sum(counts)
+    if source_bars is None:
+        source_bars = [list(range(bar_count)) for part in parts]
+    if not isinstance(source_bars, list) or len(source_bars) != len(parts):
+        raise ValueError("The score could not be lined up with the original scan.")
+    for part, origins in zip(parts, source_bars):
+        if not isinstance(origins, list) or len(origins) != len(part.findall("measure")):
+            raise ValueError("The bars could not be lined up with the original scan.")
+        indices = [index for index in origins if index is not None]
+        if any(type(index) is not int or not 0 <= index < bar_count for index in indices) or indices != sorted(set(indices)):
+            raise ValueError("The bars could not be lined up with the original scan.")
+
+    pages = []
+    needs_ocr = []
+    ocr_pages = {page["page"]: page for page in geometry["pages"]}
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        score = work / "corrected.musicxml"
+        score.write_text(musicxml, encoding="utf-8")
+        for index, source in enumerate(geometry["sourcePages"], 1):
+            image = work / f"page_{index}.png"
+            image.with_suffix(".txt").write_text(source["staffs"], encoding="utf-8")
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            pages.append((image, ET.fromstring(source["xml"], parser=parser)))
+            if index in ocr_pages:
+                image.with_suffix(".ocr.json").write_text(json.dumps(ocr_pages[index]), encoding="utf-8")
+            elif source["staffs"]:
+                rendered = Path(partial_dir) / image.name
+                if not rendered.is_file():
+                    raise ValueError("The scan no longer has all its page images. Start a fresh scan to match lyrics.")
+                image.symlink_to(rendered.resolve())
+                needs_ocr.append(str(image))
+        if needs_ocr:
+            if not vision_bin:
+                raise ValueError("The scan service needs Apple Vision enabled to read lyrics.")
+            subprocess.run([vision_bin, *needs_ocr], check=True, timeout=150, capture_output=True)
+            if any(not Path(image).with_suffix(".ocr.json").is_file() for image in needs_ocr):
+                raise ValueError("Some source pages could not be read for lyrics. Try again.")
+        before = len(target.findall("part/measure/note/lyric"))
+        maps = [{int(key): value for key, value in mapping.items()} for mapping in geometry["partMaps"]]
+        add_lyrics(score, pages, page_part_maps=maps, page_measure_counts=counts,
+                   hints=hints, source_targets=source_bars)
+        result = score.read_text(encoding="utf-8")
+        return result, len(ET.fromstring(result).findall("part/measure/note/lyric")) - before
 
 
 def _parse_selected_pages_env():
@@ -566,11 +643,27 @@ def main():
         # (HOMR itself never emits X-noteheads for them).
         sidecar = args.output / "input.spoken-cues.json"
         sidecar.write_text(json.dumps(spoken_cues), encoding="utf-8")
-        # Retain OCR text + staff geometry so a later lyrics pass can re-match
-        # syllables onto notes the teacher has since corrected.
+        # Preserve page-local note coordinates for matching after rhythm edits.
+        # Notes-only scans defer Vision OCR until the teacher asks for lyrics.
         lyrics_ocr = collect_lyrics_ocr(located_pages) if (lyrics and located_pages) else []
+        source_pages = []
+        for image, page in located_pages:
+            staff_path = image.with_suffix(".txt")
+            staffs = staff_path.read_text() if staff_path.is_file() else ""
+            source_pages.append({"xml": ET.tostring(page.getroot(), encoding="unicode"), "staffs": staffs})
+        score_parts = ET.parse(score).findall("part")
+        part_maps = state["page_part_maps"]
+        if part_maps is None and len(located_pages) == 1:
+            part_maps = [{i: i for i, _ in enumerate(score_parts)}]
+        counts = state["page_measure_counts"]
+        if counts is None and len(located_pages) == 1:
+            counts = [max((len(part.findall("measure")) for part in score_parts), default=0)]
         ocr_sidecar = args.output / "input.lyrics-ocr.json"
-        ocr_sidecar.write_text(json.dumps({"pages": lyrics_ocr}), encoding="utf-8")
+        ocr_sidecar.write_text(json.dumps({
+            "pages": lyrics_ocr, "sourcePages": source_pages,
+            "measureCounts": counts, "partMaps": part_maps,
+            "partIds": [part.get("id") for part in score_parts],
+        }), encoding="utf-8")
 
 
 if __name__ == "__main__":

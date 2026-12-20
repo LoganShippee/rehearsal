@@ -401,6 +401,15 @@
     }, 'Could not verify measures with AI.', (r) => r.status === 401 ? 'UNAUTHORIZED' : 'AI_VERIFY_FAILED');
   }
 
+  function matchLyrics(jobId, musicxml, sourceBars, signal) {
+    return apiRequest('/api/scan/jobs/' + encodeURIComponent(jobId) + '/lyrics-ocr', {
+      method: 'POST',
+      json: { musicxml, sourceBars },
+      signal,
+      timeoutMs: 180000
+    }, 'Could not match lyrics.', 'LYRIC_MATCH_FAILED');
+  }
+
   function originalUrl(jobId) {
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/original';
   }
@@ -463,6 +472,7 @@
     confirmJob,
     cancelJob,
     verifyMeasures,
+    matchLyrics,
     originalUrl,
     rawUrl,
     correctedMxlUrl,
