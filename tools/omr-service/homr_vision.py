@@ -31,7 +31,7 @@ POSITION = re.compile(r"imgpos: (-?\d+), (-?\d+)")
 WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*([.,!?;:]?)")
 MARKINGS = {"P", "J", "mf", "mt", "mp", "cresc", "S", "T", "B", "ALTO", "TENOR", "BASS", "SOPRANO"}
 RIGHTS_NOTICE = re.compile(
-    r"[©℗]|\bcopyright\b\W*\d{4}|\ball rights reserved\b|"
+    r"[©℗]\W*\d{4}|\bcopyright\b\W*\d{4}|\ball rights reserved\b|"
     r"\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b",
     re.IGNORECASE,
 )
@@ -71,6 +71,51 @@ def note_key(note):
         note.findtext("staff") or "1", note.find("chord") is not None,
         note.find("grace") is not None, note.find("cue") is not None,
     )
+
+
+def measure_structure(measure):
+    return [
+        (event.tag, event.find("pitch") is not None, note_key(event)[3:])
+        for event in measure if event.tag in ("note", "backup", "forward")
+    ]
+
+
+def source_note_positions(source, target, staffs):
+    source_notes = source.findall("note[pitch]")
+    target_notes = target.findall("note[pitch]")
+    # Pitch and duration corrections can keep the original printed anchor.
+    # If the edit changes the event sequence, require the original pitch order.
+    if (list(map(note_key, source_notes)) != list(map(note_key, target_notes))
+            and measure_structure(source) != measure_structure(target)):
+        return
+    positioned = {}
+    for original, note in zip(source_notes, target_notes):
+        if any(note.find(tag) is not None for tag in ("chord", "grace", "cue")):
+            continue
+        for comment in original:
+            position = POSITION.search(comment.text or "") if comment.tag is ET.Comment else None
+            if position:
+                x, y = map(int, position.groups())
+                positioned.setdefault(note.findtext("staff") or "1", []).append((x, y, note))
+                break
+    for notes in positioned.values():
+        center = median(y for _, y, _ in notes)
+        measure_staff = min(staffs, key=lambda staff: abs(center - staff["y"]))
+        anchored = abs(center - measure_staff["y"]) < measure_staff["height"]
+        voices = {note.findtext("voice") or "1" for _, _, note in notes}
+        if "1" in voices:
+            voice = "1"
+        elif len(voices) == 1:
+            voice = next(iter(voices))
+        else:
+            continue
+        for x, y, note in notes:
+            if (note.findtext("voice") or "1") != voice:
+                continue
+            staff = min(staffs, key=lambda staff: abs(y - staff["y"]))
+            limit = 1.85 if anchored and staff is measure_staff else 1
+            if abs(y - staff["y"]) < limit * staff["height"]:
+                staff["notes"].append((x, note))
 
 
 def accompaniment_parts(score, hints=None):
@@ -117,25 +162,8 @@ def locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=None, pa
         else:
             targets = (source_targets[target_index].get(start + index) for index in range(len(measures)))
         for source, target in zip(measures, targets):
-            if target is None:
-                continue
-            source_notes = source.findall("note[pitch]")
-            target_notes = target.findall("note[pitch]")
-            if list(map(note_key, source_notes)) != list(map(note_key, target_notes)):
-                continue
-            for original, note in zip(source_notes, target_notes):
-                if (note.findtext("voice", "1") != "1" or any(
-                    note.find(tag) is not None for tag in ("chord", "grace", "cue")
-                )):
-                    continue
-                for comment in original:
-                    position = POSITION.search(comment.text or "") if comment.tag is ET.Comment else None
-                    if position:
-                        x, y = map(int, position.groups())
-                        staff = min(staffs, key=lambda staff: abs(y - staff["y"]))
-                        if abs(y - staff["y"]) < staff["height"]:
-                            staff["notes"].append((x, note))
-                        break
+            if target is not None:
+                source_note_positions(source, target, staffs)
     if page_measures is not None:
         for idx in range(len(offsets)):
             offsets[idx] += page_measures
@@ -158,7 +186,7 @@ def lyric_lines(lines, staffs):
         baseline = median(token["box"][1] + token["box"][3] / 2 for token in tokens)
         notice = RIGHTS_NOTICE.search(line["text"])
         below_music = baseline > footer_region
-        if notice or (below_music and re.search(r"\bcopyright\b", line["text"], re.IGNORECASE)):
+        if notice or (below_music and re.search(r"[©℗]|\bcopyright\b", line["text"], re.IGNORECASE)):
             if below_music:
                 footer_start = min(footer_start, baseline)
             continue
@@ -166,7 +194,7 @@ def lyric_lines(lines, staffs):
     return [line for baseline, line in candidates if baseline < footer_start]
 
 
-def lyric_hits(ocr, staffs):
+def collect_lyric_rows(ocr, staffs):
     width, height = ocr["width"], ocr["height"]
     scale = width / 2500
     slopes = []
@@ -184,12 +212,16 @@ def lyric_hits(ocr, staffs):
         punctuation = WORD.findall(line["text"])
         for index, token in enumerate(line["tokens"]):
             word = token["text"]
+            if not WORD.search(word):
+                continue
             x, y, word_width, word_height = token["box"]
             x += word_width / 2
             y += word_height / 2
             if not 0.004 * height <= word_height <= 0.025 * height:
                 continue
-            if word in MARKINGS or not (word_width > 11 * scale and 0.10 * width < x < 0.966 * width):
+            if word in MARKINGS or not 0.10 * width < x < 0.966 * width:
+                continue
+            if word_width <= 11 * scale and word.casefold() not in {"a", "e", "i", "o", "u", "y"}:
                 continue
             preceding = []
             for staff in staffs:
@@ -201,13 +233,52 @@ def lyric_hits(ocr, staffs):
             dy, staff = min(preceding, key=lambda pair: pair[0])
             if dy > 3.6 * staff["height"] or not staff["notes"]:
                 continue
-            note_x, note = min(staff["notes"], key=lambda pair: abs(pair[0] - x))
-            distance = abs(note_x - x)
-            if distance > max(28 * scale, min(67 * scale, word_width * 0.28 + 29 * scale)):
+            if any(
+                other["y"] > staff["y"]
+                and y - other["y"] - slope * (x - other["x"]) >= -0.5 * other["height"]
+                for other in staffs
+            ):
                 continue
             if len(punctuation) == len(line["tokens"]):
                 word += punctuation[index]
-            staff["hits"].append((dy, distance, note, word, token["hyphen"]))
+            tolerance = min(82 * scale, word_width * 0.32 + 38 * scale)
+            staff["hits"].append((dy, x, tolerance, word, token["hyphen"]))
+
+
+def match_lyric_row(row, notes):
+    """Choose one-to-one matches in reading order across a printed lyric row."""
+    notes = sorted(notes, key=lambda anchor: anchor[0])
+    words = sorted(row, key=lambda token: token[1])
+    if not words:
+        return []
+    # Ignore distant anchors before building the ordered alignment.
+    left = min(x - tolerance for _, x, tolerance, _, _ in words)
+    right = max(x + tolerance for _, x, tolerance, _, _ in words)
+    notes = [(x, note) for x, note in notes if left <= x <= right]
+    scores = [[0.0] * (len(notes) + 1) for _ in range(len(words) + 1)]
+    choices = [bytearray(len(notes) + 1) for _ in range(len(words) + 1)]
+    for i, (_, x, tolerance, _, _) in enumerate(words, 1):
+        for j, (note_x, _) in enumerate(notes, 1):
+            skipped_word, skipped_note = scores[i - 1][j], scores[i][j - 1]
+            best, choice = (skipped_word, 1) if skipped_word >= skipped_note else (skipped_note, 2)
+            distance = abs(x - note_x) / tolerance
+            if distance < 1:
+                matched = scores[i - 1][j - 1] + 1 - distance ** 2
+                if matched > best:
+                    best, choice = matched, 3
+            scores[i][j], choices[i][j] = best, choice
+    matches = []
+    i, j = len(words), len(notes)
+    while i and j:
+        choice = choices[i][j]
+        if choice == 3:
+            _, _, _, word, hyphen = words[i - 1]
+            matches.append((notes[j - 1][1], word, hyphen))
+        if choice != 2:
+            i -= 1
+        if choice != 1:
+            j -= 1
+    return matches[::-1]
 
 
 def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None, hints=None,
@@ -267,7 +338,7 @@ def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None,
             continue
         locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=part_map,
                      page_measures=page_m, source_targets=source_targets)
-        lyric_hits(ocr, staffs)
+        collect_lyric_rows(ocr, staffs)
         for staff in staffs:
             lanes = []
             for hit in sorted(staff["hits"], key=lambda hit: hit[0]):
@@ -275,16 +346,25 @@ def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None,
                     lanes[-1].append(hit)
                 else:
                     lanes.append([hit])
-            for verse, lane in enumerate((lane for lane in lanes if len(lane) > 1), 1):
-                used = set()
-                for _, _, note, word, hyphen in sorted(lane, key=lambda hit: hit[1]):
-                    if note in used:
-                        continue
-                    used.add(note)
+            rows = [match_lyric_row(lane, staff["notes"]) for lane in lanes if len(lane) > 1]
+            # Keep a sparse upper verse in the numbering when its lower
+            # neighbor is established, but reject isolated OCR fragments.
+            rows = [matches for matches in rows if matches]
+            last_verse = max((i for i, matches in enumerate(rows) if len(matches) >= 2), default=-1)
+            for verse, matches in enumerate(rows[:last_verse + 1], 1):
+                open_hyphen = False
+                for note, word, hyphen in matches:
                     if any(lyric.get("number", "1") == str(verse) for lyric in note.findall("lyric")):
+                        open_hyphen = bool(hyphen)
                         continue
+                    if hyphen:
+                        syllabic = "middle" if open_hyphen else "begin"
+                        open_hyphen = True
+                    else:
+                        syllabic = "end" if open_hyphen else "single"
+                        open_hyphen = False
                     lyric = ET.SubElement(note, "lyric", number=str(verse))
-                    ET.SubElement(lyric, "syllabic").text = "begin" if hyphen else "single"
+                    ET.SubElement(lyric, "syllabic").text = syllabic
                     ET.SubElement(lyric, "text").text = word
                     attached += 1
     if attached:

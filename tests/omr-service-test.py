@@ -1472,6 +1472,135 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual([n.findtext("duration") for n in notes], ["6", "2"])
         self.assertEqual(rematch_lyrics(result, geometry, self.tmpdir.name, None, {}, [[1]])[1], 0)
 
+    def test_08d_match_stacked_lyrics_after_correcting_pitch(self) -> None:
+        from homr_vision import rematch_lyrics
+
+        def note(x, y=200, pitch="C", lyric=""):
+            return (
+                f"<note><!--imgpos: {x}, {y}--><pitch><step>{pitch}</step><octave>4</octave></pitch>"
+                f"<duration>4</duration><voice>1</voice>{lyric}</note>"
+            )
+
+        def score(notes):
+            return f'<score-partwise><part id="P1"><measure number="1">{notes}</measure></part></score-partwise>'
+
+        def line(y, *words):
+            return {
+                "text": " ".join(word for word, _ in words),
+                "tokens": [
+                    {"text": word, "box": [x - 8, y, 16, 12], "hyphen": False}
+                    for word, x in words
+                ],
+            }
+
+        original = score(note(240, y=258) + note(350) + note(460))
+        manual = '<lyric number="2"><syllabic>single</syllabic><text>on</text></lyric>'
+        corrected = score(note(240, pitch="D") + note(350, lyric=manual) + note(460))
+        geometry = {
+            "partIds": ["P1"], "partMaps": [{"0": 0}], "measureCounts": [1],
+            "sourcePages": [{"xml": original, "staffs": "1 0.5 0.2 0.8 0.04"}],
+            "pages": [{
+                "page": 1, "width": 1000, "height": 1000,
+                "lines": [
+                    line(225, ("Rest", 240), ("now", 720)),
+                    line(247, ("Sing", 240), ("it", 350), ("i", 460)),
+                    line(289, ("Copyright", 240), ("2025", 350), ("Publisher", 460)),
+                ],
+            }],
+        }
+        result, added = rematch_lyrics(corrected, geometry, self.tmpdir.name, None, {})
+        notes = ET.fromstring(result).findall("part/measure/note")
+        self.assertEqual(added, 3)
+        self.assertEqual(notes[0].findtext("pitch/step"), "D")
+        self.assertEqual(
+            [{lyric.get("number"): lyric.findtext("text") for lyric in n.findall("lyric")} for n in notes],
+            [{"1": "Rest", "2": "Sing"}, {"2": "on"}, {"2": "i"}],
+        )
+
+    def test_08e_match_lyrics_emits_begin_middle_end_syllabic(self) -> None:
+        from homr_vision import rematch_lyrics
+
+        def note(x, y=200):
+            return (
+                f"<note><!--imgpos: {x}, {y}--><pitch><step>C</step><octave>4</octave></pitch>"
+                f"<duration>1</duration><voice>1</voice></note>"
+            )
+
+        score = '<score-partwise><part id="P1"><measure number="1">' + "".join(
+            note(x) for x in (200, 300, 400, 500)
+        ) + "</measure></part></score-partwise>"
+        geometry = {
+            "partIds": ["P1"], "partMaps": [{"0": 0}], "measureCounts": [1],
+            "sourcePages": [{"xml": score, "staffs": "1 0.5 0.2 0.8 0.04"}],
+            "pages": [{
+                "page": 1, "width": 1000, "height": 1000,
+                "lines": [{
+                    "text": "Hal- le- lu- jah",
+                    "tokens": [
+                        {"text": "Hal", "box": [192, 247, 16, 12], "hyphen": True},
+                        {"text": "le", "box": [292, 247, 16, 12], "hyphen": True},
+                        {"text": "lu", "box": [392, 247, 16, 12], "hyphen": True},
+                        {"text": "jah", "box": [492, 247, 16, 12], "hyphen": False},
+                    ],
+                }],
+            }],
+        }
+        result, added = rematch_lyrics(score, geometry, self.tmpdir.name, None, {})
+        self.assertEqual(added, 4)
+        notes = ET.fromstring(result).findall("part/measure/note")
+        self.assertEqual(
+            [(n.findtext("lyric/syllabic"), n.findtext("lyric/text")) for n in notes],
+            [("begin", "Hal"), ("middle", "le"), ("middle", "lu"), ("end", "jah")],
+        )
+
+    def test_08f_ignore_next_staff_noise_and_stray_copyright_glyph(self) -> None:
+        from homr_vision import rematch_lyrics
+
+        def note(x, y):
+            return (
+                f"<note><!--imgpos: {x}, {y}--><pitch><step>C</step><octave>4</octave></pitch>"
+                f"<duration>4</duration><voice>1</voice></note>"
+            )
+
+        def part(part_id, y):
+            notes = "".join(note(x, y) for x in (240, 350, 460))
+            return f'<part id="{part_id}"><measure number="1">{notes}</measure></part>'
+
+        def line(y, *words):
+            return {
+                "text": " ".join(word for word, _ in words),
+                "tokens": [
+                    {"text": word, "box": [x - 8, y, 16, 12], "hyphen": False}
+                    for word, x in words
+                ],
+            }
+
+        score = f'<score-partwise>{part("P1", 200)}{part("P2", 310)}</score-partwise>'
+        geometry = {
+            "partIds": ["P1", "P2"], "partMaps": [{"0": 0, "1": 1}], "measureCounts": [1],
+            "sourcePages": [{"xml": score, "staffs": "1 0.5 0.2 0.8 0.04\n2 0.5 0.31 0.8 0.04"}],
+            "pages": [{
+                "page": 1, "width": 1000, "height": 1000,
+                "lines": [
+                    line(240, ("al", 240), ("©", 350), ("met", 460)),
+                    line(292, ("eee", 240), ("ooo", 350), ("AAA", 460)),
+                    line(306, ("foo", 240), ("bar", 350), ("baz", 460)),
+                    line(390, ("©", 240), ("Publisher", 350)),
+                ],
+            }],
+        }
+        result, added = rematch_lyrics(score, geometry, self.tmpdir.name, None, {})
+        parts = ET.fromstring(result).findall("part")
+        self.assertEqual(added, 2)
+        self.assertEqual(
+            [[lyric.findtext("text") for lyric in n.findall("lyric")] for n in parts[0].findall("measure/note")],
+            [["al"], [], ["met"]],
+        )
+        self.assertEqual(
+            [[lyric.findtext("text") for lyric in n.findall("lyric")] for n in parts[1].findall("measure/note")],
+            [[], [], []],
+        )
+
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
         # 1) EngineAdapter abstraction
