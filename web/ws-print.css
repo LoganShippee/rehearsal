@@ -97,7 +97,8 @@
 .wsp-paper .wsp-q.moved { animation: wsp-moved 1.4s ease-out; }
 .wsp-paper .wsp-page.drop { box-shadow: inset 0 -60px 0 -56px #3b6cf6, 0 2px 10px rgba(0, 0, 0, .35); }   /* lands at the end of this page */
 .wsp-tools { position: absolute; bottom: 100%; right: 0; padding-bottom: 3px; display: none; gap: 3px; z-index: 1; font-family: -apple-system, "Segoe UI", sans-serif; }
-.wsp-q:hover .wsp-tools, .wsp-q:focus-within .wsp-tools, .wsp-q.tools-on .wsp-tools { display: flex; }
+.wsp-paper .wsp-q > .wsp-tools { display: flex; opacity: 0; pointer-events: none; }
+.wsp-paper .wsp-q:is(:hover, :focus-within, .tools-on) > .wsp-tools { opacity: 1; pointer-events: auto; }
 /* A lesson box shows its own A− / A+ (its text size apart from the questions) when pointed at */
 .wsp-paper .wsp-lesson { position: relative; }
 .wsp-paper .wsp-lesson > .wsp-tools { display: flex; bottom: auto; top: 0; padding: 0; }

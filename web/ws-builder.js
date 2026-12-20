@@ -1208,6 +1208,15 @@ WS.builder = (() => {
     const onEscape = e => {
       if (!host.isConnected) { document.removeEventListener('keydown', onEscape, true); return; }
       if (e.key !== 'Escape' || host.querySelector('.wb-ask')) return;
+      const menu = host.querySelector('.wb-menu:not([hidden])');
+      if (menu) {
+        const button = host.querySelector('[data-a="menu-toggle"]');
+        menu.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        button.focus();
+        e.stopPropagation();
+        return;
+      }
       const pv = host.querySelector('.wb-pv-overlay');
       if (pv && !pv.hidden) { e.stopPropagation(); pv.hidden = true; pvCtrl = null; if (cardsStale) { cardsStale = false; render(); } return; }
       const asg = host.querySelector('.wb-assign-overlay');

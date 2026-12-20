@@ -116,7 +116,7 @@ WS.print = (() => {
   const lessonToolsHTML = (lk, L) => {
     const lstep = Number(L.fs[lk] || 0);
     return `<span class="wsp-tools">${[['smaller', 'A−', 'Smaller lesson text', !!STEP[lstep - 1] || lstep === 1], ['bigger', 'A+', 'Bigger lesson text', !!STEP[lstep + 1] || lstep === -1], ['edit', 'Edit text', 'Change the words in this lesson (on paper and online)', true]]
-      .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" data-lk="${lk}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
+      .map(([l, t, a, on]) => `<button type="button" data-ll="${l}" ${on ? '' : 'disabled'} aria-label="${a}" title="${a}">${t}</button>`).join('')}</span>`;
   };
   const lessonBoxHTML = (lead, key, lk, L, edit) => `<li class="wsp-lesson" data-lk-box="${lk}"${sizeStyle(L, lk)}>${edit ? lessonToolsHTML(lk, L) : ''}${WS.lessonHTML(lead, key, 'ws-lesson', true)}</li>`;
   // In the editing view each lesson in a box learns which lesson part it is (and its words, for Edit text), and
@@ -363,10 +363,12 @@ WS.print = (() => {
     const more = li.cloneNode(false);
     more.removeAttribute('data-lk-box'); more.classList.remove('picked');
     more.dataset.lkPart = li.dataset.lkBox || li.dataset.lkPart;
-    // Edit text on the first part edits its later parts too. The split number keeps version A's parts apart
+    // Every continuation can edit the whole box. The split number keeps version A's parts apart
     // from version B's, which have the same lesson key.
     if (!li.dataset.splitOf) li.dataset.splitOf = String(++splits);
     more.dataset.splitOf = li.dataset.splitOf;
+    const tools = li.querySelector(':scope > .wsp-tools');
+    if (tools) more.appendChild(tools.cloneNode(true));
     let moving = false;
     li.querySelectorAll(':scope > .ws-lesson').forEach(les => {
       if (les === from && !fig) moving = true;
@@ -514,9 +516,10 @@ WS.print = (() => {
       else if (p) show();
     };
     // Edit text opens the lesson text fields together, with a single save for the box.
-    // A box split across pages (splitLesson) is edited as one: its later parts carry data-lk-part.
+    // A box split across pages is edited as one, in page order.
     const editLessons = li => {
-      const parts = [li, ...(li.dataset.splitOf ? paperEl.querySelectorAll(`[data-lk-part][data-split-of="${li.dataset.splitOf}"]`) : [])], tas = () => parts.flatMap(p => [...p.querySelectorAll('.wsp-lt')]);
+      const parts = li.dataset.splitOf ? [...paperEl.querySelectorAll(`.wsp-lesson[data-split-of="${li.dataset.splitOf}"]`)] : [li];
+      const tas = () => parts.flatMap(p => [...p.querySelectorAll('.wsp-lt')]);
       if (tas().length) { tas()[0].focus(); return; }
       parts.forEach(p => p.querySelectorAll(':scope > .ws-lesson[data-bid]').forEach(les => {
         les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
@@ -550,10 +553,11 @@ WS.print = (() => {
       const lb = e.target.closest('[data-ll]');
       if (lb && lb.dataset.ll === 'edit') { editLessons(lb.closest('.wsp-lesson')); return; }
       if (lb) {   // a lesson box's own text size
-        const lk = lb.dataset.lk;
+        const lesson = lb.closest('.wsp-lesson');
+        const lk = lesson.dataset.lkBox || lesson.dataset.lkPart;
         resize(lk, lb.dataset.ll === 'bigger' ? 1 : -1);
         keep();
-        setTimeout(() => { const li = paperEl.querySelector(`[data-lk="${lk}"]`)?.closest('.wsp-lesson'); if (li) { li.classList.add('tools-on'); li.addEventListener('mouseleave', () => li.classList.remove('tools-on'), { once: true }); } });
+        setTimeout(() => { const li = paperEl.querySelector(`[data-lk-box="${lk}"]`); if (li) { li.classList.add('tools-on'); li.addEventListener('mouseleave', () => li.classList.remove('tools-on'), { once: true }); } });
         return;
       }
       const b = e.target.closest('[data-l]'); if (!b) return;

@@ -128,6 +128,25 @@ export async function runFlow9GettingStarted(browser, baseUrl) {
   // The catalog stays open so more starters can be stacked; Done closes it.
   await page.locator('.wb-add-overlay').getByText('1 added').waitFor({ timeout: 5000 });
   await page.locator('.wb-add-overlay [data-a="close-add"]').click();
+  const builder = page.locator('#hwt-ws-modal');
+  await builder.locator('[data-a="mode-preview"]').click();
+  const paper = builder.locator('.wb-pv-live');
+  const lesson = paper.locator('.wsp-lesson[data-lk-box]').first();
+  const lessonSize = () => lesson.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const originalSize = await lessonSize();
+  await lesson.locator('[data-ll="bigger"]').click();
+  assert.ok(await lessonSize() > originalSize, 'A+ increases the printed lesson size');
+  await lesson.locator('[data-ll="smaller"]').click();
+  assert.equal(await lessonSize(), originalSize, 'A− restores the printed lesson size');
+  await lesson.locator('[data-ll="edit"]').click();
+  await paper.locator('.wsp-lt').first().fill('Read the notes from bottom to top.');
+  await paper.locator('[data-lt-save]').click();
+  assert.match(await lesson.innerText(), /Read the notes from bottom to top/, 'lesson text saves from print preview');
+  await builder.locator('[data-a="undo-content"]').click();
+  assert.doesNotMatch(await lesson.innerText(), /Read the notes from bottom to top/, 'Undo restores the printed lesson text');
+  await builder.locator('[data-a="menu-toggle"]').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await builder.locator('.wb-menu').isVisible(), false, 'Escape closes the print and assign menu');
   await page.getByRole('button', { name: /Print or assign/ }).click();
   await page.getByRole('button', { name: 'Assign…', exact: true }).click();
   await page.locator('.wb-assign-overlay').waitFor({ timeout: 5000 });
