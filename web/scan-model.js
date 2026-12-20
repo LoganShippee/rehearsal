@@ -6914,6 +6914,10 @@ function sfStripOverflowForwards(model, scope) {
         // strictly closer to expectedQ (otherwise the gap may be covering a
         // different error, e.g. a missing note, and must stay visible).
         if (noteQ + fwQ > expectedQ + 0.01) {
+          // Cumulative: each drop is judged against the total after earlier
+          // drops in this stream, so two forwards cannot both be dropped
+          // when removing only one lands on the bar total.
+          let runningTotal = noteQ + fwQ;
           for (let i = 0; i < s.length; i++) {
             const e = s[i];
             if (e.kind !== 'forward' || e.voice) continue;
@@ -6928,8 +6932,11 @@ function sfStripOverflowForwards(model, scope) {
             const prevOpen = prevNote && /<beam number="\d+">(?:begin|continue)<\/beam>/.test(String(prevNote.extraXml || ''));
             const nextCont = nextNote && /<beam number="\d+">(?:continue|end)<\/beam>/.test(String(nextNote.extraXml || ''));
             const fwDur = e.durationQ || 0;
-            const closerWithout = Math.abs(noteQ + fwQ - fwDur - expectedQ) < Math.abs(noteQ + fwQ - expectedQ) - 1e-9;
-            if (prevOpen && nextCont && closerWithout) toDrop.add(e);
+            const closerWithout = Math.abs(runningTotal - fwDur - expectedQ) < Math.abs(runningTotal - expectedQ) - 1e-9;
+            if (prevOpen && nextCont && closerWithout) {
+              toDrop.add(e);
+              runningTotal -= fwDur;
+            }
           }
         }
       }

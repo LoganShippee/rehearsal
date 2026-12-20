@@ -2604,6 +2604,7 @@
 
 @media (prefers-color-scheme: dark) {
   .sf-live-pill.done { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); background: rgba(74, 222, 128, 0.12); }
+  .sf-live-pill.done.cur { color: var(--sf-accent-ink); border-color: var(--sf-accent); background: var(--sf-accent); }
   .sf-live-dot.working { background: #60a5fa; box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25); }
   .sf-live-dot.done { background: #4ade80; }
   .sf-live-dot.fix { background: #86efac; }

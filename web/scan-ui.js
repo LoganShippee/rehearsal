@@ -1417,22 +1417,30 @@
       // Replay edits in the exact order the teacher answered the cards:
       // later answers were given against earlier ones, so grouping
       // structural edits last can apply a tweak to the wrong bar.
+      // Ops staged inside one card were authored against that card's own
+      // evolving working model, so each decision remaps through a snapshot
+      // of PRIOR decisions' structural ops only — never through its own
+      // earlier ops (which its authored indices already account for).
       for (const d of mapped) {
         if (d.verdict !== 'apply_fix') continue;
         const ops = [];
         if (d.fixOp) ops.push(d.fixOp);
         if (Array.isArray(d.fixOps)) ops.push(...d.fixOps);
+        const appliedBeforeDecision = appliedStruct.slice();
+        const decisionStructKeys = [];
         for (const op of ops) {
           if (!op || !op.op) continue;
           const origGi = Number(op.globalMeasureIndex);
           if (!Number.isInteger(origGi) || origGi < 0 || origGi >= totalMeasures) continue;
           const isStruct = op.op === 'merge_measures' || op.op === 'delete_measure';
           if (isStruct) {
+            // Dedupe only against prior decisions, never within this one:
+            // [delete@10, merge@10] staged on one card is two real edits.
             const key = op.op + ':' + origGi;
             if (seenStruct.has(key)) continue;
-            seenStruct.add(key);
+            decisionStructKeys.push(key);
           }
-          const gi = remapThroughApplied(origGi, appliedStruct);
+          const gi = remapThroughApplied(origGi, appliedBeforeDecision);
           if (gi < 0) continue;
           if (applySingleFixOp(working, op, gi)) {
             appliedCount++;
@@ -1442,6 +1450,7 @@
             }
           }
         }
+        for (const key of decisionStructKeys) seenStruct.add(key);
       }
 
       const remapIndex = (gi) => remapThroughApplied(gi, appliedStruct);
@@ -1653,8 +1662,10 @@
       if (srcKind === 'pdf' && state.pdfDoc) {
         img.hidden = true;
         canvas.hidden = false;
-        if (state.liveCropCacheKey === renderKey) return;
+        // Cancel first: a cache-hit supersede must stop any in-flight stale
+        // render, or it keeps painting the wrong page under this one.
         cancelLiveRenderTask();
+        if (state.liveCropCacheKey === renderKey) return;
         const pdfPageNum = Math.max(1, Math.min(state.pdfDoc.numPages || 1, getLivePdfPageNumber(viewPage)));
         try {
           const page = await state.pdfDoc.getPage(pdfPageNum);
@@ -1712,16 +1723,25 @@
             const targetW = Math.max(300, (frame?.clientWidth || 440) * Math.min(2, window.devicePixelRatio || 1));
             const scale = Math.min(2.2, targetW / Math.max(1, vp1.width));
             const vp = page.getViewport({ scale });
-            canvas.width = Math.max(1, Math.round(vp.width));
-            canvas.height = Math.max(1, Math.round(vp.height));
-            const c2d = canvas.getContext('2d');
-            c2d.fillStyle = '#ffffff';
-            c2d.fillRect(0, 0, canvas.width, canvas.height);
-            const task = page.render({ canvasContext: c2d, viewport: vp });
+            // Render offscreen like the zoom branch: a stale full-page render
+            // must never paint the visible canvas (guards cannot un-paint).
+            const off = document.createElement('canvas');
+            off.width = Math.max(1, Math.round(vp.width));
+            off.height = Math.max(1, Math.round(vp.height));
+            const offCtx = off.getContext('2d');
+            offCtx.fillStyle = '#ffffff';
+            offCtx.fillRect(0, 0, off.width, off.height);
+            const task = page.render({ canvasContext: offCtx, viewport: vp });
             state.liveRenderTask = task;
             await task.promise;
             if (superseded()) return;
             state.liveRenderTask = null;
+            canvas.width = off.width;
+            canvas.height = off.height;
+            const c2d = canvas.getContext('2d');
+            c2d.fillStyle = '#ffffff';
+            c2d.fillRect(0, 0, canvas.width, canvas.height);
+            c2d.drawImage(off, 0, 0);
             state.liveCropCacheKey = renderKey;
           }
         } catch (err) {
@@ -1792,6 +1812,7 @@
         img.hidden = false;
         if (img.getAttribute('src') !== imgUrl) {
           img.onerror = () => {
+            if (superseded()) return;
             if (state.liveImageFailedKey !== `${state.jobId}:${viewPage}`) {
               state.liveImageFailedKey = `${state.jobId}:${viewPage}`;
               const fallback = state.fileObjectUrl || (state.jobId && client ? client.originalUrl(state.jobId) : '');

@@ -3045,6 +3045,13 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
       <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
       <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
     </measure>
+    <measure number="4">
+      <attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><beam number="1">begin</beam></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><beam number="1">continue</beam></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><beam number="1">end</beam></note>
+    </measure>
   </part>
 </score-partwise>`);
   const insertFwd = (mi, afterStep, divs) => {
@@ -3059,13 +3066,17 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   insertFwd(0, 'D', 3); // m1: total 3.5 vs 3 expected; without fw 2.75 (closer) -> drop
   insertFwd(1, 'D', 6); // m2: notes fill 3.0 + fw over -> primary-branch drop
   insertFwd(2, 'D', 6); // m3: notes 2.0 + fw 1.5 = 3.5; without fw farther -> keep
+  insertFwd(3, 'D', 2); // m4 (4/4): notes 3.5 + two 0.5 beam fws = 4.5; dropping both lands 3.5, one lands exact
+  insertFwd(3, 'E', 2);
   const fwdCount = mi => fwdModel.parts[0].measures[mi].entries.filter(e => e.kind === 'forward').length;
   sfStripOverflowForwards(fwdModel, { partIndex: 0, measureIndex: 0 });
   check('scoped <forward> cleanup only touches the edited bar',
-    fwdCount(0) === 0 && fwdCount(1) === 1 && fwdCount(2) === 1);
+    fwdCount(0) === 0 && fwdCount(1) === 1 && fwdCount(2) === 1 && fwdCount(3) === 2);
   sfStripOverflowForwards(fwdModel);
   check('beam-interior <forward> drops only when removal lands closer to the bar total',
     fwdCount(1) === 0 && fwdCount(2) === 1);
+  check('beam-interior <forward> closeness is cumulative across multiple forwards',
+    fwdCount(3) === 1);
 
   // --- Page-2 tuplet quick-check resolves printed number to local index ---
   const p2Model = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
@@ -3090,7 +3101,8 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   // --- Static guards: sequential replay + async sequence tokens in scan-ui ---
   const scanUiSrc25d = tryRead('web/scan-ui.js') || '';
   check('quick-check replay applies decisions sequentially with remapped indices',
-    scanUiSrc25d.includes('remapThroughApplied') && !scanUiSrc25d.includes('nonStructOps'));
+    scanUiSrc25d.includes('remapThroughApplied') && scanUiSrc25d.includes('appliedBeforeDecision') &&
+    !scanUiSrc25d.includes('nonStructOps'));
   check('live crop and mini preview renders are sequence-guarded',
     scanUiSrc25d.includes('liveRenderSeq') && scanUiSrc25d.includes('quickCheckRenderSeq') &&
     scanUiSrc25d.includes('qcSuperseded'));
