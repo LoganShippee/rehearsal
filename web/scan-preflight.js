@@ -598,87 +598,276 @@ function sfRenderPreflightScreen(host, ctx) {
   return { dispose };
 }
 
-function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta, prevPageMeta) {
+function sfGetMeasureTimeLabel(pageModel, measureIndex) {
+  if (typeof sfGetEffectiveTimeSig === 'function') {
+    const eff = sfGetEffectiveTimeSig(pageModel, measureIndex);
+    if (eff && eff.beats && eff.beatType) return eff.beats + '/' + eff.beatType;
+  }
+  const m = pageModel && pageModel.parts && pageModel.parts[0] &&
+    pageModel.parts[0].measures && pageModel.parts[0].measures[measureIndex];
+  if (m && m.time && m.time.beats && m.time.beatType) {
+    return m.time.beats + '/' + m.time.beatType;
+  }
+  return '4/4';
+}
+
+function sfBuildMiniPreviewXml(pageModel, measureIndices) {
+  if (!pageModel || !Array.isArray(pageModel.parts) || !pageModel.parts.length) return '';
+  if (typeof sfExportMusicXml !== 'function') return '';
+  if (!Array.isArray(measureIndices) || !measureIndices.length) return '';
+
+  let maxMeasures = 0;
+  for (const p of pageModel.parts) {
+    if (p && Array.isArray(p.measures) && p.measures.length > maxMeasures) {
+      maxMeasures = p.measures.length;
+    }
+  }
+  if (maxMeasures === 0) return '';
+
+  const validSet = new Set();
+  for (const raw of measureIndices) {
+    const n = Math.floor(Number(raw));
+    if (Number.isInteger(n) && n >= 0 && n < maxMeasures) validSet.add(n);
+  }
+  const sorted = Array.from(validSet).sort((a, b) => a - b);
+  if (!sorted.length) return '';
+
+  const cloned = typeof sfCloneModel === 'function'
+    ? sfCloneModel(pageModel)
+    : JSON.parse(JSON.stringify(pageModel));
+
+  const stripPrintBreaks = (entry) => {
+    if (!entry || entry.kind !== 'other') return entry;
+    if (entry.tag === 'print' || (entry.rawXml && /^<print[\s/>]/i.test(entry.rawXml.trim()))) {
+      const cleaned = String(entry.rawXml || '')
+        .replace(/\s+new-system="[^"]*"/gi, '')
+        .replace(/\s+new-page="[^"]*"/gi, '');
+      if (/<print\s*\/>/i.test(cleaned.trim()) || /<print\s*>\s*<\/print>/i.test(cleaned.trim())) {
+        return null;
+      }
+      return Object.assign({}, entry, { rawXml: cleaned });
+    }
+    return entry;
+  };
+
+  const parts = (cloned.parts || []).map((part) => {
+    const srcMeasures = Array.isArray(part.measures) ? part.measures : [];
+    const picked = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const srcIdx = sorted[i];
+      const srcM = srcMeasures[srcIdx];
+      if (!srcM) continue;
+      const m = srcM;
+      const nextEntries = [];
+      for (const e of (Array.isArray(m.entries) ? m.entries : [])) {
+        if (i === 0 && e && e.isAttributesSlot) continue;
+        const kept = stripPrintBreaks(e);
+        if (kept) nextEntries.push(kept);
+      }
+      m.entries = nextEntries;
+      if (i === 0) {
+        m.hasDivisionsAttr = true;
+        m.hasKeyAttr = true;
+        m.hasTimeAttr = true;
+        m.hasClefAttr = true;
+        m.stavesAttr = (part.staves > 1 ? part.staves : null);
+        if (!m.divisions || !Number.isFinite(m.divisions)) m.divisions = 4;
+        if (!m.key) {
+          for (let k = srcIdx - 1; k >= 0; k--) {
+            if (srcMeasures[k] && srcMeasures[k].key) { m.key = srcMeasures[k].key; break; }
+          }
+          if (!m.key) m.key = { fifths: 0, mode: 'major', modeGiven: false };
+        }
+        if (!m.time) {
+          for (let k = srcIdx - 1; k >= 0; k--) {
+            if (srcMeasures[k] && srcMeasures[k].time) { m.time = srcMeasures[k].time; break; }
+          }
+          if (!m.time) m.time = { beats: 4, beatType: 4, symbol: null };
+        }
+        if (!Array.isArray(m.clefs) || !m.clefs.length) {
+          for (let k = srcIdx - 1; k >= 0; k--) {
+            if (srcMeasures[k] && Array.isArray(srcMeasures[k].clefs) && srcMeasures[k].clefs.length) {
+              m.clefs = srcMeasures[k].clefs;
+              break;
+            }
+          }
+        }
+        m.entries.unshift({ isAttributesSlot: true });
+      }
+      picked.push(m);
+    }
+    return Object.assign({}, part, { measures: picked });
+  });
+
+  const mini = Object.assign({}, cloned, {
+    workTitle: '',
+    composer: '',
+    parts
+  });
+  return sfExportMusicXml(mini) || '';
+}
+
+function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
   const page = pageMeta && pageMeta.page != null ? Number(pageMeta.page) : 1;
   const items = [];
-
-  if (prevPageMeta && pageMeta &&
-      typeof pageMeta.partCount === 'number' &&
-      typeof prevPageMeta.partCount === 'number' &&
-      pageMeta.partCount !== prevPageMeta.partCount) {
-    items.push({
-      id: 'p' + page + '-parts',
-      page,
-      localMeasureIndex: 0,
-      measureNumber: '1',
-      rule: 'part_count_change',
-      kind: 'flag',
-      question: 'Page ' + page + ' has ' + pageMeta.partCount + ' part' +
-        (pageMeta.partCount === 1 ? '' : 's') + ' (page ' + prevPageMeta.page +
-        ' had ' + prevPageMeta.partCount + '). Did a part enter or drop out here?',
-      detail: Array.isArray(pageMeta.parts) ? pageMeta.parts.join(', ') : ''
-    });
-  }
-
   const usedMeasures = new Set();
-  const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
-  const flagCandidates = [];
-  for (const m of flagMeasures) {
-    if (!m || !Array.isArray(m.findings)) continue;
-    const mi = Number(m.measureIndex) || 0;
-    const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
-    for (const f of m.findings) {
-      if (!f || f.severity !== 'high') continue;
-      if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
-      flagCandidates.push({
-        localMeasureIndex: mi,
-        measureNumber: mNum,
-        rule: f.rule,
-        priority: f.rule === 'silent_lower_staff' ? 0 : 1,
-        message: String(f.message || '').replace(/\.+\s*$/, '')
+
+  // 1. Split measures (highest priority — single concrete Merge action)
+  if (pageModel && typeof sfDetectSplitMeasures === 'function') {
+    const splits = sfDetectSplitMeasures(pageModel) || [];
+    for (const s of splits) {
+      if (items.length >= 3) break;
+      if (!s) continue;
+      const miA = Number(s.firstMeasureIndex);
+      const miB = Number(s.secondMeasureIndex);
+      if (!Number.isInteger(miA) || !Number.isInteger(miB)) continue;
+      if (usedMeasures.has(miA) || usedMeasures.has(miB)) continue;
+      usedMeasures.add(miA);
+      usedMeasures.add(miB);
+      const mA = (s.measureNumbers && s.measureNumbers[0]) || String(miA + 1);
+      const mB = (s.measureNumbers && s.measureNumbers[1]) || String(miB + 1);
+      items.push({
+        id: 'p' + page + '-split-' + miA + '-' + miB,
+        page,
+        localMeasureIndex: miA,
+        measureNumber: String(mA),
+        previewMeasures: [miA, miB],
+        rule: 'split_measure',
+        kind: 'split_measure',
+        question: 'Page ' + page + ', bars ' + mA + '\u2013' + mB + ' look like one ' + s.beats + '/' + s.beatType + ' bar split into two.',
+        detail: '',
+        actions: [
+          {
+            id: 'merge',
+            label: 'Merge into 1 bar',
+            primary: true,
+            verdict: 'apply_fix',
+            fixOp: { op: 'merge_measures', localMeasureIndex: miA }
+          },
+          { id: 'keep', label: 'Keep as 2 bars', verdict: 'confirmed' },
+          { id: 'defer', label: 'Fix later', verdict: 'defer' }
+        ]
       });
     }
   }
-  flagCandidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
-  for (const c of flagCandidates) {
-    if (items.length >= 3) break;
-    if (usedMeasures.has(c.localMeasureIndex)) continue;
-    usedMeasures.add(c.localMeasureIndex);
-    items.push({
-      id: 'p' + page + '-f-' + c.localMeasureIndex + '-' + c.rule,
-      page,
-      localMeasureIndex: c.localMeasureIndex,
-      measureNumber: c.measureNumber,
-      rule: c.rule,
-      kind: 'flag',
-      question: 'Page ' + page + ', bar ' + c.measureNumber + ': ' + c.message + ' — does the printed page match?',
-      detail: ''
-    });
+
+  // 2. Meter suggestions
+  if (items.length < 3 && pageModel && typeof sfSuggestTimeSigChanges === 'function') {
+    const suggs = sfSuggestTimeSigChanges(pageModel) || [];
+    for (const ms of suggs) {
+      if (items.length >= 3) break;
+      if (!ms) continue;
+      const mi = Number(ms.measureIndex);
+      if (!Number.isInteger(mi) || usedMeasures.has(mi)) continue;
+      usedMeasures.add(mi);
+      const p0m = pageModel.parts && pageModel.parts[0] && pageModel.parts[0].measures && pageModel.parts[0].measures[mi];
+      const mNum = (p0m && p0m.number != null) ? String(p0m.number) : String(mi + 1);
+      const curTime = sfGetMeasureTimeLabel(pageModel, mi);
+      items.push({
+        id: 'p' + page + '-meter-' + mi,
+        page,
+        localMeasureIndex: mi,
+        measureNumber: mNum,
+        previewMeasures: [mi],
+        rule: 'time_sig_change',
+        kind: 'time_sig_change',
+        question: 'Page ' + page + ', bar ' + mNum + ' adds up to ' + ms.beats + '/' + ms.beatType + ' instead of ' + curTime + '.',
+        detail: '',
+        actions: [
+          {
+            id: 'meter',
+            label: 'Change bar to ' + ms.beats + '/' + ms.beatType,
+            primary: true,
+            verdict: 'apply_fix',
+            fixOp: {
+              op: 'set_meter',
+              localMeasureIndex: mi,
+              beats: ms.beats,
+              beatType: ms.beatType,
+              thisBarOnly: !!ms.thisBarOnly
+            }
+          },
+          { id: 'flag', label: 'Keep ' + curTime + ' & flag', verdict: 'needs_fix' },
+          { id: 'defer', label: 'Fix later', verdict: 'defer' }
+        ]
+      });
+    }
   }
 
-  const repairs = (pageModel && Array.isArray(pageModel.autoRepairs)) ? pageModel.autoRepairs : [];
-  for (const r of repairs) {
-    if (items.length >= 3) break;
-    if (!r) continue;
-    const kind = String(r.kind || '');
-    if (kind !== 'tuplet' && !kind.startsWith('time_signature')) continue;
-    const mi = typeof r.measureIndex === 'number'
-      ? r.measureIndex
-      : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
-    if (usedMeasures.has(mi)) continue;
-    usedMeasures.add(mi);
-    const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
-    const label = kind === 'tuplet' ? 'a tuplet rhythm' : 'the time signature';
-    items.push({
-      id: 'p' + page + '-r-' + mi + '-' + kind,
-      page,
-      localMeasureIndex: mi,
-      measureNumber: mNum,
-      rule: kind,
-      kind: 'auto_repair',
-      question: 'Page ' + page + ', bar ' + mNum + ': We adjusted ' + label + ' so the bar adds up. Match your page?',
-      detail: r.detail ? String(r.detail) : ''
-    });
+  // 3. Auto-adjusted tuplets
+  if (items.length < 3) {
+    const repairs = (pageModel && Array.isArray(pageModel.autoRepairs)) ? pageModel.autoRepairs : [];
+    for (const r of repairs) {
+      if (items.length >= 3) break;
+      if (!r || String(r.kind || '') !== 'tuplet') continue;
+      const mi = typeof r.measureIndex === 'number'
+        ? r.measureIndex
+        : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
+      if (usedMeasures.has(mi)) continue;
+      usedMeasures.add(mi);
+      const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
+      const curTime = sfGetMeasureTimeLabel(pageModel, mi);
+      items.push({
+        id: 'p' + page + '-r-' + mi + '-tuplet',
+        page,
+        localMeasureIndex: mi,
+        measureNumber: mNum,
+        previewMeasures: [mi],
+        rule: 'tuplet',
+        kind: 'auto_repair',
+        question: 'Page ' + page + ', bar ' + mNum + ': Adjusted rhythm to tuplets so ' + curTime + ' adds up.',
+        detail: r.detail ? String(r.detail) : '',
+        actions: [
+          { id: 'keep', label: 'Keep tuplets', primary: true, verdict: 'confirmed' },
+          { id: 'flag', label: 'Flag to fix after', verdict: 'needs_fix' },
+          { id: 'defer', label: 'Fix later', verdict: 'defer' }
+        ]
+      });
+    }
+  }
+
+  // 4. Short/overfull bar or silent lower staff (high severity)
+  if (items.length < 3) {
+    const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
+    const flagCandidates = [];
+    for (const m of flagMeasures) {
+      if (!m || !Array.isArray(m.findings)) continue;
+      const mi = Number(m.measureIndex) || 0;
+      const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
+      for (const f of m.findings) {
+        if (!f || f.severity !== 'high') continue;
+        if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
+        flagCandidates.push({
+          localMeasureIndex: mi,
+          measureNumber: mNum,
+          rule: f.rule,
+          priority: f.rule === 'silent_lower_staff' ? 0 : 1,
+          message: String(f.message || '').replace(/\.+\s*$/, '')
+        });
+      }
+    }
+    flagCandidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
+    for (const c of flagCandidates) {
+      if (items.length >= 3) break;
+      if (usedMeasures.has(c.localMeasureIndex)) continue;
+      usedMeasures.add(c.localMeasureIndex);
+      items.push({
+        id: 'p' + page + '-f-' + c.localMeasureIndex + '-' + c.rule,
+        page,
+        localMeasureIndex: c.localMeasureIndex,
+        measureNumber: c.measureNumber,
+        previewMeasures: [c.localMeasureIndex],
+        rule: c.rule,
+        kind: 'flag',
+        question: 'Page ' + page + ', bar ' + c.measureNumber + ': ' + c.message + '.',
+        detail: '',
+        actions: [
+          { id: 'ok', label: 'Matches my score', verdict: 'confirmed' },
+          { id: 'flag', label: 'Flag to fix after', primary: true, verdict: 'needs_fix' },
+          { id: 'defer', label: 'Fix later', verdict: 'defer' }
+        ]
+      });
+    }
   }
 
   return items.slice(0, 3);
@@ -701,17 +890,38 @@ function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasur
     if (!d) continue;
     const pNum = Number(d.page);
     if (!offsets.has(pNum)) continue;
+    const pageOffset = offsets.get(pNum);
     const localIdx = Number(d.localMeasureIndex) || 0;
-    const globalMeasureIndex = offsets.get(pNum) + localIdx;
+    const globalMeasureIndex = pageOffset + localIdx;
     if (globalMeasureIndex < 0) continue;
     if (hasCap && globalMeasureIndex >= totalModelMeasures) continue;
-    out.push({
+    const mapped = {
       globalMeasureIndex,
       verdict: d.verdict,
       question: d.question,
       page: pNum,
       localMeasureIndex: localIdx
-    });
+    };
+    if (d.actionLabel) mapped.actionLabel = d.actionLabel;
+    if (d.fixOp && typeof d.fixOp === 'object') {
+      const fixLocal = d.fixOp.localMeasureIndex != null ? Number(d.fixOp.localMeasureIndex) : localIdx;
+      const fixGlobal = pageOffset + fixLocal;
+      if (fixGlobal >= 0 && (!hasCap || fixGlobal < totalModelMeasures)) {
+        mapped.fixOp = Object.assign({}, d.fixOp, { globalMeasureIndex: fixGlobal });
+      }
+    }
+    if (Array.isArray(d.fixOps) && d.fixOps.length) {
+      mapped.fixOps = d.fixOps
+        .filter(op => op && typeof op === 'object')
+        .map(op => {
+          const fixLocal = op.localMeasureIndex != null ? Number(op.localMeasureIndex) : localIdx;
+          const fixGlobal = pageOffset + fixLocal;
+          if (fixGlobal < 0 || (hasCap && fixGlobal >= totalModelMeasures)) return null;
+          return Object.assign({}, op, { globalMeasureIndex: fixGlobal });
+        })
+        .filter(Boolean);
+    }
+    out.push(mapped);
   }
   return out;
 }
@@ -844,6 +1054,7 @@ if (typeof window !== 'undefined') {
   window.sfParsePageRange = sfParsePageRange;
   window.sfFormatPageRange = sfFormatPageRange;
   window.sfRenderPreflightScreen = sfRenderPreflightScreen;
+  window.sfBuildMiniPreviewXml = sfBuildMiniPreviewXml;
   window.sfBuildPageQuickChecks = sfBuildPageQuickChecks;
   window.sfMapPartialDecisionsToGlobal = sfMapPartialDecisionsToGlobal;
   window.sfSummarizePageForFeed = sfSummarizePageForFeed;

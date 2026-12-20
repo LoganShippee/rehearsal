@@ -3481,14 +3481,44 @@ check('meterMode "changes" accepts unanimous 1-bar meter change with thisBarOnly
   meterChanges.autoRepairs.some(r => r.kind === 'time_signature_infer'));
 
 // =========================================================================
-// Live scan quick-check helpers, partial-to-global mapping & flagForReview
+// Live scan mini-preview XML, upgraded quick-check helpers, partial-to-global mapping & flagForReview
 // =========================================================================
+{
+  const miniSrcXml = makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<print new-system="yes"/><note><pitch><step>D</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<print new-page="yes"/><note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ], { partName: 'Soprano', beats: 3, beatType: 4 });
+  const miniModel = sfParseMusicXml(miniSrcXml);
+  const mini1Xml = sfBuildMiniPreviewXml(miniModel, [1]);
+  const mini1Parsed = sfParseMusicXml(mini1Xml);
+  check('sfBuildMiniPreviewXml builds valid re-parseable 1-bar XML with bar-0 attributes',
+    mini1Xml.includes('<score-partwise') &&
+    !mini1Xml.includes('new-system="yes"') &&
+    mini1Parsed.parts.length === 1 &&
+    mini1Parsed.parts[0].measures.length === 1 &&
+    mini1Parsed.parts[0].measures[0].hasTimeAttr === true &&
+    mini1Parsed.parts[0].measures[0].hasKeyAttr === true &&
+    mini1Parsed.parts[0].measures[0].hasClefAttr === true &&
+    mini1Parsed.parts[0].measures[0].entries.find(e => e.kind === 'note').step === 'D');
+
+  const mini2Xml = sfBuildMiniPreviewXml(miniModel, [2, 1, 1, 99, -1]);
+  const mini2Parsed = sfParseMusicXml(mini2Xml);
+  check('sfBuildMiniPreviewXml deduplicates, sorts, filters, and strips page breaks for 2-bar XML',
+    !mini2Xml.includes('new-page="yes"') &&
+    mini2Parsed.parts[0].measures.length === 2 &&
+    mini2Parsed.parts[0].measures[0].entries.find(e => e.kind === 'note').step === 'D' &&
+    mini2Parsed.parts[0].measures[1].entries.find(e => e.kind === 'note').step === 'E');
+
+  check('sfBuildMiniPreviewXml returns empty string for empty indices',
+    sfBuildMiniPreviewXml(miniModel, []) === '');
+}
+
 const qcChecks = sfBuildPageQuickChecks(
   {
     autoRepairs: [
       { kind: 'tuplet', measureIndex: 2, measureNumber: '3', detail: 'triplet' },
-      { kind: 'time_signature_infer', measureIndex: 1, measureNumber: '2', detail: '3/4' },
-      { kind: 'time_signature_stabilize', measureIndex: 4, measureNumber: '5', detail: '4/4' }
+      { kind: 'time_signature_infer', measureIndex: 4, measureNumber: '5', detail: '3/4' }
     ]
   },
   {
@@ -3508,41 +3538,68 @@ const qcChecks = sfBuildPageQuickChecks(
   { page: 2, partCount: 4, parts: ['Soprano', 'Alto', 'Tenor', 'Bass'] },
   { page: 1, partCount: 2, parts: ['Soprano', 'Alto'] }
 );
-check('sfBuildPageQuickChecks caps output at 3 items', qcChecks.length === 3);
-check('sfBuildPageQuickChecks puts part_count_change first',
-  qcChecks[0].rule === 'part_count_change' &&
-  qcChecks[0].kind === 'flag' &&
-  qcChecks[0].page === 2 &&
-  qcChecks[0].detail.indexOf('Soprano') >= 0);
-check('sfBuildPageQuickChecks prefers silent_lower_staff before duration_mismatch',
+check('sfBuildPageQuickChecks caps output at 3 items and drops part_count_change',
+  qcChecks.length === 3 && qcChecks.every(c => c.rule !== 'part_count_change'));
+check('sfBuildPageQuickChecks emits tuplet with Keep tuplets action',
+  qcChecks[0].rule === 'tuplet' &&
+  qcChecks[0].kind === 'auto_repair' &&
+  qcChecks[0].actions.some(a => a.label === 'Keep tuplets' && a.verdict === 'confirmed'));
+check('sfBuildPageQuickChecks prefers silent_lower_staff before duration_mismatch with Matches my score',
   qcChecks[1].rule === 'silent_lower_staff' &&
   qcChecks[1].localMeasureIndex === 1 &&
+  qcChecks[1].actions.some(a => a.label === 'Matches my score' && a.verdict === 'confirmed') &&
   qcChecks[2].rule === 'duration_mismatch' &&
   qcChecks[2].localMeasureIndex === 0);
 
-const qcRepairOnly = sfBuildPageQuickChecks(
-  {
-    autoRepairs: [
-      { kind: 'tuplet', measureIndex: 0, measureNumber: '1' },
-      { kind: 'time_signature_infer', measureIndex: 0, measureNumber: '1' },
-      { kind: 'time_signature_stabilize', measureIndex: 3, measureNumber: '4' }
-    ]
-  },
-  { measures: [] },
-  { page: 1, partCount: 2 },
-  { page: 0, partCount: 2 }
-);
-check('sfBuildPageQuickChecks includes auto_repair items deduplicated by measureIndex',
-  qcRepairOnly.length === 2 &&
-  qcRepairOnly[0].kind === 'auto_repair' &&
-  qcRepairOnly[0].rule === 'tuplet' &&
-  qcRepairOnly[1].rule === 'time_signature_stabilize');
+{
+  // Split measure quick check
+  const splitQcXml = makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>',
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ], { partName: 'Voice', beats: 4, beatType: 4 });
+  const splitQcModel = sfParseMusicXml(splitQcXml);
+  const splitQc = sfBuildPageQuickChecks(splitQcModel, { measures: [] }, { page: 2 });
+  check('sfBuildPageQuickChecks emits split_measure with Merge into 1 bar action and 2-bar preview',
+    splitQc.length === 1 &&
+    splitQc[0].rule === 'split_measure' &&
+    splitQc[0].previewMeasures.join(',') === '0,1' &&
+    splitQc[0].actions[0].label === 'Merge into 1 bar' &&
+    splitQc[0].actions[0].fixOp &&
+    splitQc[0].actions[0].fixOp.op === 'merge_measures' &&
+    splitQc[0].actions[0].fixOp.localMeasureIndex === 0);
+
+  // Meter suggestion quick check
+  const meterQcXml = makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/></note>',
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ], { partName: 'Voice', beats: 4, beatType: 4 });
+  const meterQcModel = sfParseMusicXml(meterQcXml);
+  if (meterQcModel.parts[0].measures[1].time.beats !== 4) sfRemoveMeasureTimeSig(meterQcModel, 1);
+  const meterQc = sfBuildPageQuickChecks(meterQcModel, { measures: [] }, { page: 3 });
+  check('sfBuildPageQuickChecks emits time_sig_change with Change bar to 3/4 action',
+    meterQc.some(c =>
+      c.rule === 'time_sig_change' &&
+      c.localMeasureIndex === 1 &&
+      c.actions[0].label === 'Change bar to 3/4' &&
+      c.actions[0].fixOp &&
+      c.actions[0].fixOp.op === 'set_meter' &&
+      c.actions[0].fixOp.beats === 3 &&
+      c.actions[0].fixOp.beatType === 4
+    ));
+}
 
 const mappedDecisions = sfMapPartialDecisionsToGlobal(
   [
-    { page: 1, localMeasureIndex: 2, verdict: 'confirmed', question: 'Q1' },
-    { page: 2, localMeasureIndex: 1, verdict: 'needs_fix', question: 'Q2' },
-    { page: 3, localMeasureIndex: 0, verdict: 'needs_fix', question: 'Q3' },
+    { page: 1, localMeasureIndex: 2, verdict: 'confirmed', question: 'Q1', actionLabel: 'Keep tuplets' },
+    { page: 2, localMeasureIndex: 1, verdict: 'apply_fix', question: 'Q2', actionLabel: 'Merge into 1 bar', fixOp: { op: 'merge_measures', localMeasureIndex: 1 } },
+    { page: 3, localMeasureIndex: 0, verdict: 'apply_fix', question: 'Q3', actionLabel: 'Change bar to 3/4', fixOp: { op: 'set_meter', localMeasureIndex: 0, beats: 3, beatType: 4, thisBarOnly: true } },
+    { page: 2, localMeasureIndex: 2, verdict: 'apply_fix', question: 'Q4', fixOps: [
+      { op: 'mark_spoken', localMeasureIndex: 2, spoken: true },
+      { op: 'set_repeat', localMeasureIndex: 2, repeatMode: 'back2' },
+      { op: 'delete_measure', localMeasureIndex: 1 }
+    ]},
     { page: 9, localMeasureIndex: 0, verdict: 'confirmed', question: 'Missing page' },
     { page: 2, localMeasureIndex: 99, verdict: 'confirmed', question: 'Out of bounds' },
     { page: 1, localMeasureIndex: -1, verdict: 'confirmed', question: 'Negative' }
@@ -3555,11 +3612,26 @@ const mappedDecisions = sfMapPartialDecisionsToGlobal(
   12
 );
 check('sfMapPartialDecisionsToGlobal maps cumulative offsets sorted by page',
-  mappedDecisions.length === 3 &&
+  mappedDecisions.length === 4 &&
   mappedDecisions[0].globalMeasureIndex === 2 &&
+  mappedDecisions[0].actionLabel === 'Keep tuplets' &&
   mappedDecisions[1].globalMeasureIndex === 6 &&
-  mappedDecisions[2].globalMeasureIndex === 9 &&
-  mappedDecisions[1].verdict === 'needs_fix');
+  mappedDecisions[2].globalMeasureIndex === 9);
+check('sfMapPartialDecisionsToGlobal preserves fixOp and fixOps with mapped globalMeasureIndex',
+  mappedDecisions[1].fixOp &&
+  mappedDecisions[1].fixOp.op === 'merge_measures' &&
+  mappedDecisions[1].fixOp.globalMeasureIndex === 6 &&
+  mappedDecisions[2].fixOp &&
+  mappedDecisions[2].fixOp.op === 'set_meter' &&
+  mappedDecisions[2].fixOp.beats === 3 &&
+  mappedDecisions[2].fixOp.globalMeasureIndex === 9 &&
+  Array.isArray(mappedDecisions[3].fixOps) &&
+  mappedDecisions[3].fixOps[0].op === 'mark_spoken' &&
+  mappedDecisions[3].fixOps[0].globalMeasureIndex === 7 &&
+  mappedDecisions[3].fixOps[1].op === 'set_repeat' &&
+  mappedDecisions[3].fixOps[1].globalMeasureIndex === 7 &&
+  mappedDecisions[3].fixOps[2].op === 'delete_measure' &&
+  mappedDecisions[3].fixOps[2].globalMeasureIndex === 6);
 
 const gateForReview = new SfSaveGate({ measures: [{ measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] }] });
 check('SfSaveGate starts saveable before flagForReview', gateForReview.canSave() === true);
