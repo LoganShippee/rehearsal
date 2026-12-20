@@ -716,6 +716,127 @@ function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasur
   return out;
 }
 
+function sfSummarizePageForFeed(pageModel, flagReport, pageMeta) {
+  const page = Number(pageMeta && pageMeta.page) || 1;
+  const rawMetaParts = pageMeta && Array.isArray(pageMeta.parts) ? pageMeta.parts : [];
+  const rawModelParts = (pageModel && Array.isArray(pageModel.parts))
+    ? pageModel.parts.map(p => p && p.name)
+    : [];
+  const partNames = (rawMetaParts.length ? rawMetaParts : rawModelParts).filter(Boolean);
+  const modelMaxBars = Math.max(
+    ...(pageModel && Array.isArray(pageModel.parts)
+      ? pageModel.parts.map(p => (p && Array.isArray(p.measures) ? p.measures.length : 0))
+      : []),
+    0
+  );
+  const barCount = Number(pageMeta && pageMeta.measureCount) || modelMaxBars;
+  const summaryText = 'Page ' + page + ' read: ' + partNames.length + ' part' +
+    (partNames.length === 1 ? '' : 's') +
+    (partNames.length ? ' (' + partNames.join(', ') + ')' : '') +
+    ' · ' + barCount + ' bar' + (barCount === 1 ? '' : 's');
+
+  const autoFixNotes = [];
+  const repairs = (pageModel && Array.isArray(pageModel.autoRepairs)) ? pageModel.autoRepairs : [];
+  for (const r of repairs) {
+    if (autoFixNotes.length >= 3) break;
+    if (!r) continue;
+    const kind = String(r.kind || '');
+    const mi = typeof r.measureIndex === 'number'
+      ? r.measureIndex
+      : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
+    const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
+    let desc;
+    if (kind === 'tuplet') desc = 'tuplets so the bar adds up';
+    else if (kind === 'missing_dot') desc = 'a missing dot';
+    else if (kind.startsWith('key_signature')) desc = 'the key signature';
+    else if (kind.startsWith('time_signature')) desc = 'the time signature';
+    else desc = r.detail ? String(r.detail) : 'rhythm so the bar adds up';
+    autoFixNotes.push('Page ' + page + ', bar ' + mNum + ': Auto-fixed ' + desc);
+  }
+
+  const unsureItems = [];
+  const seenMi = new Set();
+
+  if (pageModel && typeof sfDetectSplitMeasures === 'function') {
+    const splits = sfDetectSplitMeasures(pageModel) || [];
+    for (const s of splits) {
+      if (unsureItems.length >= 4) break;
+      if (!s || seenMi.has(s.firstMeasureIndex)) continue;
+      seenMi.add(s.firstMeasureIndex);
+      const mA = (s.measureNumbers && s.measureNumbers[0]) || String(s.firstMeasureIndex + 1);
+      const mB = (s.measureNumbers && s.measureNumbers[1]) || String(s.secondMeasureIndex + 1);
+      unsureItems.push({
+        localMeasureIndex: s.firstMeasureIndex,
+        measureNumber: String(mA),
+        rule: 'split_measure',
+        label: 'Bars ' + mA + '–' + mB + ' look like one ' + s.beats + '/' + s.beatType + ' bar split in two'
+      });
+    }
+  }
+
+  if (unsureItems.length < 4 && pageModel && typeof sfSuggestTimeSigChanges === 'function') {
+    const suggs = sfSuggestTimeSigChanges(pageModel) || [];
+    for (const ms of suggs) {
+      if (unsureItems.length >= 4) break;
+      if (!ms || seenMi.has(ms.measureIndex)) continue;
+      const mi = ms.measureIndex;
+      const mNum = (pageModel.parts && pageModel.parts[0] && pageModel.parts[0].measures && pageModel.parts[0].measures[mi] && pageModel.parts[0].measures[mi].number)
+        ? String(pageModel.parts[0].measures[mi].number)
+        : String(mi + 1);
+      let curTime = '4/4';
+      if (typeof sfGetEffectiveTimeSig === 'function') {
+        const eff = sfGetEffectiveTimeSig(pageModel, mi);
+        if (eff && eff.beats && eff.beatType) curTime = eff.beats + '/' + eff.beatType;
+      } else {
+        const tm = pageModel.parts && pageModel.parts[0] && pageModel.parts[0].measures && pageModel.parts[0].measures[mi] && pageModel.parts[0].measures[mi].time;
+        if (tm && tm.beats && tm.beatType) curTime = tm.beats + '/' + tm.beatType;
+      }
+      seenMi.add(mi);
+      unsureItems.push({
+        localMeasureIndex: mi,
+        measureNumber: mNum,
+        rule: 'time_sig_change',
+        label: 'Bar ' + mNum + ' adds up to ' + ms.beats + '/' + ms.beatType + ' instead of ' + curTime
+      });
+    }
+  }
+
+  if (unsureItems.length < 4) {
+    const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
+    const candidates = [];
+    for (const m of flagMeasures) {
+      if (!m || !Array.isArray(m.findings)) continue;
+      const mi = Number(m.measureIndex) || 0;
+      const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
+      for (const f of m.findings) {
+        if (!f || f.severity !== 'high') continue;
+        if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
+        candidates.push({
+          localMeasureIndex: mi,
+          measureNumber: mNum,
+          rule: f.rule,
+          priority: f.rule === 'silent_lower_staff' ? 0 : 1,
+          message: String(f.message || '').replace(/\.+\s*$/, '')
+        });
+      }
+    }
+    candidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
+    for (const c of candidates) {
+      if (unsureItems.length >= 4) break;
+      if (seenMi.has(c.localMeasureIndex)) continue;
+      seenMi.add(c.localMeasureIndex);
+      unsureItems.push({
+        localMeasureIndex: c.localMeasureIndex,
+        measureNumber: c.measureNumber,
+        rule: c.rule,
+        label: 'Bar ' + c.measureNumber + ': ' + c.message
+      });
+    }
+  }
+
+  return { page, barCount, summaryText, autoFixNotes, unsureItems };
+}
+
 if (typeof window !== 'undefined') {
   window.sfDefaultScanHints = sfDefaultScanHints;
   window.sfNormalizeScanHints = sfNormalizeScanHints;
@@ -725,4 +846,5 @@ if (typeof window !== 'undefined') {
   window.sfRenderPreflightScreen = sfRenderPreflightScreen;
   window.sfBuildPageQuickChecks = sfBuildPageQuickChecks;
   window.sfMapPartialDecisionsToGlobal = sfMapPartialDecisionsToGlobal;
+  window.sfSummarizePageForFeed = sfSummarizePageForFeed;
 }

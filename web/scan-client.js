@@ -381,6 +381,14 @@
     return withAlternateRuns(res);
   }
 
+  async function cancelJob(jobId) {
+    if (!jobId) return { ok: false, error: 'Missing job ID.' };
+    return apiRequest('/api/scan/jobs/' + encodeURIComponent(jobId) + '/cancel', {
+      method: 'POST',
+      timeoutMs: 10000
+    }, 'Could not cancel scan.', 'CANCEL_FAILED');
+  }
+
   async function verifyMeasures(jobId, measureIndices, model) {
     const payload = {
       measures: Array.isArray(measureIndices) ? measureIndices : []
@@ -453,6 +461,7 @@
     getJob,
     pollJob,
     confirmJob,
+    cancelJob,
     verifyMeasures,
     originalUrl,
     rawUrl,

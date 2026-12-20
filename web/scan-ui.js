@@ -240,23 +240,33 @@
       preflightDispose: null,
       lastJobHints: null,
       isSlicedPreview: false,
-      partialPages: [],
-      fetchedPartialPages: new Set(),
-      partialPageModels: new Map(),
-      liveViewPage: 1,
-      liveFollowLatest: true,
-      liveRenderedPage: 0,
-      liveRenderedKind: '',
-      liveRenderSeq: 0,
-      liveRenderTask: null,
-      liveCheckinSig: '',
-      quickCheckQueue: [],
-      quickCheckDecisions: [],
-      quickCheckIdx: 0,
-      livePreviewPlayingId: null,
-      livePreviewToken: 0,
+      slicedPdfLoadedJobId: '',
+      liveScan: null,
       destroyed: false
     };
+
+    function createEmptyLiveScan() {
+      return {
+        active: false,
+        jobId: '',
+        totalPages: 0,
+        progress: 0,
+        stageDetail: '',
+        currentPage: 0,
+        loadedPages: new Set(),
+        fetchedPages: new Set(),
+        inFlightFetches: new Set(),
+        pendingPages: [],
+        pageModels: new Map(),
+        pageMetas: new Map(),
+        pageRanges: [],
+        activity: [],
+        logOpen: false,
+        stoppedEarly: false,
+        pendingCompletionJob: null
+      };
+    }
+    state.liveScan = createEmptyLiveScan();
 
     const sfCtl = {
       host,
@@ -344,32 +354,6 @@
       hideCountOverlay() {}
     };
 
-    const livePreviewCtl = {
-      host,
-      root: null,
-      sc: null,
-      st: {
-        tempo: 100,
-        countIn: 0,
-        metronome: false,
-        pitches: 'none',
-        playhead: 'beat',
-        loop: { on: false, a: 0, b: 0 },
-        speed: { on: false, start: 70, step: 5 },
-        parts: {}
-      },
-      playing: false,
-      marks: [],
-      startAt: 0,
-      updateBar() {
-        if (!livePreviewCtl.playing) state.livePreviewPlayingId = null;
-        if (!state.destroyed && state.screen === 'scanning') updateLiveCheckinDOM();
-      },
-      drawPlayhead() {},
-      hidePlayhead() {},
-      hideCountOverlay() {}
-    };
-
     host.classList.add('sf-host');
 
     function disposePreflight() {
@@ -387,52 +371,18 @@
       state.pdfDoc = null;
       state.pdfPage = 1;
       state.pdfTotalPages = 0;
-    }
-
-    function cancelLiveRenderTask() {
-      if (state.liveRenderTask) {
-        try { state.liveRenderTask.cancel(); } catch { }
-        state.liveRenderTask = null;
-      }
-    }
-
-    function stopLivePreview() {
-      state.livePreviewToken++;
-      if (livePreviewCtl.playing && typeof spStop === 'function') {
-        try { spStop(); } catch { }
-      }
-      livePreviewCtl.playing = false;
-      state.livePreviewPlayingId = null;
+      state.slicedPdfLoadedJobId = '';
     }
 
     function resetLiveScanState() {
-      stopLivePreview();
-      cancelLiveRenderTask();
-      livePreviewCtl.sc = null;
-      livePreviewCtl.startAt = 0;
-      state.partialPages = [];
-      state.fetchedPartialPages = new Set();
-      state.partialPageModels = new Map();
-      state.liveViewPage = 1;
-      state.liveFollowLatest = true;
-      state.liveRenderedPage = 0;
-      state.liveRenderedKind = '';
-      state.liveRenderSeq = 0;
-      state.liveCheckinSig = '';
-      state.quickCheckQueue = [];
-      state.quickCheckDecisions = [];
-      state.quickCheckIdx = 0;
-      state.livePreviewPlayingId = null;
+      state.liveScan = createEmptyLiveScan();
     }
 
     function stopPlayback() {
-      state.livePreviewToken++;
-      if ((sfCtl.playing || livePreviewCtl.playing) && typeof spStop === 'function') {
+      if (sfCtl.playing && typeof spStop === 'function') {
         try { spStop(); } catch { }
       }
       sfCtl.playing = false;
-      livePreviewCtl.playing = false;
-      state.livePreviewPlayingId = null;
       state.playingMeasure = -1;
       sfCtl.hidePlayhead();
       updateMeasureOverlays();
@@ -674,6 +624,7 @@
 
     async function reloadSlicedPdfPreview(jobId) {
       if (!state.isSlicedPreview || state.fileKind !== 'pdf' || !window.pdfjsLib || !client || !jobId) return;
+      if (state.slicedPdfLoadedJobId === jobId) return;
       try {
         if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
@@ -686,6 +637,7 @@
         state.pdfDoc = slicedDoc;
         state.pdfPage = 1;
         state.pdfTotalPages = slicedDoc.numPages || 1;
+        state.slicedPdfLoadedJobId = jobId;
       } catch { /* fallback cleanly to original preview */ }
     }
 
@@ -787,6 +739,21 @@
       state.scanElapsedMs = 0;
       state.scanCurrentPage = null;
       state.scanTotalPages = isSubsetPages ? selectedPages.length : (state.pdfTotalPages || null);
+      state.liveScan.totalPages = state.scanTotalPages || 0;
+      state.liveScan.progress = 5;
+      state.liveScan.stageDetail = state.scanDetail;
+      addLiveActivity({
+        id: 'upload-start',
+        kind: 'working',
+        text: `Starting scan of ${file.name || 'score'}${state.scanTotalPages > 1 ? ` (${state.scanTotalPages} pages)` : ''}`
+      });
+      if (state.scanTotalPages > 1) {
+        addLiveActivity({
+          id: 'open-p1-hint',
+          kind: 'done',
+          text: 'Will open editor as soon as Page 1 finishes'
+        });
+      }
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       state.pollAbort = ctrl;
       renderScanning();
@@ -804,10 +771,12 @@
 
       if (!created.ok) {
         if (created.aborted) {
+          resetLiveScanState();
           state.screen = 'upload';
           renderUpload();
           return;
         }
+        resetLiveScanState();
         showErrorScreen(
           created.unreachable ? 'Scan server not reachable' : 'Could not start scan',
           created.error || 'Please check that the scan server is running and try again.'
@@ -816,6 +785,8 @@
       }
 
       state.jobId = created.jobId;
+      state.liveScan.jobId = created.jobId;
+      state.liveScan.active = true;
       winState.jobId = created.jobId;
       winState.title = state.title;
       winState.instrument = state.instrument;
@@ -823,6 +794,7 @@
       if (created.status === 'completed' && created.cacheHit) {
         const doneJob = await client.getJob(created.jobId, ctrl?.signal);
         if (doneJob.ok && (doneJob.correctedMusicxml || doneJob.rawMusicxml)) {
+          resetLiveScanState();
           await reloadSlicedPdfPreview(doneJob.jobId);
           const xml = doneJob.correctedMusicxml || doneJob.rawMusicxml;
           const jobHints = doneJob.hints || effectiveHints;
@@ -856,8 +828,16 @@
           state.scanElapsedMs = elapsed || (Date.now() - startAt);
           if (j.currentPage != null) state.scanCurrentPage = Number(j.currentPage);
           if (j.totalPages != null) state.scanTotalPages = Number(j.totalPages);
+          const ls = state.liveScan;
+          ls.progress = state.scanProgress;
+          ls.stageDetail = state.scanDetail;
+          if (j.currentPage != null) ls.currentPage = Number(j.currentPage);
+          if (j.totalPages != null) ls.totalPages = Number(j.totalPages);
           handlePartialPagesProgress(j, created.jobId, ctrl?.signal, effectiveHints, j.scanMode || state.scanMode || 'full');
-          if (!state.destroyed && state.screen === 'scanning') updateScanningDOM();
+          if (!state.destroyed) {
+            if (state.screen === 'scanning') updateScanningDOM();
+            else if (state.screen === 'review') updateLiveBarDOM();
+          }
         }
       });
 
@@ -865,10 +845,25 @@
       if (state.destroyed) return;
       if (!job.ok || job.status === 'failed') {
         if (job.aborted) {
+          if (state.screen === 'review' && state.liveScan.stoppedEarly) return;
+          resetLiveScanState();
           state.screen = 'upload';
           renderUpload();
           return;
         }
+        if (state.screen === 'review') {
+          state.liveScan.active = false;
+          addLiveActivity({
+            id: 'err-' + created.jobId,
+            kind: 'unsure',
+            text: job.error || 'Scanning stopped before finishing remaining pages.'
+          });
+          showToast(job.error || 'Scan stopped — your loaded pages are still safe.');
+          updateLiveBarDOM();
+          updateTopBarState();
+          return;
+        }
+        resetLiveScanState();
         showErrorScreen(
           'Could not read sheet music from this scan',
           job.error || 'Please try again with a flatter, evenly lit page or a cleaner PDF.'
@@ -876,12 +871,21 @@
         return;
       }
 
+      if (state.screen === 'review' && state.liveScan.loadedPages.size > 0) {
+        handlePartialPagesProgress(job, created.jobId, null, job.hints || effectiveHints, job.scanMode || state.scanMode || 'full');
+        finalizeLiveScanCompletion(job);
+        pollAlternateRunsInBackground(job);
+        return;
+      }
+
       const xml = job.correctedMusicxml || job.rawMusicxml;
       if (!xml) {
+        resetLiveScanState();
         showErrorScreen('Empty scan result', 'No usable music notation was returned. Try a clearer page.');
         return;
       }
       try {
+        resetLiveScanState();
         await reloadSlicedPdfPreview(job.jobId);
         const jobHints = job.hints || effectiveHints;
         state.lastJobHints = jobHints || null;
@@ -898,9 +902,7 @@
         if (cueWarn) warnParts.push(cueWarn);
         enterReview(model, banner, warnParts.join(' '), job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
-          rawXml: job.rawMusicxml || xml,
-          quickCheckDecisions: state.quickCheckDecisions,
-          partialPages: state.partialPages
+          rawXml: job.rawMusicxml || xml
         });
         pollAlternateRunsInBackground(job);
       } catch (err) {
@@ -908,424 +910,511 @@
       }
     }
 
-    // ---------- Partial page live preview & non-blocking check-in helpers
+    // ---------- Live page-by-page split-view editor & AI-style activity feed helpers
+    function addLiveActivity(entry) {
+      if (!entry || !entry.id) return;
+      const ls = state.liveScan;
+      if (!ls) return;
+      if (ls.activity.some(x => x.id === entry.id)) return;
+      ls.activity.push(Object.assign({ ts: Date.now() }, entry));
+      if (ls.activity.length > 60) {
+        ls.activity = ls.activity.slice(ls.activity.length - 60);
+      }
+      if (!state.destroyed) {
+        if (state.screen === 'scanning') updateScanningLogDOM();
+        else if (state.screen === 'review') updateLiveBarDOM();
+      }
+    }
+
+    function buildGlobalMeasureBoxes() {
+      const ls = state.liveScan;
+      const out = [];
+      if (!ls || !Array.isArray(ls.pageRanges)) return out;
+      for (const range of ls.pageRanges) {
+        const boxes = Array.isArray(range.measureBoxes) ? range.measureBoxes : [];
+        const pdfPage = (!state.isSlicedPreview && Array.isArray(state.selectedPages) && state.selectedPages.length > 0)
+          ? (state.selectedPages[range.page - 1] || range.page)
+          : range.page;
+        for (const b of boxes) {
+          if (!b || typeof b.measureIndex !== 'number') continue;
+          const globalIdx = range.start + b.measureIndex;
+          out[globalIdx] = {
+            page: pdfPage,
+            x: b.x,
+            y: b.y,
+            w: b.w,
+            h: b.h
+          };
+        }
+      }
+      return out;
+    }
+
+    function liveActivityRowHtml(item, clickable) {
+      const dotCls = item.kind === 'done'
+        ? 'done'
+        : item.kind === 'fix'
+          ? 'fix'
+          : item.kind === 'unsure'
+            ? 'unsure'
+            : 'working';
+      const hasJump = clickable && item.page != null && item.localMeasureIndex != null;
+      return `<div class="sf-live-log-row">
+        <span class="sf-live-dot ${dotCls}" aria-hidden="true"></span>
+        <span class="sf-live-log-text">${hEsc(item.text)}</span>
+        ${hasJump ? `<button type="button" class="sf-live-log-jump" data-sf-jump-page="${Number(item.page)}" data-sf-jump-mi="${Number(item.localMeasureIndex)}">Go to bar</button>` : ''}
+      </div>`;
+    }
+
+    function updateScanningLogDOM() {
+      const logEl = host.querySelector('#sf-scan-log');
+      if (!logEl) return;
+      const ls = state.liveScan;
+      const rows = (ls?.activity || []).map(item => liveActivityRowHtml(item, false));
+      if (ls && ls.stageDetail) {
+        rows.push(liveActivityRowHtml({ id: 'active-line', kind: 'working', text: ls.stageDetail }, false));
+      }
+      logEl.innerHTML = rows.join('');
+    }
+
+    function stopActiveScan(fromPrePage1) {
+      const ls = state.liveScan;
+      const jobId = state.jobId || (ls && ls.jobId) || '';
+      if (ls) ls.stoppedEarly = true;
+      if (state.pollAbort) {
+        try { state.pollAbort.abort(); } catch { }
+        state.pollAbort = null;
+      }
+      if (jobId && client && typeof client.cancelJob === 'function') {
+        client.cancelJob(jobId).catch(() => {});
+      }
+      if (fromPrePage1) {
+        resetLiveScanState();
+        state.screen = 'upload';
+        renderUpload();
+        return;
+      }
+      if (ls) {
+        ls.active = false;
+        ls.pendingCompletionJob = null;
+        ls.stageDetail = 'Scan stopped — loaded pages kept.';
+      }
+      addLiveActivity({
+        id: 'stopped-' + (jobId || 'scan'),
+        kind: 'done',
+        text: 'Scan stopped — you can edit and save the pages already loaded.'
+      });
+      updateLiveBarDOM();
+      updateTopBarState();
+      showToast('Scan stopped. You can save the pages already loaded.');
+    }
+
+    function mergeCompletionWarnings(job) {
+      const warnParts = [];
+      if (job.warning) warnParts.push(job.warning);
+      else if (Array.isArray(job.skippedPages) && job.skippedPages.length) {
+        warnParts.push(`Skipped unreadable page(s): ${job.skippedPages.join(', ')}`);
+      }
+      const cueWarn = formatSpokenCuesWarning(job.detectedSpokenCues);
+      if (cueWarn) warnParts.push(cueWarn);
+      const nextWarn = warnParts.join(' ');
+      if (!nextWarn) return;
+      state.scanWarning = nextWarn;
+      const existing = host.querySelector('#sf-warn-banner');
+      if (existing) {
+        const sp = existing.querySelector('span');
+        if (sp) sp.textContent = nextWarn;
+        return;
+      }
+      const rootEl = host.querySelector('.sf-root');
+      const ws = host.querySelector('#sf-workspace');
+      if (rootEl && ws) {
+        const b = document.createElement('div');
+        b.className = 'sf-banner warn';
+        b.id = 'sf-warn-banner';
+        b.innerHTML = `<span>${hEsc(nextWarn)}</span><div class="sf-banner-acts"><button type="button" class="sf-btn" id="sf-warn-dismiss">Dismiss</button></div>`;
+        b.querySelector('#sf-warn-dismiss')?.addEventListener('click', () => b.remove());
+        rootEl.insertBefore(b, ws);
+      }
+    }
+
+    function tryFinishPendingCompletion() {
+      const ls = state.liveScan;
+      if (!ls || !ls.pendingCompletionJob) return;
+      if (ls.inFlightFetches && ls.inFlightFetches.size > 0) return;
+
+      const job = ls.pendingCompletionJob;
+      const total = Math.max(ls.totalPages || 0, ls.loadedPages.size, 1);
+
+      if (ls.pendingPages.length > 0) {
+        if (!state.inlineEditor) {
+          loadReadyLivePages();
+        } else {
+          updateLiveBarDOM();
+        }
+        return;
+      }
+
+      const rawXml = job.rawMusicxml || job.correctedMusicxml || '';
+      if (rawXml && typeof sfExtractMeasureBoxes === 'function') {
+        const extracted = sfExtractMeasureBoxes(rawXml);
+        if (Array.isArray(extracted) && extracted.length) {
+          for (let i = 0; i < extracted.length; i++) {
+            if (!state.pdfMeasureBoxes[i] && extracted[i]) {
+              state.pdfMeasureBoxes[i] = extracted[i];
+            }
+          }
+        }
+      }
+
+      ls.pendingCompletionJob = null;
+      ls.active = false;
+      ls.progress = 100;
+      ls.stageDetail = 'Scan complete';
+      updateLiveBarDOM();
+      updateTopBarState();
+      showToast(`Scan complete — all ${total} page${total === 1 ? '' : 's'} loaded.`);
+    }
+
+    function finalizeLiveScanCompletion(job) {
+      const ls = state.liveScan;
+      if (!ls) return;
+      ls.active = false;
+      ls.progress = 100;
+      ls.pendingCompletionJob = job;
+      ls.stageDetail = 'Scan complete';
+      mergeCompletionWarnings(job);
+      const total = Math.max(ls.totalPages || 0, ls.loadedPages.size, Number(job.totalPages) || 0, 1);
+      ls.totalPages = total;
+      addLiveActivity({
+        id: 'complete-' + (job.jobId || ls.jobId),
+        kind: 'done',
+        text: `Scan complete — all ${total} page${total === 1 ? '' : 's'} read.`
+      });
+      tryFinishPendingCompletion();
+      updateLiveBarDOM();
+      updateTopBarState();
+    }
+
+    function maybeLaunchReviewFromPage1(effectiveHints) {
+      const ls = state.liveScan;
+      if (!ls || state.screen !== 'scanning' || state.destroyed) return;
+      if (!ls.pageModels.has(1)) return;
+      const pm = ls.pageModels.get(1);
+      const pageMeta = ls.pageMetas.get(1) || { page: 1 };
+      const barCount = Math.max(
+        Number(pageMeta.measureCount) || 0,
+        ...(pm.parts || []).map(p => (p.measures || []).length),
+        0
+      );
+      ls.loadedPages = new Set([1]);
+      ls.pendingPages = ls.pendingPages.filter(p => p !== 1);
+      ls.pageRanges = [{
+        page: 1,
+        start: 0,
+        count: barCount,
+        measureBoxes: Array.isArray(pageMeta.measureBoxes) ? pageMeta.measureBoxes : []
+      }];
+      const launch = () => {
+        if (state.destroyed || state.screen !== 'scanning' || state.jobId !== ls.jobId) return;
+        const warn = formatSpokenCuesWarning(pageMeta.spokenCues || []);
+        enterReview(pm, '', warn, null, {
+          liveScan: ls,
+          preserveLiveScan: true
+        });
+        void effectiveHints;
+      };
+      if (state.isSlicedPreview && state.fileKind === 'pdf' && state.slicedPdfLoadedJobId !== ls.jobId) {
+        reloadSlicedPdfPreview(ls.jobId).finally(launch);
+      } else {
+        launch();
+      }
+    }
+
     function handlePartialPagesProgress(job, jobId, signal, effectiveHints, effectiveMode) {
+      const ls = state.liveScan;
+      if (!ls || ls.jobId !== jobId) return;
       const list = Array.isArray(job?.partialPages) ? job.partialPages : [];
-      state.partialPages = list;
-      let latestCompleted = 0;
-      for (const pm of list) {
-        const pn = Number(pm?.page) || 0;
-        if (pn > latestCompleted) latestCompleted = pn;
-      }
-      if (state.liveFollowLatest) {
-        const total = state.scanTotalPages || latestCompleted || 1;
-        const target = Number(job?.currentPage) || latestCompleted || 1;
-        state.liveViewPage = Math.max(1, Math.min(total > 0 ? total : target, target));
-      }
-      for (const pm of list) {
-        const pNum = Number(pm?.page);
+      for (const pageMeta of list) {
+        const pNum = Number(pageMeta?.page);
         if (!Number.isFinite(pNum) || pNum < 1) continue;
-        if (state.fetchedPartialPages.has(pNum)) continue;
-        state.fetchedPartialPages.add(pNum);
+        ls.pageMetas.set(pNum, pageMeta);
+        if (ls.fetchedPages.has(pNum)) continue;
+        ls.fetchedPages.add(pNum);
         if (!client || typeof client.fetchPartialPageXml !== 'function') continue;
+        ls.inFlightFetches.add(pNum);
         (async () => {
-          const res = await client.fetchPartialPageXml(jobId, pNum, signal);
-          if (!res || !res.ok || !res.xml) return;
-          if (state.destroyed || signal?.aborted || state.screen !== 'scanning' || state.jobId !== jobId) return;
           try {
-            const pageModel = sfParseMusicXml(res.xml, effectiveHints ? { hints: effectiveHints } : undefined);
+            const res = await client.fetchPartialPageXml(jobId, pNum, signal);
+            if (!res || !res.ok || !res.xml) return;
+            if (state.destroyed || signal?.aborted || state.jobId !== jobId) return;
+            if (state.liveScan !== ls) return;
+            const pm = sfParseMusicXml(res.xml, effectiveHints ? { hints: effectiveHints } : undefined);
             if (typeof sfFilterScoreByMode === 'function' && effectiveMode && effectiveMode !== 'full') {
-              sfFilterScoreByMode(pageModel, effectiveMode);
+              sfFilterScoreByMode(pm, effectiveMode);
             }
             const inst = (state.instrument === 'auto' || state.instrument === 'choir')
-              ? sfDetectInstrument(pageModel.parts?.[0]?.name || '')
+              ? sfDetectInstrument(pm.parts?.[0]?.name || '')
               : state.instrument;
-            const pageFlags = typeof sfAnalyzeFlags === 'function'
-              ? sfAnalyzeFlags(pageModel, { instrument: inst })
+            const flags = typeof sfAnalyzeFlags === 'function'
+              ? sfAnalyzeFlags(pm, { instrument: inst })
               : { measures: [] };
-            state.partialPageModels.set(pNum, pageModel);
-            const prevMeta = state.partialPages.find(x => Number(x?.page) === pNum - 1) || null;
-            if (typeof sfBuildPageQuickChecks === 'function') {
-              const checks = sfBuildPageQuickChecks(pageModel, pageFlags, pm, prevMeta);
-              if (checks.length) state.quickCheckQueue.push(...checks);
+            ls.pageModels.set(pNum, pm);
+
+            if (typeof sfSummarizePageForFeed === 'function') {
+              const feed = sfSummarizePageForFeed(pm, flags, pageMeta);
+              addLiveActivity({
+                id: `p${pNum}-summary`,
+                kind: 'done',
+                text: feed.summaryText
+              });
+              feed.autoFixNotes.forEach((note, idx) => {
+                addLiveActivity({
+                  id: `p${pNum}-fix-${idx}`,
+                  kind: 'fix',
+                  text: note
+                });
+              });
+              feed.unsureItems.forEach((u, idx) => {
+                addLiveActivity({
+                  id: `p${pNum}-unsure-${u.localMeasureIndex}-${idx}`,
+                  kind: 'unsure',
+                  text: `Page ${pNum}: ${u.label}`,
+                  page: pNum,
+                  localMeasureIndex: u.localMeasureIndex
+                });
+              });
             }
-            if (!state.destroyed && state.screen === 'scanning' && state.jobId === jobId) {
-              updateLiveScanDOM();
+
+            if (state.screen === 'scanning') {
+              if (pNum === 1) {
+                maybeLaunchReviewFromPage1(effectiveHints);
+              } else if (!ls.loadedPages.has(pNum) && !ls.pendingPages.includes(pNum)) {
+                ls.pendingPages.push(pNum);
+                ls.pendingPages.sort((a, b) => a - b);
+              }
+            } else if (state.screen === 'review') {
+              if (!ls.loadedPages.has(pNum) && !ls.pendingPages.includes(pNum)) {
+                ls.pendingPages.push(pNum);
+                ls.pendingPages.sort((a, b) => a - b);
+              }
+              updateLiveBarDOM();
             }
-          } catch { /* ignore malformed partial page XML */ }
+          } catch {
+            /* ignore malformed partial page XML */
+          } finally {
+            ls.inFlightFetches.delete(pNum);
+            if (!state.destroyed && state.screen === 'review' && ls.pendingCompletionJob) {
+              tryFinishPendingCompletion();
+            }
+          }
         })();
       }
     }
 
-    function getLiveTotalPages() {
-      let maxPartial = 0;
-      for (const pm of state.partialPages) {
-        const pn = Number(pm?.page) || 0;
-        if (pn > maxPartial) maxPartial = pn;
-      }
-      return Math.max(state.scanTotalPages || 0, maxPartial, 1);
-    }
+    function loadReadyLivePages(upToPage) {
+      const ls = state.liveScan;
+      if (!ls || !state.model || typeof sfAppendPageToModel !== 'function') return 0;
+      if (!ls.pendingPages.length) return 0;
 
-    function hasPendingCheckOnPage(pageNum) {
-      for (let i = state.quickCheckIdx; i < state.quickCheckQueue.length; i++) {
-        if (Number(state.quickCheckQueue[i]?.page) === Number(pageNum)) return true;
-      }
-      return false;
-    }
+      const limit = Number.isFinite(Number(upToPage)) && Number(upToPage) > 0
+        ? Number(upToPage)
+        : Infinity;
 
-    async function renderLivePageMedia(pageNum) {
-      const canvas = host.querySelector('#sf-live-canvas');
-      const img = host.querySelector('#sf-live-img');
-      if (!canvas || !img) return;
-      const usePdf = !!(state.fileKind === 'pdf' && state.pdfDoc);
-      const pageMeta = !usePdf ? (state.partialPages.find(x => Number(x?.page) === pageNum) || null) : null;
-      const kind = usePdf ? 'pdf' : (pageMeta ? 'img-partial' : 'img-orig');
-      if (state.liveRenderedPage === pageNum && state.liveRenderedKind === kind) return;
-      state.liveRenderedPage = pageNum;
-      state.liveRenderedKind = kind;
-      const seq = ++state.liveRenderSeq;
-      cancelLiveRenderTask();
-
-      if (usePdf) {
-        img.hidden = true;
-        canvas.hidden = false;
-        const pdfPageNum = state.selectedPages.length > 0
-          ? (state.selectedPages[pageNum - 1] || pageNum)
-          : pageNum;
-        const clamped = Math.max(1, Math.min(state.pdfTotalPages || 1, Number(pdfPageNum) || 1));
-        try {
-          const page = await state.pdfDoc.getPage(clamped);
-          if (state.destroyed || state.screen !== 'scanning' || seq !== state.liveRenderSeq) return;
-          const liveCanvas = host.querySelector('#sf-live-canvas');
-          if (!liveCanvas) return;
-          const frameW = Math.max(220, (liveCanvas.parentElement?.clientWidth || 360));
-          const vp1 = page.getViewport({ scale: 1 });
-          const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-          const vp = page.getViewport({ scale: (frameW / Math.max(1, vp1.width)) * dpr });
-          liveCanvas.width = Math.max(1, Math.round(vp.width));
-          liveCanvas.height = Math.max(1, Math.round(vp.height));
-          const c2d = liveCanvas.getContext('2d');
-          if (!c2d) return;
-          c2d.fillStyle = '#ffffff';
-          c2d.fillRect(0, 0, liveCanvas.width, liveCanvas.height);
-          cancelLiveRenderTask();
-          const task = page.render({ canvasContext: c2d, viewport: vp });
-          state.liveRenderTask = task;
-          await task.promise;
-          if (state.liveRenderTask === task) state.liveRenderTask = null;
-        } catch (err) {
-          if (err && err.name === 'RenderingCancelledException') return;
-          /* keep frame blank on preview render error */
-        }
-      } else {
-        canvas.hidden = true;
-        img.hidden = false;
-        const apiUrl = (pageMeta && state.jobId && client && typeof client.partialPageImageUrl === 'function')
-          ? client.partialPageImageUrl(state.jobId, pageNum)
-          : '';
-        const fallbackUrl = state.fileObjectUrl || '';
-        img.onerror = () => {
-          state.liveRenderedPage = 0;
-          if (fallbackUrl && img.src !== fallbackUrl) img.src = fallbackUrl;
-          else img.hidden = true;
-        };
-        img.src = apiUrl || fallbackUrl;
-      }
-    }
-
-    function updateLiveOverlaySVG(pageNum, pageMeta) {
-      const svg = host.querySelector('#sf-live-overlay');
-      const sweep = host.querySelector('#sf-live-sweep');
-      if (!svg) return;
-      const hasCheck = hasPendingCheckOnPage(pageNum);
-      const rects = [];
-      const boxes = (pageMeta && Array.isArray(pageMeta.staffBoxes)) ? pageMeta.staffBoxes : [];
-      for (const b of boxes) {
-        if (!b || typeof b.x !== 'number' || typeof b.y !== 'number' || typeof b.w !== 'number' || typeof b.h !== 'number') continue;
-        const scale = (b.x <= 1.5 && b.y <= 1.5 && b.w <= 1.5 && b.h <= 1.5) ? 100 : 1;
-        const x = Math.max(0, Math.min(100, b.x * scale));
-        const y = Math.max(0, Math.min(100, b.y * scale));
-        const w = Math.max(0, Math.min(100 - x, b.w * scale));
-        const h = Math.max(0, Math.min(100 - y, b.h * scale));
-        if (w <= 0 || h <= 0) continue;
-        rects.push(`<rect class="sf-live-band ${hasCheck ? 'warn' : 'clean'}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1"></rect>`);
-      }
-      if (!rects.length && hasCheck) {
-        rects.push('<rect class="sf-live-band warn" x="2" y="2" width="96" height="96" rx="2"></rect>');
-      }
-      svg.innerHTML = rects.join('');
-      if (sweep) {
-        const isReading = !pageMeta && (state.scanCurrentPage == null || Number(state.scanCurrentPage) === pageNum);
-        sweep.hidden = !isReading;
-      }
-    }
-
-    function updateLiveCheckinDOM() {
-      const body = host.querySelector('#sf-checkin-body');
-      if (!body) return;
-      const qLen = state.quickCheckQueue.length;
-      const idx = state.quickCheckIdx;
-      const item = idx < qLen ? state.quickCheckQueue[idx] : null;
-      const playingThis = !!(item && livePreviewCtl.playing && state.livePreviewPlayingId === item.id);
-      const answeredCount = state.quickCheckDecisions.filter(d => d.verdict !== 'defer').length;
-
-      const pm = item ? state.partialPageModels.get(Number(item.page)) : null;
-      const rawCur = Number(state.scanCurrentPage);
-      const readingPage = (Number.isFinite(rawCur) && rawCur >= 1) ? rawCur : 1;
-      const sig = item
-        ? `q:${item.id}:${idx}:${qLen}:${pm ? 1 : 0}:${playingThis ? 1 : 0}`
-        : (qLen === 0 ? `empty:${readingPage}` : `done:${qLen}:${answeredCount}`);
-      if (state.liveCheckinSig === sig) return;
-      state.liveCheckinSig = sig;
-
-      if (qLen === 0) {
-        body.innerHTML = `<div class="sf-qc-note">Reading page ${readingPage} — we'll surface anything uncertain here while the rest scans.</div>`;
-        return;
-      }
-      if (!item) {
-        body.innerHTML = `<div class="sf-qc-note">All caught up — scanning continues… <span class="sf-qc-count">(${answeredCount} check${answeredCount === 1 ? '' : 's'} answered)</span></div>`;
-        return;
+      let maxLoaded = 0;
+      for (const p of ls.loadedPages) {
+        if (p > maxLoaded) maxLoaded = p;
       }
 
-      let canPlay = false;
-      if (pm && typeof sfModelToPlaybackScore === 'function') {
-        try {
-          const sc = sfModelToPlaybackScore(pm);
-          const mi = Number(item.localMeasureIndex) || 0;
-          canPlay = !!((sc.events || []).some(e => e.m === mi) || (sc.spokenEvents || []).some(e => e.m === mi));
-        } catch { canPlay = false; }
+      const batch = [];
+      let next = maxLoaded + 1;
+      while (ls.pendingPages.includes(next) && next <= limit) {
+        if (ls.pageModels.has(next)) batch.push(next);
+        else break;
+        next++;
       }
 
-      body.innerHTML = `
-        <div class="sf-qc-meta">
-          <span class="sf-qc-progress">${idx + 1} of ${qLen}</span>
-          <button type="button" class="sf-btn" id="sf-qc-listen" ${canPlay ? '' : 'disabled'} title="${canPlay ? 'Listen to this bar' : 'Audio preview unavailable for this bar'}">
-            ${playingThis ? `${iconHtml('stop', '■')} Stop` : `${iconHtml('play', '▶')} Listen`}
-          </button>
-        </div>
-        <p class="sf-qc-q">${hEsc(item.question)}</p>
-        ${item.detail ? `<div class="sf-qc-detail">${hEsc(item.detail)}</div>` : ''}
-        <div class="sf-qc-acts">
-          <button type="button" class="sf-btn good" data-sf-qc="confirmed">Yes, looks right</button>
-          <button type="button" class="sf-btn warn" data-sf-qc="needs_fix">No, flag to fix</button>
-          <button type="button" class="sf-btn" data-sf-qc="defer">I'll fix it after</button>
-        </div>`;
-    }
-
-    function updateLiveScanDOM() {
-      const total = getLiveTotalPages();
-      const page = Math.max(1, Math.min(total, Number(state.liveViewPage) || 1));
-      state.liveViewPage = page;
-      const pageMeta = state.partialPages.find(x => Number(x?.page) === page) || null;
-
-      renderLivePageMedia(page);
-      updateLiveOverlaySVG(page, pageMeta);
-
-      const caption = host.querySelector('#sf-live-caption');
-      if (caption) {
-        if (pageMeta) {
-          const pc = Number(pageMeta.partCount);
-          const mc = Number(pageMeta.measureCount);
-          const bits = [];
-          if (Number.isFinite(pc) && pc > 0) bits.push(`${pc} part${pc === 1 ? '' : 's'}`);
-          if (Number.isFinite(mc) && mc > 0) bits.push(`${mc} bar${mc === 1 ? '' : 's'}`);
-          const suffix = bits.length ? `Read ${bits.join(', ')}` : 'Page read';
-          caption.textContent = total > 1 ? `Page ${page} of ${total} · ${suffix}` : suffix;
-        } else {
-          caption.textContent = total > 1 ? `Reading page ${page} of ${total}…` : 'Reading page…';
+      // If scan completed and a skipped unreadable page created a gap, append remaining ready pages in order
+      if (!batch.length && ls.pendingCompletionJob && (!ls.inFlightFetches || ls.inFlightFetches.size === 0)) {
+        for (const p of ls.pendingPages) {
+          if (p <= limit && ls.pageModels.has(p)) batch.push(p);
         }
       }
 
-      const followBtn = host.querySelector('#sf-live-follow');
-      if (followBtn) followBtn.hidden = state.liveFollowLatest || total <= 1;
+      if (!batch.length) return 0;
 
-      const strip = host.querySelector('#sf-live-strip');
-      if (strip) {
-        if (total <= 1) {
-          strip.hidden = true;
-          strip.innerHTML = '';
+      const scoreScroll = host.querySelector('#sf-score-scroll');
+      const origView = host.querySelector('#sf-orig-view');
+      const prevScoreTop = scoreScroll ? scoreScroll.scrollTop : 0;
+      const prevScoreLeft = scoreScroll ? scoreScroll.scrollLeft : 0;
+      const prevOrigTop = origView ? origView.scrollTop : 0;
+      const prevOrigLeft = origView ? origView.scrollLeft : 0;
+      const prevActiveM = state.activeMeasure;
+      const prevSelNote = state.selectedNoteId;
+      const prevPdfPage = state.pdfPage;
+
+      const working = sfCloneModel(state.model);
+      for (const pNum of batch) {
+        const pm = ls.pageModels.get(pNum);
+        const meta = ls.pageMetas.get(pNum) || { page: pNum };
+        if (!pm) continue;
+        const res = sfAppendPageToModel(working, pm, state.lastJobHints);
+        ls.pageRanges.push({
+          page: pNum,
+          start: res.startMeasureIndex,
+          count: res.appendedCount,
+          measureBoxes: Array.isArray(meta.measureBoxes) ? meta.measureBoxes : []
+        });
+        ls.loadedPages.add(pNum);
+        ls.pendingPages = ls.pendingPages.filter(x => x !== pNum);
+      }
+
+      state.pdfMeasureBoxes = buildGlobalMeasureBoxes();
+      const label = batch.length === 1
+        ? `Loaded page ${batch[0]}`
+        : `Loaded pages ${batch[0]}–${batch[batch.length - 1]}`;
+
+      commitModelChange(label, working, prevActiveM, prevSelNote, false);
+      state.pdfPage = prevPdfPage;
+      if (scoreScroll) {
+        scoreScroll.scrollTop = prevScoreTop;
+        scoreScroll.scrollLeft = prevScoreLeft;
+      }
+      if (origView) {
+        origView.scrollTop = prevOrigTop;
+        origView.scrollLeft = prevOrigLeft;
+      }
+      updateLiveBarDOM();
+      updateTopBarState();
+
+      if (ls.pendingCompletionJob && ls.pendingPages.length === 0 && (!ls.inFlightFetches || ls.inFlightFetches.size === 0)) {
+        tryFinishPendingCompletion();
+      }
+      return batch.length;
+    }
+
+    function updateLiveBarDOM() {
+      const bar = host.querySelector('#sf-live-bar');
+      if (!bar) return;
+      const ls = state.liveScan;
+      const hasPending = !!(ls && ls.pendingPages.length > 0);
+      const isVisible = !!(ls && (ls.active || hasPending || ls.logOpen));
+      bar.hidden = !isVisible;
+      if (!isVisible) return;
+
+      const loaded = ls.loadedPages.size;
+      const total = Math.max(ls.totalPages || 0, loaded, 1);
+      const pct = ls.active ? Math.max(5, Math.min(99, Number(ls.progress) || 0)) : 100;
+
+      const track = bar.querySelector('#sf-live-mini-track');
+      const fill = bar.querySelector('#sf-live-mini-fill');
+      const statusEl = bar.querySelector('#sf-live-status');
+      const pagesEl = bar.querySelector('#sf-live-pages');
+      const tickerEl = bar.querySelector('#sf-live-ticker');
+      const logBtn = bar.querySelector('#sf-live-log-btn');
+      const loadBtn = bar.querySelector('#sf-live-load-btn');
+      const stopBtn = bar.querySelector('#sf-live-stop-btn');
+      const closeBtn = bar.querySelector('#sf-live-close-btn');
+      const logEl = bar.querySelector('#sf-live-log');
+
+      if (track) track.hidden = !ls.active;
+      if (fill) fill.style.width = `${pct}%`;
+
+      if (statusEl) {
+        if (ls.active) {
+          const detail = ls.stageDetail || (ls.currentPage ? `Reading page ${ls.currentPage} of ${total}…` : 'Scanning…');
+          statusEl.textContent = `${detail} ${pct}%`;
+        } else if (ls.stoppedEarly) {
+          statusEl.textContent = 'Scan stopped';
+        } else if (hasPending) {
+          statusEl.textContent = 'Scan complete';
         } else {
-          strip.hidden = false;
-          const pills = [];
-          for (let p = 1; p <= total; p++) {
-            const done = state.partialPages.some(x => Number(x?.page) === p);
-            const cur = p === page;
-            const hasCheck = hasPendingCheckOnPage(p);
-            const cls = ['sf-live-pill'];
-            if (done) cls.push('done');
-            if (cur) cls.push('cur');
-            if (hasCheck) cls.push('has-check');
-            const lbl = done ? `${iconHtml('check', '✓')}<span>${p}</span>` : `<span>${p}</span>`;
-            pills.push(`<button type="button" class="${cls.join(' ')}" data-sf-livepage="${p}" aria-pressed="${cur}" title="View page ${p}">${lbl}</button>`);
+          statusEl.textContent = 'All pages loaded';
+        }
+      }
+
+      if (pagesEl) {
+        pagesEl.textContent = `${loaded}/${total} pages`;
+      }
+
+      if (tickerEl) {
+        const last = ls.activity.length ? ls.activity[ls.activity.length - 1] : null;
+        tickerEl.textContent = last ? last.text : '';
+        tickerEl.title = last ? last.text : '';
+      }
+
+      if (logBtn) {
+        const n = ls.activity.length;
+        logBtn.textContent = `Activity (${n}) ${ls.logOpen ? '▴' : '▾'}`;
+        logBtn.setAttribute('aria-expanded', String(!!ls.logOpen));
+      }
+
+      if (loadBtn) {
+        loadBtn.hidden = !hasPending;
+        if (hasPending) {
+          const pCount = ls.pendingPages.length;
+          if (ls.pendingCompletionJob && !ls.active) {
+            loadBtn.textContent = pCount === 1 ? '+ Load remaining page' : `+ Load remaining ${pCount} pages`;
+          } else {
+            loadBtn.textContent = pCount === 1 ? '+ Load 1 ready page' : `+ Load ${pCount} ready pages`;
           }
-          strip.innerHTML = pills.join('');
         }
       }
 
-      updateLiveCheckinDOM();
-    }
+      if (stopBtn) stopBtn.hidden = !ls.active;
+      if (closeBtn) closeBtn.hidden = ls.active || hasPending;
 
-    async function playLiveQuickCheck(item) {
-      if (!item) return;
-      if (livePreviewCtl.playing && state.livePreviewPlayingId === item.id) {
-        stopLivePreview();
-        updateLiveCheckinDOM();
-        return;
-      }
-      stopPlayback();
-      const token = ++state.livePreviewToken;
-      const pageModel = state.partialPageModels.get(Number(item.page));
-      if (!pageModel || typeof sfModelToPlaybackScore !== 'function') return;
-      const sc = sfModelToPlaybackScore(pageModel);
-      const mi = Number(item.localMeasureIndex) || 0;
-      const m = sc.measures?.[mi];
-      const evs = (sc.events || []).filter(e => e.m === mi);
-      const spk = (sc.spokenEvents || []).filter(e => e.m === mi);
-      if (!m || (!evs.length && !spk.length)) {
-        showToast('No playable notes in this bar yet.');
-        return;
-      }
-      if (typeof spPianoReady !== 'function' || typeof spPlay !== 'function') {
-        showToast('Piano playback is unavailable.');
-        return;
-      }
-      const isStale = () => {
-        const activeItem = state.quickCheckIdx < state.quickCheckQueue.length
-          ? state.quickCheckQueue[state.quickCheckIdx]
-          : null;
-        return token !== state.livePreviewToken || state.destroyed || state.screen !== 'scanning' || activeItem?.id !== item.id;
-      };
-      const ctx = unlockAudioContext();
-      try {
-        await spPianoReady(evs.map(e => e.midi));
-        if (isStale()) return;
-        if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-          await ctx.resume().catch(() => {});
-          if (isStale()) return;
-        }
-        if (isStale()) return;
-        livePreviewCtl.sc = sc;
-        livePreviewCtl.startAt = mi;
-        state.livePreviewPlayingId = item.id;
-        const pm = sc.perf?.find(x => x.w === mi);
-        const rStart = pm ? pm.start : m.start;
-        const rLen = pm ? pm.len : m.len;
-        spPlay(livePreviewCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
-        updateLiveCheckinDOM();
-      } catch {
-        if (token === state.livePreviewToken) {
-          stopLivePreview();
-          updateLiveCheckinDOM();
+      if (logEl) {
+        logEl.hidden = !ls.logOpen;
+        if (ls.logOpen) {
+          const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 28;
+          const prevScroll = logEl.scrollTop;
+          const rows = ls.activity.map(item => liveActivityRowHtml(item, true));
+          if (ls.active && ls.stageDetail) {
+            rows.push(liveActivityRowHtml({ id: 'live-cur', kind: 'working', text: ls.stageDetail }, false));
+          }
+          logEl.innerHTML = rows.length
+            ? rows.join('')
+            : '<div class="sf-live-log-row"><span class="sf-live-log-text">No activity yet.</span></div>';
+          if (wasAtBottom) logEl.scrollTop = logEl.scrollHeight;
+          else logEl.scrollTop = prevScroll;
         }
       }
     }
 
-    // ---------- Scanning progress screen
+    // ---------- Scanning progress screen (pre-Page-1)
     function renderScanning() {
-      state.liveRenderedPage = 0;
-      state.liveRenderedKind = '';
-      state.liveCheckinSig = '';
       const pagePill = state.scanTotalPages && state.scanTotalPages > 1
         ? `<span class="sf-page-pill" id="sf-scan-pages">${state.scanCurrentPage ? `Page ${state.scanCurrentPage} of ${state.scanTotalPages}` : `${state.scanTotalPages} pages`}</span>`
         : `<span class="sf-page-pill" id="sf-scan-pages" hidden></span>`;
       host.innerHTML = `<div class="sf-root">
         <div class="sf-center">
-          <div class="sf-scan-shell">
-            <div class="sf-card sf-scan-prog-card">
-              <div class="sf-card-head">
-                <div>
-                  <h2>Scanning sheet music…</h2>
-                  <p class="sf-sub">${hEsc(state.file?.name || 'Uploaded page')}</p>
-                </div>
-                <button type="button" class="sf-btn" id="sf-scan-cancel">Cancel</button>
+          <div class="sf-card sf-scan-prog-card">
+            <div class="sf-card-head">
+              <div>
+                <h2>Scanning sheet music…</h2>
+                <p class="sf-sub">${hEsc(state.file?.name || 'Uploaded page')}</p>
               </div>
-              <div class="sf-prog-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
-              <div class="sf-prog-detail">
-                <span id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
-                <span class="sf-prog-nums">
-                  ${pagePill}
-                  <span id="sf-scan-pct">${state.scanProgress}%</span>
-                  <span>·</span>
-                  <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
-                </span>
-              </div>
+              <button type="button" class="sf-btn" id="sf-scan-cancel">Cancel</button>
             </div>
-
-            <div class="sf-live-grid">
-              <div class="sf-live-page">
-                <div class="sf-live-frame">
-                  <canvas id="sf-live-canvas" hidden></canvas>
-                  <img id="sf-live-img" alt="Scanned page preview" hidden>
-                  <svg class="sf-live-overlay" id="sf-live-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-                  <div class="sf-live-sweep" id="sf-live-sweep" hidden></div>
-                </div>
-                <div class="sf-live-caption-row">
-                  <div class="sf-live-caption" id="sf-live-caption"></div>
-                  <button type="button" class="sf-live-follow" id="sf-live-follow" hidden>Follow live</button>
-                </div>
-                <div class="sf-live-strip" id="sf-live-strip" role="group" aria-label="Scanned pages" hidden></div>
-              </div>
-
-              <div class="sf-checkin-card">
-                <div class="sf-checkin-head">
-                  <h3>Quick check while we scan</h3>
-                  <p class="sf-sub">Scanning keeps running in the background — skip anything or walk away.</p>
-                </div>
-                <div id="sf-checkin-body"></div>
-              </div>
+            <div class="sf-prog-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
+            <div class="sf-prog-detail">
+              <span id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
+              <span class="sf-prog-nums">
+                ${pagePill}
+                <span id="sf-scan-pct">${state.scanProgress}%</span>
+                <span>·</span>
+                <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
+              </span>
             </div>
+            <div class="sf-scan-log" id="sf-scan-log" aria-live="polite"></div>
           </div>
         </div>
       </div>`;
       host.querySelector('#sf-scan-cancel').addEventListener('click', () => {
-        stopLivePreview();
-        cancelLiveRenderTask();
-        if (state.pollAbort) state.pollAbort.abort();
-        state.screen = 'upload';
-        renderUpload();
+        stopActiveScan(true);
       });
-      host.querySelector('#sf-live-follow')?.addEventListener('click', () => {
-        state.liveFollowLatest = true;
-        let latestCompleted = 0;
-        for (const pm of state.partialPages) {
-          const pn = Number(pm?.page) || 0;
-          if (pn > latestCompleted) latestCompleted = pn;
-        }
-        state.liveViewPage = state.scanCurrentPage || latestCompleted || 1;
-        updateLiveScanDOM();
-      });
-      host.querySelector('#sf-live-strip')?.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-sf-livepage]');
-        if (!btn) return;
-        const p = Number(btn.dataset.sfLivepage);
-        if (!Number.isFinite(p) || p < 1) return;
-        state.liveFollowLatest = false;
-        state.liveViewPage = p;
-        updateLiveScanDOM();
-      });
-      host.querySelector('#sf-checkin-body')?.addEventListener('click', (e) => {
-        const listenBtn = e.target.closest('#sf-qc-listen');
-        if (listenBtn) {
-          const item = state.quickCheckQueue[state.quickCheckIdx];
-          if (item) playLiveQuickCheck(item);
-          return;
-        }
-        const actBtn = e.target.closest('[data-sf-qc]');
-        if (!actBtn) return;
-        const item = state.quickCheckQueue[state.quickCheckIdx];
-        if (!item) return;
-        const verdict = actBtn.dataset.sfQc;
-        stopLivePreview();
-        state.quickCheckDecisions.push({
-          page: item.page,
-          localMeasureIndex: item.localMeasureIndex,
-          verdict,
-          question: item.question
-        });
-        state.quickCheckIdx++;
-        updateLiveScanDOM();
-      });
-      updateLiveScanDOM();
+      updateScanningLogDOM();
     }
 
     function updateScanningDOM() {
@@ -1348,7 +1437,7 @@
           pg.hidden = true;
         }
       }
-      updateLiveScanDOM();
+      updateScanningLogDOM();
     }
 
     // ---------- Error screen
@@ -1447,13 +1536,21 @@
     }
 
     function enterReview(model, cacheBanner, scanWarning, pdfTextMeta, opts) {
-      stopLivePreview();
       state.screen = 'review';
       state.model = model;
+      if (opts && opts.preserveLiveScan && opts.liveScan) {
+        state.liveScan = opts.liveScan;
+      } else {
+        resetLiveScanState();
+      }
       state.alternateModels = parseAlternateRunModels(opts?.alternateRuns);
-      state.pdfMeasureBoxes = (typeof sfExtractMeasureBoxes === 'function' && opts?.rawXml)
-        ? sfExtractMeasureBoxes(opts.rawXml)
-        : [];
+      if (opts && opts.preserveLiveScan && state.liveScan.pageRanges.length) {
+        state.pdfMeasureBoxes = buildGlobalMeasureBoxes();
+      } else {
+        state.pdfMeasureBoxes = (typeof sfExtractMeasureBoxes === 'function' && opts?.rawXml)
+          ? sfExtractMeasureBoxes(opts.rawXml)
+          : [];
+      }
       state.spotlightMeasure = null;
       state.aiChecks = {};
       state.dirty = !(opts && opts.clean);
@@ -1498,31 +1595,11 @@
       state.cacheBanner = combinedBanner;
       state.scanWarning = scanWarning || '';
       analyzeAndSyncGate(undefined);
-      if (opts && Array.isArray(opts.quickCheckDecisions) && opts.quickCheckDecisions.length && typeof sfMapPartialDecisionsToGlobal === 'function') {
-        const totalMeasures = Math.max(0, ...(model.parts || []).map(p => (p.measures || []).length));
-        const mapped = sfMapPartialDecisionsToGlobal(opts.quickCheckDecisions, opts.partialPages || [], totalMeasures);
-        let appliedCount = 0;
-        let firstFlagged = null;
-        for (const m of mapped) {
-          if (m.verdict === 'confirmed') {
-            state.saveGate.confirmMeasure(m.globalMeasureIndex);
-            appliedCount++;
-          } else if (m.verdict === 'needs_fix') {
-            state.saveGate.flagForReview(m.globalMeasureIndex, m.question);
-            if (firstFlagged === null) firstFlagged = m.globalMeasureIndex;
-            appliedCount++;
-          }
-        }
-        if (firstFlagged !== null) state.activeMeasure = firstFlagged;
-        if (appliedCount > 0) {
-          state.dirty = true;
-          showToast(`Carried over ${appliedCount} quick check${appliedCount === 1 ? '' : 's'} from scanning.`);
-        }
-      }
       if (typeof spPianoReady === 'function' && state.playbackScore?.events?.length) {
         spPianoReady(state.playbackScore.events.map(e => e.midi)).catch(() => {});
       }
       renderReviewShell();
+      updateLiveBarDOM();
       renderOriginalPane();
       renderOsmdScore(false);
     }
@@ -1555,6 +1632,22 @@
           </div>
           <div class="sf-spacer"></div>
           <button type="button" class="sf-btn primary" id="sf-save-btn">Save to Library</button>
+        </div>
+
+        <div class="sf-live-bar" id="sf-live-bar" hidden>
+          <div class="sf-live-bar-main">
+            <div class="sf-live-mini-track" id="sf-live-mini-track"><div class="sf-live-mini-fill" id="sf-live-mini-fill" style="width:0%"></div></div>
+            <span class="sf-live-status" id="sf-live-status"></span>
+            <span class="sf-live-pages" id="sf-live-pages"></span>
+            <span class="sf-live-ticker" id="sf-live-ticker"></span>
+            <div class="sf-live-acts">
+              <button type="button" class="sf-btn" id="sf-live-log-btn" aria-expanded="false">Activity (0) ▾</button>
+              <button type="button" class="sf-btn primary" id="sf-live-load-btn" hidden>+ Load 0 ready pages</button>
+              <button type="button" class="sf-btn danger" id="sf-live-stop-btn" hidden>Stop scan</button>
+              <button type="button" class="sf-btn" id="sf-live-close-btn" hidden>Done</button>
+            </div>
+          </div>
+          <div class="sf-live-log" id="sf-live-log" hidden></div>
         </div>
 
         <div class="sf-editbar" id="sf-editbar" aria-label="Notation editing toolbar"></div>
@@ -2340,11 +2433,48 @@
     function bindReviewEvents() {
       host.querySelector('#sf-new-scan').addEventListener('click', () => {
         stopPlayback();
+        if (state.pollAbort) {
+          try { state.pollAbort.abort(); } catch { }
+          state.pollAbort = null;
+        }
+        resetLiveScanState();
         state.jobId = '';
         winState.jobId = null;
         if (typeof onChange === 'function') onChange();
         state.screen = 'upload';
         renderUpload();
+      });
+
+      host.querySelector('#sf-live-log-btn')?.addEventListener('click', () => {
+        if (!state.liveScan) return;
+        state.liveScan.logOpen = !state.liveScan.logOpen;
+        updateLiveBarDOM();
+      });
+      host.querySelector('#sf-live-load-btn')?.addEventListener('click', () => {
+        loadReadyLivePages();
+      });
+      host.querySelector('#sf-live-stop-btn')?.addEventListener('click', () => {
+        stopActiveScan(false);
+      });
+      host.querySelector('#sf-live-close-btn')?.addEventListener('click', () => {
+        if (!state.liveScan) return;
+        state.liveScan.logOpen = false;
+        updateLiveBarDOM();
+      });
+      host.querySelector('#sf-live-log')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sf-jump-page]');
+        if (!btn) return;
+        const targetPage = Number(btn.dataset.sfJumpPage);
+        const localMi = Number(btn.dataset.sfJumpMi) || 0;
+        const ls = state.liveScan;
+        if (ls && !ls.loadedPages.has(targetPage)) {
+          loadReadyLivePages(targetPage);
+        }
+        const range = ls?.pageRanges?.find(r => r.page === targetPage);
+        const globalMi = range ? (range.start + localMi) : localMi;
+        if (ls) ls.logOpen = false;
+        updateLiveBarDOM();
+        focusMeasure(globalMi);
       });
 
       const titleIn = host.querySelector('#sf-rev-title');
@@ -2542,7 +2672,6 @@
         state.destroyed = true;
         host.__sfMounted = false;
         disposePreflight();
-        cancelLiveRenderTask();
         stopPlayback();
         if (state.pollAbort) state.pollAbort.abort();
         if (state._onKey) {
@@ -2574,7 +2703,7 @@
           <span>${Math.round(state.origZoom * 100)}%</span>
           <button type="button" class="sf-btn" id="sf-orig-zin">+</button>
         `;
-        view.innerHTML = `<div class="sf-orig-stage"><canvas class="sf-orig-media" id="sf-orig-canvas"></canvas><div class="sf-orig-spotlight" id="sf-orig-spotlight" hidden></div></div>`;
+        view.innerHTML = `<div class="sf-orig-stage"><canvas class="sf-orig-media" id="sf-orig-canvas"></canvas><div class="sf-orig-spotlight sf-orig-hl" id="sf-orig-spotlight" hidden></div></div>`;
         ctrls.querySelector('#sf-pdf-prev').addEventListener('click', () => {
           if (state.pdfPage > 1) { state.pdfPage--; view.scrollTop = 0; renderOriginalPane(); }
         });
@@ -3606,12 +3735,22 @@
         nextBtn.className = unresolved.length ? 'sf-btn warn' : 'sf-btn good';
       }
       if (saveBtn) {
-        const canSave = !!state.saveGate?.canSave() && !state.saving;
-        saveBtn.disabled = !canSave;
-        saveBtn.textContent = state.saving ? 'Saving…' : 'Save';
-        saveBtn.title = unresolved.length
-          ? `${unresolved.length} flagged measure(s) still need review before saving`
-          : 'Save verified score to Library';
+        const ls = state.liveScan;
+        const isLiveActive = !!(ls && ls.active);
+        const loaded = ls ? ls.loadedPages.size : 0;
+        const total = ls ? Math.max(ls.totalPages || 0, loaded, 1) : 1;
+        if (isLiveActive) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = `Scanning (${loaded}/${total})…`;
+          saveBtn.title = 'Wait for scanning to finish, or click Stop scan to save loaded pages';
+        } else {
+          const canSave = !!state.saveGate?.canSave() && !state.saving;
+          saveBtn.disabled = !canSave;
+          saveBtn.textContent = state.saving ? 'Saving…' : 'Save';
+          saveBtn.title = unresolved.length
+            ? `${unresolved.length} flagged measure(s) still need review before saving`
+            : 'Save verified score to Library';
+        }
       }
       if (state.drawerOpen) renderDrawer();
     }
@@ -3699,6 +3838,7 @@
       renderEditBar();
       renderFlagStrip();
       updateMeasureOverlays();
+      syncOriginalToMeasure(found.measureIndex);
     }
 
     function selectDirection(dirId, shiftKey = false, cmdKey = false) {
@@ -3718,6 +3858,7 @@
       renderEditBar();
       renderFlagStrip();
       updateMeasureOverlays();
+      syncOriginalToMeasure(found.measureIndex);
     }
 
     function selectTie(tieNoteId, shiftKey = false, cmdKey = false) {
@@ -3737,6 +3878,7 @@
       renderEditBar();
       renderFlagStrip();
       updateMeasureOverlays();
+      syncOriginalToMeasure(found.measureIndex);
     }
 
     function selectLyric(noteId, shiftKey = false, cmdKey = false) {
@@ -3758,6 +3900,7 @@
       renderEditBar();
       renderFlagStrip();
       updateMeasureOverlays();
+      syncOriginalToMeasure(found.measureIndex);
     }
 
     function stepSelection(dir) {
@@ -3922,6 +4065,7 @@
           closeInlineEditor();
           clearSelection();
           updateMeasureOverlays();
+          syncOriginalToMeasure(hitStaff.measureIndex);
           return;
         }
       }
@@ -4516,8 +4660,21 @@
 
       if (job.status === 'queued' || job.status === 'processing') {
         resetLiveScanState();
-        if (job.currentPage != null) state.scanCurrentPage = Number(job.currentPage);
-        if (job.totalPages != null) state.scanTotalPages = Number(job.totalPages);
+        state.liveScan.active = true;
+        state.liveScan.jobId = jobId;
+        if (job.currentPage != null) {
+          state.scanCurrentPage = Number(job.currentPage);
+          state.liveScan.currentPage = Number(job.currentPage);
+        }
+        if (job.totalPages != null) {
+          state.scanTotalPages = Number(job.totalPages);
+          state.liveScan.totalPages = Number(job.totalPages);
+        }
+        addLiveActivity({
+          id: 'restore-start-' + jobId,
+          kind: 'working',
+          text: `Resuming scan${state.scanTotalPages > 1 ? ` (${state.scanTotalPages} pages)` : ''}…`
+        });
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         state.pollAbort = ctrl;
         const startAt = Date.now();
@@ -4534,16 +4691,43 @@
             state.scanElapsedMs = elapsed || (Date.now() - startAt);
             if (j.currentPage != null) state.scanCurrentPage = Number(j.currentPage);
             if (j.totalPages != null) state.scanTotalPages = Number(j.totalPages);
+            state.liveScan.progress = state.scanProgress;
+            state.liveScan.stageDetail = state.scanDetail;
+            if (j.currentPage != null) state.liveScan.currentPage = Number(j.currentPage);
+            if (j.totalPages != null) state.liveScan.totalPages = Number(j.totalPages);
             handlePartialPagesProgress(j, jobId, ctrl?.signal, job.hints || state.lastJobHints, j.scanMode || state.scanMode || 'full');
-            if (!state.destroyed && state.screen === 'scanning') updateScanningDOM();
+            if (!state.destroyed) {
+              if (state.screen === 'scanning') updateScanningDOM();
+              else if (state.screen === 'review') updateLiveBarDOM();
+            }
           }
         });
         state.pollAbort = null;
         if (state.destroyed) return;
         if (!done.ok || done.status === 'failed') {
+          if (done.aborted) {
+            if (state.screen === 'review' && state.liveScan.stoppedEarly) return;
+            resetLiveScanState();
+            state.screen = 'upload';
+            renderUpload();
+            return;
+          }
+          if (state.screen === 'review') {
+            state.liveScan.active = false;
+            updateLiveBarDOM();
+            updateTopBarState();
+            showToast(done.error || 'Scan stopped — your loaded pages are still safe.');
+            return;
+          }
           winState.jobId = null;
           if (typeof onChange === 'function') onChange();
           showErrorScreen('Could not read sheet music from this scan', done.error || 'Please try again.');
+          return;
+        }
+        if (state.screen === 'review' && state.liveScan.loadedPages.size > 0) {
+          handlePartialPagesProgress(done, jobId, null, done.hints || state.lastJobHints, done.scanMode || state.scanMode || 'full');
+          finalizeLiveScanCompletion(done);
+          pollAlternateRunsInBackground(done);
           return;
         }
         return finishRestoredJob(done);
@@ -4601,9 +4785,7 @@
         if (cueWarn) warnParts.push(cueWarn);
         enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
-          rawXml: job.rawMusicxml || xml,
-          quickCheckDecisions: state.quickCheckDecisions,
-          partialPages: state.partialPages
+          rawXml: job.rawMusicxml || xml
         });
         pollAlternateRunsInBackground(job);
       } catch {

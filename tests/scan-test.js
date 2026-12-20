@@ -78,7 +78,7 @@ const requiredGlobals = [
   'sfFilterScoreByMode', 'sfGetHeaderTexts', 'sfRemoveHeaderText', 'sfClearHeaderCredits',
   'sfExtractMeasureBoxes',
   'sfGetEffectiveTimeSig', 'sfSetMeasureTimeSig', 'sfRemoveMeasureTimeSig', 'sfSuggestTimeSigChanges', 'sfAutoInferTimeSigChanges',
-  'sfDeleteMeasure', 'sfMergeMeasures', 'sfDetectSplitMeasures', 'sfSyncMeasureBarlines',
+  'sfDeleteMeasure', 'sfMergeMeasures', 'sfDetectSplitMeasures', 'sfAppendPageToModel', 'sfSyncMeasureBarlines',
   'sfGetMeasureTempo', 'sfSetMeasureTempo', 'sfRemoveMeasureTempo',
   'sfGetEffectiveKeySig', 'sfSetMeasureKeySig', 'sfRemoveMeasureKeySig',
   'sfCloneModel', 'SfHistory', 'sfBuildTapMap',
@@ -89,7 +89,7 @@ const requiredGlobals = [
   'sfRuleVocalLeaps', 'sfRuleLyricChecks', 'sfRuleVoiceCrossing',
   'sfAnalyzeCrossPartConsensus', 'sfCompareOcrRuns',
   'sfDefaultScanHints', 'sfNormalizeScanHints', 'sfHasCustomHints',
-  'sfParsePageRange', 'sfFormatPageRange', 'sfRenderPreflightScreen'
+  'sfParsePageRange', 'sfFormatPageRange', 'sfRenderPreflightScreen', 'sfSummarizePageForFeed'
 ];
 for (const g of requiredGlobals) {
   let exists = false;
@@ -4028,6 +4028,162 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
       check('score.js parity: bar 2 -> all 3', spPartsByPm(4) === '0,1,2');
     }
   }
+}
+
+// ---- Step 3B: sfAppendPageToModel & sfSummarizePageForFeed
+{
+  const makePartXml = (id, name, isGrand, clefSign, clefLine, notesByBar) => {
+    const attrHeader = `<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${
+      isGrand
+        ? `<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>`
+        : `<clef><sign>${clefSign}</sign><line>${clefLine}</line></clef>`
+    }</attributes>`;
+    const bars = notesByBar.map((barBody, idx) =>
+      `<measure number="${idx + 1}">${idx === 0 ? attrHeader : ''}${barBody}</measure>`
+    ).join('');
+    return `<part id="${id}">${bars}</part>`;
+  };
+  const wrapScore = (partsList, partsBody) =>
+    `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list>${
+      partsList.map(([id, name]) => `<score-part id="${id}"><part-name>${name}</part-name></score-part>`).join('')
+    }</part-list>${partsBody}</score-partwise>`;
+
+  const wNote = (step, oct, staff) =>
+    `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>4</duration><type>whole</type>${staff ? `<voice>${staff === 2 ? 5 : 1}</voice><staff>${staff}</staff>` : '<voice>1</voice>'}</note>`;
+  const wGrand = (step1, oct1, step2, oct2) =>
+    `${wNote(step1, oct1, 1)}<backup><duration>4</duration></backup>${wNote(step2, oct2, 2)}`;
+
+  // 1) Append Page 2 ([Voice 1, Voice 2, Piano]) onto edited Page 1 ([Voice, Piano])
+  const p1Xml = wrapScore(
+    [['P1', 'Voice'], ['P2', 'Piano']],
+    makePartXml('P1', 'Voice', false, 'G', 2, [wNote('C', 4), wNote('D', 4)]) +
+    makePartXml('P2', 'Piano', true, 'G', 2, [wGrand('E', 4, 'C', 3), wGrand('F', 4, 'D', 3)])
+  );
+  const p2Xml = wrapScore(
+    [['P1', 'Voice 1'], ['P2', 'Voice 2'], ['P3', 'Piano']],
+    makePartXml('P1', 'Voice 1', false, 'G', 2, [wNote('G', 4), wNote('A', 4)]) +
+    makePartXml('P2', 'Voice 2', false, 'G', 2, [wNote('E', 4), wNote('F', 4)]) +
+    makePartXml('P3', 'Piano', true, 'G', 2, [wGrand('C', 5, 'G', 3), wGrand('B', 4, 'F', 3)])
+  );
+  const live1 = sfParseMusicXml(p1Xml);
+  const page2 = sfParseMusicXml(p2Xml);
+  // Simulate teacher manual edit on Page 1 m.1 (Voice C4 -> D4)
+  const vM0Note = live1.parts[0].measures[0].entries.find(e => e.kind === 'note' && !e.isRest);
+  sfEditPitchDiatonic(live1, vM0Note.id, 1);
+  check('sfAppendPageToModel setup: teacher edit moved m.1 to D4', live1.parts[0].measures[0].entries.find(e => e.kind === 'note').step === 'D');
+
+  const res1 = sfAppendPageToModel(live1, page2);
+  check('sfAppendPageToModel inserts 1 new part and appends 2 bars',
+    res1.appendedCount === 2 && res1.startMeasureIndex === 2 && res1.addedParts === 1);
+  check('sfAppendPageToModel puts Voice 2 before Piano',
+    live1.parts.length === 3 &&
+    live1.parts[0].name === 'Voice 1' &&
+    live1.parts[1].name === 'Voice 2' &&
+    live1.parts[2].name === 'Piano');
+  check('sfAppendPageToModel preserves teacher Page 1 edit verbatim',
+    live1.parts[0].measures[0].entries.find(e => e.kind === 'note' && !e.isRest).step === 'D');
+  check('sfAppendPageToModel pads new Voice 2 Page 1 bars with whole rests',
+    live1.parts[1].measures[0].entries.some(e => e.isRest && e.measureRest) &&
+    live1.parts[1].measures[1].entries.some(e => e.isRest && e.measureRest) &&
+    live1.parts[1].measures[2].entries.find(e => e.kind === 'note' && !e.isRest).step === 'E');
+  check('sfAppendPageToModel keeps Piano aligned to Piano',
+    live1.parts[2].staves === 2 &&
+    live1.parts[2].measures[2].entries.find(e => e.kind === 'note' && e.staff === 1).step === 'C' &&
+    live1.parts[2].measures[2].entries.find(e => e.kind === 'note' && e.staff === 2).step === 'G');
+  check('sfAppendPageToModel renumbers measures sequentially 1..4',
+    live1.parts.every(p => p.measures.map(m => m.number).join(',') === '1,2,3,4'));
+  check('sfAppendPageToModel round-trips exported MusicXML with 3 parts',
+    sfParseMusicXml(sfExportMusicXml(live1)).parts.length === 3);
+
+  // 2) Clef-first matching: Page 1 [G, F, Piano] + Page 2 [G, G, F, Piano]
+  const c1Xml = wrapScore(
+    [['P1', 'Soprano'], ['P2', 'Bass'], ['P3', 'Piano']],
+    makePartXml('P1', 'Soprano', false, 'G', 2, [wNote('C', 5)]) +
+    makePartXml('P2', 'Bass', false, 'F', 4, [wNote('C', 3)]) +
+    makePartXml('P3', 'Piano', true, 'G', 2, [wGrand('G', 4, 'G', 2)])
+  );
+  const c2Xml = wrapScore(
+    [['P1', 'Voice 1'], ['P2', 'Voice 2'], ['P3', 'Voice 3'], ['P4', 'Piano']],
+    makePartXml('P1', 'Voice 1', false, 'G', 2, [wNote('D', 5)]) +
+    makePartXml('P2', 'Voice 2', false, 'G', 2, [wNote('A', 4)]) +
+    makePartXml('P3', 'Voice 3', false, 'F', 4, [wNote('D', 3)]) +
+    makePartXml('P4', 'Piano', true, 'G', 2, [wGrand('A', 4, 'F', 2)])
+  );
+  const liveClef = sfParseMusicXml(c1Xml);
+  const pageClef2 = sfParseMusicXml(c2Xml);
+  const resClef = sfAppendPageToModel(liveClef, pageClef2);
+  const bassSlot = liveClef.parts.find(p => p.name === 'Bass');
+  check('sfAppendPageToModel clef-first keeps Bass F aligned to F slot',
+    resClef.addedParts === 1 &&
+    bassSlot &&
+    bassSlot.measures[1].entries.find(e => e.kind === 'note' && !e.isRest).step === 'D' &&
+    bassSlot.measures[1].entries.find(e => e.kind === 'note' && !e.isRest).octave === 3);
+
+  // 3) Piano-only interlude page pads both vocal parts with whole rests
+  const interludeXml = wrapScore(
+    [['P1', 'Piano']],
+    makePartXml('P1', 'Piano', true, 'G', 2, [wGrand('E', 4, 'C', 3), wGrand('F', 4, 'B', 2)])
+  );
+  const resInt = sfAppendPageToModel(live1, sfParseMusicXml(interludeXml));
+  check('sfAppendPageToModel interlude appends 2 bars and pads vocal parts with rests',
+    resInt.appendedCount === 2 &&
+    resInt.addedParts === 0 &&
+    live1.parts[0].measures.length === 6 &&
+    live1.parts[0].measures[4].entries.some(e => e.isRest && e.measureRest) &&
+    live1.parts[1].measures[5].entries.some(e => e.isRest && e.measureRest) &&
+    live1.parts[2].measures[4].entries.find(e => e.kind === 'note' && e.staff === 1).step === 'E');
+
+  // 4) sfSummarizePageForFeed summary, auto-fix notes, and split/meter unsure items
+  const splitXml = wrapScore(
+    [['P1', 'Voice']],
+    `<part id="P1">
+      <measure number="1">
+        <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type><voice>1</voice></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type><voice>1</voice></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><type>half</type><dot/><voice>1</voice></note>
+      </measure>
+    </part>`
+  );
+  const splitModel = sfParseMusicXml(splitXml);
+  splitModel.autoRepairs = [{ kind: 'tuplet', measureIndex: 0, measureNumber: '1' }];
+  const splitFlags = sfAnalyzeFlags(splitModel, { instrument: 'auto' });
+  const feed = sfSummarizePageForFeed(splitModel, splitFlags, { page: 2, parts: ['Voice'], measureCount: 3 });
+  check('sfSummarizePageForFeed formats concise summaryText',
+    feed.page === 2 &&
+    feed.barCount === 3 &&
+    feed.summaryText === 'Page 2 read: 1 part (Voice) · 3 bars');
+  check('sfSummarizePageForFeed includes plain-English autoFixNotes',
+    feed.autoFixNotes.length === 1 &&
+    /Page 2, bar 1: Auto-fixed tuplets/.test(feed.autoFixNotes[0]));
+  check('sfSummarizePageForFeed surfaces split-bar unsure item',
+    feed.unsureItems.some(u => u.rule === 'split_measure' && u.localMeasureIndex === 0 && /split in two/.test(u.label)));
+
+  const meterXml = wrapScore(
+    [['P1', 'Voice']],
+    `<part id="P1">
+      <measure number="1">
+        <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><voice>1</voice></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><type>half</type><dot/><voice>1</voice></note>
+      </measure>
+    </part>`
+  );
+  const meterModel = sfParseMusicXml(meterXml);
+  // Restore meter to 4/4 on bar 2 if auto-inferred so sfSuggestTimeSigChanges fires cleanly
+  if (meterModel.parts[0].measures[1].time.beats !== 4) {
+    sfRemoveMeasureTimeSig(meterModel, 1);
+  }
+  const meterFlags = sfAnalyzeFlags(meterModel, { instrument: 'auto' });
+  const meterFeed = sfSummarizePageForFeed(meterModel, meterFlags, { page: 3 });
+  check('sfSummarizePageForFeed surfaces meter_change unsure item',
+    meterFeed.unsureItems.some(u => u.rule === 'time_sig_change' && /adds up to 3\/4 instead of 4\/4/.test(u.label)));
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
