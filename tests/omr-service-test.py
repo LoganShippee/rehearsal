@@ -2473,6 +2473,44 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(len(bmerged.findall("part")[1].findall("./measure/note[staff='2']/pitch")), 4)
         self.assertEqual(bpmaps[1], {0: 0, 1: 1, 2: 1})
 
+        # 4b) _merge_two_single_parts_to_grand edge cases:
+        #     (a) upper has fewer measures than lower -> no <backup> on missing upper measure
+        #     (b) upper uses voice="2" -> backup_dur > 0 emitted
+        import xml.etree.ElementTree as ET
+        def _mk_single_part(pid: str, measures_spec: List[Dict[str, Any]]) -> Dict[str, Any]:
+            ms = []
+            for idx, mspec in enumerate(measures_spec):
+                m = ET.Element("measure", number=str(idx + 1))
+                if idx == 0:
+                    attr = ET.SubElement(m, "attributes")
+                    ET.SubElement(attr, "divisions").text = "2"
+                n = ET.SubElement(m, "note")
+                pt = ET.SubElement(n, "pitch")
+                ET.SubElement(pt, "step").text = mspec.get("step", "C")
+                ET.SubElement(pt, "octave").text = mspec.get("octave", "4")
+                ET.SubElement(n, "duration").text = str(mspec.get("duration", 8))
+                ET.SubElement(n, "voice").text = mspec.get("voice", "1")
+                ET.SubElement(n, "type").text = "whole"
+                ms.append(m)
+            return {
+                "index": 0,
+                "id": pid,
+                "score_part": ET.Element("score-part", id=pid),
+                "is_grand": False,
+                "primary_clef": "G",
+                "measures": ms,
+            }
+
+        upper_short = _mk_single_part("P1", [{"voice": "2", "duration": 8}])
+        lower_long = _mk_single_part("P2", [{"voice": "1", "duration": 8, "octave": "3"}, {"voice": "1", "duration": 8, "octave": "3"}])
+        merged_edge = homr_merge._merge_two_single_parts_to_grand(upper_short, lower_long)
+        edge_ms = merged_edge["measures"]
+        self.assertEqual(len(edge_ms), 2)
+        m1_bk = edge_ms[0].find("backup")
+        self.assertIsNotNone(m1_bk)
+        self.assertEqual(m1_bk.findtext("duration"), "8")
+        self.assertIsNone(edge_ms[1].find("backup"))
+
         # 5) REHEARSAL_PROGRESS streaming consumed by server.py
         prog_script = os.path.join(self.tmpdir.name, "fake_progress.py")
         with open(prog_script, "w", encoding="utf-8") as fp:

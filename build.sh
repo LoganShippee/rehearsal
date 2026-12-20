@@ -64,6 +64,8 @@ client = web / "scan-client.js"
 client.write_text(re.sub(r'function getBaseUrl\(\) \{.*?\n  \}', "function getBaseUrl() { return 'http://127.0.0.1:8789'; }", client.read_text(), count=1, flags=re.S))
 stamp("scan-client.js", "    const auth = getMemberAuth();\n", "")
 stamp("scan-client.js", "    if (auth.token) headers.Authorization = 'Bearer ' + auth.token;\n", "")
+stamp("scan-client.js", "    const member = getMemberAuth();\n", "")
+stamp("scan-client.js", "    if (member && member.token) reqHeaders.Authorization = 'Bearer ' + member.token;\n", "")
 stamp("scan-client.js", "rehearsal-scan-cache-v1", "rehearsal-scan-prototype-cache-v1")
 stamp("scan-ui.js", "const ALLOW_FULL_SCAN_MODE = true;", "const ALLOW_FULL_SCAN_MODE = false;")
 stamp("scan-ui.js", "winState.scanMode || 'notes-only'", "winState.scanMode === 'notes-lyrics' ? 'notes-lyrics' : 'notes-only'")

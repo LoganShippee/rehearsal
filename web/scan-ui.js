@@ -248,11 +248,13 @@
       liveRenderedPage: 0,
       liveRenderedKind: '',
       liveRenderSeq: 0,
+      liveRenderTask: null,
       liveCheckinSig: '',
       quickCheckQueue: [],
       quickCheckDecisions: [],
       quickCheckIdx: 0,
       livePreviewPlayingId: null,
+      livePreviewToken: 0,
       destroyed: false
     };
 
@@ -387,7 +389,15 @@
       state.pdfTotalPages = 0;
     }
 
+    function cancelLiveRenderTask() {
+      if (state.liveRenderTask) {
+        try { state.liveRenderTask.cancel(); } catch { }
+        state.liveRenderTask = null;
+      }
+    }
+
     function stopLivePreview() {
+      state.livePreviewToken++;
       if (livePreviewCtl.playing && typeof spStop === 'function') {
         try { spStop(); } catch { }
       }
@@ -397,6 +407,7 @@
 
     function resetLiveScanState() {
       stopLivePreview();
+      cancelLiveRenderTask();
       livePreviewCtl.sc = null;
       livePreviewCtl.startAt = 0;
       state.partialPages = [];
@@ -415,6 +426,7 @@
     }
 
     function stopPlayback() {
+      state.livePreviewToken++;
       if ((sfCtl.playing || livePreviewCtl.playing) && typeof spStop === 'function') {
         try { spStop(); } catch { }
       }
@@ -966,11 +978,13 @@
       const img = host.querySelector('#sf-live-img');
       if (!canvas || !img) return;
       const usePdf = !!(state.fileKind === 'pdf' && state.pdfDoc);
-      const kind = usePdf ? 'pdf' : 'img';
+      const pageMeta = !usePdf ? (state.partialPages.find(x => Number(x?.page) === pageNum) || null) : null;
+      const kind = usePdf ? 'pdf' : (pageMeta ? 'img-partial' : 'img-orig');
       if (state.liveRenderedPage === pageNum && state.liveRenderedKind === kind) return;
       state.liveRenderedPage = pageNum;
       state.liveRenderedKind = kind;
       const seq = ++state.liveRenderSeq;
+      cancelLiveRenderTask();
 
       if (usePdf) {
         img.hidden = true;
@@ -994,16 +1008,24 @@
           if (!c2d) return;
           c2d.fillStyle = '#ffffff';
           c2d.fillRect(0, 0, liveCanvas.width, liveCanvas.height);
-          await page.render({ canvasContext: c2d, viewport: vp }).promise;
-        } catch { /* keep frame blank on preview render error */ }
+          cancelLiveRenderTask();
+          const task = page.render({ canvasContext: c2d, viewport: vp });
+          state.liveRenderTask = task;
+          await task.promise;
+          if (state.liveRenderTask === task) state.liveRenderTask = null;
+        } catch (err) {
+          if (err && err.name === 'RenderingCancelledException') return;
+          /* keep frame blank on preview render error */
+        }
       } else {
         canvas.hidden = true;
         img.hidden = false;
-        const apiUrl = (state.jobId && client && typeof client.partialPageImageUrl === 'function')
+        const apiUrl = (pageMeta && state.jobId && client && typeof client.partialPageImageUrl === 'function')
           ? client.partialPageImageUrl(state.jobId, pageNum)
           : '';
         const fallbackUrl = state.fileObjectUrl || '';
         img.onerror = () => {
+          state.liveRenderedPage = 0;
           if (fallbackUrl && img.src !== fallbackUrl) img.src = fallbackUrl;
           else img.hidden = true;
         };
@@ -1047,32 +1069,31 @@
       const playingThis = !!(item && livePreviewCtl.playing && state.livePreviewPlayingId === item.id);
       const answeredCount = state.quickCheckDecisions.filter(d => d.verdict !== 'defer').length;
 
-      let canPlay = false;
-      if (item) {
-        const pm = state.partialPageModels.get(Number(item.page));
-        if (pm && typeof sfModelToPlaybackScore === 'function') {
-          try {
-            const sc = sfModelToPlaybackScore(pm);
-            const mi = Number(item.localMeasureIndex) || 0;
-            canPlay = !!((sc.events || []).some(e => e.m === mi) || (sc.spokenEvents || []).some(e => e.m === mi));
-          } catch { canPlay = false; }
-        }
-      }
-
+      const pm = item ? state.partialPageModels.get(Number(item.page)) : null;
+      const rawCur = Number(state.scanCurrentPage);
+      const readingPage = (Number.isFinite(rawCur) && rawCur >= 1) ? rawCur : 1;
       const sig = item
-        ? `q:${item.id}:${idx}:${qLen}:${canPlay ? 1 : 0}:${playingThis ? 1 : 0}`
-        : (qLen === 0 ? `empty:${state.scanCurrentPage || 1}` : `done:${qLen}:${answeredCount}`);
+        ? `q:${item.id}:${idx}:${qLen}:${pm ? 1 : 0}:${playingThis ? 1 : 0}`
+        : (qLen === 0 ? `empty:${readingPage}` : `done:${qLen}:${answeredCount}`);
       if (state.liveCheckinSig === sig) return;
       state.liveCheckinSig = sig;
 
       if (qLen === 0) {
-        const readingPage = state.scanCurrentPage || 1;
         body.innerHTML = `<div class="sf-qc-note">Reading page ${readingPage} — we'll surface anything uncertain here while the rest scans.</div>`;
         return;
       }
       if (!item) {
         body.innerHTML = `<div class="sf-qc-note">All caught up — scanning continues… <span class="sf-qc-count">(${answeredCount} check${answeredCount === 1 ? '' : 's'} answered)</span></div>`;
         return;
+      }
+
+      let canPlay = false;
+      if (pm && typeof sfModelToPlaybackScore === 'function') {
+        try {
+          const sc = sfModelToPlaybackScore(pm);
+          const mi = Number(item.localMeasureIndex) || 0;
+          canPlay = !!((sc.events || []).some(e => e.m === mi) || (sc.spokenEvents || []).some(e => e.m === mi));
+        } catch { canPlay = false; }
       }
 
       body.innerHTML = `
@@ -1152,6 +1173,7 @@
         return;
       }
       stopPlayback();
+      const token = ++state.livePreviewToken;
       const pageModel = state.partialPageModels.get(Number(item.page));
       if (!pageModel || typeof sfModelToPlaybackScore !== 'function') return;
       const sc = sfModelToPlaybackScore(pageModel);
@@ -1167,13 +1189,21 @@
         showToast('Piano playback is unavailable.');
         return;
       }
+      const isStale = () => {
+        const activeItem = state.quickCheckIdx < state.quickCheckQueue.length
+          ? state.quickCheckQueue[state.quickCheckIdx]
+          : null;
+        return token !== state.livePreviewToken || state.destroyed || state.screen !== 'scanning' || activeItem?.id !== item.id;
+      };
       const ctx = unlockAudioContext();
       try {
         await spPianoReady(evs.map(e => e.midi));
-        if (state.destroyed || state.screen !== 'scanning') return;
+        if (isStale()) return;
         if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
           await ctx.resume().catch(() => {});
+          if (isStale()) return;
         }
+        if (isStale()) return;
         livePreviewCtl.sc = sc;
         livePreviewCtl.startAt = mi;
         state.livePreviewPlayingId = item.id;
@@ -1183,8 +1213,10 @@
         spPlay(livePreviewCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
         updateLiveCheckinDOM();
       } catch {
-        stopLivePreview();
-        updateLiveCheckinDOM();
+        if (token === state.livePreviewToken) {
+          stopLivePreview();
+          updateLiveCheckinDOM();
+        }
       }
     }
 
@@ -1247,6 +1279,7 @@
       </div>`;
       host.querySelector('#sf-scan-cancel').addEventListener('click', () => {
         stopLivePreview();
+        cancelLiveRenderTask();
         if (state.pollAbort) state.pollAbort.abort();
         state.screen = 'upload';
         renderUpload();
@@ -2254,6 +2287,7 @@
         state.destroyed = true;
         host.__sfMounted = false;
         disposePreflight();
+        cancelLiveRenderTask();
         stopPlayback();
         if (state.pollAbort) state.pollAbort.abort();
         if (state._onKey) {
@@ -4150,7 +4184,7 @@
           if (typeof save === 'function') save();
         }
 
-        if (state.uploadHash && client) {
+        if (state.uploadHash && client && !state.isSlicedPreview && !state.lastJobHints) {
           client.setLocalCache(state.uploadHash, {
             title: cleanTitle,
             instrument: state.instrument,

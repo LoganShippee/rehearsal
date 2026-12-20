@@ -3542,6 +3542,44 @@ check('SfSaveGate.flagForReview creates pending flagged record and blocks save',
 check('SfSaveGate.flagForReview deduplicates identical teacher_check message',
   flaggedSt2.findings.filter(f => f.rule === 'teacher_check').length === 1);
 
+const gateTcPersist = new SfSaveGate({
+  measures: [
+    { measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] },
+    { measureIndex: 1, measureNumber: '2', flagged: false, confidence: 1, level: 'clean', findings: [] }
+  ]
+});
+gateTcPersist.flagForReview(0, 'Check page 1');
+gateTcPersist.syncFlags({
+  measures: [
+    { measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] },
+    { measureIndex: 1, measureNumber: '2', flagged: false, confidence: 1, level: 'clean', findings: [] }
+  ]
+}, 1);
+const tcAfterSync = gateTcPersist.getMeasureState(0);
+check('SfSaveGate.syncFlags preserves pending teacher_check when another measure is edited',
+  tcAfterSync.flagged === true &&
+  tcAfterSync.currentlyFlagged === true &&
+  tcAfterSync.status === 'pending' &&
+  tcAfterSync.findings.some(f => f.rule === 'teacher_check' && f.message === 'Check page 1') &&
+  gateTcPersist.canSave() === false);
+gateTcPersist.confirmMeasure(0);
+gateTcPersist.syncFlags({
+  measures: [
+    { measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] },
+    { measureIndex: 1, measureNumber: '2', flagged: false, confidence: 1, level: 'clean', findings: [] }
+  ]
+}, 1);
+const tcAfterConfirmSync = gateTcPersist.getMeasureState(0);
+check('SfSaveGate.syncFlags preserves confirmed teacher_check and keeps saveable',
+  tcAfterConfirmSync.flagged === true &&
+  tcAfterConfirmSync.currentlyFlagged === true &&
+  tcAfterConfirmSync.status === 'confirmed' &&
+  tcAfterConfirmSync.findings.some(f => f.rule === 'teacher_check') &&
+  gateTcPersist.canSave() === true);
+gateTcPersist.recheckMeasure(0);
+check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
+  gateTcPersist.getMeasureState(0).status === 'pending' && gateTcPersist.canSave() === false);
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

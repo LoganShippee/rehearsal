@@ -3851,7 +3851,14 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
         m_page = re.match(r"^/api/scan/jobs/([^/]+)/pages/(\d+)/(xml|image)$", path)
         if m_page:
             job_id, page_str, kind = m_page.group(1), m_page.group(2), m_page.group(3)
-            page_num = int(page_str)
+            if len(page_str) > 6:
+                self._send_error(404, "NOT_FOUND", "Partial page not found.")
+                return
+            try:
+                page_num = int(page_str)
+            except ValueError:
+                self._send_error(404, "NOT_FOUND", "Partial page not found.")
+                return
             if not JOB_ID_RE.match(job_id) or page_num < 1:
                 self._send_error(404, "NOT_FOUND", "Partial page not found.")
                 return

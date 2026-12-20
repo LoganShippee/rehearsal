@@ -1715,7 +1715,7 @@
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--sf-accent) 90%, #000 0%);
-  color: #ffffff;
+  color: var(--sf-accent-ink);
 }
 
 .sf-pg-badge .ico {
@@ -1725,7 +1725,7 @@
 }
 
 .sf-pg-card.skip .sf-pg-badge {
-  background: color-mix(in srgb, var(--sf-text) 68%, transparent);
+  background: rgba(15, 23, 42, 0.80);
   color: #ffffff;
 }
 

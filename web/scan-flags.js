@@ -1192,13 +1192,25 @@ class SfSaveGate {
         continue;
       }
 
+      const teacherChecks = existing.findings.filter(f => f && f.rule === 'teacher_check');
+      const hasTeacherCheck = teacherChecks.length > 0;
+      const incomingFindings = (m.findings || []).slice();
+      const mergedFindings = hasTeacherCheck
+        ? incomingFindings.concat(
+            teacherChecks.filter(tc => !incomingFindings.some(f => f && f.rule === 'teacher_check' && f.message === tc.message))
+          )
+        : incomingFindings;
+      const mergedSig = sfFindingsSignature(mergedFindings);
+      const effectiveFlagged = !!m.flagged || hasTeacherCheck;
+
       const prevSig = existing._sig;
       const wasCurrentlyFlagged = existing.currentlyFlagged;
       existing.measureNumber = m.measureNumber || existing.measureNumber;
       existing.confidence = typeof m.confidence === 'number' ? m.confidence : 1;
-      existing.level = m.level || (m.flagged ? 'medium' : 'clean');
-      existing.findings = (m.findings || []).slice();
-      existing._sig = sig;
+      existing.level = m.level || (effectiveFlagged ? 'medium' : 'clean');
+      if (hasTeacherCheck && existing.level === 'clean') existing.level = 'high';
+      existing.findings = mergedFindings;
+      existing._sig = mergedSig;
 
       if (m.flagged) {
         if (!wasCurrentlyFlagged) {
@@ -1211,8 +1223,16 @@ class SfSaveGate {
             existing.visited = false;
             existing.visitedAt = null;
           }
-        } else if (mi === editedMeasureIndex && sig !== prevSig) {
+        } else if (mi === editedMeasureIndex && mergedSig !== prevSig) {
           // Edited measure still has new/different flags -> require fresh confirmation or fix
+          existing.status = 'pending';
+          existing.resolvedAt = null;
+        }
+      } else if (hasTeacherCheck) {
+        // Preserve manual teacher_check flags even when automated analysis reports the measure clean
+        existing.flagged = true;
+        existing.currentlyFlagged = true;
+        if (existing.status !== 'confirmed' && existing.status !== 'fixed') {
           existing.status = 'pending';
           existing.resolvedAt = null;
         }

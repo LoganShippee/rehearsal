@@ -206,6 +206,18 @@ def _measure_divisions(measure_el, fallback=1):
 
 def _measure_primary_duration(measure_el):
     """Estimate timeline length of staff 1 in divisions for <backup>."""
+    target_voice = None
+    first_voice = None
+    for ch in list(measure_el):
+        if ch.tag == "note" and ch.find("chord") is None:
+            voice = (ch.findtext("voice") or "1").strip()
+            if first_voice is None:
+                first_voice = voice
+            if voice == "1":
+                target_voice = "1"
+                break
+    if target_voice is None:
+        target_voice = first_voice if first_voice is not None else "1"
     pos = 0
     max_pos = 0
     last_dur = 0
@@ -217,7 +229,7 @@ def _measure_primary_duration(measure_el):
             dur = int(dur_txt) if dur_txt.isdigit() else 0
             # Only track voice 1 / first voice if polyphonic
             voice = (ch.findtext("voice") or "1").strip()
-            if voice == "1":
+            if voice == target_voice:
                 pos += dur
                 last_dur = dur
                 if pos > max_pos:
@@ -300,7 +312,7 @@ def _merge_two_single_parts_to_grand(upper_part, lower_part):
                 m_out.append(ch)
             backup_dur = _measure_primary_duration(um)
         else:
-            backup_dur = _measure_primary_duration(lm) if lm is not None else common_div * 4
+            backup_dur = 0
 
         if lm is not None:
             if backup_dur > 0:
