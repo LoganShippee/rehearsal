@@ -10,6 +10,9 @@
   const SET_ASIDE = 'rehearsal-dev-setaside';
   const SEEN_LS_PREFIXES = ['rehearsal.hw.start-hidden:', 'rehearsal-hw-glink-skip-'];
   let changes = null;   // the loaded list, or 'none' when this copy has no list
+  let scanSrv = null;   // null while checking, or the status object from /api/dev/scan-server
+  let scanSrvBusy = ''; // '' | 'start' | 'restart' | 'stop'
+  let scanSrvSeq = 0;   // bumps on every GET/action so stale GET responses are ignored
 
   loadOnce('dev-menu.css');
 
@@ -106,6 +109,130 @@
     toast('Pick a class, open its Students page, then click the menu again.', 5000);
   }
 
+  // ---------------------------------------------------------------- Scan & Fix server
+  const normSrvUrl = u => {
+    const s = String(u || '').trim().replace(/\/+$/, '');
+    if (!s) return '';
+    try {
+      const p = new URL(s);
+      if (p.hostname === 'localhost') p.hostname = '127.0.0.1';
+      return p.toString().replace(/\/+$/, '');
+    } catch {
+      return s.replace(/^(https?:\/\/)localhost(?=[:/]|$)/i, '$1127.0.0.1');
+    }
+  };
+  const getScanClientUrl = () => {
+    if (typeof window.SCAN_CLIENT?.getBaseUrl === 'function') return window.SCAN_CLIENT.getBaseUrl() || '';
+    try { return localStorage.getItem('rehearsal-omr-api') || ''; } catch { return ''; }
+  };
+  const hostPortLabel = u => {
+    try { return new URL(u).host; } catch { return String(u || '').replace(/^https?:\/\//, ''); }
+  };
+  const portLabel = u => {
+    try { const p = new URL(u); return p.port || (p.protocol === 'https:' ? '443' : '80'); } catch { return ''; }
+  };
+  function renderScanServer() {
+    const el = $('#dev-scan-srv');
+    if (el) el.innerHTML = scanServerHTML();
+  }
+  async function loadScanServer() {
+    if (scanSrvBusy) return;
+    if (!HAS_SERVER) {
+      scanSrv = { browserOnly: true };
+      renderScanServer();
+      return;
+    }
+    const seq = ++scanSrvSeq;
+    let next;
+    try {
+      const r = await fetch('/api/dev/scan-server', { headers: { 'X-Token': TOKEN }, cache: 'no-store' });
+      next = r.ok ? await r.json() : { ok: false, available: false, online: false, error: 'Could not check the scan server.' };
+    } catch {
+      next = { ok: false, available: false, online: false, error: 'Could not check the scan server.' };
+    }
+    if (seq !== scanSrvSeq || scanSrvBusy) return;
+    scanSrv = next;
+    renderScanServer();
+  }
+  function syncScanClientUrl(url) {
+    if (!url) return;
+    try { window.SCAN_CLIENT?.setBaseUrl?.(url); } catch { }
+    try { localStorage.setItem('rehearsal-omr-api', url); } catch { }
+    const input = document.querySelector('#sf-srv-url');
+    const saveBtn = document.querySelector('#sf-srv-save');
+    if (input && saveBtn) {
+      input.value = url;
+      saveBtn.click();
+    }
+    window.dispatchEvent(new CustomEvent('rehearsal-scan-server-changed', { detail: scanSrv }));
+  }
+  async function runScanServer(action) {
+    if (action === 'connect') {
+      if (!scanSrv?.url) return;
+      syncScanClientUrl(scanSrv.url);
+      renderScanServer();
+      toast('Scan & Fix connected to ' + scanSrv.url + '.');
+      return;
+    }
+    if (scanSrvBusy) return;
+    ++scanSrvSeq;
+    scanSrvBusy = action;
+    renderScanServer();
+    try {
+      const r = await fetch('/api/dev/scan-server?action=' + encodeURIComponent(action), {
+        method: 'POST',
+        headers: { 'X-Token': TOKEN }
+      });
+      scanSrv = r.ok ? await r.json() : { ok: false, available: false, online: false, error: 'Could not reach the Test app server.' };
+    } catch {
+      scanSrv = { ok: false, available: false, online: false, error: 'Could not reach the Test app server.' };
+    }
+    scanSrvBusy = '';
+    if (scanSrv.online && (action === 'start' || action === 'restart')) {
+      const curUrl = getScanClientUrl();
+      if (scanSrv.url && normSrvUrl(curUrl) !== normSrvUrl(scanSrv.url)) syncScanClientUrl(scanSrv.url);
+      else window.dispatchEvent(new CustomEvent('rehearsal-scan-server-changed', { detail: scanSrv }));
+    }
+    renderScanServer();
+    if (action === 'start') toast(scanSrv.ok ? 'Scan server running.' : (scanSrv.error || 'Could not start the scan server.'));
+    else if (action === 'restart') toast(scanSrv.ok ? 'Scan server restarted.' : (scanSrv.error || 'Could not restart the scan server.'));
+    else if (action === 'stop') toast(scanSrv.ok ? 'Scan server stopped.' : (scanSrv.error || 'Could not stop the scan server.'));
+  }
+  function scanServerHTML() {
+    let body = '';
+    if (!scanSrv) {
+      body = `<div class="dev-srv-row"><span class="dev-srv-status" aria-live="polite"><i class="dev-srv-dot" aria-hidden="true"></i>Checking…</span></div>`;
+    } else if (scanSrv.browserOnly) {
+      body = `<p class="dev-srv-note">Available in the Rehearsal Test Mac app.</p>`;
+    } else if (!scanSrv.available) {
+      body = `<div class="dev-srv-row"><span class="dev-srv-status" aria-live="polite"><i class="dev-srv-dot off" aria-hidden="true"></i>Not set up on this Mac</span></div>`
+        + (scanSrv.error ? `<p class="dev-srv-note">${esc(scanSrv.error)}</p>` : '');
+    } else if (scanSrvBusy) {
+      const label = scanSrvBusy === 'start' ? 'Starting…' : scanSrvBusy === 'restart' ? 'Restarting…' : 'Stopping…';
+      const actions = scanSrvBusy === 'start'
+        ? `<button type="button" class="dev-srv-btn primary" disabled>Start server</button>`
+        : `<button type="button" class="dev-srv-btn" disabled>Restart</button><button type="button" class="dev-srv-btn" disabled>Stop</button>`;
+      body = `<div class="dev-srv-row"><span class="dev-srv-status" aria-live="polite"><i class="dev-srv-dot busy" aria-hidden="true"></i>${esc(label)}</span><span class="dev-srv-actions">${actions}</span></div>`;
+    } else if (scanSrv.online) {
+      const appUrl = getScanClientUrl();
+      const srvHost = hostPortLabel(scanSrv.url);
+      const mismatch = !!(appUrl && scanSrv.url && normSrvUrl(appUrl) !== normSrvUrl(scanSrv.url));
+      const active = Number(scanSrv.activeJobs) > 0 ? ` · ${Number(scanSrv.activeJobs)} active` : '';
+      const runningLabel = srvHost ? `Running · ${srvHost}` : 'Running';
+      const statusText = mismatch
+        ? `${runningLabel} (app using :${portLabel(appUrl) || appUrl})`
+        : `${runningLabel}${active}`;
+      const connectBtn = mismatch ? `<button type="button" class="dev-srv-btn primary" data-dev-srv="connect">Connect</button>` : '';
+      body = `<div class="dev-srv-row"><span class="dev-srv-status" aria-live="polite"><i class="dev-srv-dot on" aria-hidden="true"></i>${esc(statusText)}</span>`
+        + `<span class="dev-srv-actions">${connectBtn}<button type="button" class="dev-srv-btn" data-dev-srv="restart">Restart</button><button type="button" class="dev-srv-btn" data-dev-srv="stop">Stop</button></span></div>`;
+    } else {
+      body = `<div class="dev-srv-row"><span class="dev-srv-status" aria-live="polite"><i class="dev-srv-dot off" aria-hidden="true"></i>Offline</span>`
+        + `<span class="dev-srv-actions"><button type="button" class="dev-srv-btn primary" data-dev-srv="start">Start server</button></span></div>`;
+    }
+    const showNote = scanSrv && !scanSrv.browserOnly && scanSrv.available && !scanSrvBusy && scanSrv.error;
+    return `<h4>Scan &amp; Fix server</h4><div class="dev-srv-card">${body}${showNote ? `<p class="dev-srv-note">${esc(scanSrv.error)}</p>` : ''}</div>`;
+  }
+
   // ---------------------------------------------------------------- recent changes
   async function loadChanges() {
     if (changes) return;
@@ -140,6 +267,7 @@
     return `<div class="dev-head"><b>Developer menu</b><span class="dev-sub">Test app only</span><span class="grow"></span>
         <button type="button" class="bug-x" data-dev="close" aria-label="Close">${IC('ico:close')}</button></div>
       <div class="dev-body">
+        <section id="dev-scan-srv">${scanServerHTML()}</section>
         <section>
           <h4>Try an experience</h4>
           ${setAside ? `<div class="dev-aside">Your test data is set aside. <button type="button" class="btn small" data-dev="restore">Bring my test data back</button></div>` : ''}
@@ -152,17 +280,19 @@
     let p = $('#dev-panel');
     if (!p) { p = document.createElement('div'); p.id = 'dev-panel'; p.className = 'dev-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Developer menu'); document.body.appendChild(p); }
     p.innerHTML = panelHTML();
+    loadScanServer();
     loadChanges().then(() => { const s = $('#dev-changes'); if (s) s.innerHTML = changesHTML(); });
   }
   function closePanel() { $('#dev-panel')?.remove(); }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-dev], [data-dev-exp]');
+    const t = e.target.closest('[data-dev], [data-dev-exp], [data-dev-srv]');
     if (!t) {
-      if ($('#dev-panel') && !e.target.closest('#dev-panel')) closePanel();
+      if (e.isTrusted && $('#dev-panel') && !e.target.closest('#dev-panel')) closePanel();
       return;
     }
     e.preventDefault(); e.stopPropagation();
+    if (t.dataset.devSrv) return runScanServer(t.dataset.devSrv);
     const what = t.dataset.dev;
     if (what === 'toggle') return $('#dev-panel') ? closePanel() : openPanel();
     if (what === 'close') return closePanel();

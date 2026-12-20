@@ -39,6 +39,7 @@ final class LocalServer {
         return s
     }
     private var listener: NWListener?
+    private let scanSrvQueue = DispatchQueue(label: "local.rehearsal.dev-scan-server")
     var onSave: ((String) -> Void)?
 
     init(webRoot: URL, dataDir: URL) {
@@ -87,6 +88,7 @@ final class LocalServer {
 
     private static let maxHeaderBytes = 64 * 1024
     private static let maxBodyBytes = 256 * 1024 * 1024
+    private static let isTestApp = Bundle.main.bundleIdentifier == "local.rehearsal.test"
 
     private func receive(_ conn: Conn) {
         conn.c.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, done, err in
@@ -163,6 +165,135 @@ final class LocalServer {
         var out = Data(head.utf8)
         out.append(body)
         c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
+    }
+
+    private func sendJSON(_ c: NWConnection, _ status: Int, _ obj: [String: Any]) {
+        let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
+        send(c, status, "application/json", data)
+    }
+
+    private func scanPrototypePlistURL() -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/local.rehearsal.scan-prototype.plist")
+    }
+
+    private func scanPrototypePort(plist: URL) -> Int {
+        guard let data = try? Data(contentsOf: plist),
+              let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
+              let env = dict["EnvironmentVariables"] as? [String: Any] else {
+            return 8789
+        }
+        let raw = env["OMR_PORT"]
+        let parsed = (raw as? Int) ?? (raw as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        if let port = parsed, (1...65535).contains(port) { return port }
+        return 8789
+    }
+
+    private func probeScanServer(port: Int) -> [String: Any] {
+        let baseURL = "http://127.0.0.1:\(port)"
+        let lock = NSLock()
+        var out: [String: Any] = [
+            "online": false,
+            "url": baseURL,
+            "engine": "",
+            "engineAvailable": false,
+            "activeJobs": 0
+        ]
+        guard let url = URL(string: baseURL + "/health") else { return out }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+        req.httpMethod = "GET"
+        let sem = DispatchSemaphore(value: 0)
+        let task = URLSession.shared.dataTask(with: req) { data, resp, err in
+            defer { sem.signal() }
+            guard err == nil,
+                  let http = resp as? HTTPURLResponse,
+                  http.statusCode == 200 else { return }
+            var online = true
+            var engine: String?
+            var engineAvailable: Bool?
+            var activeJobs: Int?
+            if let data,
+               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                if let ok = json["ok"] as? Bool, !ok {
+                    online = false
+                }
+                if let e = json["engine"] as? String {
+                    engine = e
+                }
+                if let avail = json["engineAvailable"] as? Bool {
+                    engineAvailable = avail
+                }
+                if let active = json["activeJobs"] as? Int {
+                    activeJobs = active
+                } else if let active = json["activeJobs"] as? NSNumber {
+                    activeJobs = active.intValue
+                }
+            }
+            lock.lock()
+            defer { lock.unlock() }
+            out["online"] = online
+            if let engine { out["engine"] = engine }
+            if let engineAvailable { out["engineAvailable"] = engineAvailable }
+            if let activeJobs { out["activeJobs"] = activeJobs }
+        }
+        task.resume()
+        if sem.wait(timeout: .now() + 2.0) == .timedOut {
+            task.cancel()
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return out
+    }
+
+    private func runLaunchctl(_ args: [String]) -> (Int32, String) {
+        let pr = Process()
+        pr.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        pr.arguments = args
+        pr.standardOutput = FileHandle.nullDevice
+        let errPipe = Pipe()
+        pr.standardError = errPipe
+
+        let exitSem = DispatchSemaphore(value: 0)
+        pr.terminationHandler = { _ in exitSem.signal() }
+
+        let errLock = NSLock()
+        var errData = Data()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let d = errPipe.fileHandleForReading.readDataToEndOfFile()
+            errLock.lock()
+            errData = d
+            errLock.unlock()
+            readGroup.leave()
+        }
+
+        do {
+            try pr.run()
+        } catch {
+            try? errPipe.fileHandleForWriting.close()
+            _ = readGroup.wait(timeout: .now() + 1.0)
+            return (127, error.localizedDescription)
+        }
+        try? errPipe.fileHandleForWriting.close()
+
+        if exitSem.wait(timeout: .now() + 8.0) == .timedOut {
+            pr.terminate()
+            if exitSem.wait(timeout: .now() + 1.0) == .timedOut {
+                if pr.isRunning {
+                    kill(pr.processIdentifier, SIGKILL)
+                }
+                _ = exitSem.wait(timeout: .now() + 1.0)
+            }
+        }
+        _ = readGroup.wait(timeout: .now() + 1.0)
+        errLock.lock()
+        let rawErr = String(data: errData, encoding: .utf8) ?? ""
+        errLock.unlock()
+        if pr.isRunning {
+            return (124, "Timed out waiting for launchctl.")
+        }
+        return (pr.terminationStatus, rawErr.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private func mime(for ext: String) -> String {
@@ -338,6 +469,100 @@ final class LocalServer {
             let takes = Set(names.map { String($0.dropLast()) }).sorted(by: >)        // grlog<date> (each has …w and …j)
             for t in takes.dropFirst(keep) { for sfx in ["w", "j"] { try? fm.removeItem(at: filesDir.appendingPathComponent(t + sfx)) } }
             return send(c, 204, "text/plain", Data())
+        case ("GET", "/api/dev/scan-server"):
+            guard Self.isTestApp else { return send(c, 404, "text/plain", Data("not found".utf8)) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let plist = self.scanPrototypePlistURL()
+                guard FileManager.default.fileExists(atPath: plist.path) else {
+                    return self.sendJSON(c, 200, [
+                        "ok": true,
+                        "available": false,
+                        "online": false,
+                        "url": "http://127.0.0.1:8789",
+                        "engine": "",
+                        "engineAvailable": false,
+                        "activeJobs": 0,
+                        "error": "Scan prototype service is not installed in ~/Library/LaunchAgents."
+                    ])
+                }
+                let port = self.scanPrototypePort(plist: plist)
+                var payload = self.probeScanServer(port: port)
+                payload["ok"] = true
+                payload["available"] = true
+                payload["error"] = ""
+                self.sendJSON(c, 200, payload)
+            }
+            return
+        case ("POST", "/api/dev/scan-server"):
+            guard Self.isTestApp else { return send(c, 404, "text/plain", Data("not found".utf8)) }
+            let action = (req.query["action"] ?? "start").lowercased()
+            guard ["start", "restart", "stop"].contains(action) else {
+                return send(c, 400, "text/plain", Data("invalid action".utf8))
+            }
+            self.scanSrvQueue.async {
+                let plist = self.scanPrototypePlistURL()
+                guard FileManager.default.fileExists(atPath: plist.path) else {
+                    return self.sendJSON(c, 200, [
+                        "ok": false,
+                        "available": false,
+                        "online": false,
+                        "url": "http://127.0.0.1:8789",
+                        "engine": "",
+                        "engineAvailable": false,
+                        "activeJobs": 0,
+                        "error": "Scan prototype service is not installed in ~/Library/LaunchAgents."
+                    ])
+                }
+                let port = self.scanPrototypePort(plist: plist)
+                let domain = "gui/\(getuid())"
+                let service = "\(domain)/local.rehearsal.scan-prototype"
+                var lastErr = ""
+
+                if action == "stop" {
+                    let r1 = self.runLaunchctl(["bootout", service])
+                    if r1.0 != 0 {
+                        let r2 = self.runLaunchctl(["bootout", domain, plist.path])
+                        lastErr = r2.1.isEmpty ? r1.1 : r2.1
+                    }
+                    for _ in 0..<12 {
+                        if (self.probeScanServer(port: port)["online"] as? Bool) != true { break }
+                        Thread.sleep(forTimeInterval: 0.25)
+                    }
+                } else if action == "restart" {
+                    let r1 = self.runLaunchctl(["kickstart", "-k", service])
+                    if r1.0 != 0 {
+                        let b = self.runLaunchctl(["bootstrap", domain, plist.path])
+                        let k = self.runLaunchctl(["kickstart", "-k", service])
+                        lastErr = k.1.isEmpty ? (b.1.isEmpty ? r1.1 : b.1) : k.1
+                    }
+                    for _ in 0..<24 {
+                        if (self.probeScanServer(port: port)["online"] as? Bool) == true { break }
+                        Thread.sleep(forTimeInterval: 0.25)
+                    }
+                } else {
+                    if (self.probeScanServer(port: port)["online"] as? Bool) != true {
+                        let b = self.runLaunchctl(["bootstrap", domain, plist.path])
+                        let k = self.runLaunchctl(["kickstart", service])
+                        lastErr = k.1.isEmpty ? b.1 : k.1
+                        for _ in 0..<24 {
+                            if (self.probeScanServer(port: port)["online"] as? Bool) == true { break }
+                            Thread.sleep(forTimeInterval: 0.25)
+                        }
+                    }
+                }
+
+                var status = self.probeScanServer(port: port)
+                let online = (status["online"] as? Bool) ?? false
+                let ok = action == "stop" ? !online : online
+                if !ok && lastErr.isEmpty {
+                    lastErr = action == "stop" ? "Could not stop the scan server." : "Scan server did not come online in time."
+                }
+                status["ok"] = ok
+                status["available"] = true
+                status["error"] = ok ? "" : lastErr
+                self.sendJSON(c, 200, status)
+            }
+            return
         case ("DELETE", "/api/file"):
             guard let id = safeId(req.query["id"]) else { return send(c, 400, "text/plain", Data()) }
             try? FileManager.default.removeItem(at: filesDir.appendingPathComponent(id))

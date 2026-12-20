@@ -29,6 +29,40 @@
 .dev-count { font-weight: 600; color: var(--e-text); margin-left: 4px; }
 .dev-empty { color: var(--e-muted); margin: 4px 0; }
 
+/* ---------- Scan & Fix server control */
+.dev-srv-card {
+  padding: 9px 10px; border-radius: 8px;
+  border: 1px solid var(--e-line); background: var(--e-bg);
+}
+.dev-srv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.dev-srv-status {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+  font-size: 12.5px; font-weight: 500; color: var(--e-text);
+  font-variant-numeric: tabular-nums;
+}
+.dev-srv-dot {
+  width: 8px; height: 8px; flex: 0 0 8px; border-radius: 99px;
+  background: var(--e-muted); opacity: .55;
+}
+.dev-srv-dot.on { background: #16a34a; opacity: 1; }
+.dev-srv-dot.off { background: var(--e-muted); opacity: .55; }
+.dev-srv-dot.busy { background: #d9822b; opacity: 1; }
+.dev-srv-actions { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.dev-srv-btn {
+  height: 26px; padding: 0 9px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text);
+}
+.dev-srv-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--e-accent) 45%, var(--e-line)); background: var(--e-soft); }
+.dev-srv-btn.primary {
+  border-color: var(--e-accent); background: var(--e-accent); color: var(--e-accent-ink);
+}
+.dev-srv-btn.primary:hover:not(:disabled) { opacity: .92; }
+.dev-srv-btn:disabled { opacity: .55; cursor: default; }
+.dev-srv-btn:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.dev-srv-note { margin: 6px 0 0; font-size: 11.5px; color: var(--e-muted); line-height: 1.35; }
+
 /* ---------- experiences: two columns of quiet buttons */
 .dev-exps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .dev-exp {
