@@ -1391,15 +1391,117 @@ function sfDetectModesFallback(M, E) {
   }
 }
 
-function sfUnrollFallback(M) {
-  const order = [];
+function _sfOrdinal(n) {
+  const v = Math.round(Number(n) || 0);
+  if (v === 1) return '1st';
+  if (v === 2) return '2nd';
+  if (v === 3) return '3rd';
+  return v + 'th';
+}
+
+function sfParsePlaybackDirection(text) {
+  const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+
+  const out = {};
+  const ord = (tok) => {
+    const k = String(tok || '').toLowerCase();
+    const map = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 };
+    if (map[k]) return map[k];
+    const m = k.match(/^(\d{1,2})(?:st|nd|rd|th)$/);
+    const n = m ? Number(m[1]) : 0;
+    return n >= 1 && n <= 12 ? n : 0;
+  };
+
+  // Repeat counts: "repeat 4 times", "play 4 times", "sing 4 times", "4 times", "repeat 4x", "(4x)", "4x", "4×"
+  const repM = s.match(/(?:^|[^\w])(?:(?:repeat|play|sing)\s+)?(\d{1,2})\s*(?:x|×|times)(?=$|[^\w])/i);
+  if (repM) {
+    const n = Number(repM[1]);
+    if (n >= 2 && n <= 12) out.repeatTimes = n;
+  }
+
+  // Per-pass voice rules (specific ordinal/list rules checked BEFORE reset phrases)
+  const oPat = '(?:1st|first|2nd|second|3rd|third|4th|fourth|5th|fifth|6th|sixth|\\d{1,2}(?:st|nd|rd|th))';
+  let m;
+  if (/\btacet\s+(?:1st|first)\s*(?:&|and|,)\s*(?:2nd|second)(?:\s+times?)?(?=$|[^\w])/i.test(s)) {
+    out.fromPass = 3;
+  } else if (/\btacet\s+(?:1st|first)(?:\s+time)?(?=$|[^\w])/i.test(s)) {
+    out.fromPass = 2;
+  } else if ((m = s.match(new RegExp(`(?:^|[^\\w])(?:from\\s+)?(${oPat})\\s+time\\s*(?:\\+|on\\b|onwards?\\b)`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\bfrom\\s+(${oPat})(?:\\s+time)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\b(${oPat})\\s+time\\s*[:,-]?\\s*all(?:\\s+voices)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\ball(?:\\s+voices)?\\s+(?:on\\s+(?:the\\s+)?)?(${oPat})(?:\\s+time)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(/(?:^|[^\w])(?:(?:play|sing)\s+)?(?:on\s+(?:pass(?:es)?\s+)?|pass(?:es)?\s+)(\d{1,2}(?:\s*(?:,|&|and)\s*\d{1,2})+)(?=$|[^\w])/i))) {
+    const nums = Array.from(new Set(m[1].split(/\s*(?:,|&|and)\s*/i).map(Number).filter(n => n >= 1 && n <= 12))).sort((a, b) => a - b);
+    if (nums.length) out.passes = nums;
+  } else if (/\b(?:time|times|pass|passes|play|sing)\b/i.test(s) && (m = s.match(new RegExp(`\\b(${oPat}(?:\\s*(?:,|&|and)\\s*${oPat})+)\\b`, 'i')))) {
+    const nums = Array.from(new Set(m[1].split(/\s*(?:,|&|and)\s*/i).map(ord).filter(n => n >= 1 && n <= 12))).sort((a, b) => a - b);
+    if (nums.length >= 2) out.passes = nums;
+  } else if ((m = s.match(new RegExp(`\\b(${oPat})\\s+time\\s+only\\b`, 'i'))) && ord(m[1]) >= 1) {
+    out.passes = [ord(m[1])];
+  } else if (/\bon\s+(?:the\s+)?repeat\b/i.test(s)) {
+    out.passes = [2];
+  } else if (/\b(?:all\s+voices|both\s+times|every\s+time|all\s+times|tutti)\b/i.test(s)) {
+    out.resetPasses = true;
+  }
+
+  return Object.keys(out).length ? out : null;
+}
+
+function sfBuildPassRules(measures, partPassCues) {
+  const nM = measures.length;
+  const spans = [];
+  let start = 0;
+  for (let i = 0; i < nM; i++) {
+    const m = measures[i];
+    if (m.repFwd) start = i;
+    if (m.repBack >= 2) {
+      spans.push([start, i]);
+      start = i + 1;
+    } else if (m.ending && !(measures[i + 1] && measures[i + 1].ending) && spans.length && spans[spans.length - 1][1] >= start - 1) {
+      start = i + 1;
+    }
+  }
+  return (partPassCues || []).map((cues) => {
+    const eff = new Array(nM).fill(null);
+    if (!cues) return eff;
+    for (const [s, e] of spans) {
+      let active = null;
+      for (let mi = s; mi <= e; mi++) {
+        const cue = cues[mi];
+        if (cue) {
+          if (cue.resetPasses) active = null;
+          else if (cue.passes) active = { passes: cue.passes.slice() };
+          else if (cue.fromPass) active = { fromPass: cue.fromPass };
+        }
+        eff[mi] = active;
+      }
+    }
+    return eff;
+  });
+}
+
+function _sfPassAllowed(passRules, part, w, pass) {
+  const rule = passRules && passRules[part] && passRules[part][w];
+  if (!rule) return true;
+  if (Array.isArray(rule.passes)) return rule.passes.includes(pass);
+  if (rule.fromPass) return pass >= rule.fromPass;
+  return true;
+}
+
+function sfUnrollPasses(M) {
+  const out = [];
   let i = 0, start = 0, pass = 1, guard = 0;
   const done = new Set();
   while (i < M.length && guard++ < 20000) {
     const m = M[i];
     if (m.repFwd && i !== start) { start = i; pass = 1; }
     if (m.ending && !m.ending.includes(pass)) { i++; continue; }
-    order.push(i);
+    out.push({ w: i, pass });
     if (m.repBack && !done.has(i)) {
       if (pass < m.repBack) { pass++; i = start; continue; }
       done.add(i); start = i + 1; pass = 1;
@@ -1408,21 +1510,35 @@ function sfUnrollFallback(M) {
     }
     i++;
   }
-  return order;
+  return out;
+}
+
+function sfUnrollFallback(M) {
+  return sfUnrollPasses(M).map(x => x.w);
 }
 
 function sfPerformanceFallback(sc) {
   const M = sc.measures;
-  const order = sfUnrollFallback(M);
+  const order = sfUnrollPasses(M);
+  const passRules = sc.passRules || [];
   const byM = M.map(() => []);
   for (const e of sc.events) (byM[e.m] || (byM[e.m] = [])).push(e);
-  const perf = [], pevents = [], pbeats = [], ptempos = [];
+  const byMSpoken = M.map(() => []);
+  for (const se of sc.spokenEvents || []) (byMSpoken[se.m] || (byMSpoken[se.m] = [])).push(se);
+  const perf = [], pevents = [], pspokenEvents = [], pbeats = [], ptempos = [];
   let q = 0;
-  order.forEach((w, k) => {
+  order.forEach(({ w, pass }, k) => {
     const m = M[w];
     const off = q - m.start;
-    perf.push({ w, start: q, len: m.len });
-    for (const e of byM[w] || []) pevents.push(Object.assign({}, e, { q: e.q + off, pm: k }));
+    perf.push({ w, start: q, len: m.len, pass });
+    for (const e of byM[w] || []) {
+      if (!_sfPassAllowed(passRules, e.part, w, pass)) continue;
+      pevents.push(Object.assign({}, e, { q: e.q + off, pm: k }));
+    }
+    for (const se of byMSpoken[w] || []) {
+      if (!_sfPassAllowed(passRules, se.part, w, pass)) continue;
+      pspokenEvents.push(Object.assign({}, se, { q: se.q + off, pm: k }));
+    }
     for (const b of sc.beats) {
       if (b.q >= m.start - 1e-9 && b.q < m.start + m.len - 1e-9) pbeats.push(Object.assign({}, b, { q: b.q + off }));
     }
@@ -1435,10 +1551,11 @@ function sfPerformanceFallback(sc) {
   Object.assign(sc, {
     perf,
     pevents,
+    pspokenEvents,
     pbeats,
     ptempos,
     ptotal: q,
-    hasRepeats: order.length !== M.length || order.some((w, k) => w !== k)
+    hasRepeats: order.length !== M.length || order.some(({ w }, k) => w !== k)
   });
 }
 
@@ -1452,6 +1569,8 @@ function sfModelToPlaybackScore(model) {
   const events = [];
   const spokenEvents = [];
   const tempos = [];
+  const measureRepeatTimes = {};
+  const partPassCues = parts.map(() => []);
 
   (model.parts || []).forEach((part, pi) => {
     let q = 0;
@@ -1469,6 +1588,18 @@ function sfModelToPlaybackScore(model) {
       }
 
       for (const e of m.entries || []) {
+        if (e.kind === 'other' && e.tag === 'direction') {
+          const cue = sfParsePlaybackDirection(sfGetDirectionText(e));
+          if (cue) {
+            if (pi === 0 && cue.repeatTimes >= 2) measureRepeatTimes[mi] = cue.repeatTimes;
+            if (cue.passes || cue.fromPass || cue.resetPasses) {
+              partPassCues[pi][mi] = cue.resetPasses
+                ? { resetPasses: true }
+                : (cue.passes ? { passes: cue.passes.slice() } : { fromPass: cue.fromPass });
+            }
+          }
+          continue;
+        }
         if (e.kind === 'forward') {
           maxPos = Math.max(maxPos, e.onsetQ + e.durationQ);
           continue;
@@ -1520,6 +1651,8 @@ function sfModelToPlaybackScore(model) {
         const nominal = beats * 4 / bt;
         const rp = m.repeats || { fwd: false, back: 0, ending: null, endClose: false };
         if (rp.ending) ending = rp.ending;
+        let repBack = rp.back || 0;
+        if (repBack >= 2 && measureRepeatTimes[mi] >= 2) repBack = measureRepeatTimes[mi];
         measures[mi] = {
           start: mStart,
           len: maxPos > 1e-6 ? maxPos : nominal,
@@ -1530,7 +1663,7 @@ function sfModelToPlaybackScore(model) {
           mode: (m.key && m.key.mode) || 'major',
           modeGiven: !!(m.key && m.key.modeGiven),
           repFwd: !!rp.fwd,
-          repBack: rp.back || 0,
+          repBack,
           ending: rp.ending || ending
         };
         if (rp.endClose) ending = null;
@@ -1585,7 +1718,8 @@ function sfModelToPlaybackScore(model) {
   if (typeof spDetectModes === 'function') spDetectModes(measures, events);
   else sfDetectModesFallback(measures, events);
 
-  const sc = { parts, lines, measures, events, spokenEvents, tempos, beats: beatList, total };
+  const passRules = sfBuildPassRules(measures, partPassCues);
+  const sc = { parts, lines, measures, events, spokenEvents, tempos, beats: beatList, total, passRules };
   if (typeof spPerformance === 'function') spPerformance(sc);
   else sfPerformanceFallback(sc);
 
@@ -4989,6 +5123,10 @@ function sfFilterScoreByMode(model, mode) {
 
       for (const e of m.entries || []) {
         if (e.kind === 'other' && (e.tag === 'direction' || e.tag === 'harmony')) {
+          if (e.tag === 'direction' && sfParsePlaybackDirection(sfGetDirectionText(e))) {
+            nextEntries.push(e);
+            continue;
+          }
           removedDirections++;
           measureChanged = true;
           continue;
@@ -6599,6 +6737,122 @@ function sfSyncMeasureBarlines(m) {
   return _sfUpdateRepeatBarlineEntries(m);
 }
 
+function sfSetMeasureRepeat(model, measureIndex, opts) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) {
+    return { ok: false, measureIndex, fwd: false, back: 0 };
+  }
+  const mi = Math.round(Number(measureIndex));
+  const m0 = model.parts[0] && model.parts[0].measures && model.parts[0].measures[mi];
+  if (!m0) return { ok: false, measureIndex: mi, fwd: false, back: 0 };
+
+  const o = opts || {};
+  const hasFwd = o.fwd !== undefined;
+  const hasBack = o.back !== undefined;
+  const nextFwd = hasFwd ? !!o.fwd : !!(m0.repeats && m0.repeats.fwd);
+  const rawBack = hasBack ? Math.round(Number(o.back) || 0) : ((m0.repeats && Number(m0.repeats.back)) || 0);
+  const nextBack = rawBack <= 0 ? 0 : Math.max(2, Math.min(12, rawBack));
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const m = model.parts[pi] && model.parts[pi].measures && model.parts[pi].measures[mi];
+    if (!m) continue;
+    m.repeats = Object.assign({ fwd: false, back: 0, ending: null, endClose: false }, m.repeats);
+    if (hasFwd) m.repeats.fwd = nextFwd;
+    if (hasBack) m.repeats.back = nextBack;
+    _sfUpdateRepeatBarlineEntries(m);
+  }
+
+  // Upsert or remove auto "Play N×" direction on part 0
+  if (!Array.isArray(m0.entries)) m0.entries = [];
+  const autoRe = /^play\s+\d+\s*[x×]$/i;
+  m0.entries = m0.entries.filter(e => !(e && e.kind === 'other' && e.tag === 'direction' && autoRe.test(sfGetDirectionText(e))));
+  if (nextBack > 2) {
+    const label = `Play ${nextBack}×`;
+    const attrIdx = m0.entries.findIndex(e => e && e.isAttributesSlot);
+    m0.entries.splice(attrIdx >= 0 ? attrIdx + 1 : 0, 0, {
+      id: sfNextEntryId(0, mi, m0),
+      kind: 'other',
+      partIndex: 0,
+      measureIndex: mi,
+      tag: 'direction',
+      rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(label)}</words></direction-type></direction>`,
+      tempoBpm: 0,
+      onsetQ: 0
+    });
+  }
+
+  return { ok: true, measureIndex: mi, fwd: nextFwd, back: nextBack };
+}
+
+function sfGetPartPassRuleAt(model, partIndex, measureIndex) {
+  const part = model && model.parts && model.parts[partIndex];
+  const m = part && part.measures && part.measures[measureIndex];
+  if (!m || !Array.isArray(m.entries)) return null;
+  let found = null;
+  for (const e of m.entries) {
+    if (!e || e.kind !== 'other' || e.tag !== 'direction') continue;
+    const txt = sfGetDirectionText(e);
+    const cue = sfParsePlaybackDirection(txt);
+    if (cue && (cue.passes || cue.fromPass || cue.resetPasses)) {
+      found = { label: txt };
+      if (cue.passes) found.passes = cue.passes.slice();
+      else if (cue.fromPass) found.fromPass = cue.fromPass;
+      else if (cue.resetPasses) found.resetPasses = true;
+    }
+  }
+  return found;
+}
+
+function sfSetPartPassRule(model, partIndex, measureIndex, rule) {
+  const part = model && model.parts && model.parts[partIndex];
+  const m = part && part.measures && part.measures[measureIndex];
+  if (!m) return { ok: false, changed: false, rule: null, label: '' };
+  if (!Array.isArray(m.entries)) m.entries = [];
+
+  const beforeLen = m.entries.length;
+  m.entries = m.entries.filter((e) => {
+    if (!e || e.kind !== 'other' || e.tag !== 'direction') return true;
+    const cue = sfParsePlaybackDirection(sfGetDirectionText(e));
+    return !(cue && (cue.passes || cue.fromPass || cue.resetPasses));
+  });
+  let changed = m.entries.length !== beforeLen;
+
+  const isEmpty = !rule || rule === 'every' || (typeof rule === 'object' && rule.resetPasses === false && !rule.passes && !rule.fromPass);
+  if (isEmpty) return { ok: true, changed, rule: null, label: '' };
+
+  let normRule = null;
+  let autoLabel = '';
+  if (rule.resetPasses) {
+    normRule = { resetPasses: true };
+    autoLabel = 'All voices';
+  } else if (Array.isArray(rule.passes) && rule.passes.length) {
+    const passes = Array.from(new Set(rule.passes.map(n => Math.round(Number(n))).filter(n => n >= 1 && n <= 12))).sort((a, b) => a - b);
+    if (!passes.length) return { ok: true, changed, rule: null, label: '' };
+    normRule = { passes };
+    autoLabel = passes.length === 1 ? `${_sfOrdinal(passes[0])} time only` : `Play on ${passes.join(', ')}`;
+  } else if (Number(rule.fromPass) >= 2) {
+    const fp = Math.max(2, Math.min(12, Math.round(Number(rule.fromPass))));
+    normRule = { fromPass: fp };
+    autoLabel = `${_sfOrdinal(fp)} time+`;
+  } else {
+    return { ok: true, changed, rule: null, label: '' };
+  }
+
+  const label = (typeof rule.label === 'string' && rule.label.trim()) ? rule.label.trim() : autoLabel;
+  const attrIdx = m.entries.findIndex(e => e && e.isAttributesSlot);
+  m.entries.splice(attrIdx >= 0 ? attrIdx + 1 : 0, 0, {
+    id: sfNextEntryId(partIndex, measureIndex, m),
+    kind: 'other',
+    partIndex,
+    measureIndex,
+    tag: 'direction',
+    rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(label)}</words></direction-type></direction>`,
+    tempoBpm: 0,
+    onsetQ: 0
+  });
+  changed = true;
+  return { ok: true, changed, rule: normRule, label };
+}
+
 function sfDeleteMeasure(model, measureIndex) {
   if (!model || !Array.isArray(model.parts) || !model.parts.length) {
     return { ok: false, reason: 'No score loaded' };
@@ -7005,4 +7259,9 @@ if (typeof window !== 'undefined') {
   window.sfMergeMeasures = sfMergeMeasures;
   window.sfDetectSplitMeasures = sfDetectSplitMeasures;
   window.sfSyncMeasureBarlines = sfSyncMeasureBarlines;
+  window.sfParsePlaybackDirection = sfParsePlaybackDirection;
+  window.sfSetMeasureRepeat = sfSetMeasureRepeat;
+  window.sfSetPartPassRule = sfSetPartPassRule;
+  window.sfGetPartPassRuleAt = sfGetPartPassRuleAt;
+  window.sfUnrollPasses = sfUnrollPasses;
 }

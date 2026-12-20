@@ -1425,6 +1425,7 @@ class OMRService:
         self._db_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._active_jobs = 0
+        self._active_procs: Dict[str, Tuple[subprocess.Popen, threading.Event]] = {}
         self._queue: "queue.Queue[str]" = queue.Queue()
         self._stop_event = threading.Event()
         self._workers: List[threading.Thread] = []
@@ -1988,10 +1989,94 @@ class OMRService:
         with self._db_lock:
             conn = self._connect()
             try:
-                conn.execute(f"UPDATE scan_jobs SET {cols} WHERE job_id = ?", vals)
+                conn.execute(
+                    f"UPDATE scan_jobs SET {cols} WHERE job_id = ? AND status != 'cancelled'",
+                    vals,
+                )
                 conn.commit()
             finally:
                 conn.close()
+
+    def _is_job_cancelled(self, job_id: str) -> bool:
+        row = self.get_job_row(job_id)
+        return bool(row and row.get("status") == "cancelled")
+
+    @staticmethod
+    def _terminate_proc(proc: subprocess.Popen) -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            try:
+                proc.terminate()
+            except OSError:
+                return
+
+        def _force_kill_if_alive() -> None:
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    return
+                time.sleep(0.05)
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+
+        threading.Thread(target=_force_kill_if_alive, daemon=True).start()
+
+    def cancel_job(self, job_id: str) -> Dict[str, Any]:
+        row = self.get_job_row(job_id)
+        if not row:
+            return {"ok": False, "error": "Job not found.", "errorCode": "NOT_FOUND"}
+        if row["status"] in ("completed", "failed", "cancelled"):
+            return {
+                "ok": True,
+                "jobId": job_id,
+                "status": row["status"],
+                "alreadyDone": True,
+            }
+        now = utc_now_iso()
+        with self._db_lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    """
+                    UPDATE scan_jobs
+                    SET status = 'cancelled',
+                        progress = 100,
+                        stage = 'cancelled',
+                        stage_detail = 'Cancelled by teacher.',
+                        error = '',
+                        error_code = '',
+                        completed_at = ?,
+                        updated_at = ?
+                    WHERE job_id = ? AND status NOT IN ('completed', 'failed', 'cancelled')
+                    """,
+                    (now, now, job_id),
+                )
+                conn.commit()
+                updated = cur.rowcount > 0
+            finally:
+                conn.close()
+        if not updated:
+            refreshed = self.get_job_row(job_id)
+            return {
+                "ok": True,
+                "jobId": job_id,
+                "status": refreshed["status"] if refreshed else "cancelled",
+                "alreadyDone": True,
+            }
+        with self._state_lock:
+            active = self._active_procs.get(job_id)
+        if active is not None:
+            proc, cancel_event = active
+            cancel_event.set()
+            self._terminate_proc(proc)
+        return {"ok": True, "jobId": job_id, "status": "cancelled"}
 
     def _fail_job(
         self,
@@ -2031,11 +2116,12 @@ class OMRService:
             try:
                 self._process_job(job_id)
             except Exception as exc:
-                self._fail_job(
-                    job_id,
-                    "ENGINE_ERROR",
-                    f"{ENGINE_ERROR_MSG} ({type(exc).__name__})",
-                )
+                if not self._is_job_cancelled(job_id):
+                    self._fail_job(
+                        job_id,
+                        "ENGINE_ERROR",
+                        f"{ENGINE_ERROR_MSG} ({type(exc).__name__})",
+                    )
             finally:
                 with self._state_lock:
                     self._active_jobs -= 1
@@ -2671,7 +2757,7 @@ class OMRService:
 
     def _process_job(self, job_id: str) -> None:
         row = self.get_job_row(job_id)
-        if not row:
+        if not row or row["status"] == "cancelled":
             return
 
         original_path = row["original_path"]
@@ -2771,6 +2857,10 @@ class OMRService:
                     partial_dir=partials_dir,
                 )
 
+                if self._is_job_cancelled(job_id):
+                    return
+
+                cancel_event = threading.Event()
                 try:
                     proc = subprocess.Popen(
                         cmd,
@@ -2785,6 +2875,30 @@ class OMRService:
                     )
                 except (FileNotFoundError, PermissionError, OSError):
                     self._fail_job(job_id, "ENGINE_UNAVAILABLE", ENGINE_UNAVAILABLE_MSG)
+                    return
+
+                with self._state_lock:
+                    self._active_procs[job_id] = (proc, cancel_event)
+
+                if self._is_job_cancelled(job_id):
+                    cancel_event.set()
+                    self._terminate_proc(proc)
+                    try:
+                        proc.wait(timeout=5.0)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except OSError:
+                            pass
+                        proc.wait()
+                    finally:
+                        with self._state_lock:
+                            self._active_procs.pop(job_id, None)
+                        if proc.stdout is not None:
+                            try:
+                                proc.stdout.close()
+                            except OSError:
+                                pass
                     return
 
                 def _on_timeout() -> None:
@@ -2810,7 +2924,7 @@ class OMRService:
                 try:
                     if proc.stdout is not None:
                         for raw_line in proc.stdout:
-                            if timed_out.is_set():
+                            if timed_out.is_set() or cancel_event.is_set():
                                 break
                             line = raw_line.strip()
                             if not line:
@@ -2948,11 +3062,16 @@ class OMRService:
                     returncode = proc.wait()
                 finally:
                     timer.cancel()
+                    with self._state_lock:
+                        self._active_procs.pop(job_id, None)
                     if proc.stdout is not None:
                         try:
                             proc.stdout.close()
                         except OSError:
                             pass
+
+                if cancel_event.is_set() or self._is_job_cancelled(job_id):
+                    return
 
                 if timed_out.is_set():
                     self._fail_job(job_id, "ENGINE_TIMEOUT", ENGINE_TIMEOUT_MSG, log_lines=log_tail)
@@ -3127,6 +3246,9 @@ class OMRService:
             valid, _reason = validate_musicxml(xml_text)
             if not valid:
                 self._fail_job(job_id, "NO_USABLE_OUTPUT", NO_USABLE_OUTPUT_MSG)
+                return
+
+            if self._is_job_cancelled(job_id):
                 return
 
             self._finalize_completed_job(
@@ -3945,6 +4067,17 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/scan/jobs":
             self._handle_create_job(qs)
+            return
+
+        m_cancel = re.match(r"^/api/scan/jobs/([^/]+)/cancel$", path)
+        if m_cancel:
+            job_id = m_cancel.group(1)
+            if not JOB_ID_RE.match(job_id):
+                self._send_error(404, "NOT_FOUND", "Job not found.")
+                return
+            result = self.service.cancel_job(job_id)
+            status = 404 if result.get("errorCode") == "NOT_FOUND" else 200
+            self._send_json(status, result)
             return
 
         m_confirm = re.match(r"^/api/scan/jobs/([^/]+)/confirm$", path)

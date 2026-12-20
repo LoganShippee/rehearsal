@@ -1695,6 +1695,15 @@
         ? `Paste ${clip.mode === 'rhythm' ? 'rhythm' : 'all'} from ${clipRange} (⌘V)`
         : 'Copy a measure first (⌘C or ⌘⇧C)';
 
+      const activeMi = state.activeMeasure || 0;
+      const activePi = state.selectedPartIndex || 0;
+      const activeM0 = state.model.parts?.[0]?.measures?.[activeMi];
+      const activeRep = activeM0?.repeats || { fwd: false, back: 0 };
+      const activePassRule = (typeof sfGetPartPassRuleAt === 'function')
+        ? sfGetPartPassRuleAt(state.model, activePi, activeMi)
+        : null;
+      const repeatBtnOn = !!(activeRep.fwd || (activeRep.back || 0) >= 2 || activePassRule);
+
       const numParts = state.model.parts?.length || 1;
       const allStaves = [];
       for (let pi = 0; pi < numParts; pi++) {
@@ -1789,6 +1798,7 @@
           <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>
           <button type="button" class="sf-ebtn" id="sf-meter-btn" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
           <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Merge split bars or delete this bar">Bar ▾</button>
+          <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, repeat count, and when this part plays">Repeat ▾</button>
           <button type="button" class="sf-ebtn" id="sf-tempo-btn" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
           <button type="button" class="sf-ebtn" id="sf-key-btn" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
         </div>
@@ -1828,6 +1838,10 @@
         ev.stopPropagation();
         toggleBarPopover(ev.currentTarget);
       });
+      bar.querySelector('#sf-repeat-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        toggleRepeatPopover(ev.currentTarget);
+      });
       bar.querySelector('#sf-tempo-btn')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         toggleTempoPopover(ev.currentTarget);
@@ -1842,7 +1856,7 @@
       if (typeof rootEl?.__sfCloseBarPop === 'function') {
         rootEl.__sfCloseBarPop();
       }
-      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-bar-pop').forEach(el => el.remove());
+      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-bar-pop, .sf-repeat-pop').forEach(el => el.remove());
     }
 
     function bindBarPopoverLifecycle(rootEl, pop, anchorBtn) {
@@ -1984,6 +1998,156 @@
         closePop();
         applyDeleteMeasure(mi);
       });
+    }
+
+    function getEnclosingRepeatTimes(model, mi) {
+      const ms = model?.parts?.[0]?.measures || [];
+      let start = 0;
+      for (let i = 0; i < ms.length; i++) {
+        const rp = ms[i]?.repeats;
+        if (rp?.fwd) start = i;
+        if ((rp?.back || 0) >= 2) {
+          if (mi >= start && mi <= i) return Math.max(4, Math.min(6, Number(rp.back) || 2));
+          start = i + 1;
+        }
+      }
+      return 4;
+    }
+
+    function toggleRepeatPopover(anchorBtn) {
+      if (!state.model || typeof sfSetMeasureRepeat !== 'function') return;
+      const rootEl = host.querySelector('.sf-root') || host;
+      const wasOpen = !!rootEl.querySelector('.sf-repeat-pop');
+      closeBarPopovers(rootEl);
+      if (wasOpen) return;
+
+      const mi = state.activeMeasure || 0;
+      const pi = state.selectedPartIndex || 0;
+      const pop = document.createElement('div');
+      pop.className = 'sf-meter-pop sf-repeat-pop';
+
+      const rRoot = rootEl.getBoundingClientRect();
+      const rBtn = anchorBtn.getBoundingClientRect();
+      pop.style.top = `${Math.max(8, rBtn.bottom - rRoot.top + 6)}px`;
+      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 292, rBtn.left - rRoot.left))}px`;
+      rootEl.appendChild(pop);
+      bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
+
+      const renderRepeatPop = () => {
+        if (!state.model) return;
+        const m0 = state.model.parts?.[0]?.measures?.[mi];
+        const rep = m0?.repeats || { fwd: false, back: 0 };
+        const backCount = Number(rep.back) || 0;
+        const partName = state.model.parts?.[pi]?.name || `Part ${pi + 1}`;
+        const rule = typeof sfGetPartPassRuleAt === 'function'
+          ? sfGetPartPassRuleAt(state.model, pi, mi)
+          : null;
+        const maxTimes = Math.max(4, Math.min(6, Math.max(getEnclosingRepeatTimes(state.model, mi), backCount >= 2 ? backCount : 0)));
+        const isPassChecked = (k) => {
+          if (!rule || rule.resetPasses) return true;
+          if (Array.isArray(rule.passes)) return rule.passes.includes(k);
+          if (rule.fromPass) return k >= rule.fromPass;
+          return true;
+        };
+
+        const quickRules = [
+          { key: 'every', lbl: 'Every time', on: !rule },
+          { key: 'p1', lbl: '1st time only', on: !!(rule?.passes?.length === 1 && rule.passes[0] === 1), rule: { passes: [1] } },
+          { key: 'p2', lbl: '2nd time only', on: !!(rule?.passes?.length === 1 && rule.passes[0] === 2), rule: { passes: [2] } },
+          { key: 'f2', lbl: '2nd time+', on: rule?.fromPass === 2, rule: { fromPass: 2 } },
+          { key: 'f3', lbl: '3rd time+', on: rule?.fromPass === 3, rule: { fromPass: 3 } },
+          { key: 'all', lbl: 'All voices', on: !!rule?.resetPasses, rule: { resetPasses: true } }
+        ];
+
+        pop.innerHTML = `
+          <div class="sf-meter-head">Repeat · m. ${mi + 1}</div>
+          <div class="sf-rep-row">
+            <div class="sf-rep-lbl">Barlines</div>
+            <div class="sf-rep-pills">
+              <button type="button" class="sf-ebtn ${rep.fwd ? 'on' : ''}" id="sf-rep-fwd" aria-pressed="${!!rep.fwd}">Start repeat |:</button>
+              <button type="button" class="sf-ebtn ${backCount >= 2 ? 'on' : ''}" id="sf-rep-back" aria-pressed="${backCount >= 2}">End repeat :|</button>
+            </div>
+          </div>
+          ${backCount >= 2 ? `
+          <div class="sf-rep-row">
+            <div class="sf-rep-lbl">Play times</div>
+            <div class="sf-rep-pills">
+              ${[2, 3, 4, 5, 6].map(n =>
+                `<button type="button" class="sf-ebtn ${backCount === n ? 'on' : ''}" data-sf-rtimes="${n}">${n}×</button>`
+              ).join('')}
+            </div>
+          </div>` : ''}
+          <div class="sf-rep-row">
+            <div class="sf-rep-lbl">${hEsc(partName)} plays on</div>
+            <div class="sf-rep-pills">
+              ${quickRules.map(q =>
+                `<button type="button" class="sf-ebtn ${q.on ? 'on' : ''}" data-sf-rrule="${q.key}">${q.lbl}</button>`
+              ).join('')}
+            </div>
+            <div class="sf-rep-checks">
+              ${Array.from({ length: maxTimes }, (_, idx) => {
+                const k = idx + 1;
+                return `<label class="sf-rep-chk"><input type="checkbox" data-sf-rpass="${k}" ${isPassChecked(k) ? 'checked' : ''}><span>${k}</span></label>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+
+        pop.querySelector('#sf-rep-fwd')?.addEventListener('click', () => {
+          const working = sfCloneModel(state.model);
+          const next = !rep.fwd;
+          sfSetMeasureRepeat(working, mi, { fwd: next });
+          commitModelChange(next ? `Start repeat m. ${mi + 1}` : `Remove start repeat m. ${mi + 1}`, working, mi, undefined, false);
+          renderRepeatPop();
+        });
+        pop.querySelector('#sf-rep-back')?.addEventListener('click', () => {
+          const working = sfCloneModel(state.model);
+          const next = backCount >= 2 ? 0 : 2;
+          sfSetMeasureRepeat(working, mi, { back: next });
+          commitModelChange(next ? `End repeat m. ${mi + 1}` : `Remove end repeat m. ${mi + 1}`, working, mi, undefined, false);
+          renderRepeatPop();
+        });
+        pop.querySelectorAll('[data-sf-rtimes]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const n = Number(btn.dataset.sfRtimes) || 2;
+            const working = sfCloneModel(state.model);
+            sfSetMeasureRepeat(working, mi, { back: n });
+            commitModelChange(`Repeat ${n}× m. ${mi + 1}`, working, mi, undefined, false);
+            renderRepeatPop();
+          });
+        });
+        pop.querySelectorAll('[data-sf-rrule]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (typeof sfSetPartPassRule !== 'function') return;
+            const item = quickRules.find(q => q.key === btn.dataset.sfRrule);
+            const working = sfCloneModel(state.model);
+            sfSetPartPassRule(working, pi, mi, item && item.rule ? item.rule : null);
+            commitModelChange(`${partName} ${item ? item.lbl : 'every time'} m. ${mi + 1}`, working, mi, undefined, false);
+            renderRepeatPop();
+          });
+        });
+        pop.querySelectorAll('[data-sf-rpass]').forEach((chk) => {
+          chk.addEventListener('change', () => {
+            if (typeof sfSetPartPassRule !== 'function') return;
+            const checked = Array.from(pop.querySelectorAll('[data-sf-rpass]'))
+              .filter(el => el.checked)
+              .map(el => Number(el.dataset.sfRpass))
+              .sort((a, b) => a - b);
+            if (!checked.length) {
+              chk.checked = true;
+              showToast('Pick at least one pass.');
+              return;
+            }
+            const working = sfCloneModel(state.model);
+            const nextRule = checked.length === maxTimes ? null : { passes: checked };
+            sfSetPartPassRule(working, pi, mi, nextRule);
+            commitModelChange(`${partName} pass rule m. ${mi + 1}`, working, mi, undefined, false);
+            renderRepeatPop();
+          });
+        });
+      };
+
+      renderRepeatPop();
     }
 
     function toggleMeterPopover(anchorBtn) {

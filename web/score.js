@@ -91,7 +91,7 @@ function spParse(xml) {
   const parts = partEls.map((p, i) => ({ id: p.getAttribute('id'), name: info.find(x => x.id === p.getAttribute('id'))?.name || `Part ${i + 1}` }));
   const measures = [], events = [], tempos = [];
   const num = (el, sel) => Number(el.querySelector(sel)?.textContent);
-  const staves = [];
+  const staves = [], partPassCues = [], measureRepeatTimes = {};
   partEls.forEach((part, pi) => {
     let div = 1, q = 0, trans = 0, beats = 4, bt = 4, fifths = 0, mode = 'major', modeGiven = false, ending = null; const open = {}; staves[pi] = 1;
     [...part.children].filter(m => m.tagName === 'measure').forEach((m, mi) => {
@@ -109,6 +109,17 @@ function spParse(xml) {
           const s = t === 'sound' ? el : el.querySelector('sound');
           const bpm = Number(s?.getAttribute('tempo'));
           if (bpm > 0 && pi === 0) tempos.push({ q: mStart + pos, bpm });
+          if (t === 'direction') {
+            const txt = [...el.querySelectorAll('words')].map(w => w.textContent || '').join(' ').trim();
+            const cue = txt ? spParsePlaybackCue(txt) : null;
+            if (cue) {
+              if (pi === 0 && cue.repeatTimes >= 2) measureRepeatTimes[mi] = cue.repeatTimes;
+              if (cue.passes || cue.fromPass || cue.resetPasses) {
+                (partPassCues[pi] ||= [])[mi] = cue.resetPasses ? { resetPasses: true }
+                  : (cue.passes ? { passes: cue.passes.slice() } : { fromPass: cue.fromPass });
+              }
+            }
+          }
         } else if (t === 'barline' && pi === 0) {
           const r = el.querySelector('repeat'), en = el.querySelector('ending');
           if (r && r.getAttribute('direction') === 'forward') rp.fwd = true;
@@ -194,7 +205,10 @@ function spParse(xml) {
   }
   const total = measures.length ? measures[measures.length - 1].start + measures[measures.length - 1].len : 0;
   spDetectModes(measures, events);
-  const sc = { parts, lines, measures, events, tempos, beats: beatList, total };
+  for (let mi = 0; mi < measures.length; mi++) {
+    if (measures[mi].repBack >= 2 && measureRepeatTimes[mi] >= 2) measures[mi].repBack = measureRepeatTimes[mi];
+  }
+  const sc = { parts, lines, measures, events, tempos, beats: beatList, total, passRules: spBuildPassRules(measures, partPassCues) };
   spPerformance(sc);
   return sc;
 }
@@ -226,37 +240,114 @@ function spDetectModes(M, E) {
     i = j + 1;
   }
 }
+function spParsePlaybackCue(text) {
+  if (typeof window !== 'undefined' && typeof window.sfParsePlaybackDirection === 'function') {
+    return window.sfParsePlaybackDirection(text);
+  }
+  const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  const out = {};
+  const ord = (tok) => {
+    const k = tok.toLowerCase();
+    const map = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 };
+    if (map[k]) return map[k];
+    const m = k.match(/^(\d{1,2})(?:st|nd|rd|th)$/);
+    const n = m ? Number(m[1]) : 0;
+    return n >= 1 && n <= 12 ? n : 0;
+  };
+  const repM = s.match(/(?:^|[^\w])(?:(?:repeat|play|sing)\s+)?(\d{1,2})\s*(?:x|×|times)(?=$|[^\w])/i);
+  if (repM) {
+    const n = Number(repM[1]);
+    if (n >= 2 && n <= 12) out.repeatTimes = n;
+  }
+  const oPat = '(?:1st|first|2nd|second|3rd|third|4th|fourth|5th|fifth|6th|sixth|\\d{1,2}(?:st|nd|rd|th))';
+  let m;
+  if (/\btacet\s+(?:1st|first)\s*(?:&|and|,)\s*(?:2nd|second)(?:\s+times?)?(?=$|[^\w])/i.test(s)) {
+    out.fromPass = 3;
+  } else if (/\btacet\s+(?:1st|first)(?:\s+time)?(?=$|[^\w])/i.test(s)) {
+    out.fromPass = 2;
+  } else if ((m = s.match(new RegExp(`(?:^|[^\\w])(?:from\\s+)?(${oPat})\\s+time\\s*(?:\\+|on\\b|onwards?\\b)`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\bfrom\\s+(${oPat})(?:\\s+time)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\b(${oPat})\\s+time\\s*[:,-]?\\s*all(?:\\s+voices)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(new RegExp(`\\ball(?:\\s+voices)?\\s+(?:on\\s+(?:the\\s+)?)?(${oPat})(?:\\s+time)?\\b`, 'i'))) && ord(m[1]) >= 2) {
+    out.fromPass = ord(m[1]);
+  } else if ((m = s.match(/(?:^|[^\w])(?:(?:play|sing)\s+)?(?:on\s+(?:pass(?:es)?\s+)?|pass(?:es)?\s+)(\d{1,2}(?:\s*(?:,|&|and)\s*\d{1,2})+)(?=$|[^\w])/i))) {
+    const nums = [...new Set(m[1].split(/\s*(?:,|&|and)\s*/i).map(Number).filter(n => n >= 1 && n <= 12))].sort((a, b) => a - b);
+    if (nums.length) out.passes = nums;
+  } else if (/\b(?:time|times|pass|passes|play|sing)\b/i.test(s) && (m = s.match(new RegExp(`\\b(${oPat}(?:\\s*(?:,|&|and)\\s*${oPat})+)\\b`, 'i')))) {
+    const nums = [...new Set(m[1].split(/\s*(?:,|&|and)\s*/i).map(ord).filter(n => n >= 1 && n <= 12))].sort((a, b) => a - b);
+    if (nums.length >= 2) out.passes = nums;
+  } else if ((m = s.match(new RegExp(`\\b(${oPat})\\s+time\\s+only\\b`, 'i'))) && ord(m[1]) >= 1) {
+    out.passes = [ord(m[1])];
+  } else if (/\bon\s+(?:the\s+)?repeat\b/i.test(s)) {
+    out.passes = [2];
+  } else if (/\b(?:all\s+voices|both\s+times|every\s+time|all\s+times|tutti)\b/i.test(s)) {
+    out.resetPasses = true;
+  }
+  return Object.keys(out).length ? out : null;
+}
+function spBuildPassRules(measures, partPassCues) {
+  const nM = measures.length, spans = [];
+  let start = 0;
+  for (let i = 0; i < nM; i++) {
+    const m = measures[i];
+    if (m.repFwd) start = i;
+    if (m.repBack >= 2) { spans.push([start, i]); start = i + 1; }
+    else if (m.ending && !(measures[i + 1]?.ending) && spans.length && spans[spans.length - 1][1] >= start - 1) start = i + 1;
+  }
+  return (partPassCues || []).map(cues => {
+    const eff = new Array(nM).fill(null);
+    if (!cues) return eff;
+    for (const [s, e] of spans) {
+      let active = null;
+      for (let mi = s; mi <= e; mi++) {
+        const cue = cues[mi];
+        if (cue) active = cue.resetPasses ? null : (cue.passes ? { passes: cue.passes.slice() } : { fromPass: cue.fromPass });
+        eff[mi] = active;
+      }
+    }
+    return eff;
+  });
+}
 // Written measures -> the order they're played: back to the start at a repeat sign (:||, or the
 // last forward repeat ||:), skipping endings that aren't for this time through (1st / 2nd endings).
-function spUnroll(M) {
-  const order = []; let i = 0, start = 0, pass = 1, guard = 0; const done = new Set();
+function spUnrollPasses(M) {
+  const out = []; let i = 0, start = 0, pass = 1, guard = 0; const done = new Set();
   while (i < M.length && guard++ < 20000) {
     const m = M[i];
     if (m.repFwd && i !== start) { start = i; pass = 1; }
     if (m.ending && !m.ending.includes(pass)) { i++; continue; }
-    order.push(i);
+    out.push({ w: i, pass });
     if (m.repBack && !done.has(i)) {
       if (pass < m.repBack) { pass++; i = start; continue; }
       done.add(i); start = i + 1; pass = 1;
     } else if (m.ending && !(M[i + 1]?.ending)) { start = i + 1; pass = 1; }   // last ending finished
     i++;
   }
-  return order;
+  return out;
 }
+function spUnroll(M) { return spUnrollPasses(M).map(x => x.w); }
 function spPerformance(sc) {
-  const M = sc.measures, order = spUnroll(M);
+  const M = sc.measures, order = spUnrollPasses(M), passRules = sc.passRules || [];
   const byM = M.map(() => []); for (const e of sc.events) (byM[e.m] ||= []).push(e);
   const perf = [], pevents = [], pbeats = [], ptempos = []; let q = 0;
-  order.forEach((w, k) => {
+  order.forEach(({ w, pass }, k) => {
     const m = M[w], off = q - m.start;
-    perf.push({ w, start: q, len: m.len });
-    for (const e of byM[w] || []) pevents.push({ ...e, q: e.q + off, pm: k });
+    perf.push({ w, start: q, len: m.len, pass });
+    for (const e of byM[w] || []) {
+      const rule = passRules[e.part]?.[w];
+      if (rule && (rule.passes ? !rule.passes.includes(pass) : (rule.fromPass ? pass < rule.fromPass : false))) continue;
+      pevents.push({ ...e, q: e.q + off, pm: k });
+    }
     for (const b of sc.beats) if (b.q >= m.start - 1e-9 && b.q < m.start + m.len - 1e-9) pbeats.push({ ...b, q: b.q + off });
     for (const t of sc.tempos) if (t.q >= m.start - 1e-9 && t.q < m.start + m.len - 1e-9) ptempos.push({ ...t, q: t.q + off });
     q += m.len;
   });
   if (!ptempos.length || ptempos[0].q > 0) ptempos.unshift({ q: 0, bpm: sc.tempos[0]?.bpm || 100 });
-  Object.assign(sc, { perf, pevents, pbeats, ptempos, ptotal: q, hasRepeats: order.length !== M.length || order.some((w, k) => w !== k) });
+  Object.assign(sc, { perf, pevents, pbeats, ptempos, ptotal: q, hasRepeats: order.length !== M.length || order.some(({ w }, k) => w !== k) });
 }
 // Count-in click schedule for normal and pickup (anacrusis) starting measures.
 // 1-bar count-in plays shortened lead-in clicks when >= 2 silent beats exist, or auto-prepends 1 full bar first;

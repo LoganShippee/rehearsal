@@ -3863,6 +3863,173 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     gateShift.getMeasureState(1) === null);
 }
 
+// =========================================================================
+// Step 2: Choir playback text, repeat counts (2×..6×), per-pass voice rules
+// =========================================================================
+{
+  check('Step 2 global exported: sfParsePlaybackDirection', typeof sfParsePlaybackDirection === 'function');
+  check('Step 2 global exported: sfSetMeasureRepeat', typeof sfSetMeasureRepeat === 'function');
+  check('Step 2 global exported: sfSetPartPassRule', typeof sfSetPartPassRule === 'function');
+  check('Step 2 global exported: sfGetPartPassRuleAt', typeof sfGetPartPassRuleAt === 'function');
+  check('Step 2 global exported: sfUnrollPasses', typeof sfUnrollPasses === 'function');
+
+  // Parser checks
+  check('parse "repeat 4 times"', sfParsePlaybackDirection('repeat 4 times')?.repeatTimes === 4);
+  check('parse "play 4x"', sfParsePlaybackDirection('play 4x')?.repeatTimes === 4);
+  check('parse "sing 3 times"', sfParsePlaybackDirection('sing 3 times')?.repeatTimes === 3);
+  check('parse "(4x)"', sfParsePlaybackDirection('(4x)')?.repeatTimes === 4);
+  check('parse "5×"', sfParsePlaybackDirection('5×')?.repeatTimes === 5);
+  check('parse "2nd time only"', JSON.stringify(sfParsePlaybackDirection('2nd time only')) === JSON.stringify({ passes: [2] }));
+  check('parse "1st time only"', JSON.stringify(sfParsePlaybackDirection('1st time only')) === JSON.stringify({ passes: [1] }));
+  check('parse "on repeat"', JSON.stringify(sfParsePlaybackDirection('on repeat')) === JSON.stringify({ passes: [2] }));
+  check('parse "tacet 1st time"', JSON.stringify(sfParsePlaybackDirection('tacet 1st time')) === JSON.stringify({ fromPass: 2 }));
+  check('parse "tacet 1st & 2nd"', JSON.stringify(sfParsePlaybackDirection('tacet 1st & 2nd')) === JSON.stringify({ fromPass: 3 }));
+  check('parse "2nd time: all voices"', JSON.stringify(sfParsePlaybackDirection('2nd time: all voices')) === JSON.stringify({ fromPass: 2 }));
+  check('parse "all voices 2nd time"', JSON.stringify(sfParsePlaybackDirection('all voices 2nd time')) === JSON.stringify({ fromPass: 2 }));
+  check('parse "all voices on 2nd"', JSON.stringify(sfParsePlaybackDirection('all voices on 2nd')) === JSON.stringify({ fromPass: 2 }));
+  check('parse "3rd time+"', JSON.stringify(sfParsePlaybackDirection('3rd time+')) === JSON.stringify({ fromPass: 3 }));
+  check('parse "play on 2, 4"', JSON.stringify(sfParsePlaybackDirection('play on 2, 4')) === JSON.stringify({ passes: [2, 4] }));
+  check('parse "2nd & 4th time"', JSON.stringify(sfParsePlaybackDirection('2nd & 4th time')) === JSON.stringify({ passes: [2, 4] }));
+  check('parse "passes 2, 3"', JSON.stringify(sfParsePlaybackDirection('passes 2, 3')) === JSON.stringify({ passes: [2, 3] }));
+  check('parse "all voices"', JSON.stringify(sfParsePlaybackDirection('all voices')) === JSON.stringify({ resetPasses: true }));
+  check('parse "both times"', JSON.stringify(sfParsePlaybackDirection('both times')) === JSON.stringify({ resetPasses: true }));
+  check('parse "every time"', JSON.stringify(sfParsePlaybackDirection('every time')) === JSON.stringify({ resetPasses: true }));
+  check('parse "tutti"', JSON.stringify(sfParsePlaybackDirection('tutti')) === JSON.stringify({ resetPasses: true }));
+  check('parse non-cue "cresc." -> null', sfParsePlaybackDirection('cresc.') === null);
+  check('parse blank -> null', sfParsePlaybackDirection('   ') === null);
+  check('parse "1st, 3rd" without time/pass/play -> null', sfParsePlaybackDirection('1st, 3rd') === null);
+  check('parse "1st, 3rd time"', JSON.stringify(sfParsePlaybackDirection('1st, 3rd time')) === JSON.stringify({ passes: [1, 3] }));
+
+  // Build a 3-part choir vamp (Voice 1, Voice 2, Piano) with 2 bars
+  const vampXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Voice 1</part-name></score-part>
+    <score-part id="P2"><part-name>Voice 2</part-name></score-part>
+    <score-part id="P3"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction placement="above"><direction-type><words>cresc.</words></direction-type></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P3">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+  const vamp = sfParseMusicXml(vampXml);
+  const rRep = sfSetMeasureRepeat(vamp, 0, { fwd: true, back: 4 });
+  check('sfSetMeasureRepeat returns ok fwd=true back=4', rRep.ok && rRep.fwd === true && rRep.back === 4);
+  check('sfSetMeasureRepeat syncs repeats across all parts',
+    vamp.parts.every(p => p.measures[0].repeats.fwd === true && p.measures[0].repeats.back === 4));
+  check('sfSetMeasureRepeat adds Play 4× direction on part 0',
+    vamp.parts[0].measures[0].entries.some(e => e.tag === 'direction' && sfGetDirectionText(e) === 'Play 4×'));
+
+  // Round-trip through MusicXML export -> parse
+  const repXml = sfExportMusicXml(vamp);
+  const repParsed = sfParseMusicXml(repXml);
+  check('repeat 4× round-trips through sfExportMusicXml -> sfParseMusicXml',
+    repParsed.parts[0].measures[0].repeats.fwd === true &&
+    repParsed.parts[0].measures[0].repeats.back === 4);
+  const repSc = sfModelToPlaybackScore(repParsed);
+  check('round-tripped repeat 4× unrolls to 4 passes + bar 2 (5 perf bars)',
+    repSc.perf.length === 5 &&
+    repSc.perf.slice(0, 4).every((p, idx) => p.w === 0 && p.pass === idx + 1) &&
+    repSc.perf[4].w === 1 && repSc.perf[4].pass === 1);
+
+  // Per-pass voice rules on a 4× choir vamp: Piano all 4, Voice 1 2nd time+, Voice 2 3rd time+
+  sfSetPartPassRule(vamp, 0, 0, { fromPass: 2 });
+  sfSetPartPassRule(vamp, 1, 0, { fromPass: 3 });
+  check('sfGetPartPassRuleAt returns Voice 1 fromPass=2', sfGetPartPassRuleAt(vamp, 0, 0)?.fromPass === 2);
+  check('sfGetPartPassRuleAt returns Voice 2 fromPass=3', sfGetPartPassRuleAt(vamp, 1, 0)?.fromPass === 3);
+  check('sfGetPartPassRuleAt returns Piano null', sfGetPartPassRuleAt(vamp, 2, 0) === null);
+
+  // notes-only filtering strips "cresc." but preserves "Play 4×", "2nd time+", "3rd time+"
+  const filtRes = sfFilterScoreByMode(vamp, 'notes-only');
+  check('sfFilterScoreByMode(notes-only) strips cresc. (1 direction)', filtRes.removedDirections === 1);
+  check('sfFilterScoreByMode(notes-only) preserves Play 4× and voice-entry rules',
+    vamp.parts[0].measures[0].entries.some(e => e.tag === 'direction' && sfGetDirectionText(e) === 'Play 4×') &&
+    sfGetPartPassRuleAt(vamp, 0, 0)?.fromPass === 2 &&
+    sfGetPartPassRuleAt(vamp, 1, 0)?.fromPass === 3);
+
+  const vampSc = sfModelToPlaybackScore(vamp);
+  const partsByPm = (pm) => vampSc.pevents.filter(ev => ev.pm === pm).map(ev => ev.part).sort().join(',');
+  check('4× vamp pass 1: Piano only (part 2)', partsByPm(0) === '2');
+  check('4× vamp pass 2: Voice 1 + Piano (parts 0,2)', partsByPm(1) === '0,2');
+  check('4× vamp pass 3: Voice 1 + Voice 2 + Piano (parts 0,1,2)', partsByPm(2) === '0,1,2');
+  check('4× vamp pass 4: Voice 1 + Voice 2 + Piano (parts 0,1,2)', partsByPm(3) === '0,1,2');
+  check('4× vamp bar 2 (outside repeat): all 3 parts play', partsByPm(4) === '0,1,2');
+
+  // Verify web/score.js syntax and parity of extracted playback helpers
+  const scoreSrc = tryRead('web/score.js');
+  check('web/score.js exists', scoreSrc !== null);
+  if (scoreSrc !== null) {
+    try {
+      new Function(scoreSrc);
+      check('syntax ok: web/score.js', true);
+    } catch (e) {
+      check('syntax ok: web/score.js', false, String(e));
+    }
+    const startIdx = scoreSrc.indexOf('function spParsePlaybackCue(text)');
+    const endIdx = scoreSrc.indexOf('// Count-in click schedule');
+    check('score.js contains spParsePlaybackCue..spPerformance block', startIdx > 0 && endIdx > startIdx);
+    if (startIdx > 0 && endIdx > startIdx) {
+      const fnBody = scoreSrc.slice(startIdx, endIdx) +
+        '\nreturn { spParsePlaybackCue, spBuildPassRules, spUnrollPasses, spUnroll, spPerformance };';
+      const spHelpers = new Function(fnBody)();
+      check('score.js spParsePlaybackCue matches "repeat 4 times"', spHelpers.spParsePlaybackCue('repeat 4 times')?.repeatTimes === 4);
+      check('score.js spParsePlaybackCue matches "tacet 1st & 2nd"', spHelpers.spParsePlaybackCue('tacet 1st & 2nd')?.fromPass === 3);
+      check('score.js spParsePlaybackCue matches "2nd time: all voices"', spHelpers.spParsePlaybackCue('2nd time: all voices')?.fromPass === 2);
+      check('score.js spParsePlaybackCue matches "play on 2, 4"', JSON.stringify(spHelpers.spParsePlaybackCue('play on 2, 4')) === JSON.stringify({ passes: [2, 4] }));
+      check('score.js spParsePlaybackCue matches "cresc." -> null', spHelpers.spParsePlaybackCue('cresc.') === null);
+
+      const spSc = {
+        measures: [
+          { start: 0, len: 4, repFwd: true, repBack: 4, ending: null },
+          { start: 4, len: 4, repFwd: false, repBack: 0, ending: null }
+        ],
+        events: [
+          { part: 0, midi: 72, q: 0, dur: 4, m: 0 },
+          { part: 1, midi: 64, q: 0, dur: 4, m: 0 },
+          { part: 2, midi: 60, q: 0, dur: 4, m: 0 },
+          { part: 0, midi: 74, q: 4, dur: 4, m: 1 },
+          { part: 1, midi: 65, q: 4, dur: 4, m: 1 },
+          { part: 2, midi: 55, q: 4, dur: 4, m: 1 }
+        ],
+        beats: [],
+        tempos: [{ q: 0, bpm: 100 }]
+      };
+      spSc.passRules = spHelpers.spBuildPassRules(spSc.measures, [[{ fromPass: 2 }], [{ fromPass: 3 }], []]);
+      spHelpers.spPerformance(spSc);
+      const spPartsByPm = (pm) => spSc.pevents.filter(ev => ev.pm === pm).map(ev => ev.part).sort().join(',');
+      check('score.js parity: perf length == 5 with pass numbers', spSc.perf.length === 5 && spSc.perf[3].pass === 4);
+      check('score.js parity: pass 1 -> Piano only', spPartsByPm(0) === '2');
+      check('score.js parity: pass 2 -> Voice 1 + Piano', spPartsByPm(1) === '0,2');
+      check('score.js parity: pass 3 -> all 3', spPartsByPm(2) === '0,1,2');
+      check('score.js parity: pass 4 -> all 3', spPartsByPm(3) === '0,1,2');
+      check('score.js parity: bar 2 -> all 3', spPartsByPm(4) === '0,1,2');
+    }
+  }
+}
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

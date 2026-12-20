@@ -2872,6 +2872,114 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertAlmostEqual(boxes[1]["x"], 0.475, places=4)
         self.assertAlmostEqual(boxes[1]["w"], 0.05, places=4)
 
+    # 24. Instant job cancellation kills subprocess and frees worker queue
+    def test_24_cancel_running_job_frees_worker(self) -> None:
+        marker_path = os.path.join(self.tmpdir.name, "slow_started.flag")
+        engine_script = os.path.join(self.tmpdir.name, "fake_cancel_engine.py")
+        page_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>'
+            '<part id="P1"><measure number="1">'
+            '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+            '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>'
+            '</measure></part></score-partwise>'
+        )
+        with open(engine_script, "w", encoding="utf-8") as fp:
+            fp.write(
+                "import json, os, sys, time\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                "inp = sys.argv[-1]\n"
+                "with open(inp, 'rb') as rf:\n"
+                "    data = rf.read()\n"
+                "if b'SLOW_JOB' in data:\n"
+                f"    with open({marker_path!r}, 'w', encoding='utf-8') as mf:\n"
+                "        mf.write('started')\n"
+                "    end = time.monotonic() + 20.0\n"
+                "    while time.monotonic() < end:\n"
+                "        print('REHEARSAL_PROGRESS ' + json.dumps({'pct': 25, 'stage': 'running_omr', 'detail': 'Reading slow page…', 'page': 1, 'totalPages': 1}), flush=True)\n"
+                "        time.sleep(0.2)\n"
+                "os.makedirs(out, exist_ok=True)\n"
+                f"with open(os.path.join(out, 'input.musicxml'), 'w', encoding='utf-8') as wf:\n"
+                f"    wf.write({page_xml!r})\n"
+            )
+
+        data_dir = os.path.join(self.tmpdir.name, "data_cancel_job")
+        cfg = omr_server.OMRConfig(
+            host="127.0.0.1",
+            port=0,
+            data_dir=data_dir,
+            engine_cmd=[sys.executable, engine_script],
+            job_timeout=30.0,
+            workers=1,
+            preprocess=False,
+        )
+        if self._use_tcp:
+            srv = omr_server.create_server(cfg)
+            self._register_server(srv)
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+        else:
+            service = omr_server.OMRService(cfg)
+            stub = _InProcServerStub(service)
+            base = f"inproc://omr-{id(stub)}"
+            _INPROC_TARGETS[base] = (omr_server.OMRRequestHandler, stub)
+            self._inproc_keys.append(base)
+
+        # Unknown job ID returns 404
+        st_missing, _h_m, resp_missing = http_json(
+            base, "POST", "/api/scan/jobs/deadbeef00/cancel", {}
+        )
+        self.assertEqual(st_missing, 404)
+        self.assertFalse(resp_missing["ok"])
+        self.assertEqual(resp_missing["errorCode"], "NOT_FOUND")
+
+        # Submit slow job 1 and wait until its subprocess is running
+        body1, ctype1 = build_multipart(
+            {"scanMode": "notes-only"},
+            ("file", "slow.png", "image/png", b"\x89PNG\r\n\x1a\nSLOW_JOB_1"),
+        )
+        st1, _h1, created1 = http_post_raw_json(
+            base, "/api/scan/jobs", body1, {"Content-Type": ctype1}
+        )
+        self.assertEqual(st1, 202)
+        job1_id = created1["jobId"]
+
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not os.path.isfile(marker_path):
+            time.sleep(0.05)
+        self.assertTrue(os.path.isfile(marker_path), "slow job subprocess did not start in time")
+
+        # Cancel job 1
+        st_cancel, hdrs_cancel, resp_cancel = http_json(
+            base, "POST", f"/api/scan/jobs/{job1_id}/cancel", {}
+        )
+        self.assertEqual(st_cancel, 200)
+        self.assertEqual(hdrs_cancel.get("Access-Control-Allow-Origin"), "*")
+        self.assertTrue(resp_cancel["ok"])
+        self.assertEqual(resp_cancel["status"], "cancelled")
+
+        # Submit fast job 2 immediately on the 1-worker queue
+        t0 = time.monotonic()
+        body2, ctype2 = build_multipart(
+            {"scanMode": "notes-only"},
+            ("file", "fast.png", "image/png", b"\x89PNG\r\n\x1a\nFAST_JOB_2"),
+        )
+        st2, _h2, created2 = http_post_raw_json(
+            base, "/api/scan/jobs", body2, {"Content-Type": ctype2}
+        )
+        self.assertEqual(st2, 202)
+        job2_id = created2["jobId"]
+
+        job2 = self._poll_job(base, job2_id, timeout=5.0)
+        elapsed = time.monotonic() - t0
+        self.assertEqual(job2["status"], "completed")
+        self.assertLess(elapsed, 5.0, "worker was not freed promptly after cancel")
+
+        # Confirm job 1 stayed cancelled (never flipped to failed or completed)
+        st_j1, _hj1, job1 = http_json(base, "GET", f"/api/scan/jobs/{job1_id}")
+        self.assertEqual(st_j1, 200)
+        self.assertEqual(job1["status"], "cancelled")
+
 
 def main() -> int:
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRServiceTestSuite)

@@ -393,13 +393,45 @@ def main():
                 try:
                     p_dir = Path(partial_dir)
                     p_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path, p_dir / f"page_{p_cur}.musicxml")
+                    partial_xml_path = p_dir / f"page_{p_cur}.musicxml"
+                    shutil.copyfile(path, partial_xml_path)
                     img_path = Path(image)
                     if img_path.is_file():
                         shutil.copyfile(img_path, p_dir / f"page_{p_cur}.png")
-                    summary = summarize_page_xml(path)
+                    page_cues = []
+                    vision_bin = os.environ.get("OMR_VISION_BIN")
+                    if lyrics and vision_bin:
+                        if not img_path.with_suffix(".ocr.json").exists():
+                            try:
+                                subprocess.run(
+                                    [vision_bin, str(img_path)],
+                                    check=True,
+                                    timeout=30,
+                                )
+                            except (OSError, subprocess.SubprocessError) as error:
+                                print(
+                                    f"Apple Vision could not read page {p_cur}: {error}",
+                                    file=sys.stderr,
+                                )
+                        try:
+                            page_parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+                            page_for_lyrics = ET.parse(partial_xml_path, page_parser)
+                            page_cues = (
+                                add_lyrics(
+                                    partial_xml_path,
+                                    [(img_path, page_for_lyrics)],
+                                    hints=hints,
+                                )
+                                or []
+                            )
+                        except (OSError, ET.ParseError, ValueError) as error:
+                            print(
+                                f"Per-page lyrics failed for page {p_cur}: {error}",
+                                file=sys.stderr,
+                            )
+                    summary = summarize_page_xml(partial_xml_path)
                     staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
-                    measure_boxes = extract_page_measure_boxes(path, img_path, staff_boxes)
+                    measure_boxes = extract_page_measure_boxes(partial_xml_path, img_path, staff_boxes)
                     payload = {
                         "page": p_cur,
                         "totalPages": p_tot,
@@ -408,6 +440,7 @@ def main():
                         "parts": summary["parts"],
                         "staffBoxes": staff_boxes,
                         "measureBoxes": measure_boxes,
+                        "spokenCues": page_cues,
                     }
                     (p_dir / f"page_{p_cur}.meta.json").write_text(
                         json.dumps(payload), encoding="utf-8"
@@ -462,14 +495,21 @@ def main():
                 "page": state["total_pages"],
                 "totalPages": state["total_pages"],
             })
-            try:
-                subprocess.run(
-                    [os.environ["OMR_VISION_BIN"], *(str(image) for image, _ in located_pages)],
-                    check=True,
-                    timeout=20 + 20 * len(located_pages),
-                )
-            except (OSError, subprocess.SubprocessError) as error:
-                print(f"Apple Vision could not read all pages: {error}", file=sys.stderr)
+            missing_ocr = [
+                str(image)
+                for image, _ in located_pages
+                if not image.with_suffix(".ocr.json").exists()
+            ]
+            vision_bin = os.environ.get("OMR_VISION_BIN")
+            if missing_ocr and vision_bin:
+                try:
+                    subprocess.run(
+                        [vision_bin, *missing_ocr],
+                        check=True,
+                        timeout=20 + 20 * len(missing_ocr),
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Apple Vision could not read all pages: {error}", file=sys.stderr)
             spoken_cues = add_lyrics(
                 score,
                 located_pages,
