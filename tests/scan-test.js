@@ -4571,6 +4571,61 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     pnoS1.every(n => n.spoken) && pnoS2.every(n => !n.spoken));
 }
 
+// ---------- Whole-measure rest normalization & meter-change resizing
+{
+  const wrapMrXml = (body) => `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Voice 1</part-name></score-part></part-list>
+  <part id="P1">${body}</part>
+</score-partwise>`;
+  const mrXml = wrapMrXml(`
+      <measure number="1">
+        <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><rest/><duration>12</duration><voice>1</voice><type>half</type><dot/><staff>1</staff></note>
+      </measure>
+      <measure number="2">
+        <note><rest/><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      </measure>`);
+  const mrModel = sfParseMusicXml(mrXml);
+  const mrM1Rest = mrModel.parts[0].measures[0].entries.find(e => e.kind === 'rest');
+  const mrM2Rest = mrModel.parts[0].measures[1].entries.find(e => e.kind === 'rest');
+  const mrFlags = sfAnalyzeFlags(mrModel);
+  const m1DurFlags = mrFlags.measures[0].findings.filter(f => f.rule === 'duration_mismatch');
+  const m2DurFlags = mrFlags.measures[1].findings.filter(f => f.rule === 'duration_mismatch');
+  check('sfAutoFixOverfullMeasureRests normalizes lone 3.0q rest in 2/4 and logs autoRepairs',
+    mrModel.autoFixedMeasureRests === 1 &&
+    mrM1Rest.measureRest === true &&
+    mrM1Rest.type === 'whole' &&
+    mrM1Rest.dots === 0 &&
+    approx(mrM1Rest.durationQ, 2.0) &&
+    m1DurFlags.length === 0 &&
+    Array.isArray(mrModel.autoRepairs) &&
+    mrModel.autoRepairs.some(r => r.kind === 'measure_rest' && String(r.measureNumber) === '1'));
+  check('sfAutoFixOverfullMeasureRests leaves short lone 1.0q rest in 2/4 untouched and flagged',
+    mrM2Rest.measureRest === false &&
+    mrM2Rest.type === 'quarter' &&
+    approx(mrM2Rest.durationQ, 1.0) &&
+    m2DurFlags.length > 0);
+
+  const mrMeterXml = wrapMrXml(`
+      <measure number="1">
+        <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><rest/><duration>12</duration><voice>1</voice><type>half</type><dot/><staff>1</staff></note>
+      </measure>
+      <measure number="2">
+        <note><rest measure="yes"/><duration>12</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      </measure>`);
+  const mrMeterModel = sfParseMusicXml(mrMeterXml);
+  sfSetMeasureTimeSig(mrMeterModel, 0, 2, 4);
+  const mmR1 = mrMeterModel.parts[0].measures[0].entries.find(e => e.kind === 'rest');
+  const mmR2 = mrMeterModel.parts[0].measures[1].entries.find(e => e.kind === 'rest');
+  const mmFlags = sfAnalyzeFlags(mrMeterModel);
+  check('sfSetMeasureTimeSig resizes lone 3.0q rest and <rest measure="yes"/> from 3/4 to 2/4',
+    mmR1.measureRest === true && approx(mmR1.durationQ, 2.0) && mmR1.dots === 0 &&
+    mmR2.measureRest === true && approx(mmR2.durationQ, 2.0) && mmR2.dots === 0 &&
+    mmFlags.measures.every(m => !m.findings.some(f => f.rule === 'duration_mismatch')));
+}
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

@@ -2648,11 +2648,14 @@
         selText = `Lyric · m. ${lyrFound.measureIndex + 1}${lt ? ' · ' + lt : ''}`;
       } else if (e) {
         const durName = DUR_LABELS[e.type] || e.type || '';
+        const durText = e.isRest && e.measureRest
+          ? 'Whole bar'
+          : (durName ? (e.dots ? 'Dotted ' + durName.toLowerCase() : durName) : '');
         selText = e.isRest
-          ? `m. ${noteFound.measureIndex + 1} · Rest${durName ? ' · ' + durName : ''}`
+          ? `m. ${noteFound.measureIndex + 1} · Rest${durText ? ' · ' + durText : ''}`
           : e.spoken
-            ? `m. ${noteFound.measureIndex + 1} · Spoken${durName ? ' · ' + durName : ''}`
-            : `m. ${noteFound.measureIndex + 1} · ${formatNotePitch(e)}${durName ? ' · ' + durName : ''}`;
+            ? `m. ${noteFound.measureIndex + 1} · Spoken${durText ? ' · ' + durText : ''}`
+            : `m. ${noteFound.measureIndex + 1} · ${formatNotePitch(e)}${durText ? ' · ' + durText : ''}`;
       } else if (d) {
         const txt = typeof sfGetDirectionText === 'function' ? sfGetDirectionText(d) : '';
         const kindLbl = d.markingKind === 'dynamic'

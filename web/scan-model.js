@@ -1096,6 +1096,7 @@ function sfParseMusicXml(xmlString, opts) {
   sfEnsureTupletNotations(model);
   sfStripOverflowForwards(model);
   sfAutoInferTimeSigChanges(model, hints);
+  sfAutoFixOverfullMeasureRests(model);
   return model;
 }
 
@@ -5456,10 +5457,14 @@ function sfPropagateTimeSigForward(part, startMi, beats, beatType) {
   for (let i = startMi; i < measures.length; i++) {
     const m = measures[i];
     if (i > startMi && m.hasTimeAttr) break;
+    const prevExpectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
     m.time = { beats, beatType, symbol: null };
     if (i === startMi) m.hasTimeAttr = true;
-    sfSyncMeasureBackups(m);
-    sfRecalcMeasureOnsets(m);
+    const normalized = sfNormalizeMeasureRestsInMeasure(m, { prevExpectedQ });
+    if (!normalized) {
+      sfSyncMeasureBackups(m);
+      sfRecalcMeasureOnsets(m);
+    }
   }
 }
 
@@ -5518,9 +5523,13 @@ function sfRemoveMeasureTimeSig(model, measureIndex) {
     for (let i = mi; i < measures.length; i++) {
       const m = measures[i];
       if (i > mi && m.hasTimeAttr) break;
+      const prevExpectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
       m.time = { beats: prev.beats, beatType: prev.beatType, symbol: null };
-      sfSyncMeasureBackups(m);
-      sfRecalcMeasureOnsets(m);
+      const normalized = sfNormalizeMeasureRestsInMeasure(m, { prevExpectedQ });
+      if (!normalized) {
+        sfSyncMeasureBackups(m);
+        sfRecalcMeasureOnsets(m);
+      }
     }
   }
   return true;
@@ -6041,6 +6050,102 @@ function sfApplyDotToAnchor(measure, anchorObj) {
       e.durationQ = e.durationQ * 1.5;
     }
   }
+}
+
+function sfNormalizeMeasureRestsInMeasure(m, opts) {
+  if (!m || !Array.isArray(m.entries)) return 0;
+  const expectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
+  const prevExpectedQ = opts && opts.prevExpectedQ > 0 ? opts.prevExpectedQ : 0;
+
+  const byStaff = {};
+  for (const e of m.entries) {
+    if (e.isGrace) continue;
+    if (e.kind !== 'note' && e.kind !== 'rest') continue;
+    const st = e.staff || 1;
+    (byStaff[st] || (byStaff[st] = [])).push(e);
+  }
+
+  let changed = 0;
+  for (const st of Object.keys(byStaff)) {
+    const list = byStaff[st];
+    if (list.length !== 1) continue;
+    const e = list[0];
+    if (e.kind !== 'rest' && !e.isRest) continue;
+
+    const durQ = e.durationQ || 0;
+    const staleMeasureRest = !!(e.measureRest && Math.abs(durQ - expectedQ) > 0.01);
+    const overfullLoneRest = !e.measureRest && durQ > expectedQ + 0.01;
+    const meterChangedRest = prevExpectedQ > 0 &&
+      Math.abs(durQ - prevExpectedQ) <= 0.01 &&
+      Math.abs(expectedQ - prevExpectedQ) > 0.01;
+
+    if (!staleMeasureRest && !overfullLoneRest && !meterChangedRest) continue;
+
+    const curDiv = m.divisions || 1;
+    let scale = 0;
+    for (const f of [1, 2, 3, 4]) {
+      const scaled = expectedQ * curDiv * f;
+      if (Math.abs(scaled - Math.round(scaled)) < 1e-9) {
+        scale = f;
+        break;
+      }
+    }
+    if (!scale) continue;
+    if (scale > 1) {
+      m.divisions = curDiv * scale;
+      for (const entry of m.entries) {
+        if (typeof entry.durationDivs === 'number' && isFinite(entry.durationDivs)) {
+          entry.durationDivs = Math.round(entry.durationDivs * scale);
+        }
+        if (entry.kind === 'backup' && typeof entry.targetDivs === 'number' && isFinite(entry.targetDivs)) {
+          entry.targetDivs = Math.round(entry.targetDivs * scale);
+        }
+      }
+    }
+
+    e.measureRest = true;
+    e.type = 'whole';
+    e.dots = 0;
+    e.timeModification = null;
+    sfSetEntryTupletNotation(e, null);
+    e.durationDivs = Math.round(expectedQ * (m.divisions || 1));
+    e.durationQ = e.durationDivs / (m.divisions || 1);
+    changed++;
+  }
+
+  if (changed > 0) {
+    sfRecalcMeasureOnsets(m);
+    sfSyncMeasureBackups(m);
+  }
+  return changed;
+}
+
+function sfAutoFixOverfullMeasureRests(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  model.autoRepairs = model.autoRepairs || [];
+  let totalFixed = 0;
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const part = model.parts[pi];
+    const measures = part.measures || [];
+    for (let mi = 0; mi < measures.length; mi++) {
+      const m = measures[mi];
+      if (!m || m.implicit || String(m.number) === '0') continue;
+      const fixed = sfNormalizeMeasureRestsInMeasure(m);
+      if (fixed > 0) {
+        totalFixed += fixed;
+        model.autoRepairs.push({
+          kind: 'measure_rest',
+          measureNumber: m.number || String(mi + 1),
+          partName: part.name || ('Part ' + (pi + 1)),
+          detail: 'Normalized whole-bar rest to match the time signature'
+        });
+      }
+    }
+  }
+
+  model.autoFixedMeasureRests = totalFixed;
+  return totalFixed;
 }
 
 function sfAutoFixMissingDots(model) {
@@ -8136,6 +8241,7 @@ function sfAppendPageToModel(liveModel, pageModel, hints) {
 }
 
 if (typeof window !== 'undefined') {
+  window.sfAutoFixOverfullMeasureRests = sfAutoFixOverfullMeasureRests;
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfEnsureTupletNotations = sfEnsureTupletNotations;
