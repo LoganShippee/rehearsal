@@ -2872,6 +2872,32 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertAlmostEqual(boxes[1]["x"], 0.475, places=4)
         self.assertAlmostEqual(boxes[1]["w"], 0.05, places=4)
 
+        # Out-of-range imgpos coordinates must clamp cleanly so x+w <= 1.0 and y+h <= 1.0
+        oob_xml_path = os.path.join(self.tmpdir.name, "page1_oob.musicxml")
+        oob_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>'
+            '<part id="P1">'
+            '<measure number="1">'
+            '<note><!-- imgpos: 1200, 2500 --><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>'
+            '</measure>'
+            '<measure number="2">'
+            '<note><!-- imgpos: 0, 0 --><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>'
+            '</measure>'
+            '</part>'
+            '</score-partwise>'
+        )
+        with open(oob_xml_path, "w", encoding="utf-8") as fp:
+            fp.write(oob_xml)
+        oob_boxes = homr_merge.extract_page_measure_boxes(oob_xml_path, png_path)
+        self.assertEqual(len(oob_boxes), 2)
+        for b in oob_boxes:
+            self.assertGreaterEqual(b["x"], 0.0)
+            self.assertGreaterEqual(b["y"], 0.0)
+            self.assertLessEqual(b["x"] + b["w"], 1.0)
+            self.assertLessEqual(b["y"] + b["h"], 1.0)
+
     # 24. Instant job cancellation kills subprocess and frees worker queue
     def test_24_cancel_running_job_frees_worker(self) -> None:
         marker_path = os.path.join(self.tmpdir.name, "slow_started.flag")

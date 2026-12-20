@@ -847,16 +847,19 @@ def extract_page_measure_boxes(xml_path, img_path, staff_boxes=None):
             y0 = max(0.0, y_min - 0.03)
             y1 = min(1.0, y_max + 0.03)
 
-        x0 = max(0.0, x_min - 0.025)
+        x0 = round(max(0.0, min(0.98, x_min - 0.025)), 4)
         x1 = min(1.0, x_max + 0.025)
+        y0 = round(max(0.0, min(0.98, y0)), 4)
+        w = round(min(1.0 - x0, max(0.02, x1 - x0)), 4)
+        h = round(min(1.0 - y0, max(0.02, y1 - y0)), 4)
 
         boxes.append({
             "measureIndex": mi,
             "measureNumber": str(mi + 1),
-            "x": round(x0, 4),
-            "y": round(y0, 4),
-            "w": round(max(0.02, x1 - x0), 4),
-            "h": round(max(0.02, y1 - y0), 4),
+            "x": x0,
+            "y": y0,
+            "w": w,
+            "h": h,
         })
     return boxes
 

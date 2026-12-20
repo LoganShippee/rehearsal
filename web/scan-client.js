@@ -359,7 +359,7 @@
       }
       consecutiveErrors = 0;
       if (typeof opts.onProgress === 'function') opts.onProgress(job, Date.now() - started);
-      if (job.status === 'completed' || job.status === 'failed') return job;
+      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') return job;
       if (Date.now() - started > timeoutMs) {
         return {
           ok: false,

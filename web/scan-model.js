@@ -6737,6 +6737,16 @@ function sfSyncMeasureBarlines(m) {
   return _sfUpdateRepeatBarlineEntries(m);
 }
 
+function _sfStripRepeatCountPhrase(text) {
+  return String(text == null ? '' : text)
+    .replace(/\(\s*(?:(?:repeat|play|sing)\s+)?\d{1,2}\s*(?:x|×|times)\s*\)/gi, ' ')
+    .replace(/(?:^|[^\w])(?:(?:repeat|play|sing)\s+)?\d{1,2}\s*(?:x|×|times)(?=$|[^\w])/gi, ' ')
+    .replace(/^[\s,;:–—/-]+|[\s,;:–—/-]+$/g, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function sfSetMeasureRepeat(model, measureIndex, opts) {
   if (!model || !Array.isArray(model.parts) || !model.parts.length) {
     return { ok: false, measureIndex, fwd: false, back: 0 };
@@ -6761,23 +6771,43 @@ function sfSetMeasureRepeat(model, measureIndex, opts) {
     _sfUpdateRepeatBarlineEntries(m);
   }
 
-  // Upsert or remove auto "Play N×" direction on part 0
-  if (!Array.isArray(m0.entries)) m0.entries = [];
-  const autoRe = /^play\s+\d+\s*[x×]$/i;
-  m0.entries = m0.entries.filter(e => !(e && e.kind === 'other' && e.tag === 'direction' && autoRe.test(sfGetDirectionText(e))));
-  if (nextBack > 2) {
-    const label = `Play ${nextBack}×`;
-    const attrIdx = m0.entries.findIndex(e => e && e.isAttributesSlot);
-    m0.entries.splice(attrIdx >= 0 ? attrIdx + 1 : 0, 0, {
-      id: sfNextEntryId(0, mi, m0),
-      kind: 'other',
-      partIndex: 0,
-      measureIndex: mi,
-      tag: 'direction',
-      rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(label)}</words></direction-type></direction>`,
-      tempoBpm: 0,
-      onsetQ: 0
-    });
+  // Upsert or remove conflicting repeat-count directions on part 0 when updating back
+  if (hasBack) {
+    if (!Array.isArray(m0.entries)) m0.entries = [];
+    const nextEntries = [];
+    for (const e of m0.entries) {
+      if (e && e.kind === 'other' && e.tag === 'direction') {
+        const txt = sfGetDirectionText(e);
+        const cue = sfParsePlaybackDirection(txt);
+        if (cue && cue.repeatTimes) {
+          if (cue.passes || cue.fromPass || cue.resetPasses) {
+            const stripped = _sfStripRepeatCountPhrase(txt);
+            if (stripped) {
+              nextEntries.push(Object.assign({}, e, {
+                rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(stripped)}</words></direction-type></direction>`
+              }));
+            }
+          }
+          continue;
+        }
+      }
+      nextEntries.push(e);
+    }
+    m0.entries = nextEntries;
+    if (nextBack > 2) {
+      const label = `Play ${nextBack}×`;
+      const attrIdx = m0.entries.findIndex(e => e && e.isAttributesSlot);
+      m0.entries.splice(attrIdx >= 0 ? attrIdx + 1 : 0, 0, {
+        id: sfNextEntryId(0, mi, m0),
+        kind: 'other',
+        partIndex: 0,
+        measureIndex: mi,
+        tag: 'direction',
+        rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(label)}</words></direction-type></direction>`,
+        tempoBpm: 0,
+        onsetQ: 0
+      });
+    }
   }
 
   return { ok: true, measureIndex: mi, fwd: nextFwd, back: nextBack };
@@ -6808,13 +6838,27 @@ function sfSetPartPassRule(model, partIndex, measureIndex, rule) {
   if (!m) return { ok: false, changed: false, rule: null, label: '' };
   if (!Array.isArray(m.entries)) m.entries = [];
 
-  const beforeLen = m.entries.length;
-  m.entries = m.entries.filter((e) => {
-    if (!e || e.kind !== 'other' || e.tag !== 'direction') return true;
+  let changed = false;
+  const keptEntries = [];
+  for (const e of m.entries) {
+    if (!e || e.kind !== 'other' || e.tag !== 'direction') {
+      keptEntries.push(e);
+      continue;
+    }
     const cue = sfParsePlaybackDirection(sfGetDirectionText(e));
-    return !(cue && (cue.passes || cue.fromPass || cue.resetPasses));
-  });
-  let changed = m.entries.length !== beforeLen;
+    if (cue && (cue.passes || cue.fromPass || cue.resetPasses)) {
+      changed = true;
+      if (cue.repeatTimes) {
+        const repLabel = `Play ${cue.repeatTimes}×`;
+        keptEntries.push(Object.assign({}, e, {
+          rawXml: `<direction placement="above"><direction-type><words>${sfXmlEscape(repLabel)}</words></direction-type></direction>`
+        }));
+      }
+      continue;
+    }
+    keptEntries.push(e);
+  }
+  m.entries = keptEntries;
 
   const isEmpty = !rule || rule === 'every' || (typeof rule === 'object' && rule.resetPasses === false && !rule.passes && !rule.fromPass);
   if (isEmpty) return { ok: true, changed, rule: null, label: '' };
@@ -7145,6 +7189,23 @@ function sfMergeMeasures(model, firstMeasureIndex) {
     _sfUpdateRepeatBarlineEntries(mA);
     sfRecalcMeasureOnsets(mA);
 
+    const next = measures[firstMeasureIndex + 2];
+    if (next) {
+      let transferred = false;
+      if ((mB.hasDivisionsAttr || divB !== divA) && !next.hasDivisionsAttr) {
+        // next already holds its inherited divisions (divB); marking hasDivisionsAttr
+        // ensures export emits <divisions> instead of inheriting mA's commonDiv.
+        next.hasDivisionsAttr = true;
+        transferred = true;
+      }
+      if (mB.hasKeyAttr && !next.hasKeyAttr) { next.hasKeyAttr = true; transferred = true; }
+      if (mB.hasTimeAttr && !next.hasTimeAttr) { next.hasTimeAttr = true; transferred = true; }
+      if (mB.hasClefAttr && !next.hasClefAttr) { next.hasClefAttr = true; transferred = true; }
+      if (mB.stavesAttr && !next.stavesAttr) { next.stavesAttr = mB.stavesAttr; transferred = true; }
+      if (mB.transposeAttr && !next.transposeAttr) { next.transposeAttr = Object.assign({}, mB.transposeAttr); transferred = true; }
+      if (transferred) _sfEnsureAttributesSlot(next, pi, firstMeasureIndex + 1);
+    }
+
     measures.splice(firstMeasureIndex + 1, 1);
     _sfRenumberMeasures(part);
   }
@@ -7190,7 +7251,7 @@ function sfDetectSplitMeasures(model) {
   while (mi + 1 < maxMeasures) {
     const refA = model.parts[0].measures && model.parts[0].measures[mi];
     const refB = model.parts[0].measures && model.parts[0].measures[mi + 1];
-    if (!refA || !refB || !refA.time || !refB.time) { mi++; continue; }
+    if (!refA || !refB || !refA.time || !refB.time || refA.implicit) { mi++; continue; }
     const beats = refA.time.beats;
     const beatType = refA.time.beatType;
     if (!beats || !beatType || refB.time.beats !== beats || refB.time.beatType !== beatType) {

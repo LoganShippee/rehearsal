@@ -4186,6 +4186,91 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     meterFeed.unsureItems.some(u => u.rule === 'time_sig_change' && /adds up to 3\/4 instead of 4\/4/.test(u.label)));
 }
 
+// Regression tests: attribute transfer on merge, implicit pickup split skip, repeat/pass cue interaction
+{
+  const wrapXml = (partName, body) =>
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<score-partwise version="4.0">` +
+    `<part-list><score-part id="P1"><part-name>${partName}</part-name></score-part></part-list>` +
+    `<part id="P1">${body}</part></score-partwise>`;
+
+  // 1. sfMergeMeasures transfers mB's mid-score divisions and key change onto mB+1
+  const attrMergeXml = wrapXml('Voice', `
+      <measure number="1">
+        <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><type>half</type><voice>1</voice></note>
+      </measure>
+      <measure number="2">
+        <attributes><divisions>2</divisions><key><fifths>2</fifths></key></attributes>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>half</type><voice>1</voice></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><type>whole</type><voice>1</voice></note>
+      </measure>`);
+  const attrModel = sfParseMusicXml(attrMergeXml);
+  const attrRes = sfMergeMeasures(attrModel, 0);
+  const nextM = attrModel.parts[0].measures[1];
+  check('sfMergeMeasures transfers mB divisions & key change to mB+1',
+    attrRes.ok &&
+    nextM.hasDivisionsAttr === true &&
+    nextM.divisions === 2 &&
+    nextM.hasKeyAttr === true &&
+    nextM.key.fifths === 2);
+
+  // 2. sfDetectSplitMeasures skips implicit: true pickup bar 0
+  const pickupXml = wrapXml('Voice', `
+      <measure number="0" implicit="yes">
+        <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><voice>1</voice></note>
+      </measure>
+      <measure number="1">
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><type>half</type><dot/><voice>1</voice></note>
+      </measure>`);
+  const pickupModel = sfParseMusicXml(pickupXml);
+  const pickupSplits = sfDetectSplitMeasures(pickupModel);
+  check('sfDetectSplitMeasures skips implicit pickup bar 0',
+    pickupModel.parts[0].measures[0].implicit === true &&
+    pickupSplits.length === 0);
+
+  // 3. sfSetMeasureRepeat(model, mi, { back: 2 }) strips conflicting "Repeat 4 times" direction
+  const repConflictXml = wrapXml('Soprano', `
+      <measure number="1">
+        <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <direction placement="above"><direction-type><words>Repeat 4 times</words></direction-type></direction>
+        <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><voice>1</voice></note>
+        <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+      </measure>`);
+  const repConflictModel = sfParseMusicXml(repConflictXml);
+  sfSetMeasureRepeat(repConflictModel, 0, { back: 2 });
+  const repConflictDirs = repConflictModel.parts[0].measures[0].entries
+    .filter(e => e.kind === 'other' && e.tag === 'direction')
+    .map(e => sfGetDirectionText(e));
+  const repConflictPlay = sfModelToPlaybackScore(repConflictModel);
+  check('sfSetMeasureRepeat back=2 strips "Repeat 4 times" direction',
+    repConflictDirs.every(t => !sfParsePlaybackDirection(t)?.repeatTimes) &&
+    repConflictPlay.measures[0].repBack === 2);
+
+  // 4. sfSetPartPassRule preserves repeatTimes on a combined direction "Repeat 4x, 2nd time only"
+  const comboXml = wrapXml('Soprano', `
+      <measure number="1">
+        <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <direction placement="above"><direction-type><words>Repeat 4x, 2nd time only</words></direction-type></direction>
+        <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><voice>1</voice></note>
+        <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
+      </measure>`);
+  const comboModel = sfParseMusicXml(comboXml);
+  sfSetPartPassRule(comboModel, 0, 0, { passes: [3] });
+  const comboDirs = comboModel.parts[0].measures[0].entries
+    .filter(e => e.kind === 'other' && e.tag === 'direction')
+    .map(e => sfGetDirectionText(e));
+  const comboCues = comboDirs.map(t => sfParsePlaybackDirection(t)).filter(Boolean);
+  check('sfSetPartPassRule preserves repeatTimes from combined direction',
+    comboCues.some(c => c.repeatTimes === 4) &&
+    comboCues.some(c => Array.isArray(c.passes) && c.passes.length === 1 && c.passes[0] === 3));
+}
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 
