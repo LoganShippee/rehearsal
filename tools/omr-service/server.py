@@ -1002,6 +1002,51 @@ def extract_pdf_spoken_cues(pdf_path: str) -> List[Dict[str, Any]]:
     return extract_pdf_text_metadata(pdf_path)["spokenCues"]
 
 
+def merge_spoken_cues(
+    base: Optional[List[Dict[str, Any]]], extra: Optional[List[Dict[str, Any]]]
+) -> List[Dict[str, Any]]:
+    """Sum spoken-cue counts from two sources (PDF text + engine OCR sidecar)."""
+    counts: Dict[str, int] = {}
+    for cues in (base or [], extra or []):
+        for cue in cues or []:
+            if not isinstance(cue, dict):
+                continue
+            word = str(cue.get("text") or "").strip().lower()
+            if not word:
+                continue
+            try:
+                count = int(cue.get("count") or 1)
+            except (TypeError, ValueError):
+                count = 1
+            counts[word] = counts.get(word, 0) + max(1, count)
+    return [
+        {"text": word, "count": count}
+        for word, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+
+def read_engine_spoken_cues(export_path: Optional[str]) -> List[Dict[str, Any]]:
+    """Read a wrapper engine's spoken-cue sidecar beside its MusicXML export.
+
+    homr_vision writes `<export-stem>.spoken-cues.json` (a list of
+    {text, count}) because HOMR never emits X-noteheads for spoken passages;
+    engines without a sidecar simply return no cues.
+    """
+    if not export_path:
+        return []
+    sidecar = os.path.splitext(export_path)[0] + ".spoken-cues.json"
+    try:
+        with open(sidecar, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, dict):
+        data = data.get("spokenCues") or []
+    if not isinstance(data, list):
+        return []
+    return merge_spoken_cues([], [c for c in data if isinstance(c, dict) and c.get("text")])
+
+
 def _friendly_step_detail(
     step_name: str, current_page: Optional[int], total_pages: Optional[int]
 ) -> str:
@@ -1791,8 +1836,16 @@ class OMRService:
             )
         return base
 
-    def _ensure_preprocess_bin(self) -> Optional[str]:
-        if not self.config.preprocess or self.config.preprocess_mode == "off":
+    def _ensure_preprocess_bin(self, for_text: bool = False) -> Optional[str]:
+        # for_text builds the PDFKit text helper even when image preprocessing
+        # is off (e.g. HOMR renders PDFs itself): embedded-text extraction for
+        # spoken-cue warnings must not depend on the image pipeline. A config
+        # with preprocess explicitly disabled while mode is auto (tests) still
+        # skips the build, so only the env-style mode=off case is bypassed.
+        if self.config.preprocess_mode == "off":
+            if not for_text:
+                return None
+        elif not self.config.preprocess:
             return None
         prep_bin = os.path.join(self.config.data_dir, "rehearsal-omr-prep")
         swift_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preprocess.swift")
@@ -2027,6 +2080,7 @@ class OMRService:
                 "rawBytes": raw_bytes,
                 "isMxl": is_mxl,
                 "seconds": elapsed,
+                "spokenCues": read_engine_spoken_cues(exp),
             }
         except Exception as exc:
             return {"variant": variant, "status": "failed", "error": str(exc), "seconds": elapsed}
@@ -2108,6 +2162,7 @@ class OMRService:
                     original_path=original_path,
                     prep_bin=prep_bin,
                     stage_detail="Scan complete (v300).",
+                    extra_spoken_cues=primary_result.get("spokenCues"),
                     alternate_runs_json=json.dumps(initial_alts),
                 )
 
@@ -2265,6 +2320,7 @@ class OMRService:
                 original_path=original_path,
                 prep_bin=prep_bin,
                 stage_detail=f"Scan complete ({primary_result['variant']}).",
+                extra_spoken_cues=primary_result.get("spokenCues"),
                 alternate_runs_json=json.dumps(initial_all_alts),
             )
 
@@ -2295,6 +2351,7 @@ class OMRService:
         original_path: str,
         prep_bin: Optional[str] = None,
         stage_detail: str = "Scan complete.",
+        extra_spoken_cues: Optional[List[Dict[str, Any]]] = None,
         **extra_fields: Any,
     ) -> None:
         jdir = self._job_dir(job_id)
@@ -2303,12 +2360,15 @@ class OMRService:
             f.write(raw_bytes)
 
         pdf_meta: Dict[str, Any] = {}
-        spoken_cues: List[Dict[str, Any]] = []
-        if is_pdf and enable_ocr:
+        # Spoken cues matter in notes-only mode too (they are rhythm markings),
+        # so PDF text is extracted for every PDF scan, not only lyric scans.
+        spoken_cues = merge_spoken_cues([], extra_spoken_cues)
+        if is_pdf:
             if prep_bin is None:
-                prep_bin = self._ensure_preprocess_bin()
+                prep_bin = self._ensure_preprocess_bin(for_text=True)
             pdf_meta = extract_pdf_text_metadata(original_path, prep_bin=prep_bin)
-            spoken_cues = pdf_meta.get("spokenCues", [])
+            spoken_cues = merge_spoken_cues(pdf_meta.get("spokenCues", []), spoken_cues)
+            pdf_meta["spokenCues"] = spoken_cues
 
         self._update_job(
             job_id,
@@ -2790,6 +2850,7 @@ class OMRService:
                 is_pdf=is_pdf,
                 enable_ocr=enable_ocr,
                 original_path=original_path,
+                extra_spoken_cues=read_engine_spoken_cues(export_file),
                 skipped_pages_json=json.dumps(skipped_pages),
                 warning=warning_msg,
             )

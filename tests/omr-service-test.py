@@ -108,6 +108,15 @@ if mode == "mxl":
         zf.writestr("META-INF/container.xml", container)
         zf.writestr("score.musicxml", xml_text)
     sys.exit(0)
+elif mode == "mxl_sidecar":
+    with open(xml_source, "r", encoding="utf-8") as f:
+        xml_text = f.read()
+    mxl_path = os.path.join(sub, stem + ".musicxml")
+    with open(mxl_path, "w", encoding="utf-8") as f:
+        f.write(xml_text)
+    with open(os.path.join(sub, stem + ".spoken-cues.json"), "w", encoding="utf-8") as f:
+        f.write('[{"text": "whisper", "count": 2}]')
+    sys.exit(0)
 elif mode == "empty_dir":
     sys.exit(0)
 elif mode == "empty_file":
@@ -1373,6 +1382,47 @@ class OMRServiceTestSuite(unittest.TestCase):
             [{"text": "spoken", "count": 2}, {"text": "shout", "count": 1}],
         )
 
+    # 8b. Engine spoken-cue sidecar (homr_vision) merges with PDF-text cues,
+    #     including for notes-only scans; merge helper sums counts by word.
+    def test_08b_engine_spoken_sidecar_merges_into_job(self) -> None:
+        self.assertEqual(
+            omr_server.merge_spoken_cues(
+                [{"text": "Spoken", "count": 1}, {"text": "whisper", "count": 1}],
+                [{"text": "whisper", "count": 2}],
+            ),
+            [{"text": "whisper", "count": 3}, {"text": "spoken", "count": 1}],
+        )
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, self.fake_cli_path],
+            job_timeout=10.0,
+            subdir="data_spoken_sidecar",
+            preprocess=False,
+        )
+        content_stream = b"BT /F1 12 Tf 72 700 Td (Spoken) Tj ET"
+        compressed = zlib.compress(content_stream)
+        pdf_bytes = (
+            b"%PDF-1.4\n1 0 obj << /Type /Font >> endobj\n"
+            b"2 0 obj << /Type /Pages /Count 1 >> endobj\n"
+            b"3 0 obj << /Type /Page /Contents 4 0 R >> endobj\n"
+            b"4 0 obj << /Filter /FlateDecode /Length "
+            + str(len(compressed)).encode("ascii")
+            + b" >>\nstream\n"
+            + compressed
+            + b"\nendstream\nendobj\n"
+        )
+        os.environ["FAKE_OMR_MODE"] = "mxl_sidecar"
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only"},
+            ("file", "choir.pdf", "application/pdf", pdf_bytes),
+        )
+        st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self.assertEqual(st, 202)
+        job = self._poll_job(base, created["jobId"], timeout=10.0)
+        self.assertEqual(job["status"], "completed")
+        expected = [{"text": "whisper", "count": 2}, {"text": "spoken", "count": 1}]
+        self.assertEqual(job["detectedSpokenCues"], expected)
+        self.assertEqual(job["pdfTextMeta"]["spokenCues"], expected)
+
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
         # 1) EngineAdapter abstraction
@@ -1554,8 +1604,9 @@ class OMRServiceTestSuite(unittest.TestCase):
             )
             self.assertEqual(st_c1, 200)
 
-            # 2) notes-only with exact same PDF bytes: must NOT hit notes-lyrics cache,
-            #    must NOT set TESSDATA_PREFIX, and must skip extract_pdf_text_metadata!
+            # 2) notes-only with exact same PDF bytes: must NOT hit notes-lyrics cache
+            #    and must NOT set TESSDATA_PREFIX. PDF text is still extracted:
+            #    spoken cues are rhythm markings, needed in notes-only too.
             body2, ctype2 = build_multipart(
                 {"scanMode": "notes-only"},
                 ("file", "choir.pdf", "application/pdf", pdf_bytes),
@@ -1567,8 +1618,9 @@ class OMRServiceTestSuite(unittest.TestCase):
             job2 = self._poll_job(base, created2["jobId"], timeout=10.0)
             self.assertEqual(job2["status"], "completed")
             self.assertEqual(job2["scanMode"], "notes-only")
-            self.assertEqual(job2["detectedSpokenCues"], [])
-            self.assertIsNone(job2["pdfTextMeta"])
+            self.assertEqual(job2["detectedSpokenCues"], [{"text": "spoken", "count": 1}])
+            self.assertIsNotNone(job2["pdfTextMeta"])
+            self.assertEqual(job2["pdfTextMeta"]["spokenCues"], [{"text": "spoken", "count": 1}])
 
             with open(tess_log, "r", encoding="utf-8") as f:
                 tess_lines = [ln.strip() for ln in f if ln.strip()]

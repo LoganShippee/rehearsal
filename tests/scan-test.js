@@ -2752,6 +2752,93 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 }
 
 // =========================================================================
+// 25b. Tuplet Auto-Repair (sfAutoFixTuplets): measure-fill-proven relabelling
+// =========================================================================
+{
+  const tupNote = (step, oct, dur, extra) =>
+    `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>eighth</type>${extra || ''}</note>`;
+  const tm32 = '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+  const tupXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>12</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef><staves>2</staves></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+    <!-- M6/8 treble: printed duplet pairs but scanned as triplet pair + plain pair; bass: 6 triplet eighths -->
+    <measure number="6">
+      <attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      ${tupNote('D', 4, 4, `${tm32}<staff>1</staff><beam number="1">begin</beam><notations><tuplet type="start"/></notations>`)}
+      <note><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type>${tm32}<staff>1</staff><notations><tuplet type="start"/></notations></note>
+      <forward><duration>4</duration></forward>
+      ${tupNote('D', 4, 4, `${tm32}<staff>1</staff><beam number="1">end</beam><notations><tuplet type="stop"/></notations>`)}
+      <note><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type>${tm32}<staff>1</staff><notations><tuplet type="stop"/></notations></note>
+      <forward><duration>4</duration></forward>
+      ${tupNote('F', 4, 6, '<staff>1</staff><beam number="1">begin</beam>')}
+      <note><chord/><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+      ${tupNote('F', 4, 6, '<staff>1</staff><beam number="1">end</beam>')}
+      <backup><duration>28</duration></backup>
+      ${[0, 1, 2, 3, 4, 5].map(i => `<note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><voice>5</voice><type>eighth</type>${tm32}<staff>2</staff>${i === 0 ? '<notations><tuplet type="start"/></notations>' : ''}${i === 5 ? '<notations><tuplet type="stop"/></notations>' : ''}</note>`).join('')}
+    </measure>
+    <!-- Correct triplet bar in 2/4: untouched -->
+    <measure number="7">
+      <attributes><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+      ${tupNote('E', 4, 4, tm32)}${tupNote('F', 4, 4, tm32)}${tupNote('G', 4, 4, tm32)}
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <!-- Plain eighths that overfill 2/4: the first three are really a triplet -->
+    <measure number="8">
+      ${tupNote('E', 4, 6, '')}${tupNote('F', 4, 6, '')}${tupNote('G', 4, 6, '')}
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <!-- Ambiguous short bar: three plain quarters in 4/4 - untouched -->
+    <measure number="9">
+      <attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const tupModel = sfParseMusicXml(tupXml);
+  const tms = tupModel.parts[0].measures;
+  const anchorsOf = (m, voice) => m.entries.filter(e => e.kind === 'note' && !e.isChord && String(e.voice || '1') === String(voice));
+
+  const treble = anchorsOf(tms[1], 1);
+  check('sfAutoFixTuplets turns scanned triplet pair + plain pair in 6/8 into two duplet pairs',
+    treble.length === 4 && treble.every(n => n.timeModification && n.timeModification.actualNotes === 2 &&
+      n.timeModification.normalNotes === 3 && approx(n.durationQ, 0.75, 1e-9)));
+  check('sfAutoFixTuplets sets duplet start/stop notations and clears chord tuplet duplicates',
+    treble[0].extraXml.includes('<tuplet type="start"/>') && treble[1].extraXml.includes('<tuplet type="stop"/>') &&
+    treble[2].extraXml.includes('<tuplet type="start"/>') &&
+    !tms[1].entries.filter(e => e.isChord)[0].extraXml.includes('<tuplet'));
+
+  const bass = anchorsOf(tms[1], 5);
+  check('sfAutoFixTuplets turns six scanned triplet eighths in 6/8 into plain eighths',
+    bass.length === 6 && bass.every(n => !n.timeModification && approx(n.durationQ, 0.5, 1e-9) &&
+      !n.extraXml.includes('<tuplet')));
+
+  const goodTrip = anchorsOf(tms[2], 1);
+  check('sfAutoFixTuplets leaves a correct triplet bar untouched',
+    goodTrip.slice(0, 3).every(n => n.timeModification && n.timeModification.actualNotes === 3 && approx(n.durationQ, 1 / 3, 1e-9)));
+
+  const overfull = anchorsOf(tms[3], 1);
+  check('sfAutoFixTuplets turns three plain eighths overfilling 2/4 into a triplet',
+    overfull.slice(0, 3).every(n => n.timeModification && n.timeModification.actualNotes === 3 &&
+      n.timeModification.normalNotes === 2 && approx(n.durationQ, 1 / 3, 1e-9)));
+
+  const ambiguous = anchorsOf(tms[4], 1);
+  check('sfAutoFixTuplets leaves an ambiguous short bar untouched and records autoRepairs',
+    ambiguous.every(n => !n.timeModification && approx(n.durationQ, 1, 1e-9)) &&
+    tupModel.autoFixedTuplets === 4 &&
+    tupModel.autoRepairs.some(r => r.kind === 'tuplet'));
+
+  check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
+    sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
+}
+
+// =========================================================================
 // 26. Dedupe Doubled Identical Chord Heads (sfDedupeChordNotes)
 // =========================================================================
 {

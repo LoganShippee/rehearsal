@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "omr-bench"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "omr-service"))
 
 import grade as omr_bench  # noqa: E402
-from homr_vision import add_lyrics, accompaniment_parts  # noqa: E402
+from homr_vision import add_lyrics, accompaniment_parts, spoken_cue_counts  # noqa: E402
 
 
 class HOMRLyricTestSuite(unittest.TestCase):
@@ -97,6 +97,20 @@ class HOMRLyricTestSuite(unittest.TestCase):
             score.remove(vocal)
             score.append(piano)
             self.assertEqual(accompaniment_parts(score), set())
+
+    def test_spoken_cue_counts_from_ocr_lines(self):
+        lines = [
+            {"text": "(spoken)", "tokens": []},
+            {"text": "mp spoken, then whisper it", "tokens": []},
+            {"text": "Sing on", "tokens": []},
+            {"text": "SPOKEN rhythms", "tokens": []},
+        ]
+        self.assertEqual(
+            spoken_cue_counts(lines),
+            [{"text": "spoken", "count": 3}, {"text": "whisper", "count": 1}],
+        )
+        self.assertEqual(spoken_cue_counts([]), [])
+        self.assertEqual(spoken_cue_counts(["clap twice"]), [{"text": "clap", "count": 1}])
 
 
 class OMRBenchTestSuite(unittest.TestCase):

@@ -1091,6 +1091,7 @@ function sfParseMusicXml(xmlString) {
   sfAlignPartSignatures(model);
   sfDedupeChordNotes(model);
   sfAutoFixMissingDots(model);
+  sfAutoFixTuplets(model);
   sfAutoInferTimeSigChanges(model);
   return model;
 }
@@ -5924,6 +5925,233 @@ function sfAutoFixMissingDots(model) {
   return totalFixed;
 }
 
+// ---------- Tuplet Auto-Repair (measure-fill driven) ----------
+// Scanners routinely swap duplet/triplet/plain groupings (a printed duplet
+// becomes a "triplet", a bare run of eighths is really duplet pairs). For each
+// voice whose bar does not add up, try relabelling each equal-note run as
+// plain, duplet pairs, or triplet triples, and accept a relabelling only when
+// the voice then fills the bar exactly. Nothing is guessed from one bar alone:
+// the time signature is the proof. Changes are logged in model.autoRepairs.
+
+function sfTupletPlainQ(entry) {
+  const base = SF_TYPE_TO_Q[entry.type];
+  if (!base) return null;
+  let q = base;
+  for (let d = 0; d < (entry.dots || 0); d++) q *= 1.5;
+  return q;
+}
+
+function sfSetEntryTupletNotation(entry, kind) {
+  let xml = (entry.extraXml || '').replace(/<tuplet\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g, '');
+  if (kind) {
+    const tag = `<tuplet type="${kind}"/>`;
+    if (/<\/notations>/.test(xml)) xml = xml.replace(/<\/notations>/, `${tag}</notations>`);
+    else xml += `<notations>${tag}</notations>`;
+  }
+  entry.extraXml = xml;
+}
+
+function sfAutoFixTuplets(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  model.autoRepairs = model.autoRepairs || [];
+  let totalFixed = 0;
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const part = model.parts[pi];
+    const measures = part.measures || [];
+    for (let mi = 0; mi < measures.length; mi++) {
+      const m = measures[mi];
+      if (!m || mi === 0 || m.implicit || String(m.number) === '0') continue;
+      const beats = (m.time && m.time.beats) || 4;
+      const bt = (m.time && m.time.beatType) || 4;
+      const expectedQ = beats * 4 / bt;
+
+      // Group anchors (non-chord notes/rests) per (staff, voice), keeping
+      // each anchor's chord notes attached.
+      const voiceGroups = {};
+      for (const e of m.entries || []) {
+        if (e.isGrace) continue;
+        if (e.kind !== 'note' && e.kind !== 'rest') continue;
+        const st = e.staff || 1;
+        const v = e.voice || '1';
+        const key = `${st}:${v}`;
+        const g = voiceGroups[key] || (voiceGroups[key] = { staff: st, voice: v, anchors: [] });
+        if (e.isChord) {
+          if (g.anchors.length) g.anchors[g.anchors.length - 1].chords.push(e);
+        } else {
+          g.anchors.push({ anchor: e, chords: [], plainQ: sfTupletPlainQ(e) });
+        }
+      }
+
+      let measureFixed = 0;
+      const convertedAnchors = new Set();
+      for (const gk of Object.keys(voiceGroups)) {
+        const g = voiceGroups[gk];
+        const anchors = g.anchors;
+        if (!anchors.length) continue;
+        if (anchors.length === 1 && (anchors[0].anchor.measureRest ||
+            (anchors[0].anchor.kind === 'rest' && anchors[0].anchor.type === 'whole'))) continue;
+        const sumQ = anchors.reduce((acc, x) => acc + (x.anchor.durationQ || 0), 0);
+        if (Math.abs(sumQ - expectedQ) < 0.001) continue;
+
+        // Segments: consecutive anchors sharing one time-modification and
+        // one written value (type+dots). Each segment may be relabelled as
+        // plain, duplet pairs, or triplet triples as a whole.
+        const tmKey = e => {
+          const tm = e.timeModification;
+          return tm ? `${tm.actualNotes}/${tm.normalNotes}` : '-';
+        };
+        const segments = [];
+        for (const x of anchors) {
+          const key = `${tmKey(x.anchor)}|${x.anchor.type || ''}|${x.anchor.dots || 0}`;
+          const last = segments[segments.length - 1];
+          if (last && last.key === key) last.items.push(x);
+          else segments.push({ key, items: [x] });
+        }
+        const DUPLET = { actualNotes: 2, normalNotes: 3 };
+        const TRIPLET = { actualNotes: 3, normalNotes: 2 };
+        for (const seg of segments) {
+          const n = seg.items.length;
+          const cur = seg.items.map(x => x.anchor.timeModification ? { ...x.anchor.timeModification } : null);
+          const opts = [];
+          const seen = new Set();
+          const addOpt = (assign, groups) => {
+            const sig = assign.map(t => t ? `${t.actualNotes}/${t.normalNotes}` : '-').join(',');
+            if (seen.has(sig)) return;
+            seen.add(sig);
+            opts.push({ assign, groups });
+          };
+          addOpt(cur, []);
+          if (seg.items.every(x => x.plainQ != null)) {
+            addOpt(seg.items.map(() => null), []);
+            if (n % 2 === 0) {
+              const groups = [];
+              for (let i = 0; i < n; i += 2) groups.push([i, i + 1]);
+              addOpt(seg.items.map(() => ({ ...DUPLET })), groups);
+            }
+            if (n % 3 === 0) {
+              const groups = [];
+              for (let i = 0; i < n; i += 3) groups.push([i, i + 2]);
+              addOpt(seg.items.map(() => ({ ...TRIPLET })), groups);
+            }
+          }
+          seg.options = opts;
+          seg.current = cur;
+        }
+
+        let combos = 1;
+        for (const seg of segments) combos *= seg.options.length;
+        if (combos > 4096) continue;
+
+        // Search for a relabelling that fills the bar exactly, preferring
+        // the fewest changed segments, then the fewest changed notes.
+        let best = null;
+        const choice = new Array(segments.length).fill(0);
+        const search = idx => {
+          if (idx === segments.length) {
+            let total = 0;
+            let changedSegs = 0;
+            let changedNotes = 0;
+            segments.forEach((seg, si) => {
+              const opt = seg.options[choice[si]];
+              if (choice[si] !== 0) changedSegs++;
+              seg.items.forEach((x, ai) => {
+                const tm = opt.assign[ai];
+                const cur = seg.current[ai];
+                const sigDiff = (tm && cur)
+                  ? (tm.actualNotes !== cur.actualNotes || tm.normalNotes !== cur.normalNotes)
+                  : tm !== cur;
+                if (sigDiff) changedNotes++;
+                if (x.plainQ != null) total += x.plainQ * (tm ? tm.normalNotes / tm.actualNotes : 1);
+                else total += x.anchor.durationQ || 0;
+              });
+            });
+            if (!changedSegs || Math.abs(total - expectedQ) >= 0.001) return;
+            const score = changedSegs * 100 + changedNotes;
+            if (!best || score < best.score) best = { score, choice: choice.slice(), changedSegs };
+            return;
+          }
+          for (let oi = 0; oi < segments[idx].options.length; oi++) {
+            choice[idx] = oi;
+            search(idx + 1);
+          }
+        };
+        search(0);
+        if (!best) continue;
+
+        // Resolve target durations, scaling the measure's divisions once if
+        // any new duration would not be a whole number of divisions.
+        const targets = [];
+        segments.forEach((seg, si) => {
+          if (best.choice[si] === 0) return;
+          const opt = seg.options[best.choice[si]];
+          seg.items.forEach((x, ai) => {
+            const tm = opt.assign[ai];
+            const newQ = x.plainQ != null ? x.plainQ * (tm ? tm.normalNotes / tm.actualNotes : 1) : x.anchor.durationQ || 0;
+            targets.push({ x, tm, newQ, groups: opt.groups, ai });
+          });
+        });
+        let factor = 0;
+        for (const f of [1, 2, 3, 4, 6, 12]) {
+          if (targets.every(t => Math.abs(t.newQ * f * (m.divisions || 1) - Math.round(t.newQ * f * (m.divisions || 1))) < 1e-9)) {
+            factor = f;
+            break;
+          }
+        }
+        if (!factor) continue;
+        if (factor > 1) {
+          m.divisions = (m.divisions || 1) * factor;
+          for (const e of m.entries || []) {
+            if (typeof e.durationDivs === 'number' && isFinite(e.durationDivs)) e.durationDivs *= factor;
+          }
+        }
+        const div = m.divisions || 1;
+        for (const t of targets) {
+          const groupOf = t.groups.find(gr => t.ai >= gr[0] && t.ai <= gr[1]);
+          const notation = t.tm && groupOf ? (t.ai === groupOf[0] ? 'start' : (t.ai === groupOf[1] ? 'stop' : null)) : null;
+          const all = [t.x.anchor, ...t.x.chords];
+          all.forEach((e, ei) => {
+            e.durationDivs = Math.round(t.newQ * div);
+            e.durationQ = e.durationDivs / div;
+            e.timeModification = t.tm ? { ...t.tm, normalType: (e.timeModification && e.timeModification.normalType) || null } : null;
+            sfSetEntryTupletNotation(e, ei === 0 ? notation : null);
+          });
+          convertedAnchors.add(t.x.anchor);
+        }
+        measureFixed += best.changedSegs;
+        totalFixed += best.changedSegs;
+      }
+
+      if (measureFixed > 0) {
+        // Keep any <forward> the scanner inserted after a converted anchor
+        // in step with that anchor's new duration.
+        let pending = null;
+        for (const e of m.entries || []) {
+          if (e.kind === 'backup') pending = null;
+          else if (e.kind === 'forward' && pending) {
+            e.durationDivs = pending.durationDivs;
+            e.durationQ = e.durationDivs / (m.divisions || 1);
+            pending = null;
+          } else if ((e.kind === 'note' || e.kind === 'rest') && !e.isChord) {
+            pending = convertedAnchors.has(e) ? e : null;
+          }
+        }
+        sfRecalcMeasureOnsets(m);
+        sfSyncMeasureBackups(m);
+        model.autoRepairs.push({
+          kind: 'tuplet',
+          measureNumber: m.number || String(mi + 1),
+          partName: part.name || ('Part ' + (pi + 1)),
+          detail: `Fixed ${measureFixed} tuplet group${measureFixed > 1 ? 's' : ''} so the bar adds up`
+        });
+      }
+    }
+  }
+
+  model.autoFixedTuplets = totalFixed;
+  return totalFixed;
+}
+
 // ---------- Measure Bounding-Box Extractor (Normalized [0..1] Page Coords)
 function sfLayoutFloat(parent, tag, fallback) {
   const ch = sfXmlChild(parent, tag);
@@ -6080,5 +6308,6 @@ function sfExtractMeasureBoxes(xmlString) {
 
 if (typeof window !== 'undefined') {
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
+  window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
 }

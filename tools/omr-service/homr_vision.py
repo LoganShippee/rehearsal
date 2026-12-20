@@ -20,6 +20,33 @@ RIGHTS_NOTICE = re.compile(
     r"\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b",
     re.IGNORECASE,
 )
+# Same cue words the server looks for in embedded PDF text (SPOKEN_CUE_WORDS).
+# HOMR reads X-noteheads as pitched notes, so the printed word is the only
+# reliable signal that a passage is spoken rather than sung.
+SPOKEN_CUE_RE = re.compile(
+    r"\b(spoken|speak|shout|shouted|whisper|whispered|clap|claps|snap|snaps|"
+    r"stomp|chant|rhythmically|sprechstimme)\b",
+    re.IGNORECASE,
+)
+
+
+def spoken_cue_counts(lines):
+    """Count spoken-performance cue words in Vision OCR lines.
+
+    Lines are the OCR dicts from the vision tool ({text, tokens}); plain
+    strings are accepted too. Returns [{text, count}] sorted like the
+    server's PDF-text spokenCues so the two sources can merge.
+    """
+    counts = {}
+    for line in lines or []:
+        text = line.get("text", "") if isinstance(line, dict) else str(line)
+        for match in SPOKEN_CUE_RE.finditer(text or ""):
+            word = match.group(1).lower()
+            counts[word] = counts.get(word, 0) + 1
+    return [
+        {"text": word, "count": count}
+        for word, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
 
 def note_key(note):
@@ -147,6 +174,7 @@ def add_lyrics(score_path, pages):
     excluded_parts = {index for index, part in enumerate(score_parts) if part.get("id") in accompaniment}
     offsets = [0] * len(parts)
     attached = 0
+    cue_counts = {}
     for image, page in pages:
         ocr_path = image.with_suffix(".ocr.json")
         staff_path = image.with_suffix(".txt")
@@ -155,6 +183,10 @@ def add_lyrics(score_path, pages):
                 offsets[index] += len(part.findall("measure"))
             continue
         ocr = json.loads(ocr_path.read_text())
+        # Spoken cues sit above the staff, outside the lyric lanes below, so
+        # count them from the raw OCR lines before any lyric filtering.
+        for cue in spoken_cue_counts(ocr.get("lines")):
+            cue_counts[cue["text"]] = cue_counts.get(cue["text"], 0) + cue["count"]
         staffs = []
         for line in staff_path.read_text().splitlines():
             if line.strip():
@@ -187,6 +219,10 @@ def add_lyrics(score_path, pages):
     if attached:
         score.write(score_path, encoding="utf-8", xml_declaration=True)
     print(f"Apple Vision: attached {attached} lyric syllables", flush=True)
+    return [
+        {"text": word, "count": count}
+        for word, count in sorted(cue_counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
 
 def main():
@@ -221,14 +257,20 @@ def main():
         homr.main()
 
         score = source.with_suffix(".musicxml")
+        spoken_cues = []
         if located_pages:
             try:
                 subprocess.run([os.environ["OMR_VISION_BIN"], *(str(image) for image, _ in located_pages)],
                                check=True, timeout=20 + 20 * len(located_pages))
             except (OSError, subprocess.SubprocessError) as error:
                 print(f"Apple Vision could not read all pages: {error}", file=sys.stderr)
-            add_lyrics(score, located_pages)
+            spoken_cues = add_lyrics(score, located_pages) or []
         shutil.copyfile(score, args.output / "input.musicxml")
+        # Sidecar next to the export: the server merges these cues into the
+        # job's detectedSpokenCues so Scan & Fix can warn about spoken passages
+        # (HOMR itself never emits X-noteheads for them).
+        sidecar = args.output / "input.spoken-cues.json"
+        sidecar.write_text(json.dumps(spoken_cues), encoding="utf-8")
 
 
 if __name__ == "__main__":
