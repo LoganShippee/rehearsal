@@ -2937,6 +2937,166 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 }
 
 // =========================================================================
+// 25d. Regression fixes: backup scaling, forward-cleanup scope/closeness,
+//      page-2 quick-check bounds, sequential replay, async guards
+// =========================================================================
+{
+  // --- <backup> targetDivs must scale with divisions in tuplet/dot edits ---
+  const backupScaleXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><staves>2</staves><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><staff>1</staff><beam number="1">begin</beam></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><staff>1</staff><beam number="1">end</beam></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <backup><duration>2</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>2</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const bsModel = sfParseMusicXml(backupScaleXml);
+  const bsM = bsModel.parts[0].measures[1];
+  const bsBackup = bsM.entries.find(e => e.kind === 'backup');
+  const bsFirst = bsM.entries.find(e => e.kind === 'note' && !e.isChord);
+  const bsRes = sfSetTupletGroup(bsModel, bsFirst.id, 'duplet');
+  check('manual tuplet scaling also scales <backup> targetDivs',
+    bsRes.ok && bsM.divisions === 4 && bsBackup.targetDivs === 6 &&
+    approx(bsFirst.durationQ, 0.75, 1e-9) && bsFirst.timeModification.actualNotes === 2);
+
+  const autoScaleXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>6</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><staves>2</staves><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>18</duration><voice>1</voice><type>quarter</type><dot/><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><staff>1</staff><beam number="1">begin</beam><notations><tuplet type="start"/></notations></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><staff>1</staff><beam number="1">end</beam><notations><tuplet type="stop"/></notations></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>6</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const asModel = sfParseMusicXml(autoScaleXml);
+  const asM = asModel.parts[0].measures[1];
+  const asBackup = asM.entries.find(e => e.kind === 'backup');
+  const asFirst = asM.entries.find(e => e.kind === 'note' && !e.isChord);
+  check('auto tuplet repair scaling also scales <backup> targetDivs',
+    asM.divisions === 12 && asBackup.targetDivs === 14 &&
+    asFirst.timeModification && asFirst.timeModification.actualNotes === 2 &&
+    approx(asFirst.durationQ, 0.75, 1e-9));
+
+  // sfApplyDotToAnchor division doubling scales <backup> targetDivs too
+  const dotScaleModel = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <backup><duration>1</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  const dsM = dotScaleModel.parts[0].measures[1];
+  const dsAnchor = dsM.entries.find(e => e.kind === 'note' && !e.isChord);
+  const dsChords = dsM.entries.filter(e => e.isChord);
+  const dsBackupBefore = dsM.entries.find(e => e.kind === 'backup');
+  sfApplyDotToAnchor(dsM, { anchor: dsAnchor, chords: dsChords });
+  check('dot repair division doubling also scales <backup> targetDivs',
+    dsBackupBefore.targetDivs === 2 && dsM.divisions === 2 && dsAnchor.durationDivs === 3);
+
+  // --- <forward> cleanup: scoped to edited bar + beam closeness guard ---
+  const fwdModel = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><beam number="1">begin</beam></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><dot/><beam number="1">end</beam></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  const insertFwd = (mi, afterStep, divs) => {
+    const m = fwdModel.parts[0].measures[mi];
+    const idx = m.entries.findIndex(e => e.kind === 'note' && e.step === afterStep);
+    const div = m.divisions || 1;
+    m.entries.splice(idx + 1, 0, sfMakeEntry({
+      kind: 'forward', voice: null, durationDivs: divs, durationQ: divs / div
+    }));
+    sfRecalcMeasureOnsets(m);
+  };
+  insertFwd(0, 'D', 3); // m1: total 3.5 vs 3 expected; without fw 2.75 (closer) -> drop
+  insertFwd(1, 'D', 6); // m2: notes fill 3.0 + fw over -> primary-branch drop
+  insertFwd(2, 'D', 6); // m3: notes 2.0 + fw 1.5 = 3.5; without fw farther -> keep
+  const fwdCount = mi => fwdModel.parts[0].measures[mi].entries.filter(e => e.kind === 'forward').length;
+  sfStripOverflowForwards(fwdModel, { partIndex: 0, measureIndex: 0 });
+  check('scoped <forward> cleanup only touches the edited bar',
+    fwdCount(0) === 0 && fwdCount(1) === 1 && fwdCount(2) === 1);
+  sfStripOverflowForwards(fwdModel);
+  check('beam-interior <forward> drops only when removal lands closer to the bar total',
+    fwdCount(1) === 0 && fwdCount(2) === 1);
+
+  // --- Page-2 tuplet quick-check resolves printed number to local index ---
+  const p2Model = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="9">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="10">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  p2Model.autoRepairs = [{ kind: 'tuplet', measureNumber: '10', detail: 'triplet' }];
+  const p2Checks = sfBuildPageQuickChecks(p2Model, { measures: [] }, { page: 2 });
+  const p2Tuplet = p2Checks.find(c => c.rule === 'tuplet');
+  check('page-2 tuplet quick check maps printed bar 10 to local index 1',
+    !!p2Tuplet && p2Tuplet.localMeasureIndex === 1 && p2Tuplet.previewMeasures[0] === 1);
+
+  // --- Static guards: sequential replay + async sequence tokens in scan-ui ---
+  const scanUiSrc25d = tryRead('web/scan-ui.js') || '';
+  check('quick-check replay applies decisions sequentially with remapped indices',
+    scanUiSrc25d.includes('remapThroughApplied') && !scanUiSrc25d.includes('nonStructOps'));
+  check('live crop and mini preview renders are sequence-guarded',
+    scanUiSrc25d.includes('liveRenderSeq') && scanUiSrc25d.includes('quickCheckRenderSeq') &&
+    scanUiSrc25d.includes('qcSuperseded'));
+}
+
+// =========================================================================
 // 26. Dedupe Doubled Identical Chord Heads (sfDedupeChordNotes)
 // =========================================================================
 {

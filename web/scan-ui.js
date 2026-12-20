@@ -257,6 +257,8 @@
       liveZoomToBar: true,
       livePreviewToken: 0,
       liveRenderTask: null,
+      liveRenderSeq: 0,
+      quickCheckRenderSeq: 0,
       liveCropCacheKey: '',
       liveImageFailedKey: '',
       qcOsmd: null,
@@ -461,6 +463,8 @@
       state.liveZoomToBar = true;
       state.liveCropCacheKey = '';
       state.liveImageFailedKey = '';
+      state.liveRenderSeq = (state.liveRenderSeq || 0) + 1;
+      state.quickCheckRenderSeq = (state.quickCheckRenderSeq || 0) + 1;
     }
 
     function stopPlayback() {
@@ -1389,50 +1393,14 @@
       }
 
       const working = sfCloneModel(baseModel);
-      const nonStructOps = [];
-      const structOps = [];
       const seenStruct = new Set();
 
-      const collectOp = (op) => {
-        if (!op || !op.op) return;
-        const gi = Number(op.globalMeasureIndex);
-        if (!Number.isInteger(gi) || gi < 0 || gi >= totalMeasures) return;
-        if (op.op === 'merge_measures' || op.op === 'delete_measure') {
-          const key = op.op + ':' + gi;
-          if (seenStruct.has(key)) return;
-          seenStruct.add(key);
-          structOps.push(Object.assign({}, op, { globalMeasureIndex: gi }));
-        } else {
-          nonStructOps.push(Object.assign({}, op, { globalMeasureIndex: gi }));
-        }
-      };
-
-      for (const d of mapped) {
-        if (d.verdict === 'apply_fix') {
-          if (d.fixOp) collectOp(d.fixOp);
-          if (Array.isArray(d.fixOps)) d.fixOps.forEach(collectOp);
-        }
-      }
-
-      let appliedCount = 0;
-      for (const op of nonStructOps) {
-        if (applySingleFixOp(working, op, op.globalMeasureIndex)) appliedCount++;
-      }
-
-      // Apply structural edits in strictly descending globalMeasureIndex order so earlier indices stay exact
-      structOps.sort((a, b) => b.globalMeasureIndex - a.globalMeasureIndex);
-      const appliedStruct = [];
-      for (const op of structOps) {
-        if (applySingleFixOp(working, op, op.globalMeasureIndex)) {
-          appliedCount++;
-          appliedStruct.push(op);
-          shiftMeasureBoxArray(boxes, op.op === 'merge_measures' ? 'merge' : 'delete', op.globalMeasureIndex);
-        }
-      }
-
-      const remapIndex = (gi) => {
+      // Map an original index through structural edits already applied, in
+      // the order they were applied (each recorded index is in the measure
+      // space current at its own application time).
+      const remapThroughApplied = (gi, appliedOps) => {
         let cur = gi;
-        for (const op of appliedStruct) {
+        for (const op of appliedOps) {
           if (op.op === 'delete_measure') {
             if (cur === op.globalMeasureIndex) return -1;
             if (cur > op.globalMeasureIndex) cur -= 1;
@@ -1443,6 +1411,40 @@
         }
         return cur;
       };
+
+      let appliedCount = 0;
+      const appliedStruct = [];
+      // Replay edits in the exact order the teacher answered the cards:
+      // later answers were given against earlier ones, so grouping
+      // structural edits last can apply a tweak to the wrong bar.
+      for (const d of mapped) {
+        if (d.verdict !== 'apply_fix') continue;
+        const ops = [];
+        if (d.fixOp) ops.push(d.fixOp);
+        if (Array.isArray(d.fixOps)) ops.push(...d.fixOps);
+        for (const op of ops) {
+          if (!op || !op.op) continue;
+          const origGi = Number(op.globalMeasureIndex);
+          if (!Number.isInteger(origGi) || origGi < 0 || origGi >= totalMeasures) continue;
+          const isStruct = op.op === 'merge_measures' || op.op === 'delete_measure';
+          if (isStruct) {
+            const key = op.op + ':' + origGi;
+            if (seenStruct.has(key)) continue;
+            seenStruct.add(key);
+          }
+          const gi = remapThroughApplied(origGi, appliedStruct);
+          if (gi < 0) continue;
+          if (applySingleFixOp(working, op, gi)) {
+            appliedCount++;
+            if (isStruct) {
+              appliedStruct.push(Object.assign({}, op, { globalMeasureIndex: gi }));
+              shiftMeasureBoxArray(boxes, op.op === 'merge_measures' ? 'merge' : 'delete', gi);
+            }
+          }
+        }
+      }
+
+      const remapIndex = (gi) => remapThroughApplied(gi, appliedStruct);
 
       const confirmedIndices = [];
       const flaggedItems = [];
@@ -1605,6 +1607,12 @@
       const tag = host.querySelector('#sf-live-box-tag');
       const zoomBtn = host.querySelector('#sf-live-zoom-btn');
       if (!canvas || !img) return;
+      // Sequence guard: poll ticks and card switches can overlap renders;
+      // only the newest call may draw or claim the cache key, otherwise a
+      // slow stale render overwrites the current crop and the next tick
+      // re-renders it back (visible flapping between bars).
+      const mySeq = (state.liveRenderSeq = (state.liveRenderSeq || 0) + 1);
+      const superseded = () => state.destroyed || state.screen !== 'scanning' || mySeq !== state.liveRenderSeq;
 
       const ls = state.liveScan;
       const total = Math.max(state.scanTotalPages || 0, ls?.totalPages || 0, state.pdfTotalPages || 0, 1);
@@ -1650,7 +1658,7 @@
         const pdfPageNum = Math.max(1, Math.min(state.pdfDoc.numPages || 1, getLivePdfPageNumber(viewPage)));
         try {
           const page = await state.pdfDoc.getPage(pdfPageNum);
-          if (state.destroyed || state.screen !== 'scanning') return;
+          if (superseded()) return;
           const vp1 = page.getViewport({ scale: 1 });
           if (useZoom && activeBox) {
             const padX = 0.06;
@@ -1672,8 +1680,8 @@
             const task = page.render({ canvasContext: offCtx, viewport: fullVp });
             state.liveRenderTask = task;
             await task.promise;
+            if (superseded()) return;
             state.liveRenderTask = null;
-            if (state.destroyed || state.screen !== 'scanning') return;
 
             const sx = Math.max(0, Math.floor(rx * off.width));
             const sy = Math.max(0, Math.floor(ry * off.height));
@@ -1712,11 +1720,12 @@
             const task = page.render({ canvasContext: c2d, viewport: vp });
             state.liveRenderTask = task;
             await task.promise;
+            if (superseded()) return;
             state.liveRenderTask = null;
-            if (state.destroyed || state.screen !== 'scanning') return;
             state.liveCropCacheKey = renderKey;
           }
         } catch (err) {
+          if (superseded()) return;
           if (err && err.name === 'RenderingCancelledException') return;
           state.liveRenderTask = null;
         }
@@ -1742,7 +1751,7 @@
         const loader = new Image();
         loader.crossOrigin = 'anonymous';
         loader.onload = () => {
-          if (state.destroyed || state.screen !== 'scanning') return;
+          if (superseded()) return;
           const iw = loader.naturalWidth || 1;
           const ih = loader.naturalHeight || 1;
           const padX = 0.06;
@@ -1771,6 +1780,7 @@
           state.liveCropCacheKey = renderKey;
         };
         loader.onerror = () => {
+          if (superseded()) return;
           if (state.liveImageFailedKey !== `${state.jobId}:${viewPage}`) {
             state.liveImageFailedKey = `${state.jobId}:${viewPage}`;
             state.liveCropCacheKey = '';
@@ -1800,6 +1810,14 @@
       const rev = state.quickCheckTweakRev[item.id] || 0;
       const key = `${item.id}:${rev}`;
       if (state.quickCheckRenderedKey === key && container.querySelector('svg')) return;
+      // Sequence guard: a tweak or card switch during the async OSMD load
+      // must not let the older render draw over (or cache as) the new one.
+      const mySeq = (state.quickCheckRenderSeq = (state.quickCheckRenderSeq || 0) + 1);
+      const qcSuperseded = () => {
+        if (state.destroyed || state.screen !== 'scanning' || mySeq !== state.quickCheckRenderSeq) return true;
+        const cur = getActiveQuickCheckItem();
+        return !cur || cur.id !== item.id || (state.quickCheckTweakRev[item.id] || 0) !== rev;
+      };
 
       const working = getQuickCheckWorkingModel(item);
       const previewMeasures = getQuickCheckPreviewMeasures(item);
@@ -1815,9 +1833,7 @@
 
       try {
         if (typeof loadOnce === 'function') await loadOnce('vendor/osmd.min.js');
-        if (state.destroyed || state.screen !== 'scanning') return;
-        const curItem = getActiveQuickCheckItem();
-        if (!curItem || curItem.id !== item.id) return;
+        if (qcSuperseded()) return;
         const liveContainer = host.querySelector('#sf-qc-score');
         if (!liveContainer) return;
         const O = window.opensheetmusicdisplay;
@@ -1842,11 +1858,12 @@
           if (state.qcOsmd.EngravingRules) state.qcOsmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
         }
         await state.qcOsmd.load(xml);
-        if (state.destroyed || state.screen !== 'scanning') return;
+        if (qcSuperseded()) return;
         state.qcOsmd.zoom = 0.72;
         state.qcOsmd.render();
         state.quickCheckRenderedKey = key;
       } catch {
+        if (qcSuperseded()) return;
         const liveContainer = host.querySelector('#sf-qc-score');
         if (liveContainer) {
           liveContainer.innerHTML = '<div class="sf-qc-note">Could not render a mini-score preview for this bar.</div>';

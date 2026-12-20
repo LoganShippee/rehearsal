@@ -6038,6 +6038,9 @@ function sfApplyDotToAnchor(measure, anchorObj) {
       if (isFinite(e.durationDivs)) {
         e.durationDivs = Math.round(e.durationDivs) * 2;
       }
+      if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
+        e.targetDivs = Math.round(e.targetDivs) * 2;
+      }
     }
   }
   const divs = measure.divisions || 1;
@@ -6575,6 +6578,9 @@ function sfAutoFixTuplets(model) {
           m.divisions = (m.divisions || 1) * factor;
           for (const e of m.entries || []) {
             if (typeof e.durationDivs === 'number' && isFinite(e.durationDivs)) e.durationDivs *= factor;
+            if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
+              e.targetDivs = Math.round(e.targetDivs * factor);
+            }
           }
         }
         const div = m.divisions || 1;
@@ -6783,6 +6789,9 @@ function sfSetTupletGroup(model, entryId, kind) {
     measure.divisions = curDiv * factor;
     for (const e of measure.entries || []) {
       if (typeof e.durationDivs === 'number' && isFinite(e.durationDivs)) e.durationDivs *= factor;
+      if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
+        e.targetDivs = Math.round(e.targetDivs * factor);
+      }
     }
   }
 
@@ -6803,7 +6812,7 @@ function sfSetTupletGroup(model, entryId, kind) {
 
   sfRecalcMeasureOnsets(measure);
   sfSyncMeasureBackups(measure);
-  sfStripOverflowForwards(model);
+  sfStripOverflowForwards(model, { partIndex: found.partIndex, measureIndex: found.measureIndex });
   return { ok: true, changed: true, kind: effectiveTm ? kind : 'none', count: gEnd - gStart + 1, entry };
 }
 
@@ -6859,12 +6868,20 @@ function sfSetSpokenRange(model, targets, startMeasure, endMeasure, forceSpoken)
 // and destroying hemiola playback. Legitimate polyphonic offset <forward>s
 // (e.g., voice 2 resting half a bar before entering) leave noteQ < expectedQ
 // and are strictly preserved.
-function sfStripOverflowForwards(model) {
+function sfStripOverflowForwards(model, scope) {
   if (!model || !Array.isArray(model.parts)) return 0;
   let removed = 0;
+  // scope {partIndex, measureIndex} limits cleanup to one edited bar so a
+  // manual tuplet edit never rewrites forwards in unrelated measures.
+  const onlyPart = scope && typeof scope.partIndex === 'number' ? scope.partIndex : -1;
+  const onlyMeasure = scope && typeof scope.measureIndex === 'number' ? scope.measureIndex : -1;
 
-  for (const part of model.parts) {
-    for (const m of part.measures || []) {
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    if (onlyPart >= 0 && pi !== onlyPart) continue;
+    const part = model.parts[pi];
+    for (let mi = 0; mi < (part.measures || []).length; mi++) {
+      if (onlyMeasure >= 0 && mi !== onlyMeasure) continue;
+      const m = part.measures[mi];
       if (!m || !Array.isArray(m.entries) || !m.entries.some(e => e.kind === 'forward')) continue;
       const beats = (m.time && m.time.beats) || 4;
       const bt = (m.time && m.time.beatType) || 4;
@@ -6893,7 +6910,9 @@ function sfStripOverflowForwards(model) {
           continue;
         }
         // Also catch a voiceless <forward> dropped strictly inside an open beam
-        // group when removing it brings the stream closer to expectedQ.
+        // group, but only when removing this one forward brings the stream
+        // strictly closer to expectedQ (otherwise the gap may be covering a
+        // different error, e.g. a missing note, and must stay visible).
         if (noteQ + fwQ > expectedQ + 0.01) {
           for (let i = 0; i < s.length; i++) {
             const e = s[i];
@@ -6908,7 +6927,9 @@ function sfStripOverflowForwards(model) {
             }
             const prevOpen = prevNote && /<beam number="\d+">(?:begin|continue)<\/beam>/.test(String(prevNote.extraXml || ''));
             const nextCont = nextNote && /<beam number="\d+">(?:continue|end)<\/beam>/.test(String(nextNote.extraXml || ''));
-            if (prevOpen && nextCont) toDrop.add(e);
+            const fwDur = e.durationQ || 0;
+            const closerWithout = Math.abs(noteQ + fwQ - fwDur - expectedQ) < Math.abs(noteQ + fwQ - expectedQ) - 1e-9;
+            if (prevOpen && nextCont && closerWithout) toDrop.add(e);
           }
         }
       }

@@ -800,9 +800,23 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
     for (const r of repairs) {
       if (items.length >= 3) break;
       if (!r || String(r.kind || '') !== 'tuplet') continue;
-      const mi = typeof r.measureIndex === 'number'
-        ? r.measureIndex
-        : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
+      // autoRepairs carry the printed (global) measure number, which on
+      // page 2+ is NOT the local index. Resolve against this page's actual
+      // measures and skip anything that does not land on this page.
+      const pageMeasures = (pageModel && pageModel.parts && pageModel.parts[0] && Array.isArray(pageModel.parts[0].measures))
+        ? pageModel.parts[0].measures : null;
+      let mi;
+      if (pageMeasures && pageMeasures.length) {
+        mi = r.measureNumber != null
+          ? pageMeasures.findIndex(m => String(m && m.number) === String(r.measureNumber))
+          : -1;
+        if (mi < 0 && typeof r.measureIndex === 'number') mi = r.measureIndex;
+        if (mi < 0 || mi >= pageMeasures.length) continue;
+      } else {
+        mi = typeof r.measureIndex === 'number'
+          ? r.measureIndex
+          : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
+      }
       if (usedMeasures.has(mi)) continue;
       usedMeasures.add(mi);
       const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
