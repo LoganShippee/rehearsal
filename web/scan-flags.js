@@ -1149,6 +1149,22 @@ class SfSaveGate {
     return this.getMeasureState(measureIndex);
   }
 
+  flagForReview(measureIndex, reason) {
+    const rec = this._ensure(measureIndex);
+    const msg = String(reason || 'Marked for review while scanning');
+    rec.flagged = true;
+    rec.currentlyFlagged = true;
+    rec.status = 'pending';
+    rec.visited = false;
+    rec.resolvedAt = null;
+    if (rec.level === 'clean') rec.level = 'high';
+    if (!rec.findings.some(f => f && f.rule === 'teacher_check' && f.message === msg)) {
+      rec.findings.push({ rule: 'teacher_check', severity: 'high', message: msg });
+    }
+    rec._sig = sfFindingsSignature(rec.findings);
+    return this.getMeasureState(measureIndex);
+  }
+
   syncFlags(newFlagReport, editedMeasureIndex) {
     const list = (newFlagReport && newFlagReport.measures) || [];
     const now = new Date().toISOString();

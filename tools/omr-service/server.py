@@ -1475,6 +1475,7 @@ class OMRService:
                         corrected_musicxml TEXT NOT NULL DEFAULT '',
                         flagged_log_json TEXT NOT NULL DEFAULT '[]',
                         skipped_pages_json TEXT NOT NULL DEFAULT '[]',
+                        partial_pages_json TEXT NOT NULL DEFAULT '[]',
                         spoken_cues_json TEXT NOT NULL DEFAULT '[]',
                         pdf_text_meta_json TEXT NOT NULL DEFAULT '{}',
                         warning TEXT NOT NULL DEFAULT '',
@@ -1518,6 +1519,7 @@ class OMRService:
                     ("current_page", "INTEGER"),
                     ("total_pages", "INTEGER"),
                     ("skipped_pages_json", "TEXT NOT NULL DEFAULT '[]'"),
+                    ("partial_pages_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("spoken_cues_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("pdf_text_meta_json", "TEXT NOT NULL DEFAULT '{}'"),
                     ("warning", "TEXT NOT NULL DEFAULT ''"),
@@ -1908,6 +1910,12 @@ class OMRService:
         except Exception:
             skipped_pages = []
         try:
+            partial_pages = json.loads(row.get("partial_pages_json") or "[]")
+            if not isinstance(partial_pages, list):
+                partial_pages = []
+        except Exception:
+            partial_pages = []
+        try:
             spoken_cues = json.loads(row.get("spoken_cues_json") or "[]")
         except Exception:
             spoken_cues = []
@@ -1960,6 +1968,7 @@ class OMRService:
             "errorCode": row["error_code"] or None,
             "warning": row.get("warning") or None,
             "skippedPages": skipped_pages,
+            "partialPages": partial_pages,
             "detectedSpokenCues": spoken_cues,
             "pdfTextMeta": pdf_text_meta or None,
             "rawMusicxml": row["raw_musicxml"] or None,
@@ -2212,6 +2221,7 @@ class OMRService:
         enable_ocr: bool,
         hints: Any = None,
         selected_pages: Any = None,
+        partial_dir: Optional[str] = None,
     ) -> Dict[str, str]:
         sub_env = os.environ.copy()
         sub_env["PYTHONUNBUFFERED"] = "1"
@@ -2236,6 +2246,8 @@ class OMRService:
             norm_pages = normalize_selected_pages(selected_pages)
             if norm_pages:
                 sub_env["OMR_SELECTED_PAGES"] = ",".join(str(p) for p in norm_pages)
+        if partial_dir:
+            sub_env["OMR_PARTIAL_DIR"] = partial_dir
         return sub_env
 
     def _run_variant_once(
@@ -2750,7 +2762,14 @@ class OMRService:
                 timed_out = threading.Event()
                 row_hints = normalize_scan_hints(row.get("hints_json"))
                 unsliced_pages = self._unsliced_pages_for_row(row)
-                sub_env = self._build_sub_env(enable_ocr, hints=row_hints, selected_pages=unsliced_pages)
+                partials_dir = os.path.join(self._job_dir(job_id), "partials")
+                os.makedirs(partials_dir, exist_ok=True)
+                sub_env = self._build_sub_env(
+                    enable_ocr,
+                    hints=row_hints,
+                    selected_pages=unsliced_pages,
+                    partial_dir=partials_dir,
+                )
 
                 try:
                     proc = subprocess.Popen(
@@ -2786,6 +2805,7 @@ class OMRService:
                 invalid_pages: set[int] = set()
                 stored_pages: set[int] = set()
                 page_reached: set[int] = set()
+                partial_pages: List[Dict[str, Any]] = []
                 num_steps = max(1, len(AUDIVERIS_STEPS))
                 try:
                     if proc.stdout is not None:
@@ -2821,6 +2841,21 @@ class OMRService:
                                         if total_pages is not None:
                                             upd["total_pages"] = total_pages
                                         self._update_job(job_id, **upd)
+                                except (ValueError, TypeError):
+                                    pass
+                                continue
+                            if line.startswith("REHEARSAL_PAGE_READY "):
+                                try:
+                                    ev = json.loads(line[len("REHEARSAL_PAGE_READY "):])
+                                    p_num = ev.get("page") if isinstance(ev, dict) else None
+                                    if isinstance(p_num, int) and not isinstance(p_num, bool) and p_num >= 1:
+                                        partial_pages = [p for p in partial_pages if p.get("page") != p_num]
+                                        partial_pages.append(ev)
+                                        partial_pages.sort(key=lambda p: p.get("page", 0))
+                                        self._update_job(
+                                            job_id,
+                                            partial_pages_json=json.dumps(partial_pages),
+                                        )
                                 except (ValueError, TypeError):
                                     pass
                                 continue
@@ -3811,6 +3846,30 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
                     "confirmedAt": cached["confirmed_at"],
                 },
             )
+            return
+
+        m_page = re.match(r"^/api/scan/jobs/([^/]+)/pages/(\d+)/(xml|image)$", path)
+        if m_page:
+            job_id, page_str, kind = m_page.group(1), m_page.group(2), m_page.group(3)
+            page_num = int(page_str)
+            if not JOB_ID_RE.match(job_id) or page_num < 1:
+                self._send_error(404, "NOT_FOUND", "Partial page not found.")
+                return
+            if not self.service.get_job_row(job_id):
+                self._send_error(404, "JOB_NOT_FOUND", "Scan job not found.")
+                return
+            filename, ctype = (
+                (f"page_{page_num}.musicxml", "application/xml; charset=utf-8")
+                if kind == "xml"
+                else (f"page_{page_num}.png", "image/png")
+            )
+            page_path = os.path.join(self.service._job_dir(job_id), "partials", filename)
+            if not os.path.isfile(page_path):
+                self._send_error(404, "NOT_FOUND", "Partial page artifact not found.")
+                return
+            with open(page_path, "rb") as f:
+                data = f.read()
+            self._send_bytes(200, data, ctype)
             return
 
         m_job = re.match(r"^/api/scan/jobs/([^/]+)(?:/([^/]+))?$", path)

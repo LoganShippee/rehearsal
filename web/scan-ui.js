@@ -240,6 +240,19 @@
       preflightDispose: null,
       lastJobHints: null,
       isSlicedPreview: false,
+      partialPages: [],
+      fetchedPartialPages: new Set(),
+      partialPageModels: new Map(),
+      liveViewPage: 1,
+      liveFollowLatest: true,
+      liveRenderedPage: 0,
+      liveRenderedKind: '',
+      liveRenderSeq: 0,
+      liveCheckinSig: '',
+      quickCheckQueue: [],
+      quickCheckDecisions: [],
+      quickCheckIdx: 0,
+      livePreviewPlayingId: null,
       destroyed: false
     };
 
@@ -329,6 +342,32 @@
       hideCountOverlay() {}
     };
 
+    const livePreviewCtl = {
+      host,
+      root: null,
+      sc: null,
+      st: {
+        tempo: 100,
+        countIn: 0,
+        metronome: false,
+        pitches: 'none',
+        playhead: 'beat',
+        loop: { on: false, a: 0, b: 0 },
+        speed: { on: false, start: 70, step: 5 },
+        parts: {}
+      },
+      playing: false,
+      marks: [],
+      startAt: 0,
+      updateBar() {
+        if (!livePreviewCtl.playing) state.livePreviewPlayingId = null;
+        if (!state.destroyed && state.screen === 'scanning') updateLiveCheckinDOM();
+      },
+      drawPlayhead() {},
+      hidePlayhead() {},
+      hideCountOverlay() {}
+    };
+
     host.classList.add('sf-host');
 
     function disposePreflight() {
@@ -348,11 +387,40 @@
       state.pdfTotalPages = 0;
     }
 
+    function stopLivePreview() {
+      if (livePreviewCtl.playing && typeof spStop === 'function') {
+        try { spStop(); } catch { }
+      }
+      livePreviewCtl.playing = false;
+      state.livePreviewPlayingId = null;
+    }
+
+    function resetLiveScanState() {
+      stopLivePreview();
+      livePreviewCtl.sc = null;
+      livePreviewCtl.startAt = 0;
+      state.partialPages = [];
+      state.fetchedPartialPages = new Set();
+      state.partialPageModels = new Map();
+      state.liveViewPage = 1;
+      state.liveFollowLatest = true;
+      state.liveRenderedPage = 0;
+      state.liveRenderedKind = '';
+      state.liveRenderSeq = 0;
+      state.liveCheckinSig = '';
+      state.quickCheckQueue = [];
+      state.quickCheckDecisions = [];
+      state.quickCheckIdx = 0;
+      state.livePreviewPlayingId = null;
+    }
+
     function stopPlayback() {
-      if (sfCtl.playing && typeof spStop === 'function') {
+      if ((sfCtl.playing || livePreviewCtl.playing) && typeof spStop === 'function') {
         try { spStop(); } catch { }
       }
       sfCtl.playing = false;
+      livePreviewCtl.playing = false;
+      state.livePreviewPlayingId = null;
       state.playingMeasure = -1;
       sfCtl.hidePlayhead();
       updateMeasureOverlays();
@@ -699,6 +767,7 @@
         }
       }
 
+      resetLiveScanState();
       state.screen = 'scanning';
       state.scanStage = 'Uploading…';
       state.scanDetail = 'Sending your file to the scan server…';
@@ -775,6 +844,7 @@
           state.scanElapsedMs = elapsed || (Date.now() - startAt);
           if (j.currentPage != null) state.scanCurrentPage = Number(j.currentPage);
           if (j.totalPages != null) state.scanTotalPages = Number(j.totalPages);
+          handlePartialPagesProgress(j, created.jobId, ctrl?.signal, effectiveHints, j.scanMode || state.scanMode || 'full');
           if (!state.destroyed && state.screen === 'scanning') updateScanningDOM();
         }
       });
@@ -814,46 +884,415 @@
         else if (Array.isArray(job.skippedPages) && job.skippedPages.length) warnParts.push(`Skipped unreadable page(s): ${job.skippedPages.join(', ')}`);
         const cueWarn = formatSpokenCuesWarning(job.detectedSpokenCues);
         if (cueWarn) warnParts.push(cueWarn);
-        enterReview(model, banner, warnParts.join(' '), job.pdfTextMeta, { alternateRuns: job.alternateRuns, rawXml: job.rawMusicxml || xml });
+        enterReview(model, banner, warnParts.join(' '), job.pdfTextMeta, {
+          alternateRuns: job.alternateRuns,
+          rawXml: job.rawMusicxml || xml,
+          quickCheckDecisions: state.quickCheckDecisions,
+          partialPages: state.partialPages
+        });
         pollAlternateRunsInBackground(job);
       } catch (err) {
         showErrorScreen('Could not read extracted MusicXML', err?.message || 'Try scanning a single clean page.');
       }
     }
 
+    // ---------- Partial page live preview & non-blocking check-in helpers
+    function handlePartialPagesProgress(job, jobId, signal, effectiveHints, effectiveMode) {
+      const list = Array.isArray(job?.partialPages) ? job.partialPages : [];
+      state.partialPages = list;
+      let latestCompleted = 0;
+      for (const pm of list) {
+        const pn = Number(pm?.page) || 0;
+        if (pn > latestCompleted) latestCompleted = pn;
+      }
+      if (state.liveFollowLatest) {
+        const total = state.scanTotalPages || latestCompleted || 1;
+        const target = Number(job?.currentPage) || latestCompleted || 1;
+        state.liveViewPage = Math.max(1, Math.min(total > 0 ? total : target, target));
+      }
+      for (const pm of list) {
+        const pNum = Number(pm?.page);
+        if (!Number.isFinite(pNum) || pNum < 1) continue;
+        if (state.fetchedPartialPages.has(pNum)) continue;
+        state.fetchedPartialPages.add(pNum);
+        if (!client || typeof client.fetchPartialPageXml !== 'function') continue;
+        (async () => {
+          const res = await client.fetchPartialPageXml(jobId, pNum, signal);
+          if (!res || !res.ok || !res.xml) return;
+          if (state.destroyed || signal?.aborted || state.screen !== 'scanning' || state.jobId !== jobId) return;
+          try {
+            const pageModel = sfParseMusicXml(res.xml, effectiveHints ? { hints: effectiveHints } : undefined);
+            if (typeof sfFilterScoreByMode === 'function' && effectiveMode && effectiveMode !== 'full') {
+              sfFilterScoreByMode(pageModel, effectiveMode);
+            }
+            const inst = (state.instrument === 'auto' || state.instrument === 'choir')
+              ? sfDetectInstrument(pageModel.parts?.[0]?.name || '')
+              : state.instrument;
+            const pageFlags = typeof sfAnalyzeFlags === 'function'
+              ? sfAnalyzeFlags(pageModel, { instrument: inst })
+              : { measures: [] };
+            state.partialPageModels.set(pNum, pageModel);
+            const prevMeta = state.partialPages.find(x => Number(x?.page) === pNum - 1) || null;
+            if (typeof sfBuildPageQuickChecks === 'function') {
+              const checks = sfBuildPageQuickChecks(pageModel, pageFlags, pm, prevMeta);
+              if (checks.length) state.quickCheckQueue.push(...checks);
+            }
+            if (!state.destroyed && state.screen === 'scanning' && state.jobId === jobId) {
+              updateLiveScanDOM();
+            }
+          } catch { /* ignore malformed partial page XML */ }
+        })();
+      }
+    }
+
+    function getLiveTotalPages() {
+      let maxPartial = 0;
+      for (const pm of state.partialPages) {
+        const pn = Number(pm?.page) || 0;
+        if (pn > maxPartial) maxPartial = pn;
+      }
+      return Math.max(state.scanTotalPages || 0, maxPartial, 1);
+    }
+
+    function hasPendingCheckOnPage(pageNum) {
+      for (let i = state.quickCheckIdx; i < state.quickCheckQueue.length; i++) {
+        if (Number(state.quickCheckQueue[i]?.page) === Number(pageNum)) return true;
+      }
+      return false;
+    }
+
+    async function renderLivePageMedia(pageNum) {
+      const canvas = host.querySelector('#sf-live-canvas');
+      const img = host.querySelector('#sf-live-img');
+      if (!canvas || !img) return;
+      const usePdf = !!(state.fileKind === 'pdf' && state.pdfDoc);
+      const kind = usePdf ? 'pdf' : 'img';
+      if (state.liveRenderedPage === pageNum && state.liveRenderedKind === kind) return;
+      state.liveRenderedPage = pageNum;
+      state.liveRenderedKind = kind;
+      const seq = ++state.liveRenderSeq;
+
+      if (usePdf) {
+        img.hidden = true;
+        canvas.hidden = false;
+        const pdfPageNum = state.selectedPages.length > 0
+          ? (state.selectedPages[pageNum - 1] || pageNum)
+          : pageNum;
+        const clamped = Math.max(1, Math.min(state.pdfTotalPages || 1, Number(pdfPageNum) || 1));
+        try {
+          const page = await state.pdfDoc.getPage(clamped);
+          if (state.destroyed || state.screen !== 'scanning' || seq !== state.liveRenderSeq) return;
+          const liveCanvas = host.querySelector('#sf-live-canvas');
+          if (!liveCanvas) return;
+          const frameW = Math.max(220, (liveCanvas.parentElement?.clientWidth || 360));
+          const vp1 = page.getViewport({ scale: 1 });
+          const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+          const vp = page.getViewport({ scale: (frameW / Math.max(1, vp1.width)) * dpr });
+          liveCanvas.width = Math.max(1, Math.round(vp.width));
+          liveCanvas.height = Math.max(1, Math.round(vp.height));
+          const c2d = liveCanvas.getContext('2d');
+          if (!c2d) return;
+          c2d.fillStyle = '#ffffff';
+          c2d.fillRect(0, 0, liveCanvas.width, liveCanvas.height);
+          await page.render({ canvasContext: c2d, viewport: vp }).promise;
+        } catch { /* keep frame blank on preview render error */ }
+      } else {
+        canvas.hidden = true;
+        img.hidden = false;
+        const apiUrl = (state.jobId && client && typeof client.partialPageImageUrl === 'function')
+          ? client.partialPageImageUrl(state.jobId, pageNum)
+          : '';
+        const fallbackUrl = state.fileObjectUrl || '';
+        img.onerror = () => {
+          if (fallbackUrl && img.src !== fallbackUrl) img.src = fallbackUrl;
+          else img.hidden = true;
+        };
+        img.src = apiUrl || fallbackUrl;
+      }
+    }
+
+    function updateLiveOverlaySVG(pageNum, pageMeta) {
+      const svg = host.querySelector('#sf-live-overlay');
+      const sweep = host.querySelector('#sf-live-sweep');
+      if (!svg) return;
+      const hasCheck = hasPendingCheckOnPage(pageNum);
+      const rects = [];
+      const boxes = (pageMeta && Array.isArray(pageMeta.staffBoxes)) ? pageMeta.staffBoxes : [];
+      for (const b of boxes) {
+        if (!b || typeof b.x !== 'number' || typeof b.y !== 'number' || typeof b.w !== 'number' || typeof b.h !== 'number') continue;
+        const scale = (b.x <= 1.5 && b.y <= 1.5 && b.w <= 1.5 && b.h <= 1.5) ? 100 : 1;
+        const x = Math.max(0, Math.min(100, b.x * scale));
+        const y = Math.max(0, Math.min(100, b.y * scale));
+        const w = Math.max(0, Math.min(100 - x, b.w * scale));
+        const h = Math.max(0, Math.min(100 - y, b.h * scale));
+        if (w <= 0 || h <= 0) continue;
+        rects.push(`<rect class="sf-live-band ${hasCheck ? 'warn' : 'clean'}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="1"></rect>`);
+      }
+      if (!rects.length && hasCheck) {
+        rects.push('<rect class="sf-live-band warn" x="2" y="2" width="96" height="96" rx="2"></rect>');
+      }
+      svg.innerHTML = rects.join('');
+      if (sweep) {
+        const isReading = !pageMeta && (state.scanCurrentPage == null || Number(state.scanCurrentPage) === pageNum);
+        sweep.hidden = !isReading;
+      }
+    }
+
+    function updateLiveCheckinDOM() {
+      const body = host.querySelector('#sf-checkin-body');
+      if (!body) return;
+      const qLen = state.quickCheckQueue.length;
+      const idx = state.quickCheckIdx;
+      const item = idx < qLen ? state.quickCheckQueue[idx] : null;
+      const playingThis = !!(item && livePreviewCtl.playing && state.livePreviewPlayingId === item.id);
+      const answeredCount = state.quickCheckDecisions.filter(d => d.verdict !== 'defer').length;
+
+      let canPlay = false;
+      if (item) {
+        const pm = state.partialPageModels.get(Number(item.page));
+        if (pm && typeof sfModelToPlaybackScore === 'function') {
+          try {
+            const sc = sfModelToPlaybackScore(pm);
+            const mi = Number(item.localMeasureIndex) || 0;
+            canPlay = !!((sc.events || []).some(e => e.m === mi) || (sc.spokenEvents || []).some(e => e.m === mi));
+          } catch { canPlay = false; }
+        }
+      }
+
+      const sig = item
+        ? `q:${item.id}:${idx}:${qLen}:${canPlay ? 1 : 0}:${playingThis ? 1 : 0}`
+        : (qLen === 0 ? `empty:${state.scanCurrentPage || 1}` : `done:${qLen}:${answeredCount}`);
+      if (state.liveCheckinSig === sig) return;
+      state.liveCheckinSig = sig;
+
+      if (qLen === 0) {
+        const readingPage = state.scanCurrentPage || 1;
+        body.innerHTML = `<div class="sf-qc-note">Reading page ${readingPage} — we'll surface anything uncertain here while the rest scans.</div>`;
+        return;
+      }
+      if (!item) {
+        body.innerHTML = `<div class="sf-qc-note">All caught up — scanning continues… <span class="sf-qc-count">(${answeredCount} check${answeredCount === 1 ? '' : 's'} answered)</span></div>`;
+        return;
+      }
+
+      body.innerHTML = `
+        <div class="sf-qc-meta">
+          <span class="sf-qc-progress">${idx + 1} of ${qLen}</span>
+          <button type="button" class="sf-btn" id="sf-qc-listen" ${canPlay ? '' : 'disabled'} title="${canPlay ? 'Listen to this bar' : 'Audio preview unavailable for this bar'}">
+            ${playingThis ? `${iconHtml('stop', '■')} Stop` : `${iconHtml('play', '▶')} Listen`}
+          </button>
+        </div>
+        <p class="sf-qc-q">${hEsc(item.question)}</p>
+        ${item.detail ? `<div class="sf-qc-detail">${hEsc(item.detail)}</div>` : ''}
+        <div class="sf-qc-acts">
+          <button type="button" class="sf-btn good" data-sf-qc="confirmed">Yes, looks right</button>
+          <button type="button" class="sf-btn warn" data-sf-qc="needs_fix">No, flag to fix</button>
+          <button type="button" class="sf-btn" data-sf-qc="defer">I'll fix it after</button>
+        </div>`;
+    }
+
+    function updateLiveScanDOM() {
+      const total = getLiveTotalPages();
+      const page = Math.max(1, Math.min(total, Number(state.liveViewPage) || 1));
+      state.liveViewPage = page;
+      const pageMeta = state.partialPages.find(x => Number(x?.page) === page) || null;
+
+      renderLivePageMedia(page);
+      updateLiveOverlaySVG(page, pageMeta);
+
+      const caption = host.querySelector('#sf-live-caption');
+      if (caption) {
+        if (pageMeta) {
+          const pc = Number(pageMeta.partCount);
+          const mc = Number(pageMeta.measureCount);
+          const bits = [];
+          if (Number.isFinite(pc) && pc > 0) bits.push(`${pc} part${pc === 1 ? '' : 's'}`);
+          if (Number.isFinite(mc) && mc > 0) bits.push(`${mc} bar${mc === 1 ? '' : 's'}`);
+          const suffix = bits.length ? `Read ${bits.join(', ')}` : 'Page read';
+          caption.textContent = total > 1 ? `Page ${page} of ${total} · ${suffix}` : suffix;
+        } else {
+          caption.textContent = total > 1 ? `Reading page ${page} of ${total}…` : 'Reading page…';
+        }
+      }
+
+      const followBtn = host.querySelector('#sf-live-follow');
+      if (followBtn) followBtn.hidden = state.liveFollowLatest || total <= 1;
+
+      const strip = host.querySelector('#sf-live-strip');
+      if (strip) {
+        if (total <= 1) {
+          strip.hidden = true;
+          strip.innerHTML = '';
+        } else {
+          strip.hidden = false;
+          const pills = [];
+          for (let p = 1; p <= total; p++) {
+            const done = state.partialPages.some(x => Number(x?.page) === p);
+            const cur = p === page;
+            const hasCheck = hasPendingCheckOnPage(p);
+            const cls = ['sf-live-pill'];
+            if (done) cls.push('done');
+            if (cur) cls.push('cur');
+            if (hasCheck) cls.push('has-check');
+            const lbl = done ? `${iconHtml('check', '✓')}<span>${p}</span>` : `<span>${p}</span>`;
+            pills.push(`<button type="button" class="${cls.join(' ')}" data-sf-livepage="${p}" aria-pressed="${cur}" title="View page ${p}">${lbl}</button>`);
+          }
+          strip.innerHTML = pills.join('');
+        }
+      }
+
+      updateLiveCheckinDOM();
+    }
+
+    async function playLiveQuickCheck(item) {
+      if (!item) return;
+      if (livePreviewCtl.playing && state.livePreviewPlayingId === item.id) {
+        stopLivePreview();
+        updateLiveCheckinDOM();
+        return;
+      }
+      stopPlayback();
+      const pageModel = state.partialPageModels.get(Number(item.page));
+      if (!pageModel || typeof sfModelToPlaybackScore !== 'function') return;
+      const sc = sfModelToPlaybackScore(pageModel);
+      const mi = Number(item.localMeasureIndex) || 0;
+      const m = sc.measures?.[mi];
+      const evs = (sc.events || []).filter(e => e.m === mi);
+      const spk = (sc.spokenEvents || []).filter(e => e.m === mi);
+      if (!m || (!evs.length && !spk.length)) {
+        showToast('No playable notes in this bar yet.');
+        return;
+      }
+      if (typeof spPianoReady !== 'function' || typeof spPlay !== 'function') {
+        showToast('Piano playback is unavailable.');
+        return;
+      }
+      const ctx = unlockAudioContext();
+      try {
+        await spPianoReady(evs.map(e => e.midi));
+        if (state.destroyed || state.screen !== 'scanning') return;
+        if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+          await ctx.resume().catch(() => {});
+        }
+        livePreviewCtl.sc = sc;
+        livePreviewCtl.startAt = mi;
+        state.livePreviewPlayingId = item.id;
+        const pm = sc.perf?.find(x => x.w === mi);
+        const rStart = pm ? pm.start : m.start;
+        const rLen = pm ? pm.len : m.len;
+        spPlay(livePreviewCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
+        updateLiveCheckinDOM();
+      } catch {
+        stopLivePreview();
+        updateLiveCheckinDOM();
+      }
+    }
+
     // ---------- Scanning progress screen
     function renderScanning() {
+      state.liveRenderedPage = 0;
+      state.liveRenderedKind = '';
+      state.liveCheckinSig = '';
       const pagePill = state.scanTotalPages && state.scanTotalPages > 1
         ? `<span class="sf-page-pill" id="sf-scan-pages">${state.scanCurrentPage ? `Page ${state.scanCurrentPage} of ${state.scanTotalPages}` : `${state.scanTotalPages} pages`}</span>`
         : `<span class="sf-page-pill" id="sf-scan-pages" hidden></span>`;
       host.innerHTML = `<div class="sf-root">
         <div class="sf-center">
-          <div class="sf-card">
-            <div class="sf-card-head">
-              <div>
-                <h2>Scanning sheet music…</h2>
-                <p class="sf-sub">${hEsc(state.file?.name || 'Uploaded page')}</p>
+          <div class="sf-scan-shell">
+            <div class="sf-card sf-scan-prog-card">
+              <div class="sf-card-head">
+                <div>
+                  <h2>Scanning sheet music…</h2>
+                  <p class="sf-sub">${hEsc(state.file?.name || 'Uploaded page')}</p>
+                </div>
+                <button type="button" class="sf-btn" id="sf-scan-cancel">Cancel</button>
               </div>
-              <button type="button" class="sf-btn" id="sf-scan-cancel">Cancel</button>
+              <div class="sf-prog-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
+              <div class="sf-prog-detail">
+                <span id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
+                <span class="sf-prog-nums">
+                  ${pagePill}
+                  <span id="sf-scan-pct">${state.scanProgress}%</span>
+                  <span>·</span>
+                  <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
+                </span>
+              </div>
             </div>
-            <div class="sf-prog-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
-            <div class="sf-prog-detail">
-              <span id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
-              <span class="sf-prog-nums">
-                ${pagePill}
-                <span id="sf-scan-pct">${state.scanProgress}%</span>
-                <span>·</span>
-                <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
-              </span>
+
+            <div class="sf-live-grid">
+              <div class="sf-live-page">
+                <div class="sf-live-frame">
+                  <canvas id="sf-live-canvas" hidden></canvas>
+                  <img id="sf-live-img" alt="Scanned page preview" hidden>
+                  <svg class="sf-live-overlay" id="sf-live-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+                  <div class="sf-live-sweep" id="sf-live-sweep" hidden></div>
+                </div>
+                <div class="sf-live-caption-row">
+                  <div class="sf-live-caption" id="sf-live-caption"></div>
+                  <button type="button" class="sf-live-follow" id="sf-live-follow" hidden>Follow live</button>
+                </div>
+                <div class="sf-live-strip" id="sf-live-strip" role="group" aria-label="Scanned pages" hidden></div>
+              </div>
+
+              <div class="sf-checkin-card">
+                <div class="sf-checkin-head">
+                  <h3>Quick check while we scan</h3>
+                  <p class="sf-sub">Scanning keeps running in the background — skip anything or walk away.</p>
+                </div>
+                <div id="sf-checkin-body"></div>
+              </div>
             </div>
           </div>
         </div>
       </div>`;
       host.querySelector('#sf-scan-cancel').addEventListener('click', () => {
+        stopLivePreview();
         if (state.pollAbort) state.pollAbort.abort();
         state.screen = 'upload';
         renderUpload();
       });
+      host.querySelector('#sf-live-follow')?.addEventListener('click', () => {
+        state.liveFollowLatest = true;
+        let latestCompleted = 0;
+        for (const pm of state.partialPages) {
+          const pn = Number(pm?.page) || 0;
+          if (pn > latestCompleted) latestCompleted = pn;
+        }
+        state.liveViewPage = state.scanCurrentPage || latestCompleted || 1;
+        updateLiveScanDOM();
+      });
+      host.querySelector('#sf-live-strip')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sf-livepage]');
+        if (!btn) return;
+        const p = Number(btn.dataset.sfLivepage);
+        if (!Number.isFinite(p) || p < 1) return;
+        state.liveFollowLatest = false;
+        state.liveViewPage = p;
+        updateLiveScanDOM();
+      });
+      host.querySelector('#sf-checkin-body')?.addEventListener('click', (e) => {
+        const listenBtn = e.target.closest('#sf-qc-listen');
+        if (listenBtn) {
+          const item = state.quickCheckQueue[state.quickCheckIdx];
+          if (item) playLiveQuickCheck(item);
+          return;
+        }
+        const actBtn = e.target.closest('[data-sf-qc]');
+        if (!actBtn) return;
+        const item = state.quickCheckQueue[state.quickCheckIdx];
+        if (!item) return;
+        const verdict = actBtn.dataset.sfQc;
+        stopLivePreview();
+        state.quickCheckDecisions.push({
+          page: item.page,
+          localMeasureIndex: item.localMeasureIndex,
+          verdict,
+          question: item.question
+        });
+        state.quickCheckIdx++;
+        updateLiveScanDOM();
+      });
+      updateLiveScanDOM();
     }
 
     function updateScanningDOM() {
@@ -876,6 +1315,7 @@
           pg.hidden = true;
         }
       }
+      updateLiveScanDOM();
     }
 
     // ---------- Error screen
@@ -974,6 +1414,7 @@
     }
 
     function enterReview(model, cacheBanner, scanWarning, pdfTextMeta, opts) {
+      stopLivePreview();
       state.screen = 'review';
       state.model = model;
       state.alternateModels = parseAlternateRunModels(opts?.alternateRuns);
@@ -1024,6 +1465,27 @@
       state.cacheBanner = combinedBanner;
       state.scanWarning = scanWarning || '';
       analyzeAndSyncGate(undefined);
+      if (opts && Array.isArray(opts.quickCheckDecisions) && opts.quickCheckDecisions.length && typeof sfMapPartialDecisionsToGlobal === 'function') {
+        const totalMeasures = Math.max(0, ...(model.parts || []).map(p => (p.measures || []).length));
+        const mapped = sfMapPartialDecisionsToGlobal(opts.quickCheckDecisions, opts.partialPages || [], totalMeasures);
+        let appliedCount = 0;
+        let firstFlagged = null;
+        for (const m of mapped) {
+          if (m.verdict === 'confirmed') {
+            state.saveGate.confirmMeasure(m.globalMeasureIndex);
+            appliedCount++;
+          } else if (m.verdict === 'needs_fix') {
+            state.saveGate.flagForReview(m.globalMeasureIndex, m.question);
+            if (firstFlagged === null) firstFlagged = m.globalMeasureIndex;
+            appliedCount++;
+          }
+        }
+        if (firstFlagged !== null) state.activeMeasure = firstFlagged;
+        if (appliedCount > 0) {
+          state.dirty = true;
+          showToast(`Carried over ${appliedCount} quick check${appliedCount === 1 ? '' : 's'} from scanning.`);
+        }
+      }
       if (typeof spPianoReady === 'function' && state.playbackScore?.events?.length) {
         spPianoReady(state.playbackScore.events.map(e => e.midi)).catch(() => {});
       }
@@ -3744,6 +4206,9 @@
       if (job.uploadHash) state.uploadHash = job.uploadHash;
 
       if (job.status === 'queued' || job.status === 'processing') {
+        resetLiveScanState();
+        if (job.currentPage != null) state.scanCurrentPage = Number(job.currentPage);
+        if (job.totalPages != null) state.scanTotalPages = Number(job.totalPages);
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         state.pollAbort = ctrl;
         const startAt = Date.now();
@@ -3760,6 +4225,7 @@
             state.scanElapsedMs = elapsed || (Date.now() - startAt);
             if (j.currentPage != null) state.scanCurrentPage = Number(j.currentPage);
             if (j.totalPages != null) state.scanTotalPages = Number(j.totalPages);
+            handlePartialPagesProgress(j, jobId, ctrl?.signal, job.hints || state.lastJobHints, j.scanMode || state.scanMode || 'full');
             if (!state.destroyed && state.screen === 'scanning') updateScanningDOM();
           }
         });
@@ -3824,7 +4290,12 @@
         else if (Array.isArray(job.skippedPages) && job.skippedPages.length) warnParts.push(`Skipped unreadable page(s): ${job.skippedPages.join(', ')}`);
         const cueWarn = formatSpokenCuesWarning(job.detectedSpokenCues);
         if (cueWarn) warnParts.push(cueWarn);
-        enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, { alternateRuns: job.alternateRuns, rawXml: job.rawMusicxml || xml });
+        enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, {
+          alternateRuns: job.alternateRuns,
+          rawXml: job.rawMusicxml || xml,
+          quickCheckDecisions: state.quickCheckDecisions,
+          partialPages: state.partialPages
+        });
         pollAlternateRunsInBackground(job);
       } catch {
         winState.jobId = null;

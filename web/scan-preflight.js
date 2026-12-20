@@ -598,6 +598,124 @@ function sfRenderPreflightScreen(host, ctx) {
   return { dispose };
 }
 
+function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta, prevPageMeta) {
+  const page = pageMeta && pageMeta.page != null ? Number(pageMeta.page) : 1;
+  const items = [];
+
+  if (prevPageMeta && pageMeta &&
+      typeof pageMeta.partCount === 'number' &&
+      typeof prevPageMeta.partCount === 'number' &&
+      pageMeta.partCount !== prevPageMeta.partCount) {
+    items.push({
+      id: 'p' + page + '-parts',
+      page,
+      localMeasureIndex: 0,
+      measureNumber: '1',
+      rule: 'part_count_change',
+      kind: 'flag',
+      question: 'Page ' + page + ' has ' + pageMeta.partCount + ' part' +
+        (pageMeta.partCount === 1 ? '' : 's') + ' (page ' + prevPageMeta.page +
+        ' had ' + prevPageMeta.partCount + '). Did a part enter or drop out here?',
+      detail: Array.isArray(pageMeta.parts) ? pageMeta.parts.join(', ') : ''
+    });
+  }
+
+  const usedMeasures = new Set();
+  const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
+  const flagCandidates = [];
+  for (const m of flagMeasures) {
+    if (!m || !Array.isArray(m.findings)) continue;
+    const mi = Number(m.measureIndex) || 0;
+    const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
+    for (const f of m.findings) {
+      if (!f || f.severity !== 'high') continue;
+      if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
+      flagCandidates.push({
+        localMeasureIndex: mi,
+        measureNumber: mNum,
+        rule: f.rule,
+        priority: f.rule === 'silent_lower_staff' ? 0 : 1,
+        message: String(f.message || '').replace(/\.+\s*$/, '')
+      });
+    }
+  }
+  flagCandidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
+  for (const c of flagCandidates) {
+    if (items.length >= 3) break;
+    if (usedMeasures.has(c.localMeasureIndex)) continue;
+    usedMeasures.add(c.localMeasureIndex);
+    items.push({
+      id: 'p' + page + '-f-' + c.localMeasureIndex + '-' + c.rule,
+      page,
+      localMeasureIndex: c.localMeasureIndex,
+      measureNumber: c.measureNumber,
+      rule: c.rule,
+      kind: 'flag',
+      question: 'Page ' + page + ', bar ' + c.measureNumber + ': ' + c.message + ' — does the printed page match?',
+      detail: ''
+    });
+  }
+
+  const repairs = (pageModel && Array.isArray(pageModel.autoRepairs)) ? pageModel.autoRepairs : [];
+  for (const r of repairs) {
+    if (items.length >= 3) break;
+    if (!r) continue;
+    const kind = String(r.kind || '');
+    if (kind !== 'tuplet' && !kind.startsWith('time_signature')) continue;
+    const mi = typeof r.measureIndex === 'number'
+      ? r.measureIndex
+      : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
+    if (usedMeasures.has(mi)) continue;
+    usedMeasures.add(mi);
+    const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
+    const label = kind === 'tuplet' ? 'a tuplet rhythm' : 'the time signature';
+    items.push({
+      id: 'p' + page + '-r-' + mi + '-' + kind,
+      page,
+      localMeasureIndex: mi,
+      measureNumber: mNum,
+      rule: kind,
+      kind: 'auto_repair',
+      question: 'Page ' + page + ', bar ' + mNum + ': We adjusted ' + label + ' so the bar adds up. Match your page?',
+      detail: r.detail ? String(r.detail) : ''
+    });
+  }
+
+  return items.slice(0, 3);
+}
+
+function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasures) {
+  if (!Array.isArray(decisions) || !Array.isArray(partialPages)) return [];
+  const sorted = partialPages.slice().sort((a, b) => (Number(a && a.page) || 0) - (Number(b && b.page) || 0));
+  const offsets = new Map();
+  let running = 0;
+  for (const p of sorted) {
+    const pNum = Number(p && p.page);
+    if (!Number.isFinite(pNum)) continue;
+    if (!offsets.has(pNum)) offsets.set(pNum, running);
+    running += Math.max(0, Number(p && p.measureCount) || 0);
+  }
+  const hasCap = typeof totalModelMeasures === 'number' && totalModelMeasures > 0;
+  const out = [];
+  for (const d of decisions) {
+    if (!d) continue;
+    const pNum = Number(d.page);
+    if (!offsets.has(pNum)) continue;
+    const localIdx = Number(d.localMeasureIndex) || 0;
+    const globalMeasureIndex = offsets.get(pNum) + localIdx;
+    if (globalMeasureIndex < 0) continue;
+    if (hasCap && globalMeasureIndex >= totalModelMeasures) continue;
+    out.push({
+      globalMeasureIndex,
+      verdict: d.verdict,
+      question: d.question,
+      page: pNum,
+      localMeasureIndex: localIdx
+    });
+  }
+  return out;
+}
+
 if (typeof window !== 'undefined') {
   window.sfDefaultScanHints = sfDefaultScanHints;
   window.sfNormalizeScanHints = sfNormalizeScanHints;
@@ -605,4 +723,6 @@ if (typeof window !== 'undefined') {
   window.sfParsePageRange = sfParsePageRange;
   window.sfFormatPageRange = sfFormatPageRange;
   window.sfRenderPreflightScreen = sfRenderPreflightScreen;
+  window.sfBuildPageQuickChecks = sfBuildPageQuickChecks;
+  window.sfMapPartialDecisionsToGlobal = sfMapPartialDecisionsToGlobal;
 }

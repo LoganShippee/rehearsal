@@ -2680,6 +2680,102 @@ class OMRServiceTestSuite(unittest.TestCase):
             )
             self.assertEqual(res_bad.returncode, 1)
 
+    # 22. Partial page streaming (REHEARSAL_PAGE_READY + /pages/<n>/(xml|image))
+    def test_22_partial_page_streaming_and_endpoints(self) -> None:
+        import py_compile
+
+        homr_vision_path = os.path.join(OMR_DIR, "homr_vision.py")
+        py_compile.compile(homr_vision_path, doraise=True)
+
+        fake_png = b"\x89PNG\r\n\x1a\nPARTIAL_PAGE_ONE_PNG_DATA"
+        page_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>'
+            '<part id="P1"><measure number="1">'
+            '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+            '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>'
+            '</measure></part></score-partwise>'
+        )
+        engine_script = os.path.join(self.tmpdir.name, "fake_partial_engine.py")
+        with open(engine_script, "w", encoding="utf-8") as fp:
+            fp.write(
+                "import json, os, sys\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                "pdir = os.environ.get('OMR_PARTIAL_DIR', '')\n"
+                "if not pdir:\n"
+                "    sys.stderr.write('missing OMR_PARTIAL_DIR\\n')\n"
+                "    sys.exit(2)\n"
+                "os.makedirs(pdir, exist_ok=True)\n"
+                f"page_xml = {page_xml!r}\n"
+                f"page_png = {fake_png!r}\n"
+                "with open(os.path.join(pdir, 'page_1.musicxml'), 'w', encoding='utf-8') as f:\n"
+                "    f.write(page_xml)\n"
+                "with open(os.path.join(pdir, 'page_1.png'), 'wb') as f:\n"
+                "    f.write(page_png)\n"
+                "payload = {\n"
+                "    'page': 1,\n"
+                "    'totalPages': 2,\n"
+                "    'measureCount': 1,\n"
+                "    'partCount': 1,\n"
+                "    'parts': ['Soprano'],\n"
+                "    'staffBoxes': [{'x': 0.05, 'y': 0.12, 'w': 0.9, 'h': 0.08}],\n"
+                "}\n"
+                "print('REHEARSAL_PAGE_READY ' + json.dumps(payload), flush=True)\n"
+                "with open(os.path.join(out, 'input.musicxml'), 'w', encoding='utf-8') as f:\n"
+                "    f.write(page_xml)\n"
+            )
+
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, engine_script],
+            job_timeout=15.0,
+            subdir="data_partial_pages",
+            preprocess=False,
+        )
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only"},
+            ("file", "partial.pdf", "application/pdf", b"%PDF-1.4\n%%EOF\n"),
+        )
+        st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self.assertEqual(st, 202)
+        job_id = created["jobId"]
+
+        job = self._poll_job(base, job_id, timeout=10.0)
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(
+            job["partialPages"],
+            [
+                {
+                    "page": 1,
+                    "totalPages": 2,
+                    "measureCount": 1,
+                    "partCount": 1,
+                    "parts": ["Soprano"],
+                    "staffBoxes": [{"x": 0.05, "y": 0.12, "w": 0.9, "h": 0.08}],
+                }
+            ],
+        )
+
+        st_xml, hdrs_xml, xml_bytes = http_request(base, "GET", f"/api/scan/jobs/{job_id}/pages/1/xml")
+        self.assertEqual(st_xml, 200)
+        self.assertEqual(hdrs_xml.get("Content-Type"), "application/xml; charset=utf-8")
+        self.assertEqual(hdrs_xml.get("Access-Control-Allow-Origin"), "*")
+        self.assertIn(b"<part-name>Soprano</part-name>", xml_bytes)
+
+        st_img, hdrs_img, img_bytes = http_request(base, "GET", f"/api/scan/jobs/{job_id}/pages/1/image")
+        self.assertEqual(st_img, 200)
+        self.assertEqual(hdrs_img.get("Content-Type"), "image/png")
+        self.assertEqual(hdrs_img.get("Access-Control-Allow-Origin"), "*")
+        self.assertEqual(img_bytes, fake_png)
+
+        for bad_path in (
+            f"/api/scan/jobs/{job_id}/pages/99/xml",
+            f"/api/scan/jobs/{job_id}/pages/abc/xml",
+            f"/api/scan/jobs/{job_id}/pages/0/xml",
+        ):
+            st_bad, _h_bad, _b_bad = http_request(base, "GET", bad_path)
+            self.assertEqual(st_bad, 404, msg=f"expected 404 for {bad_path}")
+
 
 def main() -> int:
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRServiceTestSuite)

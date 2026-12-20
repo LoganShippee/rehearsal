@@ -3447,6 +3447,101 @@ check('meterMode "changes" accepts unanimous 1-bar meter change with thisBarOnly
   meterChanges.parts[0].measures[2].hasTimeAttr === true &&
   meterChanges.autoRepairs.some(r => r.kind === 'time_signature_infer'));
 
+// =========================================================================
+// Live scan quick-check helpers, partial-to-global mapping & flagForReview
+// =========================================================================
+const qcChecks = sfBuildPageQuickChecks(
+  {
+    autoRepairs: [
+      { kind: 'tuplet', measureIndex: 2, measureNumber: '3', detail: 'triplet' },
+      { kind: 'time_signature_infer', measureIndex: 1, measureNumber: '2', detail: '3/4' },
+      { kind: 'time_signature_stabilize', measureIndex: 4, measureNumber: '5', detail: '4/4' }
+    ]
+  },
+  {
+    measures: [
+      {
+        measureIndex: 0,
+        measureNumber: '1',
+        findings: [{ rule: 'duration_mismatch', severity: 'high', message: 'Measure 1 adds up to 3 beats instead of 4.' }]
+      },
+      {
+        measureIndex: 1,
+        measureNumber: '2',
+        findings: [{ rule: 'silent_lower_staff', severity: 'high', message: 'Piano lower staff has no notes.' }]
+      }
+    ]
+  },
+  { page: 2, partCount: 4, parts: ['Soprano', 'Alto', 'Tenor', 'Bass'] },
+  { page: 1, partCount: 2, parts: ['Soprano', 'Alto'] }
+);
+check('sfBuildPageQuickChecks caps output at 3 items', qcChecks.length === 3);
+check('sfBuildPageQuickChecks puts part_count_change first',
+  qcChecks[0].rule === 'part_count_change' &&
+  qcChecks[0].kind === 'flag' &&
+  qcChecks[0].page === 2 &&
+  qcChecks[0].detail.indexOf('Soprano') >= 0);
+check('sfBuildPageQuickChecks prefers silent_lower_staff before duration_mismatch',
+  qcChecks[1].rule === 'silent_lower_staff' &&
+  qcChecks[1].localMeasureIndex === 1 &&
+  qcChecks[2].rule === 'duration_mismatch' &&
+  qcChecks[2].localMeasureIndex === 0);
+
+const qcRepairOnly = sfBuildPageQuickChecks(
+  {
+    autoRepairs: [
+      { kind: 'tuplet', measureIndex: 0, measureNumber: '1' },
+      { kind: 'time_signature_infer', measureIndex: 0, measureNumber: '1' },
+      { kind: 'time_signature_stabilize', measureIndex: 3, measureNumber: '4' }
+    ]
+  },
+  { measures: [] },
+  { page: 1, partCount: 2 },
+  { page: 0, partCount: 2 }
+);
+check('sfBuildPageQuickChecks includes auto_repair items deduplicated by measureIndex',
+  qcRepairOnly.length === 2 &&
+  qcRepairOnly[0].kind === 'auto_repair' &&
+  qcRepairOnly[0].rule === 'tuplet' &&
+  qcRepairOnly[1].rule === 'time_signature_stabilize');
+
+const mappedDecisions = sfMapPartialDecisionsToGlobal(
+  [
+    { page: 1, localMeasureIndex: 2, verdict: 'confirmed', question: 'Q1' },
+    { page: 2, localMeasureIndex: 1, verdict: 'needs_fix', question: 'Q2' },
+    { page: 3, localMeasureIndex: 0, verdict: 'needs_fix', question: 'Q3' },
+    { page: 9, localMeasureIndex: 0, verdict: 'confirmed', question: 'Missing page' },
+    { page: 2, localMeasureIndex: 99, verdict: 'confirmed', question: 'Out of bounds' },
+    { page: 1, localMeasureIndex: -1, verdict: 'confirmed', question: 'Negative' }
+  ],
+  [
+    { page: 2, measureCount: 4 },
+    { page: 1, measureCount: 5 },
+    { page: 3, measureCount: 3 }
+  ],
+  12
+);
+check('sfMapPartialDecisionsToGlobal maps cumulative offsets sorted by page',
+  mappedDecisions.length === 3 &&
+  mappedDecisions[0].globalMeasureIndex === 2 &&
+  mappedDecisions[1].globalMeasureIndex === 6 &&
+  mappedDecisions[2].globalMeasureIndex === 9 &&
+  mappedDecisions[1].verdict === 'needs_fix');
+
+const gateForReview = new SfSaveGate({ measures: [{ measureIndex: 0, measureNumber: '1', flagged: false, confidence: 1, level: 'clean', findings: [] }] });
+check('SfSaveGate starts saveable before flagForReview', gateForReview.canSave() === true);
+const flaggedSt1 = gateForReview.flagForReview(3, 'Check bass note in bar 4');
+const flaggedSt2 = gateForReview.flagForReview(3, 'Check bass note in bar 4');
+check('SfSaveGate.flagForReview creates pending flagged record and blocks save',
+  gateForReview.canSave() === false &&
+  flaggedSt1.flagged === true &&
+  flaggedSt1.currentlyFlagged === true &&
+  flaggedSt1.status === 'pending' &&
+  flaggedSt1.visited === false &&
+  flaggedSt1.resolvedAt === null);
+check('SfSaveGate.flagForReview deduplicates identical teacher_check message',
+  flaggedSt2.findings.filter(f => f.rule === 'teacher_check').length === 1);
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

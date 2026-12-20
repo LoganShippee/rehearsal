@@ -17,10 +17,13 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from homr_merge import (  # noqa: E402
+    emit_page_ready,
     emit_progress,
     merge_pages_with_maps,
     parse_scan_hints,
+    parse_staff_boxes_file,
     resolve_slots_in_layout,
+    summarize_page_xml,
 )
 
 POSITION = re.compile(r"imgpos: (-?\d+), (-?\d+)")
@@ -295,6 +298,7 @@ def main():
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
     lyrics = os.environ.get("OMR_ENABLE_OCR") != "0"
+    partial_dir = (os.environ.get("OMR_PARTIAL_DIR") or "").strip()
     hints = parse_scan_hints(os.environ.get("OMR_SCAN_HINTS"))
     selected_pages = _parse_selected_pages_env()
 
@@ -384,6 +388,30 @@ def main():
                 "totalPages": p_tot,
             })
             path = orig_process_image(image, config, xml_generator_args, padded_times)
+            if partial_dir:
+                try:
+                    p_dir = Path(partial_dir)
+                    p_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, p_dir / f"page_{p_cur}.musicxml")
+                    img_path = Path(image)
+                    if img_path.is_file():
+                        shutil.copyfile(img_path, p_dir / f"page_{p_cur}.png")
+                    summary = summarize_page_xml(path)
+                    staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
+                    payload = {
+                        "page": p_cur,
+                        "totalPages": p_tot,
+                        "measureCount": summary["measureCount"],
+                        "partCount": summary["partCount"],
+                        "parts": summary["parts"],
+                        "staffBoxes": staff_boxes,
+                    }
+                    (p_dir / f"page_{p_cur}.meta.json").write_text(
+                        json.dumps(payload), encoding="utf-8"
+                    )
+                    emit_page_ready(payload)
+                except (OSError, ET.ParseError) as err:
+                    print(f"Partial page save failed for page {p_cur}: {err}", file=sys.stderr)
             parser_xml = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
             located_pages.append((Path(image), ET.parse(path, parser_xml)))
             emit_progress({
@@ -417,7 +445,7 @@ def main():
         homr.process_concat = smart_concat
 
         sys.argv = ["homr", "--no-title", str(source)]
-        if lyrics:
+        if lyrics or partial_dir:
             sys.argv.insert(1, "--write-staff-positions")
         homr.main()
 

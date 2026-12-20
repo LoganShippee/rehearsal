@@ -402,6 +402,38 @@
   function correctedMxlUrl(jobId) {
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/corrected.mxl';
   }
+  function partialPageXmlUrl(jobId, pageNum) {
+    return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/pages/' + encodeURIComponent(String(pageNum)) + '/xml';
+  }
+  function partialPageImageUrl(jobId, pageNum) {
+    return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/pages/' + encodeURIComponent(String(pageNum)) + '/image';
+  }
+  async function fetchPartialPageXml(jobId, pageNum, signal) {
+    const member = getMemberAuth();
+    const reqHeaders = {};
+    if (member && member.token) reqHeaders.Authorization = 'Bearer ' + member.token;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    const onExternalAbort = () => ctrl && ctrl.abort();
+    if (signal && ctrl) {
+      if (signal.aborted) ctrl.abort();
+      else signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    if (ctrl) timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const fetchOpts = { method: 'GET', headers: reqHeaders };
+      if (ctrl) fetchOpts.signal = ctrl.signal;
+      const res = await fetch(partialPageXmlUrl(jobId, pageNum), fetchOpts);
+      if (!res.ok) return { ok: false, status: res.status };
+      const xml = await res.text();
+      return { ok: true, xml };
+    } catch {
+      return { ok: false, status: 0 };
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 
   const SCAN_CLIENT = {
     DEFAULT_BASE,
@@ -424,7 +456,10 @@
     verifyMeasures,
     originalUrl,
     rawUrl,
-    correctedMxlUrl
+    correctedMxlUrl,
+    partialPageXmlUrl,
+    partialPageImageUrl,
+    fetchPartialPageXml
   };
 
   if (typeof window !== 'undefined') window.SCAN_CLIENT = SCAN_CLIENT;
