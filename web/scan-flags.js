@@ -1139,6 +1139,16 @@ class SfSaveGate {
     return this.getMeasureState(measureIndex);
   }
 
+  recheckMeasure(measureIndex) {
+    const rec = this._records.get(measureIndex);
+    if (rec && (rec.flagged || rec.currentlyFlagged)) {
+      rec.status = 'pending';
+      rec.visited = false;
+      rec.resolvedAt = null;
+    }
+    return this.getMeasureState(measureIndex);
+  }
+
   syncFlags(newFlagReport, editedMeasureIndex) {
     const list = (newFlagReport && newFlagReport.measures) || [];
     const now = new Date().toISOString();
@@ -1237,6 +1247,10 @@ class SfSaveGate {
     }
     unresolved.sort((a, b) => a - b);
     return unresolved;
+  }
+
+  remainingCount() {
+    return this.getUnresolvedMeasures().length;
   }
 
   canSave() {

@@ -78,7 +78,27 @@
     if (!Array.isArray(cues) || !cues.length) return '';
     const words = cues.map(c => c && c.text ? c.text : String(c || '')).filter(Boolean).slice(0, 6);
     if (!words.length) return '';
-    return `Spoken choir cues detected in PDF (${words.join(', ')}) — Audiveris often misses X-noteheads; check those spots and tap Spoken ✕.`;
+    return `Spoken choir cues detected in PDF (${words.join(', ')}) — the scanner often misses X-noteheads; check those spots and tap Spoken ✕.`;
+  }
+
+  function summarizeAutoRepairs(repairs) {
+    if (!Array.isArray(repairs) || !repairs.length) return '';
+    let tuplets = 0, dots = 0, keys = 0, times = 0, other = 0;
+    for (const r of repairs) {
+      const k = String(r?.kind || '');
+      if (k === 'tuplet') tuplets++;
+      else if (k === 'missing_dot') dots++;
+      else if (k.startsWith('key_signature')) keys++;
+      else if (k.startsWith('time_signature')) times++;
+      else other++;
+    }
+    const parts = [];
+    if (tuplets) parts.push(`${tuplets} tuplet group${tuplets === 1 ? '' : 's'}`);
+    if (dots) parts.push(`${dots} missing dot${dots === 1 ? '' : 's'}`);
+    if (keys) parts.push(`${keys} key signature${keys === 1 ? '' : 's'}`);
+    if (times) parts.push(`${times} time signature${times === 1 ? '' : 's'}`);
+    if (other) parts.push(`${other} other fix${other === 1 ? '' : 'es'}`);
+    return parts.length ? `Auto-fixed ${parts.join(', ')}` : '';
   }
 
   function formatDurationMs(ms) {
@@ -99,9 +119,12 @@
   function friendlyStage(stage, status) {
     if (status === 'queued') return 'Waiting in line…';
     if (stage === 'preparing') return 'Preparing page…';
-    if (stage === 'omr' || stage === 'scanning' || status === 'processing') return 'Reading music notation…';
+    if (stage === 'merging') return 'Combining pages and parts…';
+    if (stage === 'lyrics') return 'Matching lyrics to notes…';
+    if (stage === 'exporting') return 'Exporting MusicXML…';
     if (stage === 'validating') return 'Checking extracted notes…';
     if (stage === 'completed') return 'Done';
+    if (stage === 'omr' || stage === 'scanning' || status === 'processing') return 'Reading music notation…';
     return 'Scanning sheet music…';
   }
 
@@ -154,7 +177,7 @@
       eraserMode: false,
       health: null,
       instrument: winState.instrument || 'auto',
-      scanMode: winState.scanMode || 'full',
+      scanMode: winState.scanMode || 'notes-only',
       title: winState.title || '',
       file: null,
       fileKind: null, // 'image' | 'pdf'
@@ -337,7 +360,10 @@
           : '';
         return `<div class="sf-health-wrap"><span class="sf-health-pill ready"><span class="sf-health-dot"></span>Scan server ready</span>${ocrHint}</div>`;
       }
-      if (h.ok && !h.engineAvailable) return `<span class="sf-health-pill warn"><span class="sf-health-dot"></span>Audiveris not found</span>`;
+      if (h.ok && !h.engineAvailable) {
+        const engName = String(h.engine || '').toLowerCase().includes('homr') ? 'HOMR' : 'Audiveris';
+        return `<span class="sf-health-pill warn"><span class="sf-health-dot"></span>${engName} not found</span>`;
+      }
       return `<span class="sf-health-pill off"><span class="sf-health-dot"></span>Scan server offline</span>`;
     }
 
@@ -432,7 +458,7 @@
       titleIn.addEventListener('input', () => { state.title = titleIn.value; });
       host.querySelectorAll('[data-sf-scanmode]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.scanMode = btn.dataset.sfScanmode || 'full';
+          state.scanMode = btn.dataset.sfScanmode || 'notes-only';
           winState.scanMode = state.scanMode;
           if (typeof onChange === 'function') onChange();
           host.querySelectorAll('[data-sf-scanmode]').forEach(b => b.classList.toggle('on', b === btn));
@@ -843,7 +869,8 @@
         }
       }
       if (Array.isArray(model.autoRepairs) && model.autoRepairs.length > 0) {
-        autoNotes.push(`aligned ${model.autoRepairs.length} signature${model.autoRepairs.length === 1 ? '' : 's'}`);
+        const summary = summarizeAutoRepairs(model.autoRepairs);
+        if (summary) autoNotes.push(summary);
       }
       const combinedBanner = [cacheBanner, autoNotes.length ? autoNotes.join(' · ') + '.' : ''].filter(Boolean).join(' · ');
 
@@ -963,6 +990,9 @@
       const tieFound = state.selectedTieId ? sfFindEntry(state.model, state.selectedTieId) : null;
       const lyrFound = state.selectedLyricNoteId ? sfFindEntry(state.model, state.selectedLyricNoteId) : null;
       const hasHeaderTexts = typeof sfGetHeaderTexts === 'function' && sfGetHeaderTexts(state.model).length > 0;
+      const hasLyrics = !!state.model.parts?.some(p =>
+        p.measures?.some(m => m.entries?.some(en => en.kind === 'note' && !en.isRest && Array.isArray(en.lyrics) && en.lyrics.length > 0))
+      );
       const e = noteFound?.entry || null;
       const d = dirFound?.entry || null;
       const hasNote = !!e;
@@ -1124,6 +1154,7 @@
           <button type="button" class="sf-ebtn danger" data-sf-ed="del" ${!(hasNote || d || tieFound || lyrFound || state.selectedHeaderText) ? 'disabled' : ''} title="Remove selected item (Delete / Backspace)">Delete</button>
           <button type="button" class="sf-ebtn danger" data-sf-ed="clear-bar" title="${hEsc(clearTitle)}">Clear</button>
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
+          ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
         </div>
 
         <div class="sf-eb-grp">
@@ -2172,7 +2203,7 @@
             return `<div class="sf-drawer-row ${mi === state.activeMeasure ? 'cur' : ''}" data-sf-dfm="${mi}">
               <span><b>m. ${mi + 1}</b> — ${hEsc(reason)}${hints.map(h => `<div class="sf-flag-hint">${hEsc(h)}</div>`).join('')}</span>
               <span class="sf-banner-acts">
-                ${ms ? `<button type="button" class="sf-btn sf-btn-primary" data-sf-setmeter="${mi}" data-beats="${ms.beats}" data-btype="${ms.beatType}" data-baronly="${ms.thisBarOnly ? '1' : '0'}">${hEsc(msLabel)}</button>` : ''}
+                ${ms ? `<button type="button" class="sf-btn primary" data-sf-setmeter="${mi}" data-beats="${ms.beats}" data-btype="${ms.beatType}" data-baronly="${ms.thisBarOnly ? '1' : '0'}">${hEsc(msLabel)}</button>` : ''}
                 <span class="sf-drawer-status ${stCls}">${stLbl}</span>
                 ${entry.status === 'confirmed' ? `<button type="button" class="sf-btn" data-sf-recheck="${mi}">Re-check</button>` : ''}
               </span>
@@ -2180,22 +2211,34 @@
           }).join('')
         : `<div class="sf-drawer-row"><span>No flagged measures in this score.</span></div>`;
 
-      const fixesHtml = histStack.length > 1
-        ? histStack.map((item, idx) => {
-            if (idx === 0) return '';
-            const cur = idx === histIdx;
-            return `<div class="sf-drawer-row ${cur ? 'cur' : ''}" data-sf-hist="${idx}">
-              <span>${hEsc(item.label || 'Edit')}</span>
-              <span class="sf-drawer-status ${cur ? 'confirmed' : 'fixed'}">${cur ? 'Current' : idx < histIdx ? 'Applied' : 'Undone'}</span>
-            </div>`;
-          }).join('')
+      const autoRepairs = Array.isArray(state.model?.autoRepairs) ? state.model.autoRepairs : [];
+      const autoFixesHtml = autoRepairs.map((r) => {
+        const loc = [r?.measureNumber ? `m. ${r.measureNumber}` : '', r?.partName || ''].filter(Boolean).join(' · ');
+        const desc = r?.detail || r?.kind || 'Auto repair';
+        const label = loc ? `${loc} — ${desc}` : desc;
+        return `<div class="sf-drawer-row">
+          <span>${hEsc(label)}</span>
+          <span class="sf-drawer-status fixed">Auto</span>
+        </div>`;
+      }).join('');
+      const manualFixesHtml = histStack.map((item, idx) => {
+        if (idx === 0) return '';
+        const cur = idx === histIdx;
+        return `<div class="sf-drawer-row ${cur ? 'cur' : ''}" data-sf-hist="${idx}">
+          <span>${hEsc(item.label || 'Edit')}</span>
+          <span class="sf-drawer-status ${cur ? 'confirmed' : 'fixed'}">${cur ? 'Current' : idx < histIdx ? 'Applied' : 'Undone'}</span>
+        </div>`;
+      }).join('');
+      const totalFixes = autoRepairs.length + Math.max(0, histStack.length - 1);
+      const fixesHtml = totalFixes > 0
+        ? autoFixesHtml + manualFixesHtml
         : `<div class="sf-drawer-row"><span>No edits made yet in this session.</span></div>`;
 
       drawer.innerHTML = `
         <div class="sf-drawer-head">
           <div class="sf-seg">
             <button type="button" class="${state.drawerTab === 'flags' ? 'on' : ''}" data-sf-dtab="flags">Flags (${log.length})</button>
-            <button type="button" class="${state.drawerTab === 'fixes' ? 'on' : ''}" data-sf-dtab="fixes">Fixes (${Math.max(0, histStack.length - 1)})</button>
+            <button type="button" class="${state.drawerTab === 'fixes' ? 'on' : ''}" data-sf-dtab="fixes">Fixes (${totalFixes})</button>
           </div>
           <button type="button" class="sf-btn" id="sf-drawer-close">Close</button>
         </div>
@@ -2227,8 +2270,7 @@
         b.addEventListener('click', (ev) => {
           ev.stopPropagation();
           const mi = Number(b.dataset.sfRecheck);
-          const gateEntry = state.saveGate?.states?.get(mi);
-          if (gateEntry) { gateEntry.status = 'pending'; gateEntry.visited = false; }
+          state.saveGate?.recheckMeasure?.(mi);
           updateTopBarState();
           renderFlagStrip();
           updateMeasureOverlays();
@@ -3210,6 +3252,17 @@
         return;
       }
 
+      if (act === 'clear-lyrics') {
+        const working = sfCloneModel(state.model);
+        const removed = sfClearAllLyrics(working);
+        if (removed > 0) {
+          const lbl = `Cleared ${removed} lyric syllable${removed === 1 ? '' : 's'}`;
+          commitModelChange(lbl, working, state.activeMeasure, null, false);
+          showToast(`${lbl} — Undo anytime`);
+        }
+        return;
+      }
+
       if (act === 'del') {
         if (state.selectedHeaderText) {
           eraseHeaderText(state.selectedHeaderText);
@@ -3697,9 +3750,9 @@
         <p class="sf-close-msg">${hEsc(msgText)}</p>
         <div class="sf-close-actions">
           ${canSave
-            ? '<button type="button" class="sf-btn sf-btn-primary" data-sf-close="save">Save &amp; close</button>'
-            : '<button type="button" class="sf-btn sf-btn-primary" data-sf-close="review">Review flags</button>'}
-          <button type="button" class="sf-btn sf-btn-danger" data-sf-close="discard">Close without saving</button>
+            ? '<button type="button" class="sf-btn primary" data-sf-close="save">Save &amp; close</button>'
+            : '<button type="button" class="sf-btn primary" data-sf-close="review">Review flags</button>'}
+          <button type="button" class="sf-btn danger" data-sf-close="discard">Close without saving</button>
           <button type="button" class="sf-btn" data-sf-close="cancel">Cancel</button>
         </div>
       </div>`;

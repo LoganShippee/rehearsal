@@ -2363,6 +2363,144 @@ class OMRServiceTestSuite(unittest.TestCase):
                 else:
                     os.environ[k] = v
 
+    # 20. HOMR layout-aware multi-page merging & REHEARSAL_PROGRESS events
+    def test_20_homr_merge_and_rehearsal_progress(self) -> None:
+        import homr_merge
+
+        # 1) Intra-page top-down tiebreak for ambiguous smaller systems (Yo Vivo p1)
+        self.assertEqual(
+            homr_merge.resolve_slots_in_layout((False, True), (False, False, True)),
+            (0, 2),
+        )
+        self.assertEqual(
+            homr_merge.resolve_slots_in_layout((True,), (False, False, True)),
+            (2,),
+        )
+        self.assertIsNone(
+            homr_merge.resolve_slots_in_layout((True, True), (False, True))
+        )
+
+        def _write_page(name: str, parts_spec: List[Dict[str, Any]]) -> str:
+            import xml.etree.ElementTree as ET
+            root = ET.Element("score-partwise", version="4.0")
+            pl = ET.SubElement(root, "part-list")
+            for idx, spec in enumerate(parts_spec):
+                pid = f"P{idx + 1}"
+                sp = ET.SubElement(pl, "score-part", id=pid)
+                is_g = spec.get("grand", False)
+                ET.SubElement(sp, "part-name").text = "Piano" if is_g else "Voice"
+                si = ET.SubElement(sp, "score-instrument", id=f"{pid}-I1")
+                ET.SubElement(si, "instrument-sound").text = "keyboard.piano" if is_g else "voice"
+            for idx, spec in enumerate(parts_spec):
+                p = ET.SubElement(root, "part", id=f"P{idx + 1}")
+                is_g = spec.get("grand", False)
+                clef = spec.get("clef", "G")
+                for mi in range(spec.get("measures", 2)):
+                    m = ET.SubElement(p, "measure", number=str(mi + 1))
+                    if mi == 0:
+                        attr = ET.SubElement(m, "attributes")
+                        ET.SubElement(attr, "divisions").text = "2"
+                        k = ET.SubElement(attr, "key")
+                        ET.SubElement(k, "fifths").text = "0"
+                        t = ET.SubElement(attr, "time")
+                        ET.SubElement(t, "beats").text = "4"
+                        ET.SubElement(t, "beat-type").text = "4"
+                        if is_g:
+                            ET.SubElement(attr, "staves").text = "2"
+                            c1 = ET.SubElement(attr, "clef", number="1")
+                            ET.SubElement(c1, "sign").text = "G"
+                            ET.SubElement(c1, "line").text = "2"
+                            c2 = ET.SubElement(attr, "clef", number="2")
+                            ET.SubElement(c2, "sign").text = "F"
+                            ET.SubElement(c2, "line").text = "4"
+                        else:
+                            c1 = ET.SubElement(attr, "clef")
+                            ET.SubElement(c1, "sign").text = clef
+                            ET.SubElement(c1, "line").text = "4" if clef == "F" else "2"
+                    n = ET.SubElement(m, "note")
+                    pt = ET.SubElement(n, "pitch")
+                    ET.SubElement(pt, "step").text = spec.get("step", "C")
+                    ET.SubElement(pt, "octave").text = "4" if clef == "G" else "3"
+                    ET.SubElement(n, "duration").text = "8"
+                    ET.SubElement(n, "voice").text = "1"
+                    ET.SubElement(n, "type").text = "whole"
+                    if is_g:
+                        ET.SubElement(n, "staff").text = "1"
+                        bk = ET.SubElement(m, "backup")
+                        ET.SubElement(bk, "duration").text = "8"
+                        n2 = ET.SubElement(m, "note")
+                        pt2 = ET.SubElement(n2, "pitch")
+                        ET.SubElement(pt2, "step").text = "G"
+                        ET.SubElement(pt2, "octave").text = "2"
+                        ET.SubElement(n2, "duration").text = "8"
+                        ET.SubElement(n2, "voice").text = "5"
+                        ET.SubElement(n2, "type").text = "whole"
+                        ET.SubElement(n2, "staff").text = "2"
+            path = os.path.join(self.tmpdir.name, name)
+            ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+            return path
+
+        # 2) Fire Dance shape: p1=[Voice, Piano], p2=[Voice, Voice, Piano]
+        fd1 = _write_page("fd1.musicxml", [{"clef": "G", "step": "D"}, {"grand": True, "step": "E"}])
+        fd2 = _write_page("fd2.musicxml", [{"clef": "G", "step": "F"}, {"clef": "G", "step": "G"}, {"grand": True, "step": "A"}])
+        merged, pcount, mcount, pmaps, pmc = homr_merge.merge_pages_with_maps([fd1, fd2])
+        self.assertEqual((pcount, mcount), (2, 4))
+        self.assertEqual(pmc, [2, 2])
+        parts = merged.findall("part")
+        self.assertEqual(len(parts), 3)
+        self.assertEqual(pmaps[0], {0: 0, 1: 2})
+        self.assertEqual(pmaps[1], {0: 0, 1: 1, 2: 2})
+        # Piano (slot 2) keeps staff 2 notes on all 4 measures; Voice 2 (slot 1) rests on p1
+        self.assertEqual(len(parts[1].findall("./measure[1]/note/rest")), 1)
+        self.assertEqual(len(parts[2].findall("./measure/note[staff='2']/pitch")), 4)
+
+        # 3) Yo Vivo shape: p1=[Piano], p2=[G, F, Piano], p3=[G, G, F, Piano]
+        yv1 = _write_page("yv1.musicxml", [{"grand": True, "measures": 2}])
+        yv2 = _write_page("yv2.musicxml", [{"clef": "G"}, {"clef": "F"}, {"grand": True}])
+        yv3 = _write_page("yv3.musicxml", [{"clef": "G"}, {"clef": "G"}, {"clef": "F"}, {"grand": True}])
+        ymerged, ypcount, ymcount, ypmaps, _ = homr_merge.merge_pages_with_maps([yv1, yv2, yv3])
+        self.assertEqual((ypcount, ymcount), (3, 6))
+        self.assertEqual(len(ymerged.findall("part")), 4)
+        self.assertEqual(ypmaps[0], {0: 3})
+        # Bass F voice on p2 aligns to canonical F slot (index 2), NOT Voice 2 (index 1)
+        self.assertEqual(ypmaps[1], {0: 0, 1: 2, 2: 3})
+        self.assertEqual(ypmaps[2], {0: 0, 1: 1, 2: 2, 3: 3})
+
+        # 4) Brace-missed fallback: p2 has [G voice, G upper, F lower] -> merges bottom G+F into Piano
+        bm2 = _write_page("bm2.musicxml", [{"clef": "G", "step": "C"}, {"clef": "G", "step": "E"}, {"clef": "F", "step": "G"}])
+        bmerged, _, _, bpmaps, _ = homr_merge.merge_pages_with_maps([fd1, bm2])
+        self.assertEqual(len(bmerged.findall("part")), 2)
+        self.assertEqual(len(bmerged.findall("part")[1].findall("./measure/note[staff='2']/pitch")), 4)
+        self.assertEqual(bpmaps[1], {0: 0, 1: 1, 2: 1})
+
+        # 5) REHEARSAL_PROGRESS streaming consumed by server.py
+        prog_script = os.path.join(self.tmpdir.name, "fake_progress.py")
+        with open(prog_script, "w", encoding="utf-8") as fp:
+            fp.write(
+                "import json, os, sys, time, xml.etree.ElementTree as ET\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                "print('REHEARSAL_PROGRESS ' + json.dumps({'pct': 33, 'stage': 'running_omr', 'detail': 'Reading page 1 of 3', 'page': 1, 'totalPages': 3}), flush=True)\n"
+                "print('REHEARSAL_PROGRESS ' + json.dumps({'pct': 66, 'stage': 'running_omr', 'detail': 'Reading page 2 of 3', 'page': 2, 'totalPages': 3}), flush=True)\n"
+                "with open(os.path.join(out, 'input.musicxml'), 'w', encoding='utf-8') as f:\n"
+                "    f.write('<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Voice</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>')\n"
+            )
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, prog_script],
+            job_timeout=15.0,
+            subdir="data_rehearsal_progress",
+            preprocess=False,
+        )
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only"},
+            ("file", "prog.png", "image/png", b"\x89PNG\r\n\x1a\nFAKE_PROGRESS_PNG"),
+        )
+        st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self.assertEqual(st, 202)
+        job = self._poll_job(base, created["jobId"], timeout=10.0)
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["totalPages"], 3)
+        self.assertEqual(job["currentPage"], 2)
+
 
 def main() -> int:
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(OMRServiceTestSuite)

@@ -2004,6 +2004,7 @@ class OMRService:
 
     def _build_sub_env(self, enable_ocr: bool) -> Dict[str, str]:
         sub_env = os.environ.copy()
+        sub_env["PYTHONUNBUFFERED"] = "1"
         sub_env["OMR_ENABLE_OCR"] = "1" if enable_ocr else "0"
         legacy_sort_flag = "-Djava.util.Arrays.useLegacyMergeSort=true"
         existing_java_opts = sub_env.get("JAVA_TOOL_OPTIONS", "").strip()
@@ -2571,6 +2572,35 @@ class OMRService:
                                 break
                             line = raw_line.strip()
                             if not line:
+                                continue
+                            if line.startswith("REHEARSAL_PROGRESS "):
+                                try:
+                                    ev = json.loads(line[len("REHEARSAL_PROGRESS "):])
+                                    if isinstance(ev, dict):
+                                        raw_pct = ev.get("pct")
+                                        if isinstance(raw_pct, (int, float)):
+                                            progress = max(progress, min(94, max(10, int(round(raw_pct)))))
+                                        ev_page = ev.get("page")
+                                        if isinstance(ev_page, int) and ev_page >= 1:
+                                            current_page = ev_page
+                                        ev_total = ev.get("totalPages")
+                                        if isinstance(ev_total, int) and ev_total >= 1:
+                                            total_pages = max(total_pages or 0, ev_total)
+                                        ev_stage = str(ev.get("stage") or "running_omr")
+                                        ev_detail = str(ev.get("detail") or "")
+                                        upd: Dict[str, Any] = {
+                                            "progress": progress,
+                                            "stage": ev_stage,
+                                        }
+                                        if ev_detail:
+                                            upd["stage_detail"] = ev_detail
+                                        if current_page is not None:
+                                            upd["current_page"] = current_page
+                                        if total_pages is not None:
+                                            upd["total_pages"] = total_pages
+                                        self._update_job(job_id, **upd)
+                                except (ValueError, TypeError):
+                                    pass
                                 continue
                             log_tail.append(line)
 

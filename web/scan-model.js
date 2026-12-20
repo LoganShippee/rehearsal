@@ -2260,6 +2260,14 @@ class SfHistory {
   get length() {
     return this._stack.length;
   }
+
+  get stack() {
+    return this._stack;
+  }
+
+  get index() {
+    return this._index;
+  }
 }
 
 // ---------- OSMD Tap-to-Model Mapper
@@ -5045,6 +5053,22 @@ function sfFilterScoreByMode(model, mode) {
   };
 }
 
+function sfClearAllLyrics(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  let removed = 0;
+  for (const part of model.parts) {
+    for (const m of part.measures || []) {
+      for (const e of m.entries || []) {
+        if (e.kind === 'note' && !e.isRest && Array.isArray(e.lyrics) && e.lyrics.length) {
+          removed += e.lyrics.length;
+          e.lyrics = [];
+        }
+      }
+    }
+  }
+  return removed;
+}
+
 // ---------- Header / Credit / Title Erasure Helpers
 function sfNormHeaderMatch(s) {
   return String(s == null ? '' : s)
@@ -6367,4 +6391,5 @@ if (typeof window !== 'undefined') {
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
+  window.sfClearAllLyrics = sfClearAllLyrics;
 }

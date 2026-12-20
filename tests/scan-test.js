@@ -3232,6 +3232,79 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     boxes.every(b => b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0 && b.x + b.w <= 1.00001 && b.y + b.h <= 1.00001));
 }
 
+// =========================================================================
+// 29. Step 1D helpers: sfClearAllLyrics, SfHistory getters, SfSaveGate recheck/remainingCount
+// =========================================================================
+{
+  const lyrXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Soprano</part-name></score-part>
+    <score-part id="P2"><part-name>Alto</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type><lyric number="1"><text>Al</text></lyric><lyric number="2"><text>La</text></lyric></note>
+      <note><rest/><duration>2</duration><type>half</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><lyric number="1"><text>Oh</text></lyric></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const lyrModel = sfParseMusicXml(lyrXml);
+  const removed = sfClearAllLyrics(lyrModel);
+  const p1Entries = lyrModel.parts[0].measures[0].entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+  const p2Entries = lyrModel.parts[1].measures[0].entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+  check('sfClearAllLyrics removes all lyric syllables across parts and keeps notes/rests intact',
+    removed === 3 &&
+    p1Entries.length === 2 &&
+    !p1Entries[0].isRest && p1Entries[0].lyrics.length === 0 &&
+    p1Entries[1].isRest === true &&
+    p2Entries.length === 1 && !p2Entries[0].isRest && p2Entries[0].lyrics.length === 0 &&
+    sfClearAllLyrics(lyrModel) === 0);
+
+  const hist = new SfHistory(lyrModel, 10);
+  check('SfHistory stack/index getters start at [Initial] and 0',
+    Array.isArray(hist.stack) && hist.stack.length === 1 && hist.index === 0);
+  const m2 = sfCloneModel(lyrModel);
+  m2.workTitle = 'Edit 1';
+  hist.push('Edit 1', m2);
+  const m3 = sfCloneModel(m2);
+  m3.workTitle = 'Edit 2';
+  hist.push('Edit 2', m3);
+  const pushOk = hist.stack.length === 3 && hist.index === 2 && hist.stack[2].label === 'Edit 2';
+  hist.undo();
+  const undoOk = hist.stack.length === 3 && hist.index === 1;
+  hist.redo();
+  const redoOk = hist.stack.length === 3 && hist.index === 2;
+  check('SfHistory stack/index getters track push/undo/redo accurately', pushOk && undoOk && redoOk);
+
+  const gate = new SfSaveGate({
+    measures: [
+      { measureIndex: 0, measureNumber: '1', flagged: true, confidence: 0.4, level: 'high', findings: [{ rule: 'r', message: 'Check' }] },
+      { measureIndex: 1, measureNumber: '2', flagged: false, confidence: 1, level: 'clean', findings: [] }
+    ]
+  });
+  check('SfSaveGate remainingCount matches getUnresolvedMeasures length initially',
+    gate.remainingCount() === 1 && gate.remainingCount() === gate.getUnresolvedMeasures().length && !gate.canSave());
+  gate.confirmMeasure(0);
+  const confirmedOk = gate.remainingCount() === 0 && gate.canSave() && gate.getMeasureState(0).status === 'confirmed';
+  const rechecked = gate.recheckMeasure(0);
+  check('SfSaveGate recheckMeasure resets confirmed measure to pending/unvisited and blocks save again',
+    confirmedOk &&
+    rechecked.status === 'pending' &&
+    rechecked.visited === false &&
+    rechecked.resolvedAt === null &&
+    gate.remainingCount() === 1 &&
+    gate.remainingCount() === gate.getUnresolvedMeasures().length &&
+    !gate.canSave());
+}
+
 // Async tests: sfParseMxl + sfParseScoreInput
 const e2eMxl = sfExportMxl(e2eModel);
 const odeMxl = sfExportMxl(odeModel);
