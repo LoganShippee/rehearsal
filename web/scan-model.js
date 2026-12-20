@@ -1093,6 +1093,7 @@ function sfParseMusicXml(xmlString, opts) {
   sfDedupeChordNotes(model);
   sfAutoFixMissingDots(model);
   sfAutoFixTuplets(model);
+  sfEnsureTupletNotations(model);
   sfStripOverflowForwards(model);
   sfAutoInferTimeSigChanges(model, hints);
   return model;
@@ -6193,12 +6194,71 @@ function sfTupletPlainQ(entry) {
 
 function sfSetEntryTupletNotation(entry, kind) {
   let xml = (entry.extraXml || '').replace(/<tuplet\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g, '');
-  if (kind) {
-    const tag = `<tuplet type="${kind}"/>`;
+  xml = xml.replace(/<notations>\s*<\/notations>/g, '');
+  if (kind === 'start' || kind === 'stop') {
+    const tag = kind === 'start'
+      ? '<tuplet number="1" type="start" show-number="actual"/>'
+      : '<tuplet number="1" type="stop"/>';
     if (/<\/notations>/.test(xml)) xml = xml.replace(/<\/notations>/, `${tag}</notations>`);
     else xml += `<notations>${tag}</notations>`;
   }
   entry.extraXml = xml;
+}
+
+function sfExtractBeam1Spans(anchors) {
+  const spans = [];
+  let open = null;
+  anchors.forEach((x, idx) => {
+    const xml = String(x.anchor.extraXml || '');
+    for (const m of xml.matchAll(/<beam\b[^>]*\bnumber="1"[^>]*>\s*(begin|continue|end)\s*<\/beam>/gi)) {
+      const val = m[1].toLowerCase();
+      if (val === 'begin') open = idx;
+      else if (val === 'end' && open != null) {
+        spans.push([open, idx]);
+        open = null;
+      }
+    }
+  });
+  return spans;
+}
+
+function sfFindMarkedTupletSpan(anchors, targetIdx) {
+  const stack = [];
+  let match = null;
+  anchors.forEach((x, idx) => {
+    const xml = String(x.anchor.extraXml || '');
+    for (const m of xml.matchAll(/<tuplet\b[^>]*\btype="(start|stop)"[^>]*\/?>/gi)) {
+      if (m[1].toLowerCase() === 'start') {
+        stack.push(idx);
+      } else if (m[1].toLowerCase() === 'stop' && stack.length) {
+        const s = stack.pop();
+        if (s <= targetIdx && targetIdx <= idx) {
+          if (!match || (idx - s) < (match[1] - match[0])) match = [s, idx];
+        }
+      }
+    }
+  });
+  return match;
+}
+
+function sfCollectStreamAnchors(measure, filterStaff, filterVoice) {
+  const groups = {};
+  for (const e of measure.entries || []) {
+    if (e.isGrace) continue;
+    if (e.kind !== 'note' && e.kind !== 'rest') continue;
+    const st = e.staff || 1;
+    const v = e.voice || '1';
+    if (filterStaff != null && st !== filterStaff) continue;
+    if (filterVoice != null && v !== filterVoice) continue;
+    const key = `${st}:${v}`;
+    const g = groups[key] || (groups[key] = []);
+    if (e.isChord) {
+      if (g.length) g[g.length - 1].chords.push(e);
+    } else {
+      g.push({ anchor: e, chords: [] });
+    }
+  }
+  return groups;
 }
 
 function sfAutoFixTuplets(model) {
@@ -6444,6 +6504,247 @@ function sfAutoFixTuplets(model) {
 
   model.autoFixedTuplets = totalFixed;
   return totalFixed;
+}
+
+// Ensure every contiguous tuplet run lacking <tuplet> tags emits explicit
+// start/stop markup with show-number="actual" so OSMD draws every "2"/"3".
+function sfEnsureTupletNotations(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  let fixedGroups = 0;
+
+  for (const part of model.parts) {
+    for (const m of part.measures || []) {
+      if (!m || !Array.isArray(m.entries)) continue;
+      const streams = sfCollectStreamAnchors(m, null, null);
+      for (const gk of Object.keys(streams)) {
+        const anchors = streams[gk];
+        let i = 0;
+        while (i < anchors.length) {
+          const tm = anchors[i].anchor.timeModification;
+          if (!tm || !(tm.actualNotes > 0) || !(tm.normalNotes > 0) || tm.actualNotes === tm.normalNotes) {
+            i++;
+            continue;
+          }
+          let j = i + 1;
+          while (j < anchors.length) {
+            const tm2 = anchors[j].anchor.timeModification;
+            if (!tm2 || tm2.actualNotes !== tm.actualNotes || tm2.normalNotes !== tm.normalNotes) break;
+            j++;
+          }
+          const run = anchors.slice(i, j);
+          i = j;
+
+          if (run.some(x => /<tuplet\b/i.test(String(x.anchor.extraXml || '')))) continue;
+
+          const actual = tm.actualNotes;
+          let groups = [];
+          if (run.length >= actual && run.length % actual === 0) {
+            for (let k = 0; k < run.length; k += actual) {
+              groups.push([k, k + actual - 1]);
+            }
+          } else {
+            const beams = sfExtractBeam1Spans(run);
+            let pos = 0;
+            const cleanCover = beams.length > 0 && beams.every(([s, e]) => {
+              if (s !== pos || e - s + 1 < 2) return false;
+              pos = e + 1;
+              return true;
+            }) && pos === run.length;
+            if (cleanCover) groups = beams;
+            else if (run.length >= 2) groups = [[0, run.length - 1]];
+          }
+          if (!groups.length) continue;
+
+          const starts = new Set(groups.map(g => g[0]));
+          const stops = new Set(groups.map(g => g[1]));
+          for (let k = 0; k < run.length; k++) {
+            const kind = starts.has(k) ? 'start' : (stops.has(k) ? 'stop' : null);
+            sfSetEntryTupletNotation(run[k].anchor, kind);
+            for (const c of run[k].chords) sfSetEntryTupletNotation(c, null);
+          }
+          fixedGroups += groups.length;
+        }
+      }
+    }
+  }
+  return fixedGroups;
+}
+
+// Manually convert a note group to duplet (2:3), triplet (3:2), or plain ('none').
+function sfSetTupletGroup(model, entryId, kind) {
+  const found = sfFindEntry(model, entryId);
+  if (!found) return { ok: false, changed: false };
+  const { measure, entry } = found;
+  if (entry.isGrace || (entry.kind !== 'note' && entry.kind !== 'rest') || entry.measureRest) {
+    return { ok: false, changed: false };
+  }
+
+  const targetTm = kind === 'duplet'
+    ? { actualNotes: 2, normalNotes: 3 }
+    : kind === 'triplet'
+      ? { actualNotes: 3, normalNotes: 2 }
+      : kind === 'none'
+        ? null
+        : undefined;
+  if (targetTm === undefined) return { ok: false, changed: false };
+
+  const st = entry.staff || 1;
+  const v = entry.voice || '1';
+  const streamMap = sfCollectStreamAnchors(measure, st, v);
+  const anchors = streamMap[`${st}:${v}`] || [];
+  const targetIdx = anchors.findIndex(x => x.anchor === entry || x.chords.includes(entry));
+  if (targetIdx < 0) return { ok: false, changed: false };
+
+  const targetAnchor = anchors[targetIdx].anchor;
+  const curTm = targetAnchor.timeModification;
+  const isSameTm = !!(curTm && targetTm && curTm.actualNotes === targetTm.actualNotes && curTm.normalNotes === targetTm.normalNotes);
+  const effectiveTm = (kind === 'none' || isSameTm) ? null : targetTm;
+
+  let gStart = -1;
+  let gEnd = -1;
+
+  if (!effectiveTm) {
+    if (!curTm) return { ok: false, changed: false };
+    const marked = sfFindMarkedTupletSpan(anchors, targetIdx);
+    if (marked) {
+      gStart = marked[0];
+      gEnd = marked[1];
+    } else {
+      gStart = targetIdx;
+      gEnd = targetIdx;
+      while (gStart > 0) {
+        const tm = anchors[gStart - 1].anchor.timeModification;
+        if (!tm || tm.actualNotes !== curTm.actualNotes || tm.normalNotes !== curTm.normalNotes) break;
+        gStart--;
+      }
+      while (gEnd < anchors.length - 1) {
+        const tm = anchors[gEnd + 1].anchor.timeModification;
+        if (!tm || tm.actualNotes !== curTm.actualNotes || tm.normalNotes !== curTm.normalNotes) break;
+        gEnd++;
+      }
+    }
+  } else {
+    const N = effectiveTm.actualNotes;
+    const sameVal = (a, b) => !!(a.type && a.type === b.type && (a.dots || 0) === (b.dots || 0));
+
+    // 1. Matching <beam number="1"> span of exact length N with shared value
+    const beams = sfExtractBeam1Spans(anchors);
+    const beamHit = beams.find(([s, e]) => s <= targetIdx && targetIdx <= e && (e - s + 1) === N &&
+      anchors.slice(s, e + 1).every(x => sameVal(x.anchor, targetAnchor)));
+    if (beamHit) {
+      gStart = beamHit[0];
+      gEnd = beamHit[1];
+    } else {
+      // 2. Existing marked tuplet span of exact length N (e.g. bogus 2-note triplet -> duplet)
+      const marked = sfFindMarkedTupletSpan(anchors, targetIdx);
+      if (marked && (marked[1] - marked[0] + 1) === N) {
+        gStart = marked[0];
+        gEnd = marked[1];
+      } else {
+        // 3. Contiguous window of N anchors sharing type + dots around targetIdx
+        const minS = Math.max(0, targetIdx - N + 1);
+        const maxS = Math.min(targetIdx, anchors.length - N);
+        for (let s = maxS; s >= minS; s--) {
+          const slice = anchors.slice(s, s + N);
+          if (slice.length === N && slice.every(x => sameVal(x.anchor, targetAnchor))) {
+            gStart = s;
+            gEnd = s + N - 1;
+            break;
+          }
+        }
+      }
+    }
+    if (gStart < 0 || gEnd < 0) return { ok: false, changed: false, reason: 'need_group' };
+  }
+
+  const newQs = [];
+  for (let idx = gStart; idx <= gEnd; idx++) {
+    const plainQ = sfTupletPlainQ(anchors[idx].anchor);
+    if (plainQ == null) return { ok: false, changed: false };
+    newQs.push(plainQ * (effectiveTm ? effectiveTm.normalNotes / effectiveTm.actualNotes : 1));
+  }
+
+  const curDiv = measure.divisions || 1;
+  let factor = 0;
+  for (const f of [1, 2, 3, 4, 6, 12]) {
+    if (newQs.every(q => Math.abs(q * f * curDiv - Math.round(q * f * curDiv)) < 1e-9)) {
+      factor = f;
+      break;
+    }
+  }
+  if (!factor) return { ok: false, changed: false };
+
+  if (factor > 1) {
+    measure.divisions = curDiv * factor;
+    for (const e of measure.entries || []) {
+      if (typeof e.durationDivs === 'number' && isFinite(e.durationDivs)) e.durationDivs *= factor;
+    }
+  }
+
+  const div = measure.divisions || 1;
+  for (let idx = gStart; idx <= gEnd; idx++) {
+    const newQ = newQs[idx - gStart];
+    const grp = anchors[idx];
+    const all = [grp.anchor, ...grp.chords];
+    all.forEach((e, ei) => {
+      e.durationDivs = Math.round(newQ * div);
+      e.durationQ = e.durationDivs / div;
+      e.timeModification = effectiveTm
+        ? { actualNotes: effectiveTm.actualNotes, normalNotes: effectiveTm.normalNotes, normalType: null }
+        : null;
+      sfSetEntryTupletNotation(e, ei === 0 && effectiveTm ? (idx === gStart ? 'start' : (idx === gEnd ? 'stop' : null)) : null);
+    });
+  }
+
+  sfRecalcMeasureOnsets(measure);
+  sfSyncMeasureBackups(measure);
+  sfStripOverflowForwards(model);
+  return { ok: true, changed: true, kind: effectiveTm ? kind : 'none', count: gEnd - gStart + 1, entry };
+}
+
+// Mark or toggle spoken X-noteheads across a measure range and staff target list.
+function sfSetSpokenRange(model, targets, startMeasure, endMeasure, forceSpoken) {
+  if (!model || !Array.isArray(model.parts) || !Array.isArray(targets) || !targets.length) {
+    return { ok: false, changed: false, count: 0, totalNotes: 0, spoken: false };
+  }
+  const s = Math.max(0, Math.min(startMeasure, endMeasure));
+  const en = Math.max(s, Math.max(startMeasure, endMeasure));
+  const seen = new Set();
+  const notes = [];
+
+  for (const t of targets) {
+    if (!t) continue;
+    const part = model.parts[t.partIndex];
+    if (!part || !Array.isArray(part.measures)) continue;
+    const isGrand = (part.staves || 1) > 1;
+    const matchStaff = (isGrand && t.staff != null) ? t.staff : null;
+    for (let mi = s; mi <= en; mi++) {
+      const m = part.measures[mi];
+      if (!m || !Array.isArray(m.entries)) continue;
+      for (const e of m.entries) {
+        if (!e || e.kind !== 'note' || e.isRest || e.isGrace) continue;
+        if (matchStaff != null && (e.staff || 1) !== matchStaff) continue;
+        if (seen.has(e.id)) continue;
+        seen.add(e.id);
+        notes.push(e);
+      }
+    }
+  }
+
+  if (!notes.length) {
+    return { ok: false, changed: false, count: 0, totalNotes: 0, spoken: false };
+  }
+  const nextSpoken = (forceSpoken === true || forceSpoken === false)
+    ? forceSpoken
+    : notes.some(n => !n.spoken);
+  let changedCount = 0;
+  for (const n of notes) {
+    if (!!n.spoken !== nextSpoken) {
+      const res = sfToggleSpoken(model, n.id);
+      if (res && res.changed) changedCount++;
+    }
+  }
+  return { ok: true, changed: changedCount > 0, count: changedCount, totalNotes: notes.length, spoken: nextSpoken };
 }
 
 // ---------- Phantom Overflow <forward> Cleanup ----------
@@ -7837,6 +8138,9 @@ function sfAppendPageToModel(liveModel, pageModel, hints) {
 if (typeof window !== 'undefined') {
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
+  window.sfEnsureTupletNotations = sfEnsureTupletNotations;
+  window.sfSetTupletGroup = sfSetTupletGroup;
+  window.sfSetSpokenRange = sfSetSpokenRange;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
   window.sfClearAllLyrics = sfClearAllLyrics;
   window.sfDeleteMeasure = sfDeleteMeasure;

@@ -1410,6 +1410,65 @@
   width: 284px;
 }
 
+.sf-pop-divider {
+  height: 1px;
+  background: var(--sf-line);
+  margin: 2px 0;
+}
+
+.sf-bar-pop-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sf-bar-pop-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sf-muted);
+}
+
+.sf-bar-pop-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sf-text);
+}
+
+.sf-bar-pop-num {
+  width: 52px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--sf-btn-line);
+  background: var(--sf-bg-soft);
+  color: var(--sf-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-bar-pop-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sf-text);
+  cursor: pointer;
+}
+
+.sf-bar-pop-chk input {
+  margin: 0;
+}
+
+.sf-bar-pop-acts {
+  display: flex;
+  gap: 6px;
+}
+
+.sf-bar-pop-acts .sf-ebtn {
+  flex: 1;
+}
+
 .sf-rep-row {
   display: flex;
   flex-direction: column;

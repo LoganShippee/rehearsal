@@ -2823,8 +2823,9 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     treble.length === 4 && treble.every(n => n.timeModification && n.timeModification.actualNotes === 2 &&
       n.timeModification.normalNotes === 3 && approx(n.durationQ, 0.75, 1e-9)));
   check('sfAutoFixTuplets sets duplet start/stop notations and clears chord tuplet duplicates',
-    treble[0].extraXml.includes('<tuplet type="start"/>') && treble[1].extraXml.includes('<tuplet type="stop"/>') &&
-    treble[2].extraXml.includes('<tuplet type="start"/>') &&
+    treble[0].extraXml.includes('<tuplet number="1" type="start" show-number="actual"/>') &&
+    treble[1].extraXml.includes('<tuplet number="1" type="stop"/>') &&
+    treble[2].extraXml.includes('<tuplet number="1" type="start" show-number="actual"/>') &&
     !tms[1].entries.filter(e => e.isChord)[0].extraXml.includes('<tuplet'));
 
   const bass = anchorsOf(tms[1], 5);
@@ -4373,6 +4374,201 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('sfSetPartPassRule preserves repeatTimes from combined direction',
     comboCues.some(c => c.repeatTimes === 4) &&
     comboCues.some(c => Array.isArray(c.passes) && c.passes.length === 1 && c.passes[0] === 3));
+}
+
+// =========================================================================
+// Step 2: Tuplet numerals, manual duplet/triplet toggle, multi-measure spoken range
+// =========================================================================
+{
+  const wrapMultiXml = (partsDef, partsBody) =>
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<score-partwise version="4.0">` +
+    `<part-list>${partsDef.map(p => `<score-part id="${p.id}"><part-name>${p.name}</part-name></score-part>`).join('')}</part-list>` +
+    `${partsBody}</score-partwise>`;
+
+  // 1a. sfSetEntryTupletNotation markup & empty <notations> cleanup
+  const dummyEntry = { extraXml: '<notations><tuplet type="start"/></notations>' };
+  sfSetEntryTupletNotation(dummyEntry, 'start');
+  check('sfSetEntryTupletNotation emits start with show-number="actual"',
+    dummyEntry.extraXml === '<notations><tuplet number="1" type="start" show-number="actual"/></notations>');
+  sfSetEntryTupletNotation(dummyEntry, 'stop');
+  check('sfSetEntryTupletNotation emits stop with number="1"',
+    dummyEntry.extraXml === '<notations><tuplet number="1" type="stop"/></notations>');
+  sfSetEntryTupletNotation(dummyEntry, null);
+  check('sfSetEntryTupletNotation clears empty <notations></notations>',
+    dummyEntry.extraXml === '');
+
+  // 1b. sfEnsureTupletNotations repairs 6/8 bar with four 2:3 duplets lacking <tuplet> tags (+ chords)
+  const dupXml = wrapMultiXml([{ id: 'P1', name: 'Voice' }], `
+    <part id="P1">
+      <measure number="1">
+        <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><beam number="1">begin</beam></note>
+        <note><chord/><pitch><step>E</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification></note>
+        <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><beam number="1">end</beam></note>
+        <note><pitch><step>E</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><beam number="1">begin</beam></note>
+        <note><pitch><step>F</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification><beam number="1">end</beam></note>
+      </measure>
+    </part>`);
+  const dupModel = sfParseMusicXml(dupXml);
+  const dupEntries = dupModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  check('sfEnsureTupletNotations adds <tuplet number="1" type="start" show-number="actual"/> on pair anchors only',
+    /<tuplet number="1" type="start" show-number="actual"\/>/.test(dupEntries[0].extraXml) &&
+    !/<tuplet\b/.test(dupEntries[1].extraXml) &&
+    /<tuplet number="1" type="stop"\/>/.test(dupEntries[2].extraXml) &&
+    /<tuplet number="1" type="start" show-number="actual"\/>/.test(dupEntries[3].extraXml) &&
+    /<tuplet number="1" type="stop"\/>/.test(dupEntries[4].extraXml));
+
+  // 1c. Static check: scan-ui.js and score.js disable consecutive tuplet suppression
+  const scanUiSrc = tryRead('web/scan-ui.js') || '';
+  const scoreJsSrc = tryRead('web/score.js') || '';
+  check('web/scan-ui.js sets TupletNumberLimitConsecutiveRepetitions = false on both OSMDs',
+    (scanUiSrc.match(/TupletNumberLimitConsecutiveRepetitions\s*=\s*false/g) || []).length >= 2);
+  check('web/score.js sets TupletNumberLimitConsecutiveRepetitions = false',
+    /TupletNumberLimitConsecutiveRepetitions\s*=\s*false/.test(scoreJsSrc));
+
+  // 2a. Manual sfSetTupletGroup: Logan's 12:33:32 6/8 screenshot shape (2 beamed eighth chords + dotted quarter chord = 2.5q)
+  const hemiolaXml = wrapMultiXml([{ id: 'P1', name: 'Piano' }], `
+    <part id="P1">
+      <measure number="1">
+        <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+        <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+        <note><chord/><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+        <note><pitch><step>G</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note>
+        <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note>
+      </measure>
+    </part>`);
+  const hemModel = sfParseMusicXml(hemiolaXml);
+  const hemNotes = hemModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  // Select second chord tone (hemNotes[3])
+  const hemRes = sfSetTupletGroup(hemModel, hemNotes[3].id, 'duplet');
+  const hemAnchors = hemModel.parts[0].measures[0].entries.filter(e => e.kind === 'note' && !e.isChord);
+  const hemSumQ = hemAnchors.reduce((acc, n) => acc + n.durationQ, 0);
+  const hemFlags = sfAnalyzeFlags(hemModel, { instrument: 'auto' });
+  const hemDurFlags = (hemFlags.measures || []).reduce((acc, m) =>
+    acc + (m.findings || []).filter(f => f && f.rule === 'duration_mismatch').length, 0);
+  check('sfSetTupletGroup duplet converts beamed chords to 2:3 (3.0q, 0 duration flags, anchor-only tags)',
+    hemRes.ok && hemRes.changed &&
+    approx(hemNotes[0].durationQ, 0.75) && approx(hemNotes[1].durationQ, 0.75) &&
+    approx(hemNotes[2].durationQ, 0.75) && approx(hemNotes[3].durationQ, 0.75) &&
+    approx(hemSumQ, 3.0) && hemDurFlags === 0 &&
+    /<tuplet number="1" type="start" show-number="actual"\/>/.test(hemNotes[0].extraXml) &&
+    !/<tuplet\b/.test(hemNotes[1].extraXml) &&
+    /<tuplet number="1" type="stop"\/>/.test(hemNotes[2].extraXml) &&
+    !/<tuplet\b/.test(hemNotes[3].extraXml));
+
+  const hemUndoRes = sfSetTupletGroup(hemModel, hemNotes[0].id, 'none');
+  check('sfSetTupletGroup none restores plain 0.5q eighths and strips <tuplet>',
+    hemUndoRes.ok && hemUndoRes.changed &&
+    approx(hemNotes[0].durationQ, 0.5) && approx(hemNotes[2].durationQ, 0.5) &&
+    !hemNotes[0].timeModification && !hemNotes[3].timeModification &&
+    !/<tuplet\b/.test(hemNotes[0].extraXml) && !/<tuplet\b/.test(hemNotes[2].extraXml));
+
+  // 2b. Triplet toggle in 2/4: three beamed eighths (1.5q) -> 3:2 (1.0q)
+  const tripXml = wrapMultiXml([{ id: 'P1', name: 'Voice' }], `
+    <part id="P1">
+      <measure number="1">
+        <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">continue</beam></note>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+      </measure>
+    </part>`);
+  const tripModel = sfParseMusicXml(tripXml);
+  const tripNotes = tripModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const tripRes = sfSetTupletGroup(tripModel, tripNotes[1].id, 'triplet');
+  const tripSumQ = tripNotes.reduce((acc, n) => acc + n.durationQ, 0);
+  check('sfSetTupletGroup triplet converts 3 beamed eighths to 3:2 (1.0q total)',
+    tripRes.ok && tripRes.changed &&
+    approx(tripNotes[0].durationQ, 1 / 3, 1e-4) &&
+    approx(tripSumQ, 1.0, 1e-4) &&
+    tripNotes.every(n => n.timeModification && n.timeModification.actualNotes === 3 && n.timeModification.normalNotes === 2) &&
+    /<tuplet number="1" type="start" show-number="actual"\/>/.test(tripNotes[0].extraXml) &&
+    /<tuplet number="1" type="stop"\/>/.test(tripNotes[2].extraXml));
+
+  // 2c. Single isolated note returns { ok: false, changed: false }
+  const isoXml = wrapMultiXml([{ id: 'P1', name: 'Voice' }], `
+    <part id="P1">
+      <measure number="1">
+        <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      </measure>
+    </part>`);
+  const isoModel = sfParseMusicXml(isoXml);
+  const isoNotes = isoModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const isoRes = sfSetTupletGroup(isoModel, isoNotes[1].id, 'duplet');
+  check('sfSetTupletGroup rejects isolated note without corrupting bar',
+    !isoRes.ok && !isoRes.changed && approx(isoNotes[1].durationQ, 2.0) && !isoNotes[1].timeModification);
+
+  // 2d. Bogus 2-note triplet (3:2 with <tuplet> start/stop) converted to duplet
+  const bogusXml = wrapMultiXml([{ id: 'P1', name: 'Voice' }], `
+    <part id="P1">
+      <measure number="1">
+        <attributes><divisions>6</divisions><key><fifths>0</fifths></key><time><beats>6</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><notations><tuplet number="1" type="start"/></notations></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><notations><tuplet number="1" type="stop"/></notations></note>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>9</duration><voice>1</voice><type>quarter</type><dot/></note>
+      </measure>
+    </part>`);
+  const bogusModel = sfParseMusicXml(bogusXml);
+  const bogusNotes = bogusModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const bogusRes = sfSetTupletGroup(bogusModel, bogusNotes[0].id, 'duplet');
+  check('sfSetTupletGroup converts bogus 2-note 3:2 triplet to 2:3 duplet',
+    bogusRes.ok && bogusRes.changed &&
+    approx(bogusNotes[0].durationQ, 0.75) && approx(bogusNotes[1].durationQ, 0.75) &&
+    bogusNotes[0].timeModification.actualNotes === 2 && bogusNotes[0].timeModification.normalNotes === 3 &&
+    /<tuplet number="1" type="start" show-number="actual"\/>/.test(bogusNotes[0].extraXml) &&
+    /<tuplet number="1" type="stop"\/>/.test(bogusNotes[1].extraXml));
+
+  // 3. Multi-measure sfSetSpokenRange (3-part score over 6 bars, incl. grand-staff Piano)
+  const make6Bars = (isGrand) => {
+    const out = [];
+    for (let mi = 0; mi < 6; mi++) {
+      const attrs = mi === 0
+        ? `<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${isGrand ? '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>' : '<clef><sign>G</sign><line>2</line></clef>'}</attributes>`
+        : '';
+      const body = isGrand
+        ? `<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><staff>1</staff></note><backup><duration>4</duration></backup><note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>2</voice><type>whole</type><staff>2</staff></note>`
+        : `<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><accidental>sharp</accidental><tie type="start"/><notations><tied type="start"/></notations></note><note><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>`;
+      out.push(`<measure number="${mi + 1}">${attrs}${body}</measure>`);
+    }
+    return out.join('');
+  };
+  const spkXml = wrapMultiXml(
+    [{ id: 'P1', name: 'Voice 1' }, { id: 'P2', name: 'Voice 2' }, { id: 'P3', name: 'Piano' }],
+    `<part id="P1">${make6Bars(false)}</part><part id="P2">${make6Bars(false)}</part><part id="P3">${make6Bars(true)}</part>`
+  );
+  const spkModel = sfParseMusicXml(spkXml);
+  const spkRes = sfSetSpokenRange(spkModel, [{ partIndex: 0, staff: 1 }, { partIndex: 1, staff: 1 }], 0, 4, true);
+  const v1m1 = spkModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const v1m6 = spkModel.parts[0].measures[5].entries.filter(e => e.kind === 'note');
+  const v2m5 = spkModel.parts[1].measures[4].entries.filter(e => e.kind === 'note');
+  const pnoM1 = spkModel.parts[2].measures[0].entries.filter(e => e.kind === 'note');
+  check('sfSetSpokenRange marks Voice 1 & 2 bars 1–5 (incl. chord tones), strips ties/accidentals, skips bar 6 & Piano',
+    spkRes.ok && spkRes.changed && spkRes.spoken === true && spkRes.count === 20 &&
+    v1m1.every(n => n.spoken && n.notehead === 'x') &&
+    v1m1[0].ties.length === 0 && !v1m1[0].accidental && v1m1[0].alter === 0 &&
+    v2m5.every(n => n.spoken && n.notehead === 'x') &&
+    v1m6.every(n => !n.spoken) &&
+    pnoM1.every(n => !n.spoken));
+
+  // Auto-toggle back to sung
+  const spkRes2 = sfSetSpokenRange(spkModel, [{ partIndex: 0, staff: 1 }, { partIndex: 1, staff: 1 }], 0, 4);
+  check('sfSetSpokenRange auto-toggles all spoken notes back to sung',
+    spkRes2.ok && spkRes2.changed && spkRes2.spoken === false && spkRes2.count === 20 &&
+    v1m1.every(n => !n.spoken && n.notehead === null));
+
+  // Grand-staff target only touches staff 1
+  const pnoRes = sfSetSpokenRange(spkModel, [{ partIndex: 2, staff: 1 }], 0, 0, true);
+  const pnoS1 = pnoM1.filter(n => n.staff === 1);
+  const pnoS2 = pnoM1.filter(n => n.staff === 2);
+  check('sfSetSpokenRange grand-staff target touches only staff 1',
+    pnoRes.ok && pnoRes.changed && pnoRes.count === 1 &&
+    pnoS1.every(n => n.spoken) && pnoS2.every(n => !n.spoken));
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

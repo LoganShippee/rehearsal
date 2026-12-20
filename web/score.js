@@ -3055,7 +3055,7 @@ function mountScore(host, st, onChange0, key) {
       const O = window.opensheetmusicdisplay;
       ctl.osmd = new O.OpenSheetMusicDisplay($q('.sp-osmd'), { autoResize: false, backend: 'svg', drawTitle: false, drawSubtitle: false, drawComposer: false, drawLyricist: false, drawCredits: false, drawingParameters: 'compacttight', followCursor: false, renderSingleHorizontalStaffline: st.layout === 'h' });
       ctl.applyNums(); ctl.applySpacing();
-      { const R = ctl.osmd.EngravingRules; if (R) { R.PageTopMargin = 1; R.TitleTopDistance = 1; } }
+      { const R = ctl.osmd.EngravingRules; if (R) { R.PageTopMargin = 1; R.TitleTopDistance = 1; R.TupletNumberLimitConsecutiveRepetitions = false; } }
       await ctl.osmd.load(xml);
       ctl.osmd.zoom = st.zoom;
       if (st.voicesOpen === undefined) st.voicesOpen = (ctl.sc.lines.length > 1 && (root.clientWidth || window.innerWidth) >= 820);

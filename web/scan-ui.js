@@ -79,7 +79,7 @@
     if (!Array.isArray(cues) || !cues.length) return '';
     const words = cues.map(c => c && c.text ? c.text : String(c || '')).filter(Boolean).slice(0, 6);
     if (!words.length) return '';
-    return `Spoken choir cues detected in PDF (${words.join(', ')}) — the scanner often misses X-noteheads; check those spots and tap Spoken ✕.`;
+    return `Spoken choir cues detected in PDF (${words.join(', ')}) — Shift+click a range of measures (or open Bar ▾) and tap Spoken ✕ to mark them all at once.`;
   }
 
   function summarizeAutoRepairs(repairs) {
@@ -226,7 +226,7 @@
       selectedParts: [0],
       selectedStaves: [{ partIndex: 0, staff: 1 }],
       activeMeasure: 0,
-      copyRange: null, // { partIndex, anchor, start, end }
+      copyRange: null, // { partIndex, staff, anchor, anchorPartIndex, anchorStaff, start, end }
       clipboard: null,
       drawerOpen: false,
       drawerTab: 'flags',
@@ -1839,6 +1839,7 @@
             drawCredits: false,
             renderSingleHorizontalStaffline: false
           });
+          if (state.qcOsmd.EngravingRules) state.qcOsmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
         }
         await state.qcOsmd.load(xml);
         if (state.destroyed || state.screen !== 'scanning') return;
@@ -2519,7 +2520,7 @@
       state.selectedParts = [0];
       state.selectedStaves = [{ partIndex: 0, staff: 1 }];
       state.activeMeasure = 0;
-      state.copyRange = { partIndex: 0, anchor: 0, start: 0, end: 0 };
+      state.copyRange = { partIndex: 0, staff: 1, anchor: 0, anchorPartIndex: 0, anchorStaff: 1, start: 0, end: 0 };
       state.clipboard = null;
       state.inlineEditor = null;
       state.savedFileId = null;
@@ -2753,6 +2754,39 @@
         ? `Clear ${selStaves.length} selected staves in m. ${(state.activeMeasure || 0) + 1}`
         : `Clear only ${staffLabelOf(selStaves[0].partIndex, selStaves[0].staff)} in m. ${(state.activeMeasure || 0) + 1}`;
 
+      const isDuplet = !!(hasNote && e.timeModification && e.timeModification.actualNotes === 2 && e.timeModification.normalNotes === 3);
+      const isTriplet = !!(hasNote && e.timeModification && e.timeModification.actualNotes === 3 && e.timeModification.normalNotes === 2);
+
+      const rStart = cr ? cr.start : (state.activeMeasure || 0);
+      const rEnd = cr ? cr.end : (state.activeMeasure || 0);
+      const isMultiBarRange = !!(cr && cr.end > cr.start);
+      const rangeSpoken = { hasNotes: false, allSpoken: true, barCount: rEnd - rStart + 1 };
+      if (isMultiBarRange || !state.selectedNoteId) {
+        for (const s of selStaves) {
+          const part = state.model.parts?.[s.partIndex];
+          if (!part) continue;
+          const isGrand = (part.staves || 1) > 1;
+          for (let mi = rStart; mi <= rEnd; mi++) {
+            const m = part.measures?.[mi];
+            if (!m) continue;
+            for (const en of m.entries || []) {
+              if (!en || en.kind !== 'note' || en.isRest || en.isGrace) continue;
+              if (isGrand && (en.staff || 1) !== s.staff) continue;
+              rangeSpoken.hasNotes = true;
+              if (!en.spoken) rangeSpoken.allSpoken = false;
+            }
+          }
+        }
+      }
+      const spokenEnabled = isPitched || rangeSpoken.hasNotes;
+      const spokenOn = isMultiBarRange
+        ? (rangeSpoken.hasNotes && rangeSpoken.allSpoken)
+        : (isPitched ? isSpoken : (rangeSpoken.hasNotes && rangeSpoken.allSpoken));
+      const spokenLabel = isMultiBarRange ? `Spoken ✕ (${rangeSpoken.barCount} bars)` : 'Spoken ✕';
+      const spokenTitle = isMultiBarRange
+        ? `Mark all notes in m. ${rStart + 1}–${rEnd + 1} as spoken (X). Shift+click measures to select a range; Cmd+click staves to add parts.`
+        : 'Toggle Spoken / X-notehead (X)';
+
       bar.innerHTML = `
         <div class="sf-eb-grp">
           <button type="button" class="sf-ebtn ${state.mode === 'select' ? 'on' : ''}" data-sf-mode="select" title="Select and edit notes (Esc)">Select</button>
@@ -2787,7 +2821,9 @@
             `<button type="button" class="sf-ebtn ${hasNote && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''}>${lbl}</button>`
           ).join('')}
           <button type="button" class="sf-ebtn ${hasNote && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle dot (.)">Dot ·</button>
-          <button type="button" class="sf-ebtn ${isSpoken ? 'on' : ''}" data-sf-ed="spoken" ${!isPitched ? 'disabled' : ''} title="Toggle Spoken / X-notehead (X)">Spoken ✕</button>
+          <button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair">2</button>
+          <button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group">3</button>
+          <button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(spokenTitle)}">${spokenLabel}</button>
           <button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}">${iconHtml('tie', '⌒')} Tie</button>
         </div>
 
@@ -2940,7 +2976,17 @@
         const s = Math.max(0, Math.min(state.copyRange.start ?? 0, newLen - 1));
         const en = Math.max(s, Math.min(state.copyRange.end ?? s, newLen - 1));
         const an = Math.max(0, Math.min(state.copyRange.anchor ?? s, newLen - 1));
-        state.copyRange = { partIndex: state.copyRange.partIndex || 0, anchor: an, start: s, end: en };
+        const pi = state.copyRange.partIndex || 0;
+        const st = state.copyRange.staff || 1;
+        state.copyRange = {
+          partIndex: pi,
+          staff: st,
+          anchor: an,
+          anchorPartIndex: state.copyRange.anchorPartIndex != null ? state.copyRange.anchorPartIndex : pi,
+          anchorStaff: state.copyRange.anchorStaff != null ? state.copyRange.anchorStaff : st,
+          start: s,
+          end: en
+        };
       }
       state.selectedNoteId = null;
       state.selectedDirId = null;
@@ -2967,13 +3013,42 @@
         const s = Math.max(0, Math.min(state.copyRange.start ?? 0, newLen - 1));
         const en = Math.max(s, Math.min(state.copyRange.end ?? s, newLen - 1));
         const an = Math.max(0, Math.min(state.copyRange.anchor ?? s, newLen - 1));
-        state.copyRange = { partIndex: state.copyRange.partIndex || 0, anchor: an, start: s, end: en };
+        const pi = state.copyRange.partIndex || 0;
+        const st = state.copyRange.staff || 1;
+        state.copyRange = {
+          partIndex: pi,
+          staff: st,
+          anchor: an,
+          anchorPartIndex: state.copyRange.anchorPartIndex != null ? state.copyRange.anchorPartIndex : pi,
+          anchorStaff: state.copyRange.anchorStaff != null ? state.copyRange.anchorStaff : st,
+          start: s,
+          end: en
+        };
       }
       state.selectedNoteId = null;
       state.selectedDirId = null;
       state.selectedTieId = null;
       commitModelChange(`Merge bars ${firstMi + 1}–${firstMi + 2}`, working, nextActive, null, false);
       showToast(`Merged bars ${firstMi + 1}–${firstMi + 2} into one bar.`);
+    }
+
+    function getVoicePartTargets(model) {
+      const parts = model?.parts || [];
+      const voices = [];
+      for (let pi = 0; pi < parts.length; pi++) {
+        const p = parts[pi];
+        if (!p) continue;
+        if ((p.staves || 1) <= 1 && !/piano|accomp|keyboard|organ|harp|perc/i.test(String(p.name || ''))) {
+          voices.push({ partIndex: pi, staff: 1 });
+        }
+      }
+      if (voices.length) return voices;
+      const all = [];
+      for (let pi = 0; pi < parts.length; pi++) {
+        const ns = Math.max(1, parts[pi]?.staves || 1);
+        for (let s = 1; s <= ns; s++) all.push({ partIndex: pi, staff: s });
+      }
+      return all;
     }
 
     function toggleBarPopover(anchorBtn) {
@@ -2983,7 +3058,14 @@
       closeBarPopovers(rootEl);
       if (wasOpen) return;
       const mi = state.activeMeasure || 0;
-      const totalMeasures = Math.max(0, ...(state.model.parts || []).map(p => (p.measures || []).length));
+      const totalMeasures = Math.max(1, ...(state.model.parts || []).map(p => (p.measures || []).length));
+      const cr = state.copyRange;
+      const defFrom = Math.max(1, Math.min(totalMeasures, (cr ? cr.start : mi) + 1));
+      const defTo = Math.max(defFrom, Math.min(totalMeasures, (cr ? cr.end : mi) + 1));
+      const voiceTargets = getVoicePartTargets(state.model);
+      const showAllVoices = voiceTargets.length > 1;
+      const curInVoices = voiceTargets.some(t => t.partIndex === (state.selectedPartIndex || 0));
+
       const pop = document.createElement('div');
       pop.className = 'sf-meter-pop sf-bar-pop';
       pop.innerHTML = `
@@ -2991,6 +3073,21 @@
         <button type="button" class="sf-ebtn" id="sf-bar-merge-prev" ${mi === 0 ? 'disabled' : ''}>Merge with previous bar</button>
         <button type="button" class="sf-ebtn" id="sf-bar-merge-next" ${mi >= totalMeasures - 1 ? 'disabled' : ''}>Merge with next bar</button>
         <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Delete this bar</button>
+        <div class="sf-pop-divider"></div>
+        <div class="sf-bar-pop-sec">
+          <div class="sf-bar-pop-lbl">Spoken passage</div>
+          <div class="sf-bar-pop-range">
+            <span>Bars</span>
+            <input type="number" class="sf-bar-pop-num" id="sf-spk-from" min="1" max="${totalMeasures}" value="${defFrom}">
+            <span>–</span>
+            <input type="number" class="sf-bar-pop-num" id="sf-spk-to" min="1" max="${totalMeasures}" value="${defTo}">
+          </div>
+          ${showAllVoices ? `<label class="sf-bar-pop-chk"><input type="checkbox" id="sf-spk-all-voices" ${curInVoices ? 'checked' : ''}><span>All voice parts</span></label>` : ''}
+          <div class="sf-bar-pop-acts">
+            <button type="button" class="sf-ebtn" id="sf-spk-mark">Mark Spoken ✕</button>
+            <button type="button" class="sf-ebtn" id="sf-spk-sung">Make Sung</button>
+          </div>
+        </div>
       `;
       const rRoot = rootEl.getBoundingClientRect();
       const rBtn = anchorBtn.getBoundingClientRect();
@@ -3010,6 +3107,53 @@
         closePop();
         applyDeleteMeasure(mi);
       });
+      const applySpokenRange = (forceSpoken) => {
+        if (typeof sfSetSpokenRange !== 'function') return;
+        const fromIn = pop.querySelector('#sf-spk-from');
+        const toIn = pop.querySelector('#sf-spk-to');
+        const allChk = pop.querySelector('#sf-spk-all-voices');
+        let f = Math.max(1, Math.min(totalMeasures, parseInt(fromIn?.value, 10) || (mi + 1)));
+        let t = Math.max(1, Math.min(totalMeasures, parseInt(toIn?.value, 10) || f));
+        if (f > t) { const tmp = f; f = t; t = tmp; }
+        const fromIdx = f - 1;
+        const toIdx = t - 1;
+        const useVoices = !!(allChk && allChk.checked);
+        const targets = useVoices
+          ? voiceTargets.slice()
+          : (state.selectedStaves?.length ? state.selectedStaves.slice() : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }]);
+        const working = sfCloneModel(state.model);
+        const res = sfSetSpokenRange(working, targets, fromIdx, toIdx, forceSpoken);
+        if (!res || !res.ok) {
+          showToast('No notes in those measures.');
+          return;
+        }
+        const firstT = targets[0] || { partIndex: 0, staff: 1 };
+        state.copyRange = {
+          partIndex: firstT.partIndex,
+          staff: firstT.staff || 1,
+          anchor: fromIdx,
+          anchorPartIndex: firstT.partIndex,
+          anchorStaff: firstT.staff || 1,
+          start: fromIdx,
+          end: toIdx
+        };
+        if (useVoices) {
+          state.selectedStaves = targets;
+          state.selectedParts = [...new Set(targets.map(x => x.partIndex))].sort((a, b) => a - b);
+        }
+        closePop();
+        const rangeLbl = fromIdx === toIdx ? `m. ${f}` : `m. ${f}–${t}`;
+        if (!res.changed) {
+          showToast(`Notes in ${rangeLbl} are already ${forceSpoken ? 'spoken' : 'sung'}.`);
+          renderEditBar();
+          updateMeasureOverlays();
+          return;
+        }
+        commitModelChange(forceSpoken ? 'Mark passage spoken' : 'Mark passage sung', working, fromIdx, null, false);
+        showToast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${forceSpoken ? 'spoken' : 'sung'}.`);
+      };
+      pop.querySelector('#sf-spk-mark')?.addEventListener('click', () => applySpokenRange(true));
+      pop.querySelector('#sf-spk-sung')?.addEventListener('click', () => applySpokenRange(false));
     }
 
     function getEnclosingRepeatTimes(model, mi) {
@@ -3533,7 +3677,7 @@
           return;
         }
         if (k === 'r') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('toggle-rest'); } return; }
-        if (k === 'x') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('spoken'); } return; }
+        if (k === 'x') { if (state.selectedNoteId || (state.copyRange && state.model)) { e.preventDefault(); applyToolbarEdit('spoken'); } return; }
         if (e.key === 'Backspace' || e.key === 'Delete') {
           if (state.selectedNoteId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText) {
             e.preventDefault();
@@ -3704,6 +3848,7 @@
             state.osmd.EngravingRules.TitleTopDistance = 2;
             state.osmd.EngravingRules.MinSkyBottomDistBetweenSystems = 4.5;
             state.osmd.EngravingRules.MinimumDistanceBetweenSystems = 9;
+            state.osmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
           }
         }
         const xml = sfExportMusicXml(state.model);
@@ -4674,19 +4819,52 @@
       renderEditBar();
     }
 
-    function updateCopyRange(partIndex, measureIndex, extendShift) {
-      if (extendShift && state.copyRange && state.copyRange.partIndex === partIndex) {
-        const a = state.copyRange.anchor;
+    function getOrderedStaves() {
+      const out = [];
+      const parts = state.model?.parts || [];
+      for (let pi = 0; pi < parts.length; pi++) {
+        const ns = Math.max(1, parts[pi]?.staves || 1);
+        for (let s = 1; s <= ns; s++) out.push({ partIndex: pi, staff: s });
+      }
+      return out;
+    }
+
+    function selectStaffSpan(p1, s1, p2, s2) {
+      const ordered = getOrderedStaves();
+      const idx1 = ordered.findIndex(x => x.partIndex === p1 && x.staff === s1);
+      const idx2 = ordered.findIndex(x => x.partIndex === p2 && x.staff === s2);
+      if (idx1 < 0 || idx2 < 0) return;
+      const lo = Math.min(idx1, idx2);
+      const hi = Math.max(idx1, idx2);
+      state.selectedStaves = ordered.slice(lo, hi + 1);
+      state.selectedParts = [...new Set(state.selectedStaves.map(x => x.partIndex))].sort((a, b) => a - b);
+    }
+
+    function updateCopyRange(partIndex, staff, measureIndex, extendShift) {
+      const st = staff || 1;
+      if (extendShift && state.copyRange) {
+        const anchor = state.copyRange.anchor != null ? state.copyRange.anchor : (state.copyRange.start || 0);
+        const anchorPi = state.copyRange.anchorPartIndex != null ? state.copyRange.anchorPartIndex : (state.copyRange.partIndex || 0);
+        const anchorSt = state.copyRange.anchorStaff != null ? state.copyRange.anchorStaff : (state.copyRange.staff || 1);
         state.copyRange = {
           partIndex,
-          anchor: a,
-          start: Math.min(a, measureIndex),
-          end: Math.max(a, measureIndex)
+          staff: st,
+          anchor,
+          anchorPartIndex: anchorPi,
+          anchorStaff: anchorSt,
+          start: Math.min(anchor, measureIndex),
+          end: Math.max(anchor, measureIndex)
         };
+        if (partIndex !== anchorPi || st !== anchorSt) {
+          selectStaffSpan(anchorPi, anchorSt, partIndex, st);
+        }
       } else {
         state.copyRange = {
           partIndex,
+          staff: st,
           anchor: measureIndex,
+          anchorPartIndex: partIndex,
+          anchorStaff: st,
           start: measureIndex,
           end: measureIndex
         };
@@ -4715,18 +4893,35 @@
       state.selectedParts = [...new Set(state.selectedStaves.map(x => x.partIndex))].sort((a, b) => a - b);
     }
 
+    function syncSelectedTarget(partIndex, staff, shiftKey, cmdKey) {
+      const st = staff || 1;
+      if (shiftKey && state.copyRange) {
+        const n = state.model?.parts?.length || 1;
+        const pi = Math.max(0, Math.min(n - 1, partIndex || 0));
+        const ns = Math.max(1, state.model?.parts?.[pi]?.staves || 1);
+        state.selectedPartIndex = pi;
+        state.selectedStaff = Math.max(1, Math.min(ns, st));
+      } else {
+        applyStaffSelection(partIndex, st, cmdKey);
+      }
+    }
+
     function selectNote(noteId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
+      const st = found.entry.staff || 1;
       state.selectedNoteId = noteId;
       state.selectedDirId = null;
       state.selectedTieId = null;
       state.selectedHeaderText = null;
       state.selectedLyricNoteId = null;
-      applyStaffSelection(found.partIndex, found.entry.staff || 1, cmdKey);
+      syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
-      updateCopyRange(found.partIndex, found.measureIndex, shiftKey);
+      updateCopyRange(found.partIndex, st, found.measureIndex, shiftKey);
+      if (shiftKey && ((state.copyRange && state.copyRange.end > state.copyRange.start) || (state.selectedStaves && state.selectedStaves.length > 1))) {
+        state.selectedNoteId = null;
+      }
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
       applySelectionHighlight();
       updateTopBarState();
@@ -4739,14 +4934,15 @@
     function selectDirection(dirId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, dirId);
       if (!found) return;
+      const st = found.entry.staff || 1;
       state.selectedDirId = dirId;
       state.selectedNoteId = null;
       state.selectedTieId = null;
       state.selectedLyricNoteId = null;
-      applyStaffSelection(found.partIndex, found.entry.staff || 1, cmdKey);
+      syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
-      updateCopyRange(found.partIndex, found.measureIndex, shiftKey);
+      updateCopyRange(found.partIndex, st, found.measureIndex, shiftKey);
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
       applySelectionHighlight();
       updateTopBarState();
@@ -4759,14 +4955,15 @@
     function selectTie(tieNoteId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, tieNoteId);
       if (!found) return;
+      const st = found.entry.staff || 1;
       state.selectedTieId = tieNoteId;
       state.selectedNoteId = null;
       state.selectedDirId = null;
       state.selectedLyricNoteId = null;
-      applyStaffSelection(found.partIndex, found.entry.staff || 1, cmdKey);
+      syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
-      updateCopyRange(found.partIndex, found.measureIndex, shiftKey);
+      updateCopyRange(found.partIndex, st, found.measureIndex, shiftKey);
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
       applySelectionHighlight();
       updateTopBarState();
@@ -4779,16 +4976,17 @@
     function selectLyric(noteId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
+      const st = found.entry.staff || 1;
       state.selectedLyricNoteId = noteId;
       state.selectedNoteId = noteId;
       state.selectedDirId = null;
       state.selectedTieId = null;
       state.selectedHeaderText = null;
       state.selectedHeaderText = null;
-      applyStaffSelection(found.partIndex, found.entry.staff || 1, cmdKey);
+      syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
-      updateCopyRange(found.partIndex, found.measureIndex, shiftKey);
+      updateCopyRange(found.partIndex, st, found.measureIndex, shiftKey);
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
       applySelectionHighlight();
       updateTopBarState();
@@ -4954,9 +5152,9 @@
           if (d < bestD) { bestD = d; hitStaff = sb; }
         }
         if (hitStaff) {
-          applyStaffSelection(hitStaff.partIndex, hitStaff.staff, cmdKey);
+          syncSelectedTarget(hitStaff.partIndex, hitStaff.staff, e.shiftKey, cmdKey);
           state.activeMeasure = hitStaff.measureIndex;
-          updateCopyRange(hitStaff.partIndex, hitStaff.measureIndex, e.shiftKey);
+          updateCopyRange(hitStaff.partIndex, hitStaff.staff, hitStaff.measureIndex, e.shiftKey);
           closeInlineEditor();
           clearSelection();
           updateMeasureOverlays();
@@ -5139,6 +5337,22 @@
       },
       'dur': { label: 'Change duration', run: (w, id, val, found) => sfEditDuration(w, id, val, found.entry.dots > 0) },
       'dot': { label: 'Toggle dot', run: (w, id) => sfToggleDot(w, id) },
+      'tuplet': {
+        label: (found, val) => {
+          const tm = found.entry.timeModification;
+          const off = (val === 'duplet' && tm?.actualNotes === 2 && tm?.normalNotes === 3) ||
+            (val === 'triplet' && tm?.actualNotes === 3 && tm?.normalNotes === 2);
+          return off ? 'Remove tuplet' : (val === 'duplet' ? 'Set duplet' : 'Set triplet');
+        },
+        onFailToast: 'Select a pair of notes for a duplet (2) or three notes of the same value for a triplet (3).',
+        run: (w, id, val, found) => {
+          if (typeof sfSetTupletGroup !== 'function') return null;
+          const tm = found.entry.timeModification;
+          const off = (val === 'duplet' && tm?.actualNotes === 2 && tm?.normalNotes === 3) ||
+            (val === 'triplet' && tm?.actualNotes === 3 && tm?.normalNotes === 2);
+          return sfSetTupletGroup(w, id, off ? 'none' : val);
+        }
+      },
       'tie': {
         label: 'Toggle tie',
         onFailToast: 'Ties connect two adjacent notes of the same pitch (check accidentals or rests between them).',
@@ -5152,6 +5366,26 @@
       if (act === 'copy-all') { doCopyMeasures('all'); return; }
       if (act === 'copy-rhythm') { doCopyMeasures('rhythm'); return; }
       if (act === 'paste') { doPasteMeasures(); return; }
+
+      if (act === 'spoken' && ((state.copyRange && state.copyRange.end > state.copyRange.start) || !state.selectedNoteId)) {
+        if (typeof sfSetSpokenRange !== 'function') return;
+        const cr = state.copyRange;
+        const rStart = cr ? cr.start : (state.activeMeasure || 0);
+        const rEnd = cr ? cr.end : (state.activeMeasure || 0);
+        const targets = state.selectedStaves?.length
+          ? state.selectedStaves
+          : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
+        const working = sfCloneModel(state.model);
+        const res = sfSetSpokenRange(working, targets, rStart, rEnd);
+        if (!res || !res.ok || !res.changed) {
+          showToast('No sung or spoken notes found in the selected measures.');
+          return;
+        }
+        commitModelChange(res.spoken ? 'Mark passage spoken' : 'Mark passage sung', working, rStart, null, false);
+        const rangeLbl = rStart === rEnd ? `m. ${rStart + 1}` : `m. ${rStart + 1}–${rEnd + 1}`;
+        showToast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${res.spoken ? 'spoken' : 'sung'}.`);
+        return;
+      }
 
       if (act === 'clear-bar') {
         if (typeof sfClearPartMeasure !== 'function') return;
@@ -5236,7 +5470,7 @@
         if (op.onFailToast) showToast(op.onFailToast);
         return;
       }
-      const label = typeof op.label === 'function' ? op.label(found) : op.label;
+      const label = typeof op.label === 'function' ? op.label(found, val) : op.label;
       const nextSelectId = op.selectResult && res.entry?.id ? res.entry.id : targetId;
       const shouldPreview = typeof op.preview === 'function' ? op.preview(found) : !!op.preview;
       commitModelChange(label, working, found.measureIndex, nextSelectId, shouldPreview);
