@@ -1093,6 +1093,7 @@ function sfParseMusicXml(xmlString, opts) {
   sfDedupeChordNotes(model);
   sfAutoFixMissingDots(model);
   sfAutoFixTuplets(model);
+  sfStripOverflowForwards(model);
   sfAutoInferTimeSigChanges(model, hints);
   return model;
 }
@@ -6429,19 +6430,6 @@ function sfAutoFixTuplets(model) {
       }
 
       if (measureFixed > 0) {
-        // Keep any <forward> the scanner inserted after a converted anchor
-        // in step with that anchor's new duration.
-        let pending = null;
-        for (const e of m.entries || []) {
-          if (e.kind === 'backup') pending = null;
-          else if (e.kind === 'forward' && pending) {
-            e.durationDivs = pending.durationDivs;
-            e.durationQ = e.durationDivs / (m.divisions || 1);
-            pending = null;
-          } else if ((e.kind === 'note' || e.kind === 'rest') && !e.isChord) {
-            pending = convertedAnchors.has(e) ? e : null;
-          }
-        }
         sfRecalcMeasureOnsets(m);
         sfSyncMeasureBackups(m);
         model.autoRepairs.push({
@@ -6456,6 +6444,83 @@ function sfAutoFixTuplets(model) {
 
   model.autoFixedTuplets = totalFixed;
   return totalFixed;
+}
+
+// ---------- Phantom Overflow <forward> Cleanup ----------
+// HOMR's MusicXML writer occasionally inserts voiceless <forward> gaps between
+// notes of a single voice stream whose note durations already fill the bar
+// (for example, right inside 6/8 duplet pairs), stretching a 3.0q bar to 4.5q
+// and destroying hemiola playback. Legitimate polyphonic offset <forward>s
+// (e.g., voice 2 resting half a bar before entering) leave noteQ < expectedQ
+// and are strictly preserved.
+function sfStripOverflowForwards(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  let removed = 0;
+
+  for (const part of model.parts) {
+    for (const m of part.measures || []) {
+      if (!m || !Array.isArray(m.entries) || !m.entries.some(e => e.kind === 'forward')) continue;
+      const beats = (m.time && m.time.beats) || 4;
+      const bt = (m.time && m.time.beatType) || 4;
+      const expectedQ = (beats * 4) / bt;
+
+      // Partition measure entries into contiguous backup-delimited streams.
+      const streams = [[]];
+      for (const e of m.entries) {
+        if (e.kind === 'backup') {
+          streams.push([]);
+        } else {
+          streams[streams.length - 1].push(e);
+        }
+      }
+
+      const toDrop = new Set();
+      for (const s of streams) {
+        const fws = s.filter(e => e.kind === 'forward');
+        if (!fws.length) continue;
+        const notes = s.filter(e => (e.kind === 'note' || e.kind === 'rest') && !e.isChord && !e.isGrace);
+        if (!notes.length) continue;
+        const noteQ = notes.reduce((acc, e) => acc + (e.durationQ || 0), 0);
+        const fwQ = fws.reduce((acc, e) => acc + (e.durationQ || 0), 0);
+        if (noteQ >= expectedQ - 0.01 && noteQ + fwQ > expectedQ + 0.01) {
+          for (const fw of fws) toDrop.add(fw);
+          continue;
+        }
+        // Also catch a voiceless <forward> dropped strictly inside an open beam
+        // group when removing it brings the stream closer to expectedQ.
+        if (noteQ + fwQ > expectedQ + 0.01) {
+          for (let i = 0; i < s.length; i++) {
+            const e = s[i];
+            if (e.kind !== 'forward' || e.voice) continue;
+            let prevNote = null;
+            let nextNote = null;
+            for (let j = i - 1; j >= 0; j--) {
+              if ((s[j].kind === 'note' || s[j].kind === 'rest') && !s[j].isChord && !s[j].isGrace) { prevNote = s[j]; break; }
+            }
+            for (let j = i + 1; j < s.length; j++) {
+              if ((s[j].kind === 'note' || s[j].kind === 'rest') && !s[j].isChord && !s[j].isGrace) { nextNote = s[j]; break; }
+            }
+            const prevOpen = prevNote && /<beam number="\d+">(?:begin|continue)<\/beam>/.test(String(prevNote.extraXml || ''));
+            const nextCont = nextNote && /<beam number="\d+">(?:continue|end)<\/beam>/.test(String(nextNote.extraXml || ''));
+            if (prevOpen && nextCont) toDrop.add(e);
+          }
+        }
+      }
+
+      if (toDrop.size > 0) {
+        m.entries = m.entries.filter(e => !toDrop.has(e));
+        removed += toDrop.size;
+        sfRecalcMeasureOnsets(m);
+        sfSyncMeasureBackups(m);
+      }
+    }
+  }
+
+  return removed;
+}
+
+if (typeof window !== 'undefined') {
+  window.sfStripOverflowForwards = sfStripOverflowForwards;
 }
 
 // ---------- Measure Bounding-Box Extractor (Normalized [0..1] Page Coords)
