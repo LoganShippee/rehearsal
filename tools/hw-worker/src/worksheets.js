@@ -451,13 +451,13 @@ export async function handleWorksheetStudent(request, env, auth, id, studentId) 
   const st = await env.DB.prepare('SELECT id, display_name FROM students WHERE id = ? AND class_id = ?').bind(studentId, row.class_id).first();
   if (!st) return errResponse('Student not found.', 404, 'STUDENT_NOT_FOUND', request, env);
   const rows = await env.DB.prepare(
-    'SELECT attempt_num, answers_json, earned, possible, score_pct, submitted_at FROM worksheet_submissions WHERE assignment_id = ? AND student_id = ? ORDER BY attempt_num'
+    'SELECT id, attempt_num, answers_json, earned, possible, score_pct, submitted_at FROM worksheet_submissions WHERE assignment_id = ? AND student_id = ? ORDER BY attempt_num'
   ).bind(id, studentId).all();
   const questions = questionsFor(row, studentId);
   const attempts = (rows?.results || []).map(r => {
     const answers = safeJsonParse(r.answers_json, {}) || {}, per = {};
     for (const q of questions) per[q.id] = WS.gradeBlock(q, answers[q.id]);
-    return { attemptNum: Number(r.attempt_num), scorePct: Number(r.score_pct), earned: Number(r.earned), possible: Number(r.possible),
+    return { id: r.id, attemptNum: Number(r.attempt_num), scorePct: Number(r.score_pct), earned: Number(r.earned), possible: Number(r.possible),
       submittedAt: Number(r.submitted_at), late: isLate(row, r.submitted_at), answers, per };
   });
   return jsonResponse({
@@ -467,6 +467,29 @@ export async function handleWorksheetStudent(request, env, auth, id, studentId) 
     questions: questions.map(q => ({ ...publicQuestion(q), answer: q.answer, answerText: answerText(q), explain: q.explain || '' })),
     attempts,
   }, 200, request, env);
+}
+
+// Reset all tries for one student on a worksheet so they can redo it fresh.
+// Allowed even in read-only mode (deleting own data).
+export async function handleDeleteWorksheetStudentSubmissions(request, env, auth, id, studentId) {
+  const row = await getOwnedWorksheet(env, id, auth.teacher.id);
+  if (!row) return notFound(request, env);
+  const st = await env.DB.prepare('SELECT id FROM students WHERE id = ? AND class_id = ?').bind(studentId, row.class_id).first();
+  if (!st) return errResponse('Student not found.', 404, 'STUDENT_NOT_FOUND', request, env);
+  const res = await env.DB.prepare('DELETE FROM worksheet_submissions WHERE assignment_id = ? AND student_id = ?').bind(id, studentId).run();
+  return jsonResponse({ ok: true, deleted: true, worksheetId: id, studentId, count: Number(res?.meta?.changes || 0) }, 200, request, env);
+}
+
+// Delete a single worksheet try (e.g. if a student accidentally submitted early).
+export async function handleDeleteWorksheetSubmission(request, env, auth, id, subId) {
+  const row = await getOwnedWorksheet(env, id, auth.teacher.id);
+  if (!row) return notFound(request, env);
+  const existing = await env.DB.prepare(
+    'SELECT id FROM worksheet_submissions WHERE id = ? AND assignment_id = ?'
+  ).bind(subId, id).first();
+  if (!existing) return errResponse('Submission not found.', 404, 'SUBMISSION_NOT_FOUND', request, env);
+  await env.DB.prepare('DELETE FROM worksheet_submissions WHERE id = ? AND assignment_id = ?').bind(subId, id).run();
+  return jsonResponse({ ok: true, deleted: true, worksheetId: id, submissionId: subId }, 200, request, env);
 }
 
 // The results as a spreadsheet: one row per student, with each part's score from the try that counts.
@@ -522,7 +545,8 @@ async function attemptsOf(env, assignmentId, studentId) {
     'SELECT attempt_num, score_pct, submitted_at, answers_json FROM worksheet_submissions WHERE assignment_id = ? AND student_id = ? ORDER BY attempt_num'
   ).bind(assignmentId, studentId).all();
   const list = rows?.results || [];
-  return { list, used: list.length, bestPct: keptScore(list, 'best'), last: list[list.length - 1] || null };
+  const maxAttemptNum = list.length ? Math.max(...list.map(r => Number(r.attempt_num))) : 0;
+  return { list, used: list.length, maxAttemptNum, bestPct: keptScore(list, 'best'), last: list[list.length - 1] || null };
 }
 // null means unlimited, until the MAX_TRIES_EVER safety cap is reached.
 const remainingOf = (row, used) => (row.max_attempts != null ? Math.max(0, Number(row.max_attempts) - used) : (used >= MAX_TRIES_EVER ? 0 : null));
@@ -604,7 +628,7 @@ export async function handleStudentSubmitWorksheet(request, env, auth, id) {
   if (closed) return errResponse(closed, 409, att.used >= MAX_TRIES_EVER || (row.max_attempts != null && att.used >= Number(row.max_attempts)) ? 'NO_TRIES_LEFT' : 'WORKSHEET_CLOSED', request, env);
 
   const result = questions.length ? WS.gradeSheet(questions, answers) : { earned: 0, possible: 0, pct: 100, per: {} };   // lesson-only handouts mark as 100% completed
-  const attemptNum = att.used + 1, subId = makeId('wss');
+  const attemptNum = att.maxAttemptNum + 1, subId = makeId('wss');
   try {
     await env.DB.prepare(
       `INSERT INTO worksheet_submissions (id, assignment_id, class_id, student_id, attempt_num, answers_json, earned, possible, score_pct, submitted_at)

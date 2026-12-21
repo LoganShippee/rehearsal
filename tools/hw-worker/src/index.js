@@ -75,6 +75,8 @@ import {
   handleCopyWorksheet,
   handleCreateWorksheet,
   handleDeleteWorksheet,
+  handleDeleteWorksheetStudentSubmissions,
+  handleDeleteWorksheetSubmission,
   handleGetWorksheet,
   handleListClassWorksheets,
   handleStudentGetWorksheet,
@@ -88,6 +90,7 @@ import {
 import { handleGetWsLibrary, handlePutWsLibrary } from './ws-library.js';
 import { handleCreateShare, handleListShares, handleGetShare, handleStopShare } from './ws-share.js';
 import {
+  handleDeleteAssignmentStudentSubmissions,
   handleDeleteSubmission,
   handleDeleteSubmissionAudio,
   handleExportGradebookCsv,
@@ -396,8 +399,13 @@ async function route(request, env) {
   if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results\.csv$/))) {
     return withTeacher(request, env, auth => handleWorksheetResultsCsv(request, env, auth, decodeSeg(m[1])));
   }
-  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/))) {
-    return withTeacher(request, env, auth => handleWorksheetStudent(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
+  if ((m = path.match(/^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/))) {
+    const wsId = decodeSeg(m[1]), studentId = decodeSeg(m[2]);
+    if (method === 'GET') return withTeacher(request, env, auth => handleWorksheetStudent(request, env, auth, wsId, studentId));
+    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteWorksheetStudentSubmissions(request, env, auth, wsId, studentId));
+  }
+  if (method === 'DELETE' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/submissions\/([^/]+)$/))) {
+    return withTeacher(request, env, auth => handleDeleteWorksheetSubmission(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
   }
   if (method === 'POST' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/copy$/))) {
     return withTeacher(request, env, auth => handleCopyWorksheet(request, env, auth, decodeSeg(m[1])));
@@ -545,6 +553,10 @@ async function route(request, env) {
   if ((m = path.match(/^\/api\/submissions\/([^/]+)\/unsubmit$/))) {
     const submissionId = decodeSeg(m[1]);
     if (method === 'POST') return withStudent(request, env, auth => handleUnsubmitSubmission(request, env, auth, submissionId));
+  }
+
+  if ((m = path.match(/^\/api\/assignments\/([^/]+)\/students\/([^/]+)\/submissions$/))) {
+    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteAssignmentStudentSubmissions(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
   }
 
   if ((m = path.match(/^\/api\/submissions\/([^/]+)$/))) {

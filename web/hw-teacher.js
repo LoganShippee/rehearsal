@@ -2331,9 +2331,14 @@
               <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete recording now</button>
             </div>` : ''}
           <div class="row">
-            <span class="small muted grow">Send it back so the student can try again.</span>
-            <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>Unsubmit</button>
+            <span class="small muted grow">Send this try back so the student can try again.</span>
+            <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>${sm.attempts.length > 1 ? 'Unsubmit this try' : 'Unsubmit'}</button>
           </div>
+          ${sm.attempts.length > 1 ? `
+            <div class="row">
+              <span class="small muted grow">Clear all ${sm.attempts.length} tries and reassign from scratch.</span>
+              <button type="button" class="btn small danger" data-hwt="sub-delete-all" ${online && !sm.busy ? '' : 'disabled'}>Reassign (reset all tries)</button>
+            </div>` : ''}
         </div>
       </details>
     `;
@@ -3768,6 +3773,16 @@
       case 'ws-open-copy':
         await runWorksheetAct(act, btn);
         break;
+      case 'ws-reassign': {
+        const name = btn.dataset.name || 'this student';
+        if (!confirm(`Unsubmit all tries and reassign this worksheet to ${name}? They will start fresh with 0 tries used.`)) break;
+        const res = await api.deleteWorksheetStudentSubmissions(btn.dataset.id, btn.dataset.stu);
+        if (!res?.ok) { showToast(res?.error || 'Could not reassign this worksheet.'); break; }
+        await loadClassesAndActiveData();
+        renderAll();
+        showToast(`Reassigned to ${name}.`);
+        break;
+      }
       case 'rename-track': {
         const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
         const title = prompt('Name for this practice track', t?.title || '');
@@ -3830,6 +3845,16 @@
       case 'open-sub':
         await openSubmissionModal(btn.dataset.stu, btn.dataset.asgn);
         break;
+      case 'asgn-reassign': {
+        const name = btn.dataset.name || 'this student';
+        if (!confirm(`Unsubmit all tries and reassign this assignment to ${name}? They will start fresh with 0 tries used.`)) break;
+        const res = await api.deleteAssignmentStudentSubmissions(btn.dataset.asgn, btn.dataset.stu);
+        if (!res?.ok) { showToast(res?.error || 'Could not reassign this assignment.'); break; }
+        await loadClassesAndActiveData();
+        renderAll();
+        showToast(`Reassigned to ${name}.`);
+        break;
+      }
 
       // ----- Submission Modal actions
       case 'sub-close':
@@ -3888,6 +3913,9 @@
         break;
       case 'sub-delete':
         await doDeleteSubmission();
+        break;
+      case 'sub-delete-all':
+        await doDeleteAllStudentSubmissions();
         break;
 
       // ----- Account & Plan actions
@@ -4470,6 +4498,28 @@
     await loadClassesAndActiveData();
     renderAll();
     showToast('Submission deleted.');
+  }
+
+  async function doDeleteAllStudentSubmissions() {
+    const sm = S_STATE.subModal;
+    if (!sm.assignmentId || !sm.studentId) return;
+    if (!confirm(`Unsubmit all ${sm.attempts.length} tries and reassign this assignment to ${sm.studentName}?`)) return;
+
+    sm.busy = true;
+    renderSubModal();
+    const res = await API().deleteAssignmentStudentSubmissions(sm.assignmentId, sm.studentId);
+    sm.busy = false;
+    if (!res || !res.ok) {
+      showToast(res?.error || 'Could not reassign this assignment.');
+      renderSubModal();
+      return;
+    }
+
+    revokeModalAudio();
+    closeSubModal();
+    await loadClassesAndActiveData();
+    renderAll();
+    showToast(`Reassigned to ${sm.studentName}.`);
   }
 
   async function doBillingCheckout(interval) {

@@ -2598,6 +2598,89 @@ async function main() {
     assertEq(patLine, 'Pat,,,40,EX,40', 'The CSV shows EX and leaves it out of the average');
   }
 
+  // ---------- Unsubmit & Reassign (worksheets + regular assignments)
+  {
+    const wsMod = await import('../tools/hw-worker/src/worksheets.js');
+    const subsMod = await import('../tools/hw-worker/src/submissions.js');
+    const deletedAudio = [];
+    const queries = [];
+    const env = {
+      BUCKET: { delete: async k => { deletedAudio.push(k); } },
+      DB: {
+        prepare(sql) {
+          return {
+            bind(...args) {
+              return {
+                async first() {
+                  queries.push({ op: 'first', sql, args });
+                  if (sql.includes('FROM worksheet_assignments WHERE id = ? AND teacher_id = ?')) {
+                    return args[0] === 'ws_u' && args[1] === 'tch_u' ? { id: 'ws_u', class_id: 'cls_u', teacher_id: 'tch_u' } : null;
+                  }
+                  if (sql.includes('FROM students WHERE id = ? AND class_id = ?')) {
+                    return args[0] === 'stu_u' && args[1] === 'cls_u' ? { id: 'stu_u', class_id: 'cls_u' } : null;
+                  }
+                  if (sql.includes('SELECT id FROM worksheet_submissions WHERE id = ? AND assignment_id = ?')) {
+                    return args[0] === 'wss_1' && args[1] === 'ws_u' ? { id: 'wss_1' } : null;
+                  }
+                  if (sql.includes('FROM submissions s') && sql.includes('JOIN classes c')) {
+                    return args[0] === 'sub_u1' && args[1] === 'tch_u'
+                      ? { id: 'sub_u1', assignment_id: 'asg_u', student_id: 'stu_u', attempt_num: 1, attempt_start_id: 'att_u1', audio_r2_key: 'aud_1', teacher_id: 'tch_u' }
+                      : null;
+                  }
+                  if (sql.includes('FROM assignments WHERE id = ? AND teacher_id = ?')) {
+                    return args[0] === 'asg_u' && args[1] === 'tch_u' ? { id: 'asg_u', class_id: 'cls_u', teacher_id: 'tch_u' } : null;
+                  }
+                  return null;
+                },
+                async all() {
+                  queries.push({ op: 'all', sql, args });
+                  if (sql.includes('SELECT id, audio_r2_key FROM submissions WHERE assignment_id = ? AND student_id = ?')) {
+                    return { results: [{ id: 'sub_u1', audio_r2_key: 'aud_1' }, { id: 'sub_u2', audio_r2_key: null }] };
+                  }
+                  return { results: [] };
+                },
+                async run() {
+                  queries.push({ op: 'run', sql, args });
+                  return { meta: { changes: 2 } };
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+    const auth = { teacher: { id: 'tch_u', plan_status: 'active', plan_ends_at: 10 ** 13 } };
+    const req = () => new Request('https://hw.example.com/api/test', { method: 'DELETE' });
+
+    // Worksheet reassign (all tries for student)
+    let r = await wsMod.handleDeleteWorksheetStudentSubmissions(req(), env, auth, 'ws_u', 'stu_u');
+    assertEq(r.status, 200, 'Reassigning worksheet for a student returns 200');
+    assert(queries.some(q => q.op === 'run' && q.sql.includes('DELETE FROM worksheet_submissions WHERE assignment_id = ? AND student_id = ?')), 'Deletes all worksheet tries for student');
+    r = await wsMod.handleDeleteWorksheetStudentSubmissions(req(), env, auth, 'ws_u', 'stu_other');
+    assertEq(r.status, 404, 'Reassigning worksheet for student not in class returns 404');
+
+    // Worksheet single-try unsubmit
+    r = await wsMod.handleDeleteWorksheetSubmission(req(), env, auth, 'ws_u', 'wss_1');
+    assertEq(r.status, 200, 'Deleting a single worksheet try returns 200');
+    r = await wsMod.handleDeleteWorksheetSubmission(req(), env, auth, 'ws_u', 'wss_missing');
+    assertEq(r.status, 404, 'Deleting a missing worksheet try returns 404');
+
+    // Regular assignment single-try unsubmit clears attempt_starts too
+    queries.length = 0; deletedAudio.length = 0;
+    r = await subsMod.handleDeleteSubmission(req(), env, auth, 'sub_u1');
+    assertEq(r.status, 200, 'Deleting a single assignment submission returns 200');
+    assertEq(deletedAudio, ['aud_1'], 'Single submission delete cleans up R2 audio');
+    assert(queries.some(q => q.op === 'run' && q.sql.includes('DELETE FROM attempt_starts WHERE id = ?') && q.args[0] === 'att_u1'), 'Single submission delete cleans up attempt_starts');
+
+    // Regular assignment reassign (all tries for student)
+    queries.length = 0; deletedAudio.length = 0;
+    r = await subsMod.handleDeleteAssignmentStudentSubmissions(req(), env, auth, 'asg_u', 'stu_u');
+    assertEq(r.status, 200, 'Reassigning regular assignment for a student returns 200');
+    assertEq(deletedAudio, ['aud_1'], 'Reassigning assignment cleans up R2 audio for all tries');
+    assert(queries.some(q => q.op === 'run' && q.sql.includes('DELETE FROM submissions WHERE assignment_id = ? AND student_id = ?')), 'Deletes all submissions for student');
+    assert(queries.some(q => q.op === 'run' && q.sql.includes('DELETE FROM attempt_starts WHERE assignment_id = ? AND student_id = ?')), 'Deletes all attempt_starts for student');
+  }
+
   console.log(`hw-worker-unit: ALL ${passed} assertions passed (${failed} failed)`);
 }
 

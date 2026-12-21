@@ -1142,6 +1142,14 @@
       if (isDemoMode()) return demoWs('worksheetStudent', id, studentId);
       return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/students/${encodeURIComponent(studentId)}`);
     },
+    async deleteWorksheetStudentSubmissions(id, studentId) {
+      if (isDemoMode()) return demoWs('deleteWorksheetStudentSubmissions', id, studentId);
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/students/${encodeURIComponent(studentId)}`, { method: 'DELETE' });
+    },
+    async deleteWorksheetSubmission(id, subId) {
+      if (isDemoMode()) return demoWs('deleteWorksheetSubmission', id, subId);
+      return liveFetch(`/api/worksheets/${encodeURIComponent(id)}/submissions/${encodeURIComponent(subId)}`, { method: 'DELETE' });
+    },
     async downloadWorksheetCsv(id) {
       if (isDemoMode()) return demoWs('downloadWorksheetCsv', id);
       const res = await liveFetch(`/api/worksheets/${encodeURIComponent(id)}/results.csv`, { responseType: 'text' });
@@ -1426,6 +1434,11 @@
     async deleteSubmission(submissionId) {
       if (isDemoMode()) return demo.deleteSubmission(submissionId);
       return liveFetch(`/api/submissions/${encodeURIComponent(submissionId)}`, { method: 'DELETE' });
+    },
+
+    async deleteAssignmentStudentSubmissions(assignmentId, studentId) {
+      if (isDemoMode()) return demo.deleteAssignmentStudentSubmissions(assignmentId, studentId);
+      return liveFetch(`/api/assignments/${encodeURIComponent(assignmentId)}/students/${encodeURIComponent(studentId)}/submissions`, { method: 'DELETE' });
     },
 
     async fetchSubmissionAudioUrl(submissionId) {

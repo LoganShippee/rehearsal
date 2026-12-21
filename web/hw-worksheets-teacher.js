@@ -238,6 +238,8 @@
       const id = t.dataset.id;
       if (a === 'results') { fromResults = true; return R.results(id, c, m); }
       if (a === 'student') return R.student(id, t.dataset.stu, c, m, fromResults);
+      if (a === 'reassign') return R.reassign(id, t.dataset.stu, t.dataset.name, c, m, t.dataset.back === 'student');
+      if (a === 'del-try') return R.delTry(id, t.dataset.stu, t.dataset.sub, t.dataset.num, c, m);
       if (a === 'try') return m.pickTry && m.pickTry(Number(t.dataset.k));
       if (a === 'settings') return R.settings(id, c, m);
       if (a === 'copy') return R.copy(id, c, m);

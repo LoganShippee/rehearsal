@@ -14,7 +14,7 @@ WS.builder = (() => {
   const esc = s => WS.esc(s);
   const TRIES = [[1, '1 try'], [2, '2 tries'], [3, '3 tries'], [5, '5 tries'], ['', 'As many as they like']];
   // showAnswers '' = best fit: right/wrong after each try when tries are unlimited, otherwise after the last try.
-  const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '', dueAt: '', showAnswers: '', latePolicy: 'accept', gradePolicy: 'best', blocks: [], n: 0 });
+  const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '2', dueAt: '', showAnswers: '', latePolicy: 'accept', gradePolicy: 'best', blocks: [], n: 0 });
   const SHOW = [['', 'Best fit for the tries (recommended)'], ['after_try', 'After every try'], ['marks', 'Right/wrong after every try, answers at the end'],
     ['last_try', 'Score only, then right/wrong and answers after the last try'], ['due', 'Score only, then right/wrong and answers after the due date'], ['never', 'Never (score only)']];
   const LATE = [['accept', 'Accept late work, marked late'], ['lock', 'Don’t accept late work']];

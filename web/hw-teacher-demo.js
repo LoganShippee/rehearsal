@@ -2622,6 +2622,17 @@
         return { ok: true, deleted: true, submissionId };
       },
 
+      async deleteAssignmentStudentSubmissions(assignmentId, studentId) {
+        if (isOffline()) return offlineErr();
+        const db = loadDemoDb();
+        const { err } = requireDemoSession(db);
+        if (err) return err;
+        const before = db.submissions.length;
+        db.submissions = db.submissions.filter(s => !(s.assignmentId === assignmentId && s.studentId === studentId));
+        saveDemoDb();
+        return { ok: true, deleted: true, assignmentId, studentId, count: before - db.submissions.length };
+      },
+
       async fetchSubmissionAudioUrl(submissionId) {
         const db = loadDemoDb();
         const { err } = requireDemoSession(db);

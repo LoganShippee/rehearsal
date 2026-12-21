@@ -144,6 +144,18 @@
         return demoErr(404, 'NO_TRIES', 'This student hasn’t turned it in yet.');
       },
 
+      async deleteWorksheetStudentSubmissions(id, studentId) {
+        const { db, err } = open(); if (err) return err;
+        const w = db.worksheets.find(x => x.id === id); if (!w) return notFound();
+        return { ok: true, deleted: true, worksheetId: id, studentId, count: 0 };
+      },
+
+      async deleteWorksheetSubmission(id, subId) {
+        const { db, err } = open(); if (err) return err;
+        const w = db.worksheets.find(x => x.id === id); if (!w) return notFound();
+        return { ok: true, deleted: true, worksheetId: id, submissionId: subId };
+      },
+
       async downloadWorksheetCsv() {
         return demoErr(404, 'NO_TRIES', 'Nothing to download yet: no student has turned this worksheet in.');
       },

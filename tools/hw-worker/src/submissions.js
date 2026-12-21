@@ -935,7 +935,45 @@ export async function handleDeleteSubmission(request, env, auth, submissionId) {
   await bestEffortDeleteR2Key(env, sub.audio_r2_key);
 
   await env.DB.prepare('DELETE FROM submissions WHERE id = ?').bind(sub.id).run();
+  if (sub.attempt_start_id) {
+    await env.DB.prepare('DELETE FROM attempt_starts WHERE id = ?').bind(sub.attempt_start_id).run();
+  } else {
+    await env.DB.prepare(
+      'DELETE FROM attempt_starts WHERE assignment_id = ? AND student_id = ? AND attempt_num = ?'
+    ).bind(sub.assignment_id, sub.student_id, sub.attempt_num).run();
+  }
   return jsonResponse({ ok: true, deleted: true, submissionId: sub.id }, 200, request, env);
+}
+
+// ---------- DELETE /api/assignments/:id/students/:studentId/submissions (unsubmit all tries & reassign)
+export async function handleDeleteAssignmentStudentSubmissions(request, env, auth, assignmentId, studentId) {
+  const { assignment, error: aErr } = await requireOwnedAssignment(request, env, assignmentId, auth.teacher.id);
+  if (aErr) return aErr;
+
+  const st = await env.DB.prepare('SELECT id FROM students WHERE id = ? AND class_id = ?').bind(studentId, assignment.class_id).first();
+  if (!st) return errResponse('Student not found.', 404, 'STUDENT_NOT_FOUND', request, env);
+
+  const subs = await env.DB.prepare(
+    'SELECT id, audio_r2_key FROM submissions WHERE assignment_id = ? AND student_id = ?'
+  ).bind(assignmentId, studentId).all();
+  for (const s of subs?.results || []) {
+    await bestEffortDeleteR2Key(env, s.audio_r2_key);
+  }
+
+  const res = await env.DB.prepare(
+    'DELETE FROM submissions WHERE assignment_id = ? AND student_id = ?'
+  ).bind(assignmentId, studentId).run();
+  await env.DB.prepare(
+    'DELETE FROM attempt_starts WHERE assignment_id = ? AND student_id = ?'
+  ).bind(assignmentId, studentId).run();
+
+  return jsonResponse({
+    ok: true,
+    deleted: true,
+    assignmentId,
+    studentId,
+    count: Number(res?.meta?.changes || 0),
+  }, 200, request, env);
 }
 
 // ---------- POST /api/student/assignments/:id/practice-progress (accumulate active practice time toward goal)

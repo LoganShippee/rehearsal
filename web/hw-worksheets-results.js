@@ -46,7 +46,7 @@
     const row = st => `<tr><td>${e(st.name)}${st.part ? ` <span class="muted small">${e(st.part)}</span>` : ''}${st.isTest ? ' <span class="hwt-test-tag">Test</span>' : ''}</td>
       <td>${status(st)}</td><td>${st.attempts || ''}</td><td><b>${st.keptPct != null ? st.keptPct + '%' : ''}</b></td>
       <td>${st.attempts > 1 ? `${st.bestPct}% / ${st.lastPct}%` : ''}</td><td>${st.lastAt ? e(c.formatDateTimeShort(st.lastAt)) : ''}</td>
-      <td>${st.attempts ? `<button type="button" class="btn small" data-wsr="student" data-id="${e(id)}" data-stu="${e(st.studentId)}">View</button>` : ''}</td></tr>`;
+      <td style="text-align:right;white-space:nowrap">${st.attempts ? `<button type="button" class="btn small" data-wsr="student" data-id="${e(id)}" data-stu="${e(st.studentId)}">View</button> <button type="button" class="btn small" data-wsr="reassign" data-id="${e(id)}" data-stu="${e(st.studentId)}" data-name="${e(st.name)}">Reassign</button>` : ''}</td></tr>`;
     m.body.innerHTML = `<h3 style="margin:0 0 4px;padding-right:70px">${e(w.title)}</h3>
       <div class="muted small">${e(settingsLine(w, c))} · ${w.questionCount} questions</div>
       ${toolbar(id, e)}
@@ -80,7 +80,7 @@
           ${q.explain && t && !ok ? `<div class="muted small">${e(q.explain)}</div>` : ''}</div>`;
       }).join('');
       m.body.innerHTML = `<div class="wsr-tools" style="margin-top:0">${fromResults ? `<button type="button" class="btn small" data-wsr="results" data-id="${e(id)}">← All results</button>`
-          : `<button type="button" class="btn small" data-wsr="results" data-id="${e(id)}">See class results</button>`}</div>
+          : `<button type="button" class="btn small" data-wsr="results" data-id="${e(id)}">See class results</button>`}${tries.length ? ` <button type="button" class="btn small" data-wsr="reassign" data-id="${e(id)}" data-stu="${e(studentId)}" data-name="${e(res.student.name)}" data-back="student">Reassign</button>` : ''}${t && t.id ? ` <button type="button" class="btn small" data-wsr="del-try" data-id="${e(id)}" data-stu="${e(studentId)}" data-sub="${e(t.id)}" data-num="${t.attemptNum}">Unsubmit this try</button>` : ''}</div>
         <h3 style="margin:6px 0 2px;padding-right:70px">${e(res.student.name)}: ${e(res.worksheet.title)}</h3>
         <div class="muted small">Score kept: <b>${res.keptPct != null ? res.keptPct + '%' : '—'}</b> (${e(KEPT[res.worksheet.gradePolicy].toLowerCase())})</div>
         ${tries.length ? `<div class="wsr-tries">${tries.map((x, k) => `<button type="button" class="btn small${k === pick ? ' primary' : ''}" data-wsr="try" data-k="${k}">Try ${x.attemptNum} · ${x.scorePct}%${x.late ? ' · late' : ''}</button>`).join('')}</div>
@@ -195,5 +195,23 @@
     };
   }
 
-  window.HWT_WSR = { results, student, settings, copy };
+  async function reassign(id, studentId, name, c, m, fromStudent) {
+    if (!confirm(`Unsubmit all tries and reassign this worksheet to ${name || 'this student'}? They will start fresh with 0 tries used.`)) return;
+    const r = await c.api.deleteWorksheetStudentSubmissions(id, studentId);
+    if (!r?.ok) { c.showToast(r?.error || 'Could not reassign this worksheet.'); return; }
+    c.showToast(`Reassigned to ${name || 'student'}.`);
+    await c.reload();
+    if (m) return fromStudent ? student(id, studentId, c, m, true) : results(id, c, m);
+  }
+
+  async function delTry(id, studentId, subId, num, c, m) {
+    if (!confirm(`Unsubmit Try ${num || ''} for this student?`)) return;
+    const r = await c.api.deleteWorksheetSubmission(id, subId);
+    if (!r?.ok) { c.showToast(r?.error || 'Could not unsubmit this try.'); return; }
+    c.showToast('Try unsubmitted.');
+    await c.reload();
+    return student(id, studentId, c, m, true);
+  }
+
+  window.HWT_WSR = { results, student, settings, copy, reassign, delTry };
 })();
