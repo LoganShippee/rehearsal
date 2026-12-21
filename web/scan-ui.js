@@ -6571,7 +6571,7 @@
         verse: v,
         initialInfo: Object.assign({}, info)
       };
-      renderInlinePill(formatLyricForInput(head, v), 'Type lyric…', 'select');
+      renderInlinePill(formatLyricForInput(head, v), '', 'select');
     }
 
     function openInlineTextEditor(dirId) {
@@ -6621,12 +6621,9 @@
       state.activeMeasure = found.measureIndex;
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
 
-      const vLbl = pill.querySelector('.sf-inline-vlbl');
-      if (vLbl) vLbl.textContent = `V${v}`;
-      const vUp = pill.querySelector('#sf-inline-vup');
-      if (vUp) vUp.disabled = v <= 1;
       input.setAttribute('aria-label', `Lyric syllable (verse ${v})`);
       input.value = formatLyricForInput(found.entry, v);
+      resizeLyricInput(input);
       renderEditBar();
       applyCaretMode(input, caretMode || 'select');
       applySelectionHighlight();
@@ -6635,6 +6632,10 @@
       positionInlinePill();
       scrollNoteIntoView(nextId);
       return true;
+    }
+
+    function resizeLyricInput(input) {
+      input.style.setProperty('--sf-lyric-width', `${Math.max(2, Math.min(24, input.value.length + 0.7))}ch`);
     }
 
     function renderInlinePill(initialValue, placeholder, caretMode) {
@@ -6651,19 +6652,12 @@
         pill.hidden = false;
         pill.dataset.sfKind = 'lyric';
         pill.classList.add('is-lyric');
-        pill.innerHTML = `
-          <div class="sf-inline-row">
-            <div class="sf-inline-verse" role="group" aria-label="Verse">
-              <button type="button" class="sf-inline-vbtn" id="sf-inline-vup" title="Previous verse (↑)" aria-label="Previous verse" ${v <= 1 ? 'disabled' : ''}>▲</button>
-              <span class="sf-inline-vlbl" aria-live="polite">V${v}</span>
-              <button type="button" class="sf-inline-vbtn" id="sf-inline-vdn" title="Next verse (↓)" aria-label="Next verse">▼</button>
-            </div>
-            <input type="text" id="sf-inline-in" value="${hEsc(initialValue)}" placeholder="${hEsc(placeholder)}" aria-label="Lyric syllable (verse ${v})" autocomplete="off" spellcheck="false">
-            <button type="button" class="sf-inline-close" id="sf-inline-cancel" title="Done (Esc)" aria-label="Close lyric editor">✕</button>
-          </div>
-          <span class="sf-inline-hint">Space: next · -: dash · _: hold · Enter/↓: line · Esc: done</span>
-        `;
+        const shortcuts = 'Space advances. Dash joins syllables. Underscore holds. Up and Down switch verses. Escape finishes.';
+        pill.innerHTML = `<input type="text" id="sf-inline-in" value="${hEsc(initialValue)}"
+          aria-label="Lyric syllable (verse ${v})" aria-description="${shortcuts}" autocomplete="off" spellcheck="false">`;
         const input = pill.querySelector('#sf-inline-in');
+        resizeLyricInput(input);
+        input.addEventListener('input', () => resizeLyricInput(input));
 
         const parseInputLyric = (rawVal, overrides) => {
           const ov = overrides || {};
@@ -6757,12 +6751,14 @@
             e.preventDefault();
             e.stopPropagation();
             insertAtCaret(input, '\u00A0');
+            resizeLyricInput(input);
             return;
           }
           if ((e.altKey || e.ctrlKey) && !e.metaKey && (e.code === 'Minus' || e.key === '-' || e.key === '\u2013')) {
             e.preventDefault();
             e.stopPropagation();
             insertAtCaret(input, '\u2011');
+            resizeLyricInput(input);
             return;
           }
           if (e.metaKey || e.ctrlKey) return;
@@ -6842,22 +6838,7 @@
           }
         });
 
-        const vUpBtn = pill.querySelector('#sf-inline-vup');
-        const vDnBtn = pill.querySelector('#sf-inline-vdn');
-        [vUpBtn, vDnBtn].forEach(b => b?.addEventListener('mousedown', (ev) => ev.preventDefault()));
-        vUpBtn?.addEventListener('click', () => {
-          const ed = state.inlineEditor;
-          if (ed?.kind === 'lyric') commitLyricMove({ nextVerse: Math.max(1, ed.verse - 1), caretMode: 'select' });
-        });
-        vDnBtn?.addEventListener('click', () => {
-          const ed = state.inlineEditor;
-          if (ed?.kind === 'lyric') commitLyricMove({ nextVerse: ed.verse + 1, caretMode: 'select' });
-        });
-        pill.querySelector('#sf-inline-cancel')?.addEventListener('click', () => commitLyricMove({ close: true }));
-
-        positionInlinePill();
-        scrollNoteIntoView(state.inlineEditor.targetId);
-        applyCaretMode(input, caretMode || 'select');
+        syncLyricPillInPlace(state.inlineEditor.targetId, v, caretMode);
         return;
       }
 
@@ -6921,15 +6902,32 @@
       if (!pill || !stage || !state.inlineEditor) return;
 
       const sr = stage.getBoundingClientRect();
+      stage.querySelector('.sf-lyric-being-edited')?.classList.remove('sf-lyric-being-edited');
       let left = 24;
       let top = 40;
 
       if (state.inlineEditor.kind === 'lyric' && state.inlineEditor.targetId) {
-        const el = host.querySelector(`#sf-osmd [data-sf-note="${CSS.escape(state.inlineEditor.targetId)}"]`);
+        const { targetId, partIndex, measureIndex, verse } = state.inlineEditor;
+        const id = CSS.escape(targetId);
+        const el = stage.querySelector(`[data-sf-note="${id}"]`);
         if (el) {
-          const r = el.getBoundingClientRect();
-          left = r.left - sr.left - 12;
-          top = r.bottom - sr.top + 8 + ((state.inlineEditor.verse || 1) - 1) * 16;
+          const note = (el.querySelector('.vf-notehead') || el).getBoundingClientRect();
+          const lyric = stage.querySelector(`[data-sf-lyric="${id}"][data-sf-lyric-verse="${verse}"]`);
+          const reference = lyric || stage.querySelector(`[data-sf-lyric="${id}"]`);
+          const staff = sfFindEntry(state.model, targetId)?.entry.staff || 1;
+          const box = state.staffBoxes.find(b => b.partIndex === partIndex &&
+            b.measureIndex === measureIndex && b.staff === staff);
+          const lyricRect = reference?.getBoundingClientRect();
+          const staffBottom = box ? box.staffTopY + 4 * box.lineSpacingPx : 0;
+          left = note.left + note.width / 2 - sr.left;
+          top = lyricRect
+            ? lyricRect.top + lyricRect.height / 2 - sr.top +
+              (verse - Number(reference.dataset.sfLyricVerse || 1)) * 16
+            : Math.max(note.bottom - sr.top, staffBottom) + 15 + (verse - 1) * 16;
+          lyric?.classList.add('sf-lyric-being-edited');
+          pill.style.left = `${Math.round(left)}px`;
+          pill.style.top = `${Math.round(top)}px`;
+          return;
         }
       } else {
         const dirEl = state.inlineEditor.targetId
@@ -6956,6 +6954,7 @@
 
     function closeInlineEditor() {
       state.inlineEditor = null;
+      host.querySelector('.sf-lyric-being-edited')?.classList.remove('sf-lyric-being-edited');
       const pill = host.querySelector('#sf-inline-pill');
       if (pill) {
         pill.hidden = true;

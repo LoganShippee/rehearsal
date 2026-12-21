@@ -1416,52 +1416,16 @@
 }
 
 .sf-inline-pill.is-lyric {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.sf-inline-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.sf-inline-verse {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 2px;
-  height: 26px;
-  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
-  border-radius: 6px;
-  background: var(--e-soft, var(--sf-btn-bg, #f5f6fa));
-}
-
-.sf-inline-vlbl {
-  min-width: 18px;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--e-text, var(--sf-text, #1d2330));
-}
-
-.sf-inline-pill .sf-inline-vbtn {
-  height: 20px;
-  width: 18px;
   padding: 0;
-  border: none;
-  border-radius: 4px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  color: var(--e-muted, var(--sf-muted, #6b7385));
-  font-size: 9px;
-  line-height: 1;
+  box-shadow: none;
+  transform: translate(-50%, -50%);
 }
 
-.sf-inline-pill .sf-inline-vbtn:hover:not(:disabled) {
-  background: var(--sf-btn-hover, rgba(29, 35, 48, 0.1));
-  color: var(--e-text, var(--sf-text, #1d2330));
+.sf-osmd .sf-lyric-being-edited {
+  visibility: hidden;
 }
 
 .sf-inline-pill input {
@@ -1486,11 +1450,6 @@
   font-weight: 600;
 }
 
-.sf-inline-pill .sf-inline-close {
-  width: 26px;
-  padding: 0;
-}
-
 .sf-inline-pill button.primary {
   background: var(--sf-accent, #1f6fd1);
   color: var(--sf-accent-ink, #ffffff);
@@ -1503,11 +1462,24 @@
   outline-offset: 1px;
 }
 
-.sf-inline-hint {
-  font-size: 10.5px;
-  color: var(--e-muted, var(--sf-muted, #6b7385));
-  white-space: nowrap;
+.sf-inline-pill.is-lyric input {
+  box-sizing: content-box;
+  width: var(--sf-lyric-width, 2ch);
+  height: 1.15em;
   padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--sf-accent, #1f6fd1);
+  border-radius: 0;
+  background: #fff;
+  color: #1d2330;
+  caret-color: #1f6fd1;
+  font: 16px/1.15 "Times New Roman", serif;
+  text-align: center;
+}
+
+.sf-inline-pill.is-lyric input:focus-visible {
+  outline: none;
+  border-bottom-width: 2px;
 }
 
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
