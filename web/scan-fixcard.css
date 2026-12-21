@@ -1,0 +1,34 @@
+/* Scan & Fix "Fix card" (scan-fixcard.js): suggestions, voice rows and note/rest editing inside the quick-check card. */
+.sf-fx-status { margin: 8px 0 6px; font-weight: 600; color: var(--sf-text); }
+.sf-fx-status.ok { color: #15803d; font-weight: 500; }
+
+.sf-fx-sugg { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.sf-fx-sugg .sf-btn { justify-content: flex-start; text-align: left; width: 100%; }
+.sf-fx-sugg .sf-btn.best { border-color: var(--sf-accent); background: color-mix(in srgb, var(--sf-accent) 9%, var(--sf-btn-bg)); }
+
+.sf-fx-notes { border: 1px solid var(--sf-line); border-radius: 10px; padding: 8px 10px; background: var(--sf-bg-soft); }
+.sf-fx-hint { font-size: 12px; color: var(--sf-muted); margin-bottom: 6px; }
+.sf-fx-voice + .sf-fx-voice { margin-top: 8px; }
+.sf-fx-vhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--sf-muted); }
+.sf-fx-beats { padding: 1px 8px; border-radius: 999px; font-weight: 600; color: #b45309; background: rgba(217, 119, 6, 0.12); white-space: nowrap; }
+.sf-fx-beats.ok { color: #15803d; background: rgba(21, 128, 61, 0.1); }
+.sf-fx-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sf-fx-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 4px; min-height: 30px;
+  border: 1px solid var(--sf-btn-line); border-radius: 7px; background: var(--sf-btn-bg); color: var(--sf-text);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.sf-fx-chip:hover { background: var(--sf-btn-hover); }
+.sf-fx-chip.rest { color: var(--sf-muted); }
+.sf-fx-chip.on { border-color: var(--sf-accent); box-shadow: 0 0 0 1px var(--sf-accent); color: var(--sf-text); }
+.sf-fx-others { margin-top: 8px; font-size: 12px; color: var(--sf-muted); }
+.sf-fx-others summary { cursor: pointer; }
+
+.sf-fx-edit { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--sf-line); }
+.sf-fx-edit .sf-btn { min-height: 32px; padding: 2px 9px; }
+.sf-fx-edit .sf-btn.on { border-color: var(--sf-accent); color: var(--sf-accent); }
+.sf-fx-ico { display: block; }
+
+.sf-fx-more { margin-top: 10px; font-size: 13px; }
+.sf-fx-more > summary { cursor: pointer; color: var(--sf-muted); padding: 4px 0; }
+.sf-fx-more .sf-qc-tools { margin-top: 6px; }
