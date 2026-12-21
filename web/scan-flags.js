@@ -471,18 +471,12 @@ function sfRuleLyricChecks(part, pi, addFinding, opts) {
       sawTextInPhrase = true;
 
       if (syl === 'begin') {
-        if (openHyphen && checkBrokenHyphen) {
-          addFinding(openHyphen.mi, {
-            rule: 'lyric_broken_hyphen',
-            severity: 'medium',
-            weight: SF_FLAG_WEIGHTS.lyric_broken_hyphen,
-            partIndex: pi,
-            voice: primaryVoice,
-            noteId: openHyphen.e.id,
-            message: `Hyphenated syllable "${openHyphen.textParts.join('')}-" was not finished.`
-          });
+        if (openHyphen) {
+          // OMR often tags middle hyphenated syllables as "begin"; continue the word.
+          openHyphen.textParts.push(txt);
+        } else {
+          openHyphen = { mi, e, textParts: [txt] };
         }
-        openHyphen = { mi, e, textParts: [txt] };
       } else if (syl === 'middle') {
         if (openHyphen) openHyphen.textParts.push(txt);
         else openHyphen = { mi, e, textParts: [txt] };
@@ -502,16 +496,29 @@ function sfRuleLyricChecks(part, pi, addFinding, opts) {
           });
         }
       } else {
-        if (openHyphen && checkBrokenHyphen) {
-          addFinding(openHyphen.mi, {
-            rule: 'lyric_broken_hyphen',
-            severity: 'medium',
-            weight: SF_FLAG_WEIGHTS.lyric_broken_hyphen,
-            partIndex: pi,
-            voice: primaryVoice,
-            noteId: openHyphen.e.id,
-            message: `Hyphenated syllable "${openHyphen.textParts.join('')}-" was not finished.`
-          });
+        if (openHyphen) {
+          // OMR often tags the final syllable of a hyphenated word as "single".
+          // Join the syllables first; only flag if the joined word is not a known word.
+          const joined = openHyphen.textParts.join('') + txt;
+          const joinedKnown = typeof sfIsKnownChoirWord === 'function' && sfIsKnownChoirWord(joined);
+          if (joinedKnown) {
+            openHyphen = null;
+            prevHadExtend = !!lyr.extend;
+            if (slurStarts && !slurStops) inSlur = true;
+            if (slurStops) inSlur = false;
+            continue;
+          }
+          if (checkBrokenHyphen) {
+            addFinding(openHyphen.mi, {
+              rule: 'lyric_broken_hyphen',
+              severity: 'medium',
+              weight: SF_FLAG_WEIGHTS.lyric_broken_hyphen,
+              partIndex: pi,
+              voice: primaryVoice,
+              noteId: openHyphen.e.id,
+              message: `Hyphenated syllable "${openHyphen.textParts.join('')}-" was not finished.`
+            });
+          }
           openHyphen = null;
         }
         const lettersOnly = txt.replace(/[^a-zA-Zäöüßéèêàâîïôûùç]/g, '');
@@ -982,34 +989,37 @@ function sfAnalyzeFlags(model, opts) {
         }
       }
 
-      // ----- Rule 5: implausible_leap (> 24 semitones between consecutive non-chord notes in same part & voice)
-      for (const e of entries) {
-        if (e.isGrace) continue;
-        const vid = e.voice || '1';
-        if (e.kind === 'rest') {
-          // A full-measure rest resets phrasing; short rests don't mask OMR octave glitches
-          if (e.measureRest || (e.durationQ || 0) >= expectedQ - 0.01) {
-            prevByVoice[vid] = null;
+      // ----- Rule 5: implausible_leap (> 24 semitones between consecutive non-chord notes in same part, staff & voice)
+      if (!isKeyboard) {
+        for (const e of entries) {
+          if (e.isGrace) continue;
+          const vid = e.voice || '1';
+          const voiceKey = `${e.staff || 1}:${vid}`;
+          if (e.kind === 'rest') {
+            // A full-measure rest resets phrasing; short rests don't mask OMR octave glitches
+            if (e.measureRest || (e.durationQ || 0) >= expectedQ - 0.01) {
+              prevByVoice[voiceKey] = null;
+            }
+            continue;
           }
-          continue;
-        }
-        if (e.kind !== 'note' || e.isRest || e.isChord || e.spoken || !isFinite(e.midi)) continue;
-        const prev = prevByVoice[vid];
-        if (prev && isFinite(prev.midi)) {
-          const leap = Math.abs(e.midi - prev.midi);
-          if (leap > 24 && isRuleEnabled('implausible_leap')) {
-            addFinding(mi, {
-              rule: 'implausible_leap',
-              severity: 'high',
-              weight: SF_FLAG_WEIGHTS.implausible_leap,
-              partIndex: pi,
-              voice: vid,
-              noteId: e.id,
-              message: `Large jump of ${leap} semitones (${sfFormatMidiNote(prev.midi)} to ${sfFormatMidiNote(e.midi)}).`
-            });
+          if (e.kind !== 'note' || e.isRest || e.isChord || e.spoken || !isFinite(e.midi)) continue;
+          const prev = prevByVoice[voiceKey];
+          if (prev && isFinite(prev.midi)) {
+            const leap = Math.abs(e.midi - prev.midi);
+            if (leap > 24 && isRuleEnabled('implausible_leap')) {
+              addFinding(mi, {
+                rule: 'implausible_leap',
+                severity: 'high',
+                weight: SF_FLAG_WEIGHTS.implausible_leap,
+                partIndex: pi,
+                voice: vid,
+                noteId: e.id,
+                message: `Large jump of ${leap} semitones (${sfFormatMidiNote(prev.midi)} to ${sfFormatMidiNote(e.midi)}).`
+              });
+            }
           }
+          prevByVoice[voiceKey] = e;
         }
-        prevByVoice[vid] = e;
       }
     }
   }

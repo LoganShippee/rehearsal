@@ -814,6 +814,26 @@
   cursor: pointer;
 }
 
+.sf-osmd .vf-clef {
+  cursor: pointer;
+}
+
+.sf-osmd .vf-clef:hover,
+.sf-osmd .vf-clef:hover path,
+.sf-osmd .vf-clef:hover ellipse,
+.sf-osmd .vf-clef:hover rect {
+  fill: #1f6fd1;
+  stroke: #1f6fd1;
+}
+
+.sf-osmd .vf-clef.sf-clef-selected,
+.sf-osmd .vf-clef.sf-clef-selected path,
+.sf-osmd .vf-clef.sf-clef-selected ellipse,
+.sf-osmd .vf-clef.sf-clef-selected rect {
+  fill: #1f6fd1 !important;
+  stroke: #1f6fd1 !important;
+}
+
 .sf-osmd .sf-note-selected path,
 .sf-osmd .sf-note-selected ellipse,
 .sf-osmd .sf-note-selected circle,
@@ -844,7 +864,11 @@
 .sf-root.is-eraser .sf-osmd [data-sf-dir]:hover,
 .sf-root.is-eraser .sf-osmd [data-sf-header]:hover,
 .sf-root.is-eraser .sf-osmd [data-sf-tie]:hover,
-.sf-root.is-eraser .sf-osmd [data-sf-tie]:hover path {
+.sf-root.is-eraser .sf-osmd [data-sf-tie]:hover path,
+.sf-root.is-eraser .sf-osmd .vf-clef:hover,
+.sf-root.is-eraser .sf-osmd .vf-clef:hover path,
+.sf-root.is-eraser .sf-osmd .vf-clef:hover ellipse,
+.sf-root.is-eraser .sf-osmd .vf-clef:hover rect {
   fill: #d64545 !important;
   stroke: #d64545 !important;
 }
@@ -1081,21 +1105,102 @@
   color: #166534;
 }
 
-/* ---------- Notation toolbar (single compact contextual row) ---------- */
+.sf-roadmap-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(31, 111, 209, 0.35);
+  background: #eef4ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.sf-roadmap-chip:hover {
+  background: #dbeafe;
+  border-color: #1f6fd1;
+}
+
+.sf-roadmap-chip.selected {
+  background: #1f6fd1;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.sf-root.is-eraser .sf-roadmap-chip:hover {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #991b1b;
+}
+
+.sf-clef-chip {
+  border-color: rgba(109, 40, 217, 0.35);
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.sf-clef-chip:hover {
+  background: #ede9fe;
+  border-color: #7c3aed;
+}
+
+.sf-clef-chip.selected {
+  background: #1f6fd1;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+/* ---------- Notation toolbar (always-visible 2-row bar) ---------- */
 .sf-editbar {
   position: relative;
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 4px 10px;
-  min-height: 36px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
   background: var(--sf-bg);
   border-bottom: 1px solid var(--sf-line);
   color: var(--sf-text);
   flex: 0 0 auto;
   z-index: 7;
+}
+
+.sf-eb-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 4px 10px;
+  min-height: 34px;
+}
+
+.sf-eb-row2 {
+  border-top: 1px solid var(--sf-line);
+  background: var(--sf-bg-soft);
+}
+
+.sf-eb-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sf-eb-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sf-eb-scroll .sf-ebtn {
+  flex: 0 0 auto;
 }
 
 .sf-edit-ctx {
@@ -1302,40 +1407,107 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  padding: 5px 7px;
   border-radius: 9px;
-  background: #ffffff;
-  color: #1d2330;
-  border: 1.5px solid #1f6fd1;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  color: var(--e-text, var(--sf-text, #1d2330));
+  border: 1.5px solid var(--sf-accent, #1f6fd1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+.sf-inline-pill.is-lyric {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.sf-inline-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sf-inline-verse {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  height: 26px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  border-radius: 6px;
+  background: var(--e-soft, var(--sf-btn-bg, #f5f6fa));
+}
+
+.sf-inline-vlbl {
+  min-width: 18px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--e-text, var(--sf-text, #1d2330));
+}
+
+.sf-inline-pill .sf-inline-vbtn {
+  height: 20px;
+  width: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--e-muted, var(--sf-muted, #6b7385));
+  font-size: 9px;
+  line-height: 1;
+}
+
+.sf-inline-pill .sf-inline-vbtn:hover:not(:disabled) {
+  background: var(--sf-btn-hover, rgba(29, 35, 48, 0.1));
+  color: var(--e-text, var(--sf-text, #1d2330));
 }
 
 .sf-inline-pill input {
   width: 148px;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid #d3d9e6;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
   border-radius: 6px;
   font-size: 12.5px;
-  background: #f8f9fc;
-  color: #1d2330;
+  background: var(--e-bg, var(--sf-bg-soft, #f8f9fc));
+  color: var(--e-text, var(--sf-text, #1d2330));
 }
 
 .sf-inline-pill button {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid #d3d9e6;
-  background: #f5f6fa;
-  color: #1d2330;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  background: var(--sf-btn-bg, #f5f6fa);
+  color: var(--e-text, var(--sf-text, #1d2330));
   font-size: 12px;
   font-weight: 600;
 }
 
+.sf-inline-pill .sf-inline-close {
+  width: 26px;
+  padding: 0;
+}
+
 .sf-inline-pill button.primary {
-  background: #1f6fd1;
-  color: #ffffff;
+  background: var(--sf-accent, #1f6fd1);
+  color: var(--sf-accent-ink, #ffffff);
   border-color: transparent;
+}
+
+.sf-inline-pill input:focus-visible,
+.sf-inline-pill button:focus-visible {
+  outline: 2px solid var(--sf-accent, #1f6fd1);
+  outline-offset: 1px;
+}
+
+.sf-inline-hint {
+  font-size: 10.5px;
+  color: var(--e-muted, var(--sf-muted, #6b7385));
+  white-space: nowrap;
+  padding: 0 2px;
 }
 
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
@@ -1529,7 +1701,18 @@
 }
 
 .sf-repeat-pop {
-  width: 284px;
+  width: 336px;
+}
+
+.sf-rep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.sf-rep-grid .sf-ebtn {
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .sf-pop-divider {

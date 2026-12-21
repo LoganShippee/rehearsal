@@ -78,9 +78,11 @@ const requiredGlobals = [
   'sfFilterScoreByMode', 'sfGetHeaderTexts', 'sfRemoveHeaderText', 'sfClearHeaderCredits',
   'sfExtractMeasureBoxes',
   'sfGetEffectiveTimeSig', 'sfSetMeasureTimeSig', 'sfRemoveMeasureTimeSig', 'sfSuggestTimeSigChanges', 'sfAutoInferTimeSigChanges',
-  'sfDeleteMeasure', 'sfMergeMeasures', 'sfDetectSplitMeasures', 'sfAppendPageToModel', 'sfSyncMeasureBarlines',
+  'sfDeleteMeasure', 'sfInsertMeasure', 'sfMergeMeasures', 'sfDetectSplitMeasures', 'sfAppendPageToModel', 'sfSyncMeasureBarlines',
+  'sfGetMeasureRoadmap', 'sfSetMeasureEnding', 'sfSetMeasureRoadmapMark', 'sfClearMeasureRoadmap',
   'sfGetMeasureTempo', 'sfSetMeasureTempo', 'sfRemoveMeasureTempo',
   'sfGetEffectiveKeySig', 'sfSetMeasureKeySig', 'sfRemoveMeasureKeySig',
+  'sfGetMeasureClefChanges', 'sfRemoveMeasureClef',
   'sfCloneModel', 'SfHistory', 'sfBuildTapMap',
   'SF_INSTRUMENT_RANGES', 'sfDetectInstrument', 'sfAnalyzeFlags', 'SfSaveGate',
   'SF_CHOIR_WORDLIST', 'sfIsKnownChoirWord',
@@ -1491,6 +1493,19 @@ check('pitch change breaks stale tie on both notes',
   check('sfPlaceNoteAt(addChord:true) skips duplicate chord pitch',
     stDup.ok && !stDup.changed);
 
+  const dupletRatio = '<time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes><normal-type>eighth</normal-type></time-modification>';
+  const duplet = sfParseMusicXml(makeXml([
+    `<note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type>${dupletRatio}</note>
+     <note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>eighth</type>${dupletRatio}</note>
+     <note><rest/><duration>6</duration><voice>1</voice><type>quarter</type><dot/></note>`
+  ], { beats: 6, beatType: 8 }));
+  const dupletBase = duplet.parts[0].measures[0].entries.find(e => e.kind === 'note');
+  const dupletStack = sfStackChordNote(duplet, dupletBase.id);
+  const chordXml = sfExportMusicXml(duplet).match(/<note><chord\/>[\s\S]*?<\/note>/)?.[0];
+  check('stacking an eighth-note duplet preserves its undotted notation and tuplet ratio',
+    dupletStack.changed && dupletStack.entry.durationQ === dupletBase.durationQ &&
+    chordXml?.includes(dupletRatio) && !chordXml.includes('<dot/>'));
+
   // Playback emits all 3 stacked MIDI pitches simultaneously
   const npPlay = sfModelToPlaybackScore(npm);
   check('playback emits all 3 stacked chord pitches at q=0',
@@ -2382,6 +2397,26 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     lyricFindings.some(f => f.rule === 'lyric_broken_hyphen') &&
     lyricFindings.some(f => f.rule === 'lyric_unknown_word') &&
     !lyricFindings.some(f => /Kyrie/i.test(f.message)));
+
+  // Hyphenated choir words (even when OMR tags middle as "begin" or final as "single") must not flag half-words
+  const hyphenXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>begin</syllabic><text>Hal</text></lyric></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>begin</syllabic><text>le</text></lyric></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>begin</syllabic><text>lu</text></lyric></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>jah</text></lyric></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const hyphenModel = sfParseMusicXml(hyphenXml);
+  const hyphenFindings = [];
+  sfRuleLyricChecks(hyphenModel.parts[0], 0, (mi, f) => hyphenFindings.push(f));
+  check('sfRuleLyricChecks allows multi-syllable hyphenated choir words without flagging half-words',
+    hyphenFindings.length === 0);
 }
 
 // 22f. sfRuleVoiceCrossing + opts.rules gating
@@ -4912,6 +4947,321 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     sfMergeMatchedLyrics(score, original, matched) === 1 &&
     sfGetNoteLyric(first, 1) === 'Kept' && sfGetNoteLyric(first, 2) === 'Found-');
   check('identical lyric pass does not duplicate syllables', sfMergeMatchedLyrics(score, original, matched) === 0);
+}
+
+// =========================================================================
+// Bar Insertion & Repeats / Endings / Roadmap Model APIs
+// =========================================================================
+{
+  // 1. sfInsertMeasure (multi-part, including 2-staff grand staff, and 3/4 meter)
+  const insXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <work><work-title>Insert Test</work-title></work>
+  <part-list>
+    <score-part id="P1"><part-name>Soprano</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/><staff>1</staff></note>
+      <backup><duration>12</duration></backup>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>12</duration><voice>5</voice><type>half</type><dot/><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/><staff>1</staff></note>
+      <backup><duration>12</duration></backup>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>12</duration><voice>5</voice><type>half</type><dot/><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const insModel = sfParseMusicXml(insXml);
+  const resAfter = sfInsertMeasure(insModel, 0);
+  check('sfInsertMeasure after 0 returns ok and index 1', resAfter.ok === true && resAfter.measureIndex === 1);
+  check('sfInsertMeasure inserts in every part and renumbers 1..3',
+    insModel.parts[0].measures.length === 3 &&
+    insModel.parts[1].measures.length === 3 &&
+    insModel.parts[0].measures.map(m => m.number).join(',') === '1,2,3' &&
+    insModel.parts[1].measures.map(m => m.number).join(',') === '1,2,3');
+  check('sfInsertMeasure sets sourceMeasureIndex=null on new bar and keeps originals',
+    insModel.parts[0].measures[0].sourceMeasureIndex === 0 &&
+    insModel.parts[0].measures[1].sourceMeasureIndex === null &&
+    insModel.parts[0].measures[2].sourceMeasureIndex === 1);
+  const p1NewRests = insModel.parts[0].measures[1].entries.filter(e => e.kind === 'rest');
+  const p2NewRests = insModel.parts[1].measures[1].entries.filter(e => e.kind === 'rest');
+  check('sfInsertMeasure fills 1-staff part with 3/4 whole-bar rest',
+    p1NewRests.length === 1 && p1NewRests[0].measureRest === true && approx(p1NewRests[0].durationQ, 3.0));
+  check('sfInsertMeasure fills 2-staff grand staff with whole-bar rests on both staves',
+    p2NewRests.length === 2 &&
+    p2NewRests[0].staff === 1 && approx(p2NewRests[0].durationQ, 3.0) &&
+    p2NewRests[1].staff === 2 && approx(p2NewRests[1].durationQ, 3.0));
+
+  // Insert at start (afterMeasureIndex < 0)
+  const resStart = sfInsertMeasure(insModel, -1);
+  check('sfInsertMeasure(-1) inserts at index 0 and transfers attributes',
+    resStart.ok === true && resStart.measureIndex === 0 &&
+    insModel.parts[0].measures.length === 4 &&
+    insModel.parts[0].measures[0].sourceMeasureIndex === null &&
+    insModel.parts[0].measures[0].hasTimeAttr === true &&
+    insModel.parts[0].measures[0].hasKeyAttr === true &&
+    insModel.parts[0].measures[0].hasDivisionsAttr === true &&
+    insModel.parts[0].measures[0].hasClefAttr === true &&
+    insModel.parts[0].measures.map(m => m.number).join(',') === '1,2,3,4');
+  const reIns = sfParseMusicXml(sfExportMusicXml(insModel));
+  check('sfInsertMeasure survives MusicXML round-trip with 0 duration flags',
+    reIns.parts[0].measures.length === 4 &&
+    sfAnalyzeFlags(reIns).measures.every(m => !m.findings.some(f => f.rule === 'duration_mismatch')));
+
+  // 2. sfSetMeasureEnding + round-trip parse/export
+  const rmModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  check('sfSetMeasureEnding returns true when setting 1', sfSetMeasureEnding(rmModel, 0, '1') === true);
+  check('sfSetMeasureEnding returns false when setting same value 1', sfSetMeasureEnding(rmModel, 0, '1') === false);
+  check('sfSetMeasureEnding sets 1, 2 on bar 1', sfSetMeasureEnding(rmModel, 1, '1, 2') === true);
+  check('sfGetMeasureRoadmap reports ending 1 and 1, 2',
+    sfGetMeasureRoadmap(rmModel, 0).ending === '1' &&
+    sfGetMeasureRoadmap(rmModel, 1).ending === '1, 2' &&
+    sfGetMeasureRoadmap(rmModel, 2).ending === '');
+  const rmExported = sfExportMusicXml(rmModel);
+  check('exported MusicXML contains <ending start and stop for 1 and 1, 2',
+    rmExported.includes('<ending number="1" type="start"/>') &&
+    rmExported.includes('<ending number="1" type="stop"/>') &&
+    rmExported.includes('<ending number="1, 2" type="start"/>') &&
+    rmExported.includes('<ending number="1, 2" type="stop"/>'));
+  const rmRe = sfParseMusicXml(rmExported);
+  check('sfParseMusicXml preserves measure.ending on round-trip',
+    rmRe.parts[0].measures[0].ending === '1' &&
+    rmRe.parts[0].measures[1].ending === '1, 2' &&
+    rmRe.parts[0].measures[2].ending === '');
+  check('sfSetMeasureEnding empty clears ending and removes XML elements',
+    sfSetMeasureEnding(rmRe, 0, '') === true &&
+    sfGetMeasureRoadmap(rmRe, 0).ending === '' &&
+    !sfExportMusicXml(rmRe).includes('<ending number="1"'));
+
+  // 3. sfSetMeasureRoadmapMark & sfGetMeasureRoadmap (all 8 kinds)
+  const markKinds = ['segno', 'coda', 'dc_fine', 'dc_coda', 'ds_fine', 'ds_coda', 'to_coda', 'fine'];
+  const mkModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  for (const k of markKinds) {
+    check(`sfSetMeasureRoadmapMark enables ${k}`, sfSetMeasureRoadmapMark(mkModel, 0, k, true) === true);
+    check(`sfSetMeasureRoadmapMark prevents duplicate ${k}`, sfSetMeasureRoadmapMark(mkModel, 0, k, true) === false);
+  }
+  const rm0 = sfGetMeasureRoadmap(mkModel, 0);
+  check('sfGetMeasureRoadmap returns all 8 marks with labels',
+    rm0.marks.length === 8 &&
+    markKinds.every(k => rm0.marks.some(m => m.kind === k && m.label.length > 0)));
+  // Round-trip marks through MusicXML
+  const mkRe = sfParseMusicXml(sfExportMusicXml(mkModel));
+  const rm0Re = sfGetMeasureRoadmap(mkRe, 0);
+  check('roadmap marks survive MusicXML round-trip',
+    rm0Re.marks.length === 8 &&
+    markKinds.every(k => rm0Re.marks.some(m => m.kind === k)));
+  // Disable one mark
+  check('sfSetMeasureRoadmapMark disables ds_coda',
+    sfSetMeasureRoadmapMark(mkRe, 0, 'ds_coda', false) === true &&
+    !sfGetMeasureRoadmap(mkRe, 0).marks.some(m => m.kind === 'ds_coda') &&
+    sfSetMeasureRoadmapMark(mkRe, 0, 'ds_coda', false) === false);
+
+  // Detect raw <sound> element roadmap marks
+  mkRe.parts[0].measures[1].entries.push({
+    id: 'raw_snd_1', kind: 'other', partIndex: 0, measureIndex: 1, tag: 'sound',
+    rawXml: '<sound dacapo="yes"/>', tempoBpm: 0, onsetQ: 0
+  });
+  check('sfGetMeasureRoadmap detects raw <sound dacapo="yes"/>',
+    sfGetMeasureRoadmap(mkRe, 1).marks.some(m => m.kind === 'dc_fine'));
+
+  // 4. sfClearMeasureRoadmap scopes: repeats, roadmap, bar, all
+  const clModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  sfSetMeasureRepeat(clModel, 0, { fwd: true, back: 3 });
+  sfSetMeasureEnding(clModel, 0, '1');
+  sfSetMeasureRoadmapMark(clModel, 0, 'segno', true);
+  sfSetMeasureRepeat(clModel, 1, { back: 2 });
+  sfSetMeasureEnding(clModel, 1, '2');
+  sfSetMeasureRoadmapMark(clModel, 1, 'fine', true);
+
+  check('sfClearMeasureRoadmap(repeats) clears repeats only on bar 0',
+    sfClearMeasureRoadmap(clModel, 0, 'repeats') === true &&
+    sfGetMeasureRoadmap(clModel, 0).fwd === false &&
+    sfGetMeasureRoadmap(clModel, 0).back === 0 &&
+    sfGetMeasureRoadmap(clModel, 0).ending === '1' &&
+    sfGetMeasureRoadmap(clModel, 0).marks.length === 1);
+
+  check('sfClearMeasureRoadmap(roadmap) clears ending and marks only on bar 0',
+    sfClearMeasureRoadmap(clModel, 0, 'roadmap') === true &&
+    sfGetMeasureRoadmap(clModel, 0).ending === '' &&
+    sfGetMeasureRoadmap(clModel, 0).marks.length === 0 &&
+    sfGetMeasureRoadmap(clModel, 1).back === 2);
+
+  check('sfClearMeasureRoadmap(bar) returns false when bar 0 already empty',
+    sfClearMeasureRoadmap(clModel, 0, 'bar') === false);
+
+  sfSetMeasureRepeat(clModel, 0, { fwd: true });
+  check('sfClearMeasureRoadmap(all) clears everything across all bars',
+    sfClearMeasureRoadmap(clModel, 0, 'all') === true &&
+    sfGetMeasureRoadmap(clModel, 0).fwd === false &&
+    sfGetMeasureRoadmap(clModel, 1).back === 0 &&
+    sfGetMeasureRoadmap(clModel, 1).ending === '' &&
+    sfGetMeasureRoadmap(clModel, 1).marks.length === 0);
+
+  // 5. sfGetMeasureClefChanges & sfRemoveMeasureClef (measure-start attr + mid-measure)
+  const clefXml = makeXml([
+    // M0: initial Treble clef (G/2)
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    // M1: measure-start Bass clef (F/4)
+    '<attributes><clef><sign>F</sign><line>4</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    // M2: inherits Bass clef (F/4)
+    '<note><pitch><step>D</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    // M3: explicit Tenor clef (C/4)
+    '<attributes><clef><sign>C</sign><line>4</line></clef></attributes>' +
+    '<note><pitch><step>A</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    // M4: inherits Tenor clef (C/4)
+    '<note><pitch><step>B</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ], { clefSign: 'G', clefLine: 2 });
+  const clefModel = sfParseMusicXml(clefXml);
+
+  check('sfGetMeasureClefChanges ignores initial clef on M0',
+    sfGetMeasureClefChanges(clefModel, 0).length === 0);
+
+  const m1Clefs = sfGetMeasureClefChanges(clefModel, 1);
+  check('sfGetMeasureClefChanges reports attr Bass clef on M1',
+    m1Clefs.length === 1 &&
+    m1Clefs[0].partIndex === 0 &&
+    m1Clefs[0].measureIndex === 1 &&
+    m1Clefs[0].staff === 1 &&
+    m1Clefs[0].kind === 'attr' &&
+    m1Clefs[0].sign === 'F' &&
+    m1Clefs[0].line === 4 &&
+    m1Clefs[0].label === 'Bass clef');
+
+  check('sfGetMeasureClefChanges reports empty on inherited M2',
+    sfGetMeasureClefChanges(clefModel, 2).length === 0);
+
+  const m3Clefs = sfGetMeasureClefChanges(clefModel, 3);
+  check('sfGetMeasureClefChanges reports attr Tenor clef on M3',
+    m3Clefs.length === 1 &&
+    m3Clefs[0].sign === 'C' &&
+    m3Clefs[0].line === 4 &&
+    m3Clefs[0].label === 'Tenor clef');
+
+  // Guard: cannot remove initial M0 attr clef
+  check('sfRemoveMeasureClef refuses attr removal on M0',
+    sfRemoveMeasureClef(clefModel, { partIndex: 0, measureIndex: 0, staff: 1, kind: 'attr' }) === false);
+
+  // Remove M1 Bass clef -> propagates M0 Treble (G/2) to M1 and M2, stops at M3 (explicit C/4)
+  check('sfRemoveMeasureClef removes M1 attr clef and returns true',
+    sfRemoveMeasureClef(clefModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'attr' }) === true);
+  check('M1 hasClefAttr cleared and M1/M2 restored to G/2 while M3/M4 stay C/4',
+    clefModel.parts[0].measures[1].hasClefAttr === false &&
+    clefModel.parts[0].measures[1].clefs[0].sign === 'G' &&
+    clefModel.parts[0].measures[2].clefs[0].sign === 'G' &&
+    clefModel.parts[0].measures[3].hasClefAttr === true &&
+    clefModel.parts[0].measures[3].clefs[0].sign === 'C' &&
+    clefModel.parts[0].measures[4].clefs[0].sign === 'C');
+
+  // Removing again returns false
+  check('sfRemoveMeasureClef returns false when M1 has no clef attr left',
+    sfRemoveMeasureClef(clefModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'attr' }) === false);
+
+  // Exported XML has no <clef> in M1 (measure number="2"), only in M0 and M3
+  const clefExport = sfExportMusicXml(clefModel);
+  const m1Xml = (clefExport.match(/<measure number="2"[\s\S]*?<\/measure>/) || [''])[0];
+  const m3Xml = (clefExport.match(/<measure number="4"[\s\S]*?<\/measure>/) || [''])[0];
+  check('exported XML no longer contains <clef> in M1 and retains <clef> in M3',
+    m1Xml.length > 0 && !m1Xml.includes('<clef') && m3Xml.includes('<clef'));
+
+  // Label variants: Tenor 8vb, Alto, Percussion, fallback
+  const labelModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<attributes><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<attributes><clef><sign>C</sign><line>3</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<attributes><clef><sign>percussion</sign><line>2</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<attributes><clef><sign>TAB</sign><line>5</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  check('clef labels cover Tenor 8vb, Alto, Percussion, and fallback',
+    sfGetMeasureClefChanges(labelModel, 1)[0].label === 'Tenor 8vb clef' &&
+    sfGetMeasureClefChanges(labelModel, 2)[0].label === 'Alto clef' &&
+    sfGetMeasureClefChanges(labelModel, 3)[0].label === 'Percussion clef' &&
+    sfGetMeasureClefChanges(labelModel, 4)[0].label === 'TAB clef');
+
+  // Grand-staff partial attr removal keeps hasClefAttr while other staff still differs
+  const grandModel = sfParseMusicXml(makeXml([
+    '<attributes><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>',
+    '<attributes><clef number="1"><sign>F</sign><line>4</line></clef><clef number="2"><sign>G</sign><line>2</line></clef></attributes>' +
+    '<note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>'
+  ]));
+  check('grand staff reports 2 attr clef changes on M1',
+    sfGetMeasureClefChanges(grandModel, 1).length === 2);
+  check('removing staff 1 keeps hasClefAttr true because staff 2 still differs',
+    sfRemoveMeasureClef(grandModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'attr' }) === true &&
+    grandModel.parts[0].measures[1].hasClefAttr === true &&
+    grandModel.parts[0].measures[1].clefs.find(c => c.number === 1).sign === 'G' &&
+    grandModel.parts[0].measures[1].clefs.find(c => c.number === 2).sign === 'G');
+  check('removing staff 2 clears hasClefAttr when no staff differs from M0',
+    sfRemoveMeasureClef(grandModel, { partIndex: 0, measureIndex: 1, staff: 2, kind: 'attr' }) === true &&
+    grandModel.parts[0].measures[1].hasClefAttr === false &&
+    grandModel.parts[0].measures[1].clefs.find(c => c.number === 2).sign === 'F');
+
+  // Mid-measure clef change inspection & removal
+  const midModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>',
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>' +
+    '<note><pitch><step>E</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>',
+    '<note><pitch><step>F</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  midModel.parts[0].measures[1].entries.splice(1, 0, {
+    id: 'mid_clef_1', kind: 'other', partIndex: 0, measureIndex: 1, tag: 'attributes',
+    rawXml: '<attributes><clef><sign>F</sign><line>4</line></clef></attributes>', onsetQ: 2
+  });
+  // Simulate M2 carrying the mid-measure Bass clef
+  midModel.parts[0].measures[2].clefs = [{ number: 1, sign: 'F', line: 4, octaveChange: 0 }];
+
+  const midChanges = sfGetMeasureClefChanges(midModel, 1);
+  check('sfGetMeasureClefChanges reports mid-measure Bass clef with entryId',
+    midChanges.length === 1 &&
+    midChanges[0].kind === 'mid' &&
+    midChanges[0].entryId === 'mid_clef_1' &&
+    midChanges[0].staff === 1 &&
+    midChanges[0].sign === 'F' &&
+    midChanges[0].line === 4 &&
+    midChanges[0].label === 'Bass clef');
+
+  check('sfRemoveMeasureClef removes empty mid-measure <attributes> entry and updates M2',
+    sfRemoveMeasureClef(midModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'mid', entryId: 'mid_clef_1' }) === true &&
+    !midModel.parts[0].measures[1].entries.some(e => e.id === 'mid_clef_1') &&
+    midModel.parts[0].measures[2].clefs[0].sign === 'G' &&
+    !sfExportMusicXml(midModel).match(/<measure number="2"[\s\S]*?<\/measure>/)[0].includes('<clef'));
+
+  // Mid-measure <attributes> with another child element keeps the entry
+  midModel.parts[0].measures[1].entries.push({
+    id: 'mid_clef_2', kind: 'other', partIndex: 0, measureIndex: 1, tag: 'attributes',
+    rawXml: '<attributes><divisions>4</divisions><clef><sign>C</sign><line>4</line></clef></attributes>', onsetQ: 2
+  });
+  check('sfRemoveMeasureClef strips only <clef> when <attributes> has other children',
+    sfRemoveMeasureClef(midModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'mid' }) === true &&
+    midModel.parts[0].measures[1].entries.some(e => e.id === 'mid_clef_2' && e.rawXml.includes('<divisions>4</divisions>') && !e.rawXml.includes('<clef')));
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

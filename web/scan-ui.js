@@ -172,7 +172,7 @@
     const client = window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'
-      layout: 'focus',
+      layout: 'split',
       scoreLayout: winState.scoreLayout || 'v',
       mode: 'select', // 'select' | 'erase'
       eraserMode: false,
@@ -226,7 +226,9 @@
       selectedDirId: null,
       selectedTieId: null,
       selectedLyricNoteId: null,
+      selectedLyricVerse: 1,
       selectedHeaderText: null,
+      selectedClef: null,
       selectedPartIndex: 0,
       selectedStaff: 1,
       selectedParts: [0],
@@ -1139,6 +1141,9 @@
           }
           boxes.splice(removed, 1);
         }
+      } else if (kind === 'insert') {
+        const refPage = boxes[index]?.page || boxes[index + 1]?.page || 1;
+        boxes.splice(Math.max(0, Math.min(boxes.length, index + 1)), 0, { page: refPage });
       }
       return boxes;
     }
@@ -2571,7 +2576,7 @@
         const summary = summarizeAutoRepairs(model.autoRepairs);
         if (summary) autoNotes.push(summary);
       }
-      const combinedBanner = [cacheBanner, autoNotes.length ? autoNotes.join(' · ') + '.' : ''].filter(Boolean).join(' · ');
+      const autoToastMsg = autoNotes.length ? autoNotes.join(' · ') + '.' : '';
 
       state.history = new SfHistory(model, 100);
       state.osmd = null;
@@ -2579,7 +2584,12 @@
       state.selectedNoteId = null;
       state.selectedDirId = null;
       state.selectedTieId = null;
+      state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
       state.selectedHeaderText = null;
+      state.selectedRoadmap = null;
+      state.selectedClef = null;
+      state.layout = 'split';
       state.selectedPartIndex = 0;
       state.selectedStaff = 1;
       state.selectedParts = [0];
@@ -2591,7 +2601,7 @@
       state.clipboard = null;
       state.inlineEditor = null;
       state.savedFileId = null;
-      state.cacheBanner = combinedBanner;
+      state.cacheBanner = cacheBanner || '';
       state.scanWarning = scanWarning || '';
       analyzeAndSyncGate(undefined);
       const firstUnresolved = state.saveGate?.getUnresolvedMeasures()?.[0];
@@ -2608,6 +2618,7 @@
       state.pdfPage = state.pdfMeasureBoxes[startMeasure]?.page || state.pdfPage;
       renderOriginalPane();
       renderOsmdScore(false);
+      if (autoToastMsg) showToast(autoToastMsg, 3500);
     }
 
     function renderReviewShell() {
@@ -2624,8 +2635,8 @@
           <button type="button" class="sf-btn" id="sf-play-btn" title="Play or stop from selected measure (Space)">${iconHtml('play', '▶')} Play</button>
           <button type="button" class="sf-btn" id="sf-layout-btn" title="Switch between scrolling down the page and one long line scrolling sideways">${state.scoreLayout === 'h' ? `${iconHtml('movehoriz', '↔')} Sideways` : `${iconHtml('movevert', '↕')} Down`}</button>
           <div class="sf-seg" role="group" aria-label="View layout">
+            <button type="button" class="sf-btn-split ${state.layout === 'split' ? 'on' : ''}" data-sf-layout="split">Side by side</button>
             <button type="button" class="sf-btn-focus ${state.layout === 'focus' ? 'on' : ''}" data-sf-layout="focus">Check errors</button>
-            <button type="button" class="sf-btn-split ${state.layout === 'split' ? 'on' : ''}" data-sf-layout="split">Full score</button>
             <button type="button" class="${state.layout === 'score' ? 'on' : ''}" data-sf-layout="score">Score</button>
             <button type="button" class="${state.layout === 'original' ? 'on' : ''}" data-sf-layout="original">Original</button>
           </div>
@@ -2726,13 +2737,19 @@
       const rangeSpan = cr && cr.end > cr.start ? `m. ${cr.start + 1}–${cr.end + 1}` : null;
       if (rangeSpan) {
         selText = `${rangeSpan} (selected)`;
+      } else if (state.selectedClef) {
+        selText = `Clef · m. ${state.selectedClef.measureIndex + 1} · ${state.selectedClef.label || 'Clef'}`;
+      } else if (state.selectedRoadmap) {
+        selText = `Roadmap · m. ${state.selectedRoadmap.measureIndex + 1} · ${state.selectedRoadmap.label}`;
       } else if (state.selectedHeaderText) {
         selText = `Header · ${state.selectedHeaderText}`;
       } else if (tieFound) {
         selText = `Tie · m. ${tieFound.measureIndex + 1} (${formatNotePitch(tieFound.entry)})`;
       } else if (lyrFound) {
-        const lt = typeof sfGetNoteLyric === 'function' ? sfGetNoteLyric(lyrFound.entry, 1) : '';
-        selText = `Lyric · m. ${lyrFound.measureIndex + 1}${lt ? ' · ' + lt : ''}`;
+        const lyrV = state.selectedLyricVerse || 1;
+        const lt = typeof sfGetNoteLyric === 'function' ? sfGetNoteLyric(lyrFound.entry, lyrV) : '';
+        const vTag = lyrV > 1 ? ` (V${lyrV})` : '';
+        selText = `Lyric${vTag} · m. ${lyrFound.measureIndex + 1}${lt ? ' · ' + lt : ''}`;
       } else if (e) {
         const durName = DUR_LABELS[e.type] || e.type || '';
         const durText = e.isRest && e.measureRest
@@ -2796,11 +2813,13 @@
       const activeMi = state.activeMeasure || 0;
       const activePi = state.selectedPartIndex || 0;
       const activeM0 = state.model.parts?.[0]?.measures?.[activeMi];
-      const activeRep = activeM0?.repeats || { fwd: false, back: 0 };
+      const activeRoadmap = (typeof sfGetMeasureRoadmap === 'function')
+        ? sfGetMeasureRoadmap(state.model, activeMi)
+        : { fwd: !!(activeM0?.repeats?.fwd), back: Number(activeM0?.repeats?.back) || 0, ending: '', marks: [] };
       const activePassRule = (typeof sfGetPartPassRuleAt === 'function')
         ? sfGetPartPassRuleAt(state.model, activePi, activeMi)
         : null;
-      const repeatBtnOn = !!(activeRep.fwd || (activeRep.back || 0) >= 2 || activePassRule);
+      const repeatBtnOn = !!(activeRoadmap.fwd || (activeRoadmap.back || 0) >= 2 || activeRoadmap.ending || (activeRoadmap.marks && activeRoadmap.marks.length) || activePassRule);
 
       const numParts = state.model.parts?.length || 1;
       const allStaves = [];
@@ -2857,7 +2876,7 @@
       }
       // Beat readout: the selected voice's bar total vs the time signature,
       // so hidden extra/missing beats are visible before they are flagged.
-      if (!hasNoteRange && typeof sfMeasureVoiceSum === 'function' && !dirFound && !tieFound && !lyrFound && !state.selectedHeaderText) {
+      if (!hasNoteRange && typeof sfMeasureVoiceSum === 'function' && !dirFound && !tieFound && !lyrFound && !state.selectedHeaderText && !state.selectedClef) {
         let sumInfo = null;
         if (e && noteFound) {
           sumInfo = sfMeasureVoiceSum(state.model, noteFound.partIndex, noteFound.measureIndex, e.staff || 1, e.voice || '1');
@@ -2908,18 +2927,21 @@
         ? `Mark all notes in m. ${rStart + 1}–${rEnd + 1} as spoken (X). Shift+click measures to select a range; Cmd+click staves to add parts.`
         : 'Toggle Spoken / X-notehead (X)';
 
-      const selectedText = d || tieFound || lyrFound || state.selectedHeaderText;
+      const selectedText = d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef;
       const barSelection = !hasNote && !selectedText;
       const deleteStart = barSelection && isMultiBarRange ? rStart : activeMi;
       const deleteEnd = barSelection && isMultiBarRange ? rEnd : activeMi;
       const deleteCount = deleteEnd - deleteStart + 1;
       const canDeleteBars = state.model.parts.some(part => part.measures.length > deleteCount);
+      const addBar = `<button type="button" class="sf-ebtn" id="sf-add-bar" title="Insert an empty bar after this measure">+ Bar</button>`;
       const deleteBars = `<button type="button" class="sf-ebtn danger" id="sf-delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
       const spoken = `<button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(`${spokenLabel} · ${spokenTitle}`)}">Spoken</button>`;
-      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" title="Remove selected item (Delete / Backspace)">Delete</button>`;
+      const canRemove = !!(hasNote || hasNoteRange || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
+      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove ? '' : 'disabled'} title="Remove selected item (Delete / Backspace)">Delete</button>`;
       const erase = `<button type="button" class="sf-ebtn ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="${state.mode === 'erase' ? 'select' : 'erase'}" title="Toggle one-click erase (E)" aria-pressed="${state.mode === 'erase'}">${state.mode === 'erase' ? 'Done' : 'Erase'}</button>`;
       const clear = `<button type="button" class="sf-ebtn danger" data-sf-ed="clear-bar" title="${hEsc(clearTitle)}">Clear</button>`;
-      const lyric = `<button type="button" class="sf-ebtn" data-sf-ed="lyric" ${!(isPitched || lyrFound) ? 'disabled' : ''} title="Add or edit lyric under selected note (L)">${lyrFound ? 'Edit lyric' : 'Lyric'}</button>`;
+      const canLyric = !!(isPitched || lyrFound || (barSelection && measureHasPitchedNote(activeMi, selStaves[0]?.partIndex ?? activePi, selStaves[0]?.staff ?? 1)));
+      const lyric = `<button type="button" class="sf-ebtn" data-sf-ed="lyric" ${!canLyric ? 'disabled' : ''} title="Enter lyrics (⌘L)">${lyrFound ? 'Edit lyric' : 'Lyric'}</button>`;
       const direction = `<button type="button" class="sf-ebtn" data-sf-ed="text" title="Add or edit expression, dynamic, or direction text">${d ? 'Edit text' : 'Text'}</button>`;
       const durShort = (val, lbl) => val === 'quarter' ? 'Qtr' : lbl;
       const div = '<span class="sf-eb-div" aria-hidden="true"></span>';
@@ -2931,91 +2953,80 @@
       `<button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)">3</button>`;
       const insNote = `<button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>`;
       const insRest = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>`;
+      const insRestBefore = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a rest before selection (Shift+R)">+ Rest before</button>`;
       const stackBtn = `<button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>`;
       const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote || hasNoteRange ? 'disabled' : ''} title="Convert note or rest (R)">${isRest ? 'Make note' : 'Rest'}</button>`;
       const tieBtn = `<button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!isPitched || hasNoteRange || !tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}">${iconHtml('tie', '⌒')} Tie</button>`;
-      const stepAccBtns = [
+      const pitchGroup = [
         ['step', '-1', '↓', 'Step down (↓)'],
         ['step', '1', '↑', 'Step up (↑)'],
+        ['oct', '-1', '−8va', 'Octave down (Shift+↓)'],
+        ['oct', '1', '+8va', 'Octave up (Shift+↑)'],
       ].map(([ed, val, lbl, title]) =>
         `<button type="button" class="sf-ebtn" data-sf-ed="${ed}" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(title)}">${lbl}</button>`
       ).join('') +
       ACCIDENTALS.filter(([val]) => val !== 'none').map(([val, lbl]) => {
         const on = isPitched && !hasNoteRange && e.accidental === val;
         return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(val)}">${lbl}</button>`;
-      }).join('');
-      const pitchExtras = [
-        ['oct', '-1', '−8va', 'Octave down (Shift+↓)'],
-        ['oct', '1', '+8va', 'Octave up (Shift+↑)'],
-      ].map(([ed, val, lbl, title]) =>
-        `<button type="button" class="sf-ebtn" data-sf-ed="${ed}" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(title)}">${lbl}</button>`
-      ).join('') +
+      }).join('') +
       `<button type="button" class="sf-ebtn" data-sf-ed="respell" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Respell enharmonic (♯↔♭)">♯↔♭</button>`;
-      const barTools = `
+      const barGroup = `
+        ${addBar}
+        <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Bar settings and merge options">Bar ▾</button>
+        ${clear}
+        ${deleteBars}`;
+      const settingsGroup = `
         <button type="button" class="sf-ebtn" id="sf-meter-btn" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
         <button type="button" class="sf-ebtn" id="sf-key-btn" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
         <button type="button" class="sf-ebtn" id="sf-tempo-btn" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
-        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, repeat count, and when this part plays">Repeat ▾</button>
-        <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Bar settings and merge options">Bar ▾</button>`;
+        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats &amp; Roadmap ▾</button>`;
       const clipTools = `
         <button type="button" class="sf-ebtn" data-sf-ed="copy-all" title="Copy all notes, rhythm, lyrics, and markings from selected measure(s) (⌘C)">Copy</button>
         <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
         <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>`;
 
-      let ctxHtml = '';
-      if (isPitched && !hasNoteRange) {
-        ctxHtml = `${durGroup}${div}${stepAccBtns}${div}${toggleRestBtn}${tieBtn}${lyric}${spoken}${remove}`;
-      } else if (isRest && !hasNoteRange) {
-        ctxHtml = `${durGroup}${div}${toggleRestBtn}${insNote}${insRest}${remove}`;
-      } else if (hasNoteRange) {
-        ctxHtml = `${durGroup}${div}${spoken}${remove}`;
-      } else if (selectedText) {
-        ctxHtml = `${lyrFound ? lyric : d ? direction : ''}${remove}`;
-      } else {
-        ctxHtml = `${insNote}${insRest}${div}${barTools}${div}${clipTools}${div}${spoken}${clear}${deleteBars}`;
-      }
-
-      const showDirectionInMore = !(selectedText && !lyrFound && d);
-      const hasScoreExtras = showDirectionInMore || hasHeaderTexts || hasLyrics || totalStaves > 1;
-      const moreNoteGrp = (isPitched && !hasNoteRange) ? `
-        <div class="sf-eb-grp" role="group" aria-label="More note tools">
+      const noteMenuGrp = `
+        <div class="sf-eb-grp" role="group" aria-label="Note insertion">
           <span class="sf-eb-label">Note</span>
-          ${pitchExtras}
-          ${insNote}
-          ${insRest}
-          ${stackBtn}
-        </div>` : '';
-      const moreMeasureGrp = !barSelection ? `
-        <div class="sf-eb-grp" role="group" aria-label="Measure tools">
-          <span class="sf-eb-label">Measure</span>
-          ${barTools}
-          ${clipTools}
-          ${clear}
-          ${deleteBars}
-        </div>` : '';
-      const moreScoreGrp = `
+          <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
+        </div>`;
+
+      const scoreMenuGrp = `
+        ${noteMenuGrp}
         <div class="sf-eb-grp" role="group" aria-label="Score cleanup">
           <span class="sf-eb-label">Score</span>
-          ${showDirectionInMore ? direction : ''}
+          ${direction}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
           ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" id="sf-scope-toggle" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
-          ${!hasScoreExtras ? '<span class="sf-eb-label">No header or lyrics to clear.</span>' : ''}
         </div>`;
 
       bar.innerHTML = `
-        <span class="sf-sel-lbl" title="${hEsc(selText)}">${hEsc(selText)}</span>
-        <div class="sf-edit-ctx" role="toolbar" aria-label="Contextual editing tools">${ctxHtml}</div>
-        <div class="sf-edit-util" role="group" aria-label="Navigation and more tools">
+        <div class="sf-eb-row sf-eb-row1" role="toolbar" aria-label="Note, rhythm, and pitch tools">
+          <div class="sf-eb-scroll">
+            ${insNote}${insRestBefore}${insRest}${stackBtn}${toggleRestBtn}${tieBtn}${lyric}${spoken}${remove}${erase}
+            ${div}
+            ${durGroup}
+            ${div}
+            ${pitchGroup}
+          </div>
+        </div>
+        <div class="sf-eb-row sf-eb-row2" role="toolbar" aria-label="Measure, settings, and clipboard tools">
+          <span class="sf-sel-lbl" title="${hEsc(selText)}">${hEsc(selText)}</span>
           <button type="button" class="sf-ebtn sf-ebtn-nav" data-sf-nav="-1" title="Previous note or rest (←)" aria-label="Previous note or rest" ${!state.model.parts?.length ? 'disabled' : ''}>‹</button>
           <button type="button" class="sf-ebtn sf-ebtn-nav" data-sf-nav="1" title="Next note or rest (→)" aria-label="Next note or rest" ${!state.model.parts?.length ? 'disabled' : ''}>›</button>
-          ${erase}
+          <div class="sf-eb-scroll">
+            ${div}
+            ${barGroup}
+            ${div}
+            ${settingsGroup}
+            ${div}
+            ${clipTools}
+          </div>
           <details class="sf-edit-menu sf-edit-more">
-            <summary class="sf-ebtn">More ▾</summary>
+            <summary class="sf-ebtn">Score ▾</summary>
             <div class="sf-edit-pop">
-              ${moreNoteGrp}
-              ${moreMeasureGrp}
-              ${moreScoreGrp}
+              ${scoreMenuGrp}
             </div>
           </details>
         </div>
@@ -3036,6 +3047,7 @@
         renderEditBar();
         updateMeasureOverlays();
       });
+      bar.querySelector('#sf-add-bar')?.addEventListener('click', () => applyInsertMeasure(state.activeMeasure || 0));
       bar.querySelector('#sf-delete-bar')?.addEventListener('click', () => applyDeleteMeasure(deleteStart, deleteEnd));
       bar.querySelectorAll('[data-sf-nav]').forEach((btn) => {
         btn.addEventListener('click', () => stepSelection(Number(btn.dataset.sfNav)));
@@ -3123,6 +3135,27 @@
       rootEl.appendChild(pop);
       const closePop = bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
       bind(pop, closePop);
+    }
+
+    function applyInsertMeasure(afterMi) {
+      if (typeof sfInsertMeasure !== 'function' || !state.model) return;
+      const working = sfCloneModel(state.model);
+      const res = sfInsertMeasure(working, afterMi);
+      if (!res?.ok) {
+        showToast(res?.reason || 'Could not insert a bar here.');
+        return;
+      }
+      stopPlayback();
+      saveCurrentHistoryUiSnapshot();
+      state.saveGate?.insertMeasure?.(afterMi);
+      shiftPageRangesAndBoxes('insert', afterMi);
+      const nextActive = Number.isInteger(res.measureIndex) ? res.measureIndex : afterMi + 1;
+      state.activeMeasure = nextActive;
+      updateCopyRange(state.selectedPartIndex || 0, state.selectedStaff || 1, nextActive, false);
+      closeInlineEditor();
+      clearSelection();
+      commitModelChange('Add bar', working, nextActive, null, false);
+      showToast(`Added bar ${nextActive + 1}. Undo with ⌘Z.`);
     }
 
     function applyDeleteMeasure(mi, endMi = mi) {
@@ -3352,16 +3385,33 @@
       const rRoot = rootEl.getBoundingClientRect();
       const rBtn = anchorBtn.getBoundingClientRect();
       pop.style.top = `${Math.max(8, rBtn.bottom - rRoot.top + 6)}px`;
-      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 292, rBtn.left - rRoot.left))}px`;
+      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 344, rBtn.left - rRoot.left))}px`;
       rootEl.appendChild(pop);
       bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
+
+      const ROADMAP_ITEMS = [
+        ['segno', 'Segno'],
+        ['coda', 'Coda'],
+        ['dc_fine', 'D.C. al Fine'],
+        ['dc_coda', 'D.C. al Coda'],
+        ['ds_fine', 'D.S. al Fine'],
+        ['ds_coda', 'D.S. al Coda'],
+        ['to_coda', 'To Coda'],
+        ['fine', 'Fine']
+      ];
 
       const renderRepeatPop = () => {
         if (!state.model) return;
         const m0 = state.model.parts?.[0]?.measures?.[mi];
-        const rep = m0?.repeats || { fwd: false, back: 0 };
-        const backCount = Number(rep.back) || 0;
+        const roadmap = typeof sfGetMeasureRoadmap === 'function'
+          ? sfGetMeasureRoadmap(state.model, mi)
+          : { fwd: !!(m0?.repeats?.fwd), back: Number(m0?.repeats?.back) || 0, ending: '', marks: [] };
+        const backCount = Number(roadmap.back) || 0;
+        const curEnding = roadmap.ending || '';
+        const activeMarks = new Set((roadmap.marks || []).map(mk => mk.kind));
+        const hasBarRoadmap = !!(roadmap.fwd || backCount >= 2 || curEnding || activeMarks.size > 0);
         const partName = state.model.parts?.[pi]?.name || `Part ${pi + 1}`;
+        const numParts = state.model.parts?.length || 1;
         const rule = typeof sfGetPartPassRuleAt === 'function'
           ? sfGetPartPassRuleAt(state.model, pi, mi)
           : null;
@@ -3382,24 +3432,57 @@
           { key: 'all', lbl: 'All voices', on: !!rule?.resetPasses, rule: { resetPasses: true } }
         ];
 
+        const endings = [
+          ['', 'None'],
+          ['1', '1.'],
+          ['2', '2.'],
+          ['1, 2', '1., 2.']
+        ];
+
         pop.innerHTML = `
-          <div class="sf-meter-head">Repeat · m. ${mi + 1}</div>
+          <div class="sf-meter-head">Repeats &amp; Roadmap · m. ${mi + 1}</div>
           <div class="sf-rep-row">
-            <div class="sf-rep-lbl">Barlines</div>
+            <div class="sf-rep-lbl">Repeat barlines</div>
             <div class="sf-rep-pills">
-              <button type="button" class="sf-ebtn ${rep.fwd ? 'on' : ''}" id="sf-rep-fwd" aria-pressed="${!!rep.fwd}">Start repeat |:</button>
-              <button type="button" class="sf-ebtn ${backCount >= 2 ? 'on' : ''}" id="sf-rep-back" aria-pressed="${backCount >= 2}">End repeat :|</button>
+              <button type="button" class="sf-ebtn ${roadmap.fwd ? 'on' : ''}" id="sf-rep-fwd" aria-pressed="${!!roadmap.fwd}">|: Start repeat</button>
+              <button type="button" class="sf-ebtn danger" id="sf-rep-clear" ${roadmap.fwd || backCount >= 2 ? '' : 'disabled'}>Remove repeat</button>
+            </div>
+            <div class="sf-rep-lbl">:| End repeat</div>
+            <div class="sf-rep-pills">
+              ${[[0, 'Off'], [2, '2×'], [3, '3×'], [4, '4×']].map(([n, lbl]) =>
+                `<button type="button" class="sf-ebtn ${backCount === n ? 'on' : ''}" data-sf-rtimes="${n}" aria-pressed="${backCount === n}">${lbl}</button>`
+              ).join('')}
             </div>
           </div>
-          ${backCount >= 2 ? `
+          ${typeof sfSetMeasureEnding === 'function' ? `
+          <div class="sf-pop-divider"></div>
           <div class="sf-rep-row">
-            <div class="sf-rep-lbl">Play times</div>
+            <div class="sf-rep-lbl">Endings (voltas)</div>
             <div class="sf-rep-pills">
-              ${[2, 3, 4, 5, 6].map(n =>
-                `<button type="button" class="sf-ebtn ${backCount === n ? 'on' : ''}" data-sf-rtimes="${n}">${n}×</button>`
+              ${endings.map(([val, lbl]) =>
+                `<button type="button" class="sf-ebtn ${curEnding === val ? 'on' : ''}" data-sf-rending="${hEsc(val)}" aria-pressed="${curEnding === val}">${lbl}</button>`
               ).join('')}
             </div>
           </div>` : ''}
+          ${typeof sfSetMeasureRoadmapMark === 'function' ? `
+          <div class="sf-pop-divider"></div>
+          <div class="sf-rep-row">
+            <div class="sf-rep-lbl">Roadmap jumps &amp; signs</div>
+            <div class="sf-rep-grid">
+              ${ROADMAP_ITEMS.map(([kind, lbl]) => {
+                const on = activeMarks.has(kind);
+                return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-rmark="${kind}" aria-pressed="${on}">${hEsc(lbl)}</button>`;
+              }).join('')}
+            </div>
+          </div>` : ''}
+          ${typeof sfClearMeasureRoadmap === 'function' ? `
+          <div class="sf-pop-divider"></div>
+          <div class="sf-bar-pop-acts">
+            <button type="button" class="sf-ebtn danger" id="sf-rm-erase-bar" ${hasBarRoadmap ? '' : 'disabled'}>Erase roadmap in bar</button>
+            <button type="button" class="sf-ebtn danger" id="sf-rm-clear-all">Clear all roadmap</button>
+          </div>` : ''}
+          ${numParts > 1 ? `
+          <div class="sf-pop-divider"></div>
           <div class="sf-rep-row">
             <div class="sf-rep-lbl">${hEsc(partName)} plays on</div>
             <div class="sf-rep-pills">
@@ -3413,31 +3496,84 @@
                 return `<label class="sf-rep-chk"><input type="checkbox" data-sf-rpass="${k}" ${isPassChecked(k) ? 'checked' : ''}><span>${k}</span></label>`;
               }).join('')}
             </div>
-          </div>
+          </div>` : ''}
         `;
 
         pop.querySelector('#sf-rep-fwd')?.addEventListener('click', () => {
           const working = sfCloneModel(state.model);
-          const next = !rep.fwd;
+          const next = !roadmap.fwd;
           sfSetMeasureRepeat(working, mi, { fwd: next });
           commitModelChange(next ? `Start repeat m. ${mi + 1}` : `Remove start repeat m. ${mi + 1}`, working, mi, undefined, false);
           renderRepeatPop();
         });
-        pop.querySelector('#sf-rep-back')?.addEventListener('click', () => {
+        pop.querySelector('#sf-rep-clear')?.addEventListener('click', () => {
           const working = sfCloneModel(state.model);
-          const next = backCount >= 2 ? 0 : 2;
-          sfSetMeasureRepeat(working, mi, { back: next });
-          commitModelChange(next ? `End repeat m. ${mi + 1}` : `Remove end repeat m. ${mi + 1}`, working, mi, undefined, false);
+          sfSetMeasureRepeat(working, mi, { fwd: false, back: 0 });
+          if (state.selectedRoadmap?.measureIndex === mi && String(state.selectedRoadmap.type || '').startsWith('repeat-')) {
+            state.selectedRoadmap = null;
+          }
+          commitModelChange(`Remove repeat m. ${mi + 1}`, working, mi, undefined, false);
           renderRepeatPop();
         });
         pop.querySelectorAll('[data-sf-rtimes]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const n = Number(btn.dataset.sfRtimes) || 2;
+            const n = Number(btn.dataset.sfRtimes) || 0;
             const working = sfCloneModel(state.model);
             sfSetMeasureRepeat(working, mi, { back: n });
-            commitModelChange(`Repeat ${n}× m. ${mi + 1}`, working, mi, undefined, false);
+            if (!n && state.selectedRoadmap?.measureIndex === mi && state.selectedRoadmap.type === 'repeat-back') {
+              state.selectedRoadmap = null;
+            }
+            commitModelChange(n ? `End repeat ${n}× m. ${mi + 1}` : `Remove end repeat m. ${mi + 1}`, working, mi, undefined, false);
             renderRepeatPop();
           });
+        });
+        pop.querySelectorAll('[data-sf-rending]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (typeof sfSetMeasureEnding !== 'function') return;
+            const val = btn.dataset.sfRending || '';
+            const working = sfCloneModel(state.model);
+            if (!sfSetMeasureEnding(working, mi, val)) return;
+            if (!val && state.selectedRoadmap?.measureIndex === mi && state.selectedRoadmap.type === 'ending') {
+              state.selectedRoadmap = null;
+            }
+            commitModelChange(val ? `Ending ${val}. m. ${mi + 1}` : `Remove ending m. ${mi + 1}`, working, mi, undefined, false);
+            renderRepeatPop();
+          });
+        });
+        pop.querySelectorAll('[data-sf-rmark]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (typeof sfSetMeasureRoadmapMark !== 'function') return;
+            const kind = btn.dataset.sfRmark;
+            const next = !activeMarks.has(kind);
+            const item = ROADMAP_ITEMS.find(([k]) => k === kind);
+            const working = sfCloneModel(state.model);
+            if (!sfSetMeasureRoadmapMark(working, mi, kind, next)) return;
+            if (!next && state.selectedRoadmap?.measureIndex === mi && state.selectedRoadmap.type === 'mark' && state.selectedRoadmap.val === kind) {
+              state.selectedRoadmap = null;
+            }
+            commitModelChange(`${next ? 'Add' : 'Remove'} ${item ? item[1] : kind} m. ${mi + 1}`, working, mi, undefined, false);
+            renderRepeatPop();
+          });
+        });
+        pop.querySelector('#sf-rm-erase-bar')?.addEventListener('click', () => {
+          if (typeof sfClearMeasureRoadmap !== 'function') return;
+          const working = sfCloneModel(state.model);
+          if (!sfClearMeasureRoadmap(working, mi, 'bar')) return;
+          if (state.selectedRoadmap?.measureIndex === mi) state.selectedRoadmap = null;
+          commitModelChange(`Erase roadmap m. ${mi + 1}`, working, mi, undefined, false);
+          renderRepeatPop();
+        });
+        pop.querySelector('#sf-rm-clear-all')?.addEventListener('click', () => {
+          if (typeof sfClearMeasureRoadmap !== 'function') return;
+          const working = sfCloneModel(state.model);
+          if (!sfClearMeasureRoadmap(working, mi, 'all')) {
+            showToast('No repeats or roadmap markings to clear.');
+            return;
+          }
+          state.selectedRoadmap = null;
+          commitModelChange('Clear all roadmap', working, mi, undefined, false);
+          showToast('Cleared all repeats, endings, and roadmap signs. Undo with ⌘Z.');
+          renderRepeatPop();
         });
         pop.querySelectorAll('[data-sf-rrule]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -3815,8 +3951,9 @@
         if (state.eraserMode || e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) return;
         const lyrEl = e.target.closest('[data-sf-lyric]');
         if (lyrEl) {
-          selectNote(lyrEl.dataset.sfLyric);
-          openInlineLyricEditor(lyrEl.dataset.sfLyric);
+          const verse = Number(lyrEl.dataset.sfLyricVerse) || 1;
+          selectLyric(lyrEl.dataset.sfLyric, false, false, verse);
+          openInlineLyricEditor(lyrEl.dataset.sfLyric, verse);
           return;
         }
         const dirEl = e.target.closest('[data-sf-dir]');
@@ -3859,6 +3996,12 @@
           doPasteMeasures();
           return;
         }
+        if (mod && e.key.toLowerCase() === 'l') {
+          e.preventDefault();
+          const target = getLyricStartTarget();
+          if (target) openInlineLyricEditor(target.noteId, target.verse);
+          return;
+        }
         if (mod) return;
 
         if (e.key === 'Escape') {
@@ -3888,10 +4031,17 @@
           else applyToolbarEdit('letter', k.toUpperCase());
           return;
         }
+        if (k === 'r' && e.shiftKey) {
+          if (state.selectedNoteId || state.model?.parts?.length) {
+            e.preventDefault();
+            applyToolbarEdit('ins-rest-before');
+          }
+          return;
+        }
         if (k === 'r') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('toggle-rest'); } return; }
         if (k === 'x') { if (state.selectedNoteId || (state.copyRange && state.model)) { e.preventDefault(); applyToolbarEdit('spoken'); } return; }
         if (e.key === 'Backspace' || e.key === 'Delete') {
-          if (state.selectedNoteId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText) {
+          if (state.selectedNoteId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef) {
             e.preventDefault();
             applyToolbarEdit('del', e.shiftKey ? 'hard' : '');
           } else if (state.selectedStaves?.length) {
@@ -3911,7 +4061,14 @@
         if (numDur) { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dur', numDur); } return; }
         if (e.key === '.') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dot'); } return; }
         if (k === 't') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('tie'); } return; }
-        if (k === 'l') { if (state.selectedNoteId) { e.preventDefault(); openInlineLyricEditor(state.selectedNoteId); } return; }
+        if (k === 'l') {
+          const target = getLyricStartTarget();
+          if (target) {
+            e.preventDefault();
+            openInlineLyricEditor(target.noteId, target.verse);
+          }
+          return;
+        }
       };
       if (state._onKey) {
         document.removeEventListener('keydown', state._onKey);
@@ -4303,13 +4460,18 @@
         if (el) el.classList.add('sf-tie-selected');
       }
       if (state.selectedLyricNoteId) {
-        const el = osmdHost.querySelector(`[data-sf-lyric="${CSS.escape(state.selectedLyricNoteId)}"]`);
+        const vSel = String(state.selectedLyricVerse || 1);
+        const el = osmdHost.querySelector(`[data-sf-lyric="${CSS.escape(state.selectedLyricNoteId)}"][data-sf-lyric-verse="${CSS.escape(vSel)}"]`)
+          || osmdHost.querySelector(`[data-sf-lyric="${CSS.escape(state.selectedLyricNoteId)}"]`);
         if (el) el.classList.add('sf-lyric-selected');
       }
       if (state.selectedHeaderText) {
         osmdHost.querySelectorAll('[data-sf-header]').forEach((el) => {
           if (el.dataset.sfHeaderText === state.selectedHeaderText) el.classList.add('sf-header-selected');
         });
+      }
+      if (!state.selectedClef) {
+        osmdHost.querySelectorAll('.vf-clef.sf-clef-selected').forEach(el => el.classList.remove('sf-clef-selected'));
       }
     }
 
@@ -4492,10 +4654,51 @@
           badgeHtml = `<button type="button" class="sf-m-badge ${bCls}" data-sf-badge="${mi}" title="Inspect flagged measure ${mi + 1}">${txt}</button>`;
         }
 
+        let roadmapHtml = '';
+        if (typeof sfGetMeasureRoadmap === 'function' && state.model) {
+          const rm = sfGetMeasureRoadmap(state.model, mi);
+          const chips = [];
+          if (rm.fwd) chips.push({ type: 'repeat-fwd', val: 'fwd', label: '|:' });
+          if ((rm.back || 0) >= 2) chips.push({ type: 'repeat-back', val: String(rm.back), label: `:| ${rm.back}×` });
+          if (rm.ending) chips.push({ type: 'ending', val: rm.ending, label: `${rm.ending}.` });
+          for (const mk of rm.marks || []) {
+            chips.push({ type: 'mark', val: mk.kind, label: mk.label || mk.kind });
+          }
+          if (chips.length) {
+            roadmapHtml = chips.map(ch => {
+              const isSel = state.selectedRoadmap
+                && state.selectedRoadmap.measureIndex === mi
+                && state.selectedRoadmap.type === ch.type
+                && state.selectedRoadmap.val === ch.val;
+              const title = state.mode === 'erase'
+                ? `Click to erase ${ch.label} from m. ${mi + 1}`
+                : `Select ${ch.label} (press Delete/Backspace to remove)`;
+              return `<button type="button" class="sf-roadmap-chip ${isSel ? 'selected' : ''}" data-sf-roadmap-mi="${mi}" data-sf-roadmap-type="${hEsc(ch.type)}" data-sf-roadmap-val="${hEsc(ch.val)}" data-sf-roadmap-lbl="${hEsc(ch.label)}" title="${hEsc(title)}">${hEsc(ch.label)}</button>`;
+            }).join('');
+          }
+        }
+
+        let clefHtml = '';
+        if (typeof sfGetMeasureClefChanges === 'function' && state.model) {
+          const clefChanges = sfGetMeasureClefChanges(state.model, mi) || [];
+          if (clefChanges.length) {
+            clefHtml = clefChanges.map(cc => {
+              const isSel = sameClefTarget(state.selectedClef, cc);
+              const lbl = cc.label || `${cc.sign || ''} clef`;
+              const title = state.mode === 'erase'
+                ? `Click to erase ${lbl} from m. ${mi + 1}`
+                : `Select ${lbl} (press Delete/Backspace to remove)`;
+              return `<button type="button" class="sf-roadmap-chip sf-clef-chip ${isSel ? 'selected' : ''}" data-sf-clef-pi="${cc.partIndex}" data-sf-clef-mi="${cc.measureIndex}" data-sf-clef-staff="${cc.staff || 1}" data-sf-clef-kind="${hEsc(cc.kind)}" data-sf-clef-entry="${hEsc(cc.entryId || '')}" data-sf-clef-label="${hEsc(lbl)}" title="${hEsc(title)}">${hEsc(lbl)}</button>`;
+            }).join('');
+          }
+        }
+
         const isPlaying = state.playingMeasure === mi;
         const barTop = Math.max(4, highestInkY - 26);
         html += `<div class="sf-m-bar" style="left:${left.toFixed(1)}px;top:${barTop.toFixed(1)}px">
           <button type="button" class="sf-m-play ${isPlaying ? 'playing' : ''}" data-sf-play="${mi}" title="Play measure ${mi + 1}. Shift-click to select a range.">${isPlaying ? '■' : '▶'} ${mi + 1}</button>
+          ${roadmapHtml}
+          ${clefHtml}
           ${badgeHtml}
         </div>`;
       });
@@ -4513,6 +4716,48 @@
             state.selectedParts = Array.from({ length: state.model.parts.length }, (_, i) => i);
           }
           playSingleMeasure(mi);
+        });
+      });
+      ov.querySelectorAll('[data-sf-roadmap-mi]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const target = {
+            measureIndex: Number(btn.dataset.sfRoadmapMi),
+            type: btn.dataset.sfRoadmapType,
+            val: btn.dataset.sfRoadmapVal,
+            label: btn.dataset.sfRoadmapLbl || btn.textContent.trim()
+          };
+          if (state.mode === 'erase') {
+            eraseRoadmapTarget(target);
+            return;
+          }
+          clearSelection();
+          state.activeMeasure = target.measureIndex;
+          state.selectedRoadmap = target;
+          renderEditBar();
+          updateMeasureOverlays();
+        });
+      });
+      ov.querySelectorAll('[data-sf-clef-mi]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const target = {
+            partIndex: Number(btn.dataset.sfClefPi),
+            measureIndex: Number(btn.dataset.sfClefMi),
+            staff: Number(btn.dataset.sfClefStaff) || 1,
+            kind: btn.dataset.sfClefKind,
+            entryId: btn.dataset.sfClefEntry || undefined,
+            label: btn.dataset.sfClefLabel || btn.textContent.trim()
+          };
+          if (state.mode === 'erase') {
+            eraseClefTarget(target);
+            return;
+          }
+          clearSelection();
+          state.activeMeasure = target.measureIndex;
+          state.selectedClef = target;
+          renderEditBar();
+          updateMeasureOverlays();
         });
       });
       ov.querySelectorAll('[data-sf-badge]').forEach((btn) => {
@@ -5262,6 +5507,11 @@
       state.selectedTieId = null;
       state.selectedHeaderText = null;
       state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
+      state.selectedRoadmap = null;
+      state.selectedClef = null;
+      const osmdHost = host.querySelector('#sf-osmd');
+      if (osmdHost) osmdHost.querySelectorAll('.vf-clef.sf-clef-selected').forEach(el => el.classList.remove('sf-clef-selected'));
       applySelectionHighlight();
       renderEditBar();
     }
@@ -5418,6 +5668,8 @@
             state.selectedTieId = null;
             state.selectedHeaderText = null;
             state.selectedLyricNoteId = null;
+            state.selectedLyricVerse = 1;
+            state.selectedClef = null;
             applyStaffSelection(found.partIndex, st, false);
             state.activeMeasure = found.measureIndex;
             sfCtl.startAt = found.measureIndex;
@@ -5439,6 +5691,8 @@
       state.selectedTieId = null;
       state.selectedHeaderText = null;
       state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
+      state.selectedClef = null;
       syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
@@ -5465,6 +5719,8 @@
       state.noteRangeAnchorId = null;
       state.selectedTieId = null;
       state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
+      state.selectedClef = null;
       syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
@@ -5488,6 +5744,8 @@
       state.noteRangeAnchorId = null;
       state.selectedDirId = null;
       state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
+      state.selectedClef = null;
       syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
@@ -5501,18 +5759,19 @@
       syncOriginalToMeasure(found.measureIndex);
     }
 
-    function selectLyric(noteId, shiftKey = false, cmdKey = false) {
+    function selectLyric(noteId, shiftKey = false, cmdKey = false, verse = 1) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
       const st = found.entry.staff || 1;
       state.selectedLyricNoteId = noteId;
+      state.selectedLyricVerse = Math.max(1, Math.trunc(Number(verse) || 1));
       state.selectedNoteId = noteId;
       state.noteRangeIds = [];
       state.noteRangeAnchorId = null;
       state.selectedDirId = null;
       state.selectedTieId = null;
       state.selectedHeaderText = null;
-      state.selectedHeaderText = null;
+      state.selectedClef = null;
       syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
@@ -5557,6 +5816,8 @@
       state.selectedDirId = null;
       state.selectedTieId = null;
       state.selectedLyricNoteId = null;
+      state.selectedLyricVerse = 1;
+      state.selectedClef = null;
       state.selectedHeaderText = text;
       applySelectionHighlight();
       renderEditBar();
@@ -5649,13 +5910,72 @@
       const lyrEl = e.target.closest('[data-sf-lyric]');
       if (lyrEl) {
         const noteId = lyrEl.dataset.sfLyric;
+        const verse = Number(lyrEl.dataset.sfLyricVerse) || 1;
+        state.selectedLyricVerse = verse;
         if (state.eraserMode) {
-          eraseLyric(noteId);
+          eraseLyric(noteId, verse);
         } else {
           closeInlineEditor();
-          selectLyric(noteId, e.shiftKey, cmdKey);
+          selectLyric(noteId, e.shiftKey, cmdKey, verse);
         }
         return;
+      }
+
+      const clefEl = e.target.closest('.vf-clef');
+      if (clefEl && state.model && typeof sfGetMeasureClefChanges === 'function') {
+        const ov = host.querySelector('#sf-ov') || host.querySelector('#sf-score-stage');
+        if (ov && state.staffBoxes.length) {
+          const ovRect = ov.getBoundingClientRect();
+          const cr = clefEl.getBoundingClientRect();
+          const cx = (cr.left + cr.right) / 2 - ovRect.left;
+          const cy = (cr.top + cr.bottom) / 2 - ovRect.top;
+          let bestBox = null;
+          let bestScore = Infinity;
+          for (const sb of state.staffBoxes) {
+            const dx = Math.max(sb.x - cx, 0, cx - (sb.x + sb.w));
+            const midY = sb.staffTopY + 2 * sb.lineSpacingPx;
+            const dy = Math.abs(cy - midY);
+            const score = dy * 4 + dx;
+            if (score < bestScore) {
+              bestScore = score;
+              bestBox = sb;
+            }
+          }
+          if (bestBox) {
+            const mi = bestBox.measureIndex;
+            const pi = bestBox.partIndex;
+            const st = bestBox.staff || 1;
+            const relX = (cx - bestBox.x) / Math.max(1, bestBox.w);
+            const curChanges = (sfGetMeasureClefChanges(state.model, mi) || [])
+              .filter(c => c.partIndex === pi && (c.staff || 1) === st);
+            const nextAttrChanges = (sfGetMeasureClefChanges(state.model, mi + 1) || [])
+              .filter(c => c.partIndex === pi && (c.staff || 1) === st && c.kind === 'attr');
+            let target = null;
+            if (relX >= 0.5) {
+              target = curChanges.find(c => c.kind === 'mid') || nextAttrChanges[0] || curChanges[0] || null;
+            } else {
+              target = curChanges.find(c => c.kind === 'attr') || curChanges[0] || null;
+            }
+            if (target) {
+              if (state.eraserMode || state.mode === 'erase') {
+                eraseClefTarget(target);
+              } else {
+                closeInlineEditor();
+                clearSelection();
+                state.activeMeasure = target.measureIndex;
+                state.selectedClef = target;
+                clefEl.classList.add('sf-clef-selected');
+                renderEditBar();
+                updateMeasureOverlays();
+              }
+            } else {
+              showToast(mi === 0
+                ? 'Opening clef at m. 1 cannot be deleted — only mid-score clef changes can be removed.'
+                : 'Only mid-score clef changes can be removed.');
+            }
+            return;
+          }
+        }
       }
 
       const hitId = hitTestNoteId(e);
@@ -5746,12 +6066,13 @@
       commitModelChange('Erase text', working, found.measureIndex, undefined, false);
     }
 
-    function eraseLyric(noteId) {
+    function eraseLyric(noteId, verse) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
+      const v = Math.max(1, Math.trunc(Number(verse || state.selectedLyricVerse) || 1));
       const working = sfCloneModel(state.model);
       const res = typeof sfSetNoteLyric === 'function'
-        ? sfSetNoteLyric(working, noteId, '')
+        ? sfSetNoteLyric(working, noteId, '', { verse: v })
         : { ok: false, changed: false };
       if (!res.ok || !res.changed) return;
       commitModelChange('Erase lyric', working, found.measureIndex, noteId, false);
@@ -5849,9 +6170,17 @@
         label: 'Insert note', selectResult: true, preview: true,
         run: (w, id) => typeof sfInsertAfter === 'function' ? sfInsertAfter(w, id, 'note') : null
       },
+      'ins-note-before': {
+        label: 'Insert note before', selectResult: true, preview: true, allowBarSelection: true,
+        run: (w, id) => typeof sfInsertBefore === 'function' ? sfInsertBefore(w, id, 'note') : null
+      },
       'ins-rest': {
         label: 'Insert rest', selectResult: true,
         run: (w, id) => typeof sfInsertAfter === 'function' ? sfInsertAfter(w, id, 'rest') : null
+      },
+      'ins-rest-before': {
+        label: 'Insert rest before', selectResult: true, allowBarSelection: true,
+        run: (w, id) => typeof sfInsertBefore === 'function' ? sfInsertBefore(w, id, 'rest') : null
       },
       'step': { label: 'Change pitch step', preview: true, run: (w, id, val) => sfEditPitchDiatonic(w, id, Number(val)) },
       'semi': { label: 'Change pitch semitone', preview: true, run: (w, id, val) => sfEditPitchSemitone(w, id, Number(val)) },
@@ -5892,6 +6221,59 @@
         run: (w, id) => typeof sfToggleTie === 'function' ? sfToggleTie(w, id) : { ok: false, changed: false }
       }
     };
+
+    function sameClefTarget(a, b) {
+      if (!a || !b) return false;
+      return a.partIndex === b.partIndex
+        && a.measureIndex === b.measureIndex
+        && (a.staff || 1) === (b.staff || 1)
+        && a.kind === b.kind
+        && (a.entryId || '') === (b.entryId || '');
+    }
+
+    function eraseClefTarget(target) {
+      if (!target || !state.model || typeof sfRemoveMeasureClef !== 'function') return;
+      const working = sfCloneModel(state.model);
+      const ok = sfRemoveMeasureClef(working, {
+        partIndex: target.partIndex,
+        measureIndex: target.measureIndex,
+        staff: target.staff,
+        kind: target.kind,
+        entryId: target.entryId
+      });
+      if (!ok) {
+        showToast('Could not remove that clef change.');
+        return;
+      }
+      const label = target.label || 'clef';
+      state.selectedClef = null;
+      commitModelChange('Remove clef', working, target.measureIndex, null, false);
+      showToast(`Removed ${label}.`);
+    }
+
+    function eraseRoadmapTarget(target) {
+      if (!target || !state.model) return;
+      const { measureIndex: mi, type, val, label } = target;
+      const working = sfCloneModel(state.model);
+      let ok = false;
+      if (type === 'repeat-fwd' && typeof sfSetMeasureRepeat === 'function') {
+        sfSetMeasureRepeat(working, mi, { fwd: false });
+        ok = true;
+      } else if (type === 'repeat-back' && typeof sfSetMeasureRepeat === 'function') {
+        sfSetMeasureRepeat(working, mi, { back: 0 });
+        ok = true;
+      } else if (type === 'ending' && typeof sfSetMeasureEnding === 'function') {
+        ok = !!sfSetMeasureEnding(working, mi, '');
+      } else if (type === 'mark' && typeof sfSetMeasureRoadmapMark === 'function') {
+        ok = !!sfSetMeasureRoadmapMark(working, mi, val, false);
+      }
+      if (!ok) return;
+      if (state.selectedRoadmap && state.selectedRoadmap.measureIndex === mi && state.selectedRoadmap.type === type && state.selectedRoadmap.val === val) {
+        state.selectedRoadmap = null;
+      }
+      commitModelChange(`Remove ${label || type} m. ${mi + 1}`, working, mi, null, false);
+      showToast(`Removed ${label || type} from m. ${mi + 1}.`);
+    }
 
     function applyToolbarEdit(act, val) {
       if (!state.model) return;
@@ -5961,8 +6343,8 @@
       }
 
       if (act === 'lyric') {
-        const id = state.selectedLyricNoteId || state.selectedNoteId;
-        if (id) openInlineLyricEditor(id);
+        const target = getLyricStartTarget();
+        if (target) openInlineLyricEditor(target.noteId, target.verse);
         return;
       }
 
@@ -5988,13 +6370,18 @@
       }
 
       if (act === 'del') {
-        if (state.selectedHeaderText) {
+        if (state.selectedClef) {
+          eraseClefTarget(state.selectedClef);
+        } else if (state.selectedRoadmap) {
+          eraseRoadmapTarget(state.selectedRoadmap);
+        } else if (state.selectedHeaderText) {
           eraseHeaderText(state.selectedHeaderText);
         } else if (state.selectedTieId) {
           eraseTie(state.selectedTieId);
         } else if (state.selectedLyricNoteId) {
-          eraseLyric(state.selectedLyricNoteId);
+          eraseLyric(state.selectedLyricNoteId, state.selectedLyricVerse || 1);
           state.selectedLyricNoteId = null;
+          state.selectedLyricVerse = 1;
         } else if (state.selectedDirId) {
           eraseDirection(state.selectedDirId);
         } else if ((state.noteRangeIds || []).length > 1) {
@@ -6018,7 +6405,9 @@
       }
 
       const op = TOOLBAR_NOTE_OPS[act];
-      if (!op || !state.selectedNoteId) return;
+      if (!op) return;
+      const effectiveNoteId = state.selectedNoteId || (op.allowBarSelection ? resolveBarInsertTarget(state.model) : null);
+      if (!effectiveNoteId) return;
       const MULTI_NOTE_OPS = new Set(['dur', 'dot', 'step', 'semi', 'oct', 'letter', 'acc', 'respell', 'toggle-rest', 'tuplet', 'tie']);
       if (MULTI_NOTE_OPS.has(act) && (state.noteRangeIds || []).length > 1) {
         const working = sfCloneModel(state.model);
@@ -6049,11 +6438,11 @@
         commitModelChange(`${label} (${changed} notes)`, working, firstFound.measureIndex, state.selectedNoteId, shouldPreview);
         return;
       }
-      const found = sfFindEntry(state.model, state.selectedNoteId);
+      const found = sfFindEntry(state.model, effectiveNoteId);
       if (!found) return;
 
       const working = sfCloneModel(state.model);
-      const targetId = state.selectedNoteId;
+      const targetId = effectiveNoteId;
       const res = op.run(working, targetId, val, found);
       if (!res) return;
       if (!res.ok || !res.changed) {
@@ -6067,16 +6456,122 @@
     }
 
     // ---------- Inline Lyric & Direction Text Editor
-    function openInlineLyricEditor(noteId) {
+    function measureHasPitchedNote(measureIndex, partIndex, staff) {
+      const m = state.model?.parts?.[partIndex]?.measures?.[measureIndex];
+      if (!m || !Array.isArray(m.entries)) return false;
+      const st = staff || 1;
+      return m.entries.some(e =>
+        e && e.kind === 'note' && !e.isRest && !e.isChord && !e.isGrace && !e.isCue && (e.staff || 1) === st
+      );
+    }
+
+    function getLyricStartTarget() {
+      if (!state.model) return null;
+      if (state.selectedLyricNoteId) {
+        const lf = sfFindEntry(state.model, state.selectedLyricNoteId);
+        if (lf && lf.entry.kind === 'note' && !lf.entry.isRest) {
+          const head = chordBaseEntry(lf) || lf.entry;
+          return { noteId: head.id, verse: Math.max(1, Math.trunc(Number(state.selectedLyricVerse) || 1)) };
+        }
+      }
+      if (state.selectedNoteId) {
+        const nf = sfFindEntry(state.model, state.selectedNoteId);
+        if (nf && nf.entry.kind === 'note' && !nf.entry.isRest) {
+          const head = chordBaseEntry(nf) || nf.entry;
+          return { noteId: head.id, verse: Math.max(1, Math.trunc(Number(state.selectedLyricVerse) || 1)) };
+        }
+      }
+      const pi = state.selectedPartIndex || 0;
+      const st = state.selectedStaff || 1;
+      const m = state.model.parts?.[pi]?.measures?.[state.activeMeasure || 0];
+      const first = m?.entries?.find(e =>
+        e && e.kind === 'note' && !e.isRest && !e.isChord && !e.isGrace && !e.isCue && (e.staff || 1) === st
+      );
+      if (first) return { noteId: first.id, verse: 1 };
+      return null;
+    }
+
+    function resolveBarInsertTarget(model) {
+      if (!model) return null;
+      const pi = state.selectedPartIndex || 0;
+      const st = state.selectedStaff || 1;
+      const m = model.parts?.[pi]?.measures?.[state.activeMeasure || 0];
+      if (!m || !Array.isArray(m.entries)) return null;
+      const primary = m.entries.find(e =>
+        (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.staff || 1) === st
+      );
+      if (primary) return primary.id;
+      const fallback = m.entries.find(e => (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === st);
+      return fallback ? fallback.id : null;
+    }
+
+    function scrollNoteIntoView(noteId) {
+      if (!noteId) return;
+      const scrollEl = host.querySelector('#sf-score-scroll');
+      if (!scrollEl) return;
+      const noteEl = host.querySelector(`#sf-osmd [data-sf-note="${CSS.escape(noteId)}"]`);
+      if (noteEl) {
+        const sr = scrollEl.getBoundingClientRect();
+        const nr = noteEl.getBoundingClientRect();
+        const padTop = 36;
+        const padBot = 96;
+        if (nr.top < sr.top + padTop || nr.bottom > sr.bottom - padBot) {
+          const delta = nr.top - sr.top - Math.round(scrollEl.clientHeight * 0.35);
+          scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + delta);
+        }
+        return;
+      }
+      const box = state.measureBoxes[state.activeMeasure];
+      if (box) {
+        const vt = scrollEl.scrollTop;
+        const vb = vt + scrollEl.clientHeight;
+        if (box.y < vt + 30 || box.y + box.h > vb - 80) {
+          scrollEl.scrollTop = Math.max(0, box.y - 68);
+        }
+      }
+    }
+
+    function getLyricInfoSafe(entry, verse) {
+      if (typeof sfGetNoteLyricInfo === 'function') return sfGetNoteLyricInfo(entry, verse);
+      const raw = typeof sfGetNoteLyric === 'function' ? sfGetNoteLyric(entry, verse) : '';
+      const hasHyphen = raw.length > 1 && raw.endsWith('-');
+      return { text: hasHyphen ? raw.slice(0, -1) : raw, syllabic: hasHyphen ? 'begin' : (raw ? 'single' : null), extend: false, hasHyphen };
+    }
+
+    function formatLyricForInput(entry, verse) {
+      const info = getLyricInfoSafe(entry, verse);
+      if (!info.text) return '';
+      return info.hasHyphen ? (info.text + '-') : info.text;
+    }
+
+    function insertAtCaret(input, ch) {
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      const val = input.value;
+      input.value = val.slice(0, start) + ch + val.slice(end);
+      const pos = start + ch.length;
+      input.setSelectionRange(pos, pos);
+    }
+
+    function openInlineLyricEditor(noteId, verse) {
       const found = sfFindEntry(state.model, noteId);
       if (!found || found.entry.isRest) return;
+      const head = chordBaseEntry(found) || found.entry;
+      const v = Math.max(1, Math.trunc(Number(verse || state.selectedLyricVerse) || 1));
+      state.selectedLyricNoteId = head.id;
+      state.selectedLyricVerse = v;
+      state.selectedNoteId = head.id;
+      state.activeMeasure = found.measureIndex;
+      const info = getLyricInfoSafe(head, v);
       state.inlineEditor = {
         kind: 'lyric',
-        targetId: noteId,
+        targetId: head.id,
         measureIndex: found.measureIndex,
-        partIndex: found.partIndex
+        partIndex: found.partIndex,
+        verse: v,
+        initialInfo: Object.assign({}, info)
       };
-      renderInlinePill(typeof sfGetNoteLyric === 'function' ? sfGetNoteLyric(found.entry, 1) : '', 'Type lyric…');
+      renderInlinePill(formatLyricForInput(head, v), 'Type lyric…', 'select');
     }
 
     function openInlineTextEditor(dirId) {
@@ -6088,13 +6583,287 @@
         measureIndex: found ? found.measureIndex : (state.activeMeasure || 0),
         partIndex: found ? found.partIndex : (state.selectedPartIndex || 0)
       };
-      renderInlinePill(initial, 'e.g. mf, rit., dolce…');
+      renderInlinePill(initial, 'e.g. mf, rit., dolce…', 'select');
     }
 
-    function renderInlinePill(initialValue, placeholder) {
+    function applyCaretMode(input, caretMode) {
+      if (!input) return;
+      input.focus();
+      const len = input.value.length;
+      if (caretMode === 'start') {
+        input.setSelectionRange(0, 0);
+      } else if (caretMode === 'end') {
+        input.setSelectionRange(len, len);
+      } else {
+        input.setSelectionRange(0, len);
+      }
+    }
+
+    function syncLyricPillInPlace(nextId, nextVerse, caretMode) {
+      const pill = host.querySelector('#sf-inline-pill');
+      const input = pill?.querySelector('#sf-inline-in');
+      const found = sfFindEntry(state.model, nextId);
+      if (!pill || !input || !found) return false;
+      const v = Math.max(1, Math.trunc(Number(nextVerse) || 1));
+      const prevMi = state.inlineEditor?.measureIndex;
+      const info = getLyricInfoSafe(found.entry, v);
+      state.inlineEditor = {
+        kind: 'lyric',
+        targetId: nextId,
+        measureIndex: found.measureIndex,
+        partIndex: found.partIndex,
+        verse: v,
+        initialInfo: Object.assign({}, info)
+      };
+      state.selectedLyricNoteId = nextId;
+      state.selectedLyricVerse = v;
+      state.selectedNoteId = nextId;
+      state.activeMeasure = found.measureIndex;
+      if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
+
+      const vLbl = pill.querySelector('.sf-inline-vlbl');
+      if (vLbl) vLbl.textContent = `V${v}`;
+      const vUp = pill.querySelector('#sf-inline-vup');
+      if (vUp) vUp.disabled = v <= 1;
+      input.setAttribute('aria-label', `Lyric syllable (verse ${v})`);
+      input.value = formatLyricForInput(found.entry, v);
+      renderEditBar();
+      applyCaretMode(input, caretMode || 'select');
+      applySelectionHighlight();
+      updateMeasureOverlays();
+      if (prevMi !== found.measureIndex) syncOriginalToMeasure(found.measureIndex);
+      positionInlinePill();
+      scrollNoteIntoView(nextId);
+      return true;
+    }
+
+    function renderInlinePill(initialValue, placeholder, caretMode) {
       const pill = host.querySelector('#sf-inline-pill');
       if (!pill || !state.inlineEditor) return;
+
+      if (state.inlineEditor.kind === 'lyric') {
+        const v = state.inlineEditor.verse || 1;
+        if (pill.dataset.sfKind === 'lyric' && pill.querySelector('#sf-inline-in')) {
+          pill.hidden = false;
+          syncLyricPillInPlace(state.inlineEditor.targetId, v, caretMode);
+          return;
+        }
+        pill.hidden = false;
+        pill.dataset.sfKind = 'lyric';
+        pill.classList.add('is-lyric');
+        pill.innerHTML = `
+          <div class="sf-inline-row">
+            <div class="sf-inline-verse" role="group" aria-label="Verse">
+              <button type="button" class="sf-inline-vbtn" id="sf-inline-vup" title="Previous verse (↑)" aria-label="Previous verse" ${v <= 1 ? 'disabled' : ''}>▲</button>
+              <span class="sf-inline-vlbl" aria-live="polite">V${v}</span>
+              <button type="button" class="sf-inline-vbtn" id="sf-inline-vdn" title="Next verse (↓)" aria-label="Next verse">▼</button>
+            </div>
+            <input type="text" id="sf-inline-in" value="${hEsc(initialValue)}" placeholder="${hEsc(placeholder)}" aria-label="Lyric syllable (verse ${v})" autocomplete="off" spellcheck="false">
+            <button type="button" class="sf-inline-close" id="sf-inline-cancel" title="Done (Esc)" aria-label="Close lyric editor">✕</button>
+          </div>
+          <span class="sf-inline-hint">Space: next · -: dash · _: hold · Enter/↓: line · Esc: done</span>
+        `;
+        const input = pill.querySelector('#sf-inline-in');
+
+        const parseInputLyric = (rawVal, overrides) => {
+          const ov = overrides || {};
+          const str = String(rawVal == null ? '' : rawVal);
+          const trimAsciiWs = s => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+          const trimmed = trimAsciiWs(str);
+          const hasExplicitHyphen = ov.hyphen !== undefined;
+          const hasTrailingAsciiHyphen = !hasExplicitHyphen && trimmed.length > 1 && trimmed.endsWith('-');
+          const hyphen = hasExplicitHyphen ? !!ov.hyphen : hasTrailingAsciiHyphen;
+          const text = hasTrailingAsciiHyphen ? trimAsciiWs(trimmed.slice(0, -1)) : (hyphen && trimmed.length > 1 && trimmed.endsWith('-') ? trimAsciiWs(trimmed.slice(0, -1)) : trimmed);
+          const extend = hyphen ? false : (ov.extend !== undefined ? !!ov.extend : (state.inlineEditor?.initialInfo?.extend && text === state.inlineEditor?.initialInfo?.text));
+          return { text, hyphen, extend: !!extend };
+        };
+
+        const isLyricUnchanged = (parsed) => {
+          const init = state.inlineEditor?.initialInfo;
+          if (!init) return false;
+          return init.text === parsed.text && !!init.hasHyphen === !!parsed.hyphen && !!init.extend === !!parsed.extend;
+        };
+
+        const commitLyricMove = (opts) => {
+          const o = opts || {};
+          const ed = state.inlineEditor;
+          if (!ed || ed.kind !== 'lyric') return;
+
+          const parsed = o.melisma ? null : parseInputLyric(input.value, o);
+          const nextVerse = o.nextVerse != null ? Math.max(1, Math.trunc(o.nextVerse)) : ed.verse;
+          let nextId = ed.targetId;
+          if (o.nextId !== undefined) {
+            nextId = o.nextId || ed.targetId;
+          } else if (o.advanceDir && typeof sfGetAdjacentLyricNoteId === 'function') {
+            nextId = sfGetAdjacentLyricNoteId(state.model, ed.targetId, o.advanceDir) || (o.closeIfEnd ? null : ed.targetId);
+          }
+
+          if (!o.melisma && isLyricUnchanged(parsed)) {
+            if (o.close || !nextId) {
+              closeInlineEditor();
+              return;
+            }
+            if (nextId !== ed.targetId || nextVerse !== ed.verse) {
+              syncLyricPillInPlace(nextId, nextVerse, o.caretMode || 'select');
+            }
+            return;
+          }
+
+          const working = sfCloneModel(state.model);
+          let res;
+          if (o.melisma && typeof sfSetLyricMelisma === 'function') {
+            res = sfSetLyricMelisma(working, ed.targetId, ed.verse);
+          } else if (typeof sfSetNoteLyric === 'function') {
+            res = sfSetNoteLyric(working, ed.targetId, parsed.text, {
+              verse: ed.verse,
+              hyphen: parsed.hyphen,
+              extend: parsed.extend
+            });
+          }
+          const didChange = !!(res && res.changed);
+          if (!didChange) {
+            if (o.close || !nextId) {
+              closeInlineEditor();
+              return;
+            }
+            if (nextId !== ed.targetId || nextVerse !== ed.verse) {
+              syncLyricPillInPlace(nextId, nextVerse, o.caretMode || 'select');
+            }
+            return;
+          }
+
+          const destId = o.close ? ed.targetId : (nextId || ed.targetId);
+          const renderPromise = commitModelChange(o.melisma ? 'Set melisma' : 'Edit lyric', working, ed.measureIndex, destId, false);
+          if (o.close) {
+            closeInlineEditor();
+            return;
+          }
+          syncLyricPillInPlace(destId, nextVerse, o.caretMode || 'select');
+          if (renderPromise && typeof renderPromise.then === 'function') {
+            renderPromise.then(() => {
+              if (state.inlineEditor?.kind === 'lyric') {
+                positionInlinePill();
+                scrollNoteIntoView(state.inlineEditor.targetId);
+              }
+            });
+          }
+        };
+
+        input.addEventListener('keydown', (e) => {
+          const ed = state.inlineEditor;
+          if (!ed || ed.kind !== 'lyric') return;
+
+          if ((e.altKey || e.ctrlKey) && !e.metaKey && (e.code === 'Space' || e.key === ' ' || e.key === '\u00A0')) {
+            e.preventDefault();
+            e.stopPropagation();
+            insertAtCaret(input, '\u00A0');
+            return;
+          }
+          if ((e.altKey || e.ctrlKey) && !e.metaKey && (e.code === 'Minus' || e.key === '-' || e.key === '\u2013')) {
+            e.preventDefault();
+            e.stopPropagation();
+            insertAtCaret(input, '\u2011');
+            return;
+          }
+          if (e.metaKey || e.ctrlKey) return;
+
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ close: true });
+          } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ nextVerse: ed.verse + 1, caretMode: 'select' });
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ nextVerse: Math.max(1, ed.verse - 1), caretMode: 'select' });
+          } else if (e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ advanceDir: e.shiftKey ? -1 : 1, caretMode: 'select' });
+          } else if (e.key === '-') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ hyphen: true, extend: false, advanceDir: 1, caretMode: 'select' });
+          } else if (e.key === '_') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (input.value.trim() !== '') {
+              commitLyricMove({ hyphen: false, extend: true, advanceDir: 1, caretMode: 'select' });
+            } else {
+              commitLyricMove({ melisma: true, advanceDir: 1, caretMode: 'select' });
+            }
+          } else if (e.key === 'ArrowLeft' && input.selectionStart === 0 && input.selectionEnd === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ advanceDir: -1, caretMode: 'end' });
+          } else if (e.key === 'ArrowRight' && input.selectionStart === input.value.length && input.selectionEnd === input.value.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            commitLyricMove({ advanceDir: 1, caretMode: 'start' });
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            const jumpId = typeof sfGetAdjacentMeasureLyricNoteId === 'function'
+              ? sfGetAdjacentMeasureLyricNoteId(state.model, ed.targetId, e.shiftKey ? -1 : 1)
+              : null;
+            commitLyricMove({ nextId: jumpId || ed.targetId, caretMode: 'select' });
+          }
+        });
+
+        input.addEventListener('paste', (e) => {
+          const ed = state.inlineEditor;
+          if (!ed || ed.kind !== 'lyric' || typeof sfPasteLyricsFromNote !== 'function') return;
+          const pasted = e.clipboardData?.getData('text') || '';
+          if (!/[\s-]/.test(pasted)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const working = sfCloneModel(state.model);
+          const res = sfPasteLyricsFromNote(working, ed.targetId, pasted, ed.verse);
+          if (!res || !res.ok || !res.changed) return;
+          const destId = res.nextEntryId || res.lastEntryId || ed.targetId;
+          const renderPromise = commitModelChange(
+            `Paste ${res.count} lyric syllable${res.count === 1 ? '' : 's'}`,
+            working,
+            ed.measureIndex,
+            destId,
+            false
+          );
+          syncLyricPillInPlace(destId, ed.verse, 'select');
+          if (renderPromise && typeof renderPromise.then === 'function') {
+            renderPromise.then(() => {
+              if (state.inlineEditor?.kind === 'lyric') {
+                positionInlinePill();
+                scrollNoteIntoView(state.inlineEditor.targetId);
+              }
+            });
+          }
+        });
+
+        const vUpBtn = pill.querySelector('#sf-inline-vup');
+        const vDnBtn = pill.querySelector('#sf-inline-vdn');
+        [vUpBtn, vDnBtn].forEach(b => b?.addEventListener('mousedown', (ev) => ev.preventDefault()));
+        vUpBtn?.addEventListener('click', () => {
+          const ed = state.inlineEditor;
+          if (ed?.kind === 'lyric') commitLyricMove({ nextVerse: Math.max(1, ed.verse - 1), caretMode: 'select' });
+        });
+        vDnBtn?.addEventListener('click', () => {
+          const ed = state.inlineEditor;
+          if (ed?.kind === 'lyric') commitLyricMove({ nextVerse: ed.verse + 1, caretMode: 'select' });
+        });
+        pill.querySelector('#sf-inline-cancel')?.addEventListener('click', () => commitLyricMove({ close: true }));
+
+        positionInlinePill();
+        scrollNoteIntoView(state.inlineEditor.targetId);
+        applyCaretMode(input, caretMode || 'select');
+        return;
+      }
+
       pill.hidden = false;
+      pill.dataset.sfKind = 'dir';
+      pill.classList.remove('is-lyric');
       pill.innerHTML = `
         <input type="text" id="sf-inline-in" value="${hEsc(initialValue)}" placeholder="${hEsc(placeholder)}" autocomplete="off" spellcheck="false">
         <button type="button" class="primary" id="sf-inline-ok">OK</button>
@@ -6103,62 +6872,29 @@
       positionInlinePill();
 
       const input = pill.querySelector('#sf-inline-in');
-      const commitAndAdvance = (advanceDir) => {
+      const commitDir = () => {
         const val = input.value;
         const ed = state.inlineEditor;
-        if (!ed) return;
-        if (ed.kind === 'lyric' && typeof sfSetNoteLyric === 'function') {
-          const working = sfCloneModel(state.model);
-          const cleanVal = advanceDir && val.endsWith(' ') ? val.trimEnd() : val;
-          sfSetNoteLyric(working, ed.targetId, cleanVal, { verse: 1 });
-          if (advanceDir && typeof sfGetAdjacentEntryId === 'function') {
-            let nextId = sfGetAdjacentEntryId(working, ed.targetId, advanceDir);
-            while (nextId) {
-              const nf = sfFindEntry(working, nextId);
-              if (nf && !nf.entry.isRest) break;
-              nextId = sfGetAdjacentEntryId(working, nextId, advanceDir);
-            }
-            if (nextId) {
-              const nf = sfFindEntry(working, nextId);
-              state.inlineEditor = {
-                kind: 'lyric',
-                targetId: nextId,
-                measureIndex: nf.measureIndex,
-                partIndex: nf.partIndex
-              };
-              commitModelChange('Edit lyric', working, ed.measureIndex, nextId, false);
-              setTimeout(() => {
-                if (state.inlineEditor?.kind === 'lyric') {
-                  const curF = sfFindEntry(state.model, nextId);
-                  renderInlinePill(curF && typeof sfGetNoteLyric === 'function' ? sfGetNoteLyric(curF.entry, 1) : '', 'Type lyric…');
-                }
-              }, 20);
-              return;
-            }
-          }
+        if (!ed || ed.kind !== 'dir') return;
+        const working = sfCloneModel(state.model);
+        let res;
+        if (ed.targetId && typeof sfEditDirectionText === 'function') {
+          res = sfEditDirectionText(working, ed.targetId, val);
+        } else if (val.trim() && typeof sfAddDirectionText === 'function') {
+          const noteF = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
+          res = sfAddDirectionText(working, ed.partIndex, ed.measureIndex, val, {
+            onsetQ: noteF?.entry?.onsetQ ?? 0,
+            staff: noteF?.entry?.staff ?? 1,
+            placement: 'above'
+          });
+        } else {
           closeInlineEditor();
-          commitModelChange('Edit lyric', working, ed.measureIndex, ed.targetId, false);
-        } else if (ed.kind === 'dir') {
-          const working = sfCloneModel(state.model);
-          let res;
-          if (ed.targetId && typeof sfEditDirectionText === 'function') {
-            res = sfEditDirectionText(working, ed.targetId, val);
-          } else if (val.trim() && typeof sfAddDirectionText === 'function') {
-            const noteF = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
-            res = sfAddDirectionText(working, ed.partIndex, ed.measureIndex, val, {
-              onsetQ: noteF?.entry?.onsetQ ?? 0,
-              staff: noteF?.entry?.staff ?? 1,
-              placement: 'above'
-            });
-          } else {
-            closeInlineEditor();
-            return;
-          }
-          closeInlineEditor();
-          if (res?.ok && res?.changed) {
-            state.selectedDirId = res.entry?.id || null;
-            commitModelChange('Edit text', working, ed.measureIndex, undefined, false);
-          }
+          return;
+        }
+        closeInlineEditor();
+        if (res?.ok && res?.changed) {
+          state.selectedDirId = res.entry?.id || null;
+          commitModelChange('Edit text', working, ed.measureIndex, undefined, false);
         }
       };
 
@@ -6166,25 +6902,17 @@
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
-          commitAndAdvance(0);
+          commitDir();
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
           closeInlineEditor();
-        } else if (state.inlineEditor?.kind === 'lyric' && (e.key === ' ' || e.key === '-')) {
-          e.preventDefault();
-          e.stopPropagation();
-          if (e.key === '-') input.value = input.value.replace(/-*$/, '') + '-';
-          commitAndAdvance(e.shiftKey ? -1 : 1);
         }
       });
-      pill.querySelector('#sf-inline-ok').addEventListener('click', () => commitAndAdvance(0));
+      pill.querySelector('#sf-inline-ok').addEventListener('click', commitDir);
       pill.querySelector('#sf-inline-cancel').addEventListener('click', closeInlineEditor);
 
-      setTimeout(() => {
-        input.focus();
-        input.select();
-      }, 10);
+      applyCaretMode(input, 'select');
     }
 
     function positionInlinePill() {
@@ -6201,7 +6929,7 @@
         if (el) {
           const r = el.getBoundingClientRect();
           left = r.left - sr.left - 12;
-          top = r.bottom - sr.top + 8;
+          top = r.bottom - sr.top + 8 + ((state.inlineEditor.verse || 1) - 1) * 16;
         }
       } else {
         const dirEl = state.inlineEditor.targetId
@@ -6220,7 +6948,8 @@
         }
       }
 
-      left = Math.max(8, Math.min(stage.clientWidth - 230, left));
+      const maxLeft = Math.max(8, stage.clientWidth - (pill.offsetWidth || 260) - 8);
+      left = Math.max(8, Math.min(maxLeft, left));
       pill.style.left = `${Math.round(left)}px`;
       pill.style.top = `${Math.round(top)}px`;
     }
@@ -6228,7 +6957,11 @@
     function closeInlineEditor() {
       state.inlineEditor = null;
       const pill = host.querySelector('#sf-inline-pill');
-      if (pill) pill.hidden = true;
+      if (pill) {
+        pill.hidden = true;
+        pill.dataset.sfKind = '';
+        pill.classList.remove('is-lyric');
+      }
     }
 
     function doUndo() {

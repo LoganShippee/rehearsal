@@ -1064,6 +1064,9 @@ function sfParseMusicXml(xmlString, opts) {
         activeTranspose: Object.assign({}, curTranspose),
         extraAttributesXml: extraAttrChunks.join(''),
         repeats,
+        ending: (repeats.ending && repeats.ending.length)
+          ? repeats.ending.filter(n => n > 0).sort((a, b) => a - b).join(', ')
+          : '',
         tempos: [],
         entries
       };
@@ -2811,6 +2814,130 @@ function sfInsertAfter(model, entryId, kind, opts) {
   return { ok: true, changed: true, entry: newEntry };
 }
 
+function sfInsertBefore(model, entryId, kind, opts) {
+  const found = sfFindEntry(model, entryId);
+  if (!found) return { ok: false, changed: false, entry: null };
+  const { part, measure, entry, partIndex, measureIndex, entryIndex } = found;
+  if (entry.kind !== 'note' && entry.kind !== 'rest') {
+    return { ok: false, changed: false, entry: null };
+  }
+  const voice = entry.voice || '1';
+  const staff = entry.staff || 1;
+
+  // Walk backward to the chord head so inserting before any chord tone never splits the chord
+  let insertIdx = entryIndex;
+  if (entry.kind === 'note' && entry.isChord) {
+    while (insertIdx > 0) {
+      const prev = measure.entries[insertIdx - 1];
+      if (prev && prev.kind === 'note' && !prev.isRest && (prev.voice || '1') === voice && (prev.staff || 1) === staff) {
+        insertIdx--;
+        if (!prev.isChord) break;
+      } else {
+        break;
+      }
+    }
+  }
+  const targetEntry = measure.entries[insertIdx] || entry;
+
+  const o = opts || {};
+  const isRest = kind === 'rest';
+  const baseType = o.type || targetEntry.type || sfInferBaseTypeFromQ(targetEntry.durationQ || 1, targetEntry.dots || 0);
+  // Default rests to undotted unless explicitly requested
+  const dots = o.dots != null ? (o.dots ? 1 : 0) : (isRest ? 0 : (targetEntry.dots || 0));
+  const durInfo = sfEnsureDivisionsForDuration(measure, baseType, dots);
+  if (!durInfo) return { ok: false, changed: false, entry: null };
+
+  const beats = (measure.time && measure.time.beats) || 4;
+  const bt = (measure.time && measure.time.beatType) || 4;
+  const expectedQ = beats * 4 / bt;
+  const sameVoiceEntries = measure.entries.filter(e =>
+    (e.kind === 'note' || e.kind === 'rest') && !e.isGrace &&
+    (e.voice || '1') === voice && (e.staff || 1) === staff
+  );
+  const isSoleFullRest = targetEntry.isRest && sameVoiceEntries.length === 1 &&
+    (targetEntry.measureRest || (targetEntry.durationQ || 0) >= expectedQ - 0.01);
+
+  if (isSoleFullRest) {
+    const oldDivs = targetEntry.durationDivs || 0;
+    const newDivs = durInfo.durationDivs;
+    if (!isRest) {
+      const fifths = (measure.key && measure.key.fifths) || 0;
+      const def = sfDefaultPitchForRest(part, measureIndex, insertIdx, voice, staff);
+      const step = o.step ? String(o.step).toUpperCase() : def.step;
+      const octave = isFinite(o.octave) ? Math.trunc(Number(o.octave)) : def.octave;
+      const alter = sfKeyAlterForStep(fifths, step);
+      return sfPlaceNoteAt(model, {
+        partIndex,
+        measureIndex,
+        staff,
+        voice,
+        targetEntryId: targetEntry.id,
+        step,
+        octave,
+        alter,
+        type: baseType,
+        dots
+      });
+    }
+    targetEntry.measureRest = false;
+    targetEntry.durationDivs = newDivs;
+    targetEntry.durationQ = durInfo.newQ;
+    targetEntry.type = baseType;
+    targetEntry.dots = dots;
+    if (oldDivs > newDivs) {
+      const remRests = sfDecomposeRestDivs(oldDivs - newDivs, measure.divisions).map(r => sfMakeEntry({
+        kind: 'rest', partIndex, measureIndex, voice, staff,
+        durationDivs: r.durationDivs, durationQ: r.durationQ, type: r.type, dots: r.dots
+      }));
+      measure.entries.splice(insertIdx + 1, 0, ...remRests);
+    }
+    sfReindexModelParts(model);
+    sfRecalcMeasureOnsets(measure);
+    return { ok: true, changed: true, entry: targetEntry };
+  }
+
+  const id = sfNextEntryId(partIndex, measureIndex, measure);
+  let step = null, octave = null, alter = null, accidental = null, midi = null, soundingMidi = null;
+  if (!isRest) {
+    const fifths = (measure.key && measure.key.fifths) || 0;
+    const def = (!targetEntry.isRest && targetEntry.step && isFinite(targetEntry.octave))
+      ? { step: targetEntry.step, octave: targetEntry.octave }
+      : sfDefaultPitchForRest(part, measureIndex, insertIdx, voice, staff);
+    step = o.step ? String(o.step).toUpperCase() : def.step;
+    octave = isFinite(o.octave) ? Math.trunc(Number(o.octave)) : def.octave;
+    alter = sfKeyAlterForStep(fifths, step);
+    const priorAlter = sfPriorActiveAlter(measure, insertIdx, staff, step, octave);
+    accidental = (alter !== priorAlter) ? sfAlterToAccidental(alter) : null;
+    midi = sfPitchToMidi(step, octave, alter);
+    const tr = measure.activeTranspose || part.transpose;
+    soundingMidi = midi !== null ? midi + sfTransposeSemis(tr) : null;
+  }
+
+  const newEntry = sfMakeEntry({
+    id,
+    kind: isRest ? 'rest' : 'note',
+    partIndex,
+    measureIndex,
+    voice,
+    staff,
+    isRest,
+    step,
+    octave,
+    alter,
+    accidental,
+    durationDivs: durInfo.durationDivs,
+    durationQ: durInfo.newQ,
+    type: baseType,
+    dots,
+    midi,
+    soundingMidi
+  });
+
+  measure.entries.splice(insertIdx, 0, newEntry);
+  sfRecalcMeasureOnsets(measure);
+  return { ok: true, changed: true, entry: newEntry };
+}
+
 // ---------- Lyrics, Text Directions & Navigation
 function sfParseExtraWrap(extraXml) {
   if (!extraXml || !extraXml.trim()) return [];
@@ -2860,57 +2987,148 @@ function sfMergeMatchedLyrics(model, submittedXml, matchedXml) {
   return additions.length;
 }
 
-function sfGetNoteLyric(entry, verse) {
-  if (!entry || entry.isRest) return '';
+function _sfIsLyricNote(e, staff, voice) {
+  return !!(e && e.kind === 'note' && !e.isRest && !e.isChord && !e.isGrace && !e.isCue &&
+    (e.staff || 1) === staff && (e.voice || '1') === voice);
+}
+
+function sfGetNoteLyricInfo(entry, verse) {
+  const empty = { text: '', syllabic: null, extend: false, hasHyphen: false };
+  if (!entry || entry.isRest) return empty;
   const v = String(verse || 1);
   if (Array.isArray(entry.lyrics)) {
     const lyr = entry.lyrics.find(l => String(l.number || '1') === v);
-    if (!lyr || !lyr.text) return '';
-    return (lyr.syllabic === 'begin' || lyr.syllabic === 'middle') ? (lyr.text + '-') : lyr.text;
+    if (!lyr) return empty;
+    const syllabic = lyr.syllabic || null;
+    return {
+      text: lyr.text || '',
+      syllabic,
+      extend: !!lyr.extend,
+      hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+    };
   }
-  if (!entry.extraXml) return '';
+  if (!entry.extraXml) return empty;
   let children;
-  try { children = sfParseExtraWrap(entry.extraXml); } catch { return ''; }
+  try { children = sfParseExtraWrap(entry.extraXml); } catch { return empty; }
   for (const ch of children) {
     if (ch.type === 'element' && ch.tag === 'lyric' && (ch.attrs.number || '1') === v) {
-      const txt = sfXmlChildText(ch, 'text');
-      if (!txt) return '';
-      const syl = sfXmlChildText(ch, 'syllabic');
-      return (syl === 'begin' || syl === 'middle') ? (txt + '-') : txt;
+      const syllabic = sfXmlChildText(ch, 'syllabic') || null;
+      return {
+        text: sfXmlChildText(ch, 'text') || '',
+        syllabic,
+        extend: !!sfXmlChild(ch, 'extend'),
+        hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+      };
     }
   }
-  return '';
+  return empty;
+}
+
+function sfGetNoteLyric(entry, verse) {
+  const info = sfGetNoteLyricInfo(entry, verse);
+  if (!info.text) return '';
+  return info.hasHyphen ? (info.text + '-') : info.text;
+}
+
+function sfNormalizeVerseSyllabics(model, partIndex, staff, voice, verse) {
+  const part = model && model.parts && model.parts[partIndex];
+  if (!part || !Array.isArray(part.measures)) return 0;
+  const staffNum = staff || 1;
+  const voiceStr = String(voice || '1');
+  const v = String(verse || 1);
+  let prevHadHyphen = false;
+  let changed = 0;
+
+  for (const m of part.measures) {
+    if (!m || !Array.isArray(m.entries)) continue;
+    for (const e of m.entries) {
+      if (!_sfIsLyricNote(e, staffNum, voiceStr)) continue;
+      const lyr = Array.isArray(e.lyrics)
+        ? e.lyrics.find(l => String(l.number || '1') === v)
+        : null;
+      if (!lyr || !lyr.text) {
+        prevHadHyphen = false;
+        continue;
+      }
+      const continuesAfter = lyr.syllabic === 'begin' || lyr.syllabic === 'middle';
+      const target = prevHadHyphen
+        ? (continuesAfter ? 'middle' : 'end')
+        : (continuesAfter ? 'begin' : 'single');
+      if (lyr.syllabic !== target) {
+        lyr.syllabic = target;
+        changed++;
+      }
+      prevHadHyphen = continuesAfter;
+    }
+  }
+  return changed;
 }
 
 function sfSetNoteLyric(model, entryId, text, opts) {
   const found = sfFindEntry(model, entryId);
   if (!found) return { ok: false, changed: false, entry: null, lyric: '' };
-  const { entry } = found;
+  const { entry, partIndex } = found;
   if (entry.kind !== 'note' || entry.isRest) {
     return { ok: false, changed: false, entry: null, lyric: '' };
   }
   const o = opts || {};
-  const v = String(o.verse || 1);
-  const raw = String(text == null ? '' : text).trim();
+  const vNum = Math.max(1, Math.trunc(Number(o.verse) || 1));
+  const v = String(vNum);
+  const literal = !!o.literal;
+  const rawStr = String(text == null ? '' : text);
+  const trimAsciiWs = s => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+  const raw = literal ? rawStr : trimAsciiWs(rawStr);
   if (!Array.isArray(entry.lyrics)) entry.lyrics = [];
   const idx = entry.lyrics.findIndex(l => String(l.number || '1') === v);
 
-  if (raw === '') {
+  const isEmpty = literal ? rawStr === '' : raw === '';
+  if (isEmpty) {
     if (idx < 0) return { ok: true, changed: false, entry, lyric: '' };
     entry.lyrics.splice(idx, 1);
+    if (!o.skipNormalize) {
+      sfNormalizeVerseSyllabics(model, partIndex, entry.staff || 1, entry.voice || '1', vNum);
+    }
     return { ok: true, changed: true, entry, lyric: '' };
   }
 
   const existing = idx >= 0 ? entry.lyrics[idx] : null;
-  const hasDash = raw.length > 1 && raw.endsWith('-');
-  const cleanText = hasDash ? raw.slice(0, -1).trim() : raw;
+  let hasDash;
+  let cleanText;
+  if (o.hyphen !== undefined) {
+    hasDash = !!o.hyphen;
+    cleanText = literal
+      ? rawStr
+      : (hasDash && raw.length > 1 && raw.endsWith('-') ? trimAsciiWs(raw.slice(0, -1)) : raw);
+  } else if (literal) {
+    hasDash = false;
+    cleanText = rawStr;
+  } else {
+    hasDash = raw.length > 1 && raw.endsWith('-');
+    cleanText = hasDash ? trimAsciiWs(raw.slice(0, -1)) : raw;
+  }
+
+  const preserveLegacyMiddle = !!(existing && existing.syllabic === 'middle' &&
+    o.hyphen === undefined && o.extend === undefined && hasDash);
+
   const syllabic = o.syllabic !== undefined
     ? o.syllabic
     : (hasDash ? ((existing && existing.syllabic === 'middle') ? 'middle' : 'begin') : 'single');
-  const extend = o.extend !== undefined ? !!o.extend : (existing ? !!existing.extend : false);
-  const extendType = o.extendType !== undefined ? o.extendType : (extend && existing ? existing.extendType : null);
+  // Apply extend only when not hyphenated (preserve existing extend on legacy middle-syllable edits)
+  const extend = preserveLegacyMiddle
+    ? !!existing.extend
+    : (hasDash
+      ? false
+      : (o.extend !== undefined ? !!o.extend : (existing ? !!existing.extend : false)));
+  const extendType = extend
+    ? (o.extendType !== undefined ? o.extendType : (existing ? existing.extendType : null))
+    : null;
 
+  let changed = true;
   if (existing) {
+    if (existing.text === cleanText && existing.syllabic === syllabic &&
+        !!existing.extend === extend && (existing.extendType || null) === (extendType || null)) {
+      changed = false;
+    }
     existing.text = cleanText;
     existing.syllabic = syllabic;
     existing.extend = extend;
@@ -2926,7 +3144,175 @@ function sfSetNoteLyric(model, entryId, text, opts) {
       extraXml: ''
     });
   }
-  return { ok: true, changed: true, entry, lyric: sfGetNoteLyric(entry, v) };
+  entry.lyrics.sort((a, b) => (Number(a.number) || 1) - (Number(b.number) || 1));
+
+  if (!o.skipNormalize && o.syllabic === undefined && !preserveLegacyMiddle) {
+    if (sfNormalizeVerseSyllabics(model, partIndex, entry.staff || 1, entry.voice || '1', vNum) > 0) {
+      changed = true;
+    }
+  }
+  return { ok: true, changed, entry, lyric: sfGetNoteLyric(entry, vNum) };
+}
+
+function sfGetAdjacentLyricNoteId(model, entryId, dir) {
+  const found = sfFindEntry(model, entryId);
+  if (!found) return null;
+  const { part, measureIndex, entryIndex, entry } = found;
+  const voice = entry.voice || '1';
+  const staff = entry.staff || 1;
+  const stepDir = dir < 0 ? -1 : 1;
+
+  for (let mi = measureIndex; mi >= 0 && mi < part.measures.length; mi += stepDir) {
+    const m = part.measures[mi];
+    if (!m || !Array.isArray(m.entries)) continue;
+    let ei = (mi === measureIndex)
+      ? (entryIndex + stepDir)
+      : (stepDir > 0 ? 0 : m.entries.length - 1);
+    for (; ei >= 0 && ei < m.entries.length; ei += stepDir) {
+      const e = m.entries[ei];
+      if (_sfIsLyricNote(e, staff, voice)) return e.id;
+    }
+  }
+  return null;
+}
+
+function sfGetAdjacentMeasureLyricNoteId(model, entryId, dir) {
+  const found = sfFindEntry(model, entryId);
+  if (!found) return null;
+  const { part, measureIndex, entry } = found;
+  const voice = entry.voice || '1';
+  const staff = entry.staff || 1;
+  const stepDir = dir < 0 ? -1 : 1;
+
+  for (let mi = measureIndex + stepDir; mi >= 0 && mi < part.measures.length; mi += stepDir) {
+    const m = part.measures[mi];
+    if (!m || !Array.isArray(m.entries)) continue;
+    for (let ei = 0; ei < m.entries.length; ei++) {
+      const e = m.entries[ei];
+      if (_sfIsLyricNote(e, staff, voice)) return e.id;
+    }
+  }
+  return null;
+}
+
+function sfSetLyricMelisma(model, entryId, verse, opts) {
+  const found = sfFindEntry(model, entryId);
+  if (!found || found.entry.kind !== 'note' || found.entry.isRest) {
+    return { ok: false, changed: false, entry: null, extendedEntryId: null };
+  }
+  const { entry, partIndex } = found;
+  const vNum = Math.max(1, Math.trunc(Number(verse) || 1));
+  const v = String(vNum);
+  const skipNormalize = !!(opts && opts.skipNormalize);
+
+  let changed = false;
+  const clearRes = sfSetNoteLyric(model, entryId, '', { verse: vNum, skipNormalize: true });
+  if (clearRes.changed) changed = true;
+
+  let extendedEntryId = null;
+  let prevId = sfGetAdjacentLyricNoteId(model, entryId, -1);
+  while (prevId) {
+    const pf = sfFindEntry(model, prevId);
+    const lyr = pf && Array.isArray(pf.entry.lyrics)
+      ? pf.entry.lyrics.find(l => String(l.number || '1') === v && l.text)
+      : null;
+    if (lyr) {
+      extendedEntryId = prevId;
+      // Clear any hyphenation on the extended syllable to honor !hyphen semantics
+      if (lyr.syllabic === 'begin' || lyr.syllabic === 'middle') {
+        lyr.syllabic = lyr.syllabic === 'middle' ? 'end' : 'single';
+        changed = true;
+      }
+      if (!lyr.extend) {
+        lyr.extend = true;
+        changed = true;
+      }
+      break;
+    }
+    prevId = sfGetAdjacentLyricNoteId(model, prevId, -1);
+  }
+
+  if (!skipNormalize) {
+    if (sfNormalizeVerseSyllabics(model, partIndex, entry.staff || 1, entry.voice || '1', vNum) > 0) {
+      changed = true;
+    }
+  }
+  return { ok: true, changed, entry, extendedEntryId };
+}
+
+function sfTokenizePastedLyrics(rawText) {
+  const tokens = [];
+  const words = String(rawText == null ? '' : rawText).split(/[ \t\r\n]+/);
+  for (const w of words) {
+    if (!w) continue;
+    if (/^_+$/.test(w)) {
+      tokens.push({ melisma: true });
+      continue;
+    }
+    const parts = w.split('-');
+    for (let i = 0; i < parts.length; i++) {
+      let part = parts[i];
+      if (!part) continue;
+      if (/^_+$/.test(part)) {
+        tokens.push({ melisma: true });
+        continue;
+      }
+      const hyphen = i < parts.length - 1;
+      let extend = false;
+      if (part.endsWith('_')) {
+        extend = true;
+        part = part.replace(/_+$/, '');
+      }
+      if (!part) {
+        if (extend) tokens.push({ melisma: true });
+        continue;
+      }
+      tokens.push({ text: part, hyphen, extend: hyphen ? false : extend });
+    }
+  }
+  return tokens;
+}
+
+function sfPasteLyricsFromNote(model, startEntryId, rawText, verse) {
+  const startFound = sfFindEntry(model, startEntryId);
+  if (!startFound) return { ok: false, changed: false, count: 0, lastEntryId: null, nextEntryId: null };
+  const tokens = sfTokenizePastedLyrics(rawText);
+  if (!tokens.length) return { ok: false, changed: false, count: 0, lastEntryId: null, nextEntryId: startEntryId };
+
+  const vNum = Math.max(1, Math.trunc(Number(verse) || 1));
+  const staff = startFound.entry.staff || 1;
+  const voice = startFound.entry.voice || '1';
+  let curId = _sfIsLyricNote(startFound.entry, staff, voice)
+    ? startEntryId
+    : sfGetAdjacentLyricNoteId(model, startEntryId, 1);
+
+  let changed = false;
+  let count = 0;
+  let lastEntryId = null;
+
+  for (const tok of tokens) {
+    if (!curId) break;
+    let res;
+    if (tok.melisma) {
+      res = sfSetLyricMelisma(model, curId, vNum, { skipNormalize: true });
+    } else {
+      res = sfSetNoteLyric(model, curId, tok.text, {
+        verse: vNum,
+        hyphen: tok.hyphen,
+        extend: tok.extend,
+        skipNormalize: true
+      });
+    }
+    if (res && res.changed) changed = true;
+    lastEntryId = curId;
+    count++;
+    curId = sfGetAdjacentLyricNoteId(model, curId, 1);
+  }
+
+  if (sfNormalizeVerseSyllabics(model, startFound.partIndex, staff, voice, vNum) > 0) {
+    changed = true;
+  }
+  return { ok: count > 0, changed, count, lastEntryId, nextEntryId: curId || null };
 }
 
 // ---------- Musical Markings Normalization & Spoken / Clear Measure
@@ -4075,6 +4461,7 @@ function sfPlaceNoteAt(model, opts) {
       isChord: true, step, octave, alter, accidental: acc,
       durationDivs: chordBase.durationDivs, durationQ: chordBase.durationQ,
       type: chordBase.type, dots: chordBase.dots,
+      timeModification: chordBase.timeModification ? { ...chordBase.timeModification } : null,
       onsetQ: chordBase.onsetQ, midi, soundingMidi: midi !== null ? midi + trSemis : null,
       spoken, notehead: spoken ? 'x' : null
     });
@@ -4443,34 +4830,47 @@ function sfBuildTapMap(model, osmdMeasureList, instruments, svgRoot) {
       .replace(/-+$/, '')
       .trim();
 
-    // Tag rendered lyric <text> elements near matched notes
+    // Tag rendered lyric <text> elements near matched notes (all verses)
     for (const rec of entries) {
       if (rec.isRest || !rec.svgEl) continue;
-      const lyr = sfGetNoteLyric(rec.entry, 1);
-      if (!lyr) continue;
-      const cleanLyr = normSvgTxt(lyr);
-      if (!cleanLyr) continue;
       const noteBox = getBox(rec.svgEl);
       if (!noteBox) continue;
-      let bestText = null;
-      let bestDist = Infinity;
-      for (const tEl of textEls) {
-        if (taggedTexts.has(tEl)) continue;
-        const tNorm = normSvgTxt(tEl.textContent);
-        if (!tNorm || tNorm !== cleanLyr) continue;
-        const tBox = getBox(tEl);
-        if (!tBox) continue;
-        const dx = Math.abs((tBox.left + tBox.width / 2) - (noteBox.left + noteBox.width / 2));
-        const dy = tBox.top - noteBox.bottom;
-        if (dx <= 48 && dy >= -10 && dy <= 140) {
-          const d = dx + Math.abs(dy) * 0.25;
-          if (d < bestDist) { bestDist = d; bestText = tEl; }
+      const verseItems = [];
+      if (Array.isArray(rec.entry.lyrics) && rec.entry.lyrics.length) {
+        const sorted = rec.entry.lyrics.slice().sort((a, b) => (Number(a.number) || 1) - (Number(b.number) || 1));
+        for (const lyr of sorted) {
+          if (lyr && lyr.text) verseItems.push({ verse: Number(lyr.number) || 1, text: lyr.text });
         }
+      } else {
+        const lyr1 = sfGetNoteLyric(rec.entry, 1);
+        if (lyr1) verseItems.push({ verse: 1, text: lyr1 });
       }
-      if (bestText) {
-        taggedTexts.add(bestText);
-        bestText.setAttribute('data-sf-lyric', rec.noteId);
-        bestText.setAttribute('data-sf-measure', String(rec.measureIndex));
+      if (!verseItems.length) continue;
+
+      for (const vi of verseItems) {
+        const cleanLyr = normSvgTxt(vi.text);
+        if (!cleanLyr) continue;
+        let bestText = null;
+        let bestDist = Infinity;
+        for (const tEl of textEls) {
+          if (taggedTexts.has(tEl)) continue;
+          const tNorm = normSvgTxt(tEl.textContent);
+          if (!tNorm || tNorm !== cleanLyr) continue;
+          const tBox = getBox(tEl);
+          if (!tBox) continue;
+          const dx = Math.abs((tBox.left + tBox.width / 2) - (noteBox.left + noteBox.width / 2));
+          const dy = tBox.top - noteBox.bottom;
+          if (dx <= 48 && dy >= -10 && dy <= 200) {
+            const d = dx + Math.abs(dy) * 0.25;
+            if (d < bestDist) { bestDist = d; bestText = tEl; }
+          }
+        }
+        if (bestText) {
+          taggedTexts.add(bestText);
+          bestText.setAttribute('data-sf-lyric', rec.noteId);
+          bestText.setAttribute('data-sf-lyric-verse', String(vi.verse));
+          bestText.setAttribute('data-sf-measure', String(rec.measureIndex));
+        }
       }
     }
 
@@ -7296,6 +7696,17 @@ function _sfClassifyBarline(rawXml) {
   return { loc, hasFwd, hasBack, isLeft, isRight };
 }
 
+function _sfNormalizeEndingStr(val) {
+  if (val == null || val === '') return '';
+  const arr = Array.isArray(val)
+    ? val
+    : String(val).split(/[,\s]+/);
+  const nums = Array.from(new Set(
+    arr.map(x => parseInt(x, 10)).filter(n => isFinite(n) && n > 0)
+  )).sort((a, b) => a - b);
+  return nums.join(', ');
+}
+
 function _sfUpdateRepeatBarlineEntries(m) {
   if (!m) return;
   if (!Array.isArray(m.entries)) m.entries = [];
@@ -7325,6 +7736,34 @@ function _sfUpdateRepeatBarlineEntries(m) {
       }
     }
     kept.push(e);
+  }
+
+  // Sync <ending> elements when m.ending is explicitly set or differs from existing barlines
+  const hasXmlEndings = leftEndings.length > 0 || rightEndings.length > 0;
+  const targetEndingStr = m.ending !== undefined
+    ? _sfNormalizeEndingStr(m.ending)
+    : _sfNormalizeEndingStr(m.repeats.ending);
+  let xmlEndingNum = '';
+  if (hasXmlEndings) {
+    const firstEnd = leftEndings[0] || rightEndings[0] || '';
+    const numMatch = firstEnd.match(/\bnumber=["']([^"']*)["']/i);
+    if (numMatch) xmlEndingNum = _sfNormalizeEndingStr(numMatch[1]);
+  }
+  if (m._endingExplicit || targetEndingStr !== xmlEndingNum) {
+    leftEndings.length = 0;
+    rightEndings.length = 0;
+    if (targetEndingStr) {
+      const esc = sfXmlAttrEscape(targetEndingStr);
+      leftEndings.push(`<ending number="${esc}" type="start"/>`);
+      rightEndings.push(`<ending number="${esc}" type="stop"/>`);
+      m.repeats.ending = targetEndingStr.split(/[,\s]+/).map(Number).filter(n => n > 0);
+      m.repeats.endClose = true;
+      m.ending = targetEndingStr;
+    } else {
+      m.repeats.ending = null;
+      m.repeats.endClose = false;
+      m.ending = '';
+    }
   }
 
   let leftXml = '';
@@ -7537,6 +7976,388 @@ function sfSetPartPassRule(model, partIndex, measureIndex, rule) {
   });
   changed = true;
   return { ok: true, changed, rule: normRule, label };
+}
+
+const SF_ROADMAP_MARKS = {
+  segno:   { kind: 'segno',   label: 'Segno',        rawXml: '<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>' },
+  coda:    { kind: 'coda',    label: 'Coda',         rawXml: '<direction placement="above"><direction-type><coda/></direction-type><sound coda="coda"/></direction>' },
+  dc_fine: { kind: 'dc_fine', label: 'D.C. al Fine', rawXml: '<direction placement="above"><direction-type><words>D.C. al Fine</words></direction-type><sound dacapo="yes"/></direction>' },
+  dc_coda: { kind: 'dc_coda', label: 'D.C. al Coda', rawXml: '<direction placement="above"><direction-type><words>D.C. al Coda</words></direction-type><sound dacapo="yes"/></direction>' },
+  ds_fine: { kind: 'ds_fine', label: 'D.S. al Fine', rawXml: '<direction placement="above"><direction-type><words>D.S. al Fine</words></direction-type><sound dalsegno="segno"/></direction>' },
+  ds_coda: { kind: 'ds_coda', label: 'D.S. al Coda', rawXml: '<direction placement="above"><direction-type><words>D.S. al Coda</words></direction-type><sound dalsegno="segno"/></direction>' },
+  to_coda: { kind: 'to_coda', label: 'To Coda',      rawXml: '<direction placement="above"><direction-type><words>To Coda</words></direction-type><sound tocoda="coda"/></direction>' },
+  fine:    { kind: 'fine',    label: 'Fine',         rawXml: '<direction placement="above"><direction-type><words>Fine</words></direction-type><sound fine="yes"/></direction>' }
+};
+
+function _sfDetectRoadmapKindsInEntry(entry) {
+  if (!entry || entry.kind !== 'other') return [];
+  if (entry.tag !== 'direction' && entry.tag !== 'sound') return [];
+  const raw = String(entry.rawXml || '');
+  const found = [];
+  const add = k => { if (k && !found.includes(k)) found.push(k); };
+
+  if (entry.tag === 'direction') {
+    if (/<segno\b/i.test(raw)) add('segno');
+    if (/<coda\b/i.test(raw)) add('coda');
+    const txt = sfGetDirectionText(entry);
+    if (txt) {
+      if (/\bd\.?\s*c\.?\s*(?:al|to)\s+fine\b/i.test(txt)) add('dc_fine');
+      if (/\bd\.?\s*c\.?\s*(?:al|to)\s+coda\b/i.test(txt)) add('dc_coda');
+      if (/\bd\.?\s*s\.?\s*(?:al|to)\s+fine\b/i.test(txt)) add('ds_fine');
+      if (/\bd\.?\s*s\.?\s*(?:al|to)\s+coda\b/i.test(txt)) add('ds_coda');
+      if (!found.includes('dc_coda') && !found.includes('ds_coda') && /\bto\s+coda\b/i.test(txt)) add('to_coda');
+      if (!found.includes('dc_fine') && !found.includes('ds_fine') && /\bfine\b/i.test(txt)) add('fine');
+      if (!found.includes('ds_fine') && !found.includes('ds_coda') && /\bsegno\b/i.test(txt)) add('segno');
+      if (!found.includes('dc_coda') && !found.includes('ds_coda') && !found.includes('to_coda') && /\bcoda\b/i.test(txt)) add('coda');
+    }
+  }
+
+  // Also inspect any <sound ...> attributes on the entry
+  const sndMatches = raw.match(/<sound\b[^>]*>/gi) || [];
+  for (const sTag of sndMatches) {
+    if (/\bdacapo\s*=\s*["'](?:yes|true|1)["']/i.test(sTag) || /\bdacapo\s*=/i.test(sTag)) {
+      if (!found.includes('dc_fine') && !found.includes('dc_coda')) add('dc_fine');
+    }
+    if (/\bdalsegno\s*=/i.test(sTag)) {
+      if (!found.includes('ds_fine') && !found.includes('ds_coda')) add('ds_fine');
+    }
+    if (/\btocoda\s*=/i.test(sTag)) add('to_coda');
+    if (/\bfine\s*=/i.test(sTag)) {
+      if (!found.includes('fine') && !found.includes('dc_fine') && !found.includes('ds_fine')) add('fine');
+    }
+    if (/\bsegno\s*=/i.test(sTag)) {
+      if (!found.includes('segno') && !found.includes('ds_fine') && !found.includes('ds_coda')) add('segno');
+    }
+    if (/\bcoda\s*=/i.test(sTag)) {
+      if (!found.includes('coda') && !found.includes('to_coda') && !found.includes('dc_coda') && !found.includes('ds_coda')) add('coda');
+    }
+  }
+  return found;
+}
+
+function sfGetMeasureRoadmap(model, measureIndex) {
+  const empty = { fwd: false, back: 0, ending: '', marks: [] };
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return empty;
+  const mi = Math.trunc(Number(measureIndex));
+  const m = model.parts[0] && model.parts[0].measures && model.parts[0].measures[mi];
+  if (!m) return empty;
+
+  const fwd = !!(m.repeats && m.repeats.fwd);
+  const backRaw = (m.repeats && Number(m.repeats.back)) || 0;
+  const back = backRaw >= 2 ? Math.round(backRaw) : 0;
+
+  let ending = '';
+  if (m.ending !== undefined && m.ending !== '') {
+    ending = _sfNormalizeEndingStr(m.ending);
+  } else if (m.repeats && m.repeats.ending) {
+    ending = _sfNormalizeEndingStr(m.repeats.ending);
+  }
+  if (!ending && Array.isArray(m.entries)) {
+    for (const e of m.entries) {
+      if (e && e.kind === 'other' && e.tag === 'barline' && e.rawXml) {
+        const match = String(e.rawXml).match(/<ending\b[^>]*\bnumber=["']([^"']*)["']/i);
+        if (match) {
+          ending = _sfNormalizeEndingStr(match[1]);
+          if (ending) break;
+        }
+      }
+    }
+  }
+
+  const marks = [];
+  const seen = new Set();
+  for (const e of (m.entries || [])) {
+    const kinds = _sfDetectRoadmapKindsInEntry(e);
+    for (const k of kinds) {
+      if (seen.has(k) || !SF_ROADMAP_MARKS[k]) continue;
+      seen.add(k);
+      const item = { kind: k, label: SF_ROADMAP_MARKS[k].label };
+      if (e.id) item.dirId = e.id;
+      marks.push(item);
+    }
+  }
+
+  return { fwd, back, ending, marks };
+}
+
+function sfSetMeasureEnding(model, measureIndex, endingStr) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return false;
+  const mi = Math.trunc(Number(measureIndex));
+  if (mi < 0) return false;
+  const nextEnding = _sfNormalizeEndingStr(endingStr);
+  const nextNums = nextEnding ? nextEnding.split(/[,\s]+/).map(Number).filter(n => n > 0) : null;
+  let changed = false;
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const m = model.parts[pi] && model.parts[pi].measures && model.parts[pi].measures[mi];
+    if (!m) continue;
+    const prevEnding = m.ending !== undefined
+      ? _sfNormalizeEndingStr(m.ending)
+      : _sfNormalizeEndingStr(m.repeats && m.repeats.ending);
+    const hasEndingBarline = Array.isArray(m.entries) && m.entries.some(e =>
+      e && e.kind === 'other' && e.tag === 'barline' && /<ending\b/i.test(String(e.rawXml || ''))
+    );
+    if (prevEnding !== nextEnding || (nextEnding === '' && hasEndingBarline)) {
+      changed = true;
+    }
+    m.repeats = Object.assign({ fwd: false, back: 0, ending: null, endClose: false }, m.repeats);
+    m.ending = nextEnding;
+    m._endingExplicit = true;
+    m.repeats.ending = nextNums ? nextNums.slice() : null;
+    m.repeats.endClose = !!nextNums;
+    sfSyncMeasureBarlines(m);
+  }
+  return changed;
+}
+
+function sfSetMeasureRoadmapMark(model, measureIndex, kind, enabled = true) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return false;
+  const spec = SF_ROADMAP_MARKS[kind];
+  if (!spec) return false;
+  const mi = Math.trunc(Number(measureIndex));
+  if (mi < 0) return false;
+
+  if (enabled) {
+    const m0 = model.parts[0] && model.parts[0].measures && model.parts[0].measures[mi];
+    if (!m0) return false;
+    if (!Array.isArray(m0.entries)) m0.entries = [];
+    for (const e of m0.entries) {
+      if (_sfDetectRoadmapKindsInEntry(e).includes(kind)) return false;
+    }
+    const entry = {
+      id: sfNextEntryId(0, mi, m0),
+      kind: 'other',
+      partIndex: 0,
+      measureIndex: mi,
+      tag: 'direction',
+      rawXml: spec.rawXml,
+      tempoBpm: 0,
+      onsetQ: 0
+    };
+    if (kind === 'segno' || kind === 'coda') {
+      let insertAt = 0;
+      for (let i = 0; i < m0.entries.length; i++) {
+        const e = m0.entries[i];
+        if (e && e.isAttributesSlot) { insertAt = i + 1; continue; }
+        if (e && e.kind === 'other' && e.tag === 'barline' && _sfClassifyBarline(e.rawXml).isLeft) {
+          insertAt = i + 1; continue;
+        }
+        break;
+      }
+      m0.entries.splice(insertAt, 0, entry);
+    } else {
+      let insertAt = m0.entries.length;
+      while (insertAt > 0) {
+        const e = m0.entries[insertAt - 1];
+        if (e && e.kind === 'other' && e.tag === 'barline' && _sfClassifyBarline(e.rawXml).isRight) {
+          insertAt--;
+        } else {
+          break;
+        }
+      }
+      m0.entries.splice(insertAt, 0, entry);
+    }
+    return true;
+  }
+
+  let changed = false;
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const m = model.parts[pi] && model.parts[pi].measures && model.parts[pi].measures[mi];
+    if (!m || !Array.isArray(m.entries)) continue;
+    const beforeLen = m.entries.length;
+    m.entries = m.entries.filter(e => !_sfDetectRoadmapKindsInEntry(e).includes(kind));
+    if (m.entries.length !== beforeLen) changed = true;
+  }
+  return changed;
+}
+
+function sfClearMeasureRoadmap(model, measureIndex, scope = 'bar') {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return false;
+  const clearBar = (mi, doRepeats, doRoadmap) => {
+    const m0 = model.parts[0] && model.parts[0].measures && model.parts[0].measures[mi];
+    if (!m0) return false;
+    let any = false;
+    if (doRepeats) {
+      const hasRep = !!(m0.repeats && (m0.repeats.fwd || Number(m0.repeats.back) >= 2));
+      if (hasRep) {
+        sfSetMeasureRepeat(model, mi, { fwd: false, back: 0 });
+        any = true;
+      }
+    }
+    if (doRoadmap) {
+      if (sfSetMeasureEnding(model, mi, '')) any = true;
+      for (const kind of Object.keys(SF_ROADMAP_MARKS)) {
+        if (sfSetMeasureRoadmapMark(model, mi, kind, false)) any = true;
+      }
+    }
+    return any;
+  };
+
+  if (scope === 'all') {
+    let maxLen = 0;
+    for (const p of model.parts) {
+      if (p.measures && p.measures.length > maxLen) maxLen = p.measures.length;
+    }
+    let changed = false;
+    for (let i = 0; i < maxLen; i++) {
+      if (clearBar(i, true, true)) changed = true;
+    }
+    return changed;
+  }
+  const mi = Math.trunc(Number(measureIndex));
+  if (mi < 0) return false;
+  if (scope === 'repeats') return clearBar(mi, true, false);
+  if (scope === 'roadmap') return clearBar(mi, false, true);
+  return clearBar(mi, true, true);
+}
+
+function sfInsertMeasure(model, afterMeasureIndex) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) {
+    return { ok: false, reason: 'No score loaded' };
+  }
+  let maxMeasures = 0;
+  for (const p of model.parts) {
+    if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
+  }
+  const after = Math.trunc(Number(afterMeasureIndex));
+  if (!isFinite(after)) {
+    return { ok: false, reason: 'Invalid measure index' };
+  }
+  const insertIdx = after < 0 ? 0 : Math.min(after + 1, maxMeasures);
+  const effTime = sfGetEffectiveTimeSig(model, Math.max(0, after));
+
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const part = model.parts[pi];
+    if (!Array.isArray(part.measures)) part.measures = [];
+    const measures = part.measures;
+    const refIdx = measures.length ? Math.min(Math.max(0, after), measures.length - 1) : -1;
+    const refM = refIdx >= 0 ? measures[refIdx] : null;
+    const staveCount = Math.max(1, part.staves || (refM && refM.stavesAttr) || 1);
+    const div = (refM && Number(refM.divisions) > 0) ? Number(refM.divisions) : 4;
+    const time = { beats: effTime.beats || 4, beatType: effTime.beatType || 4, symbol: null };
+    const expectedQ = (time.beats * 4) / time.beatType;
+    const expectedDivs = Math.max(1, Math.round(div * expectedQ));
+    const key = refM && refM.key ? Object.assign({}, refM.key) : { fifths: 0, mode: 'major', modeGiven: false };
+    const clefs = (refM && Array.isArray(refM.clefs) && refM.clefs.length)
+      ? refM.clefs.map(c => Object.assign({}, c))
+      : Array.from({ length: staveCount }, (_, idx) => ({
+          number: idx + 1,
+          sign: idx === 1 ? 'F' : 'G',
+          line: idx === 1 ? 4 : 2,
+          octaveChange: 0
+        }));
+
+    const isInsertAtStart = insertIdx === 0;
+    const oldM0 = (isInsertAtStart && measures.length) ? measures[0] : null;
+    const hasDivisionsAttr = isInsertAtStart;
+    const hasKeyAttr = isInsertAtStart;
+    const hasTimeAttr = isInsertAtStart;
+    const hasClefAttr = isInsertAtStart;
+    const stavesAttr = isInsertAtStart ? (staveCount > 1 ? staveCount : null) : null;
+    const transposeAttr = (isInsertAtStart && oldM0 && oldM0.transposeAttr)
+      ? Object.assign({}, oldM0.transposeAttr)
+      : null;
+    const extraAttributesXml = (isInsertAtStart && oldM0 && oldM0.extraAttributesXml)
+      ? oldM0.extraAttributesXml
+      : '';
+
+    const entries = [];
+    if (hasDivisionsAttr || hasKeyAttr || hasTimeAttr || hasClefAttr || stavesAttr || transposeAttr) {
+      entries.push({
+        id: '',
+        kind: 'other',
+        partIndex: pi,
+        measureIndex: insertIdx,
+        tag: 'attributes',
+        isAttributesSlot: true,
+        rawXml: '',
+        tempoBpm: 0,
+        onsetQ: 0
+      });
+    }
+
+    for (let st = 1; st <= staveCount; st++) {
+      if (st > 1) {
+        entries.push({
+          id: '',
+          kind: 'backup',
+          partIndex: pi,
+          measureIndex: insertIdx,
+          durationDivs: expectedDivs,
+          targetDivs: 0,
+          durationQ: expectedQ,
+          voice: null,
+          staff: null,
+          onsetQ: expectedQ,
+          extraXml: ''
+        });
+      }
+      const voice = st === 1 ? '1' : (st === 2 ? '5' : String(st));
+      const rest = sfMakeEntry({
+        kind: 'rest',
+        partIndex: pi,
+        measureIndex: insertIdx,
+        voice,
+        staff: st,
+        isRest: true,
+        measureRest: true,
+        type: 'whole',
+        dots: 0,
+        durationDivs: expectedDivs,
+        durationQ: expectedQ,
+        onsetQ: 0
+      });
+      rest.isWholeMeasureRest = true;
+      entries.push(rest);
+    }
+
+    const newM = {
+      index: insertIdx,
+      sourceMeasureIndex: null,
+      number: String(insertIdx + 1),
+      implicit: false,
+      attrs: { number: String(insertIdx + 1) },
+      divisions: div,
+      hasDivisionsAttr,
+      key,
+      hasKeyAttr,
+      time,
+      hasTimeAttr,
+      clefs,
+      hasClefAttr,
+      stavesAttr,
+      transposeAttr,
+      activeTranspose: (refM && refM.activeTranspose)
+        ? Object.assign({}, refM.activeTranspose)
+        : { diatonic: 0, chromatic: 0, octaveChange: 0 },
+      extraAttributesXml,
+      repeats: { fwd: false, back: 0, ending: null, endClose: false },
+      ending: '',
+      tempos: [],
+      entries
+    };
+    sfRecalcMeasureOnsets(newM);
+
+    // If inserting before bar 0, clear duplicated header attributes on old bar 0
+    if (oldM0) {
+      oldM0.hasDivisionsAttr = false;
+      oldM0.hasKeyAttr = false;
+      oldM0.hasTimeAttr = false;
+      oldM0.hasClefAttr = false;
+      oldM0.stavesAttr = null;
+      oldM0.transposeAttr = null;
+      oldM0.extraAttributesXml = '';
+      if (Array.isArray(oldM0.entries)) {
+        oldM0.entries = oldM0.entries.filter(e => !(e && e.isAttributesSlot));
+      }
+    }
+
+    measures.splice(insertIdx, 0, newM);
+    _sfRenumberMeasures(part);
+  }
+
+  sfReindexModelParts(model);
+  return { ok: true, measureIndex: insertIdx };
 }
 
 function sfDeleteMeasure(model, measureIndex) {
@@ -8412,6 +9233,218 @@ function sfAppendPageToModel(liveModel, pageModel, hints) {
   return { appendedCount: pageCount, startMeasureIndex: liveCount, addedParts };
 }
 
+// ---------- Measure Clef Change Inspection & Removal
+function _sfClefLabel(sign, line, octaveChange) {
+  const s = String(sign || '').trim();
+  const sl = s.toLowerCase();
+  const l = Number(line);
+  const oct = Number(octaveChange) || 0;
+  if (sl === 'f') return 'Bass clef';
+  if (sl === 'g') return oct === -1 ? 'Tenor 8vb clef' : 'Treble clef';
+  if (sl === 'c') return l === 4 ? 'Tenor clef' : 'Alto clef';
+  if (sl === 'percussion') return 'Percussion clef';
+  return `${s || 'Unknown'} clef`;
+}
+
+function _sfParseClefBlock(blockXml) {
+  const numMatch = blockXml.match(/<clef\b[^>]*\bnumber=["'](\d+)["']/i);
+  const number = numMatch ? (parseInt(numMatch[1], 10) || 1) : 1;
+  const signMatch = blockXml.match(/<sign[^>]*>([^<]*)<\/sign>/i);
+  const sign = signMatch ? signMatch[1].trim() : 'G';
+  const lineMatch = blockXml.match(/<line[^>]*>([^<]*)<\/line>/i);
+  const lineRaw = lineMatch ? parseInt(lineMatch[1].trim(), 10) : NaN;
+  const line = isFinite(lineRaw) ? lineRaw : (sign === 'F' ? 4 : sign === 'C' ? 3 : 2);
+  const octMatch = blockXml.match(/<clef-octave-change[^>]*>([^<]*)<\/clef-octave-change>/i);
+  const octaveChange = octMatch ? (parseInt(octMatch[1].trim(), 10) || 0) : 0;
+  return { number, sign, line, octaveChange };
+}
+
+function _sfClefsEqual(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return String(a.sign || '') === String(b.sign || '') &&
+    Number(a.line) === Number(b.line) &&
+    (Number(a.octaveChange) || 0) === (Number(b.octaveChange) || 0);
+}
+
+function _sfGetStaffClef(clefs, staff) {
+  if (!Array.isArray(clefs) || !clefs.length) return null;
+  const target = Number(staff) || 1;
+  const hit = clefs.find(c => (Number(c.number) || 1) === target);
+  if (hit) return hit;
+  return target === 1 ? clefs[0] : null;
+}
+
+function _sfSetStaffClef(measure, staff, clefObj) {
+  if (!measure || !clefObj) return;
+  const target = Number(staff) || 1;
+  const next = {
+    number: target,
+    sign: clefObj.sign,
+    line: clefObj.line,
+    octaveChange: Number(clefObj.octaveChange) || 0
+  };
+  if (!Array.isArray(measure.clefs)) {
+    measure.clefs = [next];
+    return;
+  }
+  const idx = measure.clefs.findIndex(c => (Number(c.number) || 1) === target);
+  if (idx >= 0) measure.clefs[idx] = next;
+  else measure.clefs.push(next);
+}
+
+function sfGetMeasureClefChanges(model, measureIndex) {
+  const parts = (model && model.parts) || [];
+  const mi = Math.trunc(Number(measureIndex) || 0);
+  if (!parts.length || mi < 0) return [];
+  const out = [];
+  for (let pi = 0; pi < parts.length; pi++) {
+    const m = parts[pi] && parts[pi].measures && parts[pi].measures[mi];
+    if (!m) continue;
+    if (mi > 0 && m.hasClefAttr && Array.isArray(m.clefs)) {
+      for (const c of m.clefs) {
+        out.push({
+          partIndex: pi,
+          measureIndex: mi,
+          staff: c.number || 1,
+          kind: 'attr',
+          sign: c.sign,
+          line: c.line,
+          label: _sfClefLabel(c.sign, c.line, c.octaveChange)
+        });
+      }
+    }
+    const entries = m.entries || [];
+    for (const e of entries) {
+      if (e && e.kind === 'other' && typeof e.rawXml === 'string' && /<clef\b/i.test(e.rawXml)) {
+        const matches = e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || [];
+        for (const blk of matches) {
+          const c = _sfParseClefBlock(blk);
+          out.push({
+            partIndex: pi,
+            measureIndex: mi,
+            staff: c.number || 1,
+            kind: 'mid',
+            entryId: e.id,
+            sign: c.sign,
+            line: c.line,
+            label: _sfClefLabel(c.sign, c.line, c.octaveChange)
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function sfRemoveMeasureClef(model, opts) {
+  if (!model || !Array.isArray(model.parts) || !opts) return false;
+  const pi = Math.trunc(Number(opts.partIndex) || 0);
+  const mi = Math.trunc(Number(opts.measureIndex) || 0);
+  const staff = Number(opts.staff) || 1;
+  const kind = opts.kind;
+  const entryId = opts.entryId;
+
+  const part = model.parts[pi];
+  if (!part || !Array.isArray(part.measures)) return false;
+  const m = part.measures[mi];
+  if (!m) return false;
+
+  if (kind === 'mid') {
+    const entries = m.entries || [];
+    let eIdx = -1;
+    if (entryId) {
+      eIdx = entries.findIndex(e => e && e.id === entryId);
+    }
+    if (eIdx < 0) {
+      eIdx = entries.findIndex(e => {
+        if (!e || e.kind !== 'other' || typeof e.rawXml !== 'string' || !/<clef\b/i.test(e.rawXml)) return false;
+        const blocks = e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || [];
+        if (blocks.length === 1 && (part.staves || 1) <= 1) return true;
+        return blocks.some(blk => _sfParseClefBlock(blk).number === staff);
+      });
+    }
+    if (eIdx < 0) return false;
+
+    const entry = entries[eIdx];
+    const origXml = String(entry.rawXml || '');
+    const allBlocks = origXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || [];
+    if (!allBlocks.length) return false;
+
+    const singleStaff = (part.staves || 1) <= 1 && allBlocks.length === 1;
+    let removedClef = null;
+    const nextXml = origXml.replace(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi, (blk) => {
+      const parsed = _sfParseClefBlock(blk);
+      if (singleStaff || parsed.number === staff) {
+        if (!removedClef) removedClef = parsed;
+        return '';
+      }
+      return blk;
+    });
+    if (nextXml === origXml) return false;
+
+    entry.rawXml = nextXml;
+    const attrMatch = nextXml.match(/^\s*<attributes\b[^>]*>([\s\S]*?)<\/attributes>\s*$/i);
+    if ((attrMatch && !/<\s*[A-Za-z_]/.test(attrMatch[1])) || !nextXml.trim()) {
+      entries.splice(eIdx, 1);
+    }
+
+    // Update subsequent measures' inherited clefs if they were carrying the removed mid-measure clef
+    if (removedClef && mi > 0) {
+      const prevClef = _sfGetStaffClef(part.measures[mi - 1] && part.measures[mi - 1].clefs, staff) ||
+        _sfGetStaffClef(m.clefs, staff);
+      if (prevClef) {
+        for (let i = mi + 1; i < part.measures.length; i++) {
+          const nm = part.measures[i];
+          if (!nm) continue;
+          const curNmClef = _sfGetStaffClef(nm.clefs, staff);
+          if (nm.hasClefAttr && curNmClef && !_sfClefsEqual(curNmClef, removedClef)) break;
+          if (_sfClefsEqual(curNmClef, removedClef)) {
+            _sfSetStaffClef(nm, staff, prevClef);
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  if (kind === 'attr' && mi > 0) {
+    if (!m.hasClefAttr || !Array.isArray(m.clefs)) return false;
+    const prevMeasure = part.measures[mi - 1];
+    if (!prevMeasure || !Array.isArray(prevMeasure.clefs)) return false;
+
+    const prevClef = _sfGetStaffClef(prevMeasure.clefs, staff);
+    if (!prevClef) return false;
+
+    const oldClef = _sfGetStaffClef(m.clefs, staff);
+    if (!oldClef) return false;
+
+    const clefChanged = !_sfClefsEqual(oldClef, prevClef);
+    if (clefChanged) {
+      _sfSetStaffClef(m, staff, prevClef);
+      for (let i = mi + 1; i < part.measures.length; i++) {
+        const nm = part.measures[i];
+        if (!nm) continue;
+        const nmClef = _sfGetStaffClef(nm.clefs, staff);
+        if (nm.hasClefAttr && nmClef && !_sfClefsEqual(nmClef, oldClef)) break;
+        _sfSetStaffClef(nm, staff, prevClef);
+      }
+    }
+
+    const anyDiff = m.clefs.some(c => {
+      const pc = _sfGetStaffClef(prevMeasure.clefs, c.number || 1);
+      return !_sfClefsEqual(c, pc);
+    });
+    if (!anyDiff) {
+      m.hasClefAttr = false;
+      return true;
+    }
+    return clefChanged;
+  }
+
+  return false;
+}
+
 if (typeof window !== 'undefined') {
   window.sfAutoFixOverfullMeasureRests = sfAutoFixOverfullMeasureRests;
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
@@ -8424,6 +9457,11 @@ if (typeof window !== 'undefined') {
   window.sfSetPickupBar = sfSetPickupBar;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
   window.sfClearAllLyrics = sfClearAllLyrics;
+  window.sfInsertMeasure = sfInsertMeasure;
+  window.sfGetMeasureRoadmap = sfGetMeasureRoadmap;
+  window.sfSetMeasureEnding = sfSetMeasureEnding;
+  window.sfSetMeasureRoadmapMark = sfSetMeasureRoadmapMark;
+  window.sfClearMeasureRoadmap = sfClearMeasureRoadmap;
   window.sfDeleteMeasure = sfDeleteMeasure;
   window.sfMergeMeasures = sfMergeMeasures;
   window.sfDetectSplitMeasures = sfDetectSplitMeasures;
@@ -8434,4 +9472,13 @@ if (typeof window !== 'undefined') {
   window.sfSetPartPassRule = sfSetPartPassRule;
   window.sfGetPartPassRuleAt = sfGetPartPassRuleAt;
   window.sfUnrollPasses = sfUnrollPasses;
+  window.sfGetMeasureClefChanges = sfGetMeasureClefChanges;
+  window.sfRemoveMeasureClef = sfRemoveMeasureClef;
+  window.sfInsertBefore = sfInsertBefore;
+  window.sfGetAdjacentLyricNoteId = sfGetAdjacentLyricNoteId;
+  window.sfGetAdjacentMeasureLyricNoteId = sfGetAdjacentMeasureLyricNoteId;
+  window.sfGetNoteLyricInfo = sfGetNoteLyricInfo;
+  window.sfNormalizeVerseSyllabics = sfNormalizeVerseSyllabics;
+  window.sfSetLyricMelisma = sfSetLyricMelisma;
+  window.sfPasteLyricsFromNote = sfPasteLyricsFromNote;
 }

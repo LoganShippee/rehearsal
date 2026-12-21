@@ -404,6 +404,12 @@ async function spPianoReady(midis) {
     for (let k = 0; k < Math.min(d.length, buf.sampleRate * 0.3); k++) peak = Math.max(peak, Math.abs(d[k]));
     while (i < d.length && Math.abs(d[i]) < peak * 0.05) i++;
     buf.lead = Math.max(0, i / buf.sampleRate - 0.003);           // mp3s start with a little silence
+    const s0 = Math.max(0, Math.min(d.length, Math.floor((buf.lead + 0.35) * buf.sampleRate)));
+    const s1 = Math.max(s0, Math.min(d.length, Math.floor((buf.lead + 0.75) * buf.sampleRate)));
+    let sum = 0;
+    for (let k = s0; k < s1; k++) sum += d[k] * d[k];
+    const rms = s1 > s0 ? Math.sqrt(sum / (s1 - s0)) : 0.025;
+    buf.sustainGain = Math.min(0.12, Math.max(0.008, rms));
     SP_PIANO.buffers[n] = buf;
   }));
 }
@@ -416,6 +422,28 @@ function spPianoNote(dest, time, midi, dur, vel = 0.8) {
   g.gain.setValueAtTime(vel, time);
   g.gain.setTargetAtTime(0, time + Math.max(0.05, dur), 0.07);           // let go of the key
   src.connect(g).connect(dest); src.start(time, buf.lead || 0); src.stop(time + Math.max(0.05, dur) + 0.6);
+  // FluidR3 mp3s are only ~3.1s and decay quickly; blend a warm sustain layer on long notes
+  if (dur > 1.1) {
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    if (isFinite(f) && f > 0) {
+      const susLevel = vel * (buf.sustainGain || 0.025) * 1.35;
+      const lp = c.createBiquadFilter(), sg = c.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = Math.min(4800, f * 3.2); lp.Q.value = 0.5;
+      const fadeInStart = time + 0.45, fadeInEnd = Math.min(time + 1.35, time + dur);
+      sg.gain.setValueAtTime(0.0001, time);
+      sg.gain.setValueAtTime(0.0001, fadeInStart);
+      sg.gain.linearRampToValueAtTime(susLevel, fadeInEnd);
+      if (time + dur > fadeInEnd) sg.gain.setTargetAtTime(susLevel * 0.35, fadeInEnd, Math.max(2.2, dur * 0.85));
+      sg.gain.setTargetAtTime(0, time + dur, 0.07);
+      lp.connect(sg).connect(dest);
+      const stopAt = time + dur + 0.6;
+      for (const [mul, amp] of [[1, 0.75], [2, 0.20], [3, 0.05]]) {
+        const os = c.createOscillator(), og = c.createGain();
+        os.type = 'sine'; os.frequency.value = f * mul; og.gain.value = amp;
+        os.connect(og).connect(lp); os.start(time + 0.44); os.stop(stopAt);
+      }
+    }
+  }
 }
 function spClick(dest, time, accent) {
   if (!dest || !isFinite(time)) return;
