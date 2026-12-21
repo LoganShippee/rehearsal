@@ -9590,6 +9590,7 @@
       const input = pill?.querySelector('#sf-inline-in');
       const found = sfFindEntry(state.model, nextId);
       if (!pill || !input || !found) return false;
+      sfHideLyricShiftOffer(pill);
       const v = Math.max(1, Math.trunc(Number(nextVerse) || 1));
       const prevMi = state.inlineEditor?.measureIndex;
       const info = getLyricInfoSafe(found.entry, v);
@@ -9624,6 +9625,22 @@
         }
       }
       return true;
+    }
+
+    // After a correction, offer to slide the rest of the phrase if it now looks a note early or late.
+    function offerLyricShift(pill, noteId, verse, oldLyric) {
+      const plan = sfPlanLyricShift(state.model, noteId, oldLyric?.text || '', verse);
+      if (!plan) return;
+      sfShowLyricShiftOffer(pill, plan.count, () => {
+        const ed = state.inlineEditor;
+        const found = sfFindEntry(state.model, noteId);
+        if (ed?.kind !== 'lyric' || !found) return;
+        const working = sfCloneModel(state.model);
+        if (!sfApplyLyricShift(working, noteId, plan, oldLyric, verse)) return;
+        const renderPromise = commitModelChange('Shift lyrics', working, found.measureIndex, ed.targetId, false);
+        syncLyricPillInPlace(ed.targetId, verse, 'select');
+        renderPromise?.then?.(() => positionInlinePill());
+      });
     }
 
     function getInlineLyricSuggestion(input) {
@@ -9761,6 +9778,8 @@
             return;
           }
 
+          const oldLyric = (sfFindEntry(state.model, ed.targetId)?.entry.lyrics || [])
+            .find(l => String(l.number || '1') === String(ed.verse)) || null;
           const working = sfCloneModel(state.model);
           let res;
           if (o.melisma && typeof sfSetLyricMelisma === 'function') {
@@ -9832,6 +9851,7 @@
             return;
           }
           syncLyricPillInPlace(destId, nextVerse, o.caretMode || 'select');
+          if (!o.melisma && nextVerse === ed.verse) offerLyricShift(pill, ed.targetId, ed.verse, oldLyric);
           if (renderPromise && typeof renderPromise.then === 'function') {
             renderPromise.then(() => {
               if (state.inlineEditor?.kind === 'lyric') {

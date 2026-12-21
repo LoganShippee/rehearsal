@@ -1,0 +1,85 @@
+// Scan & Fix lyrics (web/scan-lyric-shift.js): correcting a word that belongs one note earlier offers
+// to slide the rest of the line, and the button does it in one step that Undo takes back. Uses the
+// made-up scan. Run from smoke.mjs.
+import assert from 'node:assert/strict';
+import { newPage, dismissModals } from './helpers.mjs';
+import { makeScan } from './scan-fixture.mjs';
+
+// Soprano, measures 1 and 2: the scan put every word one note late.
+const PRINTED = ['we', 'know', 'the', 'way', 'home', 'again', 'now'];
+const lateWords = xml => {
+  const [, before, soprano, rest] = xml.match(/^([\s\S]*?<part id="P1">)([\s\S]*?)(<\/part>[\s\S]*)$/);
+  const words = ['oh', ...PRINTED];
+  let i = 0;
+  const line = soprano.replace(/<lyric[\s\S]*?<\/lyric>/g, '').replace(/<\/note>/g, end => {
+    const word = words[i++];
+    return word ? `<lyric number="1"><syllabic>single</syllabic><text>${word}</text></lyric>${end}` : end;
+  });
+  return before + line + rest;
+};
+
+export async function runFlow15ScanLyricShift(browser, baseUrl) {
+  console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
+  const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
+  await page.goto(`${baseUrl}/index.html?demo=1`, { waitUntil: 'networkidle' });
+  await dismissModals(page);
+  const scan = makeScan();
+  scan.xml = lateWords(scan.xml);
+  await page.evaluate(async scan => {
+    await loadInOrder(SCAN_FIX_FILES);
+    Object.assign(window.SCAN_CLIENT, {
+      checkHealth: async () => ({ ok: true, available: true }),
+      isMemberSignInRequired: () => false,
+      matchLyrics: async () => ({ ok: false }),
+      originalUrl: () => '',
+      getJob: async () => ({ ok: true, status: 'done', jobId: 'made-up', mimeType: 'application/pdf', scanMode: 'full', rawMusicxml: scan.xml, partialPages: scan.partialPages }),
+      fetchOriginal: async () => new Response(new TextEncoder().encode(scan.pdf))
+    });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'made-up' }, () => { });
+  }, scan);
+  await page.locator('#sf-osmd svg [data-sf-lyric]').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.waitForTimeout(800);
+
+  const line = async () => (await page.locator('#sf-osmd [data-sf-lyric]').allTextContents()).map(t => t.trim()).slice(0, 8);
+  const lineBecomes = async (want, when) => {
+    let seen;
+    for (let tries = 0; tries < 20; tries++) {
+      seen = await line();
+      if (String(seen) === String(want)) return;
+      await page.waitForTimeout(200);
+    }
+    assert.deepEqual(seen, want, when);
+  };
+  const late = ['oh', ...PRINTED];
+  await lineBecomes(late, 'the scan starts one note late');
+
+  await page.locator('#sf-osmd [data-sf-lyric]').first().dblclick();
+  const input= page.locator('#sf-inline-in');
+  await input.fill('oh!');
+  await input.press('Space');
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('.sf-lyric-shift').count(), 0, 'respelling a word should not offer a shift');
+
+  await page.locator('#sf-osmd [data-sf-lyric]').first().dblclick();
+  await input.fill('we');
+  await input.press('Space');
+  const offer = page.locator('.sf-lyric-shift');
+  await offer.waitFor({ timeout: 5000 });
+  if (process.env.SCAN_SHOT) await page.screenshot({ path: process.env.SCAN_SHOT });
+  assert.match(await offer.innerText(), /^Shift the next 6 words to match\?$/);
+  assert.equal(await input.evaluate(el => el === document.activeElement), true, 'the offer should not take the cursor');
+  await offer.click();
+  await page.waitForTimeout(600);
+  assert.equal(await input.inputValue(), 'know', 'the lyric box should show the shifted word');
+  assert.equal(await offer.count(), 0, 'the offer goes away once used');
+  await input.press('Escape');
+  // The alto's only word comes next once the soprano has one fewer.
+  await lineBecomes([...PRINTED, 'la'], 'every word moves one note earlier');
+  await page.locator('#sf-undo').click();
+  await lineBecomes(['we', ...PRINTED], 'one Undo takes the whole shift back');
+
+  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
+  await ctx.close();
+  console.log('  PASS Flow 15');
+}

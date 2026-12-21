@@ -732,5 +732,58 @@ for (const fn of [
   }
 }
 
+// Sliding a line of lyrics that sits a note early or late.
+{
+  load('web/scan-lyric-shift.js');
+  const line = words => sfParseMusicXml(`<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>${words.length}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${words.map(w => w === 'REST'
+    ? '<note><rest/><duration>4</duration><voice>1</voice><type>quarter</type></note>'
+    : `<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>${w ? `<lyric number="1"><syllabic>${w.endsWith('-') ? 'begin' : 'single'}</syllabic><text>${w.replace('-', '')}</text></lyric>` : ''}</note>`).join('')}</measure></part></score-partwise>`);
+  const notesOf = m => m.parts[0].measures[0].entries.filter(e => e.kind === 'note' && !e.isRest);
+  const read = m => notesOf(m).map(e => sfGetNoteLyric(e, 1)).join(' ');
+  const fix = (words, at, typed) => {
+    const m = line(words);
+    const e = notesOf(m)[at];
+    const old = e.lyrics && e.lyrics[0] ? { ...e.lyrics[0] } : null;
+    sfSetNoteLyric(m, e.id, typed, { verse: 1 });
+    const plan = sfPlanLyricShift(m, e.id, old ? old.text : '', 1);
+    if (plan) sfApplyLyricShift(m, e.id, plan, old, 1);
+    return { plan, text: read(m) };
+  };
+  let r = fix(['', 'I', 'will', 'share', 'your'], 0, 'I');
+  check('Words one note late move back', r.text === 'I will share your ', JSON.stringify(r));
+  check('The offer counts the words that follow', r.plan && r.plan.count === 3, JSON.stringify(r));
+  r = fix(['oh', '', 'I', 'con-', 'trol', 'REST', 'load'], 0, 'I');
+  check('Words two notes late move back, and a rest ends the phrase', r.text === 'I con- trol   load', JSON.stringify(r));
+  r = fix(['will', 'share', 'your', '', 'load'], 0, 'I');
+  check('Words one note early move on into the empty note', r.text === 'I will share your load', JSON.stringify(r));
+  check('A spelling fix offers nothing', fix(['wiil', 'share', 'your', ''], 0, 'will').plan === null);
+  check('No room to move offers nothing', fix(['will', 'share', 'your'], 0, 'I').plan === null);
+  check('A lone repeated word offers nothing', fix(['', 'right', '', 'oh'], 0, 'right').plan === null);
+  check('An unrelated word on an empty note offers nothing', fix(['', 'share', 'your'], 0, 'I').plan === null);
+}
+
+// Beams follow the notes when a length changes, a note is added or one is removed.
+{
+  const beamXml = specs => `<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Alto</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${specs.map(([type, dur, beams]) => `<note><pitch><step>A</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${(beams || []).map((b, i) => `<beam number="${i + 1}">${b}</beam>`).join('')}</note>`).join('')}</measure></part></score-partwise>`;
+  const beamsOf = m => m.parts[0].measures[0].entries.filter(e => e.kind === 'note').map(e =>
+    [...String(e.extraXml || '').matchAll(/<beam[^>]*>([^<]*)<\/beam>/g)].map(x => x[1]).join('+') || '-').join(' ');
+  // Two eighths and two eighths; the third becomes two 16ths' worth shorter.
+  const pairs = [['eighth', 2, ['begin']], ['eighth', 2, ['end']], ['eighth', 2, ['begin']], ['eighth', 2, ['end']], ['half', 8]];
+  let m = sfParseMusicXml(beamXml(pairs));
+  const ids = m.parts[0].measures[0].entries.filter(e => e.kind === 'note').map(e => e.id);
+  sfEditDuration(m, ids[3], 'quarter', false);
+  check('A note made too long for a beam frees its old partner', beamsOf(m) === 'begin end - - -', beamsOf(m));
+  m = sfParseMusicXml(beamXml(pairs));
+  sfDeleteOrMakeRest(m, m.parts[0].measures[0].entries.filter(e => e.kind === 'note')[1].id, 'rest');
+  check('Removing a note leaves no half beam, and other beams stay', beamsOf(m) === '- begin end -', beamsOf(m));
+  m = sfParseMusicXml(beamXml([['eighth', 2, ['begin']], ['16th', 1, ['continue', 'begin']], ['eighth', 2, ['end']], ['half', 8]]));
+  sfEditDuration(m, m.parts[0].measures[0].entries.filter(e => e.kind === 'note')[2].id, '16th', false);
+  check('Shortening a note regroups its beat', beamsOf(m) === 'begin continue+begin end+end -', beamsOf(m));
+  // Four eighths under one printed beam in another beat stay together.
+  m = sfParseMusicXml(beamXml([['eighth', 2, ['begin']], ['eighth', 2, ['continue']], ['eighth', 2, ['continue']], ['eighth', 2, ['end']], ['eighth', 2], ['eighth', 2], ['quarter', 4]]));
+  sfEditDuration(m, m.parts[0].measures[0].entries.filter(e => e.kind === 'note')[5].id, '16th', false);
+  check('Beams away from the edit keep their printed grouping', beamsOf(m).startsWith('begin continue continue end begin end+backward hook'), beamsOf(m));
+}
+
 print(`scan-lyrics-test: ${passed} passed, ${failed} failed`);
 if (failed > 0) throw new Error(`${failed} scan-lyrics-test check(s) failed`);

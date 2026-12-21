@@ -1823,6 +1823,80 @@ function sfStripBeams(extraXml) {
   return extraXml.replace(/<beam\b[^>]*>[\s\S]*?<\/beam>/g, '').replace(/<beam\b[^>]*\/>/g, '');
 }
 
+const _SF_BEAM_LEVELS = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4 };
+
+function _sfBeamState(entry) {
+  const m = /<beam\b[^>]*\bnumber="1"[^>]*>\s*(begin|continue|end)\s*<\/beam>/i.exec(String((entry && entry.extraXml) || ''));
+  return m ? m[1].toLowerCase() : null;
+}
+
+// Beam tags for each note of one group, including the short stubs a lone 16th gets.
+function _sfBeamTags(levels) {
+  return levels.map((level, i) => {
+    let xml = '';
+    for (let n = 1; n <= level; n++) {
+      const left = i > 0 && levels[i - 1] >= n;
+      const right = i < levels.length - 1 && levels[i + 1] >= n;
+      const state = left && right ? 'continue' : right ? 'begin' : left ? 'end' : (i > 0 ? 'backward hook' : 'forward hook');
+      xml += `<beam number="${n}">${state}</beam>`;
+    }
+    return xml;
+  });
+}
+
+// A changed, added or removed note leaves its old neighbors holding half a beam, which draws
+// a beam across notes that also have flags. Redo the beams for the beats it touches, one group
+// per beat, and leave the rest of the bar as printed.
+function sfRebeamAround(measure, entry) {
+  if (!measure || !entry) return;
+  const voice = String(entry.voice || '1');
+  const staff = entry.staff || 1;
+  const leads = measure.entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && !e.isChord && !e.isGrace &&
+    !e.isCue && String(e.voice || '1') === voice && (e.staff || 1) === staff);
+  const at = leads.findIndex(e => e === entry || (entry.isChord && Math.abs((e.onsetQ || 0) - (entry.onsetQ || 0)) < 1e-6));
+  if (at < 0) return;
+  const beats = (measure.time && measure.time.beats) || 4;
+  const beatType = (measure.time && measure.time.beatType) || 4;
+  const beatQ = beatType >= 8 && beats % 3 === 0 ? 12 / beatType : 1;
+  const beatOf = e => Math.floor((e.onsetQ || 0) / beatQ + 1e-6);
+
+  let from = at;
+  let to = at;
+  for (let grew = true; grew;) {
+    grew = false;
+    const before = leads[from - 1];
+    const after = leads[to + 1];
+    if (before && (beatOf(before) === beatOf(leads[from]) || ['begin', 'continue'].includes(_sfBeamState(before)))) {
+      from--;
+      grew = true;
+    }
+    if (after && (beatOf(after) === beatOf(leads[to]) || ['continue', 'end'].includes(_sfBeamState(after)))) {
+      to++;
+      grew = true;
+    }
+  }
+
+  let group = [];
+  const flush = () => {
+    if (group.length > 1) {
+      const tags = _sfBeamTags(group.map(e => _SF_BEAM_LEVELS[e.type]));
+      group.forEach((e, i) => {
+        const xml = e.extraXml || '';
+        const pos = xml.search(/<(?:notations|lyric)\b/i);
+        e.extraXml = pos >= 0 ? xml.slice(0, pos) + tags[i] + xml.slice(pos) : xml + tags[i];
+      });
+    }
+    group = [];
+  };
+  for (const e of leads.slice(from, to + 1)) {
+    for (const g of sfCollectChordGroup(measure, measure.entries.indexOf(e))) g.extraXml = sfStripBeams(g.extraXml);
+    const beamable = e.kind === 'note' && !e.isRest && _SF_BEAM_LEVELS[e.type];
+    if (group.length && (!beamable || beatOf(group[0]) !== beatOf(e))) flush();
+    if (beamable) group.push(e);
+  }
+  flush();
+}
+
 function sfStripRestIncompatibleXml(extraXml) {
   if (!extraXml) return '';
   return sfStripBeams(extraXml)
@@ -2284,6 +2358,7 @@ function sfEditDuration(model, noteId, baseType, dotted) {
   }
 
   sfRecalcMeasureOnsets(measure);
+  if (changed) sfRebeamAround(measure, entry);
   return { ok: true, changed, entry };
 }
 
@@ -2370,9 +2445,11 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
     entry.lyrics = [];
     entry.extraXml = sfStripRestIncompatibleXml(entry.extraXml);
     sfRecalcMeasureOnsets(measure);
+    sfRebeamAround(measure, entry);
     return { ok: true, changed: true, entry };
   }
 
+  const loneNote = !entry.isGrace && !entry.isChord && sfCollectChordGroup(measure, entryIndex).length === 1;
   const leaveGap = action === 'gap' && !entry.isGrace && entry.durationDivs > 0 &&
     sfCollectChordGroup(measure, entryIndex).length === 1;
   // Delete note/rest; if deleting base note of a chord, promote the next chord tone
@@ -2401,6 +2478,12 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
     measure.entries.splice(entryIndex, 1);
   }
   sfRecalcMeasureOnsets(measure);
+  if (loneNote) {
+    const sameVoice = e => e.kind === 'note' && !e.isGrace && !e.isChord &&
+      (e.voice || '1') === (entry.voice || '1') && (e.staff || 1) === (entry.staff || 1);
+    sfRebeamAround(measure, measure.entries.slice(0, entryIndex).reverse().find(sameVoice));
+    sfRebeamAround(measure, measure.entries.slice(entryIndex).find(sameVoice));
+  }
   return { ok: true, changed: true, entry: null };
 }
 
@@ -5527,6 +5610,7 @@ function sfPlaceNoteAt(model, opts) {
     measure.entries.splice(targetIdx, 1, placed, ...extras);
     sfReindexModelParts(model);
     sfRecalcMeasureOnsets(measure);
+    sfRebeamAround(measure, placed);
     return { ok: true, changed: true, entry: placed };
   }
 
@@ -5572,6 +5656,7 @@ function sfPlaceNoteAt(model, opts) {
     }
     sfReindexModelParts(model);
     sfRecalcMeasureOnsets(measure);
+    sfRebeamAround(measure, rEntry);
     return { ok: true, changed: true, entry: rEntry };
   }
 
@@ -5606,6 +5691,7 @@ function sfPlaceNoteAt(model, opts) {
     }
     sfReindexModelParts(model);
     sfRecalcMeasureOnsets(measure);
+    sfRebeamAround(measure, targetEntry);
     return { ok: true, changed: true, entry: targetEntry };
   }
 
@@ -5645,6 +5731,7 @@ function sfPlaceNoteAt(model, opts) {
   }
   sfReindexModelParts(model);
   sfRecalcMeasureOnsets(measure);
+  sfRebeamAround(measure, appended);
   return { ok: true, changed: true, entry: appended };
 }
 

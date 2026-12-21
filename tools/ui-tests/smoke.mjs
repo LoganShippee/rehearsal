@@ -10,6 +10,7 @@ import { runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow13TurnInRemin
 import { runFlow11Resources } from './flows-resources.mjs';
 import { runFlow12ClassSetup } from './flows-setup.mjs';
 import { runFlow14ScanReview } from './flows-scan.mjs';
+import { runFlow15ScanLyricShift } from './flows-scan-lyrics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -428,6 +429,7 @@ try {
   await runFlow12ClassSetup(browser, url);
   await runFlow13TurnInReminder(browser, url);
   await runFlow14ScanReview(browser, url);
+  await runFlow15ScanLyricShift(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
