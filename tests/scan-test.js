@@ -73,6 +73,9 @@ const requiredGlobals = [
   'sfNormalizeMusicalMarkings', 'sfClearPartMeasure', 'sfToggleSpoken',
   'sfPartNameAliasMatch', 'sfMergeParts', 'sfMergeSplitParts',
   'sfCopyMeasures', 'sfPasteMeasures',
+  'sfCopyStaves', 'sfPasteStaves',
+  'sfGetNextEntryAfterDelete',
+  'sfGetMeasureGaps', 'sfFillGapWithRests', 'sfRemoveGap',
   'sfStaffStepToPitch', 'sfPlaceNoteAt', 'sfStackChordNote',
   'sfCleanOcrLyrics', 'sfAlignPartSignatures', 'sfSuggestRhythmFixes', 'sfApplyRhythmFix',
   'sfFilterScoreByMode', 'sfGetHeaderTexts', 'sfRemoveHeaderText', 'sfClearHeaderCredits',
@@ -5321,6 +5324,232 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('sfRemoveMeasureClef strips only <clef> when <attributes> has other children',
     sfRemoveMeasureClef(midModel, { partIndex: 0, measureIndex: 1, staff: 1, kind: 'mid' }) === true &&
     midModel.parts[0].measures[1].entries.some(e => e.id === 'mid_clef_2' && e.rawXml.includes('<divisions>4</divisions>') && !e.rawXml.includes('<clef')));
+}
+
+// =========================================================================
+// 29. Chord notehead tap map, multi-staff copy/paste, delete-next, & visible gaps
+// =========================================================================
+{
+  // 29a. Chord noteheads get distinct data-sf-note attributes instead of overwriting parent
+  const chordXml = makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><rest/><duration>12</duration><voice>1</voice><type>half</type><dot/></note>'
+  ]);
+  const chModel = sfParseMusicXml(chordXml);
+  const chNotes = chModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const makeMockEl = () => ({
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    querySelectorAll() { return []; }
+  });
+  const sharedParent = makeMockEl();
+  const nhEls = [makeMockEl(), makeMockEl(), makeMockEl()];
+  const mockGns = chNotes.map((n, idx) => ({
+    vfnoteIndex: idx,
+    sourceNote: {
+      isRest: () => false,
+      halfTone: n.midi - 12,
+      Pitch: { FundamentalNote: ['C','C','D','D','E','F','F','G','G','A','A','B'][n.midi % 12], Accidental: { RealValue: 0 }, Octave: n.octave - 3 },
+      Length: { RealValue: 0.25 }
+    },
+    getSVGGElement: () => sharedParent,
+    getNoteheadSVGs: () => nhEls
+  }));
+  const tapRes = sfBuildTapMap(chModel, [[{
+    staffIndex: 1,
+    staffEntries: [{ onsetQ: 0, graphicalVoiceEntries: [{ voiceId: '1', notes: mockGns }] }]
+  }]], [], null);
+  check('sfBuildTapMap tags each chord notehead separately and leaves parent untagged',
+    nhEls[0].getAttribute('data-sf-note') === chNotes[0].id &&
+    nhEls[1].getAttribute('data-sf-note') === chNotes[1].id &&
+    nhEls[2].getAttribute('data-sf-note') === chNotes[2].id &&
+    nhEls[0].getAttribute('data-sf-chord') === '1' &&
+    sharedParent.getAttribute('data-sf-note') === null &&
+    tapRes.byNoteId.get(chNotes[0].id).svgEl === nhEls[0] &&
+    tapRes.byNoteId.get(chNotes[2].id).svgEl === nhEls[2]);
+
+  // 29b. Multi-staff copy/paste & intra-staff multi-voice backup preservation
+  const msXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Choir</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><rest measure="yes"/><duration>16</duration><voice>1</voice></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>2</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><rest measure="yes"/><duration>16</duration><voice>1</voice><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <note><rest measure="yes"/><duration>16</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const msModel = sfParseMusicXml(msXml);
+  const grandClip = sfCopyStaves(msModel, [{ partIndex: 1, staff: 1 }, { partIndex: 1, staff: 2 }], 0, 0, 'all');
+  // Paste both Piano hands when only Bass (staff 2) is clicked -> RH->RH (with both voices!), LH->LH
+  const grandPaste = sfPasteStaves(msModel, grandClip, [{ partIndex: 1, staff: 2 }], 1);
+  const p2m2 = msModel.parts[1].measures[1].entries;
+  const rhV1 = p2m2.filter(e => e.kind === 'note' && e.staff === 1 && e.voice === '1');
+  const rhV2 = p2m2.filter(e => e.kind === 'note' && e.staff === 1 && e.voice === '2');
+  const lhV5 = p2m2.filter(e => e.kind === 'note' && e.staff === 2);
+  check('sfCopyStaves/sfPasteStaves aligns grand-staff hands when 1 staff clicked and keeps intra-staff voice backup',
+    grandPaste.ok && grandClip.isMultiStaff && grandClip.startMeasureIndex === 0 &&
+    rhV1.length === 2 && approx(rhV1[0].onsetQ, 0) &&
+    rhV2.length === 1 && approx(rhV2[0].onsetQ, 0) &&
+    lhV5.length === 1 && lhV5[0].step === 'C' && lhV5[0].octave === 3 && approx(lhV5[0].onsetQ, 0));
+
+  // Clear only Piano Bass in M1 -> Treble keeps BOTH voices aligned at onsetQ 0
+  sfClearPartMeasure(msModel, 1, 0, 2);
+  const p2m1 = msModel.parts[1].measures[0].entries;
+  check('sfClearPartMeasure keeps intra-staff voice backups on untouched multi-voice staff',
+    p2m1.some(e => e.kind === 'note' && e.staff === 1 && e.voice === '1' && approx(e.onsetQ, 0)) &&
+    p2m1.some(e => e.kind === 'note' && e.staff === 1 && e.voice === '2' && approx(e.onsetQ, 0)) &&
+    p2m1.some(e => e.kind === 'rest' && e.staff === 2));
+
+  // Multi-part copy/paste (Choir + Piano RH)
+  const multiPartModel = sfParseMusicXml(msXml);
+  const mpClip = sfCopyStaves(multiPartModel, [{ partIndex: 0, staff: 1 }, { partIndex: 1, staff: 1 }], 0, 0, 'all');
+  const mpPaste = sfPasteStaves(multiPartModel, mpClip, [{ partIndex: 0, staff: 1 }], 1);
+  check('sfCopyStaves/sfPasteStaves copies Choir + Piano RH across parts preserving alignment',
+    mpPaste.ok && mpPaste.staffCount === 2 &&
+    multiPartModel.parts[0].measures[1].entries.some(e => e.kind === 'note' && e.step === 'G' && e.octave === 4) &&
+    multiPartModel.parts[1].measures[1].entries.some(e => e.kind === 'note' && e.staff === 1 && e.voice === '1' && e.step === 'E') &&
+    multiPartModel.parts[1].measures[1].entries.some(e => e.kind === 'note' && e.staff === 1 && e.voice === '2' && e.step === 'C' && approx(e.onsetQ, 0)));
+
+  // Multi-staff rhythm-only paste onto Choir + Piano RH
+  const mpRhyModel = sfParseMusicXml(msXml);
+  const mpRhyClip = sfCopyStaves(mpRhyModel, [{ partIndex: 0, staff: 1 }, { partIndex: 1, staff: 1 }], 0, 0, 'rhythm');
+  const mpRhyPaste = sfPasteStaves(mpRhyModel, mpRhyClip, [{ partIndex: 0, staff: 1 }, { partIndex: 1, staff: 1 }], 1);
+  check('sfPasteStaves supports multi-staff rhythm-only paste',
+    mpRhyPaste.ok && mpRhyPaste.staffCount === 2 &&
+    mpRhyModel.parts[1].measures[1].entries.filter(e => e.kind === 'note' && e.staff === 1 && e.voice === '1').length === 2);
+
+  // 29c. sfGetNextEntryAfterDelete advances right in same staff/voice across barlines and ignores other staff
+  const navXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const navModel = sfParseMusicXml(navXml);
+  const s1n1 = navModel.parts[0].measures[0].entries.find(e => e.step === 'C' && e.staff === 1);
+  const s1n2 = navModel.parts[0].measures[0].entries.find(e => e.step === 'D' && e.staff === 1);
+  const s1m2 = navModel.parts[0].measures[1].entries.find(e => e.step === 'E' && e.staff === 1);
+  check('sfGetNextEntryAfterDelete moves right on same staff/voice, crosses barlines, and ignores other staff',
+    sfGetNextEntryAfterDelete(navModel, s1n1.id).nextId === s1n2.id &&
+    sfGetNextEntryAfterDelete(navModel, s1n2.id).nextId === s1m2.id &&
+    sfGetNextEntryAfterDelete(navModel, s1m2.id).nextId === null &&
+    sfGetNextEntryAfterDelete(navModel, s1m2.id).prevId === s1n2.id);
+
+  // 29d. Hidden gaps, detailed flag explanations, fill/remove, and sfPlaceNoteAt on a gap
+  const gapModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>'
+  ]));
+  const gapTarget = gapModel.parts[0].measures[0].entries.find(e => e.step === 'D');
+  sfRemoveEntry(gapModel, gapTarget.id, { editMode: 'repair' });
+  const gaps = sfGetMeasureGaps(gapModel, 0);
+  const gapFlags = sfAnalyzeFlags(gapModel).measures[0].findings.filter(f => f.rule === 'duration_mismatch');
+  check('sfGetMeasureGaps exposes Freeform Repair gap and sfAnalyzeFlags explains beat and length',
+    gaps.length === 1 && !gaps[0].isPolyOffset && gaps[0].isExplicitGap &&
+    approx(gaps[0].beatNumber, 2) && approx(gaps[0].durationBeats, 1) &&
+    gapFlags.length === 1 && gapFlags[0].hiddenCause === 'forward_gap' &&
+    gapFlags[0].message.includes('hidden 1-beat gap at beat 2'));
+
+  // Voiceless <forward> overflow inside a 4/4 measure (injected post-parse so sfStripOverflowForwards doesn't strip it)
+  const ovFwModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>'
+  ]));
+  ovFwModel.parts[0].measures[0].entries.push({
+    id: 'p0_m0_fw', kind: 'forward', partIndex: 0, measureIndex: 0,
+    durationDivs: 4, durationQ: 1, voice: null, staff: null, onsetQ: 4, extraXml: ''
+  });
+  sfRecalcMeasureOnsets(ovFwModel.parts[0].measures[0]);
+  const ovFwGaps = sfGetMeasureGaps(ovFwModel, 0);
+  const ovFwFlags = sfAnalyzeFlags(ovFwModel).measures[0].findings.filter(f => f.rule === 'duration_mismatch');
+  check('voiceless overflow <forward> is exposed and flagged with exact hidden cause',
+    ovFwGaps.length === 1 && ovFwGaps[0].isVoiceless && !ovFwGaps[0].isPolyOffset &&
+    ovFwFlags.length === 1 && ovFwFlags[0].hiddenCause === 'forward_gap' &&
+    ovFwFlags[0].message.includes('5 beats instead of 4'));
+
+  // Written type vs duration glitch
+  const glitchModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type></note>' +
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/></note>'
+  ]));
+  const glitchFlags = sfAnalyzeFlags(glitchModel).measures[0].findings.filter(f => f.rule === 'duration_mismatch');
+  check('written-type vs duration mismatch names the glitch note and beat',
+    glitchFlags.length === 1 && glitchFlags[0].hiddenCause === 'duration_glitch' &&
+    glitchFlags[0].message.includes('looks like a quarter but counts as 1.5 beats'));
+
+  // Legitimate secondary-voice leading <forward> stays unflagged and marked isPolyOffset
+  const polyLeadModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>' +
+    '<backup><duration>16</duration></backup>' +
+    '<forward><duration>8</duration><voice>2</voice><staff>1</staff></forward>' +
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>'
+  ], { partName: 'Piano' }));
+  const polyLeadGaps = sfGetMeasureGaps(polyLeadModel, 0);
+  check('legitimate leading polyphonic <forward> stays marked isPolyOffset and unflagged',
+    polyLeadGaps.length === 1 && polyLeadGaps[0].isPolyOffset &&
+    !sfAnalyzeFlags(polyLeadModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
+
+  // Fill gap with rest, Remove gap, and Place note in gap (entry vs repair)
+  const fillModel = sfCloneModel(gapModel);
+  const fillRes = sfFillGapWithRests(fillModel, gaps[0].id);
+  check('sfFillGapWithRests fills gap and clears duration_mismatch',
+    fillRes.ok && fillRes.entry && fillRes.entry.isRest &&
+    !sfAnalyzeFlags(fillModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
+
+  const remModel = sfCloneModel(gapModel);
+  const remRes = sfRemoveGap(remModel, gaps[0].id);
+  check('sfRemoveGap deletes the <forward> entry',
+    remRes.ok && sfGetMeasureGaps(remModel, 0).length === 0);
+
+  const placeGapModel = sfCloneModel(gapModel);
+  const placeGapRes = sfPlaceNoteAt(placeGapModel, {
+    partIndex: 0, measureIndex: 0, staff: 1, voice: '1',
+    targetEntryId: gaps[0].id, editMode: 'repair',
+    step: 'F', octave: 4, alter: 0, type: 'eighth', dots: 0
+  });
+  const remGapsAfterHalf = sfGetMeasureGaps(placeGapModel, 0);
+  check('sfPlaceNoteAt inside a Freeform Repair gap keeps the leftover time as a smaller gap',
+    placeGapRes.ok && placeGapRes.entry.step === 'F' &&
+    remGapsAfterHalf.length === 1 && approx(remGapsAfterHalf[0].durationBeats, 0.5));
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

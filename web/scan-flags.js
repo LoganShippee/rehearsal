@@ -830,33 +830,84 @@ function sfAnalyzeFlags(model, opts) {
       const fifths = (m.key && m.key.fifths) || 0;
 
       // ----- Rule 1: duration_mismatch
+      const typeQ = typeof SF_TYPE_TO_Q !== 'undefined' ? SF_TYPE_TO_Q : {
+        whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625
+      };
       const voices = {};
+      const ensureRule1Voice = (vid, st) => {
+        const key = String(vid || '1');
+        const v = voices[key] || (voices[key] = {
+          staff: st || 1, sumQ: 0, maxEndQ: 0, hasForward: false, items: [], forwards: [], durGlitches: []
+        });
+        if (st) v.staff = st;
+        return v;
+      };
+      const streams = [];
+      let curStream = null;
       for (const e of entries) {
-        if (e.kind === 'forward' && e.voice) {
-          const v = (voices[e.voice] || (voices[e.voice] = { staff: e.staff || 1, sumQ: 0, maxEndQ: 0, hasForward: false, items: [] }));
-          if (e.staff) v.staff = e.staff;
-          v.hasForward = true;
-          v.maxEndQ = Math.max(v.maxEndQ, (e.onsetQ || 0) + (e.durationQ || 0));
+        if (e.isAttributesSlot || (e.kind === 'other' && (e.tag === 'barline' || e.tag === 'sound' || e.tag === 'print' || (e.tag === 'direction' && e.tempoBpm > 0)))) continue;
+        if (e.kind === 'backup') {
+          curStream = { entries: [], staff: null, voice: null };
+          streams.push(curStream);
           continue;
         }
-        if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
-        const vid = e.voice || '1';
-        const v = (voices[vid] || (voices[vid] = { staff: e.staff || 1, sumQ: 0, maxEndQ: 0, hasForward: false, items: [] }));
-        if (e.staff) v.staff = e.staff;
-        v.sumQ += (e.durationQ || 0);
-        v.maxEndQ = Math.max(v.maxEndQ, (e.onsetQ || 0) + (e.durationQ || 0));
-        v.items.push(e);
+        if (!curStream) {
+          curStream = { entries: [], staff: null, voice: null };
+          streams.push(curStream);
+        }
+        curStream.entries.push(e);
+        if (curStream.staff == null && (e.kind === 'note' || e.kind === 'rest' || (e.kind === 'forward' && e.staff))) {
+          curStream.staff = e.staff || 1;
+        }
+        if (curStream.voice == null && (e.kind === 'note' || e.kind === 'rest' || (e.kind === 'forward' && e.voice)) && e.voice) {
+          curStream.voice = String(e.voice);
+        }
+      }
+      for (const s of streams) {
+        const sStaff = s.staff || 1;
+        const sVoice = s.voice || (sStaff === 2 ? '5' : '1');
+        for (const e of s.entries) {
+          if (e.kind === 'forward') {
+            if (!((e.durationQ || 0) > 0 || (e.durationDivs || 0) > 0)) continue;
+            const st = e.staff || sStaff;
+            const vid = e.voice ? String(e.voice) : sVoice;
+            const v = ensureRule1Voice(vid, st);
+            v.hasForward = true;
+            const onsetQ = Number(e.onsetQ) || 0;
+            const durQ = Number(e.durationQ) || 0;
+            v.maxEndQ = Math.max(v.maxEndQ, onsetQ + durQ);
+            v.forwards.push({ id: e.id, onsetQ, durationQ: durQ, isExplicitGap: !!e.isGap });
+            continue;
+          }
+          if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+          const st = e.staff || sStaff;
+          const vid = String(e.voice || sVoice);
+          const v = ensureRule1Voice(vid, st);
+          const onsetQ = Number(e.onsetQ) || 0;
+          const durQ = Number(e.durationQ) || 0;
+          v.sumQ += durQ;
+          v.maxEndQ = Math.max(v.maxEndQ, onsetQ + durQ);
+          v.items.push(e);
+          if (!e.measureRest && !e.timeModification && e.type && typeQ[e.type]) {
+            const dotFactor = e.dots === 2 ? 1.75 : (e.dots === 1 ? 1.5 : 1);
+            const writtenQ = typeQ[e.type] * dotFactor;
+            if (Math.abs(writtenQ - durQ) > 0.02) {
+              v.durGlitches.push({ id: e.id, kind: e.isRest ? 'rest' : 'note', type: e.type, onsetQ, durQ, writtenQ });
+            }
+          }
+        }
       }
 
       const staffComplete = new Set();
+      const voicesPerStaff = {};
       for (const vid of Object.keys(voices)) {
         const v = voices[vid];
         if (!v.items.length) continue;
+        voicesPerStaff[v.staff] = (voicesPerStaff[v.staff] || 0) + 1;
         const isWholeRestBar = v.items.length === 1 && v.items[0].isRest && (
           v.items[0].measureRest || (v.items[0].type === 'whole' && !v.items[0].dots)
         );
-        const actualQ = v.hasForward ? v.maxEndQ : v.sumQ;
-        if (isWholeRestBar || Math.abs(actualQ - expectedQ) <= 0.01) {
+        if (isWholeRestBar || (Math.abs(v.sumQ - expectedQ) <= 0.01 && Math.abs(v.maxEndQ - expectedQ) <= 0.01)) {
           staffComplete.add(v.staff || 1);
         }
       }
@@ -864,28 +915,61 @@ function sfAnalyzeFlags(model, opts) {
       for (const vid of Object.keys(voices)) {
         const v = voices[vid];
         if (!v.items.length) continue;
-        // Whole-measure rest convention (a single <rest measure="yes"/> or single whole rest fills any meter)
         const isWholeRestBar = v.items.length === 1 && v.items[0].isRest && (
           v.items[0].measureRest || (v.items[0].type === 'whole' && !v.items[0].dots)
         );
         if (isWholeRestBar) continue;
 
-        const actualQ = v.hasForward ? v.maxEndQ : v.sumQ;
-        const diff = actualQ - expectedQ;
-        const badPickup = isPickup && diff > 0.01;
-        const badNormal = !isPickup && (diff > 0.01 || (diff < -0.01 && !staffComplete.has(v.staff || 1)));
-        if (badPickup || badNormal) {
+        const overfill = v.maxEndQ > expectedQ + 0.01;
+        const hasExplicitGap = v.forwards.some(f => f.isExplicitGap);
+        const shortOrGap = (!isPickup || hasExplicitGap) && !staffComplete.has(v.staff || 1) &&
+          (v.sumQ < expectedQ - 0.01 || v.maxEndQ < expectedQ - 0.01);
+        if (overfill || shortOrGap) {
           if (isRuleEnabled('duration_mismatch')) {
+            const actualQ = overfill ? v.maxEndQ : v.sumQ;
             const actualBeats = actualQ * bt / 4;
             const lastItem = v.items[v.items.length - 1];
+            const showPart = parts.length > 1 || (part.staves || 1) > 1;
+            const staffLbl = showPart
+              ? ((part.staves || 1) > 1 && typeof sfStaffDisplayLabel === 'function'
+                  ? `${part.name || 'Part ' + (pi + 1)} (${sfStaffDisplayLabel(part, v.staff)})`
+                  : (part.name || 'Part ' + (pi + 1)))
+              : '';
+            const showVoice = (voicesPerStaff[v.staff] || 0) > 1 || v.forwards.length > 0 || v.durGlitches.length > 0;
+            const scope = [staffLbl, showVoice ? `Voice ${vid}` : ''].filter(Boolean).join(', ');
+            let message;
+            let hiddenCause = null;
+            let noteId = lastItem ? lastItem.id : null;
+            if (v.forwards.length > 0) {
+              hiddenCause = 'forward_gap';
+              const g = v.forwards[0];
+              const gBeats = sfFormatBeats(g.durationQ * bt / 4);
+              const gAt = sfFormatBeats(g.onsetQ * bt / 4 + 1);
+              const gWord = v.forwards.length > 1 ? `${v.forwards.length} hidden gaps (first: ${gBeats}-beat at beat ${gAt})` : `a hidden ${gBeats}-beat gap at beat ${gAt}`;
+              message = overfill
+                ? `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats} (includes ${gWord}).`
+                : `${scope ? scope + ' ' : `Measure ${m.number} `}has ${gWord} (${sfFormatBeats(actualBeats)} of ${beats} beats filled).`;
+            } else if (v.durGlitches.length > 0) {
+              hiddenCause = 'duration_glitch';
+              const gl = v.durGlitches[0];
+              const glAt = sfFormatBeats(gl.onsetQ * bt / 4 + 1);
+              const glBeats = sfFormatBeats(gl.durQ * bt / 4);
+              noteId = gl.id;
+              message = `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats} — ${gl.kind} at beat ${glAt} looks like a ${gl.type} but counts as ${glBeats} beat${glBeats === '1' ? '' : 's'}.`;
+            } else {
+              message = `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats}.`;
+            }
             addFinding(mi, {
               rule: 'duration_mismatch',
               severity: 'high',
               weight: SF_FLAG_WEIGHTS.duration_mismatch,
               partIndex: pi,
+              staff: v.staff,
               voice: vid,
-              noteId: lastItem ? lastItem.id : null,
-              message: `Measure ${m.number} adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats}.`
+              noteId,
+              gapIds: v.forwards.map(f => f.id),
+              hiddenCause,
+              message
             });
           }
         }

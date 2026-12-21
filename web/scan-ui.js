@@ -227,12 +227,18 @@
       noteRangeAnchorId: null,
       selectedDirId: null,
       selectedTieId: null,
+      selectedGapId: null,
       selectedLyricNoteId: null,
       selectedLyricVerse: 1,
       selectedHeaderText: null,
       selectedClef: null,
       selectedPartIndex: 0,
       selectedStaff: 1,
+      activeVoice: null,
+      inputDuration: 'quarter',
+      inputDotted: false,
+      inputAccidental: null,
+      hoverNote: null,
       selectedParts: [0],
       selectedStaves: [{ partIndex: 0, staff: 1 }],
       activeMeasure: 0,
@@ -2631,8 +2637,9 @@
         `<option value="${hEsc(k)}" ${state.instrument === k ? 'selected' : ''}>${hEsc(label)}</option>`
       ).join('');
       const authMissing = client && client.isMemberSignInRequired(state.health) && !client.getMemberAuth().token;
+      if (typeof loadOnce === 'function') loadOnce('notation-glyphs.js').catch(() => {});
 
-      host.innerHTML = `<div class="sf-root ${state.mode === 'erase' ? 'is-eraser' : ''}">
+      host.innerHTML = `<div class="sf-root ${state.mode === 'erase' ? 'is-eraser' : ''} ${state.mode === 'input' ? 'is-note-input' : ''}">
         <div class="sf-bar">
           <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
           <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title">
@@ -2687,6 +2694,7 @@
                 <div class="sf-score-stage" id="sf-score-stage">
                   <div class="sf-osmd" id="sf-osmd"></div>
                   <div class="sf-ov" id="sf-ov"></div>
+                  <div class="sf-ghost-layer" id="sf-ghost-layer" aria-hidden="true"></div>
                   <div class="sf-ph" id="sf-ph" hidden></div>
                   <div class="sf-inline-pill" id="sf-inline-pill" hidden></div>
                 </div>
@@ -2722,6 +2730,38 @@
       renderFlagStrip();
     }
 
+    function findGapById(model, gapId) {
+      if (!model || !gapId) return null;
+      const found = sfFindEntry(model, gapId);
+      if (!found || found.entry.kind !== 'forward') return null;
+      if (typeof sfGetMeasureGaps === 'function') {
+        const meta = sfGetMeasureGaps(model, found.measureIndex).find(g => g.id === gapId);
+        if (meta) return { ...meta, entry: found.entry };
+      }
+      return {
+        id: gapId,
+        partIndex: found.partIndex,
+        measureIndex: found.measureIndex,
+        staff: found.entry.staff || 1,
+        voice: String(found.entry.voice || '1'),
+        onsetQ: Number(found.entry.onsetQ) || 0,
+        durationQ: Number(found.entry.durationQ) || 0,
+        beatNumber: Math.round(((Number(found.entry.onsetQ) || 0) + 1) * 100) / 100,
+        durationBeats: Math.round((Number(found.entry.durationQ) || 0) * 100) / 100,
+        entry: found.entry
+      };
+    }
+
+    function visibleMeasureGaps(model, measureIndex) {
+      if (!model || typeof sfGetMeasureGaps !== 'function') return [];
+      const fm = state.flagReport?.measures?.[measureIndex];
+      const flaggedGapIds = new Set();
+      for (const f of fm?.findings || []) {
+        for (const gid of f.gapIds || []) flaggedGapIds.add(gid);
+      }
+      return sfGetMeasureGaps(model, measureIndex).filter(g => !g.isPolyOffset || flaggedGapIds.has(g.id));
+    }
+
     function renderEditBar() {
       const bar = host.querySelector('#sf-editbar');
       if (!bar || !state.model) return;
@@ -2730,6 +2770,7 @@
       const dirFound = state.selectedDirId ? sfFindEntry(state.model, state.selectedDirId) : null;
       const tieFound = state.selectedTieId ? sfFindEntry(state.model, state.selectedTieId) : null;
       const lyrFound = state.selectedLyricNoteId ? sfFindEntry(state.model, state.selectedLyricNoteId) : null;
+      const selGap = state.selectedGapId ? findGapById(state.model, state.selectedGapId) : null;
       const hasHeaderTexts = typeof sfGetHeaderTexts === 'function' && sfGetHeaderTexts(state.model).length > 0;
       const hasLyrics = !!state.model.parts?.some(p =>
         p.measures?.some(m => m.entries?.some(en => en.kind === 'note' && !en.isRest && Array.isArray(en.lyrics) && en.lyrics.length > 0))
@@ -2743,8 +2784,14 @@
       let selText = `m. ${state.activeMeasure + 1}`;
       const cr = state.copyRange;
       const rangeSpan = cr && cr.end > cr.start ? `m. ${cr.start + 1}–${cr.end + 1}` : null;
-      if (rangeSpan) {
+      if (state.mode === 'input') {
+        const durName = DUR_LABELS[state.inputDuration] || state.inputDuration;
+        const accName = state.inputAccidental ? ` ${state.inputAccidental}` : '';
+        selText = `Add ${state.inputDotted ? 'dotted ' : ''}${durName.toLowerCase()}${accName} · click staff (Shift stacks chord)`;
+      } else if (rangeSpan) {
         selText = `${rangeSpan} (selected)`;
+      } else if (selGap) {
+        selText = `m. ${selGap.measureIndex + 1} · Hidden gap (Voice ${selGap.voice}, beat ${selGap.beatNumber} · ${selGap.durationBeats} beat${selGap.durationBeats === 1 ? '' : 's'})`;
       } else if (state.selectedClef) {
         selText = `Clef · m. ${state.selectedClef.measureIndex + 1} · ${state.selectedClef.label || 'Clef'}`;
       } else if (state.selectedRoadmap) {
@@ -2811,11 +2858,16 @@
         ? sfGetEffectiveKeySig(state.model, state.activeMeasure || 0)
         : { fifths: 0, mode: 'major', explicit: false };
       const keyLbls = { '-7': '7♭ C♭', '-6': '6♭ G♭', '-5': '5♭ D♭', '-4': '4♭ A♭', '-3': '3♭ E♭', '-2': '2♭ B♭', '-1': '1♭ F', '0': '0 C', '1': '1♯ G', '2': '2♯ D', '3': '3♯ A', '4': '4♯ E', '5': '5♯ B', '6': '6♯ F♯', '7': '7♯ C♯' };
+      const clipStart = clip ? (clip.startMeasureIndex ?? 0) : 0;
+      const clipEnd = clip ? (clip.endMeasureIndex ?? clipStart) : 0;
       const clipRange = clip
-        ? (clip.endMeasureIndex > clip.startMeasureIndex ? `m. ${clip.startMeasureIndex + 1}–${clip.endMeasureIndex + 1}` : `m. ${clip.startMeasureIndex + 1}`)
+        ? (clipEnd > clipStart ? `m. ${clipStart + 1}–${clipEnd + 1}` : `m. ${clipStart + 1}`)
+        : '';
+      const clipStaffNote = clip && clip.isMultiStaff && Array.isArray(clip.tracks)
+        ? ` (${clip.tracks.length} staves)`
         : '';
       const pasteTitle = clip
-        ? `Paste ${clip.mode === 'rhythm' ? 'rhythm' : 'all'} from ${clipRange} (⌘V)`
+        ? `Paste ${clip.mode === 'rhythm' ? 'rhythm' : 'all'} from ${clipRange}${clipStaffNote} (⌘V)`
         : 'Copy a measure first (⌘C or ⌘⇧C)';
 
       const activeMi = state.activeMeasure || 0;
@@ -2853,36 +2905,67 @@
       };
       const voicePanel = host.querySelector('#sf-voice-panel');
       if (voicePanel) {
-        const partIndex = noteFound?.partIndex ?? activePi;
-        const staff = e?.staff || state.selectedStaff || 1;
-        const measure = state.model.parts[partIndex]?.measures[noteFound?.measureIndex ?? activeMi];
+        const partIndex = noteFound?.partIndex ?? selGap?.partIndex ?? activePi;
+        const staff = e?.staff || selGap?.staff || state.selectedStaff || 1;
+        const measureIdx = noteFound?.measureIndex ?? selGap?.measureIndex ?? activeMi;
+        const measure = state.model.parts[partIndex]?.measures[measureIdx];
         const entries = measure?.entries.filter(note =>
           (note.kind === 'note' || note.kind === 'rest') && !note.isGrace &&
           !note.isChord && (note.staff || 1) === staff) || [];
-        const voices = [...new Set(entries.map(note => String(note.voice || '1')))].sort((a, b) =>
-          a.localeCompare(b, undefined, { numeric: true }));
+        const staffGaps = visibleMeasureGaps(state.model, measureIdx).filter(g => g.partIndex === partIndex && g.staff === staff);
+        const voices = [...new Set([
+          ...entries.map(note => String(note.voice || '1')),
+          ...staffGaps.map(g => String(g.voice || '1'))
+        ])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
         voicePanel.hidden = !voices.length;
         if (voices.length) {
-          const voice = e && String(e.voice || '1');
-          const onset = e?.onsetQ || 0;
+          const voice = (e && String(e.voice || '1'))
+            || (selGap && String(selGap.voice || '1'))
+            || (state.activeVoice && voices.includes(state.activeVoice) ? state.activeVoice : voices[0]);
+          const onset = e?.onsetQ ?? selGap?.onsetQ ?? 0;
+          const gapActs = selGap
+            ? `<div class="sf-voice-gap-acts">
+                <button type="button" class="sf-ebtn" id="sf-gap-fill-btn" title="Replace this hidden gap with rests">Fill rest</button>
+                <button type="button" class="sf-ebtn danger" id="sf-gap-remove-btn" title="Remove this hidden gap">Remove gap</button>
+              </div>`
+            : '';
+          const noteDesc = selGap
+            ? `Hidden gap · ${selGap.durationBeats} beat${selGap.durationBeats === 1 ? '' : 's'}`
+            : e ? `${DUR_LABELS[e.type] || ''} ${isRest ? 'rest' : 'note'}`.trim() : 'Choose a voice to edit';
           voicePanel.innerHTML = `
             <strong>${hEsc(staffLabelOf(partIndex, staff))}</strong>
             <div class="sf-voice-controls" role="group" aria-label="Voice">
               ${voices.map((v, i) => `<button type="button" class="sf-ebtn ${v === voice ? 'on' : ''}" data-voice-index="${i}" aria-label="Voice ${hEsc(v)}" aria-pressed="${v === voice}" title="Select voice ${hEsc(v)}">${musicGlyph(0xe1d5)}${hEsc(v)}</button>`).join('')}
             </div>
-            <small>${e ? hEsc(`${DUR_LABELS[e.type] || ''} ${isRest ? 'rest' : 'note'}`.trim()) : 'Choose a voice to edit'}</small>`;
+            <small>${hEsc(noteDesc)}</small>
+            ${gapActs}`;
           voicePanel.querySelectorAll('[data-voice-index]').forEach(button => {
             button.onclick = () => {
               const targetVoice = voices[Number(button.dataset.voiceIndex)];
+              state.activeVoice = targetVoice;
               const target = entries.filter(note => String(note.voice || '1') === targetVoice)
                 .reduce((best, note) => !best || Math.abs(note.onsetQ - onset) < Math.abs(best.onsetQ - onset) ? note : best, null);
-              if (!target) return;
-              selectNote(target.id);
-              scrollNoteIntoView(target.id);
+              if (target) {
+                selectNote(target.id);
+                scrollNoteIntoView(target.id);
+              } else {
+                const gapTarget = staffGaps.find(g => String(g.voice || '1') === targetVoice);
+                if (gapTarget) {
+                  clearSelection();
+                  state.selectedGapId = gapTarget.id;
+                  state.activeVoice = targetVoice;
+                  renderEditBar();
+                  updateMeasureOverlays();
+                } else {
+                  renderEditBar();
+                }
+              }
               const replacement = voicePanel.querySelector(`[data-voice-index="${button.dataset.voiceIndex}"]`);
               replacement?.focus({ preventScroll: true });
             };
           });
+          voicePanel.querySelector('#sf-gap-fill-btn')?.addEventListener('click', () => selGap && fillGapById(selGap.id));
+          voicePanel.querySelector('#sf-gap-remove-btn')?.addEventListener('click', () => selGap && removeGapById(selGap.id));
         }
       }
 
@@ -2918,7 +3001,7 @@
       }
       // Beat readout: the selected voice's bar total vs the time signature,
       // so hidden extra/missing beats are visible before they are flagged.
-      if (!hasNoteRange && typeof sfMeasureVoiceSum === 'function' && !dirFound && !tieFound && !lyrFound && !state.selectedHeaderText && !state.selectedClef) {
+      if (!hasNoteRange && !selGap && typeof sfMeasureVoiceSum === 'function' && !dirFound && !tieFound && !lyrFound && !state.selectedHeaderText && !state.selectedClef && state.mode !== 'input') {
         let sumInfo = null;
         if (e && noteFound) {
           sumInfo = sfMeasureVoiceSum(state.model, noteFound.partIndex, noteFound.measureIndex, e.staff || 1, e.voice || '1');
@@ -2970,7 +3053,7 @@
         : 'Toggle Spoken / X-notehead (X)';
 
       const selectedText = d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef;
-      const barSelection = !hasNote && !selectedText;
+      const barSelection = !hasNote && !selectedText && !selGap;
       const deleteStart = barSelection && isMultiBarRange ? rStart : activeMi;
       const deleteEnd = barSelection && isMultiBarRange ? rEnd : activeMi;
       const deleteCount = deleteEnd - deleteStart + 1;
@@ -2978,29 +3061,35 @@
       const addBar = `<button type="button" class="sf-ebtn" id="sf-add-bar" title="Insert an empty bar after this measure">+ Bar</button>`;
       const deleteBars = `<button type="button" class="sf-ebtn danger" id="sf-delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
       const spoken = `<button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(`${spokenLabel} · ${spokenTitle}`)}">Spoken</button>`;
-      const canRemove = !!(hasNote || hasNoteRange || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
-      const deleteTitle = hasNote
-        ? (state.editMode === 'entry' ? 'Replace note with a rest' : 'Remove item and leave its time open')
-        : 'Remove selected item';
-      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange) ? '' : 'disabled'} title="${deleteTitle} (Delete / Backspace)">Delete</button>`;
+      const canRemove = !!(hasNote || hasNoteRange || selGap || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
+      const deleteTitle = selGap
+        ? 'Remove hidden gap'
+        : hasNote
+          ? (state.editMode === 'entry' ? 'Replace note with a rest' : 'Remove item and leave its time open')
+          : 'Remove selected item';
+      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange && !selGap) ? '' : 'disabled'} title="${deleteTitle} (Delete / Backspace)">Delete</button>`;
       const erase = `<button type="button" class="sf-ebtn ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="${state.mode === 'erase' ? 'select' : 'erase'}" title="Toggle one-click erase (E)" aria-pressed="${state.mode === 'erase'}">${state.mode === 'erase' ? 'Done' : 'Erase'}</button>`;
+      const addNoteBtn = `<button type="button" class="sf-ebtn sf-input-btn ${state.mode === 'input' ? 'on' : ''}" data-sf-mode="${state.mode === 'input' ? 'select' : 'input'}" title="Hover on staff to preview and click to place notes (N)" aria-pressed="${state.mode === 'input'}">${musicGlyph(0xe1d5)}<span>Add</span></button>`;
       const clear = `<button type="button" class="sf-ebtn danger" data-sf-ed="clear-bar" title="${hEsc(clearTitle)}">Clear</button>`;
       const canLyric = !!(isPitched || lyrFound || (barSelection && measureHasPitchedNote(activeMi, selStaves[0]?.partIndex ?? activePi, selStaves[0]?.staff ?? 1)));
       const lyric = `<button type="button" class="sf-ebtn" data-sf-ed="lyric" ${!canLyric ? 'disabled' : ''} title="Enter lyrics (⌘L)">${lyrFound ? 'Edit lyric' : 'Lyric'}</button>`;
       const direction = `<button type="button" class="sf-ebtn" data-sf-ed="text" title="Add or edit expression, dynamic, or direction text">${d ? 'Edit text' : 'Text'}</button>`;
       const div = '<span class="sf-eb-div" aria-hidden="true"></span>';
-      const durGroup = DURATIONS.map(([val, lbl, glyph]) =>
-        `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''} title="${lbl} duration" aria-label="${lbl} duration">${musicGlyph(glyph)}</button>`
-      ).join('') +
-      `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle augmentation dot (.)" aria-label="Toggle augmentation dot">${musicGlyph(0xe1e7)}</button>` +
+      const armInput = state.mode === 'input' || (!hasNote && !selectedText && !selGap);
+      const durEnabled = hasNote || armInput;
+      const durGroup = DURATIONS.map(([val, lbl, glyph]) => {
+        const on = armInput ? state.inputDuration === val : (hasNote && !hasNoteRange && e.type === val);
+        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!durEnabled ? 'disabled' : ''} title="${lbl} duration" aria-label="${lbl} duration">${musicGlyph(glyph)}</button>`;
+      }).join('') +
+      `<button type="button" class="sf-ebtn ${(armInput ? state.inputDotted : (hasNote && !hasNoteRange && e.dots)) ? 'on' : ''}" data-sf-ed="dot" ${!durEnabled ? 'disabled' : ''} title="Toggle augmentation dot (.)" aria-label="Toggle augmentation dot">${musicGlyph(0xe1e7)}</button>` +
       `<button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)" aria-label="Toggle duplet">${musicGlyph(0xe882)}</button>` +
       `<button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)" aria-label="Toggle triplet">${musicGlyph(0xe883)}</button>`;
       const insNote = `<button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>`;
       const insRest = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>`;
       const insRestBefore = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a rest before selection (Shift+R)">+ Rest before</button>`;
       const stackBtn = `<button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>`;
-      const restAction = isRest ? 'Convert to note' : 'Convert to rest';
-      const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote || hasNoteRange ? 'disabled' : ''} title="${restAction} (R)" aria-label="${restAction}">${musicGlyph(isRest ? 0xe1d5 : 0xe4e5)}</button>`;
+      const restAction = selGap ? 'Fill gap with rest' : (isRest ? 'Convert to note' : 'Convert to rest');
+      const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${(!hasNote || hasNoteRange) && !selGap ? 'disabled' : ''} title="${restAction} (R)" aria-label="${restAction}">${musicGlyph(isRest ? 0xe1d5 : 0xe4e5)}</button>`;
       const tieBtn = `<button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!isPitched || hasNoteRange || !tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}" aria-label="Toggle tie">${iconHtml('tie', '⌒')}</button>`;
       const pitchGroup = [
         ['step', '-1', '↓', 'Step down (↓)'],
@@ -3012,8 +3101,9 @@
       ).join('') +
       `<button type="button" class="sf-ebtn" data-sf-ed="respell" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Respell enharmonic (♯↔♭)">♯↔♭</button>`;
       const accidentalGroup = ACCIDENTALS.map(([val, glyph]) => {
-        const on = isPitched && !hasNoteRange && e.accidental === val;
-        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${val}" aria-label="${val}">${musicGlyph(glyph)}</button>`;
+        const on = armInput ? state.inputAccidental === val : (isPitched && !hasNoteRange && e.accidental === val);
+        const accEnabled = (isPitched && !hasNoteRange) || armInput;
+        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!accEnabled ? 'disabled' : ''} title="${val}" aria-label="${val}">${musicGlyph(glyph)}</button>`;
       }).join('');
       const barGroup = `
         ${addBar}
@@ -3061,13 +3151,21 @@
           ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" id="sf-scope-toggle" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
         </div>`);
 
+      const modeHint = state.editMode === 'entry'
+        ? 'Keeps bar beats exact · Delete makes a rest'
+        : 'Deletes freely · later notes stay on beat';
       bar.innerHTML = `
         <div class="sf-eb-row sf-mode-row" role="toolbar" aria-label="Notation editing">
-          <label class="sf-mode-control"><span>MODE</span><select class="sf-edit-mode" aria-label="Editing mode" title="Score Entry keeps measure timing. Freeform Repair can leave gaps.">
-            <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
-            <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
-          </select></label>
+          <div class="sf-mode-wrap">
+            <label class="sf-mode-control"><span>MODE</span><select class="sf-edit-mode" aria-label="Editing mode" aria-describedby="sf-mode-hint" title="Score Entry keeps measure timing. Freeform Repair can leave gaps.">
+              <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
+              <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
+            </select></label>
+            <span class="sf-mode-hint" id="sf-mode-hint">${hEsc(modeHint)}</span>
+          </div>
           <div class="sf-eb-scroll sf-symbols">
+            ${addNoteBtn}
+            ${div}
             ${durGroup}
             ${div}
             ${accidentalGroup}
@@ -3084,6 +3182,21 @@
 
       bar.querySelector('.sf-edit-mode').onchange = ev => {
         state.editMode = ev.target.value;
+        if (state.editMode === 'entry' && state.model) {
+          analyzeAndSyncGate(undefined);
+          let badCount = 0;
+          const total = state.flagReport?.measures?.length || 0;
+          for (let mi = 0; mi < total; mi++) {
+            const hasDur = state.flagReport.measures[mi]?.findings?.some(f => f.rule === 'duration_mismatch');
+            const hasGap = visibleMeasureGaps(state.model, mi).length > 0;
+            if (hasDur || hasGap) badCount++;
+          }
+          renderFlagStrip();
+          updateMeasureOverlays();
+          if (badCount > 0) {
+            showToast(`Score Entry on — ${badCount} measure${badCount === 1 ? '' : 's'} ${badCount === 1 ? 'has' : 'have'} open gaps or uneven beats to review.`);
+          }
+        }
         renderEditBar();
         bar.querySelector('.sf-edit-mode')?.focus();
       };
@@ -3844,14 +3957,17 @@
     }
 
     function setToolMode(mode) {
-      state.mode = mode === 'erase' ? 'erase' : 'select';
+      state.mode = mode === 'erase' ? 'erase' : (mode === 'input' ? 'input' : 'select');
       state.eraserMode = state.mode === 'erase';
       const root = host.querySelector('.sf-root');
       if (root) {
         root.classList.toggle('is-eraser', state.mode === 'erase');
+        root.classList.toggle('is-note-input', state.mode === 'input');
       }
       if (state.mode !== 'select') closeInlineEditor();
+      if (state.mode !== 'input') clearGhostPreview();
       renderEditBar();
+      updateMeasureOverlays();
     }
 
     async function matchReviewLyrics(suggestOnly = false) {
@@ -4029,8 +4145,33 @@
       const scrollEl = host.querySelector('#sf-score-scroll');
       scrollEl.addEventListener('click', (e) => {
         if (e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) return;
+        if (e.target.closest('.sf-gap-marker') && state.mode !== 'input') return;
         handleScoreClick(e);
       });
+      let hoverRaf = 0;
+      let lastPointerEv = null;
+      scrollEl.addEventListener('pointermove', (e) => {
+        if (state.mode !== 'input' || e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) {
+          if (state.hoverNote) clearGhostPreview();
+          return;
+        }
+        lastPointerEv = { x: e.clientX, y: e.clientY, shiftKey: e.shiftKey };
+        if (hoverRaf) return;
+        hoverRaf = requestAnimationFrame(() => {
+          hoverRaf = 0;
+          if (!lastPointerEv || state.mode !== 'input') return;
+          const target = computeHoverNoteTarget(lastPointerEv.x, lastPointerEv.y, lastPointerEv.shiftKey);
+          state.hoverNote = target;
+          renderGhostPreview(target);
+        });
+      });
+      scrollEl.addEventListener('pointerleave', () => {
+        lastPointerEv = null;
+        clearGhostPreview();
+      });
+      scrollEl.addEventListener('scroll', () => {
+        if (state.hoverNote) clearGhostPreview();
+      }, { passive: true });
       scrollEl.addEventListener('dblclick', (e) => {
         if (state.eraserMode || e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) return;
         const lyrEl = e.target.closest('[data-sf-lyric]');
@@ -4097,6 +4238,7 @@
 
         const k = e.key.toLowerCase();
         if (k === 'e') { e.preventDefault(); setToolMode(state.mode === 'erase' ? 'select' : 'erase'); return; }
+        if (k === 'n') { e.preventDefault(); setToolMode(state.mode === 'input' ? 'select' : 'input'); return; }
         if (e.key === 'ArrowLeft') { e.preventDefault(); stepSelection(-1); return; }
         if (e.key === 'ArrowRight') { e.preventDefault(); stepSelection(1); return; }
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -4122,10 +4264,14 @@
           }
           return;
         }
-        if (k === 'r') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('toggle-rest'); } return; }
+        if (k === 'r') {
+          if (state.selectedGapId) { e.preventDefault(); fillGapById(state.selectedGapId); }
+          else if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('toggle-rest'); }
+          return;
+        }
         if (k === 'x') { if (state.selectedNoteId || (state.copyRange && state.model)) { e.preventDefault(); applyToolbarEdit('spoken'); } return; }
         if (e.key === 'Backspace' || e.key === 'Delete') {
-          if (state.selectedNoteId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef) {
+          if (state.selectedNoteId || state.selectedGapId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef) {
             e.preventDefault();
             applyToolbarEdit('del');
           }
@@ -4139,8 +4285,16 @@
           return;
         }
         const numDur = { '7': 'whole', '6': 'half', '5': 'quarter', '4': 'eighth', '3': '16th' }[e.key];
-        if (numDur) { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dur', numDur); } return; }
-        if (e.key === '.') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dot'); } return; }
+        if (numDur) {
+          if (state.mode === 'input') { e.preventDefault(); state.inputDuration = numDur; renderEditBar(); }
+          else if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dur', numDur); }
+          return;
+        }
+        if (e.key === '.') {
+          if (state.mode === 'input') { e.preventDefault(); state.inputDotted = !state.inputDotted; renderEditBar(); }
+          else if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('dot'); }
+          return;
+        }
         if (k === 't') { if (state.selectedNoteId) { e.preventDefault(); applyToolbarEdit('tie'); } return; }
         if (k === 'l') {
           const target = getLyricStartTarget();
@@ -4563,19 +4717,290 @@
       if (!osmdHost) return null;
       const nodes = osmdHost.querySelectorAll('[data-sf-note]');
       let bestId = null;
-      let bestDist = 24;
+      let bestEdge = 24;
+      let bestCenter = Infinity;
       for (const node of nodes) {
-        const r = node.getBoundingClientRect();
+        const target = node.classList.contains('vf-notehead') ? node : (node.querySelector('.vf-notehead') || node);
+        const r = target.getBoundingClientRect();
         if (!r.width && !r.height) continue;
         const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
         const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
-        const d = Math.hypot(dx, dy);
-        if (d <= bestDist) {
-          bestDist = d;
+        const edgeDist = Math.hypot(dx, dy);
+        const centerDist = Math.hypot((r.left + r.right) / 2 - e.clientX, (r.top + r.bottom) / 2 - e.clientY);
+        if (edgeDist <= 24 && (edgeDist < bestEdge - 0.5 || (Math.abs(edgeDist - bestEdge) <= 0.5 && centerDist < bestCenter))) {
+          bestEdge = edgeDist;
+          bestCenter = centerDist;
           bestId = node.dataset.sfNote;
         }
       }
       return bestId;
+    }
+
+    function clearGhostPreview() {
+      state.hoverNote = null;
+      const layer = host.querySelector('#sf-ghost-layer');
+      if (layer) layer.innerHTML = '';
+    }
+
+    function computeHoverNoteTarget(clientX, clientY, shiftKey) {
+      const stage = host.querySelector('#sf-score-stage');
+      if (!stage || !state.staffBoxes.length || !state.model) return null;
+      const sr = stage.getBoundingClientRect();
+      const px = clientX - sr.left;
+      const py = clientY - sr.top;
+
+      let sb = null;
+      let bestD = Infinity;
+      for (const cand of state.staffBoxes) {
+        const leftBound = (cand.noteStartX ?? cand.x) - 10;
+        const rightBound = (cand.noteEndX ?? (cand.x + cand.w)) + 8;
+        if (px < leftBound || px > rightBound) continue;
+        const sp = cand.lineSpacingPx || 10;
+        if (py < cand.staffTopY - 4.5 * sp || py > cand.staffTopY + 8.5 * sp) continue;
+        const d = Math.abs(py - (cand.staffTopY + 2 * sp));
+        if (d < bestD) { bestD = d; sb = cand; }
+      }
+      if (!sb) return null;
+
+      const sp = sb.lineSpacingPx || 10;
+      const stepsFromTopLine = Math.max(-8, Math.min(16, Math.round((py - sb.staffTopY) / (sp / 2))));
+      const snappedY = sb.staffTopY + stepsFromTopLine * (sp / 2);
+      const pitch = typeof sfStaffStepToPitch === 'function'
+        ? sfStaffStepToPitch(sb.clefSign, sb.clefLine, stepsFromTopLine, sb.keyFifths, state.inputAccidental)
+        : { step: 'B', octave: 4, alter: 0, accidental: null, label: 'B4' };
+
+      const m = state.model.parts?.[sb.partIndex]?.measures?.[sb.measureIndex];
+      const staffEntries = (m?.entries || []).filter(en =>
+        (en.kind === 'note' || en.kind === 'rest') && !en.isGrace && !en.isChord && (en.staff || 1) === sb.staff
+      );
+      const staffGaps = visibleMeasureGaps(state.model, sb.measureIndex).filter(g => g.partIndex === sb.partIndex && g.staff === sb.staff);
+      const staffVoices = [...new Set([...staffEntries.map(en => String(en.voice || '1')), ...staffGaps.map(g => String(g.voice || '1'))])];
+      const voice = (state.activeVoice && staffVoices.includes(state.activeVoice))
+        ? state.activeVoice
+        : (staffVoices[0] || (sb.staff === 2 ? '5' : '1'));
+
+      const minX = (sb.noteStartX ?? sb.x) + 4;
+      const maxX = Math.max(minX + 12, (sb.noteEndX ?? (sb.x + sb.w)) - 6);
+      const clampedPx = Math.max(minX, Math.min(maxX, px));
+
+      const base = {
+        partIndex: sb.partIndex,
+        measureIndex: sb.measureIndex,
+        staff: sb.staff,
+        voice,
+        space: sp,
+        staffTopY: sb.staffTopY,
+        stepsFromTopLine,
+        snappedY,
+        pitch,
+        x: clampedPx,
+        targetKind: 'append',
+        targetEntryId: null,
+        insertBeforeId: null,
+        guideX: null
+      };
+
+      const ov = host.querySelector('#sf-ov');
+      if (ov) {
+        const or = ov.getBoundingClientRect();
+        for (const g of staffGaps) {
+          if (String(g.voice || '1') !== voice && staffVoices.length > 1) continue;
+          const gEl = ov.querySelector(`[data-sf-gap="${CSS.escape(g.id)}"]`);
+          if (!gEl) continue;
+          const gr = gEl.getBoundingClientRect();
+          const gx = gr.left - or.left;
+          if (px >= gx - 4 && px <= gx + gr.width + 4) {
+            return { ...base, targetKind: 'gap', targetEntryId: g.id, x: gx + gr.width / 2 };
+          }
+        }
+      }
+
+      const osmdHost = host.querySelector('#sf-osmd');
+      const voiceRecs = [];
+      if (osmdHost && state.tapMap) {
+        for (const rec of state.tapMap.entries || []) {
+          if (rec.partIndex !== sb.partIndex || rec.measureIndex !== sb.measureIndex) continue;
+          if ((rec.entry.staff || 1) !== sb.staff || String(rec.voice || '1') !== voice) continue;
+          if (rec.entry.isChord) continue;
+          const el = rec.svgEl || osmdHost.querySelector(`[data-sf-note="${CSS.escape(rec.noteId)}"]`);
+          if (!el) continue;
+          const nh = el.classList?.contains('vf-notehead') ? el : (el.querySelector?.('.vf-notehead') || el);
+          const r = nh.getBoundingClientRect();
+          if (!r.width && !r.height) continue;
+          voiceRecs.push({ rec, cx: (r.left + r.right) / 2 - sr.left });
+        }
+      }
+      voiceRecs.sort((a, b) => a.cx - b.cx);
+
+      for (const item of voiceRecs) {
+        const thresh = item.rec.isRest ? 14 : 11;
+        if (Math.abs(px - item.cx) <= thresh) {
+          return {
+            ...base,
+            targetKind: item.rec.isRest ? 'rest' : (shiftKey ? 'chord' : 'replace'),
+            targetEntryId: item.rec.noteId,
+            x: item.cx
+          };
+        }
+      }
+      const nextRec = voiceRecs.find(item => px < item.cx - 11);
+      if (nextRec) {
+        return {
+          ...base,
+          targetKind: 'insert',
+          insertBeforeId: nextRec.rec.noteId,
+          x: clampedPx,
+          guideX: clampedPx
+        };
+      }
+      return base;
+    }
+
+    function renderGhostPreview(target) {
+      const layer = host.querySelector('#sf-ghost-layer');
+      if (!layer) return;
+      if (!target) { layer.innerHTML = ''; return; }
+
+      const sp = target.space || 10;
+      const step = target.stepsFromTopLine;
+      const dur = state.inputDuration || 'quarter';
+      const dotted = !!state.inputDotted;
+      const acc = state.inputAccidental;
+      const cx = 30;
+      const cy = 44;
+      const stemUp = step > 4;
+      const glyphFn = globalThis.WS && typeof globalThis.WS.glyph === 'function' ? globalThis.WS.glyph : null;
+      const glyphW = globalThis.WS && globalThis.WS.GLYPH_W ? globalThis.WS.GLYPH_W : {};
+
+      const parts = [];
+      const ledgers = [];
+      if (step <= -2) {
+        for (let s = -2; s >= step - (Math.abs(step) % 2); s -= 2) ledgers.push(s);
+      } else if (step >= 10) {
+        for (let s = 10; s <= step + (step % 2); s += 2) ledgers.push(s);
+      }
+      for (const ls of ledgers) {
+        const ly = cy + (ls - step) * (sp / 2);
+        parts.push(`<line x1="${(cx - sp * 1.05).toFixed(1)}" y1="${ly.toFixed(1)}" x2="${(cx + sp * 1.05).toFixed(1)}" y2="${ly.toFixed(1)}" stroke="currentColor" stroke-width="1.3"/>`);
+      }
+
+      const nhName = dur === 'whole' ? 'noteheadWhole' : (dur === 'half' ? 'noteheadHalf' : 'noteheadBlack');
+      const nhW = (glyphW[nhName] || (dur === 'whole' ? 1.65 : 1.2)) * sp;
+      if (glyphFn) {
+        parts.push(glyphFn(nhName, cx - nhW / 2, cy, sp));
+      } else {
+        parts.push(`<ellipse cx="${cx}" cy="${cy}" rx="${(nhW / 2).toFixed(1)}" ry="${(sp * 0.46).toFixed(1)}" fill="${dur === 'whole' || dur === 'half' ? 'none' : 'currentColor'}" stroke="currentColor" stroke-width="1.6" transform="rotate(-14 ${cx} ${cy})"/>`);
+      }
+
+      if (dur !== 'whole') {
+        const stemLen = sp * 3.5;
+        const sx = stemUp ? (cx + nhW * 0.45) : (cx - nhW * 0.45);
+        const sy2 = stemUp ? (cy - stemLen) : (cy + stemLen);
+        parts.push(`<line x1="${sx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${sx.toFixed(1)}" y2="${sy2.toFixed(1)}" stroke="currentColor" stroke-width="1.5"/>`);
+        if (dur === 'eighth' || dur === '16th') {
+          const flName = dur === '16th' ? 'flag16thUp' : 'flag8thUp';
+          if (glyphFn) {
+            if (stemUp) parts.push(glyphFn(flName, sx, sy2, sp));
+            else parts.push(`<g transform="translate(${sx.toFixed(1)},${sy2.toFixed(1)}) scale(1,-1) translate(${(-sx).toFixed(1)},${(-sy2).toFixed(1)})">${glyphFn(flName, sx, sy2, sp)}</g>`);
+          }
+        }
+      }
+      if (dotted) {
+        const dy = Math.abs(step) % 2 === 0 ? -sp * 0.45 : 0;
+        parts.push(`<circle cx="${(cx + nhW * 0.78).toFixed(1)}" cy="${(cy + dy).toFixed(1)}" r="${Math.max(1.8, sp * 0.19).toFixed(1)}" fill="currentColor"/>`);
+      }
+      if (acc) {
+        if (acc === 'sharp' && glyphFn) parts.push(glyphFn('accidentalSharp', cx - nhW * 0.5 - sp * 1.1, cy, sp));
+        else if (acc === 'flat' && glyphFn) parts.push(glyphFn('accidentalFlat', cx - nhW * 0.5 - sp * 1.0, cy, sp));
+        else {
+          const code = acc === 'sharp' ? 0xe262 : (acc === 'flat' ? 0xe260 : 0xe261);
+          parts.push(`<text x="${(cx - nhW * 0.5 - sp * 0.65).toFixed(1)}" y="${(cy + sp * 0.05).toFixed(1)}" text-anchor="middle" dominant-baseline="central" fill="currentColor" font-family="Rehearsal Symbols" font-size="${(sp * 2.5).toFixed(1)}">${String.fromCodePoint(code)}</text>`);
+        }
+      }
+
+      const actionLabel = target.targetKind === 'chord'
+        ? `Stack ${target.pitch.label}`
+        : target.targetKind === 'gap'
+          ? `Fill gap · ${target.pitch.label}`
+          : target.targetKind === 'insert'
+            ? `Insert ${target.pitch.label}`
+            : `${target.pitch.label} · V${target.voice}`;
+      const guideHtml = target.guideX != null
+        ? `<div class="sf-ghost-guide" style="left:${target.guideX.toFixed(1)}px;top:${(target.staffTopY - sp * 0.5).toFixed(1)}px;height:${(sp * 5).toFixed(1)}px"></div>`
+        : '';
+      layer.innerHTML = `${guideHtml}<svg class="sf-ghost-svg" width="68" height="88" viewBox="0 0 68 88" style="left:${(target.x - cx).toFixed(1)}px;top:${(target.snappedY - cy).toFixed(1)}px">${parts.join('')}</svg><span class="sf-ghost-tag" style="left:${(target.x + 14).toFixed(1)}px;top:${(target.snappedY - 26).toFixed(1)}px">${hEsc(actionLabel)}</span>`;
+    }
+
+    function placeHoverNote(clientX, clientY, shiftKey) {
+      const target = computeHoverNoteTarget(clientX, clientY, shiftKey);
+      if (!target || !state.model) return;
+      const working = sfCloneModel(state.model);
+      const dur = state.inputDuration || 'quarter';
+      const dots = state.inputDotted ? 1 : 0;
+      const acc = state.inputAccidental;
+      const before = state.editMode === 'entry'
+        ? sfMeasureVoiceSum(working, target.partIndex, target.measureIndex, target.staff, target.voice)
+        : null;
+      let res;
+      if (target.targetKind === 'insert' && target.insertBeforeId && typeof sfInsertBefore === 'function') {
+        res = sfInsertBefore(working, target.insertBeforeId, 'note', {
+          type: dur, dots, step: target.pitch.step, octave: target.pitch.octave, alter: target.pitch.alter, accidental: acc ?? undefined
+        });
+      } else {
+        res = sfPlaceNoteAt(working, {
+          partIndex: target.partIndex,
+          measureIndex: target.measureIndex,
+          staff: target.staff,
+          voice: target.voice,
+          targetEntryId: target.targetEntryId || undefined,
+          addChord: target.targetKind === 'chord',
+          editMode: state.editMode,
+          step: target.pitch.step,
+          octave: target.pitch.octave,
+          alter: target.pitch.alter,
+          accidental: acc ?? undefined,
+          type: dur,
+          dots
+        });
+      }
+      if (!res?.ok || !res.changed || !res.entry) return;
+      if (state.editMode === 'entry' && target.targetKind !== 'chord' && before && !sfFitScoreEntry(working, res.entry, before, true)) {
+        showToast('This note does not fit in the voice. Choose a shorter duration or switch to Freeform Repair.');
+        return;
+      }
+      state.activeMeasure = target.measureIndex;
+      state.selectedPartIndex = target.partIndex;
+      state.selectedStaff = target.staff;
+      state.activeVoice = target.voice;
+      state.selectedGapId = null;
+      state.selectedStaves = [{ partIndex: target.partIndex, staff: target.staff }];
+      clearGhostPreview();
+      commitModelChange(target.targetKind === 'chord' ? 'Stack chord note' : 'Place note', working, target.measureIndex, res.entry.id, true);
+    }
+
+    function fillGapById(gapId) {
+      if (!gapId || !state.model || typeof sfFillGapWithRests !== 'function') return;
+      const gap = findGapById(state.model, gapId);
+      if (!gap) return;
+      const working = sfCloneModel(state.model);
+      const res = sfFillGapWithRests(working, gapId);
+      if (!res?.ok || !res.changed) return;
+      state.selectedGapId = null;
+      state.activeMeasure = gap.measureIndex;
+      state.activeVoice = gap.voice;
+      commitModelChange('Fill gap with rest', working, gap.measureIndex, res.entry?.id || null, false);
+    }
+
+    function removeGapById(gapId) {
+      if (!gapId || !state.model || typeof sfRemoveGap !== 'function') return;
+      const gap = findGapById(state.model, gapId);
+      if (!gap) return;
+      const working = sfCloneModel(state.model);
+      const res = sfRemoveGap(working, gapId);
+      if (!res?.ok || !res.changed) return;
+      state.selectedGapId = null;
+      state.activeMeasure = gap.measureIndex;
+      commitModelChange('Remove hidden gap', working, gap.measureIndex, null, false);
     }
 
     function updateMeasureOverlays() {
@@ -4589,13 +5014,16 @@
       const or = ov.getBoundingClientRect();
       const bx = sr.left - or.left;
       const by = sr.top - or.top;
+      const vb = svg.viewBox?.baseVal;
+      const sx = vb && vb.width > 0 ? sr.width / vb.width : 1;
+      const sy = vb && vb.height > 0 ? sr.height / vb.height : 1;
       const U = 10 * (state.osmd.zoom || 1);
       const ML = state.osmd.GraphicSheet?.MeasureList || [];
       const flagByM = new Map((state.flagReport?.measures || []).map(m => [m.measureIndex, m]));
 
       const svgInkBoxes = [];
       for (const node of svg.querySelectorAll('text, path, rect, line')) {
-        if (node.closest('[data-sf-note]')) continue;
+        if (node.closest('[data-sf-note], .vf-stavenote')) continue;
         const r = node.getBoundingClientRect();
         if (r.width <= 0 && r.height <= 0) continue;
         svgInkBoxes.push({
@@ -4631,13 +5059,30 @@
             px1 = Math.max(px1, ax + br);
             py0 = Math.min(py0, ay + Math.min(bt, -1));
             py1 = Math.max(py1, ay + Math.max(bb, 5));
-            const clefObj = mModel?.clefs?.find(c => (c.staff || 1) === s) || mModel?.clefs?.[0];
+            const clefObj = mModel?.clefs?.find(c => (c.number || c.staff || 1) === s) || mModel?.clefs?.[0];
             const clefSign = clefObj?.sign || (s === 2 && numStaves > 1 ? 'F' : 'G');
+            const vfStave = typeof gm.getVFStave === 'function' ? gm.getVFStave() : gm.stave;
+            const staffTopY = vfStave && typeof vfStave.getYForLine === 'function'
+              ? by + vfStave.getYForLine(0) * sy
+              : by + ay * U;
+            const lineSpacingPx = vfStave && typeof vfStave.getSpacingBetweenLines === 'function'
+              ? vfStave.getSpacingBetweenLines() * sy
+              : U;
+            const noteStartX = vfStave && typeof vfStave.getNoteStartX === 'function'
+              ? bx + vfStave.getNoteStartX() * sx
+              : bx + (ax + bl) * U;
+            const noteEndX = vfStave && typeof vfStave.getNoteEndX === 'function'
+              ? bx + vfStave.getNoteEndX() * sx
+              : bx + (ax + br) * U;
             const sBox = {
               x: bx + (ax + bl) * U,
               y: by + (ay + Math.min(bt, -1)) * U,
               w: Math.max(24, (br - bl) * U),
               h: Math.max(36, (Math.max(bb, 5) - Math.min(bt, -1)) * U),
+              staffTopY,
+              lineSpacingPx,
+              noteStartX,
+              noteEndX,
               clefSign
             };
             state.staffMeasureBoxes[`${partIdx}:${s}:${mi}`] = sBox;
@@ -4647,8 +5092,10 @@
               staff: s,
               x: sBox.x,
               w: sBox.w,
-              staffTopY: by + ay * U,
-              lineSpacingPx: U,
+              staffTopY,
+              lineSpacingPx,
+              noteStartX,
+              noteEndX,
               clefSign,
               clefLine: clefObj?.line || (s === 2 && numStaves > 1 ? 4 : 2),
               keyFifths: mModel?.key?.fifths || 0
@@ -4782,9 +5229,76 @@
           ${clefHtml}
           ${badgeHtml}
         </div>`;
+
+        const gaps = visibleMeasureGaps(state.model, mi);
+        for (const gap of gaps) {
+          const sb = state.staffMeasureBoxes[`${gap.partIndex}:${gap.staff}:${mi}`];
+          if (!sb) continue;
+          const nStart = sb.noteStartX ?? sb.x;
+          const nEnd = sb.noteEndX ?? (sb.x + sb.w);
+          const spanW = Math.max(36, nEnd - nStart);
+          const frac0 = gap.expectedQ > 0 ? Math.max(0, Math.min(0.92, gap.onsetQ / gap.expectedQ)) : 0;
+          const frac1 = gap.expectedQ > 0 ? Math.max(frac0 + 0.14, Math.min(1, (gap.onsetQ + gap.durationQ) / gap.expectedQ)) : 0.25;
+          let gx = nStart + frac0 * spanW;
+          let gw = Math.max(28, (frac1 - frac0) * spanW);
+          if (state.tapMap) {
+            const voiceNotes = (state.tapMap.entries || [])
+              .filter(r => r.partIndex === gap.partIndex && r.measureIndex === mi && (r.entry.staff || 1) === gap.staff && String(r.voice || '1') === gap.voice)
+              .map(r => {
+                const el = r.svgEl || osmdHost.querySelector(`[data-sf-note="${CSS.escape(r.noteId)}"]`);
+                if (!el) return null;
+                const b = el.getBoundingClientRect();
+                return { onsetQ: Number(r.onsetQ) || 0, endQ: (Number(r.onsetQ) || 0) + (Number(r.entry.durationQ) || 0), l: b.left - or.left, r: b.right - or.left };
+              })
+              .filter(Boolean);
+            const prev = voiceNotes.filter(n => n.endQ <= gap.onsetQ + 0.02).sort((a, b) => b.endQ - a.endQ)[0];
+            const next = voiceNotes.filter(n => n.onsetQ >= gap.onsetQ + gap.durationQ - 0.02).sort((a, b) => a.onsetQ - b.onsetQ)[0];
+            const leftEdge = prev ? prev.r + 3 : nStart + 2;
+            const rightEdge = next ? next.l - 3 : nEnd - 2;
+            if (rightEdge - leftEdge >= 22) {
+              gx = leftEdge;
+              gw = rightEdge - leftEdge;
+            }
+          }
+          const sp = sb.lineSpacingPx || U;
+          const gy = (sb.staffTopY ?? sb.y) - 2;
+          const gh = Math.max(30, sp * 4 + 4);
+          const isSel = state.selectedGapId === gap.id;
+          const gLbl = gw >= 78
+            ? `Gap · ${gap.durationBeats} beat${gap.durationBeats === 1 ? '' : 's'}`
+            : (gw >= 44 ? `Gap ${gap.durationBeats}b` : (gw >= 28 ? 'Gap' : '?'));
+          const gTitle = state.mode === 'erase'
+            ? `Click to remove hidden ${gap.durationBeats}-beat gap`
+            : `Hidden gap in Voice ${gap.voice} at beat ${gap.beatNumber} (${gap.durationBeats} beat${gap.durationBeats === 1 ? '' : 's'}). Click to select, Fill rest, or Remove.`;
+          html += `<button type="button" class="sf-gap-marker ${isSel ? 'selected' : ''}" data-sf-gap="${hEsc(gap.id)}" style="left:${gx.toFixed(1)}px;top:${gy.toFixed(1)}px;width:${gw.toFixed(1)}px;height:${gh.toFixed(1)}px" title="${hEsc(gTitle)}" aria-label="${hEsc(gTitle)}"><span>${hEsc(gLbl)}</span></button>`;
+        }
       });
 
       ov.innerHTML = html;
+      ov.querySelectorAll('[data-sf-gap]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (state.mode === 'input') return;
+          e.stopPropagation();
+          const gapId = btn.dataset.sfGap;
+          if (state.mode === 'erase') {
+            removeGapById(gapId);
+            return;
+          }
+          const gap = findGapById(state.model, gapId);
+          if (!gap) return;
+          closeInlineEditor();
+          clearSelection();
+          state.selectedGapId = gapId;
+          state.activeMeasure = gap.measureIndex;
+          state.selectedPartIndex = gap.partIndex;
+          state.selectedStaff = gap.staff;
+          state.activeVoice = gap.voice;
+          state.selectedStaves = [{ partIndex: gap.partIndex, staff: gap.staff }];
+          renderEditBar();
+          updateMeasureOverlays();
+          syncOriginalToMeasure(gap.measureIndex);
+        });
+      });
       ov.querySelectorAll('[data-sf-play]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -5304,6 +5818,11 @@
         const isConfirmed = gateState && (gateState.status === 'confirmed' || gateState.status === 'fixed');
         const reasons = findings.filter(f => !f.advisory).map(f => `<li>${hEsc(f.message || f.rule || f.code)}</li>`).join('');
         const hasDurMismatch = (activeFlag.findings || []).some(f => (f.rule === 'duration_mismatch' || f.code === 'duration_mismatch'));
+        const activeGaps = visibleMeasureGaps(state.model, state.activeMeasure);
+        const gapBtnsHtml = activeGaps.length
+          ? `<button type="button" class="sf-btn" id="sf-flag-fill-gap" title="Fill hidden gap with rest (undoable with ⌘Z)">Fill gap with rest</button>
+             <button type="button" class="sf-btn" id="sf-flag-remove-gap" title="Remove hidden gap (undoable with ⌘Z)">Remove hidden gap</button>`
+          : '';
         const tenorFinding = (activeFlag.findings || []).find(f => (f.rule === 'tenor_octave_clef' || f.code === 'tenor_octave_clef'));
         const splitFinding = (activeFlag.findings || []).find(f => f && typeof f.splitMergeWith === 'number');
         const splitMergeBtnHtml = splitFinding
@@ -5369,6 +5888,7 @@
           <div class="sf-banner-acts">
             ${focusNavHtml}
             ${splitMergeBtnHtml}
+            ${gapBtnsHtml}
             ${fixBtns}
             ${tenorBtnHtml}
             ${aiPatchBtnsHtml}
@@ -5405,6 +5925,12 @@
           }
         }
 
+        strip.querySelector('#sf-flag-fill-gap')?.addEventListener('click', () => {
+          if (activeGaps[0]) fillGapById(activeGaps[0].id);
+        });
+        strip.querySelector('#sf-flag-remove-gap')?.addEventListener('click', () => {
+          if (activeGaps[0]) removeGapById(activeGaps[0].id);
+        });
         strip.querySelectorAll('[data-sf-mergebars]').forEach((btn) => {
           btn.addEventListener('click', () => {
             applyMergeMeasures(Number(btn.dataset.sfMergebars));
@@ -5586,6 +6112,7 @@
       state.noteRangeAnchorId = null;
       state.selectedDirId = null;
       state.selectedTieId = null;
+      state.selectedGapId = null;
       state.selectedHeaderText = null;
       state.selectedLyricNoteId = null;
       state.selectedLyricVerse = 1;
@@ -5745,13 +6272,24 @@
             state.noteRangeIds = ids;
             state.noteRangeAnchorId = anchorBase.id;
             state.selectedNoteId = noteId;
+            state.activeVoice = String(baseEntry.voice || '1');
             state.selectedDirId = null;
             state.selectedTieId = null;
+            state.selectedGapId = null;
             state.selectedHeaderText = null;
             state.selectedLyricNoteId = null;
             state.selectedLyricVerse = 1;
             state.selectedClef = null;
             applyStaffSelection(found.partIndex, st, false);
+            state.copyRange = {
+              partIndex: found.partIndex,
+              staff: st,
+              anchor: anchorFound.measureIndex,
+              anchorPartIndex: anchorFound.partIndex,
+              anchorStaff: anchorBase.staff || 1,
+              start: Math.min(anchorFound.measureIndex, found.measureIndex),
+              end: Math.max(anchorFound.measureIndex, found.measureIndex)
+            };
             state.activeMeasure = found.measureIndex;
             sfCtl.startAt = found.measureIndex;
             if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
@@ -5768,8 +6306,10 @@
       state.noteRangeIds = [];
       state.noteRangeAnchorId = chordBaseEntry(found)?.id || noteId;
       state.selectedNoteId = noteId;
+      state.activeVoice = String(found.entry.voice || '1');
       state.selectedDirId = null;
       state.selectedTieId = null;
+      state.selectedGapId = null;
       state.selectedHeaderText = null;
       state.selectedLyricNoteId = null;
       state.selectedLyricVerse = 1;
@@ -5799,6 +6339,7 @@
       state.noteRangeIds = [];
       state.noteRangeAnchorId = null;
       state.selectedTieId = null;
+      state.selectedGapId = null;
       state.selectedLyricNoteId = null;
       state.selectedLyricVerse = 1;
       state.selectedClef = null;
@@ -5824,6 +6365,7 @@
       state.noteRangeIds = [];
       state.noteRangeAnchorId = null;
       state.selectedDirId = null;
+      state.selectedGapId = null;
       state.selectedLyricNoteId = null;
       state.selectedLyricVerse = 1;
       state.selectedClef = null;
@@ -5851,8 +6393,10 @@
       state.noteRangeAnchorId = null;
       state.selectedDirId = null;
       state.selectedTieId = null;
+      state.selectedGapId = null;
       state.selectedHeaderText = null;
       state.selectedClef = null;
+      state.activeVoice = String(found.entry.voice || '1');
       syncSelectedTarget(found.partIndex, st, shiftKey, cmdKey);
       state.activeMeasure = found.measureIndex;
       sfCtl.startAt = found.measureIndex;
@@ -5927,6 +6471,10 @@
       const ae = document.activeElement;
       if (ae && ae !== document.body && typeof ae.blur === 'function' && !ae.closest('.sf-inline-pill')) {
         ae.blur();
+      }
+      if (state.mode === 'input') {
+        placeHoverNote(e.clientX, e.clientY, e.shiftKey);
+        return;
       }
       const cmdKey = !!(e.metaKey || e.ctrlKey);
       const hdrEl = e.target.closest('[data-sf-header]');
@@ -6107,6 +6655,7 @@
       if (nextSelectId !== undefined) state.selectedNoteId = nextSelectId;
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
+      if (state.selectedGapId && !findGapById(state.model, state.selectedGapId)) state.selectedGapId = null;
 
       analyzeAndSyncGate(measureIdx);
       saveCurrentHistoryUiSnapshot();
@@ -6163,17 +6712,32 @@
       const found = sfFindEntry(state.model, entryId);
       if (!found) return;
       const working = sfCloneModel(state.model);
+      const afterIds = typeof sfGetNextEntryAfterDelete === 'function'
+        ? sfGetNextEntryAfterDelete(working, entryId)
+        : { nextId: null, prevId: null };
       const res = sfRemoveEntry(working, entryId, { editMode: state.editMode });
       if (!res.ok || !res.changed) {
         if (state.editMode === 'entry' && found.entry.isRest) showToast('Score Entry keeps the rest. Use Freeform Repair to remove it.');
         return;
       }
-      const nextId = res.entry?.id || null;
-      commitModelChange('Remove item', working, found.measureIndex, nextId, false);
+      const selectAfter = (afterIds.nextId && sfFindEntry(working, afterIds.nextId))
+        ? afterIds.nextId
+        : (res.entry?.id || ((afterIds.prevId && sfFindEntry(working, afterIds.prevId)) ? afterIds.prevId : null));
+      const nextFound = selectAfter ? sfFindEntry(working, selectAfter) : null;
+      if (nextFound) {
+        state.activeMeasure = nextFound.measureIndex;
+        state.selectedPartIndex = nextFound.partIndex;
+        state.selectedStaff = nextFound.entry.staff || 1;
+        state.activeVoice = String(nextFound.entry.voice || '1');
+        state.selectedStaves = [{ partIndex: nextFound.partIndex, staff: state.selectedStaff }];
+        updateCopyRange(nextFound.partIndex, state.selectedStaff, nextFound.measureIndex, false);
+      }
+      const p = commitModelChange('Remove item', working, nextFound ? nextFound.measureIndex : found.measureIndex, selectAfter, false);
+      if (selectAfter && p?.then) p.then(() => scrollNoteIntoView(selectAfter));
     }
 
     function doCopyMeasures(mode) {
-      if (!state.model || typeof sfCopyMeasures !== 'function') return;
+      if (!state.model) return;
       const cr = state.copyRange || {
         partIndex: state.selectedPartIndex || 0,
         start: state.activeMeasure || 0,
@@ -6182,13 +6746,11 @@
       const selStaves = state.selectedStaves && state.selectedStaves.length
         ? state.selectedStaves
         : [{ partIndex: cr.partIndex, staff: state.selectedStaff || 1 }];
-      const primary = selStaves[0];
-      const partObj = state.model.parts?.[primary.partIndex];
-      const isGrand = (partObj?.staves || 1) > 1;
-      const samePartStaves = selStaves.filter(s => s.partIndex === primary.partIndex);
-      const copyStaff = (isGrand && samePartStaves.length === 1 && selStaves.length === 1) ? primary.staff : null;
-
-      const clip = sfCopyMeasures(state.model, primary.partIndex, cr.start, cr.end, mode === 'rhythm' ? 'rhythm' : 'all', copyStaff);
+      const clip = typeof sfCopyStaves === 'function'
+        ? sfCopyStaves(state.model, selStaves, cr.start, cr.end, mode === 'rhythm' ? 'rhythm' : 'all')
+        : (typeof sfCopyMeasures === 'function'
+            ? sfCopyMeasures(state.model, selStaves[0].partIndex, cr.start, cr.end, mode === 'rhythm' ? 'rhythm' : 'all', (state.model.parts?.[selStaves[0].partIndex]?.staves || 1) > 1 ? selStaves[0].staff : null)
+            : null);
       if (!clip) {
         showToast('Select a measure to copy.');
         return;
@@ -6196,33 +6758,36 @@
       state.clipboard = clip;
       renderEditBar();
       const rangeStr = cr.end > cr.start ? `m. ${cr.start + 1}–${cr.end + 1}` : `m. ${cr.start + 1}`;
-      const partName = partObj?.name || `Part ${primary.partIndex + 1}`;
-      const staffNote = clip.staff ? ` (${clip.staffLabel || 'Staff ' + clip.staff})` : '';
-      showToast(`Copied ${mode === 'rhythm' ? 'rhythm' : 'all'} from ${rangeStr} (${partName}${staffNote})`);
+      const label = clip.isMultiStaff
+        ? `${clip.tracks.length} staves`
+        : `${clip.partName}${clip.staffLabel ? ' (' + clip.staffLabel + ')' : ''}`;
+      showToast(`Copied ${mode === 'rhythm' ? 'rhythm' : 'all'} from ${rangeStr} (${label})`);
     }
 
     function doPasteMeasures() {
-      if (!state.model || !state.clipboard || typeof sfPasteMeasures !== 'function') return;
+      if (!state.model || !state.clipboard) return;
       const selStaves = state.selectedStaves && state.selectedStaves.length
         ? state.selectedStaves
         : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
-      const primary = selStaves[0];
-      const partIdx = primary.partIndex;
-      const targetPart = state.model.parts?.[partIdx];
-      const singleStaffSelected = selStaves.length === 1;
-      const targetStaff = (targetPart && (targetPart.staves || 1) > 1 && singleStaffSelected) ? primary.staff : null;
       const measureIdx = state.activeMeasure || 0;
       const working = sfCloneModel(state.model);
-      const res = sfPasteMeasures(working, state.clipboard, partIdx, measureIdx, targetStaff);
+      const res = typeof sfPasteStaves === 'function'
+        ? sfPasteStaves(working, state.clipboard, selStaves, measureIdx)
+        : (typeof sfPasteMeasures === 'function'
+            ? sfPasteMeasures(working, state.clipboard, selStaves[0].partIndex, measureIdx, (working.parts?.[selStaves[0].partIndex]?.staves || 1) > 1 && selStaves.length === 1 ? selStaves[0].staff : null)
+            : null);
       if (!res || !res.ok || !res.changed) {
         showToast('Nothing to paste here.');
         return;
       }
       state.selectedDirId = null;
+      state.selectedGapId = null;
+      state.activeMeasure = measureIdx;
+      const editedMi = (res.pastedCount > 1 || res.staffCount > 1) ? undefined : measureIdx;
       commitModelChange(
         state.clipboard.mode === 'rhythm' ? 'Paste rhythm' : 'Paste measures',
         working,
-        measureIdx,
+        editedMi,
         res.firstEntryId || null,
         false
       );
@@ -6462,7 +7027,9 @@
       }
 
       if (act === 'del') {
-        if (state.selectedClef) {
+        if (state.selectedGapId) {
+          removeGapById(state.selectedGapId);
+        } else if (state.selectedClef) {
           eraseClefTarget(state.selectedClef);
         } else if (state.selectedRoadmap) {
           eraseRoadmapTarget(state.selectedRoadmap);
@@ -6478,6 +7045,16 @@
           eraseDirection(state.selectedDirId);
         } else if ((state.noteRangeIds || []).length > 1) {
           const working = sfCloneModel(state.model);
+          const sortedFound = state.noteRangeIds.map(id => sfFindEntry(working, id)).filter(Boolean)
+            .sort((a, b) => a.measureIndex - b.measureIndex || (a.entry.onsetQ || 0) - (b.entry.onsetQ || 0));
+          const leftEntry = sortedFound[0]?.entry;
+          const rightEntry = sortedFound[sortedFound.length - 1]?.entry;
+          const nextRight = (rightEntry && typeof sfGetNextEntryAfterDelete === 'function')
+            ? sfGetNextEntryAfterDelete(working, rightEntry.id).nextId
+            : null;
+          const prevLeft = (leftEntry && typeof sfGetNextEntryAfterDelete === 'function')
+            ? sfGetNextEntryAfterDelete(working, leftEntry.id).prevId
+            : null;
           let removed = 0;
           for (const id of state.noteRangeIds.slice().reverse()) {
             const r = sfRemoveEntry(working, id, { editMode: state.editMode });
@@ -6486,11 +7063,41 @@
           if (removed > 0) {
             state.noteRangeIds = [];
             state.noteRangeAnchorId = null;
-            commitModelChange(`Remove ${removed} item${removed === 1 ? '' : 's'}`, working, state.activeMeasure, null, false);
+            const selectAfter = (nextRight && sfFindEntry(working, nextRight))
+              ? nextRight
+              : ((prevLeft && sfFindEntry(working, prevLeft)) ? prevLeft : null);
+            const nf = selectAfter ? sfFindEntry(working, selectAfter) : null;
+            if (nf) {
+              state.activeMeasure = nf.measureIndex;
+              state.selectedPartIndex = nf.partIndex;
+              state.selectedStaff = nf.entry.staff || 1;
+              state.activeVoice = String(nf.entry.voice || '1');
+              state.selectedStaves = [{ partIndex: nf.partIndex, staff: state.selectedStaff }];
+              updateCopyRange(nf.partIndex, state.selectedStaff, nf.measureIndex, false);
+            }
+            const p = commitModelChange(`Remove ${removed} item${removed === 1 ? '' : 's'}`, working, nf ? nf.measureIndex : state.activeMeasure, selectAfter, false);
+            if (selectAfter && p?.then) p.then(() => scrollNoteIntoView(selectAfter));
           }
         } else if (state.selectedNoteId) {
           eraseEntryById(state.selectedNoteId);
         }
+        return;
+      }
+
+      if (act === 'toggle-rest' && state.selectedGapId) {
+        fillGapById(state.selectedGapId);
+        return;
+      }
+      if ((act === 'dur' || act === 'dot' || act === 'acc') && (state.mode === 'input' || (!state.selectedNoteId && !state.selectedGapId && !state.selectedDirId && !state.selectedTieId && !state.selectedLyricNoteId && !state.selectedHeaderText && !state.selectedRoadmap && !state.selectedClef))) {
+        if (act === 'dur') {
+          state.inputDuration = val;
+          if (state.mode !== 'input') { setToolMode('input'); return; }
+        } else if (act === 'dot') {
+          state.inputDotted = !state.inputDotted;
+        } else if (act === 'acc') {
+          state.inputAccidental = state.inputAccidental === val ? null : val;
+        }
+        renderEditBar();
         return;
       }
 
@@ -7116,6 +7723,7 @@
       restoreUiSnapshot(state.history._stack?.[state.history._index]?._uiSnap);
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
+      if (state.selectedGapId && !findGapById(state.model, state.selectedGapId)) state.selectedGapId = null;
       analyzeAndSyncGate(undefined);
       updateTopBarState();
       renderEditBar();
@@ -7133,6 +7741,7 @@
       restoreUiSnapshot(state.history._stack?.[state.history._index]?._uiSnap);
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
+      if (state.selectedGapId && !findGapById(state.model, state.selectedGapId)) state.selectedGapId = null;
       analyzeAndSyncGate(undefined);
       updateTopBarState();
       renderEditBar();

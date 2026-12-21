@@ -83,6 +83,7 @@ function sfMakeEntry(opts) {
     notehead: o.notehead !== undefined ? o.notehead : null,
     isUnpitched: !!o.isUnpitched,
     timeModification: o.timeModification !== undefined ? o.timeModification : null,
+    ...(o.isGap ? { isGap: true } : {}),
     extraXml: o.extraXml !== undefined ? o.extraXml : ''
   };
 }
@@ -2310,7 +2311,8 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
   if (leaveGap) {
     measure.entries[entryIndex] = sfMakeEntry({
       id: entry.id, kind: 'forward', partIndex: entry.partIndex, measureIndex: entry.measureIndex,
-      voice: entry.voice || '1', staff: entry.staff || 1, durationDivs: entry.durationDivs
+      voice: entry.voice || '1', staff: entry.staff || 1, durationDivs: entry.durationDivs,
+      isGap: true
     });
   } else {
     measure.entries.splice(entryIndex, 1);
@@ -2874,7 +2876,7 @@ function sfInsertBefore(model, entryId, kind, opts) {
       const def = sfDefaultPitchForRest(part, measureIndex, insertIdx, voice, staff);
       const step = o.step ? String(o.step).toUpperCase() : def.step;
       const octave = isFinite(o.octave) ? Math.trunc(Number(o.octave)) : def.octave;
-      const alter = sfKeyAlterForStep(fifths, step);
+      const alter = (o.alter != null && isFinite(o.alter)) ? Math.trunc(Number(o.alter)) : sfKeyAlterForStep(fifths, step);
       return sfPlaceNoteAt(model, {
         partIndex,
         measureIndex,
@@ -2884,6 +2886,7 @@ function sfInsertBefore(model, entryId, kind, opts) {
         step,
         octave,
         alter,
+        accidental: o.accidental,
         type: baseType,
         dots
       });
@@ -2914,9 +2917,9 @@ function sfInsertBefore(model, entryId, kind, opts) {
       : sfDefaultPitchForRest(part, measureIndex, insertIdx, voice, staff);
     step = o.step ? String(o.step).toUpperCase() : def.step;
     octave = isFinite(o.octave) ? Math.trunc(Number(o.octave)) : def.octave;
-    alter = sfKeyAlterForStep(fifths, step);
+    alter = (o.alter != null && isFinite(o.alter)) ? Math.trunc(Number(o.alter)) : sfKeyAlterForStep(fifths, step);
     const priorAlter = sfPriorActiveAlter(measure, insertIdx, staff, step, octave);
-    accidental = (alter !== priorAlter) ? sfAlterToAccidental(alter) : null;
+    accidental = o.accidental !== undefined ? o.accidental : ((alter !== priorAlter) ? sfAlterToAccidental(alter) : null);
     midi = sfPitchToMidi(step, octave, alter);
     const tr = measure.activeTranspose || part.transpose;
     soundingMidi = midi !== null ? midi + sfTransposeSemis(tr) : null;
@@ -3525,6 +3528,34 @@ function sfGetEntryStaff(e) {
   return 1;
 }
 
+function sfSplitMeasureStreams(entries) {
+  const streams = [];
+  let cur = null;
+  for (const e of entries || []) {
+    if (sfIsStructuralEntry(e)) continue;
+    if (e.kind === 'backup') {
+      cur = { backup: e, targetDivs: typeof e.targetDivs === 'number' && isFinite(e.targetDivs) ? e.targetDivs : 0, entries: [], staff: null, voice: null };
+      streams.push(cur);
+      continue;
+    }
+    if (!cur) {
+      cur = { backup: null, targetDivs: 0, entries: [], staff: null, voice: null };
+      streams.push(cur);
+    }
+    cur.entries.push(e);
+    if (cur.staff == null && (e.kind === 'note' || e.kind === 'rest' || (e.kind === 'forward' && e.staff) || (e.kind === 'other' && e.tag === 'direction'))) {
+      cur.staff = sfGetEntryStaff(e);
+    }
+    if (cur.voice == null && (e.kind === 'note' || e.kind === 'rest' || (e.kind === 'forward' && e.voice)) && e.voice) {
+      cur.voice = String(e.voice);
+    }
+  }
+  return streams.filter(s => s.entries.length > 0).map(s => ({
+    ...s,
+    staff: s.staff || 1
+  }));
+}
+
 function sfRebuildGrandStaffEntries(measure, numStaves, head, entriesByStaff, tail) {
   const beats = (measure.time && measure.time.beats) || 4;
   const bt = (measure.time && measure.time.beatType) || 4;
@@ -3548,8 +3579,12 @@ function sfRebuildGrandStaffEntries(measure, numStaves, head, entriesByStaff, ta
       });
     }
     const list = entriesByStaff[st] || [];
+    let wroteContent = false;
     for (const item of list) {
-      if (item.kind !== 'backup') out.push(item);
+      // Skip a redundant leading backup at the start of a staff while keeping intra-staff voice backups.
+      if (item.kind === 'backup' && !wroteContent) continue;
+      out.push(item);
+      if (item.kind !== 'backup') wroteContent = true;
     }
   }
   for (const b of tail) out.push(b);
@@ -3581,15 +3616,18 @@ function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
     let existingVoice = null;
     const otherVoices = new Set();
 
-    for (const e of measure.entries || []) {
-      if (e.isAttributesSlot || e.kind === 'backup') continue;
-      if (e.kind === 'other' && (e.tag === 'barline' || e.tag === 'sound' || e.tag === 'print' || (e.tag === 'direction' && e.tempoBpm > 0))) continue;
-      const st = sfGetEntryStaff(e);
-      if (st === targetStaff) {
-        if (!existingVoice && (e.kind === 'note' || e.kind === 'rest') && e.voice) existingVoice = e.voice;
-      } else {
+    for (const stream of sfSplitMeasureStreams(measure.entries)) {
+      if (stream.staff === targetStaff) {
+        for (const e of stream.entries) {
+          if (!existingVoice && (e.kind === 'note' || e.kind === 'rest') && e.voice) existingVoice = e.voice;
+        }
+        continue;
+      }
+      const bucket = entriesByStaff[stream.staff] || (entriesByStaff[stream.staff] = []);
+      if (bucket.length > 0 && stream.backup) bucket.push(stream.backup);
+      for (const e of stream.entries) {
         if ((e.kind === 'note' || e.kind === 'rest') && e.voice) otherVoices.add(e.voice);
-        (entriesByStaff[st] || (entriesByStaff[st] = [])).push(e);
+        bucket.push(e);
       }
     }
 
@@ -4041,36 +4079,46 @@ function sfCopyMeasures(model, partIndex, startMeasureIdx, endMeasureIdx, mode, 
   for (let mi = a; mi <= b; mi++) {
     const m = part.measures[mi];
     const copiedEntries = [];
-    for (const e of m.entries || []) {
-      if (targetStaff != null) {
-        if (e.kind === 'backup') continue;
-        if (sfGetEntryStaff(e) !== targetStaff) continue;
-      }
+    const copyEntry = e => {
       if (copyMode === 'all') {
         if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward' ||
             (e.kind === 'other' && e.tag === 'direction' && !e.tempoBpm)) {
           copiedEntries.push(JSON.parse(JSON.stringify(e)));
         }
-      } else {
-        if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward') {
-          if (e.kind === 'note' && e.isChord) continue;
-          copiedEntries.push({
-            kind: e.kind,
-            isRest: !!e.isRest,
-            measureRest: !!e.measureRest,
-            isChord: false,
-            spoken: !!e.spoken,
-            voice: e.voice || '1',
-            staff: e.staff || 1,
-            durationDivs: e.durationDivs || 0,
-            durationQ: e.durationQ || 0,
-            type: e.type || null,
-            dots: e.dots || 0,
-            ties: Array.isArray(e.ties) ? e.ties.slice() : [],
-            targetDivs: e.kind === 'backup' ? e.targetDivs : undefined
+      } else if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward') {
+        if (e.kind === 'note' && e.isChord) return;
+        copiedEntries.push({
+          kind: e.kind,
+          isRest: !!e.isRest,
+          measureRest: !!e.measureRest,
+          isChord: false,
+          spoken: !!e.spoken,
+          voice: e.voice || '1',
+          staff: e.staff || 1,
+          durationDivs: e.durationDivs || 0,
+          durationQ: e.durationQ || 0,
+          type: e.type || null,
+          dots: e.dots || 0,
+          ties: Array.isArray(e.ties) ? e.ties.slice() : [],
+          targetDivs: e.kind === 'backup' ? e.targetDivs : undefined,
+          ...(e.isGap ? { isGap: true } : {})
+        });
+      }
+    };
+    if (targetStaff != null) {
+      let wroteStream = false;
+      for (const stream of sfSplitMeasureStreams(m.entries)) {
+        if (stream.staff !== targetStaff) continue;
+        if (wroteStream) {
+          copiedEntries.push(stream.backup ? JSON.parse(JSON.stringify(stream.backup)) : {
+            kind: 'backup', durationDivs: 0, durationQ: 0, targetDivs: 0, voice: null, staff: null, onsetQ: 0, extraXml: ''
           });
         }
+        for (const e of stream.entries) copyEntry(e);
+        wroteStream = true;
       }
+    } else {
+      for (const e of m.entries || []) copyEntry(e);
     }
     copiedMeasures.push({
       divisions: m.divisions || 1,
@@ -4086,6 +4134,8 @@ function sfCopyMeasures(model, partIndex, startMeasureIdx, endMeasureIdx, mode, 
     staff: targetStaff,
     staffLabel: targetStaff != null ? sfStaffDisplayLabel(part, targetStaff) : null,
     count: copiedMeasures.length,
+    startMeasureIndex: a,
+    endMeasureIndex: b,
     startNumber: part.measures[a].number,
     endNumber: part.measures[b].number,
     measures: copiedMeasures
@@ -4123,7 +4173,16 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
   }
 
   const numStaves = part.staves || 1;
-  const destStaff = (numStaves > 1 && (targetStaff != null || clipboard.staff != null))
+  const clipHasMultiStaves = clipboard.staff == null && clipboard.measures.some(cm => {
+    const staves = new Set();
+    for (const se of cm.entries || []) {
+      if (se.kind === 'note' || se.kind === 'rest' || (se.kind === 'forward' && se.staff)) {
+        staves.add(sfGetEntryStaff(se));
+      }
+    }
+    return staves.size > 1;
+  });
+  const destStaff = (!clipHasMultiStaves && numStaves > 1 && (targetStaff != null || clipboard.staff != null))
     ? Math.max(1, Math.min(numStaves, Math.trunc(Number(targetStaff != null ? targetStaff : clipboard.staff))))
     : null;
   const pasteMode = clipboard.mode === 'rhythm' ? 'rhythm' : 'all';
@@ -4146,7 +4205,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     const otherVoices = new Set();
     for (let st = 1; st <= numStaves; st++) entriesByOtherStaff[st] = [];
 
-    for (const e of dstM.entries || []) {
+    const scaleEntry = e => {
       if (dstScale !== 1 && e.durationDivs) e.durationDivs = Math.round(e.durationDivs * dstScale);
       if (dstScale !== 1 && e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
         e.targetDivs = Math.round(e.targetDivs * dstScale);
@@ -4154,22 +4213,29 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
       if ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace) {
         e.durationQ = (e.durationDivs || 0) / nextDiv;
       }
-
+    };
+    for (const e of dstM.entries || []) {
+      scaleEntry(e);
       if (sfIsStructuralEntry(e)) {
         preserved.push(e);
-        continue;
-      }
-      if (destStaff != null) {
-        if (e.kind === 'backup') continue;
-        const st = sfGetEntryStaff(e);
-        if (st !== destStaff) {
-          if ((e.kind === 'note' || e.kind === 'rest') && e.voice) otherVoices.add(e.voice);
-          (entriesByOtherStaff[st] || (entriesByOtherStaff[st] = [])).push(e);
-        } else if (pasteMode === 'rhythm' && e.kind === 'other') {
-          (entriesByOtherStaff[destStaff] || (entriesByOtherStaff[destStaff] = [])).push(e);
-        }
-      } else if (pasteMode === 'rhythm' && e.kind === 'other') {
+      } else if (destStaff == null && pasteMode === 'rhythm' && e.kind === 'other') {
         preserved.push(e);
+      }
+    }
+    if (destStaff != null) {
+      for (const stream of sfSplitMeasureStreams(dstM.entries)) {
+        if (stream.staff !== destStaff) {
+          const bucket = entriesByOtherStaff[stream.staff] || (entriesByOtherStaff[stream.staff] = []);
+          if (bucket.length > 0 && stream.backup) bucket.push(stream.backup);
+          for (const e of stream.entries) {
+            if ((e.kind === 'note' || e.kind === 'rest') && e.voice) otherVoices.add(e.voice);
+            bucket.push(e);
+          }
+        } else if (pasteMode === 'rhythm') {
+          for (const e of stream.entries) {
+            if (e.kind === 'other') (entriesByOtherStaff[destStaff] || (entriesByOtherStaff[destStaff] = [])).push(e);
+          }
+        }
       }
     }
     const head = preserved.filter(e => e.tag !== 'barline');
@@ -4193,8 +4259,9 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     if (pasteMode === 'all') {
       const tr = dstM.activeTranspose || part.transpose;
       const trSemis = sfTransposeSemis(tr);
+      let wroteSrc = false;
       for (const se of srcM.entries || []) {
-        if (destStaff != null && se.kind === 'backup') continue;
+        if (destStaff != null && se.kind === 'backup' && !wroteSrc) continue;
         const clone = JSON.parse(JSON.stringify(se));
         clone.partIndex = targetPartIndex;
         clone.measureIndex = mi;
@@ -4208,9 +4275,9 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
         }
         if (srcScale !== 1 && clone.durationDivs) {
           clone.durationDivs = Math.round(clone.durationDivs * srcScale);
-          if (clone.kind === 'backup' && typeof clone.targetDivs === 'number' && isFinite(clone.targetDivs)) {
-            clone.targetDivs = Math.round(clone.targetDivs * srcScale);
-          }
+        }
+        if (srcScale !== 1 && clone.kind === 'backup' && typeof clone.targetDivs === 'number' && isFinite(clone.targetDivs)) {
+          clone.targetDivs = Math.round(clone.targetDivs * srcScale);
         }
         if ((clone.kind === 'note' || clone.kind === 'rest') && !clone.isGrace) {
           clone.durationQ = clone.durationDivs / nextDiv;
@@ -4220,6 +4287,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
           clone.soundingMidi = clone.midi !== null ? clone.midi + trSemis : null;
         }
         pastedEntries.push(clone);
+        if (clone.kind !== 'backup') wroteSrc = true;
       }
     } else {
       const pitchedByVoice = {};
@@ -4243,9 +4311,10 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
       const tr = dstM.activeTranspose || part.transpose;
       const trSemis = sfTransposeSemis(tr);
       const lastPastedNoteByVoice = {};
+      let wroteSrc = false;
 
       for (const se of srcM.entries || []) {
-        if (destStaff != null && se.kind === 'backup') continue;
+        if (destStaff != null && se.kind === 'backup' && !wroteSrc) continue;
         const divs = Math.round((se.durationDivs || 0) * srcScale);
         const durQ = divs / nextDiv;
         const vid = resolvePastedVoice(se.voice || '1');
@@ -4263,10 +4332,13 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
             voice: se.voice ? vid : null,
             staff: destStaff != null ? destStaff : (se.staff || null),
             onsetQ: 0,
+            ...(se.isGap ? { isGap: true } : {}),
             extraXml: ''
           });
+          if (se.kind !== 'backup') wroteSrc = true;
           continue;
         }
+        wroteSrc = true;
         if (se.isRest || se.kind === 'rest') {
           pastedEntries.push(sfMakeEntry({
             kind: 'rest', partIndex: targetPartIndex, measureIndex: mi,
@@ -4352,6 +4424,162 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     pastedCount,
     startMeasureIndex: startMi,
     endMeasureIndex: startMi + pastedCount - 1,
+    firstEntryId
+  };
+}
+
+function sfAllModelStaves(model) {
+  const out = [];
+  const parts = (model && model.parts) || [];
+  for (let pi = 0; pi < parts.length; pi++) {
+    const ns = Math.max(1, parts[pi].staves || 1);
+    for (let st = 1; st <= ns; st++) out.push({ partIndex: pi, staff: st });
+  }
+  return out;
+}
+
+function sfCopyStaves(model, staves, startMeasureIdx, endMeasureIdx, mode) {
+  const allStaves = sfAllModelStaves(model);
+  if (!allStaves.length) return null;
+  const orderOf = (pi, st) => allStaves.findIndex(x => x.partIndex === pi && x.staff === st);
+  const seen = new Set();
+  const picked = [];
+  for (const s of Array.isArray(staves) ? staves : []) {
+    const pi = Math.trunc(Number(s && s.partIndex) || 0);
+    const part = model.parts[pi];
+    if (!part) continue;
+    const st = Math.max(1, Math.min(Math.max(1, part.staves || 1), Math.trunc(Number(s && s.staff) || 1)));
+    const key = `${pi}:${st}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push({ partIndex: pi, staff: st, orderIndex: orderOf(pi, st) });
+  }
+  if (!picked.length) picked.push({ ...allStaves[0], orderIndex: 0 });
+  picked.sort((a, b) => a.orderIndex - b.orderIndex);
+
+  const copyMode = mode === 'rhythm' ? 'rhythm' : 'all';
+  const baseOrder = picked[0].orderIndex;
+  const tracks = [];
+  for (const p of picked) {
+    const part = model.parts[p.partIndex];
+    const staffArg = (part.staves || 1) > 1 ? p.staff : null;
+    const clip = sfCopyMeasures(model, p.partIndex, startMeasureIdx, endMeasureIdx, copyMode, staffArg);
+    if (!clip) continue;
+    tracks.push({
+      partIndex: p.partIndex,
+      staff: p.staff,
+      orderIndex: p.orderIndex,
+      relOffset: p.orderIndex - baseOrder,
+      partName: clip.partName,
+      staffLabel: clip.staffLabel,
+      clip
+    });
+  }
+  if (!tracks.length) return null;
+  const first = tracks[0].clip;
+  return {
+    isMultiStaff: tracks.length > 1,
+    mode: copyMode,
+    startMeasureIndex: first.startMeasureIndex,
+    endMeasureIndex: first.endMeasureIndex,
+    count: first.count,
+    startNumber: first.startNumber,
+    endNumber: first.endNumber,
+    partIndex: first.partIndex,
+    partName: tracks.length === 1 ? first.partName : `${tracks.length} staves`,
+    staff: tracks.length === 1 ? first.staff : null,
+    staffLabel: tracks.length === 1 ? first.staffLabel : null,
+    tracks,
+    measures: first.measures
+  };
+}
+
+function sfPasteStaves(model, clipboard, targetStaves, targetStartMeasureIdx) {
+  const allStaves = sfAllModelStaves(model);
+  if (!allStaves.length || !clipboard) {
+    return { ok: false, changed: false, pastedCount: 0, staffCount: 0, startMeasureIndex: -1, endMeasureIndex: -1, firstEntryId: null };
+  }
+  const tracks = Array.isArray(clipboard.tracks) && clipboard.tracks.length
+    ? clipboard.tracks
+    : (Array.isArray(clipboard.measures) && clipboard.measures.length
+        ? [{ partIndex: clipboard.partIndex || 0, staff: clipboard.staff || 1, relOffset: 0, clip: clipboard }]
+        : []);
+  if (!tracks.length) {
+    return { ok: false, changed: false, pastedCount: 0, staffCount: 0, startMeasureIndex: -1, endMeasureIndex: -1, firstEntryId: null };
+  }
+
+  const orderOf = (pi, st) => allStaves.findIndex(x => x.partIndex === pi && x.staff === st);
+  const seen = new Set();
+  const normTargets = [];
+  for (const s of Array.isArray(targetStaves) ? targetStaves : []) {
+    const pi = Math.trunc(Number(s && s.partIndex) || 0);
+    const part = model.parts[pi];
+    if (!part) continue;
+    const st = Math.max(1, Math.min(Math.max(1, part.staves || 1), Math.trunc(Number(s && s.staff) || 1)));
+    const key = `${pi}:${st}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    normTargets.push({ partIndex: pi, staff: st, orderIndex: orderOf(pi, st) });
+  }
+  if (!normTargets.length) normTargets.push({ ...allStaves[0], orderIndex: 0 });
+  normTargets.sort((a, b) => a.orderIndex - b.orderIndex);
+
+  const pairs = [];
+  if (tracks.length === 1) {
+    pairs.push({ track: tracks[0], dst: normTargets[0] });
+  } else if (normTargets.length >= tracks.length) {
+    for (let i = 0; i < tracks.length; i++) {
+      pairs.push({ track: tracks[i], dst: normTargets[i] });
+    }
+  } else {
+    const anchor = normTargets[0];
+    const uniqueParts = [...new Set(tracks.map(t => t.partIndex))];
+    const srcPart = model.parts[uniqueParts[0]];
+    const anchorPart = model.parts[anchor.partIndex];
+    const srcPartStaves = Math.max(1, (tracks[0].clip && tracks[0].clip.staff != null && srcPart ? srcPart.staves : tracks.length) || 1);
+    const isCompleteGrand = uniqueParts.length === 1 && tracks.length === srcPartStaves && (anchorPart.staves || 1) >= tracks.length;
+    if (isCompleteGrand) {
+      for (let i = 0; i < tracks.length; i++) {
+        pairs.push({ track: tracks[i], dst: { partIndex: anchor.partIndex, staff: i + 1 } });
+      }
+    } else {
+      const maxRel = Math.max(...tracks.map(t => Math.max(0, Number(t.relOffset) || 0)));
+      const startIdx = Math.min(anchor.orderIndex, Math.max(0, allStaves.length - 1 - maxRel));
+      for (let i = 0; i < tracks.length; i++) {
+        const rel = Math.max(0, Number(tracks[i].relOffset) || 0);
+        const dstIdx = Math.min(allStaves.length - 1, startIdx + rel);
+        pairs.push({ track: tracks[i], dst: allStaves[dstIdx] });
+      }
+    }
+  }
+
+  let anyChanged = false;
+  let pastedCount = 0;
+  let firstEntryId = null;
+  let startMi = -1;
+  let endMi = -1;
+  for (const { track, dst } of pairs) {
+    const dstPart = model.parts[dst.partIndex];
+    if (!dstPart) continue;
+    const isGrand = (dstPart.staves || 1) > 1;
+    const staffArg = isGrand ? (tracks.length === 1 && track.clip.staff == null ? null : dst.staff) : null;
+    const res = sfPasteMeasures(model, track.clip, dst.partIndex, targetStartMeasureIdx, staffArg);
+    if (res && res.ok && res.changed) {
+      anyChanged = true;
+      pastedCount = Math.max(pastedCount, res.pastedCount || 0);
+      startMi = startMi < 0 ? res.startMeasureIndex : Math.min(startMi, res.startMeasureIndex);
+      endMi = Math.max(endMi, res.endMeasureIndex);
+      if (!firstEntryId && res.firstEntryId) firstEntryId = res.firstEntryId;
+    }
+  }
+
+  return {
+    ok: anyChanged,
+    changed: anyChanged,
+    pastedCount,
+    staffCount: pairs.length,
+    startMeasureIndex: startMi,
+    endMeasureIndex: endMi,
     firstEntryId
   };
 }
@@ -4536,6 +4764,42 @@ function sfPlaceNoteAt(model, opts) {
     sfReindexModelParts(model);
     sfRecalcMeasureOnsets(measure);
     return { ok: true, changed: true, entry: newTone };
+  }
+
+  if (targetEntry && targetEntry.kind === 'forward') {
+    const oldDivs = targetEntry.durationDivs || 0;
+    const newDivs = durInfo.durationDivs;
+    const fVoice = o.voice || targetEntry.voice || voice;
+    const fStaff = o.staff || targetEntry.staff || staff;
+    const priorAlter = sfPriorActiveAlter(measure, targetIdx, fStaff, step, octave);
+    const acc = spoken ? null : (o.accidental !== undefined ? o.accidental : ((alter !== priorAlter) ? sfAlterToAccidental(alter) : null));
+    const midi = sfPitchToMidi(step, octave, alter);
+    const placed = sfMakeEntry({
+      kind: 'note', partIndex: pi, measureIndex: mi, voice: fVoice, staff: fStaff,
+      step, octave, alter, accidental: acc,
+      durationDivs: newDivs, durationQ: durInfo.newQ,
+      type: baseType, dots, midi, soundingMidi: midi !== null ? midi + trSemis : null,
+      spoken, notehead: spoken ? 'x' : null
+    });
+    const extras = [];
+    if (oldDivs > newDivs) {
+      if (o.editMode === 'entry') {
+        extras.push(...sfDecomposeRestDivs(oldDivs - newDivs, measure.divisions).map(r => sfMakeEntry({
+          kind: 'rest', partIndex: pi, measureIndex: mi, voice: fVoice, staff: fStaff,
+          durationDivs: r.durationDivs, durationQ: r.durationQ, type: r.type, dots: r.dots
+        })));
+      } else {
+        extras.push(sfMakeEntry({
+          kind: 'forward', partIndex: pi, measureIndex: mi, voice: fVoice, staff: fStaff,
+          durationDivs: oldDivs - newDivs, durationQ: (oldDivs - newDivs) / measure.divisions,
+          isGap: true
+        }));
+      }
+    }
+    measure.entries.splice(targetIdx, 1, placed, ...extras);
+    sfReindexModelParts(model);
+    sfRecalcMeasureOnsets(measure);
+    return { ok: true, changed: true, entry: placed };
   }
 
   let restIdx = (targetEntry && targetEntry.kind === 'rest') ? targetIdx : -1;
@@ -4726,7 +4990,8 @@ function sfGetAdjacentEntryId(model, entryId, dir) {
   const found = sfFindEntry(model, entryId);
   if (!found) return null;
   const { part, measureIndex, entryIndex, entry } = found;
-  const voice = entry.voice || '1';
+  const voice = String(entry.voice || '1');
+  const staff = entry.staff || 1;
   const stepDir = dir < 0 ? -1 : 1;
 
   for (let mi = measureIndex; mi >= 0 && mi < part.measures.length; mi += stepDir) {
@@ -4737,12 +5002,178 @@ function sfGetAdjacentEntryId(model, entryId, dir) {
       : (stepDir > 0 ? 0 : m.entries.length - 1);
     for (; ei >= 0 && ei < m.entries.length; ei += stepDir) {
       const e = m.entries[ei];
-      if ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace && (e.voice || '1') === voice) {
+      if ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace &&
+          (e.staff || 1) === staff && String(e.voice || '1') === voice) {
         return e.id;
       }
     }
   }
   return null;
+}
+
+function sfGetNextEntryAfterDelete(model, entryId) {
+  const found = sfFindEntry(model, entryId);
+  if (!found) return { nextId: null, prevId: null };
+  const { part, measure, measureIndex, entryIndex, entry } = found;
+  const staff = entry.staff || 1;
+  const voice = String(entry.voice || '1');
+  const onsetQ = Number(entry.onsetQ) || 0;
+  const chordGroup = (entry.kind === 'note' || entry.kind === 'rest')
+    ? sfCollectChordGroup(measure, entryIndex)
+    : [];
+  const otherChordTone = chordGroup.length > 1 ? chordGroup.find(g => g.id !== entryId) : null;
+
+  let nextId = null;
+  for (let mi = measureIndex; mi < part.measures.length && !nextId; mi++) {
+    const m = part.measures[mi];
+    if (!m) continue;
+    for (const e of m.entries || []) {
+      if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+      if ((e.staff || 1) !== staff || String(e.voice || '1') !== voice) continue;
+      if (e.id === entryId) continue;
+      if (mi > measureIndex || (Number(e.onsetQ) || 0) > onsetQ + 1e-4) {
+        nextId = e.id;
+        break;
+      }
+    }
+  }
+
+  let prevId = otherChordTone ? otherChordTone.id : null;
+  if (!prevId) {
+    for (let mi = measureIndex; mi >= 0 && !prevId; mi--) {
+      const m = part.measures[mi];
+      if (!m) continue;
+      const list = m.entries || [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const e = list[i];
+        if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+        if ((e.staff || 1) !== staff || String(e.voice || '1') !== voice) continue;
+        if (e.id === entryId) continue;
+        if (mi < measureIndex || (Number(e.onsetQ) || 0) < onsetQ - 1e-4) {
+          prevId = e.id;
+          break;
+        }
+      }
+    }
+  }
+
+  return { nextId, prevId };
+}
+
+function sfGetMeasureGaps(model, measureIndex) {
+  const gaps = [];
+  const parts = (model && model.parts) || [];
+  for (let pi = 0; pi < parts.length; pi++) {
+    const m = parts[pi].measures && parts[pi].measures[measureIndex];
+    if (!m || !Array.isArray(m.entries)) continue;
+    const beats = (m.time && m.time.beats) || 4;
+    const bt = (m.time && m.time.beatType) || 4;
+    const expectedQ = beats * 4 / bt;
+    const streams = sfSplitMeasureStreams(m.entries);
+
+    const voiceMeta = {};
+    const ensureVoice = (st, vid) => {
+      const k = `${st}:${vid}`;
+      return voiceMeta[k] || (voiceMeta[k] = { staff: st, voice: vid, sumQ: 0, maxEndQ: 0, items: [] });
+    };
+    const rawForwards = [];
+    for (const stream of streams) {
+      const sStaff = stream.staff || 1;
+      const sVoice = stream.voice || (sStaff === 2 ? '5' : '1');
+      for (const e of stream.entries) {
+        if (e.kind === 'forward' && (e.durationDivs || 0) > 0) {
+          const st = e.staff || sStaff;
+          const vid = e.voice ? String(e.voice) : sVoice;
+          const vm = ensureVoice(st, vid);
+          vm.maxEndQ = Math.max(vm.maxEndQ, (Number(e.onsetQ) || 0) + (Number(e.durationQ) || 0));
+          rawForwards.push({ entry: e, entryIndex: m.entries.indexOf(e), staff: st, voice: vid, isVoiceless: !e.voice });
+          continue;
+        }
+        if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+        const st = e.staff || sStaff;
+        const vid = String(e.voice || sVoice);
+        const vm = ensureVoice(st, vid);
+        vm.sumQ += Number(e.durationQ) || 0;
+        vm.maxEndQ = Math.max(vm.maxEndQ, (Number(e.onsetQ) || 0) + (Number(e.durationQ) || 0));
+        vm.items.push(e);
+      }
+    }
+
+    const completeVoicesByStaff = {};
+    for (const vm of Object.values(voiceMeta)) {
+      if (!vm.items.length) continue;
+      const isWholeRest = vm.items.length === 1 && vm.items[0].isRest && (
+        vm.items[0].measureRest || (vm.items[0].type === 'whole' && !vm.items[0].dots)
+      );
+      const isComplete = isWholeRest || (Math.abs(vm.sumQ - expectedQ) <= 0.01 && Math.abs(vm.maxEndQ - expectedQ) <= 0.01);
+      if (isComplete) {
+        (completeVoicesByStaff[vm.staff] || (completeVoicesByStaff[vm.staff] = new Set())).add(vm.voice);
+      }
+    }
+
+    for (const rf of rawForwards) {
+      const e = rf.entry;
+      const onsetQ = Number(e.onsetQ) || 0;
+      const durQ = Number(e.durationQ) || ((e.durationDivs || 0) / (m.divisions || 1));
+      const vm = voiceMeta[`${rf.staff}:${rf.voice}`];
+      const completeSet = completeVoicesByStaff[rf.staff];
+      const otherComplete = !!(completeSet && [...completeSet].some(v => v !== rf.voice));
+      const isPolyOffset = !e.isGap && onsetQ <= 0.01 && otherComplete && vm && vm.maxEndQ <= expectedQ + 0.01;
+      gaps.push({
+        id: e.id,
+        partIndex: pi,
+        measureIndex,
+        entryIndex: rf.entryIndex,
+        staff: rf.staff,
+        voice: rf.voice,
+        onsetQ,
+        durationQ: durQ,
+        durationDivs: e.durationDivs || 0,
+        beatNumber: Math.round((onsetQ * bt / 4 + 1) * 100) / 100,
+        durationBeats: Math.round((durQ * bt / 4) * 100) / 100,
+        beats,
+        beatType: bt,
+        expectedQ,
+        isVoiceless: rf.isVoiceless,
+        isExplicitGap: !!e.isGap,
+        isPolyOffset
+      });
+    }
+  }
+  return gaps;
+}
+
+function sfFillGapWithRests(model, gapId) {
+  const found = sfFindEntry(model, gapId);
+  if (!found || found.entry.kind !== 'forward' || !(found.entry.durationDivs > 0)) {
+    return { ok: false, changed: false, entry: null };
+  }
+  const { measure, partIndex, measureIndex, entryIndex, entry } = found;
+  const streams = sfSplitMeasureStreams(measure.entries);
+  const owner = streams.find(s => s.entries.includes(entry));
+  const staff = entry.staff || (owner && owner.staff) || 1;
+  const voice = entry.voice ? String(entry.voice) : ((owner && owner.voice) || (staff === 2 ? '5' : '1'));
+  const rests = sfDecomposeRestDivs(entry.durationDivs, measure.divisions || 1).map(r => sfMakeEntry({
+    kind: 'rest', partIndex, measureIndex, staff, voice,
+    durationDivs: r.durationDivs, durationQ: r.durationQ, type: r.type, dots: r.dots
+  }));
+  if (!rests.length) return { ok: false, changed: false, entry: null };
+  measure.entries.splice(entryIndex, 1, ...rests);
+  sfReindexModelParts(model);
+  sfRecalcMeasureOnsets(measure);
+  return { ok: true, changed: true, entry: rests[0] };
+}
+
+function sfRemoveGap(model, gapId) {
+  const found = sfFindEntry(model, gapId);
+  if (!found || found.entry.kind !== 'forward') {
+    return { ok: false, changed: false };
+  }
+  const { measure, entryIndex } = found;
+  measure.entries.splice(entryIndex, 1);
+  sfReindexModelParts(model);
+  sfRecalcMeasureOnsets(measure);
+  return { ok: true, changed: true };
 }
 
 function sfBuildTapMap(model, osmdMeasureList, instruments, svgRoot) {
@@ -4849,13 +5280,27 @@ function sfBuildTapMap(model, osmdMeasureList, instruments, svgRoot) {
             if (!best) continue;
             usedIds.add(best.id);
 
-            const svgEl = (typeof gn.getSVGGElement === 'function')
+            const staveSvgEl = (typeof gn.getSVGGElement === 'function')
               ? gn.getSVGGElement()
               : (gn.svgEl || null);
+            const noteheads = (typeof gn.getNoteheadSVGs === 'function')
+              ? gn.getNoteheadSVGs()
+              : (staveSvgEl && typeof staveSvgEl.querySelectorAll === 'function'
+                  ? Array.from(staveSvgEl.querySelectorAll('.vf-notehead'))
+                  : []);
+            const isChordVisual = ((gve.notes && gve.notes.length > 1) || noteheads.length > 1) && noteheads.length > 1;
+            const nhIdx = (typeof gn.vfnoteIndex === 'number' && gn.vfnoteIndex >= 0 && gn.vfnoteIndex < noteheads.length)
+              ? gn.vfnoteIndex
+              : -1;
+            const svgEl = (isChordVisual && nhIdx >= 0) ? noteheads[nhIdx] : staveSvgEl;
+            if (isChordVisual && svgEl !== staveSvgEl && staveSvgEl && typeof staveSvgEl.removeAttribute === 'function') {
+              staveSvgEl.removeAttribute('data-sf-note');
+            }
             if (svgEl && typeof svgEl.setAttribute === 'function') {
               svgEl.setAttribute('data-sf-note', best.id);
               svgEl.setAttribute('data-sf-measure', String(mi));
               svgEl.setAttribute('data-sf-kind', best.isRest ? 'rest' : 'note');
+              if (isChordVisual && nhIdx >= 0) svgEl.setAttribute('data-sf-chord', '1');
             }
 
             const rec = {
@@ -9556,4 +10001,10 @@ if (typeof window !== 'undefined') {
   window.sfNormalizeVerseSyllabics = sfNormalizeVerseSyllabics;
   window.sfSetLyricMelisma = sfSetLyricMelisma;
   window.sfPasteLyricsFromNote = sfPasteLyricsFromNote;
+  window.sfCopyStaves = sfCopyStaves;
+  window.sfPasteStaves = sfPasteStaves;
+  window.sfGetNextEntryAfterDelete = sfGetNextEntryAfterDelete;
+  window.sfGetMeasureGaps = sfGetMeasureGaps;
+  window.sfFillGapWithRests = sfFillGapWithRests;
+  window.sfRemoveGap = sfRemoveGap;
 }
