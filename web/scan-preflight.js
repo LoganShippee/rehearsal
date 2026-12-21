@@ -836,7 +836,55 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
     }
   }
 
-  // 3. Auto-adjusted tuplets
+  // 3. Short/overfull bar or silent lower staff (high severity, non-advisory).
+  // Always surface these BEFORE auto-adjusted tuplets so a missing/extra-beats
+  // bar is never masked as a tuplet card or crowded out of the 3-card cap.
+  const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
+  const blockingFlagMeasures = new Set();
+  const flagCandidates = [];
+  for (const m of flagMeasures) {
+    if (!m || !Array.isArray(m.findings)) continue;
+    const mi = Number(m.measureIndex) || 0;
+    const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
+    for (const f of m.findings) {
+      if (!f || f.advisory || f.severity !== 'high') continue;
+      if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
+      blockingFlagMeasures.add(mi);
+      flagCandidates.push({
+        localMeasureIndex: mi,
+        measureNumber: mNum,
+        rule: f.rule,
+        priority: f.rule === 'silent_lower_staff' ? 0 : 1,
+        message: String(f.message || '').replace(/\.+\s*$/, '')
+      });
+    }
+  }
+  if (items.length < 3) {
+    flagCandidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
+    for (const c of flagCandidates) {
+      if (items.length >= 3) break;
+      if (usedMeasures.has(c.localMeasureIndex)) continue;
+      usedMeasures.add(c.localMeasureIndex);
+      items.push({
+        id: 'p' + page + '-f-' + c.localMeasureIndex + '-' + c.rule,
+        page,
+        localMeasureIndex: c.localMeasureIndex,
+        measureNumber: c.measureNumber,
+        previewMeasures: [c.localMeasureIndex],
+        rule: c.rule,
+        kind: 'flag',
+        question: 'Page ' + page + ', bar ' + c.measureNumber + ': ' + c.message + '.',
+        detail: '',
+        actions: [
+          { id: 'ok', label: 'Matches my score', verdict: 'confirmed' },
+          { id: 'flag', label: 'Flag to fix after', primary: true, verdict: 'needs_fix' },
+          { id: 'defer', label: 'Fix later', verdict: 'defer' }
+        ]
+      });
+    }
+  }
+
+  // 4. Auto-adjusted tuplets (skip bars that still have high-severity beat/staff errors)
   if (items.length < 3) {
     const repairs = (pageModel && Array.isArray(pageModel.autoRepairs)) ? pageModel.autoRepairs : [];
     for (const r of repairs) {
@@ -859,7 +907,7 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
           ? r.measureIndex
           : (r.measureNumber != null ? Math.max(0, (parseInt(r.measureNumber, 10) || 1) - 1) : 0);
       }
-      if (usedMeasures.has(mi)) continue;
+      if (usedMeasures.has(mi) || blockingFlagMeasures.has(mi)) continue;
       usedMeasures.add(mi);
       const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
       const curTime = sfGetMeasureTimeLabel(pageModel, mi);
@@ -894,50 +942,6 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
         actions: [
           { id: 'keep', label: 'Keep tuplets', primary: true, verdict: 'confirmed' },
           { id: 'flag', label: 'Flag to fix after', verdict: 'needs_fix' },
-          { id: 'defer', label: 'Fix later', verdict: 'defer' }
-        ]
-      });
-    }
-  }
-
-  // 4. Short/overfull bar or silent lower staff (high severity)
-  if (items.length < 3) {
-    const flagMeasures = (flagReport && Array.isArray(flagReport.measures)) ? flagReport.measures : [];
-    const flagCandidates = [];
-    for (const m of flagMeasures) {
-      if (!m || !Array.isArray(m.findings)) continue;
-      const mi = Number(m.measureIndex) || 0;
-      const mNum = m.measureNumber != null ? String(m.measureNumber) : String(mi + 1);
-      for (const f of m.findings) {
-        if (!f || f.severity !== 'high') continue;
-        if (f.rule !== 'silent_lower_staff' && f.rule !== 'duration_mismatch') continue;
-        flagCandidates.push({
-          localMeasureIndex: mi,
-          measureNumber: mNum,
-          rule: f.rule,
-          priority: f.rule === 'silent_lower_staff' ? 0 : 1,
-          message: String(f.message || '').replace(/\.+\s*$/, '')
-        });
-      }
-    }
-    flagCandidates.sort((a, b) => (a.priority - b.priority) || (a.localMeasureIndex - b.localMeasureIndex));
-    for (const c of flagCandidates) {
-      if (items.length >= 3) break;
-      if (usedMeasures.has(c.localMeasureIndex)) continue;
-      usedMeasures.add(c.localMeasureIndex);
-      items.push({
-        id: 'p' + page + '-f-' + c.localMeasureIndex + '-' + c.rule,
-        page,
-        localMeasureIndex: c.localMeasureIndex,
-        measureNumber: c.measureNumber,
-        previewMeasures: [c.localMeasureIndex],
-        rule: c.rule,
-        kind: 'flag',
-        question: 'Page ' + page + ', bar ' + c.measureNumber + ': ' + c.message + '.',
-        detail: '',
-        actions: [
-          { id: 'ok', label: 'Matches my score', verdict: 'confirmed' },
-          { id: 'flag', label: 'Flag to fix after', primary: true, verdict: 'needs_fix' },
           { id: 'defer', label: 'Fix later', verdict: 'defer' }
         ]
       });
@@ -1006,7 +1010,8 @@ function sfGroupSimilarQuickChecks(queue, answeredIds, activeItem, opts) {
         kind: activeItem.rule,
         label: activeItem.rule === 'silent_lower_staff' ? 'missing lower-staff bars' : 'uneven-beat bars',
         count: same.length,
-        items: same
+        items: same,
+        allowConfirm: false
       };
     }
   }
@@ -1042,6 +1047,8 @@ function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasur
       page: pNum,
       localMeasureIndex: localIdx
     };
+    if (d.rule) mapped.rule = String(d.rule);
+    if (d.autoAccepted) mapped.autoAccepted = true;
     if (d.actionLabel) mapped.actionLabel = d.actionLabel;
     if (d.fixOp && typeof d.fixOp === 'object') {
       const fixLocal = d.fixOp.localMeasureIndex != null ? Number(d.fixOp.localMeasureIndex) : localIdx;
@@ -1064,6 +1071,20 @@ function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasur
     out.push(mapped);
   }
   return out;
+}
+
+function sfCanLiveDecisionConfirmMeasure(decision, flagMeasure) {
+  if (!decision || decision.verdict !== 'confirmed') return false;
+  const findings = ((flagMeasure && flagMeasure.findings) || []).filter(f => f && !f.advisory);
+  if (!findings.length) return true;
+  const hasDurationMismatch = findings.some(f => f.rule === 'duration_mismatch');
+  // Never let piece-wide or batch auto-accept confirm a measure that still has any unresolved error.
+  if (decision.autoAccepted) return false;
+  // Never let a non-duration check (e.g. tuplets or split bars) silence a missing/extra-beats error.
+  if (hasDurationMismatch && decision.rule !== 'duration_mismatch') return false;
+  // Confirming a tuplet repair must not silence any remaining unresolved error on that bar.
+  if (decision.rule === 'tuplet') return false;
+  return true;
 }
 
 function sfSummarizePageForFeed(pageModel, flagReport, pageMeta) {
@@ -1198,5 +1219,6 @@ if (typeof window !== 'undefined') {
   window.sfBuildPageQuickChecks = sfBuildPageQuickChecks;
   window.sfGroupSimilarQuickChecks = sfGroupSimilarQuickChecks;
   window.sfMapPartialDecisionsToGlobal = sfMapPartialDecisionsToGlobal;
+  window.sfCanLiveDecisionConfirmMeasure = sfCanLiveDecisionConfirmMeasure;
   window.sfSummarizePageForFeed = sfSummarizePageForFeed;
 }

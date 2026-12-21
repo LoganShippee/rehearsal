@@ -1421,22 +1421,28 @@
                 if (!card || !card.id || state.quickCheckSeenIds.has(card.id)) continue;
                 state.quickCheckSeenIds.add(card.id);
                 if (card.rule === 'tuplet' && (state.liveTupletPref === 'keep' || state.liveTupletPref === 'flag')) {
-                  state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== card.id);
-                  state.quickCheckDecisions.push({
-                    id: card.id,
-                    page: card.page,
-                    localMeasureIndex: card.localMeasureIndex,
-                    verdict: state.liveTupletPref === 'keep' ? 'confirmed' : 'needs_fix',
-                    question: card.question,
-                    actionLabel: 'Piece preference',
-                    fixOp: null
-                  });
-                  addLiveActivity({
-                    id: `qc-auto-${card.id}`,
-                    kind: 'done',
-                    text: `Page ${card.page}, bar ${card.measureNumber}: ${state.liveTupletPref === 'keep' ? 'Kept tuplets' : 'Flagged tuplets'} (piece setting)`
-                  });
-                  continue;
+                  const cardFindings = (flags?.measures?.[card.localMeasureIndex]?.findings || []).filter(f => f && !f.advisory);
+                  const hasBlockingFlag = cardFindings.some(f => f.rule === 'duration_mismatch' || f.severity === 'high');
+                  if (!(state.liveTupletPref === 'keep' && hasBlockingFlag)) {
+                    state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== card.id);
+                    state.quickCheckDecisions.push({
+                      id: card.id,
+                      page: card.page,
+                      localMeasureIndex: card.localMeasureIndex,
+                      rule: card.rule,
+                      autoAccepted: true,
+                      verdict: state.liveTupletPref === 'keep' ? 'confirmed' : 'needs_fix',
+                      question: card.question,
+                      actionLabel: 'Piece preference',
+                      fixOp: null
+                    });
+                    addLiveActivity({
+                      id: `qc-auto-${card.id}`,
+                      kind: 'done',
+                      text: `Page ${card.page}, bar ${card.measureNumber}: ${state.liveTupletPref === 'keep' ? 'Kept tuplets' : 'Flagged tuplets'} (piece setting)`
+                    });
+                    continue;
+                  }
                 }
                 state.quickCheckQueue.push(card);
                 queuedCards.push(card);
@@ -1508,7 +1514,7 @@
       }
 
       if (!mapped.length) {
-        return { working: baseModel, boxes, appliedCount: 0, confirmedIndices: [], flaggedItems: [], changedAny: false };
+        return { working: baseModel, boxes, appliedCount: 0, confirmedIndices: [], confirmedDecisions: [], flaggedItems: [], changedAny: false };
       }
 
       const working = sfCloneModel(baseModel);
@@ -1575,12 +1581,22 @@
       const remapIndex = (gi) => remapThroughApplied(gi, appliedStruct);
 
       const confirmedIndices = [];
+      const confirmedDecisions = [];
       const flaggedItems = [];
       for (const d of mapped) {
         const nextMi = remapIndex(d.globalMeasureIndex);
         if (nextMi < 0) continue;
-        if (d.verdict === 'confirmed') confirmedIndices.push(nextMi);
-        else if (d.verdict === 'needs_fix') flaggedItems.push({ measureIndex: nextMi, reason: d.question || 'Flagged during scan' });
+        if (d.verdict === 'confirmed') {
+          confirmedIndices.push(nextMi);
+          confirmedDecisions.push({
+            measureIndex: nextMi,
+            verdict: 'confirmed',
+            rule: d.rule || '',
+            autoAccepted: !!d.autoAccepted
+          });
+        } else if (d.verdict === 'needs_fix') {
+          flaggedItems.push({ measureIndex: nextMi, reason: d.question || 'Flagged during scan' });
+        }
       }
 
       return {
@@ -1588,6 +1604,7 @@
         boxes,
         appliedCount,
         confirmedIndices,
+        confirmedDecisions,
         flaggedItems,
         changedAny: appliedCount > 0
       };
@@ -1645,12 +1662,48 @@
           pdfMeasureBoxes: applied.boxes
         });
 
+        let confirmedCount = 0;
+        let heldBackCount = 0;
         if (state.saveGate) {
-          for (const mi of applied.confirmedIndices) {
-            state.saveGate.confirmMeasure(mi);
+          const canConfirmFn = (typeof sfCanLiveDecisionConfirmMeasure === 'function')
+            ? sfCanLiveDecisionConfirmMeasure
+            : (d, mf) => {
+                if (!d || d.verdict !== 'confirmed') return false;
+                const fl = ((mf && mf.findings) || []).filter(f => f && !f.advisory);
+                if (!fl.length) return true;
+                if (d.autoAccepted || d.rule === 'tuplet') return false;
+                if (fl.some(f => f.rule === 'duration_mismatch') && d.rule !== 'duration_mismatch') return false;
+                return true;
+              };
+          for (const cd of (applied.confirmedDecisions || [])) {
+            const mFlag = state.flagReport?.measures?.[cd.measureIndex];
+            if (canConfirmFn(cd, mFlag)) {
+              state.saveGate.confirmMeasure(cd.measureIndex);
+              confirmedCount++;
+            } else {
+              heldBackCount++;
+            }
           }
           for (const fl of applied.flaggedItems) {
             state.saveGate.flagForReview(fl.measureIndex, fl.reason);
+          }
+          if (state.saveGate.getMeasureState(state.activeMeasure)?.status === 'confirmed') {
+            const nextUnres = state.saveGate.getUnresolvedMeasures()?.[0];
+            if (Number.isInteger(nextUnres)) {
+              state.activeMeasure = nextUnres;
+              state.spotlightMeasure = nextUnres;
+              state.copyRange = {
+                partIndex: 0,
+                staff: 1,
+                anchor: nextUnres,
+                anchorPartIndex: 0,
+                anchorStaff: 1,
+                start: nextUnres,
+                end: nextUnres
+              };
+              state.pdfPage = state.pdfMeasureBoxes[nextUnres]?.page || state.pdfPage;
+              state.saveGate.visitMeasure(nextUnres);
+            }
           }
         }
 
@@ -1689,8 +1742,9 @@
 
         const summaryParts = [];
         if (applied.appliedCount > 0) summaryParts.push(`Applied ${applied.appliedCount} quick fix${applied.appliedCount === 1 ? '' : 'es'}`);
-        if (applied.confirmedIndices.length > 0) summaryParts.push(`${applied.confirmedIndices.length} bar${applied.confirmedIndices.length === 1 ? '' : 's'} checked`);
+        if (confirmedCount > 0) summaryParts.push(`${confirmedCount} bar${confirmedCount === 1 ? '' : 's'} checked`);
         if (applied.flaggedItems.length > 0) summaryParts.push(`${applied.flaggedItems.length} flagged to review`);
+        if (heldBackCount > 0) summaryParts.push(`${heldBackCount} bar${heldBackCount === 1 ? '' : 's'} with missing beats or errors kept flagged`);
         if (summaryParts.length) showToast(summaryParts.join(' · '));
       } catch (err) {
         resetLiveScanState();
@@ -2121,12 +2175,28 @@
       if (group.kind === 'tuplet') {
         const verdict = actionKind === 'keep' ? 'confirmed' : 'needs_fix';
         state.liveTupletPref = actionKind === 'keep' ? 'keep' : 'flag';
+        const pageFlagCache = new Map();
+        const itemHasBlockingFlag = (c) => {
+          const pm = state.liveScan?.pageModels?.get(c.page);
+          if (!pm || typeof sfAnalyzeFlags !== 'function') return false;
+          if (!pageFlagCache.has(c.page)) {
+            const inst = (state.instrument === 'auto' || state.instrument === 'choir')
+              ? sfDetectInstrument(pm.parts?.[0]?.name || '')
+              : state.instrument;
+            pageFlagCache.set(c.page, sfAnalyzeFlags(pm, { instrument: inst }));
+          }
+          const findings = (pageFlagCache.get(c.page)?.measures?.[c.localMeasureIndex]?.findings || []).filter(f => f && !f.advisory);
+          return findings.some(f => f.rule === 'duration_mismatch' || f.severity === 'high');
+        };
         for (const c of group.items) {
+          if (actionKind === 'keep' && itemHasBlockingFlag(c)) continue;
           state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
           state.quickCheckDecisions.push({
             id: c.id,
             page: c.page,
             localMeasureIndex: c.localMeasureIndex,
+            rule: c.rule,
+            autoAccepted: true,
             verdict,
             question: c.question,
             actionLabel: actionKind === 'keep' ? 'Keep all tuplets' : 'Flag all tuplets'
@@ -2134,7 +2204,7 @@
           count++;
         }
         toastMsg = actionKind === 'keep'
-          ? `Keeping all ${count} ${group.label} (and any more found in this piece).`
+          ? `Keeping ${count} clean ${group.label} (and any clean ones found later in this piece).`
           : `Flagged all ${count} ${group.label} to fix after scanning.`;
       } else if (group.kind === 'split_measure') {
         const isMerge = actionKind === 'merge';
@@ -2145,6 +2215,8 @@
             id: c.id,
             page: c.page,
             localMeasureIndex: c.localMeasureIndex,
+            rule: c.rule,
+            autoAccepted: true,
             verdict: isMerge ? 'apply_fix' : 'confirmed',
             question: c.question,
             actionLabel: isMerge ? 'Merge all split bars' : 'Keep all as 2 bars',
@@ -2162,6 +2234,8 @@
             id: c.id,
             page: c.page,
             localMeasureIndex: c.localMeasureIndex,
+            rule: c.rule,
+            autoAccepted: true,
             verdict: isApply ? 'apply_fix' : 'needs_fix',
             question: c.question,
             actionLabel: isApply ? `Change all to ${group.beats}/${group.beatType}` : 'Flag all meter bars',
@@ -2171,13 +2245,18 @@
         }
         toastMsg = isApply ? `Changing ${count} bars to ${group.beats}/${group.beatType}.` : `Flagged ${count} meter bars for review.`;
       } else {
-        const isConfirm = actionKind === 'confirm';
+        const blockConfirm = group.allowConfirm === false
+          || group.kind === 'duration_mismatch'
+          || group.kind === 'silent_lower_staff';
+        const isConfirm = !blockConfirm && actionKind === 'confirm';
         for (const c of group.items) {
           state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
           state.quickCheckDecisions.push({
             id: c.id,
             page: c.page,
             localMeasureIndex: c.localMeasureIndex,
+            rule: c.rule,
+            autoAccepted: true,
             verdict: isConfirm ? 'confirmed' : 'needs_fix',
             question: c.question,
             actionLabel: isConfirm ? 'Matches score' : 'Flag all similar'
@@ -2238,7 +2317,7 @@
       let title = '';
       let btns = '';
       if (effectiveGroup.kind === 'tuplet') {
-        title = `This piece uses ${effectiveGroup.label} (${effectiveGroup.count} bars found so far). Keep them all?`;
+        title = `This piece uses ${effectiveGroup.label} (${effectiveGroup.count} clean bars found so far). Keep them all?`;
         btns = `
           <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="keep">Yes \u2014 keep all ${effectiveGroup.count}</button>
           <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="flag">No \u2014 flag all ${effectiveGroup.count}</button>
@@ -2260,7 +2339,6 @@
         title = `Found ${effectiveGroup.count} ${effectiveGroup.label}.`;
         btns = `
           <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="flag">Flag all ${effectiveGroup.count}</button>
-          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="confirm">Matches score</button>
         `;
       }
 
@@ -2523,6 +2601,8 @@
           id: item.id,
           page: item.page,
           localMeasureIndex: item.localMeasureIndex,
+          rule: item.rule,
+          autoAccepted: false,
           verdict: 'apply_fix',
           question: item.question,
           actionLabel: 'Custom fix',
@@ -2540,6 +2620,8 @@
             id: item.id,
             page: item.page,
             localMeasureIndex: item.localMeasureIndex,
+            rule: item.rule,
+            autoAccepted: false,
             verdict: act.verdict,
             question: item.question,
             actionLabel: act.label,

@@ -3891,16 +3891,15 @@ const qcChecks = sfBuildPageQuickChecks(
 );
 check('sfBuildPageQuickChecks caps output at 3 items and drops part_count_change',
   qcChecks.length === 3 && qcChecks.every(c => c.rule !== 'part_count_change'));
-check('sfBuildPageQuickChecks emits tuplet with Keep tuplets action',
-  qcChecks[0].rule === 'tuplet' &&
-  qcChecks[0].kind === 'auto_repair' &&
-  qcChecks[0].actions.some(a => a.label === 'Keep tuplets' && a.verdict === 'confirmed'));
-check('sfBuildPageQuickChecks prefers silent_lower_staff before duration_mismatch with Matches my score',
-  qcChecks[1].rule === 'silent_lower_staff' &&
-  qcChecks[1].localMeasureIndex === 1 &&
-  qcChecks[1].actions.some(a => a.label === 'Matches my score' && a.verdict === 'confirmed') &&
-  qcChecks[2].rule === 'duration_mismatch' &&
-  qcChecks[2].localMeasureIndex === 0);
+check('sfBuildPageQuickChecks prefers silent_lower_staff and duration_mismatch before tuplet with Matches my score',
+  qcChecks[0].rule === 'silent_lower_staff' &&
+  qcChecks[0].localMeasureIndex === 1 &&
+  qcChecks[0].actions.some(a => a.label === 'Matches my score' && a.verdict === 'confirmed') &&
+  qcChecks[1].rule === 'duration_mismatch' &&
+  qcChecks[1].localMeasureIndex === 0 &&
+  qcChecks[2].rule === 'tuplet' &&
+  qcChecks[2].kind === 'auto_repair' &&
+  qcChecks[2].actions.some(a => a.label === 'Keep tuplets' && a.verdict === 'confirmed'));
 
 {
   // Split measure quick check
@@ -5607,6 +5606,75 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const gMeter = sfGroupSimilarQuickChecks(queue, new Set(['t1', 't2', 's1', 's2']), queue[4]);
   check('sfGroupSimilarQuickChecks groups matching time_sig_change bars',
     gMeter && gMeter.kind === 'time_sig_change' && gMeter.label === '3/4 bars' && gMeter.count === 2);
+
+  // Missing/extra-beats safety: never mask duration_mismatch as tuplet or auto-accept it
+  const overlapChecks = sfBuildPageQuickChecks(
+    {
+      autoRepairs: [
+        { kind: 'tuplet', measureIndex: 0, measureNumber: '1', detail: 'tuplet' },
+        { kind: 'tuplet', measureIndex: 1, measureNumber: '2', detail: 'tuplet' },
+        { kind: 'tuplet', measureIndex: 2, measureNumber: '3', detail: 'tuplet' },
+        { kind: 'tuplet', measureIndex: 3, measureNumber: '4', detail: 'tuplet' }
+      ]
+    },
+    {
+      measures: [
+        {
+          measureIndex: 3,
+          measureNumber: '4',
+          findings: [{ rule: 'duration_mismatch', severity: 'high', message: 'Piano adds up to 4 beats instead of 6.' }]
+        }
+      ]
+    },
+    { page: 4 }
+  );
+  check('sfBuildPageQuickChecks surfaces duration_mismatch ahead of 3 clean tuplets and never masks it as tuplet',
+    overlapChecks.length === 3 &&
+    overlapChecks[0].rule === 'duration_mismatch' &&
+    overlapChecks[0].localMeasureIndex === 3 &&
+    overlapChecks.filter(c => c.localMeasureIndex === 3).length === 1 &&
+    overlapChecks[1].rule === 'tuplet' &&
+    overlapChecks[2].rule === 'tuplet');
+
+  const durQueue = [
+    { id: 'd1', rule: 'duration_mismatch', page: 1 },
+    { id: 'd2', rule: 'duration_mismatch', page: 2 },
+    { id: 'd3', rule: 'duration_mismatch', page: 3 }
+  ];
+  const gDur = sfGroupSimilarQuickChecks(durQueue, new Set(), durQueue[0]);
+  check('sfGroupSimilarQuickChecks disallows bulk confirm on duration_mismatch',
+    gDur && gDur.kind === 'duration_mismatch' && gDur.allowConfirm === false);
+  const silQueue = [
+    { id: 'sl1', rule: 'silent_lower_staff', page: 1 },
+    { id: 'sl2', rule: 'silent_lower_staff', page: 2 },
+    { id: 'sl3', rule: 'silent_lower_staff', page: 3 }
+  ];
+  const gSil = sfGroupSimilarQuickChecks(silQueue, new Set(), silQueue[0]);
+  check('sfGroupSimilarQuickChecks disallows bulk confirm on silent_lower_staff',
+    gSil && gSil.kind === 'silent_lower_staff' && gSil.allowConfirm === false);
+
+  const mappedMeta = sfMapPartialDecisionsToGlobal(
+    [{ page: 1, localMeasureIndex: 2, verdict: 'confirmed', rule: 'tuplet', autoAccepted: true, question: 'Q' }],
+    [{ page: 1, measureCount: 4 }],
+    4
+  );
+  check('sfMapPartialDecisionsToGlobal preserves rule and autoAccepted',
+    mappedMeta.length === 1 && mappedMeta[0].rule === 'tuplet' && mappedMeta[0].autoAccepted === true);
+
+  const durFlagM = { findings: [{ rule: 'duration_mismatch', severity: 'high', message: '4 of 6 beats' }] };
+  const cleanM = { findings: [{ rule: 'cross_part_rhythm_mismatch', advisory: true, message: 'advisory' }] };
+  check('sfCanLiveDecisionConfirmMeasure blocks auto-accepted tuplet on duration_mismatch',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'tuplet', autoAccepted: true }, durFlagM) === false);
+  check('sfCanLiveDecisionConfirmMeasure blocks manual tuplet on duration_mismatch',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'tuplet', autoAccepted: false }, durFlagM) === false);
+  check('sfCanLiveDecisionConfirmMeasure blocks auto-accepted duration_mismatch',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'duration_mismatch', autoAccepted: true }, durFlagM) === false);
+  check('sfCanLiveDecisionConfirmMeasure blocks split_measure confirm on duration_mismatch',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'split_measure', autoAccepted: false }, durFlagM) === false);
+  check('sfCanLiveDecisionConfirmMeasure allows auto-accepted tuplet on clean bar',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'tuplet', autoAccepted: true }, cleanM) === true);
+  check('sfCanLiveDecisionConfirmMeasure allows explicit one-by-one duration_mismatch confirm',
+    sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'duration_mismatch', autoAccepted: false }, durFlagM) === true);
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
