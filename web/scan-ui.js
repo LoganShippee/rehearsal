@@ -244,6 +244,7 @@
       inlineEditor: null, // { kind: 'lyric' | 'dir', targetId, measureIndex, partIndex }
       saving: false,
       lyricPass: null,
+      lyricSuggestions: new Map(),
       savedFileId: null,
       savedName: '',
       selectedPages: [],
@@ -2547,6 +2548,7 @@
     function enterReview(model, cacheBanner, scanWarning, pdfTextMeta, opts) {
       state.lyricPass?.abort();
       state.lyricPass = null;
+      state.lyricSuggestions.clear();
       state.screen = 'review';
       state.model = model;
       state.editMode = 'repair';
@@ -3045,6 +3047,9 @@
         </div>
         <div class="sf-eb-grp" role="group" aria-label="Text and cleanup">
           ${lyric}${spoken}
+          ${state.jobId ? `<button type="button" class="sf-ebtn" data-sf-ed="suggest-lyrics" ${state.lyricPass ? 'disabled' : ''} title="Read suggestions from the original score">Suggest lyrics</button>` : ''}
+          ${state.inlineEditor?.kind === 'lyric' && state.lyricSuggestions.size
+            ? `<button type="button" class="sf-ebtn" data-sf-ed="accept-lyric" ${getInlineLyricSuggestion(host.querySelector('#sf-inline-in')) ? '' : 'disabled'} title="Accept and advance (Tab)">Use suggested lyric</button>` : ''}
           ${direction}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
@@ -3849,13 +3854,14 @@
       renderEditBar();
     }
 
-    async function matchReviewLyrics() {
+    async function matchReviewLyrics(suggestOnly = false) {
       if (!client || !state.jobId || !state.model || state.lyricPass) return;
       const model = state.model;
       const jobId = state.jobId;
       const request = new AbortController();
       state.lyricPass = request;
       updateTopBarState();
+      renderEditBar();
       try {
         const musicxml = sfExportMusicXml(model);
         const sourceBars = model.parts.map(part => part.measures.map(bar => bar.sourceMeasureIndex ?? null));
@@ -3867,6 +3873,27 @@
         }
         if (state.model !== model || sfExportMusicXml(state.model) !== musicxml) {
           showToast('The score changed while matching lyrics. Click Match lyrics again.');
+          return;
+        }
+        if (suggestOnly) {
+          const matches = sfCollectMatchedLyrics(model, musicxml, result.musicxml);
+          if (matches === null) {
+            showToast('The lyric results could not be lined up with this score.');
+            return;
+          }
+          state.lyricSuggestions = new Map(matches.map(match => [
+            `${match.entry.id}:${match.lyric.number}`,
+            { lyric: match.lyric, anchor: sfLyricSuggestionAnchor(match) }
+          ]));
+          const input = host.querySelector('#sf-inline-in');
+          if (state.inlineEditor?.kind === 'lyric' && input) {
+            resizeLyricInput(input);
+            input.focus({ preventScroll: true });
+          } else if (matches.length) {
+            const target = getLyricStartTarget();
+            if (target) openInlineLyricEditor(target.noteId, target.verse);
+          }
+          showToast(matches.length ? 'Press Tab to accept a suggested lyric.' : 'No additional lyrics could be matched confidently.');
           return;
         }
         const working = sfCloneModel(model);
@@ -3884,13 +3911,16 @@
       } finally {
         if (state.lyricPass === request) {
           state.lyricPass = null;
-          if (!state.destroyed && state.screen === 'review') updateTopBarState();
+          if (!state.destroyed && state.screen === 'review') {
+            updateTopBarState();
+            renderEditBar();
+          }
         }
       }
     }
 
     function bindReviewEvents() {
-      host.querySelector('#sf-match-lyrics')?.addEventListener('click', matchReviewLyrics);
+      host.querySelector('#sf-match-lyrics')?.addEventListener('click', () => matchReviewLyrics());
       host.querySelector('#sf-new-scan').addEventListener('click', () => {
         stopPlayback();
         if (state.pollAbort) {
@@ -3899,6 +3929,7 @@
         }
         state.lyricPass?.abort();
         state.lyricPass = null;
+        state.lyricSuggestions.clear();
         resetLiveScanState();
         state.jobId = '';
         winState.jobId = null;
@@ -6399,6 +6430,16 @@
         return;
       }
 
+      if (act === 'suggest-lyrics') {
+        matchReviewLyrics(true);
+        return;
+      }
+
+      if (act === 'accept-lyric') {
+        host.querySelector('#sf-inline-in')?.dispatchEvent(new Event('sf-accept-lyric'));
+        return;
+      }
+
       if (act === 'text') {
         openInlineTextEditor(state.selectedDirId || null);
         return;
@@ -6703,8 +6744,23 @@
       return true;
     }
 
+    function getInlineLyricSuggestion(input) {
+      const ed = state.inlineEditor;
+      if (ed?.kind !== 'lyric' || !input || input.value || ed.initialInfo.text || ed.initialInfo.extend) return null;
+      const suggestion = state.lyricSuggestions.get(`${ed.targetId}:${ed.verse}`);
+      if (!suggestion) return null;
+      const found = sfFindEntry(state.model, ed.targetId);
+      return found && sfLyricSuggestionAnchor(found) === suggestion.anchor ? suggestion.lyric : null;
+    }
+
     function resizeLyricInput(input) {
-      input.style.setProperty('--sf-lyric-width', `${Math.max(2, Math.min(24, input.value.length + 0.7))}ch`);
+      const suggestion = getInlineLyricSuggestion(input);
+      const shortcuts = 'Space advances. Dash joins syllables. Underscore holds. Up and Down switch verses. Escape finishes.';
+      input.placeholder = suggestion ? suggestion.text + (['begin', 'middle'].includes(suggestion.syllabic) ? '-' : '') : '';
+      input.setAttribute('aria-description', suggestion ? `Suggested lyric: ${input.placeholder}. Tab accepts. ${shortcuts}` : shortcuts);
+      input.style.setProperty('--sf-lyric-width', `${Math.max(2, Math.min(24, (input.value || input.placeholder).length + 0.7))}ch`);
+      const accept = host.querySelector('[data-sf-ed="accept-lyric"]');
+      if (accept) accept.disabled = !suggestion;
     }
 
     function renderInlinePill(initialValue, placeholder, caretMode) {
@@ -6721,9 +6777,8 @@
         pill.hidden = false;
         pill.dataset.sfKind = 'lyric';
         pill.classList.add('is-lyric');
-        const shortcuts = 'Space advances. Dash joins syllables. Underscore holds. Up and Down switch verses. Escape finishes.';
         pill.innerHTML = `<input type="text" id="sf-inline-in" value="${hEsc(initialValue)}"
-          aria-label="Lyric syllable (verse ${v})" aria-description="${shortcuts}" autocomplete="off" spellcheck="false">`;
+          aria-label="Lyric syllable (verse ${v})" autocomplete="off" spellcheck="false">`;
         const input = pill.querySelector('#sf-inline-in');
         resizeLyricInput(input);
         input.addEventListener('input', () => resizeLyricInput(input));
@@ -6797,7 +6852,7 @@
 
           const destId = o.close ? ed.targetId : (nextId || ed.targetId);
           const renderPromise = commitModelChange(o.melisma ? 'Set melisma' : 'Edit lyric', working, ed.measureIndex, destId, false);
-          if (o.close) {
+          if (o.close || !nextId) {
             closeInlineEditor();
             return;
           }
@@ -6812,9 +6867,23 @@
           }
         };
 
+        const acceptSuggestion = (lyric) => {
+          input.value = lyric.text;
+          commitLyricMove({
+            hyphen: ['begin', 'middle'].includes(lyric.syllabic),
+            extend: lyric.extend,
+            advanceDir: 1,
+            closeIfEnd: true
+          });
+        };
+        input.addEventListener('sf-accept-lyric', () => {
+          const lyric = getInlineLyricSuggestion(input);
+          if (lyric) acceptSuggestion(lyric);
+        });
+
         input.addEventListener('keydown', (e) => {
           const ed = state.inlineEditor;
-          if (!ed || ed.kind !== 'lyric') return;
+          if (!ed || ed.kind !== 'lyric' || e.isComposing) return;
 
           if ((e.altKey || e.ctrlKey) && !e.metaKey && (e.code === 'Space' || e.key === ' ' || e.key === '\u00A0')) {
             e.preventDefault();
@@ -6871,6 +6940,11 @@
           } else if (e.key === 'Tab') {
             e.preventDefault();
             e.stopPropagation();
+            const suggestion = !e.shiftKey && !e.altKey && getInlineLyricSuggestion(input);
+            if (suggestion) {
+              if (!e.repeat) acceptSuggestion(suggestion);
+              return;
+            }
             const jumpId = typeof sfGetAdjacentMeasureLyricNoteId === 'function'
               ? sfGetAdjacentMeasureLyricNoteId(state.model, ed.targetId, e.shiftKey ? -1 : 1)
               : null;
@@ -7023,6 +7097,7 @@
 
     function closeInlineEditor() {
       state.inlineEditor = null;
+      host.querySelector('[data-sf-ed="accept-lyric"]')?.remove();
       host.querySelector('.sf-lyric-being-edited')?.classList.remove('sf-lyric-being-edited');
       const pill = host.querySelector('#sf-inline-pill');
       if (pill) {

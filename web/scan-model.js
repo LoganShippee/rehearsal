@@ -2954,9 +2954,8 @@ function sfParseExtraWrap(extraXml) {
   return doc.children || [];
 }
 
-// Apply only new verses from a lyric pass. Check the note sequence against
-// the submitted export before using its position to address an editable note.
-function sfMergeMatchedLyrics(model, submittedXml, matchedXml) {
+// Check the note sequence before using its position to address an editable note.
+function sfCollectMatchedLyrics(model, submittedXml, matchedXml) {
   const notesIn = xml => sfXmlChildren(sfParseXml(xml), 'part').map(part => ({
     id: part.attrs.id,
     bars: sfXmlChildren(part, 'measure').map(bar => sfXmlChildren(bar, 'note'))
@@ -2986,14 +2985,28 @@ function sfMergeMatchedLyrics(model, submittedXml, matchedXml) {
         for (const element of sfXmlChildren(after[i], 'lyric')) {
           const lyric = sfParseLyricElement(element);
           if (!lyric.text.trim() || verses.has(lyric.number)) continue;
-          additions.push({ entry, lyric });
+          additions.push({ part, measure: bar, entry, lyric });
           verses.add(lyric.number);
         }
       }
     }
   }
+  return additions;
+}
+
+function sfMergeMatchedLyrics(model, submittedXml, matchedXml) {
+  const additions = sfCollectMatchedLyrics(model, submittedXml, matchedXml);
+  if (additions === null) return null;
   for (const { entry, lyric } of additions) (entry.lyrics ||= []).push(lyric);
   return additions.length;
+}
+
+function sfLyricSuggestionAnchor({ part, measure, entry }) {
+  return JSON.stringify([
+    part.id, measure.sourceMeasureIndex, entry.staff, entry.voice,
+    entry.kind, entry.onsetQ, entry.durationQ, !!entry.isGrace,
+    !!entry.isCue, !!entry.isChord
+  ]);
 }
 
 function _sfIsLyricNote(e, staff, voice) {

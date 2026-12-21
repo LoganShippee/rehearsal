@@ -4985,7 +4985,22 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const original = sfExportMusicXml(score);
   const matched = original.replace('</note>', '<lyric number="1"><text>Replace</text></lyric><lyric number="2"><syllabic>begin</syllabic><text>Found</text></lyric></note>');
   const invalid = matched.replace(/<duration>\d+<\/duration>/, '<duration>999</duration>');
+  const suggestions = sfCollectMatchedLyrics(score, original, matched);
+  check('suggestions preserve verse and hyphenation without editing the score',
+    suggestions?.length === 1 && suggestions[0].entry.id === first.id &&
+    suggestions[0].lyric.number === '2' && suggestions[0].lyric.syllabic === 'begin' &&
+    sfGetNoteLyric(first, 1) === 'Kept' && sfGetNoteLyric(first, 2) === '');
+  if (suggestions?.length === 1) {
+    const anchor = sfLyricSuggestionAnchor(suggestions[0]);
+    const draft = sfCloneModel(score);
+    sfSetNoteLyric(draft, first.id, 'Typed', { verse: 1 });
+    const note = sfFindEntry(draft, first.id);
+    check('suggestion anchor survives text edits but rejects a moved note',
+      sfLyricSuggestionAnchor(note) === anchor &&
+      sfLyricSuggestionAnchor({ ...note, entry: { ...note.entry, onsetQ: note.entry.onsetQ + 1 } }) !== anchor);
+  }
   check('lyric pass rejects changed note data atomically',
+    sfCollectMatchedLyrics(score, original, invalid) === null &&
     sfMergeMatchedLyrics(score, original, invalid) === null && sfGetNoteLyric(first, 2) === '');
   check('lyric pass adds another verse and preserves the existing verse',
     sfMergeMatchedLyrics(score, original, matched) === 1 &&

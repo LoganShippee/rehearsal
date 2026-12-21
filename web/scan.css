@@ -1561,6 +1561,11 @@
   border-bottom-width: 2px;
 }
 
+.sf-inline-pill.is-lyric input::placeholder {
+  color: color-mix(in srgb, #1d2330 70%, #fff);
+  opacity: 1;
+}
+
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
 @container sfroot (max-width: 899px) {
   .sf-workspace[data-layout="split"],
