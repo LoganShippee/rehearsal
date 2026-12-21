@@ -26,11 +26,11 @@
   ];
 
   const DURATIONS = [
-    ['whole', 'Whole', '𝅝'],
-    ['half', 'Half', '𝅗𝅥'],
-    ['quarter', 'Quarter', '♩'],
-    ['eighth', '8th', '♪'],
-    ['16th', '16th', '𝅘𝅥𝅯']
+    ['whole', 'Whole', 0xe1d2],
+    ['half', 'Half', 0xe1d3],
+    ['quarter', 'Quarter', 0xe1d5],
+    ['eighth', 'Eighth', 0xe1d7],
+    ['16th', 'Sixteenth', 0xe1d9]
   ];
 
   const DUR_LABELS = {
@@ -43,11 +43,12 @@
   };
 
   const ACCIDENTALS = [
-    ['natural', '♮'],
-    ['sharp', '♯'],
-    ['flat', '♭'],
-    ['none', 'Key']
+    ['natural', 0xe261],
+    ['sharp', 0xe262],
+    ['flat', 0xe260]
   ];
+
+  const musicGlyph = code => `<span class="sf-music-glyph" aria-hidden="true">${String.fromCodePoint(code)}</span>`;
 
   function hEsc(s) {
     if (typeof esc === 'function') return esc(s);
@@ -175,6 +176,7 @@
       layout: 'split',
       scoreLayout: winState.scoreLayout || 'v',
       mode: 'select', // 'select' | 'erase'
+      editMode: 'repair',
       eraserMode: false,
       health: null,
       instrument: winState.instrument || 'auto',
@@ -2547,6 +2549,7 @@
       state.lyricPass = null;
       state.screen = 'review';
       state.model = model;
+      state.editMode = 'repair';
       resetLiveScanState();
       state.alternateModels = parseAlternateRunModels(opts?.alternateRuns);
       const pageBoxes = buildGlobalMeasureBoxesFromPartialPages(opts?.partialPages);
@@ -2677,13 +2680,16 @@
           <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
             <div class="sf-flag-strip" id="sf-flag-strip"></div>
             <div class="sf-drawer" id="sf-drawer" hidden></div>
-            <div class="sf-score-scroll" id="sf-score-scroll">
-              <div class="sf-score-stage" id="sf-score-stage">
-                <div class="sf-osmd" id="sf-osmd"></div>
-                <div class="sf-ov" id="sf-ov"></div>
-                <div class="sf-ph" id="sf-ph" hidden></div>
-                <div class="sf-inline-pill" id="sf-inline-pill" hidden></div>
+            <div class="sf-score-editor">
+              <div class="sf-score-scroll" id="sf-score-scroll">
+                <div class="sf-score-stage" id="sf-score-stage">
+                  <div class="sf-osmd" id="sf-osmd"></div>
+                  <div class="sf-ov" id="sf-ov"></div>
+                  <div class="sf-ph" id="sf-ph" hidden></div>
+                  <div class="sf-inline-pill" id="sf-inline-pill" hidden></div>
+                </div>
               </div>
+              <aside class="sf-voice-panel" id="sf-voice-panel" aria-label="Editing voice" hidden></aside>
             </div>
           </section>
         </div>
@@ -2843,6 +2849,40 @@
         const sub = clef === 'F' ? 'Bass' : clef === 'G' ? 'Treble' : `Staff ${staff}`;
         return `${partNameOf(pi)} (${sub})`;
       };
+      const voicePanel = host.querySelector('#sf-voice-panel');
+      if (voicePanel) {
+        const partIndex = noteFound?.partIndex ?? activePi;
+        const staff = e?.staff || state.selectedStaff || 1;
+        const measure = state.model.parts[partIndex]?.measures[noteFound?.measureIndex ?? activeMi];
+        const entries = measure?.entries.filter(note =>
+          (note.kind === 'note' || note.kind === 'rest') && !note.isGrace &&
+          !note.isChord && (note.staff || 1) === staff) || [];
+        const voices = [...new Set(entries.map(note => String(note.voice || '1')))].sort((a, b) =>
+          a.localeCompare(b, undefined, { numeric: true }));
+        voicePanel.hidden = !voices.length;
+        if (voices.length) {
+          const voice = e && String(e.voice || '1');
+          const onset = e?.onsetQ || 0;
+          voicePanel.innerHTML = `
+            <strong>${hEsc(staffLabelOf(partIndex, staff))}</strong>
+            <div class="sf-voice-controls" role="group" aria-label="Voice">
+              ${voices.map((v, i) => `<button type="button" class="sf-ebtn ${v === voice ? 'on' : ''}" data-voice-index="${i}" aria-label="Voice ${hEsc(v)}" aria-pressed="${v === voice}" title="Select voice ${hEsc(v)}">${musicGlyph(0xe1d5)}${hEsc(v)}</button>`).join('')}
+            </div>
+            <small>${e ? hEsc(`${DUR_LABELS[e.type] || ''} ${isRest ? 'rest' : 'note'}`.trim()) : 'Choose a voice to edit'}</small>`;
+          voicePanel.querySelectorAll('[data-voice-index]').forEach(button => {
+            button.onclick = () => {
+              const targetVoice = voices[Number(button.dataset.voiceIndex)];
+              const target = entries.filter(note => String(note.voice || '1') === targetVoice)
+                .reduce((best, note) => !best || Math.abs(note.onsetQ - onset) < Math.abs(best.onsetQ - onset) ? note : best, null);
+              if (!target) return;
+              selectNote(target.id);
+              scrollNoteIntoView(target.id);
+              const replacement = voicePanel.querySelector(`[data-voice-index="${button.dataset.voiceIndex}"]`);
+              replacement?.focus({ preventScroll: true });
+            };
+          });
+        }
+      }
 
       const isAllStaves = totalStaves > 1 && selStaves.length === totalStaves;
       const isMulti = selStaves.length > 1;
@@ -2888,7 +2928,7 @@
         }
         if (sumInfo && sumInfo.found) {
           const fmtB = q => String(Math.round(q * 100) / 100);
-          const sumBeats = sumInfo.sumQ * sumInfo.beatType / 4;
+          const sumBeats = sumInfo.occupiedQ * sumInfo.beatType / 4;
           selText += ` · ${sumInfo.pickup ? 'Pickup' : 'Bar'} ${fmtB(sumBeats)}/${sumInfo.beats} beats${sumInfo.complete || sumInfo.pickup ? '' : ' \u2014 does not add up'}`;
         }
       }
@@ -2937,26 +2977,29 @@
       const deleteBars = `<button type="button" class="sf-ebtn danger" id="sf-delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
       const spoken = `<button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(`${spokenLabel} · ${spokenTitle}`)}">Spoken</button>`;
       const canRemove = !!(hasNote || hasNoteRange || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
-      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove ? '' : 'disabled'} title="Remove selected item (Delete / Backspace)">Delete</button>`;
+      const deleteTitle = hasNote
+        ? (state.editMode === 'entry' ? 'Replace note with a rest' : 'Remove item and leave its time open')
+        : 'Remove selected item';
+      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange) ? '' : 'disabled'} title="${deleteTitle} (Delete / Backspace)">Delete</button>`;
       const erase = `<button type="button" class="sf-ebtn ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="${state.mode === 'erase' ? 'select' : 'erase'}" title="Toggle one-click erase (E)" aria-pressed="${state.mode === 'erase'}">${state.mode === 'erase' ? 'Done' : 'Erase'}</button>`;
       const clear = `<button type="button" class="sf-ebtn danger" data-sf-ed="clear-bar" title="${hEsc(clearTitle)}">Clear</button>`;
       const canLyric = !!(isPitched || lyrFound || (barSelection && measureHasPitchedNote(activeMi, selStaves[0]?.partIndex ?? activePi, selStaves[0]?.staff ?? 1)));
       const lyric = `<button type="button" class="sf-ebtn" data-sf-ed="lyric" ${!canLyric ? 'disabled' : ''} title="Enter lyrics (⌘L)">${lyrFound ? 'Edit lyric' : 'Lyric'}</button>`;
       const direction = `<button type="button" class="sf-ebtn" data-sf-ed="text" title="Add or edit expression, dynamic, or direction text">${d ? 'Edit text' : 'Text'}</button>`;
-      const durShort = (val, lbl) => val === 'quarter' ? 'Qtr' : lbl;
       const div = '<span class="sf-eb-div" aria-hidden="true"></span>';
-      const durGroup = DURATIONS.map(([val, lbl]) =>
-        `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''} title="${hEsc(lbl)} duration">${hEsc(durShort(val, lbl))}</button>`
+      const durGroup = DURATIONS.map(([val, lbl, glyph]) =>
+        `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.type === val ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!hasNote ? 'disabled' : ''} title="${lbl} duration" aria-label="${lbl} duration">${musicGlyph(glyph)}</button>`
       ).join('') +
-      `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle dot (.)">Dot</button>` +
-      `<button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)">2</button>` +
-      `<button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)">3</button>`;
+      `<button type="button" class="sf-ebtn ${hasNote && !hasNoteRange && e.dots ? 'on' : ''}" data-sf-ed="dot" ${!hasNote ? 'disabled' : ''} title="Toggle augmentation dot (.)" aria-label="Toggle augmentation dot">${musicGlyph(0xe1e7)}</button>` +
+      `<button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!hasNote ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)" aria-label="Toggle duplet">${musicGlyph(0xe882)}</button>` +
+      `<button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!hasNote ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)" aria-label="Toggle triplet">${musicGlyph(0xe883)}</button>`;
       const insNote = `<button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>`;
       const insRest = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>`;
       const insRestBefore = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a rest before selection (Shift+R)">+ Rest before</button>`;
       const stackBtn = `<button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>`;
-      const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote || hasNoteRange ? 'disabled' : ''} title="Convert note or rest (R)">${isRest ? 'Make note' : 'Rest'}</button>`;
-      const tieBtn = `<button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!isPitched || hasNoteRange || !tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}">${iconHtml('tie', '⌒')} Tie</button>`;
+      const restAction = isRest ? 'Convert to note' : 'Convert to rest';
+      const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!hasNote || hasNoteRange ? 'disabled' : ''} title="${restAction} (R)" aria-label="${restAction}">${musicGlyph(isRest ? 0xe1d5 : 0xe4e5)}</button>`;
+      const tieBtn = `<button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!isPitched || hasNoteRange || !tieEnabled ? 'disabled' : ''} title="${hEsc(tieTitle)}" aria-label="Toggle tie">${iconHtml('tie', '⌒')}</button>`;
       const pitchGroup = [
         ['step', '-1', '↓', 'Step down (↓)'],
         ['step', '1', '↑', 'Step up (↑)'],
@@ -2965,11 +3008,11 @@
       ].map(([ed, val, lbl, title]) =>
         `<button type="button" class="sf-ebtn" data-sf-ed="${ed}" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(title)}">${lbl}</button>`
       ).join('') +
-      ACCIDENTALS.filter(([val]) => val !== 'none').map(([val, lbl]) => {
-        const on = isPitched && !hasNoteRange && e.accidental === val;
-        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(val)}">${lbl}</button>`;
-      }).join('') +
       `<button type="button" class="sf-ebtn" data-sf-ed="respell" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Respell enharmonic (♯↔♭)">♯↔♭</button>`;
+      const accidentalGroup = ACCIDENTALS.map(([val, glyph]) => {
+        const on = isPitched && !hasNoteRange && e.accidental === val;
+        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${val}" aria-label="${val}">${musicGlyph(glyph)}</button>`;
+      }).join('');
       const barGroup = `
         ${addBar}
         <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Bar settings and merge options">Bar ▾</button>
@@ -2985,53 +3028,60 @@
         <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
         <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>`;
 
-      const noteMenuGrp = `
-        <div class="sf-eb-grp" role="group" aria-label="Note insertion">
-          <span class="sf-eb-label">Note</span>
+      const menu = (label, content) => `<details class="sf-edit-menu sf-edit-more">
+        <summary class="sf-ebtn">${label} ▾</summary>
+        <div class="sf-edit-pop">${content}</div>
+      </details>`;
+      const notesMenu = menu('Notes', `
+        <div class="sf-eb-grp" role="group" aria-label="Insert and stack">
+          ${insNote}
           <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
-        </div>`;
-
-      const scoreMenuGrp = `
-        ${noteMenuGrp}
-        <div class="sf-eb-grp" role="group" aria-label="Score cleanup">
-          <span class="sf-eb-label">Score</span>
+          ${insRest}${insRestBefore}${stackBtn}
+        </div>
+        <div class="sf-eb-grp" role="group" aria-label="Pitch tools">${pitchGroup}</div>
+        <div class="sf-eb-grp" role="group" aria-label="Navigate notes">
+          <button type="button" class="sf-ebtn" data-sf-nav="-1" title="Previous note or rest (←)">Previous</button>
+          <button type="button" class="sf-ebtn" data-sf-nav="1" title="Next note or rest (→)">Next</button>
+        </div>
+        <div class="sf-eb-grp" role="group" aria-label="Text and cleanup">
+          ${lyric}${spoken}
           ${direction}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
+          ${erase}
+        </div>`);
+      const measureMenu = menu('Measure', `
+        <div class="sf-eb-grp" role="group" aria-label="Measure structure">${barGroup}</div>
+        <div class="sf-eb-grp" role="group" aria-label="Measure settings">${settingsGroup}
           ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" id="sf-scope-toggle" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
-        </div>`;
+        </div>`);
 
       bar.innerHTML = `
-        <div class="sf-eb-row sf-eb-row1" role="toolbar" aria-label="Note, rhythm, and pitch tools">
-          <div class="sf-eb-scroll">
-            ${insNote}${insRestBefore}${insRest}${stackBtn}${toggleRestBtn}${tieBtn}${lyric}${spoken}${remove}${erase}
-            ${div}
+        <div class="sf-eb-row sf-mode-row" role="toolbar" aria-label="Notation editing">
+          <select class="sf-edit-mode" aria-label="Editing mode" title="Score Entry keeps measure timing. Freeform Repair can leave gaps.">
+            <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
+            <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
+          </select>
+          <div class="sf-eb-scroll sf-symbols">
             ${durGroup}
             ${div}
-            ${pitchGroup}
+            ${accidentalGroup}
+            ${div}
+            ${toggleRestBtn}${tieBtn}${remove}
           </div>
-        </div>
-        <div class="sf-eb-row sf-eb-row2" role="toolbar" aria-label="Measure, settings, and clipboard tools">
           <span class="sf-sel-lbl" title="${hEsc(selText)}">${hEsc(selText)}</span>
-          <button type="button" class="sf-ebtn sf-ebtn-nav" data-sf-nav="-1" title="Previous note or rest (←)" aria-label="Previous note or rest" ${!state.model.parts?.length ? 'disabled' : ''}>‹</button>
-          <button type="button" class="sf-ebtn sf-ebtn-nav" data-sf-nav="1" title="Next note or rest (→)" aria-label="Next note or rest" ${!state.model.parts?.length ? 'disabled' : ''}>›</button>
-          <div class="sf-eb-scroll">
-            ${div}
-            ${barGroup}
-            ${div}
-            ${settingsGroup}
-            ${div}
-            ${clipTools}
+          <div class="sf-edit-util">
+            ${notesMenu}${measureMenu}
+            ${menu('Clipboard', `<div class="sf-eb-grp">${clipTools}</div>`)}
           </div>
-          <details class="sf-edit-menu sf-edit-more">
-            <summary class="sf-ebtn">Score ▾</summary>
-            <div class="sf-edit-pop">
-              ${scoreMenuGrp}
-            </div>
-          </details>
         </div>
       `;
 
+      bar.querySelector('.sf-edit-mode').onchange = ev => {
+        state.editMode = ev.target.value;
+        renderEditBar();
+        bar.querySelector('.sf-edit-mode')?.focus();
+      };
       bar.querySelectorAll('[data-sf-mode]').forEach((btn) => {
         btn.addEventListener('click', () => setToolMode(btn.dataset.sfMode));
       });
@@ -3050,7 +3100,10 @@
       bar.querySelector('#sf-add-bar')?.addEventListener('click', () => applyInsertMeasure(state.activeMeasure || 0));
       bar.querySelector('#sf-delete-bar')?.addEventListener('click', () => applyDeleteMeasure(deleteStart, deleteEnd));
       bar.querySelectorAll('[data-sf-nav]').forEach((btn) => {
-        btn.addEventListener('click', () => stepSelection(Number(btn.dataset.sfNav)));
+        btn.addEventListener('click', () => {
+          btn.closest('.sf-edit-menu').open = false;
+          stepSelection(Number(btn.dataset.sfNav));
+        });
       });
       bar.querySelectorAll('[data-sf-ed]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -4043,10 +4096,7 @@
         if (e.key === 'Backspace' || e.key === 'Delete') {
           if (state.selectedNoteId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef) {
             e.preventDefault();
-            applyToolbarEdit('del', e.shiftKey ? 'hard' : '');
-          } else if (state.selectedStaves?.length) {
-            e.preventDefault();
-            applyToolbarEdit('clear-bar');
+            applyToolbarEdit('del');
           }
           return;
         }
@@ -5981,7 +6031,7 @@
       const hitId = hitTestNoteId(e);
       if (hitId) {
         if (state.eraserMode) {
-          eraseEntryById(hitId, false);
+          eraseEntryById(hitId);
         } else {
           closeInlineEditor();
           selectNote(hitId, e.shiftKey, cmdKey);
@@ -6078,15 +6128,16 @@
       commitModelChange('Erase lyric', working, found.measureIndex, noteId, false);
     }
 
-    function eraseEntryById(entryId, hard) {
+    function eraseEntryById(entryId) {
       const found = sfFindEntry(state.model, entryId);
       if (!found) return;
       const working = sfCloneModel(state.model);
-      const res = typeof sfRemoveEntry === 'function'
-        ? sfRemoveEntry(working, entryId, { hard: !!hard })
-        : sfDeleteOrMakeRest(working, entryId, hard ? 'delete' : 'rest');
-      if (!res.ok || !res.changed) return;
-      const nextId = sfFindEntry(working, entryId) ? entryId : null;
+      const res = sfRemoveEntry(working, entryId, { editMode: state.editMode });
+      if (!res.ok || !res.changed) {
+        if (state.editMode === 'entry' && found.entry.isRest) showToast('Score Entry keeps the rest. Use Freeform Repair to remove it.');
+        return;
+      }
+      const nextId = res.entry?.id || null;
       commitModelChange('Remove item', working, found.measureIndex, nextId, false);
     }
 
@@ -6388,9 +6439,7 @@
           const working = sfCloneModel(state.model);
           let removed = 0;
           for (const id of state.noteRangeIds.slice().reverse()) {
-            const r = typeof sfRemoveEntry === 'function'
-              ? sfRemoveEntry(working, id, { hard: val === 'hard' })
-              : sfDeleteOrMakeRest(working, id, val === 'hard' ? 'delete' : 'rest');
+            const r = sfRemoveEntry(working, id, { editMode: state.editMode });
             if (r && r.ok && r.changed) removed++;
           }
           if (removed > 0) {
@@ -6399,7 +6448,7 @@
             commitModelChange(`Remove ${removed} item${removed === 1 ? '' : 's'}`, working, state.activeMeasure, null, false);
           }
         } else if (state.selectedNoteId) {
-          eraseEntryById(state.selectedNoteId, val === 'hard');
+          eraseEntryById(state.selectedNoteId);
         }
         return;
       }
@@ -6407,7 +6456,10 @@
       const op = TOOLBAR_NOTE_OPS[act];
       if (!op) return;
       const effectiveNoteId = state.selectedNoteId || (op.allowBarSelection ? resolveBarInsertTarget(state.model) : null);
-      if (!effectiveNoteId) return;
+      if (!effectiveNoteId) {
+        if (act.startsWith('ins-')) showToast('Select a note, rest, or voice to choose where to insert.');
+        return;
+      }
       const MULTI_NOTE_OPS = new Set(['dur', 'dot', 'step', 'semi', 'oct', 'letter', 'acc', 'respell', 'toggle-rest', 'tuplet', 'tie']);
       if (MULTI_NOTE_OPS.has(act) && (state.noteRangeIds || []).length > 1) {
         const working = sfCloneModel(state.model);
@@ -6423,7 +6475,8 @@
           if (act === 'tie' && !available.has(sfCanTieNext(working, id).nextId)) continue;
           if (!firstFound) firstFound = f;
           const editLabel = typeof op.label === 'function' ? op.label(f, val) : op.label;
-          const r = op.run(working, id, val, f, available);
+          const r = runNotationEdit(working, act, op, val, f, available);
+          if (r?.doesNotFit) return;
           if (r && r.ok && r.changed) {
             label ??= editLabel;
             changed += r.groupIds?.length || 1;
@@ -6443,7 +6496,8 @@
 
       const working = sfCloneModel(state.model);
       const targetId = effectiveNoteId;
-      const res = op.run(working, targetId, val, found);
+      const res = runNotationEdit(working, act, op, val, sfFindEntry(working, targetId));
+      if (res?.doesNotFit) return;
       if (!res) return;
       if (!res.ok || !res.changed) {
         if (op.onFailToast) showToast(op.onFailToast);
@@ -6453,6 +6507,22 @@
       const nextSelectId = op.selectResult && res.entry?.id ? res.entry.id : targetId;
       const shouldPreview = typeof op.preview === 'function' ? op.preview(found) : !!op.preview;
       commitModelChange(label, working, found.measureIndex, nextSelectId, shouldPreview);
+    }
+
+    function runNotationEdit(working, act, op, val, found, available) {
+      const { entry, partIndex, measureIndex } = found;
+      const insert = act.startsWith('ins-');
+      const check = state.editMode === 'entry' && (insert || ['dur', 'dot', 'tuplet'].includes(act));
+      const before = check && sfMeasureVoiceSum(working, partIndex, measureIndex, entry.staff, entry.voice);
+      const result = check && act === 'ins-note' && entry.isRest
+        ? sfRestToNote(working, entry.id)
+        : op.run(working, entry.id, val, found, available);
+      if (!check || !result?.ok || !result.changed) return result;
+      const lastId = result.groupIds?.at(-1);
+      const target = (lastId && sfFindEntry(working, lastId)?.entry) || result.entry || entry;
+      if (sfFitScoreEntry(working, target, before, true)) return result;
+      showToast('This edit does not fit in the voice. Shorten it or switch to Freeform Repair.');
+      return { doesNotFit: true };
     }
 
     // ---------- Inline Lyric & Direction Text Editor
@@ -6497,12 +6567,11 @@
       const st = state.selectedStaff || 1;
       const m = model.parts?.[pi]?.measures?.[state.activeMeasure || 0];
       if (!m || !Array.isArray(m.entries)) return null;
-      const primary = m.entries.find(e =>
+      const anchors = m.entries.filter(e =>
         (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.staff || 1) === st
       );
-      if (primary) return primary.id;
-      const fallback = m.entries.find(e => (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === st);
-      return fallback ? fallback.id : null;
+      const voices = new Set(anchors.map(e => String(e.voice || '1')));
+      return voices.size === 1 ? anchors[0].id : null;
     }
 
     function scrollNoteIntoView(noteId) {

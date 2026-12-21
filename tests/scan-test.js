@@ -1506,6 +1506,41 @@ check('pitch change breaks stale tie on both notes',
     dupletStack.changed && dupletStack.entry.durationQ === dupletBase.durationQ &&
     chordXml?.includes(dupletRatio) && !chordXml.includes('<dot/>'));
 
+  const modesXml = makeXml([`
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    <note><rest/><duration>4</duration><voice>1</voice><type>quarter</type></note>
+    <note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+    <backup><duration>16</duration></backup>
+    <note><pitch><step>G</step><octave>3</octave></pitch><duration>16</duration><voice>2</voice><type>whole</type></note>
+  `]);
+  const modes = sfParseMusicXml(modesXml);
+  const entries = modes.parts[0].measures[0].entries;
+  const [first, rest, later, otherVoice] = entries.filter(e => e.kind === 'note' || e.kind === 'rest');
+  const firstIndex = entries.indexOf(first);
+  const before = sfMeasureVoiceSum(modes, 0, 0, 1, '1');
+  sfEditDuration(modes, first.id, 'half', false);
+  check('Score Entry uses the following rest to lengthen a note without moving another note or voice',
+    sfFitScoreEntry(modes, first, before, true) && !entries.includes(rest) &&
+    later.onsetQ === 2 && otherVoice.onsetQ === 0);
+  sfEditDuration(modes, first.id, 'quarter', false);
+  check('Score Entry fills time freed by shortening a note with a rest',
+    sfFitScoreEntry(modes, first, before, true) &&
+    entries[firstIndex + 1].isRest && entries[firstIndex + 1].durationQ === 1 && later.onsetQ === 2);
+  const candidate = sfCloneModel(modes);
+  const tail = sfFindEntry(candidate, later.id).entry;
+  sfEditDuration(candidate, tail.id, 'whole', false);
+  check('Score Entry rejects an edit that would overfill the voice',
+    !sfFitScoreEntry(candidate, tail, before, true) && later.durationQ === 2);
+  check('Score Entry replaces a deleted note with a same-length rest and keeps existing rests',
+    sfRemoveEntry(modes, first.id, { editMode: 'entry' }).entry?.durationQ === 1 && first.isRest &&
+    !sfRemoveEntry(modes, first.id, { editMode: 'entry' }).changed);
+  check('Freeform Repair removes the rest and leaves its timing open durably',
+    sfRemoveEntry(modes, first.id, { editMode: 'repair' }).changed &&
+    entries[firstIndex].kind === 'forward' && later.onsetQ === 2 && otherVoice.onsetQ === 0 &&
+    !sfMeasureVoiceSum(modes, 0, 0, 1, '1').complete &&
+    sfParseMusicXml(sfExportMusicXml(modes)).parts[0].measures[0].entries.some(e =>
+      e.kind === 'note' && e.step === 'D' && e.onsetQ === 2));
+
   // Playback emits all 3 stacked MIDI pitches simultaneously
   const npPlay = sfModelToPlaybackScore(npm);
   check('playback emits all 3 stacked chord pitches at q=0',

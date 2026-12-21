@@ -667,6 +667,58 @@
   color: #1d2330;
 }
 
+@font-face {
+  font-family: "Rehearsal Symbols";
+  src: url("vendor/bravura/BravuraText.woff2") format("woff2");
+  unicode-range: U+E000-F8FF;
+  font-display: swap;
+}
+
+.sf-music-glyph {
+  font: 24px/1 "Rehearsal Symbols";
+}
+
+.sf-score-editor {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sf-score-editor .sf-score-scroll { min-width: 0; }
+
+.sf-voice-panel {
+  flex: 0 0 150px;
+  min-width: 0;
+  padding: 12px;
+  border-inline-start: 1px solid var(--e-line);
+  background: var(--e-panel);
+  color: var(--e-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.sf-voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.sf-voice-panel small { color: var(--e-muted); }
+
+@container sfroot (max-width: 639px) {
+  .sf-score-editor { flex-direction: column; }
+  .sf-voice-panel {
+    flex: 0 0 auto;
+    border-inline-start: 0;
+    border-top: 1px solid var(--e-line);
+    padding: 6px 10px;
+  }
+  .sf-voice-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .sf-voice-controls { margin: 0; }
+}
+
 .sf-flag-strip {
   display: flex;
   align-items: center;
@@ -1155,7 +1207,7 @@
   color: #ffffff;
 }
 
-/* ---------- Notation toolbar (always-visible 2-row bar) ---------- */
+/* ---------- Notation toolbar ---------- */
 .sf-editbar {
   position: relative;
   display: flex;
@@ -1180,9 +1232,36 @@
   min-height: 34px;
 }
 
-.sf-eb-row2 {
-  border-top: 1px solid var(--sf-line);
-  background: var(--sf-bg-soft);
+.sf-edit-mode {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--sf-btn-line);
+  border-radius: 6px;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font: inherit;
+  font-size: 12px;
+  padding-inline: 6px;
+}
+
+.sf-symbols .sf-ebtn:not(.on):not(.danger) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.sf-symbols .sf-ebtn:not(.on):not(.danger):hover:not(:disabled) {
+  background: var(--sf-btn-bg);
+}
+
+@container sfroot (max-width: 940px) {
+  .sf-mode-row { flex-wrap: wrap; }
+  .sf-mode-row .sf-symbols { order: 1; flex-basis: 100%; }
+  .sf-mode-row .sf-sel-lbl { display: none; }
+}
+
+@media (pointer: coarse) {
+  .sf-edit-mode { min-height: 40px; }
 }
 
 .sf-eb-scroll {

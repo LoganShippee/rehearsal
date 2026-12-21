@@ -2260,7 +2260,7 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
   if (entry.kind !== 'note' && entry.kind !== 'rest') {
     return { ok: false, changed: false, entry: null };
   }
-  const action = mode === 'delete' ? 'delete' : 'rest';
+  const action = mode === 'delete' || mode === 'gap' ? mode : 'rest';
 
   if (action === 'rest') {
     if (entry.isRest && entry.kind === 'rest') {
@@ -2291,6 +2291,8 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
     return { ok: true, changed: true, entry };
   }
 
+  const leaveGap = action === 'gap' && !entry.isGrace && entry.durationDivs > 0 &&
+    sfCollectChordGroup(measure, entryIndex).length === 1;
   // Delete note/rest; if deleting base note of a chord, promote the next chord tone
   const partners = sfSnapshotTiePartners(model, found);
   if (partners.nextPartner) sfRemoveTieType(partners.nextPartner, 'stop');
@@ -2305,7 +2307,14 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
       }
     }
   }
-  measure.entries.splice(entryIndex, 1);
+  if (leaveGap) {
+    measure.entries[entryIndex] = sfMakeEntry({
+      id: entry.id, kind: 'forward', partIndex: entry.partIndex, measureIndex: entry.measureIndex,
+      voice: entry.voice || '1', staff: entry.staff || 1, durationDivs: entry.durationDivs
+    });
+  } else {
+    measure.entries.splice(entryIndex, 1);
+  }
   sfRecalcMeasureOnsets(measure);
   return { ok: true, changed: true, entry: null };
 }
@@ -4407,6 +4416,51 @@ function sfDecomposeRestDivs(remDivs, divisions) {
   return out;
 }
 
+// Balance a Score Entry edit against the adjacent silence in this voice.
+// The caller edits a copy so it can discard the whole edit if it doesn't fit.
+function sfFitScoreEntry(model, entry, before, adjustRests) {
+  const { partIndex, measureIndex, staff, voice } = entry;
+  const found = sfFindEntry(model, entry.id);
+  if (!found || !before) return false;
+  const { measure, entryIndex } = found;
+  const read = () => sfMeasureVoiceSum(model, partIndex, measureIndex, staff, voice);
+  const limit = before.pickup ? before.sumQ : before.expectedQ;
+  const delta = Math.round((read().occupiedQ - before.occupiedQ) * measure.divisions);
+  if (adjustRests && delta !== 0) {
+    const group = sfCollectChordGroup(measure, entryIndex);
+    const at = measure.entries.indexOf(group[group.length - 1]) + 1;
+    let remove = 0;
+    let remainder = -delta;
+    let remainingGap = null;
+    if (delta > 0) {
+      while (remainder < 0) {
+        const silence = measure.entries[at + remove];
+        const timedGap = silence?.kind === 'forward' && silence.voice && silence.staff;
+        if ((!timedGap && silence?.kind !== 'rest') || silence.isGrace || silence.timeModification ||
+          (silence.staff || 1) !== (staff || 1) || String(silence.voice || '1') !== String(voice || '1')) break;
+        remainder += silence.durationDivs;
+        if (timedGap && remainder > 0) remainingGap = { ...silence, durationDivs: remainder };
+        remove++;
+      }
+    }
+    if (remove || (remainder > 0 && before.sumQ <= limit + 0.01)) {
+      const rests = remainingGap ? [] : sfDecomposeRestDivs(remainder, measure.divisions);
+      const firstId = sfNextEntryId(partIndex, measureIndex, measure);
+      const ordinal = Number(firstId.split('_e').pop());
+      const replacement = rests.map((rest, i) => sfMakeEntry({
+        ...rest, id: `p${partIndex}_m${measureIndex}_e${ordinal + i}`, kind: 'rest',
+        partIndex, measureIndex, staff, voice
+      }));
+      if (remainingGap) replacement.push(remainingGap);
+      measure.entries.splice(at, remove, ...replacement);
+      sfRecalcMeasureOnsets(measure);
+    }
+  }
+  const after = read();
+  return after.sumQ <= Math.max(limit, before.sumQ) + 0.01 &&
+    (!before.complete || after.complete);
+}
+
 function sfPlaceNoteAt(model, opts) {
   const o = opts || {};
   const pi = o.partIndex != null ? o.partIndex : 0;
@@ -4641,6 +4695,10 @@ function sfRemoveEntry(model, entryId, opts) {
     measure.entries.splice(entryIndex, 1);
     sfRecalcMeasureOnsets(measure);
     return { ok: true, changed: true, entry: null };
+  }
+  if (opts?.editMode && (entry.kind === 'note' || entry.kind === 'rest')) {
+    const mode = entry.isGrace ? 'delete' : opts.editMode === 'entry' ? 'rest' : 'gap';
+    return sfDeleteOrMakeRest(model, entryId, mode);
   }
   if (entry.kind === 'rest') {
     return sfDeleteOrMakeRest(model, entryId, 'delete');
@@ -7365,15 +7423,18 @@ function sfMeasureVoiceSum(model, partIndex, measureIndex, staff, voice) {
     endQ = Math.max(endQ, (e.onsetQ || 0) + (e.durationQ || 0));
     if (e.isRest && (e.measureRest || (e.type === 'whole' && !e.dots))) wholeRest = true;
   }
+  const occupiedQ = sumQ;
   sumQ = Math.max(sumQ, endQ);
   return {
     sumQ,
+    occupiedQ,
     expectedQ,
     beats,
     beatType: bt,
     found,
     pickup: measureIndex === 0 && !!m.implicit && sumQ < expectedQ - 0.01,
-    complete: Math.abs(sumQ - expectedQ) <= 0.01 || (wholeRest && sumQ < expectedQ)
+    complete: (Math.abs(sumQ - expectedQ) <= 0.01 && Math.abs(occupiedQ - expectedQ) <= 0.01) ||
+      (wholeRest && sumQ < expectedQ)
   };
 }
 
@@ -7449,7 +7510,8 @@ function sfStripOverflowForwards(model, scope) {
         const noteQ = notes.reduce((acc, e) => acc + (e.durationQ || 0), 0);
         const fwQ = fws.reduce((acc, e) => acc + (e.durationQ || 0), 0);
         if (noteQ >= expectedQ - 0.01 && noteQ + fwQ > expectedQ + 0.01) {
-          for (const fw of fws) toDrop.add(fw);
+          // Explicit staff and voice identify an intentional gap in an edited score.
+          for (const fw of fws) if (!fw.voice || !fw.staff) toDrop.add(fw);
           continue;
         }
         // Also catch a voiceless <forward> dropped strictly inside an open beam
