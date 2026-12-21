@@ -151,9 +151,14 @@
     }
 
     // Brings part of the score into view on both sides. box is measured from the page's top-left corner.
-    function reveal(box) {
+    // onlyIfHidden: leave the view alone when any of it can already be seen.
+    function reveal(box, onlyIfHidden) {
       if (!size || !box || state.reviewZoom <= 1) return;
       const stage = $('#sf-score-stage');
+      if (onlyIfHidden) {
+        const x = stage.offsetLeft + box.x - scroller.scrollLeft, y = stage.offsetTop + box.y - scroller.scrollTop;
+        if (x < scroller.clientWidth && x + box.w > 0 && y < scroller.clientHeight && y + box.h > 0) return;
+      }
       const next = (start, length, from, room) => {
         const gap = Math.min(28, room * 0.06);
         if (start - gap >= from && start + length + gap <= from + room) return from;
@@ -203,6 +208,7 @@
       view.addEventListener('scroll', () => onScroll(view, scroller), { passive: true });
       scroller.addEventListener('scroll', () => onScroll(scroller, view), { passive: true });
       scroller.addEventListener('pointermove', onHover, { passive: true });
+      scroller.addEventListener('pointerleave', () => $('.sf-m-bar.is-hover')?.classList.remove('is-hover'));
       observer = new ResizeObserver(() => {
         if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (!state.destroyed) fit(); });
       });

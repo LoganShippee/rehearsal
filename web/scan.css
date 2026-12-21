@@ -911,6 +911,11 @@
   line-height: 1.5;
 }
 
+.sf-score-stage .sf-orig-empty {
+  padding-top: 40%;
+  color: #4b5563;   /* the page is white in every theme */
+}
+
 /* ---------- Interactive Score Pane (always crisp paper #ffffff for notation) ---------- */
 .sf-score-pane {
   background: #ffffff;

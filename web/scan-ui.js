@@ -426,6 +426,7 @@
         if (measureChanged) {
           host.querySelectorAll('.sf-m-wash.sf-m-playing').forEach(el => el.classList.remove('sf-m-playing'));
           host.querySelector(`.sf-m-wash[data-sf-m="${mi}"]`)?.classList.add('sf-m-playing');
+          markCurrentBars();
           if (isPagedReview()) {
             pageFit.reveal(r);
           } else if (scrollEl) {
@@ -451,9 +452,18 @@
         if (state.playingMeasure >= 0 && state.screen === 'review') syncOriginalToMeasure(state.activeMeasure);
         state.playingMeasure = -1;
         host.querySelectorAll('.sf-m-wash.sf-m-playing').forEach(el => el.classList.remove('sf-m-playing'));
+        markCurrentBars();
       },
       hideCountOverlay() {}
     };
+
+    // Full pages only keep the play button on the selected and playing measures.
+    function markCurrentBars() {
+      host.querySelectorAll('.sf-m-bar').forEach(el => {
+        const mi = Number(el.dataset.sfBar);
+        el.classList.toggle('is-current', mi === state.activeMeasure || mi === state.playingMeasure);
+      });
+    }
 
     host.classList.add('sf-host');
 
@@ -5788,7 +5798,10 @@
           state.scoreLayout = btn.dataset.sfView;
           winState.scoreLayout = state.scoreLayout;
           if (state.layout !== 'split') host.querySelector('[data-sf-layout="split"]').click();
-          else renderOsmdScore(false);
+          else {
+            renderOriginalPane();   // each view has its own zoom buttons
+            renderOsmdScore(false);
+          }
           host.querySelectorAll('[data-sf-view]').forEach(b => {
             const selected = b === btn;
             b.classList.toggle('on', selected);
@@ -6523,7 +6536,8 @@
         osmdHost.style.minWidth = '';
         pageFit.fit(true);
         if (pageChanged) pageFit.toTop();
-        if (pageChanged || anchorMeasureIdx != null) pageFit.reveal(state.measureBoxes[anchorM]);
+        // After an edit, stay put unless the edited measure is out of sight.
+        if (pageChanged || anchorMeasureIdx != null) pageFit.reveal(state.measureBoxes[anchorM], !pageChanged);
         return;
       }
 
