@@ -1,7 +1,7 @@
 // Live feedback (web/gr-live.js): the real practice takes in tests/fixtures/takes/ are played back as
 // if live, 0.1 s at a time. Live shows no grade any more; the live check only finds the singer's steady
 // delay (which lines up the pitch line and the sound wave), so that delay is compared with the final
-// grade's. Also checks which notes the playhead has passed (they turn gray).
+// grade's. Also checks that only completed measures turn gray (current bar stays black).
 // usage: jsc tests/gr-live-test.js -- web/music.js web/grade.js web/gr-why.js web/gr-live.js web/gr-wave.js gr-live-test
 const [MUSIC, GRADE, WHY, LIVE, WAVE, LABEL] = arguments;
 var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
@@ -28,13 +28,18 @@ for (const t of M.takes) {
   ok(Math.abs(st.off - fin.offsetSec) <= 0.015, `${t.file}: live delay at the end ${Math.round(st.off * 1000)} ms`);
 }
 
-// The playhead's notes: a note counts as passed once its written start is reached
+// Completed measures: the current bar stays black and only finished measures turn gray at the barline
 {
   const exp = [0, 1, 2, 3, 4, 6].map((t, i) => ({ t, len: t === 4 ? 2 : 1, midi: null, bar: 1 + (t >= 4), idx: i + 1 })), q = 0.75, T0 = 10;
-  ok(grLivePassed(exp, q, T0, T0 - 0.5) === 0, 'no notes passed during the count-in');
-  ok(grLivePassed(exp, q, T0, T0) === 1, 'the first note is passed as soon as it starts');
-  ok(grLivePassed(exp, q, T0, T0 + 4 * q + 0.1) === 5, 'inside the half note: five notes passed');
-  ok(grLivePassed(exp, q, T0, T0 + 99) === exp.length, 'after the end: every note passed');
+  const measures = [{ t0: 0, t1: 4 }, { t0: 4, t1: 8 }];
+  ok(grLiveBarCut(measures, q, T0, T0 - 0.5) === -Infinity, 'nothing gray during the count-in');
+  ok(grLiveBarCut(measures, q, T0, T0) === -Infinity, 'bar 1 stays black on beat 1');
+  ok(grLiveBarCut(measures, q, T0, T0 + 3.99 * q) === -Infinity, 'bar 1 stays black right before the barline');
+  ok(grLiveBarCut(measures, q, T0, T0 + 4 * q) === 4, 'bar 1 grays out on the downbeat of bar 2');
+  ok(grLiveBarCut(measures, q, T0, T0 + 6.5 * q) === 4, 'inside bar 2: only bar 1 is gray');
+  ok(grLiveBarCut([{ t0: 0, t1: 3 }, { t0: 3, t1: 6 }], q, T0, T0 + 3 * q) === 3, '3/4 bar 1 grays out at beat 4');
+  ok(grLiveBarCut(measures, q, T0, T0 + 99) === 8, 'after the end: every measure is gray');
+  ok(grLiveBarCut([], q, T0, T0 + 4 * q) === -Infinity && grLiveBarCut(null, q, T0, T0 + 4 * q) === -Infinity, 'empty or missing measures keep everything black');
   ok(grLiveDone(exp, q, T0, T0 + 0.1, 0.1) === 0, 'nothing is checked before the first note has sounded');
 }
 // The sound wave (gr-wave.js): quiet is flat, the loudest is full height, and a gap breaks the outline

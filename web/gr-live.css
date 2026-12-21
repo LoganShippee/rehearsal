@@ -1,7 +1,9 @@
 /* Live feedback (gr-live.js) and the sound wave under the music (gr-wave.js). The music stays white in
    every theme, so these use fixed light colors. */
-/* notes the playhead has passed during a take: gray, but the playhead's own highlight still shows */
-.sr-staff .gr-n-passed:not(.sr-cur) path, .sr-staff .gr-n-passed:not(.sr-cur) rect { fill: #a3abb5 !important; stroke: #a3abb5 !important; }
+/* completed measures during a take: gray (current bar stays black so notes never give away the rhythm) */
+.sr-staff .gr-n-passed:not(.sr-cur) path,
+.sr-staff .gr-n-passed:not(.sr-cur) rect,
+.sr-staff .gr-n-passed:not(.sr-cur) text { fill: #a3abb5 !important; stroke: #a3abb5 !important; }
 .sr-staff svg .gr-wave { fill: #6f8299; opacity: .4; stroke: none; pointer-events: none; }
 .sr-staff svg .gr-live-pitch { fill: none; stroke: var(--e-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }
 

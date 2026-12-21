@@ -1,9 +1,10 @@
 // Live feedback (experiment, Rehearsal Test app only): while a Sight Reading take is being graded,
-// notes the playhead has reached turn gray (where you are, not a grade), a soft wave of what the mic
-// hears draws under each line of music (gr-wave.js), and singers see a line of the pitch they are
-// singing on the staff. Nothing here grades: the only grade is grStop's full check at the end. Live
-// colors used to be shown here, but they were worked out from less than the end check has and could
-// disagree with it, which was confusing.
+// completed measures turn gray at each barline (never individual notes inside the active bar, so
+// notes do not give away the rhythm), a soft wave of what the mic hears draws under each line of
+// music (gr-wave.js), and singers see a line of the pitch they are singing on the staff. Nothing
+// here grades: the only grade is grStop's full check at the end. Live colors used to be shown here,
+// but they were worked out from less than the end check has and could disagree with it, which was
+// confusing.
 // grade.js is not changed: grStart / grStop are wrapped here, as hw-student.js does.
 
 // A note is checked once it has been sung for a moment (at most 0.7 s, so long notes don't wait
@@ -34,11 +35,17 @@ function grLiveStep(st, frames, exp, q, T0, now, gradePitch, lat, taps, opts, st
   return true;
 }
 
-// How many notes the playhead has reached (it shows the beat without the singer's delay).
-function grLivePassed(exp, q, T0, now) {
-  let k = 0;
-  while (k < exp.length && T0 + exp[k].t * q <= now) k++;
-  return k;
+// Quarter-note end of the last completed measure (the bar being played stays black so notes
+// never give away the rhythm inside a bar). Returns -Infinity before bar 1 ends.
+function grLiveBarCut(measures, q, T0, now) {
+  if (!measures?.length || !(q > 0)) return -Infinity;
+  const pos = (now - T0) / q;
+  let cut = -Infinity;
+  for (const m of measures) {
+    if (m.t1 <= pos + 1e-6) cut = m.t1;
+    else break;
+  }
+  return cut;
 }
 
 if (typeof document !== 'undefined' && typeof location !== 'undefined') (function () {
@@ -53,13 +60,13 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
   function start(host) {
     stop();
     if (!on() || !GR.on || GR.host !== host) return;
-    L = { host, at: -1, gap: 0.4, paintAt: -1, waveAt: -1, st: { k: 0, taps: 0, off: null }, pl: null, mt: meter(host), floor: null };
+    L = { host, at: -1, gap: 0.4, paintAt: -1, barCut: -Infinity, waveAt: -1, st: { k: 0, taps: 0, off: null }, pl: null, mt: meter(host), floor: null };
     L.raf = requestAnimationFrame(loop);
   }
   function stop() {
     if (!L) return;
     cancelAnimationFrame(L.raf);
-    paint(L.host, 0);
+    paint(L.host, -Infinity);
     L.host.querySelectorAll('.gr-live, .gr-live-w, .gr-live-meter').forEach(x => x.remove());
     L = null;
   }
@@ -85,20 +92,29 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
         if (performance.now() - t0 > 60) L.gap = 1.2;   // a slow computer: check less often so the playhead stays smooth
       }
     }
-    // painted again now and then too, in case the music was redrawn
-    if (now - L.paintAt >= 0.1) { paint(host, grLivePassed(GR.exp, GR.q, GR.T0, now)); L.paintAt = now; }
+    // painted on each barline change (synced to the heard audio clock) and refreshed periodically
+    // in case the SVG was redrawn mid-take
+    const heard = typeof srHeard0 === 'function'
+      ? srHeard0(GR.c) - (typeof avDelayMs === 'function' ? avDelayMs() / 1000 : 0)
+      : now;
+    const cut = grLiveBarCut(tl.geo.measures, GR.q, GR.T0, heard);
+    if (cut !== L.barCut || now - L.paintAt >= 0.25) {
+      paint(host, cut);
+      L.barCut = cut;
+      L.paintAt = now;
+    }
     if (!tap && now - L.waveAt >= 0.1) { wave(tl, svg, now); L.waveAt = now; }
     if (GR.gradePitch && !tap) pitchLine(tl, svg, now);
   }
 
-  // The first k notes (the ones the playhead has reached) turn gray; the rest stay black.
-  function paint(host, k) {
+  // Every note and rest in a completed measure turns gray; the current bar and upcoming bars stay black.
+  function paint(host, cut) {
     const tl = host.__timeline || GR.tl; if (!tl) return;
-    const atk = tl.filter(e => !e.rest && !e.tiedFrom);
-    atk.forEach((e, i) => {
+    for (const e of tl) {
       const els = [e.el, document.getElementById(e.el?.getAttribute?.('data-bh') || '')].filter(x => x?.classList);
-      for (const el of els) el.classList.toggle('gr-n-passed', i < k);
-    });
+      const passed = e.t < cut - 1e-6;
+      for (const el of els) el.classList.toggle('gr-n-passed', passed);
+    }
   }
 
   // What the mic hears, as a soft wave under each line of music, lined up with the singer's delay
