@@ -192,6 +192,12 @@
       pdfPage: 1,
       pdfTotalPages: 0,
       origZoom: 1,
+      reviewZoom: 1,            // zoom of the page-by-page view, shared by both sides (1 = whole page)
+      pageAspect: 0,            // width / height of the scan page showing now
+      pageMapOk: true,          // do we know which measures belong to which scan page?
+      pageBoxesExact: false,    // does every measure line up with its own box on the scan?
+      pageNoteScale: {},        // by page: keeps note size steady between edits
+      pdfStaffBoxes: {},        // by page: where the scanner found each staff
       origZoomToBar: true,
       origRenderSeq: 0,
       origRenderTask: null,
@@ -420,7 +426,9 @@
         if (measureChanged) {
           host.querySelectorAll('.sf-m-wash.sf-m-playing').forEach(el => el.classList.remove('sf-m-playing'));
           host.querySelector(`.sf-m-wash[data-sf-m="${mi}"]`)?.classList.add('sf-m-playing');
-          if (scrollEl) {
+          if (isPagedReview()) {
+            pageFit.reveal(r);
+          } else if (scrollEl) {
             if (state.scoreLayout === 'h') {
               const viewLeft = scrollEl.scrollLeft;
               const viewRight = viewLeft + scrollEl.clientWidth;
@@ -448,6 +456,21 @@
     };
 
     host.classList.add('sf-host');
+
+    const pageFit = window.SF_PAGE_FIT.create({
+      host,
+      state,
+      isPaged: isPagedReview,
+      beforeResize() {
+        state._cancelDragPitch?.();
+        clearGhostPreview();
+      },
+      afterResize() {
+        updateMeasureOverlays();
+        if (state.inlineEditor) positionInlinePill();
+      },
+      afterScanDrawn: paintOriginalSpotlight
+    });
 
     function disposePreflight() {
       if (typeof state.preflightDispose === 'function') {
@@ -1218,6 +1241,10 @@
       return out;
     }
 
+    function countBars(model) {
+      return Math.max(0, ...(model?.parts || []).map(p => p.measures.length));
+    }
+
     function shiftMeasureBoxArray(boxes, kind, index) {
       if (!Array.isArray(boxes) || !boxes.length) return boxes;
       const union = (a, b) => {
@@ -1715,6 +1742,7 @@
         enterReview(applied.working, banner, warnParts.join(' '), job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
           pdfMeasureBoxes: applied.boxes,
+          partialPages: savedPartialPages,
           skippedPages: job.skippedPages
         });
 
@@ -3889,6 +3917,16 @@
         }
       }
       state.pdfMeasureBoxes = opts?.pdfMeasureBoxes || (pageBoxes.length ? pageBoxes : xmlBoxes);
+      state.pdfStaffBoxes = {};
+      for (const p of opts?.partialPages || []) {
+        if (p && Array.isArray(p.staffBoxes)) state.pdfStaffBoxes[getLivePdfPageNumber(Number(p.page) || 1)] = p.staffBoxes;
+      }
+      state.pageNoteScale = {};
+      state.pageBoxesExact = state.pdfMeasureBoxes.length === countBars(model);
+      // A saved, corrected score forgets its pages and claims every measure is on page 1.
+      const scanPages = new Set(state.pdfMeasureBoxes.map(b => b?.page).filter(Boolean));
+      state.pageMapOk = state.pdfTotalPages <= 1 || scanPages.size > 1
+        || (scanPages.size === 1 && pageBoxes.length > 0 && state.pageBoxesExact);
       state.spotlightMeasure = null;
       state.aiChecks = {};
       state.dirty = !(opts && opts.clean);
@@ -4030,7 +4068,7 @@
             </section>
 
             <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
-              <div class="sf-pane-head">Digital score</div>
+              <div class="sf-pane-head"><span>Digital score</span>${state.fileKind === 'pdf' && state.pdfDoc && !state.pageMapOk ? '<span class="sf-pane-note">Whole score shown. This saved scan can\'t be matched page by page.</span>' : ''}</div>
               <div class="sf-score-editor">
                 <div class="sf-score-scroll" id="sf-score-scroll">
                   <div class="sf-score-stage" id="sf-score-stage">
@@ -4095,6 +4133,7 @@
       for (const type of ['wheel', 'pointerdown']) {
         host.querySelector('#sf-score-scroll').addEventListener(type, () => { state.pendingScrollMeasure = null; }, { passive: true });
       }
+      pageFit.bind();
       updateTopBarState();
       renderEditBar();
       renderFlagStrip();
@@ -4107,7 +4146,7 @@
         <div class="sf-review-group">
           <button type="button" class="sf-btn" id="sf-play-btn" title="Play or stop from selected measure (Space)">${iconHtml('play', '▶')} Play</button>
         </div>
-        <div class="sf-review-group" id="sf-orig-zoom" aria-label="Original scan zoom"></div>
+        <div class="sf-review-group" id="sf-orig-zoom" aria-label="Zoom"></div>
         <div class="sf-spacer"></div>
         <div class="sf-review-group sf-flag-nav" aria-label="Flag review">
           <button type="button" class="sf-btn sf-flag-count ${state.flagPanelOpen ? 'on' : ''}" id="sf-flag-pill" aria-expanded="${state.flagPanelOpen ? 'true' : 'false'}" aria-controls="sf-flag-panel">0 flags</button>
@@ -5825,7 +5864,7 @@
         if (deltaSteps === dragPitch.currentSteps) return;
         dragPitch.currentSteps = deltaSteps;
         if (dragPitch.noteEl) {
-          const svgDy = (-deltaSteps * dragPitch.stepPx) / (dragPitch.svgScaleY || 1);
+          const svgDy = (-deltaSteps * dragPitch.halfSpacePx) / (dragPitch.svgScaleY || 1);
           dragPitch.noteEl.style.transform = `translateY(${svgDy.toFixed(1)}px)`;
         }
         const stage = host.querySelector('#sf-score-stage');
@@ -5886,7 +5925,8 @@
         const found = sfFindEntry(state.model, noteId);
         if (!found || found.entry.kind !== 'note' || found.entry.isRest || found.entry.isGrace) return;
         const sb = state.staffMeasureBoxes[`${found.partIndex}:${found.entry.staff || 1}:${found.measureIndex}`];
-        const stepPx = Math.max(3, (sb?.lineSpacingPx || 10) / 2);
+        const halfSpacePx = (sb?.lineSpacingPx || 10) / 2;
+        const stepPx = Math.max(3, halfSpacePx);   // tiny notes still need a deliberate drag
         const transpose = typeof sfTransposeSemis === 'function'
           ? sfTransposeSemis(found.part?.transpose)
           : ((found.part?.transpose?.chromatic || 0) + 12 * (found.part?.transpose?.octaveChange || 0));
@@ -5897,6 +5937,7 @@
           measureIndex: found.measureIndex,
           startY: e.clientY,
           stepPx,
+          halfSpacePx,
           svgScaleY: sb?.svgScaleY || 1,
           fifths: (found.measure?.key?.fifths) || 0,
           transpose,
@@ -6078,6 +6119,7 @@
       document.addEventListener('keydown', onKey);
       host.__sfCleanup = () => {
         state.destroyed = true;
+        pageFit.disconnect();
         if (state.paneResizeWatcher) {
           state.paneResizeWatcher.disconnect();
           state.paneResizeWatcher = null;
@@ -6103,6 +6145,7 @@
       const zoom = host.querySelector('#sf-orig-zoom');
       if (!ctrls || !view || !zoom) return;
       zoom.innerHTML = '';
+      if (!isPagedReview()) pageFit.fit();
 
       if (state.origRenderTask) {
         try { state.origRenderTask.cancel(); } catch { }
@@ -6217,12 +6260,18 @@
           <span>Page ${state.pdfPage} of ${state.pdfTotalPages}</span>
           <button type="button" class="sf-btn" id="sf-pdf-next" aria-label="Next page" ${state.pdfPage >= state.pdfTotalPages ? 'disabled' : ''}>›</button>
         `;
-        zoom.innerHTML = `
-          <button type="button" class="sf-btn" id="sf-orig-zout" aria-label="Zoom out of original scan">−</button>
-          <span>${Math.round(state.origZoom * 100)}%</span>
-          <button type="button" class="sf-btn" id="sf-orig-zin" aria-label="Zoom in on original scan">+</button>
-        `;
+        const paged = isPagedReview();
         view.innerHTML = `<div class="sf-orig-stage"><canvas class="sf-orig-media" id="sf-orig-canvas"></canvas><div class="sf-orig-spotlight sf-orig-hl" id="sf-orig-spotlight" hidden></div></div>`;
+        if (paged) {
+          pageFit.renderControls(zoom);
+          pageFit.sizeNewScan();
+        } else {
+          zoom.innerHTML = `
+            <button type="button" class="sf-btn" id="sf-orig-zout" aria-label="Zoom out of original scan">−</button>
+            <span>${Math.round(state.origZoom * 100)}%</span>
+            <button type="button" class="sf-btn" id="sf-orig-zin" aria-label="Zoom in on original scan">+</button>
+          `;
+        }
         const canvas = view.querySelector('#sf-orig-canvas');
         const isCurrent = () => !superseded() && canvas.isConnected
           && pdfDoc === state.pdfDoc && pdfPage === state.pdfPage;
@@ -6233,11 +6282,11 @@
         });
         ctrls.querySelector('#sf-pdf-prev').addEventListener('click', () => turnReviewPage(-1));
         ctrls.querySelector('#sf-pdf-next').addEventListener('click', () => turnReviewPage(1));
-        zoom.querySelector('#sf-orig-zout').addEventListener('click', () => {
+        zoom.querySelector('#sf-orig-zout')?.addEventListener('click', () => {
           state.origZoom = Math.max(0.6, +(state.origZoom - 0.2).toFixed(2));
           renderOriginalPane();
         });
-        zoom.querySelector('#sf-orig-zin').addEventListener('click', () => {
+        zoom.querySelector('#sf-orig-zin')?.addEventListener('click', () => {
           state.origZoom = Math.min(2.6, +(state.origZoom + 0.2).toFixed(2));
           renderOriginalPane();
         });
@@ -6248,12 +6297,20 @@
           const dpr = Math.min(2, window.devicePixelRatio || 1);
           const baseW = Math.max(1, view.clientWidth - 28);
           const vp1 = page.getViewport({ scale: 1 });
-          const scale = (baseW / vp1.width) * origZoom;
-          const vp = page.getViewport({ scale: scale * dpr });
-          canvas.width = Math.floor(vp.width);
-          canvas.height = Math.floor(vp.height);
-          canvas.style.width = Math.floor(vp.width / dpr) + 'px';
-          canvas.style.height = Math.floor(vp.height / dpr) + 'px';
+          if (paged) {
+            state.pageAspect = vp1.width / vp1.height;
+            pageFit.fit();
+            pageFit.sizeNewScan();
+            canvas.dataset.drawing = String(pdfPage);
+          }
+          const scale = paged ? pageFit.scanPixelWidth() / vp1.width : (baseW / vp1.width) * origZoom * dpr;
+          const vp = page.getViewport({ scale });
+          canvas.width = Math.round(vp.width);
+          canvas.height = Math.round(vp.height);
+          if (!paged) {
+            canvas.style.width = Math.floor(vp.width / dpr) + 'px';
+            canvas.style.height = Math.floor(vp.height / dpr) + 'px';
+          }
           const task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
           state.origRenderTask = task;
           await task.promise;
@@ -6289,7 +6346,7 @@
     }
 
     function isPagedReview() {
-      return state.layout === 'split' && state.scoreLayout !== 'h' && state.fileKind === 'pdf' && !!state.pdfDoc;
+      return state.layout === 'split' && state.scoreLayout !== 'h' && state.fileKind === 'pdf' && !!state.pdfDoc && state.pageMapOk;
     }
 
     function measuresOnReviewPage(page) {
@@ -6324,6 +6381,21 @@
       (nav && !nav.disabled ? nav : other)?.focus({ preventScroll: true });
     }
 
+    // Draws the digital page to match the scan page. If that fails, the renderer lays it out its own way.
+    function drawMatchingPage(osmdHost, page, measures) {
+      const boxes = state.pageBoxesExact ? state.pdfMeasureBoxes : [];
+      try {
+        const plan = sfScanPagePlan(state.model, measures, boxes, state.pdfStaffBoxes[page], state.pageAspect);
+        state.pageNoteScale[page] = sfDrawScanPage(state.osmd, osmdHost, plan, state.pageNoteScale[page]).k;
+      } catch (err) {
+        console.warn('Scan & Fix: could not match the page layout', err);
+        if (state.osmd.Sheet) state.osmd.Sheet.MeasureWidthFactor = 1;
+        state.osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = false;
+        osmdHost.style.width = '1200px';
+        state.osmd.render();
+      }
+    }
+
     // ---------- Pixel-Locked OSMD rendering + tap map + measure overlays
     async function renderOsmdScore(preservePixelLock = true, anchorMeasureIdx = null, opts = null) {
       const osmdHost = host.querySelector('#sf-osmd');
@@ -6339,6 +6411,7 @@
       const superseded = () => renderSeq !== state.scoreRenderSeq || !osmdHost.isConnected;
       const pageChanged = state.renderedPdfPage !== pdfPage;
       if (pageChanged) preservePixelLock = false;
+      if (pdfPage == null) pageFit.fit();
       if (measures?.length === 0) {
         state.renderedPdfPage = pdfPage;
         state.renderedMeasures = measures;
@@ -6376,6 +6449,19 @@
           osmdHost.innerHTML = '<div class="sf-orig-empty" style="color:#333">Score renderer is not available.</div>';
           return;
         }
+        if (pdfPage != null) {
+          const size = (await state.pdfDoc.getPage(pdfPage)).getViewport({ scale: 1 });
+          if (superseded()) return;
+          state.pageAspect = size.width / size.height;
+          // The first look at a page can take half a second, so have the next one ready.
+          if (pdfPage < state.pdfTotalPages) state.pdfDoc.getPage(pdfPage + 1).catch(() => { });
+        }
+        // Matching a page changes the renderer's rules, so start fresh when that view begins or ends.
+        if (state.osmdPaged !== (pdfPage != null)) {
+          state.osmd = null;
+          osmdHost.style.width = '';
+        }
+        state.osmdPaged = pdfPage != null;
         if (!state.osmd || state.osmd.container !== osmdHost) {
           osmdHost.innerHTML = '';
           state.osmd = new O.OpenSheetMusicDisplay(osmdHost, {
@@ -6414,9 +6500,12 @@
         const xml = measures
           ? sfBuildMiniPreviewXml(state.model, measures, drawHeading)
           : sfExportMusicXml(state.model);
+        // Joined-up rests would leave measures with nothing to click.
+        state.osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = pdfPage == null;
         await state.osmd.load(xml);
         if (superseded()) return;
-        state.osmd.render();
+        if (pdfPage != null) drawMatchingPage(osmdHost, pdfPage, measures);
+        else state.osmd.render();
         state.renderedPdfPage = pdfPage;
         state.renderedMeasures = measures;
       } catch (err) {
@@ -6428,6 +6517,15 @@
       }
 
       rebuildTapMapAndOverlays();
+
+      if (pdfPage != null) {
+        osmdHost.style.minHeight = '';
+        osmdHost.style.minWidth = '';
+        pageFit.fit(true);
+        if (pageChanged) pageFit.toTop();
+        if (pageChanged || anchorMeasureIdx != null) pageFit.reveal(state.measureBoxes[anchorM]);
+        return;
+      }
 
       if (isFocus || pageChanged) {
         osmdHost.style.minHeight = '';
@@ -6593,7 +6691,8 @@
       if (!osmdHost) return null;
       const nodes = osmdHost.querySelectorAll('[data-sf-note]');
       let bestId = null;
-      let bestEdge = 24;
+      const reach = Math.max(8, 24 * Math.min(1, pageFit.scale()));
+      let bestEdge = reach;
       let bestCenter = Infinity;
       for (const node of nodes) {
         const target = node.classList.contains('vf-notehead') ? node : (node.querySelector('.vf-notehead') || node);
@@ -6603,7 +6702,7 @@
         const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
         const edgeDist = Math.hypot(dx, dy);
         const centerDist = Math.hypot((r.left + r.right) / 2 - e.clientX, (r.top + r.bottom) / 2 - e.clientY);
-        if (edgeDist <= 24 && (edgeDist < bestEdge - 0.5 || (Math.abs(edgeDist - bestEdge) <= 0.5 && centerDist < bestCenter))) {
+        if (edgeDist <= reach && (edgeDist < bestEdge - 0.5 || (Math.abs(edgeDist - bestEdge) <= 0.5 && centerDist < bestCenter))) {
           bestEdge = edgeDist;
           bestCenter = centerDist;
           bestId = node.dataset.sfNote;
@@ -6640,12 +6739,13 @@
       const sr = stage.getBoundingClientRect();
       const px = clientX - sr.left;
       const py = clientY - sr.top;
+      const small = Math.min(1, pageFit.scale());
 
       let sb = null;
       let bestD = Infinity;
       for (const cand of state.staffBoxes) {
-        const leftBound = (cand.noteStartX ?? cand.x) - 10;
-        const rightBound = (cand.noteEndX ?? (cand.x + cand.w)) + 8;
+        const leftBound = (cand.noteStartX ?? cand.x) - 10 * small;
+        const rightBound = (cand.noteEndX ?? (cand.x + cand.w)) + 8 * small;
         if (px < leftBound || px > rightBound) continue;
         const sp = cand.lineSpacingPx || 10;
         if (py < cand.staffTopY - 4.5 * sp || py > cand.staffTopY + 8.5 * sp) continue;
@@ -6671,8 +6771,8 @@
         ? state.activeVoice
         : (staffVoices[0] || (sb.staff === 2 ? '5' : '1'));
 
-      const minX = (sb.noteStartX ?? sb.x) + 4;
-      const maxX = Math.max(minX + 12, (sb.noteEndX ?? (sb.x + sb.w)) - 6);
+      const minX = (sb.noteStartX ?? sb.x) + 4 * small;
+      const maxX = Math.max(minX + 12 * small, (sb.noteEndX ?? (sb.x + sb.w)) - 6 * small);
       const clampedPx = Math.max(minX, Math.min(maxX, px));
 
       const base = {
@@ -6733,7 +6833,7 @@
       voiceRecs.sort((a, b) => a.cx - b.cx);
 
       for (const item of voiceRecs) {
-        const thresh = item.rec.isRest ? 14 : 13;
+        const thresh = (item.rec.isRest ? 14 : 13) * small;
         if (Math.abs(px - item.cx) <= thresh) {
           let targetKind = item.rec.isRest ? 'rest' : 'replace';
           if (!item.rec.isRest) {
@@ -6758,7 +6858,7 @@
           };
         }
       }
-      const nextRec = voiceRecs.find(item => px < item.cx - 11);
+      const nextRec = voiceRecs.find(item => px < item.cx - 11 * small);
       if (nextRec) {
         return {
           ...base,
@@ -6938,7 +7038,9 @@
       const vb = svg.viewBox?.baseVal;
       const sx = vb && vb.width > 0 ? sr.width / vb.width : 1;
       const sy = vb && vb.height > 0 ? sr.height / vb.height : 1;
-      const U = 10 * (state.osmd.zoom || 1);
+      const U = 10 * (sx || 1);
+      const paged = isPagedReview();
+      const small = Math.min(1, pageFit.scale());   // sizes below were chosen for full-size notes
       const ML = state.osmd.GraphicSheet?.MeasureList || [];
       const flagByM = new Map((state.flagReport?.measures || []).map(m => [m.measureIndex, m]));
 
@@ -6997,8 +7099,8 @@
             const sBox = {
               x: bx + (ax + bl) * U,
               y: by + (ay + Math.min(bt, -1)) * U,
-              w: Math.max(24, (br - bl) * U),
-              h: Math.max(36, (Math.max(bb, 5) - Math.min(bt, -1)) * U),
+              w: Math.max(24 * small, (br - bl) * U),
+              h: Math.max(36 * small, (Math.max(bb, 5) - Math.min(bt, -1)) * U),
               staffTopY,
               lineSpacingPx,
               svgScaleY: sy || 1,
@@ -7027,8 +7129,8 @@
             state.partBoxes[`${partIdx}:${mi}`] = {
               x: bx + px0 * U,
               y: by + py0 * U,
-              w: Math.max(24, (px1 - px0) * U),
-              h: Math.max(36, (py1 - py0) * U)
+              w: Math.max(24 * small, (px1 - px0) * U),
+              h: Math.max(36 * small, (py1 - py0) * U)
             };
           }
         }
@@ -7052,14 +7154,15 @@
 
         const left = bx + x0 * U;
         const top = by + y0 * U;
-        const width = Math.max(24, (x1 - x0) * U);
-        const height = Math.max(36, (y1 - y0) * U);
+        const width = Math.max(24 * small, (x1 - x0) * U);
+        const height = Math.max(36 * small, (y1 - y0) * U);
         state.measureBoxes[mi] = { x: left, y: top, w: width, h: height };
 
         let highestInkY = Math.min(top, by + pillTop * U);
         for (const ib of svgInkBoxes) {
           if (ib.right < left - 4 || ib.left > left + width + 4) continue;
-          if (ib.bottom >= top - 64 && ib.top <= top + 6 && ib.top >= top - 64) {
+          const reach = paged ? 40 * small : 64;
+          if (ib.bottom >= top - reach && ib.top <= top + 6 && ib.top >= top - reach) {
             highestInkY = Math.min(highestInkY, ib.top);
           }
         }
@@ -7100,8 +7203,9 @@
           const confPct = Math.round((fm.confidence ?? 0.5) * 100);
           const count = fm.findings?.filter(f => !f.advisory).length || 1;
           const bCls = isResolved ? 'resolved' : (fm.level === 'high' ? 'high' : 'med');
-          const txt = isResolved ? '✓ Checked' : `⚑ ${count} (${confPct}%)`;
-          badgeHtml = `<button type="button" class="sf-m-badge ${bCls}" data-sf-badge="${mi}" title="Inspect flagged measure ${mi + 1}">${txt}</button>`;
+          const full = isResolved ? '✓ Checked' : `⚑ ${count} (${confPct}%)`;
+          const txt = paged ? full[0] : full;
+          badgeHtml = `<button type="button" class="sf-m-badge ${bCls}" data-sf-badge="${mi}" title="Measure ${mi + 1}: ${isResolved ? 'checked' : `${count} thing${count === 1 ? '' : 's'} to check`}" aria-label="Flag details for measure ${mi + 1}">${txt}</button>`;
         }
 
         let roadmapHtml = '';
@@ -7144,8 +7248,8 @@
         }
 
         const isPlaying = state.playingMeasure === mi;
-        const barTop = Math.max(4, highestInkY - 26);
-        html += `<div class="sf-m-bar" style="left:${left.toFixed(1)}px;top:${barTop.toFixed(1)}px">
+        const barTop = paged ? Math.max(0, highestInkY - 17) : Math.max(4, highestInkY - 26);
+        html += `<div class="sf-m-bar ${isActiveM || isPlaying ? 'is-current' : ''}" data-sf-bar="${mi}" style="left:${left.toFixed(1)}px;top:${barTop.toFixed(1)}px">
           <button type="button" class="sf-m-play ${isPlaying ? 'playing' : ''}" data-sf-play="${mi}" title="Play measure ${mi + 1}. Shift-click to select a range.">${isPlaying ? '■' : '▶'} ${mi + 1}</button>
           ${roadmapHtml}
           ${clefHtml}
@@ -7158,11 +7262,11 @@
           if (!sb) continue;
           const nStart = sb.noteStartX ?? sb.x;
           const nEnd = sb.noteEndX ?? (sb.x + sb.w);
-          const spanW = Math.max(36, nEnd - nStart);
+          const spanW = Math.max(36 * small, nEnd - nStart);
           const frac0 = gap.expectedQ > 0 ? Math.max(0, Math.min(0.92, gap.onsetQ / gap.expectedQ)) : 0;
           const frac1 = gap.expectedQ > 0 ? Math.max(frac0 + 0.14, Math.min(1, (gap.onsetQ + gap.durationQ) / gap.expectedQ)) : 0.25;
           let gx = nStart + frac0 * spanW;
-          let gw = Math.max(28, (frac1 - frac0) * spanW);
+          let gw = Math.max(28 * small, (frac1 - frac0) * spanW);
           if (state.tapMap) {
             const voiceNotes = (state.tapMap.entries || [])
               .filter(r => r.partIndex === gap.partIndex && r.measureIndex === mi && (r.entry.staff || 1) === gap.staff && String(r.voice || '1') === gap.voice)
@@ -7177,14 +7281,14 @@
             const next = voiceNotes.filter(n => n.onsetQ >= gap.onsetQ + gap.durationQ - 0.02).sort((a, b) => a.onsetQ - b.onsetQ)[0];
             const leftEdge = prev ? prev.r + 3 : nStart + 2;
             const rightEdge = next ? next.l - 3 : nEnd - 2;
-            if (rightEdge - leftEdge >= 22) {
+            if (rightEdge - leftEdge >= 22 * small) {
               gx = leftEdge;
               gw = rightEdge - leftEdge;
             }
           }
           const sp = sb.lineSpacingPx || U;
           const gy = (sb.staffTopY ?? sb.y) - 2;
-          const gh = Math.max(30, sp * 4 + 4);
+          const gh = Math.max(30 * small, sp * 4 + 4);
           const isSel = state.selectedGapId === gap.id;
           const gLbl = gw >= 78
             ? `Gap · ${gap.durationBeats} beat${gap.durationBeats === 1 ? '' : 's'}`
@@ -7318,6 +7422,7 @@
       sp.style.top = `${(box.y * 100).toFixed(3)}%`;
       sp.style.width = `${(box.w * 100).toFixed(3)}%`;
       sp.style.height = `${(box.h * 100).toFixed(3)}%`;
+      if (isPagedReview()) return;   // the scan follows the score's scrolling there
       const rect = sp.getBoundingClientRect();
       const viewport = view.getBoundingClientRect();
       const left = rect.left < viewport.left || rect.right > viewport.right ? rect.left - viewport.left : 0;
@@ -7359,6 +7464,10 @@
     }
 
     function scrollScoreToMeasure(mi, behavior) {
+      if (isPagedReview()) {
+        if (state.renderedPdfPage === state.pdfPage) pageFit.reveal(state.measureBoxes[mi]);
+        return;
+      }
       const ov = host.querySelector('#sf-ov');
       const scrollEl = host.querySelector('#sf-score-scroll');
       const bar = ov?.querySelector(`[data-sf-play="${mi}"]`)?.closest('.sf-m-bar');
@@ -7393,14 +7502,14 @@
 
     // Redraws after a pane changes width, keeping the teacher's place on both sides.
     async function redrawScoreForWidth() {
-      if (!state.model) return;
+      if (!state.model || isPagedReview()) return;   // whole pages are only resized, by pageFit
       const target = state.pendingScrollMeasure;
       await renderOsmdScore(true, target ?? firstVisibleMeasure(), { allowShrink: true });
       if (target != null && target === state.activeMeasure) scrollScoreToMeasure(target, 'auto');
     }
 
     async function redrawOriginalForWidth() {
-      if (state.fileKind !== 'pdf' || !state.pdfDoc) return;
+      if (state.fileKind !== 'pdf' || !state.pdfDoc || isPagedReview()) return;
       const view = host.querySelector('#sf-orig-view');
       if (!view) return;
       const page = state.pdfPage;
@@ -8399,6 +8508,10 @@
       }
       if (!targetId) return;
       selectNote(targetId);
+      if (isPagedReview()) {
+        scrollNoteIntoView(targetId);
+        return;
+      }
       const scrollEl = host.querySelector('#sf-score-scroll');
       const box = state.measureBoxes[state.activeMeasure];
       if (scrollEl && box) {
@@ -9371,6 +9484,12 @@
       const scrollEl = host.querySelector('#sf-score-scroll');
       if (!scrollEl) return;
       const noteEl = host.querySelector(`#sf-osmd [data-sf-note="${CSS.escape(noteId)}"]`);
+      if (isPagedReview()) {
+        const page = host.querySelector('#sf-score-stage').getBoundingClientRect();
+        const r = noteEl?.getBoundingClientRect();
+        pageFit.reveal(r ? { x: r.left - page.left, y: r.top - page.top, w: r.width, h: r.height } : state.measureBoxes[state.activeMeasure]);
+        return;
+      }
       if (noteEl) {
         const sr = scrollEl.getBoundingClientRect();
         const nr = noteEl.getBoundingClientRect();
@@ -9987,8 +10106,8 @@
           left = note.left + note.width / 2 - sr.left;
           top = lyricRect
             ? lyricRect.top + lyricRect.height / 2 - sr.top +
-              (verse - Number(reference.dataset.sfLyricVerse || 1)) * 16
-            : Math.max(note.bottom - sr.top, staffBottom) + 15 + (verse - 1) * 16;
+              (verse - Number(reference.dataset.sfLyricVerse || 1)) * 16 * pageFit.scale()
+            : Math.max(note.bottom - sr.top, staffBottom) + (15 + (verse - 1) * 16) * pageFit.scale();
           lyric?.classList.add('sf-lyric-being-edited');
           pill.style.left = `${Math.round(left)}px`;
           pill.style.top = `${Math.round(top)}px`;
@@ -10317,10 +10436,12 @@
         else if (Array.isArray(job.skippedPages) && job.skippedPages.length) warnParts.push(`Skipped unreadable page(s): ${job.skippedPages.join(', ')}`);
         const cueWarn = formatSpokenCuesWarning(job.detectedSpokenCues);
         if (cueWarn) warnParts.push(cueWarn);
+        // Measures may have been added or removed since the scan; then its page data no longer fits.
+        const scannedBars = (job.partialPages || []).reduce((n, p) => n + (Number(p?.measureCount) || 0), 0);
         enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
           rawXml: xml,
-          partialPages: job.correctedMusicxml ? [] : job.partialPages
+          partialPages: job.correctedMusicxml && scannedBars !== countBars(model) ? [] : job.partialPages
         });
         pollAlternateRunsInBackground(job);
       } catch {

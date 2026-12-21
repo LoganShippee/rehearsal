@@ -1662,6 +1662,50 @@
   opacity: 1;
 }
 
+/* ---------- Whole page beside whole page (sized by scan-page-fit.js) ---------- */
+.sf-root.is-paged .sf-orig-view,
+.sf-root.is-paged .sf-score-scroll {
+  display: flex;
+  padding: 14px;
+  box-sizing: border-box;
+}
+
+.sf-root.is-paged .sf-orig-stage,
+.sf-root.is-paged .sf-score-stage {
+  flex: 0 0 auto;
+  margin: auto;
+  padding: 0;
+  min-height: 0;
+}
+
+.sf-root.is-paged .sf-orig-media {
+  max-width: none;
+}
+
+.sf-root.is-paged .sf-inline-pill.is-lyric input {
+  font-size: var(--sf-lyric-size, 16px);
+}
+
+/* Small markers, because full-size ones cover the line of music above. */
+.sf-root.is-paged :is(.sf-m-play, .sf-m-badge) {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.sf-root.is-paged .sf-m-badge {
+  order: -1;
+}
+
+.sf-root.is-paged .sf-m-bar:not(.is-current, .is-hover) .sf-m-play {
+  display: none;
+}
+
+.sf-pane-note {
+  margin-inline-start: 10px;
+  font-weight: 400;
+}
+
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
 @container sfroot (max-width: 899px) {
   .sf-review-body {

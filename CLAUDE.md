@@ -50,7 +50,7 @@ There is no package manager, bundler or Node: the web code is plain browser Java
 tests/quick.sh             # fast smart loop (~1–2s): invariants, changed JS syntax, only tests for changed areas (skips OMR/Scan & Fix/worksheets unless touched), check-diff
 tests/run.sh               # full test suite (all JS syntax, invariants, grader, sight, worksheets, hw-worker, scan, OMR)
 tests/check-diff.sh        # audit every touched file/section and fail if a Protected Zone changed unapproved
-npm --prefix tools/ui-tests test   # headless WebKit UI tests (~1.5 min): boot, Text editor, window isolation, student homework & embeds, every ＋ Open item, Annotate, teacher Homework (Local Preview), stand-alone pages, Getting-started checklist + Local Preview worksheets, turned-in counts and homework links
+npm --prefix tools/ui-tests test   # headless WebKit UI tests (~1.5 min): boot, Text editor, window isolation, student homework & embeds, every ＋ Open item, Annotate, teacher Homework (Local Preview), stand-alone pages, Getting-started checklist + Local Preview worksheets, turned-in counts and homework links, Scan & Fix matching pages
 ./release.sh --dry-run     # run tests, check-diff, build, zip & sign manifest locally without pushing
 ./release.sh "Notes"       # publish to everyone (auto-resumes unfinished tags, verifies live release); --minor / --major
 ./release.sh --rollback    # put the previous release back on the web and make it Latest (no build)
@@ -116,6 +116,7 @@ Classic `<script>` files loaded in order by `index.html` (load → icons → vex
 - `app.js`: almost everything (data, schedule, Present screen, toolbar, windows, widgets, annotation, editor, actions). It's split into sections by `// ====… <name>` banner comments; grep the banners to navigate.
 - `sight.js`: sight-reading generator, VexFlow notation and playback.
 - `score.js`: score practice (OSMD rendering, piano playback, loops).
+- `scan-page-layout.js`, `scan-page-fit.js`: Scan & Fix's matching pages. The first makes the score renderer use the scan's own lines and heights; the second sizes, zooms and scrolls both pages together without redrawing the score.
 - `scan-model.js`, `scan-flags.js`, `scan-client.js`, `scan-ui.js`, `scan.css`: Scan & Fix (MusicXML/`.mxl` editable model, consistency flagging + save gate, HTTP client for `tools/omr-service/`, split review UI).
 - `tools/omr-service/`: standalone Python stdlib HTTP wrapper around the Audiveris 5.x CLI subprocess (AGPL v3 isolated).
 - `music.js`: Tuner/drone and Metronome windows.

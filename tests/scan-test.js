@@ -26,7 +26,7 @@ function tryRead(path) {
 print('==== scan-test');
 
 // 1. Syntax-check Scan & Fix scripts
-const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js', 'web/scan-layout.js'];
+const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js', 'web/scan-layout.js', 'web/scan-page-layout.js', 'web/scan-page-fit.js'];
 const optionalScripts = ['web/scan-client.js', 'web/scan-ui.js'];
 
 for (const f of requiredScripts) {
@@ -210,7 +210,10 @@ check('duration change to dotted 16th scales divisions to 8',
   rDur.ok && rDur.changed && edited.parts[0].measures[6].divisions === 8 &&
   rDur.entry.durationDivs === 3 && approx(rDur.entry.durationQ, 0.375) &&
   rDur.entry.type === '16th' && rDur.entry.dots === 1);
-check('stale <beam> stripped after duration change', !rDur.entry.extraXml.includes('<beam'));
+check('beams redrawn to match the new 16th after duration change, none left over',
+  rDur.entry.extraXml.match(/<beam\b/g).length === 2 && rDur.entry.extraXml.includes('<beam number="1">begin</beam>') &&
+  rDur.entry.extraXml.includes('<beam number="2">forward hook</beam>') && !rDur.entry.extraXml.includes('continue') &&
+  m7Notes[4].extraXml.match(/<beam\b/g).length === 1 && m7Notes[4].extraXml.includes('<beam number="1">end</beam>'));
 check('subsequent note onsetQ updated after duration change', approx(m7Notes[4].onsetQ, 3.375));
 
 // 2e. Toggle dot (0 <-> 1)
@@ -6122,6 +6125,60 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     !cssSrc.includes('.sf-flag-crop'));
 
   if (prevWin === undefined) delete globalThis.window;
+}
+
+// =========================================================================
+// Matching pages: which bars share a printed line, and how big the staves are
+// =========================================================================
+{
+  load('web/scan-page-layout.js');
+  const box = (x, y, w = 0.2, h = 0.1) => ({ page: 1, x, y, w, h });
+  const hole = { page: 1 };
+  const page = () => [box(.1, .1), box(.35, .1), box(.6, .1), box(.08, .3), box(.4, .3), box(.7, .3), box(.08, .5), box(.5, .5)];
+  const without = (...gone) => page().map((b, i) => (gone.includes(i) ? hole : b));
+  const group = (boxes, marks) => sfGroupPageLines(boxes.map((_, i) => i), boxes, marks && new Set(marks));
+  const three = [[0, 1, 2], [3, 4, 5], [6, 7]];
+  const same = (name, got, want) => check(`page lines: ${name}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+
+  same('three clean lines', group(page()).lines, three);
+  same('short pickup bar', group([box(.12, .1, .05), box(.18, .1), box(.5, .1), box(.08, .3), box(.5, .3)]).lines, [[0, 1, 2], [3, 4]]);
+  same('one bar on each line', group([box(.08, .1, .8), box(.08, .3, .8), box(.12, .5, .8)]).lines, [[0], [1], [2]]);
+  same('crowded lines whose boxes overlap',
+    group([box(.1, .1, .2, .18), box(.5, .1, .2, .18), box(.1, .1, .2, .26), box(.5, .1, .2, .26)]).lines, [[0, 1], [2, 3]]);
+  same('missing box inside a line', group(without(1)).lines, three);
+  same('missing box at the end of a line', group(without(2)).lines, three);
+  same('missing box at the start of a line', group(without(3)).lines, three);
+  same('a whole line without boxes, with the scan\'s marks', group(without(3, 4, 5), [3, 6]).lines, three);
+  same('marks alone', group([hole, hole, hole], [2]).lines, [[0, 1], [2]]);
+  same('one bad box keeps the marks', group([box(.1, .1), box(1.2, .1), box(.1, .3), box(.5, .3)], [2]).lines, [[0, 1], [2, 3]]);
+  same('one bad box without marks gives up', group([box(.1, .1), box(1.2, .1)]).reason, 'bad-boxes');
+  same('mostly missing boxes give up', group([box(.1, .1), hole, hole, hole]).reason, 'too-few-boxes');
+  same('out-of-order boxes give up', group([box(.1, .6), box(.5, .6), box(.1, .1), box(.5, .1)]).reason, 'out-of-order');
+  same('a file with no page layout gives up', group([box(.1, .1), box(.5, .1), box(.1, .1), box(.5, .1)]).reason, 'flat-boxes');
+  same('a page with no music', group([]).reason, 'no-music');
+
+  const note = '<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>';
+  const part = id => `<part id="${id}">${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<measure number="${i + 1}">${i === 3 || i === 6 ? '<print new-system="yes"/>' : ''}${i ? '' : '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'}${note}</measure>`).join('')}</part>`;
+  const score = () => sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Soprano</part-name></score-part><score-part id="P2"><part-name>Alto</part-name></score-part></part-list>${part('P1')}${part('P2')}</score-partwise>`);
+  const marks = m => [...sfLineStartsFromModel(m)];
+  same('marks read from the score', marks(score()), [3, 6]);
+  same('marks survive saving', marks(sfParseMusicXml(sfExportMusicXml(score()))), [3, 6]);
+  let m = score();
+  sfInsertMeasure(m, 2);
+  same('marks after adding a bar', marks(m), [4, 7]);
+  m = score();
+  sfMergeMeasures(m, 2);
+  same('marks after joining bars across lines', marks(m), [2, 5]);
+  m = score();
+  sfDeleteMeasure(m, 3);
+  const left = page();
+  left.splice(3, 1);
+  same('boxes repair the mark lost with a deleted bar', sfGroupPageLines([0, 1, 2, 3, 4, 5, 6], left, sfLineStartsFromModel(m)).lines, [[0, 1, 2], [3, 4], [5, 6]]);
+
+  // The scanner reports a piano's two staves as one tall box.
+  const choirAndPiano = [{ staves: 1 }, { staves: 2 }];
+  const space = sfStaffSpaceFrac([[0], [1]], [{ y: .1, h: .02 }, { y: .16, h: .075 }, { y: .5, h: .02 }, { y: .56, h: .075 }], choirAndPiano);
+  check('a piano box does not shrink the notes', approx(space, 0.005), String(space));
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

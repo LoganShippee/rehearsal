@@ -9,6 +9,7 @@ import { runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFl
 import { runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow13TurnInReminder } from './flows-homework.mjs';
 import { runFlow11Resources } from './flows-resources.mjs';
 import { runFlow12ClassSetup } from './flows-setup.mjs';
+import { runFlow14ScanReview } from './flows-scan.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -426,6 +427,7 @@ try {
   await runFlow11Resources(browser, url);
   await runFlow12ClassSetup(browser, url);
   await runFlow13TurnInReminder(browser, url);
+  await runFlow14ScanReview(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
