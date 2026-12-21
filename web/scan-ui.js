@@ -3058,10 +3058,10 @@
 
       bar.innerHTML = `
         <div class="sf-eb-row sf-mode-row" role="toolbar" aria-label="Notation editing">
-          <select class="sf-edit-mode" aria-label="Editing mode" title="Score Entry keeps measure timing. Freeform Repair can leave gaps.">
+          <label class="sf-mode-control"><span>MODE</span><select class="sf-edit-mode" aria-label="Editing mode" title="Score Entry keeps measure timing. Freeform Repair can leave gaps.">
             <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
             <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
-          </select>
+          </select></label>
           <div class="sf-eb-scroll sf-symbols">
             ${durGroup}
             ${div}
