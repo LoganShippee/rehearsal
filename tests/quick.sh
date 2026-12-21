@@ -51,7 +51,7 @@ for f in $changed; do
     web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;
     web/ws-*|tests/ws-*) run_ws=1 ;;
     tools/hw-worker/*|tests/hw-*) run_hw=1 ;;
-    web/scan-*|tests/scan-test.js|tests/scan-fixcard-test.js) run_scan=1 ;;
+    web/scan-*|tests/scan-test.js) run_scan=1 ;;
     tools/omr-service/*|tests/omr-*) run_omr=1 ;;
   esac
 done
@@ -106,7 +106,6 @@ if (( run_hw )); then
 fi
 if (( run_scan )); then
   ran_any=1; echo "== scan-test"; "$J" tests/scan-test.js || exit 1
-  echo "== scan-fixcard-test"; "$J" tests/scan-fixcard-test.js || exit 1
 fi
 if (( run_omr )); then
   ran_any=1

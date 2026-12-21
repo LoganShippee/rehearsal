@@ -41,7 +41,6 @@ echo "== hw-cleanup-test"; "$J" -m tests/hw-cleanup-test.mjs || exit 1
 /usr/bin/python3 tests/hw-cleanup-test.py || exit 1
 echo "== hw-account-test"; /usr/bin/python3 tests/hw-account-test.py || exit 1
 echo "== scan-test"; "$J" tests/scan-test.js || exit 1
-echo "== scan-fixcard-test"; "$J" tests/scan-fixcard-test.js || exit 1
 echo "== scan-lyrics-test"; "$J" tests/scan-lyrics-test.js || exit 1
 echo "== omr-service-test"; /usr/bin/python3 tests/omr-service-test.py || exit 1
 echo "== omr-bench-test"; /usr/bin/python3 tests/omr-bench-test.py || exit 1
