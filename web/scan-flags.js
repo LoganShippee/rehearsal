@@ -737,7 +737,8 @@ function sfAnalyzeFlags(model, opts) {
 
   function addFinding(mi, finding) {
     const bucket = perMeasure[mi];
-    if (!bucket) return;
+    // Lyrics are editable text and never affect scan confidence or review.
+    if (!bucket || /^(?:cross_part_)?lyric_/.test(finding.rule)) return;
     bucket.findings.push(finding);
     if (!finding.advisory && finding.noteId && !bucket.noteIds.includes(finding.noteId)) {
       bucket.noteIds.push(finding.noteId);
@@ -774,13 +775,6 @@ function sfAnalyzeFlags(model, opts) {
     if (choirKey && (isRuleEnabled('vocal_leap') || leapCheckOn)) {
       sfRuleVocalLeaps(part, pi, (mi, f) => {
         if (f.rule === 'vocal_leap_check' ? leapCheckOn : isRuleEnabled(f.rule)) addFinding(mi, f);
-      });
-    }
-    if (choirKey && (isRuleEnabled('lyric_missing_syllable') || isRuleEnabled('lyric_broken_hyphen') || isRuleEnabled('lyric_unknown_word'))) {
-      sfRuleLyricChecks(part, pi, addFinding, {
-        checkMissing: isRuleEnabled('lyric_missing_syllable'),
-        checkBrokenHyphen: isRuleEnabled('lyric_broken_hyphen'),
-        checkUnknownWord: isRuleEnabled('lyric_unknown_word')
       });
     }
     if (choirKey && isRuleEnabled('voice_crossing')) {

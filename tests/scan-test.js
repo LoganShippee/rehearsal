@@ -2432,6 +2432,12 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     lyricFindings.some(f => f.rule === 'lyric_broken_hyphen') &&
     lyricFindings.some(f => f.rule === 'lyric_unknown_word') &&
     !lyricFindings.some(f => /Kyrie/i.test(f.message)));
+  const lyricReview = sfAnalyzeFlags(lyricCheckModel);
+  check('Scan review skips missing, hyphenated, and unrecognized lyrics', lyricReview.flaggedCount === 0 &&
+    lyricReview.measures[0].confidence === 1 && lyricReview.measures[0].findings.length === 0);
+  const shortBar = sfParseMusicXml(lyricCheckXml.replace('<duration>1</duration>', '<duration>2</duration>'));
+  check('Scan review still warns about beat totals when lyrics are present',
+    sfAnalyzeFlags(shortBar).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
 
   // Hyphenated choir words (even when OMR tags middle as "begin" or final as "single") must not flag half-words
   const hyphenXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -2626,6 +2632,9 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     homoRes.findings.some(f => f.rule === 'cross_part_rhythm_mismatch' && f.partIndex === 3) &&
     homoRes.findings.some(f => f.rule === 'cross_part_lyric_mismatch' && f.partIndex === 3));
   const advisoryReport = sfAnalyzeFlags(homoModel, { rules: ['cross_part_rhythm_mismatch'] });
+  check('Scan review skips cross-part lyric differences even when requested',
+    !sfAnalyzeFlags(homoModel, { rules: ['cross_part_lyric_mismatch'] }).measures
+      .some(m => m.findings.some(f => f.rule === 'cross_part_lyric_mismatch')));
   check('A different rhythm with the same beat total is advisory and does not block saving',
     advisoryReport.measures[0].findings.some(f => f.rule === 'cross_part_rhythm_mismatch' && f.advisory) &&
     advisoryReport.flaggedCount === 0 && new SfSaveGate(advisoryReport).canSave());
