@@ -245,6 +245,61 @@ def collect_lyric_rows(ocr, staffs):
             staff["hits"].append((dy, x, tolerance, word, token["hyphen"]))
 
 
+def _is_tied_stop(note):
+    return (
+        any(tie.get("type") == "stop" for tie in note.findall("tie"))
+        or any(tied.get("type") == "stop" for tied in note.findall("notations/tied"))
+    )
+
+
+def _fill_between_anchor_gaps(words, notes, anchors, gap_mult=2.2):
+    if len(anchors) < 2:
+        return anchors
+    filled = []
+    for idx in range(len(anchors) - 1):
+        wi, nj = anchors[idx]
+        filled.append((wi, nj))
+        nwi, nnj = anchors[idx + 1]
+        g_words = list(range(wi + 1, nwi))
+        g_notes = [k for k in range(nj + 1, nnj) if not _is_tied_stop(notes[k][1])]
+        gw, gn = len(g_words), len(g_notes)
+        if not (1 <= gw <= 4 and gw <= gn <= gw + 2):
+            continue
+        if gw == gn:
+            if all(
+                abs(words[w_i][1] - notes[n_j][0]) <= words[w_i][2] * gap_mult
+                for w_i, n_j in zip(g_words, g_notes)
+            ):
+                filled.extend(zip(g_words, g_notes))
+        else:
+            gs = [[0.0] * (gn + 1) for _ in range(gw + 1)]
+            gc = [bytearray(gn + 1) for _ in range(gw + 1)]
+            for a, w_i in enumerate(g_words, 1):
+                wx, wtol = words[w_i][1], words[w_i][2] * gap_mult
+                for b, n_j in enumerate(g_notes, 1):
+                    sw, sn = gs[a - 1][b], gs[a][b - 1]
+                    best, ch = (sw, 1) if sw >= sn else (sn, 2)
+                    dist = abs(wx - notes[n_j][0]) / wtol
+                    if dist < 1:
+                        score = gs[a - 1][b - 1] + 1 - dist ** 2
+                        if score > best:
+                            best, ch = score, 3
+                    gs[a][b], gc[a][b] = best, ch
+            sub = []
+            a, b = gw, gn
+            while a and b:
+                ch = gc[a][b]
+                if ch == 3:
+                    sub.append((g_words[a - 1], g_notes[b - 1]))
+                if ch != 2:
+                    a -= 1
+                if ch != 1:
+                    b -= 1
+            filled.extend(reversed(sub))
+    filled.append(anchors[-1])
+    return filled
+
+
 def match_lyric_row(row, notes):
     """Choose one-to-one matches in reading order across a printed lyric row."""
     notes = sorted(notes, key=lambda anchor: anchor[0])
@@ -267,18 +322,19 @@ def match_lyric_row(row, notes):
                 if matched > best:
                     best, choice = matched, 3
             scores[i][j], choices[i][j] = best, choice
-    matches = []
+    anchors = []
     i, j = len(words), len(notes)
     while i and j:
         choice = choices[i][j]
         if choice == 3:
-            _, _, _, word, hyphen = words[i - 1]
-            matches.append((notes[j - 1][1], word, hyphen))
+            anchors.append((i - 1, j - 1))
         if choice != 2:
             i -= 1
         if choice != 1:
             j -= 1
-    return matches[::-1]
+    anchors.reverse()
+    filled = _fill_between_anchor_gaps(words, notes, anchors)
+    return [(notes[nj][1], words[wi][3], words[wi][4]) for wi, nj in filled]
 
 
 def add_lyrics(score_path, pages, page_part_maps=None, page_measure_counts=None, hints=None,

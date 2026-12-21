@@ -251,6 +251,7 @@
       saving: false,
       lyricPass: null,
       lyricSuggestions: new Map(),
+      lyricConflictToasted: new Set(),
       savedFileId: null,
       savedName: '',
       selectedPages: [],
@@ -2555,6 +2556,7 @@
       state.lyricPass?.abort();
       state.lyricPass = null;
       state.lyricSuggestions.clear();
+      state.lyricConflictToasted.clear();
       state.screen = 'review';
       state.model = model;
       state.editMode = 'repair';
@@ -3143,6 +3145,7 @@
           ${direction}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
+          ${countVocalLines(state.model) >= 2 && hasLyrics ? '<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts" title="Copy completed lyrics from this part to empty vocal parts with the same rhythm (checked against the scan)">Copy to matching parts</button>' : ''}
           ${erase}
         </div>`);
       const measureMenu = menu('Measure', `
@@ -4001,6 +4004,7 @@
             `${match.entry.id}:${match.lyric.number}`,
             { lyric: match.lyric, anchor: sfLyricSuggestionAnchor(match) }
           ]));
+          state.lyricConflictToasted.clear();
           const input = host.querySelector('#sf-inline-in');
           if (state.inlineEditor?.kind === 'lyric' && input) {
             resizeLyricInput(input);
@@ -7026,6 +7030,39 @@
         return;
       }
 
+      if (act === 'copy-lyrics-parts') {
+        if (typeof sfPropagatePartLyricsToMatchingParts !== 'function') return;
+        const working = sfCloneModel(state.model);
+        const selFound = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
+        const pi = selFound ? selFound.partIndex : (state.selectedPartIndex || 0);
+        const staff = selFound ? (selFound.entry.staff || 1) : (state.selectedStaff || 1);
+        const voice = selFound ? (selFound.entry.voice || '1') : (state.activeVoice || '1');
+        const verse = state.inlineEditor?.kind === 'lyric'
+          ? (state.inlineEditor.verse || 1)
+          : (state.selectedLyricVerse || 1);
+        const res = sfPropagatePartLyricsToMatchingParts(working, pi, {
+          staff,
+          voice,
+          verse,
+          lookupVision: lookupVisionLyric,
+          requireComplete: true
+        });
+        if (!res.ok) {
+          showToast('Select a vocal part to copy lyrics to matching parts.');
+          return;
+        }
+        if (res.changed) {
+          const mLbl = res.measuresFilled === 1 ? '1 bar of' : `${res.measuresFilled} bars of`;
+          commitModelChange('Copy lyrics to matching parts', working, undefined, state.selectedNoteId, false);
+          showToast(formatPropToast(mLbl, res.filledParts, res.skippedConflict));
+        } else if (res.skippedConflict.length) {
+          showToast(formatPropToast('this part', [], res.skippedConflict));
+        } else {
+          showToast('No empty matching-rhythm vocal parts to fill.');
+        }
+        return;
+      }
+
       if (act === 'del') {
         if (state.selectedGapId) {
           removeGapById(state.selectedGapId);
@@ -7360,6 +7397,52 @@
       return found && sfLyricSuggestionAnchor(found) === suggestion.anchor ? suggestion.lyric : null;
     }
 
+    function lookupVisionLyric(entry, verse, ctx) {
+      if (!entry) return null;
+      const suggestion = state.lyricSuggestions.get(`${entry.id}:${verse}`);
+      if (!suggestion) return null;
+      let anchor = null;
+      if (ctx?.part && ctx?.measure && typeof sfLyricSuggestionAnchor === 'function') {
+        anchor = sfLyricSuggestionAnchor({ part: ctx.part, measure: ctx.measure, entry });
+      } else {
+        const found = sfFindEntry(state.model, entry.id);
+        anchor = found && typeof sfLyricSuggestionAnchor === 'function' ? sfLyricSuggestionAnchor(found) : null;
+      }
+      return anchor === suggestion.anchor ? suggestion.lyric : null;
+    }
+
+    function countVocalLines(model) {
+      if (!model?.parts?.length) return 0;
+      const kbdRe = /\b(piano|pno\.?|keyboard|keys|organ|accomp(?:animent)?|harp|harpsichord|celesta|synth|reduction)\b/i;
+      const choirRe = /\b(soprano|alto|tenor|bass|baritone|mezzo|treble|sop\.?|alt\.?|ten\.?|choir|choral|vocal|voice|voices|satb|ssa|ssaa|ttbb|sab|sa|tb|unison|solo|chorus|ensemble|cantor)\b/i;
+      let count = 0;
+      for (const part of model.parts) {
+        if (!part) continue;
+        const name = String(part.name || '');
+        const isKbd = typeof sfIsKeyboardPart === 'function'
+          ? sfIsKeyboardPart(part, 'auto')
+          : (kbdRe.test(name) || ((part.staves || 1) >= 2 && !choirRe.test(name)));
+        if (!isKbd) count += Math.max(1, part.staves || 1);
+      }
+      return count;
+    }
+
+    function formatPropToast(measureLabel, filledParts, skippedConflict) {
+      const fNames = (filledParts || []).map(p => p.name).join(', ');
+      const sNames = (skippedConflict || []).map(p => p.name).join(', ');
+      if (filledParts?.length && skippedConflict?.length) {
+        return `Copied ${measureLabel} lyrics to ${fNames} (kept ${sNames} — scan read different text) — ⌘Z to undo.`;
+      }
+      if (filledParts?.length) {
+        const agreed = filledParts.some(p => p.visionStatus === 'agreed');
+        return `Copied ${measureLabel} lyrics to ${fNames} (${agreed ? 'matched rhythm & scan' : 'matching rhythm'}) — ⌘Z to undo.`;
+      }
+      if (skippedConflict?.length) {
+        return `Kept ${sNames} separate in ${measureLabel} — scan read different lyrics.`;
+      }
+      return '';
+    }
+
     function resizeLyricInput(input) {
       const suggestion = getInlineLyricSuggestion(input);
       const shortcuts = 'Space advances. Dash joins syllables. Underscore holds. Up and Down switch verses. Escape finishes.';
@@ -7458,7 +7541,48 @@
           }
 
           const destId = o.close ? ed.targetId : (nextId || ed.targetId);
-          const renderPromise = commitModelChange(o.melisma ? 'Set melisma' : 'Edit lyric', working, ed.measureIndex, destId, false);
+          const editLabel = o.melisma ? 'Set melisma' : 'Edit lyric';
+          let propRes = null;
+          let propagated = null;
+          if (typeof sfPropagateMeasureLyricsToMatchingParts === 'function') {
+            const srcFound = sfFindEntry(working, ed.targetId);
+            const srcStaff = srcFound?.entry?.staff || 1;
+            const srcVoice = srcFound?.entry?.voice || '1';
+            const srcMeasure = working.parts?.[ed.partIndex]?.measures?.[ed.measureIndex];
+            const srcSung = (srcMeasure && typeof sfMeasureSungNotes === 'function')
+              ? sfMeasureSungNotes(srcMeasure, srcStaff, srcVoice)
+              : [];
+            const isLastSung = !!(srcSung.length && srcSung[srcSung.length - 1].id === ed.targetId && o.advanceDir === 1);
+            const nextFound = (!o.close && nextId && nextId !== ed.targetId) ? sfFindEntry(working, nextId) : null;
+            const leavingBar = !!(o.close || nextVerse !== ed.verse || (nextFound && nextFound.measureIndex !== ed.measureIndex) || isLastSung);
+            if (leavingBar) {
+              propagated = sfCloneModel(working);
+              propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, ed.partIndex, ed.measureIndex, {
+                staff: srcStaff,
+                voice: srcVoice,
+                verse: ed.verse,
+                lookupVision: lookupVisionLyric,
+                requireComplete: true
+              });
+            }
+          }
+          let renderPromise;
+          if (propRes?.changed) {
+            state.history.push(editLabel, working);
+            state.model = state.history.current();
+            saveCurrentHistoryUiSnapshot();
+            renderPromise = commitModelChange(`Fill matching parts · m. ${ed.measureIndex + 1}`, propagated, ed.measureIndex, destId, false);
+            showToast(formatPropToast(`m. ${ed.measureIndex + 1}`, propRes.filledParts, propRes.skippedConflict));
+          } else {
+            renderPromise = commitModelChange(editLabel, working, ed.measureIndex, destId, false);
+            if (propRes?.skippedConflict?.length) {
+              const cKey = `${ed.measureIndex}:${ed.verse}`;
+              if (!state.lyricConflictToasted.has(cKey)) {
+                state.lyricConflictToasted.add(cKey);
+                showToast(formatPropToast(`m. ${ed.measureIndex + 1}`, [], propRes.skippedConflict));
+              }
+            }
+          }
           if (o.close || !nextId) {
             closeInlineEditor();
             return;
@@ -7570,13 +7694,72 @@
           const res = sfPasteLyricsFromNote(working, ed.targetId, pasted, ed.verse);
           if (!res || !res.ok || !res.changed) return;
           const destId = res.nextEntryId || res.lastEntryId || ed.targetId;
-          const renderPromise = commitModelChange(
-            `Paste ${res.count} lyric syllable${res.count === 1 ? '' : 's'}`,
-            working,
-            ed.measureIndex,
-            destId,
-            false
-          );
+          const pasteLabel = `Paste ${res.count} lyric syllable${res.count === 1 ? '' : 's'}`;
+          let propagated = null;
+          const filledMap = new Map();
+          const conflictMap = new Map();
+          let measuresFilled = 0;
+          let firstFilledMeasure = ed.measureIndex;
+          let firstConflictMeasure = ed.measureIndex;
+          let sawFilled = false;
+          let sawConflict = false;
+          if (typeof sfPropagateMeasureLyricsToMatchingParts === 'function' && typeof sfGetAdjacentLyricNoteId === 'function') {
+            const touched = new Set([ed.measureIndex]);
+            let walkId = ed.targetId;
+            for (let step = 0; step < res.count + 2 && walkId; step++) {
+              const wf = sfFindEntry(working, walkId);
+              if (wf) touched.add(wf.measureIndex);
+              if (walkId === res.lastEntryId) break;
+              walkId = sfGetAdjacentLyricNoteId(working, walkId, 1);
+            }
+            const srcFound = sfFindEntry(working, ed.targetId);
+            const srcStaff = srcFound?.entry?.staff || 1;
+            const srcVoice = srcFound?.entry?.voice || '1';
+            propagated = sfCloneModel(working);
+            for (const mi of touched) {
+              const pr = sfPropagateMeasureLyricsToMatchingParts(propagated, ed.partIndex, mi, {
+                staff: srcStaff,
+                voice: srcVoice,
+                verse: ed.verse,
+                lookupVision: lookupVisionLyric,
+                requireComplete: true
+              });
+              if (pr.changed) {
+                if (!sawFilled) { firstFilledMeasure = mi; sawFilled = true; }
+                measuresFilled++;
+              }
+              for (const fp of pr.filledParts) {
+                const key = `${fp.partIndex}:${fp.staff}`;
+                if (!filledMap.has(key)) filledMap.set(key, fp);
+                else if (fp.visionStatus === 'agreed') filledMap.get(key).visionStatus = 'agreed';
+              }
+              for (const sc of pr.skippedConflict) {
+                if (!sawConflict) { firstConflictMeasure = mi; sawConflict = true; }
+                const key = `${sc.partIndex}:${sc.staff}`;
+                if (!conflictMap.has(key)) conflictMap.set(key, sc);
+              }
+            }
+          }
+          const filledParts = Array.from(filledMap.values());
+          const skippedConflict = Array.from(conflictMap.values());
+          let renderPromise;
+          if (filledParts.length) {
+            state.history.push(pasteLabel, working);
+            state.model = state.history.current();
+            saveCurrentHistoryUiSnapshot();
+            renderPromise = commitModelChange('Fill matching parts', propagated, ed.measureIndex, destId, false);
+            const mLbl = measuresFilled === 1 ? `m. ${firstFilledMeasure + 1}` : `${measuresFilled} bars of`;
+            showToast(formatPropToast(mLbl, filledParts, skippedConflict));
+          } else {
+            renderPromise = commitModelChange(pasteLabel, working, ed.measureIndex, destId, false);
+            if (skippedConflict.length) {
+              const cKey = `${firstConflictMeasure}:${ed.verse}`;
+              if (!state.lyricConflictToasted.has(cKey)) {
+                state.lyricConflictToasted.add(cKey);
+                showToast(formatPropToast(`m. ${firstConflictMeasure + 1}`, [], skippedConflict));
+              }
+            }
+          }
           syncLyricPillInPlace(destId, ed.verse, 'select');
           if (renderPromise && typeof renderPromise.then === 'function') {
             renderPromise.then(() => {

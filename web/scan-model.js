@@ -3340,6 +3340,278 @@ function sfPasteLyricsFromNote(model, startEntryId, rawText, verse) {
   return { ok: count > 0, changed, count, lastEntryId, nextEntryId: curId || null };
 }
 
+const _SF_PROP_KEYBOARD_RE = /\b(piano|pno\.?|keyboard|keys|organ|accomp(?:animent)?|harp|harpsichord|celesta|synth|reduction)\b/i;
+const _SF_PROP_CHOIR_RE = /\b(soprano|alto|tenor|bass|baritone|mezzo|treble|sop\.?|alt\.?|ten\.?|choir|choral|vocal|voice|voices|satb|ssa|ssaa|ttbb|sab|sa|tb|unison|solo|chorus|ensemble|cantor)\b/i;
+
+function _sfIsKeyboardLikePart(part) {
+  if (!part) return false;
+  if (typeof sfIsKeyboardPart === 'function') return sfIsKeyboardPart(part, 'auto');
+  const name = String(part.name || '');
+  if (_SF_PROP_KEYBOARD_RE.test(name)) return true;
+  if ((part.staves || 1) >= 2 && !_SF_PROP_CHOIR_RE.test(name)) return true;
+  return false;
+}
+
+function _sfIsTiedStopNote(entry) {
+  return !!(entry && Array.isArray(entry.ties) && entry.ties.includes('stop'));
+}
+
+function sfMeasureSungNotes(measure, staff = 1, voice = '1') {
+  const st = staff || 1;
+  const v = voice || '1';
+  return (measure?.entries || []).filter(e => _sfIsLyricNote(e, st, v) && !_sfIsTiedStopNote(e));
+}
+
+function _sfPrimaryVocalVoice(measure, staff = 1) {
+  const st = staff || 1;
+  const cands = (measure?.entries || []).filter(
+    e => e && e.kind === 'note' && !e.isRest && !e.isChord && !e.isGrace && !e.isCue &&
+      !_sfIsTiedStopNote(e) && (e.staff || 1) === st
+  );
+  if (cands.some(e => (e.voice || '1') === '1')) return '1';
+  return cands[0]?.voice || '1';
+}
+
+function sfIsMeasureLyricsComplete(model, partIndex, measureIndex, staff = 1, voice = '1', verse = 1) {
+  const part = model?.parts?.[partIndex];
+  const measure = part?.measures?.[measureIndex];
+  if (!part || !measure) return false;
+  const st = staff || 1;
+  const v = voice || '1';
+  const vNum = Math.max(1, Math.trunc(Number(verse) || 1));
+  const sung = sfMeasureSungNotes(measure, st, v);
+  if (!sung.length) return false;
+
+  let carriedExtend = false;
+  if (measureIndex > 0 && part.measures[measureIndex - 1]) {
+    const prevSung = sfMeasureSungNotes(part.measures[measureIndex - 1], st, v);
+    for (let i = prevSung.length - 1; i >= 0; i--) {
+      const pInfo = sfGetNoteLyricInfo(prevSung[i], vNum);
+      if (pInfo.extend) { carriedExtend = true; break; }
+      if (pInfo.text && pInfo.text.trim()) break;
+    }
+  }
+
+  let hasText = false;
+  let inExtend = carriedExtend;
+  for (const note of sung) {
+    const info = sfGetNoteLyricInfo(note, vNum);
+    if (info.text && info.text.trim()) {
+      hasText = true;
+      inExtend = !!info.extend;
+    } else if (info.extend) {
+      inExtend = true;
+    } else if (!inExtend) {
+      return false;
+    }
+  }
+  return hasText;
+}
+
+function sfVocalMeasureRhythmMatches(srcNotes, dstNotes) {
+  if (!Array.isArray(srcNotes) || !Array.isArray(dstNotes)) return false;
+  if (!srcNotes.length || srcNotes.length !== dstNotes.length) return false;
+  for (let i = 0; i < srcNotes.length; i++) {
+    if (Math.abs((srcNotes[i].onsetQ || 0) - (dstNotes[i].onsetQ || 0)) > 0.02) return false;
+    if (Math.abs((srcNotes[i].durationQ || 0) - (dstNotes[i].durationQ || 0)) > 0.02) return false;
+  }
+  return true;
+}
+
+function _sfNormLyricSyl(text) {
+  return String(text == null ? '' : text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function _sfLyricEditDist(a, b) {
+  const m = a.length;
+  const n = b.length;
+  let prev = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    const cur = new Array(n + 1);
+    cur[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function _sfLyricSylSimilar(a, b) {
+  const na = _sfNormLyricSyl(a);
+  const nb = _sfNormLyricSyl(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const minLen = Math.min(na.length, nb.length);
+  const maxLen = Math.max(na.length, nb.length);
+  if (minLen >= 2 && Math.abs(na.length - nb.length) <= 1 && (na.startsWith(nb) || nb.startsWith(na))) {
+    return true;
+  }
+  const d = _sfLyricEditDist(na, nb);
+  if (maxLen >= 3 && d <= 1) return true;
+  if (maxLen >= 6 && d <= 2) return true;
+  return false;
+}
+
+function sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, ctx) {
+  if (typeof lookupVision !== 'function') return { status: 'no-vision', checked: 0, matched: 0 };
+  const vNum = Math.max(1, Math.trunc(Number(verse) || 1));
+  const pairs = [];
+  for (let i = 0; i < srcInfos.length; i++) {
+    const sRaw = srcInfos[i]?.text || '';
+    const vis = lookupVision(dstNotes[i], vNum, ctx);
+    const vRaw = vis?.text || '';
+    const sNorm = _sfNormLyricSyl(sRaw);
+    const vNorm = _sfNormLyricSyl(vRaw);
+    if (!sNorm || !vNorm) continue;
+    pairs.push({ sRaw, vRaw, s: sNorm, v: vNorm });
+  }
+  const checked = pairs.length;
+  if (checked === 0) return { status: 'no-vision', checked: 0, matched: 0 };
+  let matched = 0;
+  for (const p of pairs) {
+    if (_sfLyricSylSimilar(p.sRaw, p.vRaw)) matched++;
+  }
+  if (checked >= 2) {
+    const srcJoined = pairs.map(p => p.s).join('');
+    const visJoined = pairs.map(p => p.v).join('');
+    const maxJoin = Math.max(srcJoined.length, visJoined.length);
+    if (srcJoined.length >= 4 && _sfLyricEditDist(srcJoined, visJoined) <= Math.max(1, Math.floor(maxJoin * 0.25))) {
+      return { status: 'agreed', checked, matched: Math.max(matched, checked) };
+    }
+  }
+  if (matched > 0 && matched / checked >= 0.5) {
+    return { status: 'agreed', checked, matched };
+  }
+  if (checked === 1) {
+    if (pairs[0].v.length < 3 && srcInfos.length > 2) {
+      return { status: 'no-vision', checked: 0, matched: 0 };
+    }
+    return { status: 'conflict', checked: 1, matched: 0 };
+  }
+  return { status: 'conflict', checked, matched };
+}
+
+function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measureIndex, opts) {
+  const o = opts || {};
+  const staff = o.staff || 1;
+  const voice = o.voice || '1';
+  const verse = Math.max(1, Math.trunc(Number(o.verse) || 1));
+  const lookupVision = typeof o.lookupVision === 'function' ? o.lookupVision : null;
+  const requireComplete = o.requireComplete !== false;
+
+  const srcPart = model?.parts?.[sourcePartIndex];
+  const srcMeasure = srcPart?.measures?.[measureIndex];
+  if (!srcPart || !srcMeasure || _sfIsKeyboardLikePart(srcPart)) {
+    return { ok: false, changed: false, filledParts: [], skippedConflict: [] };
+  }
+  if (requireComplete && !sfIsMeasureLyricsComplete(model, sourcePartIndex, measureIndex, staff, voice, verse)) {
+    return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+  }
+  const srcNotes = sfMeasureSungNotes(srcMeasure, staff, voice);
+  if (!srcNotes.length) return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+  const srcInfos = srcNotes.map(n => sfGetNoteLyricInfo(n, verse));
+  if (!srcInfos.some(info => info.text && info.text.trim())) {
+    return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+  }
+
+  const filledParts = [];
+  const skippedConflict = [];
+
+  for (let pi = 0; pi < (model.parts || []).length; pi++) {
+    const part = model.parts[pi];
+    if (!part || _sfIsKeyboardLikePart(part)) continue;
+    const dstMeasure = part.measures?.[measureIndex];
+    if (!dstMeasure) continue;
+    const staves = Math.max(1, part.staves || 1);
+    for (let targetStaff = 1; targetStaff <= staves; targetStaff++) {
+      if (pi === sourcePartIndex && targetStaff === staff) continue;
+      const dstVoice = _sfPrimaryVocalVoice(dstMeasure, targetStaff);
+      const dstNotes = sfMeasureSungNotes(dstMeasure, targetStaff, dstVoice);
+      if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
+
+      const hasExisting = dstNotes.some(n => {
+        const info = sfGetNoteLyricInfo(n, verse);
+        return !!((info.text && info.text.trim()) || info.extend);
+      });
+      if (hasExisting) continue;
+
+      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, {
+        part,
+        measure: dstMeasure
+      });
+      const baseName = part.name ? String(part.name).trim() : `Part ${pi + 1}`;
+      const name = staves > 1 ? `${baseName} (staff ${targetStaff})` : baseName;
+      if (check.status === 'conflict') {
+        skippedConflict.push({ partIndex: pi, staff: targetStaff, name, check });
+        continue;
+      }
+
+      let count = 0;
+      for (let i = 0; i < srcInfos.length; i++) {
+        const info = srcInfos[i];
+        if (!info.text || !info.text.trim()) continue;
+        sfSetNoteLyric(model, dstNotes[i].id, info.text, {
+          verse,
+          hyphen: info.hasHyphen,
+          extend: info.extend,
+          literal: true,
+          skipNormalize: true
+        });
+        count++;
+      }
+      sfNormalizeVerseSyllabics(model, pi, targetStaff, dstVoice, verse);
+      filledParts.push({ partIndex: pi, staff: targetStaff, name, visionStatus: check.status, count });
+    }
+  }
+
+  return { ok: true, changed: filledParts.length > 0, filledParts, skippedConflict };
+}
+
+function sfPropagatePartLyricsToMatchingParts(model, sourcePartIndex, opts) {
+  const srcPart = model?.parts?.[sourcePartIndex];
+  if (!srcPart || _sfIsKeyboardLikePart(srcPart)) {
+    return { ok: false, changed: false, measuresFilled: 0, syllablesCopied: 0, filledParts: [], skippedConflict: [] };
+  }
+  const o = opts || {};
+  let measuresFilled = 0;
+  let syllablesCopied = 0;
+  const filledMap = new Map();
+  const conflictMap = new Map();
+
+  for (let mi = 0; mi < (srcPart.measures || []).length; mi++) {
+    const res = sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, mi, o);
+    if (res.changed) measuresFilled++;
+    for (const fp of res.filledParts) {
+      syllablesCopied += fp.count;
+      const key = `${fp.partIndex}:${fp.staff}`;
+      if (!filledMap.has(key)) filledMap.set(key, fp);
+      else if (fp.visionStatus === 'agreed') filledMap.get(key).visionStatus = 'agreed';
+    }
+    for (const sc of res.skippedConflict) {
+      const key = `${sc.partIndex}:${sc.staff}`;
+      if (!conflictMap.has(key)) conflictMap.set(key, sc);
+    }
+  }
+
+  const filledParts = Array.from(filledMap.values());
+  const skippedConflict = Array.from(conflictMap.values());
+  return {
+    ok: true,
+    changed: filledParts.length > 0,
+    measuresFilled,
+    syllablesCopied,
+    filledParts,
+    skippedConflict
+  };
+}
+
 // ---------- Musical Markings Normalization & Spoken / Clear Measure
 const SF_XML_DYNAMICS = new Set([
   'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'fp', 'sf', 'sfz', 'sffz', 'rf', 'rfz', 'fz'
@@ -10001,6 +10273,12 @@ if (typeof window !== 'undefined') {
   window.sfNormalizeVerseSyllabics = sfNormalizeVerseSyllabics;
   window.sfSetLyricMelisma = sfSetLyricMelisma;
   window.sfPasteLyricsFromNote = sfPasteLyricsFromNote;
+  window.sfMeasureSungNotes = sfMeasureSungNotes;
+  window.sfIsMeasureLyricsComplete = sfIsMeasureLyricsComplete;
+  window.sfVocalMeasureRhythmMatches = sfVocalMeasureRhythmMatches;
+  window.sfCheckVisionLyricAgreement = sfCheckVisionLyricAgreement;
+  window.sfPropagateMeasureLyricsToMatchingParts = sfPropagateMeasureLyricsToMatchingParts;
+  window.sfPropagatePartLyricsToMatchingParts = sfPropagatePartLyricsToMatchingParts;
   window.sfCopyStaves = sfCopyStaves;
   window.sfPasteStaves = sfPasteStaves;
   window.sfGetNextEntryAfterDelete = sfGetNextEntryAfterDelete;

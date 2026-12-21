@@ -338,5 +338,185 @@ for (const fn of [
     !m2NoteNow[0].isRest && m2NoteNow[0].step === 'G' && approx(m2NoteNow[0].onsetQ, 0));
 }
 
+// 9. Matching-rhythm vocal-part lyric propagation & Vision agreement checks
+{
+  const SATB_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Soprano</part-name></score-part>
+    <score-part id="P2"><part-name>Alto</part-name></score-part>
+    <score-part id="P3"><part-name>Tenor</part-name></score-part>
+    <score-part id="P4"><part-name>Bass</part-name></score-part>
+    <score-part id="P5"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+  </part>
+  <part id="P3">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>A</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff><tie type="start"/></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff><tie type="stop"/></note>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+  </part>
+  <part id="P4">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>2</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+  </part>
+  <part id="P5">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+  // 9a. Incomplete measure does NOT propagate; complete measure fills matching vocal parts & skips Tenor (diff rhythm) + Piano
+  const satb = sfParseMusicXml(SATB_XML);
+  const s1 = notesIn(satb, 0, 0);
+  sfSetNoteLyric(satb, s1[0].id, 'Hal', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satb, s1[1].id, 'le', { verse: 1, hyphen: true });
+  const inc = sfPropagateMeasureLyricsToMatchingParts(satb, 0, 0, { verse: 1 });
+  check('incomplete measure does not propagate', inc.ok && !inc.changed && inc.filledParts.length === 0);
+
+  sfSetNoteLyric(satb, s1[2].id, 'lu', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satb, s1[3].id, 'jah', { verse: 1 });
+  const prop = sfPropagateMeasureLyricsToMatchingParts(satb, 0, 0, { verse: 1 });
+  check('complete measure fills Alto & Bass, skips Tenor and Piano',
+    prop.ok && prop.changed &&
+    prop.filledParts.map(p => p.name).join(',') === 'Alto,Bass',
+    JSON.stringify(prop.filledParts));
+  check('Alto receives Hal-le-lu-jah with begin/middle/middle/end',
+    notesIn(satb, 1, 0).map(n => sfGetNoteLyricInfo(n, 1).text).join('-') === 'Hal-le-lu-jah' &&
+    notesIn(satb, 1, 0).map(n => sfGetNoteLyricInfo(n, 1).syllabic).join(',') === 'begin,middle,middle,end');
+  check('Tenor (different rhythm) and Piano remain empty',
+    notesIn(satb, 2, 0).every(n => !sfGetNoteLyricInfo(n, 1).text) &&
+    notesIn(satb, 4, 0).every(n => !sfGetNoteLyricInfo(n, 1).text));
+
+  // 9b. Existing target lyrics are NEVER overwritten
+  const satbNoOverwrite = sfParseMusicXml(SATB_XML);
+  const s1b = notesIn(satbNoOverwrite, 0, 0);
+  const a1b = notesIn(satbNoOverwrite, 1, 0);
+  sfSetNoteLyric(satbNoOverwrite, s1b[0].id, 'Al', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbNoOverwrite, s1b[1].id, 'le', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbNoOverwrite, s1b[2].id, 'lu', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbNoOverwrite, s1b[3].id, 'ia', { verse: 1 });
+  sfSetNoteLyric(satbNoOverwrite, a1b[0].id, 'Mine', { verse: 1 });
+  const propNO = sfPropagateMeasureLyricsToMatchingParts(satbNoOverwrite, 0, 0, { verse: 1 });
+  check('existing target lyrics block overwrite on Alto while still filling Bass',
+    propNO.filledParts.map(p => p.name).join(',') === 'Bass' &&
+    sfGetNoteLyricInfo(a1b[0], 1).text === 'Mine');
+
+  // 9c. Melisma counts as complete & copies; tied-stop excluded from sung notes
+  const satbMel = sfParseMusicXml(SATB_XML);
+  const s2 = notesIn(satbMel, 0, 1);
+  sfSetNoteLyric(satbMel, s2[0].id, 'can', { verse: 1, extend: true });
+  sfSetNoteLyric(satbMel, s2[2].id, 'do', { verse: 1 });
+  check('melisma covers following empty note so measure is complete',
+    sfIsMeasureLyricsComplete(satbMel, 0, 1, 1, '1', 1) === true);
+  // Tenor m2 has a tied quarter+quarter (total half), so excluding tied-stop makes rhythm [0(1), 2(1), 3(1)] != [0(2), 2(1), 3(1)]
+  const t2Sung = sfMeasureSungNotes(satbMel.parts[2].measures[1], 1, '1');
+  check('sfMeasureSungNotes excludes tied-stop note', t2Sung.length === 3);
+  const propMel = sfPropagateMeasureLyricsToMatchingParts(satbMel, 0, 1, { verse: 1 });
+  check('melisma propagates to Alto & Bass and skips Tenor whose onset/dur differs',
+    propMel.filledParts.map(p => p.name).join(',') === 'Alto,Bass' &&
+    sfGetNoteLyricInfo(notesIn(satbMel, 1, 1)[0], 1).extend === true &&
+    sfGetNoteLyricInfo(notesIn(satbMel, 1, 1)[1], 1).text === '' &&
+    sfGetNoteLyricInfo(notesIn(satbMel, 1, 1)[2], 1).text === 'do');
+
+  // 9d. Vision agreement check: minor OCR typo agrees, conflict blocks, null allows (no-vision)
+  const satbVis = sfParseMusicXml(SATB_XML);
+  const sv = notesIn(satbVis, 0, 0);
+  sfSetNoteLyric(satbVis, sv[0].id, 'Al', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbVis, sv[1].id, 'le', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbVis, sv[2].id, 'lu', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbVis, sv[3].id, 'ia', { verse: 1 });
+  const altoIds = notesIn(satbVis, 1, 0).map(n => n.id);
+  const bassIds = notesIn(satbVis, 3, 0).map(n => n.id);
+  const fakeVis = (note) => {
+    const ai = altoIds.indexOf(note.id);
+    if (ai >= 0) return { text: ['Al', '1e', 'lu', 'ja'][ai] }; // minor OCR typos
+    const bi = bassIds.indexOf(note.id);
+    if (bi >= 0) return { text: ['A', 'men', 'a', 'men'][bi] }; // conflicting lyric
+    return null;
+  };
+  const propVis = sfPropagateMeasureLyricsToMatchingParts(satbVis, 0, 0, { verse: 1, lookupVision: fakeVis });
+  check('Vision typo agrees and fills Alto; conflicting Vision blocks Bass',
+    propVis.filledParts.length === 1 &&
+    propVis.filledParts[0].name === 'Alto' &&
+    propVis.filledParts[0].visionStatus === 'agreed' &&
+    propVis.skippedConflict.length === 1 &&
+    propVis.skippedConflict[0].name === 'Bass',
+    JSON.stringify(propVis));
+
+  // 9e. Cross-barline hyphen normalization + sfPropagatePartLyricsToMatchingParts
+  const satbCross = sfParseMusicXml(SATB_XML);
+  const c1 = notesIn(satbCross, 0, 0);
+  const c2 = notesIn(satbCross, 0, 1);
+  sfSetNoteLyric(satbCross, c1[0].id, 'vi', { verse: 1 });
+  sfSetNoteLyric(satbCross, c1[1].id, 'vo', { verse: 1 });
+  sfSetNoteLyric(satbCross, c1[2].id, 'can', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbCross, c1[3].id, 'tan', { verse: 1, hyphen: true });
+  sfSetNoteLyric(satbCross, c2[0].id, 'do', { verse: 1 });
+  sfSetNoteLyric(satbCross, c2[1].id, 'si', { verse: 1 });
+  sfSetNoteLyric(satbCross, c2[2].id, 'la', { verse: 1 });
+  const propAll = sfPropagatePartLyricsToMatchingParts(satbCross, 0, { verse: 1 });
+  check('sfPropagatePartLyricsToMatchingParts fills multiple measures and normalizes cross-barline hyphens',
+    propAll.ok && propAll.changed && propAll.measuresFilled === 2 &&
+    sfGetNoteLyricInfo(notesIn(satbCross, 1, 0)[2], 1).syllabic === 'begin' &&
+    sfGetNoteLyricInfo(notesIn(satbCross, 1, 0)[3], 1).syllabic === 'middle' &&
+    sfGetNoteLyricInfo(notesIn(satbCross, 1, 1)[0], 1).syllabic === 'end',
+    JSON.stringify({ measuresFilled: propAll.measuresFilled, syls: propAll.syllablesCopied }));
+}
+
 print(`scan-lyrics-test: ${passed} passed, ${failed} failed`);
 if (failed > 0) throw new Error(`${failed} scan-lyrics-test check(s) failed`);

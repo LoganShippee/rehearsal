@@ -1601,6 +1601,97 @@ class OMRServiceTestSuite(unittest.TestCase):
             [[], [], []],
         )
 
+    def test_08g_between_anchor_gap_fill_recovers_shifted_syllable_and_skips_melisma(self) -> None:
+        from homr_vision import match_lyric_row, rematch_lyrics
+
+        def note_el(x, tied_stop=False):
+            tie = '<tie type="stop"/>' if tied_stop else ""
+            return ET.fromstring(
+                f"<note><pitch><step>C</step><octave>4</octave></pitch>{tie}</note>"
+            )
+
+        def xml_note(x, tied_stop=False):
+            tie = '<tie type="stop"/>' if tied_stop else ""
+            return (
+                f"<note><!--imgpos: {x}, 200--><pitch><step>C</step><octave>4</octave></pitch>"
+                f"<duration>4</duration><voice>1</voice>{tie}</note>"
+            )
+
+        def run_score(notes_xml, words):
+            score = f'<score-partwise><part id="P1"><measure number="1">{notes_xml}</measure></part></score-partwise>'
+            tokens = [
+                {"text": w, "box": [x - 16, 232, 32, 12], "hyphen": hy}
+                for w, x, hy in words
+            ]
+            geometry = {
+                "partIds": ["P1"], "partMaps": [{"0": 0}], "measureCounts": [1],
+                "sourcePages": [{"xml": score, "staffs": "1 0.5 0.2 0.8 0.04"}],
+                "pages": [{
+                    "page": 1, "width": 1000, "height": 1000,
+                    "lines": [{"text": " ".join(w for w, _, _ in words), "tokens": tokens}],
+                }],
+            }
+            res, _ = rematch_lyrics(score, geometry, self.tmpdir.name, None, {})
+            return [
+                (n.findtext("lyric/text"), n.findtext("lyric/syllabic"))
+                for n in ET.fromstring(res).findall("part/measure/note")
+            ]
+
+        # (a) 1-to-1 shifted middle syllable recovered with begin/middle/end
+        # At width=1000, scale=0.4 -> tol = 32*0.32 + 38*0.4 = 25.44px; 2.2*tol = 55.97px
+        self.assertEqual(
+            run_score(
+                xml_note(200) + xml_note(310) + xml_note(440),
+                [("bliss", 200, True), ("ful", 358, True), ("ly", 440, False)],
+            ),
+            [("bliss", "begin"), ("ful", "middle"), ("ly", "end")],
+        )
+
+        # (b) Tied-stop note inside gap is skipped (not given a syllable)
+        # ful at 328 is outside primary tol (25.44px) from both 300 and 355,
+        # so gap-fill runs and skips tied-stop 355 to attach ful onto 300.
+        self.assertEqual(
+            run_score(
+                xml_note(200) + xml_note(300) + xml_note(355, tied_stop=True) + xml_note(460),
+                [("bliss", 200, True), ("ful", 328, True), ("ly", 460, False)],
+            ),
+            [("bliss", "begin"), ("ful", "middle"), (None, None), ("ly", "end")],
+        )
+
+        # (c) Melisma (0 words in gap) stays blank
+        self.assertEqual(
+            run_score(
+                xml_note(200) + xml_note(300) + xml_note(400) + xml_note(500),
+                [("Sing", 200, False), ("on", 500, False)],
+            ),
+            [("Sing", "single"), (None, None), (None, None), ("on", "single")],
+        )
+
+        # (d) Far-out-of-range word (> 2.2x tolerance) stays unmatched
+        n1, n2, n3 = note_el(200), note_el(310), note_el(500)
+        res_far = match_lyric_row(
+            [(40, 200, 25.0, "bliss", True), (40, 400, 25.0, "ful", True), (40, 500, 25.0, "ly", False)],
+            [(200, n1), (310, n2), (500, n3)],
+        )
+        self.assertEqual([w for _, w, _ in res_far], ["bliss", "ly"])
+
+        # (e) Single anchor does NOT extrapolate outside anchors
+        s1, s2 = note_el(200), note_el(240)
+        res_single = match_lyric_row(
+            [(40, 200, 25.0, "Sing", False), (40, 280, 25.0, "out", False)],
+            [(200, s1), (240, s2)],
+        )
+        self.assertEqual([w for _, w, _ in res_single], ["Sing"])
+
+        # (f) DP gap branch (1 word across 2 non-tied notes) picks closer note
+        d1, d2, d3, d4 = note_el(200), note_el(300), note_el(390), note_el(500)
+        res_dp = match_lyric_row(
+            [(40, 200, 25.0, "Sing", False), (40, 332, 25.0, "la", False), (40, 500, 25.0, "on", False)],
+            [(200, d1), (300, d2), (390, d3), (500, d4)],
+        )
+        self.assertEqual([(n is d1 or n is d2 or n is d4, w) for n, w, _ in res_dp],
+                         [(True, "Sing"), (True, "la"), (True, "on")])
+
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
         # 1) EngineAdapter abstraction
