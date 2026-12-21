@@ -622,13 +622,17 @@ function sfParseLyricElement(ch) {
   for (const sub of sfXmlChildren(ch)) {
     if (!SF_HANDLED_LYRIC_TAGS.has(sub.tag)) extra.push(sfSerializeXmlNode(sub));
   }
+  const rawAttrs = Object.assign({}, ch.attrs || {});
+  const uncertain = rawAttrs['data-uncertain'] === '1';
+  delete rawAttrs['data-uncertain'];
   return {
-    number: (ch.attrs && ch.attrs.number) || '1',
+    number: rawAttrs.number || '1',
     text: sfXmlChildText(ch, 'text') || '',
     syllabic: sfXmlChildText(ch, 'syllabic') || null,
     extend: !!extEl,
     extendType: (extEl && extEl.attrs && extEl.attrs.type) || null,
-    rawAttrs: Object.assign({}, ch.attrs || {}),
+    uncertain,
+    rawAttrs,
     extraXml: extra.join('')
   };
 }
@@ -1092,6 +1096,7 @@ function sfParseMusicXml(xmlString, opts) {
     parts
   };
   sfNormalizeMusicalMarkings(model);
+  sfNormalizeSpuriousBassOctaveClefs(model);
   sfMergeSplitParts(model);
   sfStabilizeKeySignatures(model, hints);
   sfAlignPartSignatures(model);
@@ -1101,8 +1106,10 @@ function sfParseMusicXml(xmlString, opts) {
   sfEnsureTupletNotations(model);
   sfStripOverflowForwards(model);
   sfAutoInferTimeSigChanges(model, hints);
+  sfStripRedundantTimeAttrs(model);
+  sfAutoDropStrayLayerRests(model);
   sfAutoFixOverfullMeasureRests(model);
-  if (hints && hints.pickupMode === 'pickup') sfSetPickupBar(model, true);
+  if (hints && hints.pickupMode === 'pickup') sfApplyPickupFix(model, hints.pickupQ || null);
   else if (hints && hints.pickupMode === 'full') sfSetPickupBar(model, false);
   return model;
 }
@@ -3227,13 +3234,15 @@ function sfSetNoteLyric(model, entryId, text, opts) {
   let changed = true;
   if (existing) {
     if (existing.text === cleanText && existing.syllabic === syllabic &&
-        !!existing.extend === extend && (existing.extendType || null) === (extendType || null)) {
+        !!existing.extend === extend && (existing.extendType || null) === (extendType || null) &&
+        !existing.uncertain) {
       changed = false;
     }
     existing.text = cleanText;
     existing.syllabic = syllabic;
     existing.extend = extend;
     existing.extendType = extendType;
+    existing.uncertain = false;
   } else {
     entry.lyrics.push({
       number: v,
@@ -3253,6 +3262,31 @@ function sfSetNoteLyric(model, entryId, text, opts) {
     }
   }
   return { ok: true, changed, entry, lyric: sfGetNoteLyric(entry, vNum) };
+}
+
+function sfGetLyricPlacement(entry, verse) {
+  if (!entry || entry.kind !== 'note' || entry.isRest || !Array.isArray(entry.lyrics)) return null;
+  const v = String(Math.max(1, Math.trunc(Number(verse) || 1)));
+  const lyr = entry.lyrics.find(l => String(l.number || '1') === v);
+  if (!lyr) return null;
+  return (lyr.rawAttrs && lyr.rawAttrs.placement === 'above') ? 'above' : 'below';
+}
+
+function sfSetLyricPlacement(model, entryId, placement, opts) {
+  const found = sfFindEntry(model, entryId);
+  if (!found || found.entry.kind !== 'note' || found.entry.isRest) {
+    return { ok: false, changed: false, entry: null };
+  }
+  const { entry } = found;
+  const v = String(Math.max(1, Math.trunc(Number(opts && opts.verse) || 1)));
+  if (!Array.isArray(entry.lyrics)) return { ok: false, changed: false, entry: null };
+  const lyr = entry.lyrics.find(l => String(l.number || '1') === v);
+  if (!lyr) return { ok: false, changed: false, entry: null };
+  const next = placement === 'above' ? 'above' : 'below';
+  const cur = (lyr.rawAttrs && lyr.rawAttrs.placement === 'above') ? 'above' : 'below';
+  if (cur === next) return { ok: true, changed: false, entry };
+  lyr.rawAttrs = Object.assign({}, lyr.rawAttrs || {}, { number: v, placement: next });
+  return { ok: true, changed: true, entry };
 }
 
 function sfGetAdjacentLyricNoteId(model, entryId, dir) {
@@ -4385,7 +4419,32 @@ function sfAddDirectionText(model, partIndex, measureIndex, text, opts) {
   return { ok: true, changed: true, entry: dirEntry };
 }
 
-function sfEditDirectionText(model, entryId, newText) {
+function sfGetDirectionPlacement(entry) {
+  if (!entry || entry.kind !== 'other' || entry.tag !== 'direction' || !entry.rawXml) return 'above';
+  try {
+    const el = sfParseXml(entry.rawXml);
+    if (el.attrs && (el.attrs.placement === 'above' || el.attrs.placement === 'below')) {
+      return el.attrs.placement;
+    }
+  } catch {}
+  return entry.markingKind === 'dynamic' ? 'below' : 'above';
+}
+
+function sfSetDirectionPlacement(model, entryId, placement) {
+  const found = sfFindEntry(model, entryId);
+  if (!found || found.entry.kind !== 'other' || found.entry.tag !== 'direction') {
+    return { ok: false, changed: false, entry: null };
+  }
+  const { entry } = found;
+  const next = placement === 'below' ? 'below' : 'above';
+  if (sfGetDirectionPlacement(entry) === next) return { ok: true, changed: false, entry };
+  const el = sfParseXml(entry.rawXml);
+  el.attrs = Object.assign({}, el.attrs || {}, { placement: next });
+  entry.rawXml = sfSerializeXmlNode(el);
+  return { ok: true, changed: true, entry };
+}
+
+function sfEditDirectionText(model, entryId, newText, opts) {
   const found = sfFindEntry(model, entryId);
   if (!found || found.entry.kind !== 'other' || found.entry.tag !== 'direction') {
     return { ok: false, changed: false, entry: null };
@@ -4401,7 +4460,9 @@ function sfEditDirectionText(model, entryId, newText) {
   const cls = sfClassifyDirectionText(clean);
   entry.markingKind = cls.kind;
   entry.markingValue = cls.text;
-  const placement = el.attrs.placement || (cls.kind === 'dynamic' ? 'below' : 'above');
+  const placement = (opts && (opts.placement === 'above' || opts.placement === 'below'))
+    ? opts.placement
+    : (el.attrs.placement || (cls.kind === 'dynamic' ? 'below' : 'above'));
   const staffEl = sfXmlChild(el, 'staff');
   const staff = staffEl ? parseInt(sfXmlText(staffEl).trim(), 10) || 1 : 1;
   entry.rawXml = sfBuildDirectionXml(cls, placement, staff);
@@ -5364,14 +5425,33 @@ function sfPlaceNoteAt(model, opts) {
   if (!durInfo) return { ok: false, changed: false, entry: null };
 
   const targetFound = o.targetEntryId ? sfFindEntry(model, o.targetEntryId) : null;
-  const targetEntry = (targetFound && targetFound.measure === measure) ? targetFound.entry : null;
-  const targetIdx = (targetFound && targetFound.measure === measure) ? targetFound.entryIndex : -1;
+  let targetEntry = (targetFound && targetFound.measure === measure) ? targetFound.entry : null;
+  let targetIdx = (targetFound && targetFound.measure === measure) ? targetFound.entryIndex : -1;
 
   const staff = o.staff || (targetEntry && targetEntry.staff) || 1;
   let voice = o.voice || (targetEntry && targetEntry.voice) || null;
   if (!voice) {
     const firstOnStaff = measure.entries.find(e => (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === staff);
     voice = (firstOnStaff && firstOnStaff.voice) || String(staff);
+  }
+
+  // If no target entry was specified and this voice has a forward gap with no notes/rests yet
+  // (e.g. clicking anywhere in an empty bar that holds a gap), replace that gap instead of
+  // appending after it and pushing the note to the right edge of the bar.
+  if (!targetEntry) {
+    const hasVoiceItem = measure.entries.some(e =>
+      (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === staff && String(e.voice || '1') === String(voice)
+    );
+    if (!hasVoiceItem) {
+      const fwdIdx = measure.entries.findIndex(e =>
+        e.kind === 'forward' && (e.durationDivs || 0) > 0 &&
+        (e.staff || 1) === staff && (!e.voice || String(e.voice) === String(voice))
+      );
+      if (fwdIdx >= 0) {
+        targetIdx = fwdIdx;
+        targetEntry = measure.entries[fwdIdx];
+      }
+    }
   }
 
   const fifths = (measure.key && measure.key.fifths) || 0;
@@ -5537,9 +5617,13 @@ function sfPlaceNoteAt(model, opts) {
       break;
     }
   }
+  let needsBackup = false;
   if (insertAt < 0) {
     const barIdx = measure.entries.findIndex(e => e.tag === 'barline');
     insertAt = barIdx >= 0 ? barIdx : measure.entries.length;
+    needsBackup = measure.entries.slice(0, insertAt).some(e =>
+      ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace) || (e.kind === 'forward' && (e.durationDivs || 0) > 0)
+    );
   }
   const priorAlter = sfPriorActiveAlter(measure, insertAt, staff, step, octave);
   const acc = spoken ? null : (o.accidental !== undefined ? o.accidental : ((alter !== priorAlter) ? sfAlterToAccidental(alter) : null));
@@ -5551,7 +5635,14 @@ function sfPlaceNoteAt(model, opts) {
     type: baseType, dots, midi, soundingMidi: midi !== null ? midi + trSemis : null,
     spoken, notehead: spoken ? 'x' : null
   });
-  measure.entries.splice(insertAt, 0, appended);
+  if (needsBackup) {
+    const backup = sfMakeEntry({
+      kind: 'backup', partIndex: pi, measureIndex: mi, durationDivs: 0, targetDivs: 0
+    });
+    measure.entries.splice(insertAt, 0, backup, appended);
+  } else {
+    measure.entries.splice(insertAt, 0, appended);
+  }
   sfReindexModelParts(model);
   sfRecalcMeasureOnsets(measure);
   return { ok: true, changed: true, entry: appended };
@@ -5766,7 +5857,9 @@ function sfGetMeasureGaps(model, measureIndex) {
       const vm = voiceMeta[`${rf.staff}:${rf.voice}`];
       const completeSet = completeVoicesByStaff[rf.staff];
       const otherComplete = !!(completeSet && [...completeSet].some(v => v !== rf.voice));
-      const isPolyOffset = !e.isGap && onsetQ <= 0.01 && otherComplete && vm && vm.maxEndQ <= expectedQ + 0.01;
+      const isPolyOffset = !e.isGap && otherComplete && vm && vm.maxEndQ <= expectedQ + 0.01;
+      const hasFollowingInVoice = !!(vm && vm.items.some(it => (Number(it.onsetQ) || 0) >= onsetQ + durQ - 0.01));
+      const voiceOverflows = !!(vm && vm.maxEndQ > expectedQ + 0.01);
       gaps.push({
         id: e.id,
         partIndex: pi,
@@ -5784,7 +5877,9 @@ function sfGetMeasureGaps(model, measureIndex) {
         expectedQ,
         isVoiceless: rf.isVoiceless,
         isExplicitGap: !!e.isGap,
-        isPolyOffset
+        isPolyOffset,
+        hasFollowingInVoice,
+        voiceOverflows
       });
     }
   }
@@ -5812,16 +5907,121 @@ function sfFillGapWithRests(model, gapId) {
   return { ok: true, changed: true, entry: rests[0] };
 }
 
-function sfRemoveGap(model, gapId) {
+function sfRemoveGap(model, gapId, opts) {
   const found = sfFindEntry(model, gapId);
   if (!found || found.entry.kind !== 'forward') {
     return { ok: false, changed: false };
+  }
+  const gap = sfGetMeasureGaps(model, found.measureIndex).find(g => g.id === gapId);
+  if (gap && gap.hasFollowingInVoice && !gap.voiceOverflows && !(opts && opts.forceShift)) {
+    return { ok: false, changed: false, needsConfirmShift: true };
   }
   const { measure, entryIndex } = found;
   measure.entries.splice(entryIndex, 1);
   sfReindexModelParts(model);
   sfRecalcMeasureOnsets(measure);
   return { ok: true, changed: true };
+}
+
+function sfSwapMeasureVoices(model, partIndex, measureIndex, staff, v1, v2) {
+  const part = model && model.parts && model.parts[partIndex];
+  const measure = part && part.measures && part.measures[measureIndex];
+  if (!measure || !Array.isArray(measure.entries)) return { ok: false, changed: false };
+  const st = staff || 1;
+  const a = String(v1 || '1');
+  const b = String(v2 || '2');
+  if (a === b) return { ok: true, changed: false };
+  let changed = false;
+  for (const e of measure.entries) {
+    if ((e.kind !== 'note' && e.kind !== 'rest' && e.kind !== 'forward') || (e.staff || 1) !== st) continue;
+    const ev = String(e.voice || '1');
+    if (ev === a) { e.voice = b; changed = true; }
+    else if (ev === b) { e.voice = a; changed = true; }
+  }
+  if (changed) {
+    sfReindexModelParts(model);
+    sfRecalcMeasureOnsets(measure);
+  }
+  return { ok: true, changed };
+}
+
+function sfNormalizeStaffVoices(model, partIndex, measureIndex, staff) {
+  const part = model && model.parts && model.parts[partIndex];
+  const measure = part && part.measures && part.measures[measureIndex];
+  if (!measure || !Array.isArray(measure.entries)) return { ok: false, changed: false };
+  const st = staff || 1;
+  const beats = (measure.time && measure.time.beats) || 4;
+  const bt = (measure.time && measure.time.beatType) || 4;
+  const expectedQ = beats * 4 / bt;
+  const byVoice = new Map();
+  for (const e of measure.entries) {
+    if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || (e.staff || 1) !== st) continue;
+    const vid = String(e.voice || '1');
+    let info = byVoice.get(vid);
+    if (!info) { info = { midis: [], maxEndQ: 0 }; byVoice.set(vid, info); }
+    if (!e.isChord) info.maxEndQ = Math.max(info.maxEndQ, (Number(e.onsetQ) || 0) + (Number(e.durationQ) || 0));
+    if (e.kind === 'note' && !e.isRest && typeof e.midi === 'number' && isFinite(e.midi)) info.midis.push(e.midi);
+  }
+  const voices = [...byVoice.keys()].sort((x, y) => Number(x) - Number(y) || x.localeCompare(y));
+  if (voices.length !== 2) return { ok: true, changed: false };
+  const v1 = voices[0], v2 = voices[1];
+  const i1 = byVoice.get(v1), i2 = byVoice.get(v2);
+  if (!i1.midis.length || !i2.midis.length) return { ok: true, changed: false };
+  if (i1.maxEndQ > expectedQ + 0.01 || i2.maxEndQ > expectedQ + 0.01) return { ok: true, changed: false };
+  const med = arr => { const s = arr.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  if (med(i1.midis) < med(i2.midis)) {
+    return sfSwapMeasureVoices(model, partIndex, measureIndex, st, v1, v2);
+  }
+  return { ok: true, changed: false };
+}
+
+function sfMoveEntryToVoice(model, entryId, targetVoice) {
+  const found = sfFindEntry(model, entryId);
+  if (!found || (found.entry.kind !== 'note' && found.entry.kind !== 'rest')) {
+    return { ok: false, changed: false, entry: null };
+  }
+  const { measure, partIndex, measureIndex, entry, entryIndex } = found;
+  const st = entry.staff || 1;
+  const oldVoice = String(entry.voice || '1');
+  const nextVoice = String(targetVoice || (oldVoice === '1' ? '2' : '1'));
+  if (oldVoice === nextVoice) return { ok: true, changed: false, entry };
+
+  const div = measure.divisions || 1;
+  const group = entry.kind === 'note' ? sfCollectChordGroup(measure, entryIndex) : [entry];
+  const startIdx = measure.entries.indexOf(group[0]);
+  const durDivs = group[0].durationDivs || 0;
+  const onsetDivs = Math.round((Number(group[0].onsetQ) || 0) * div);
+
+  // Replace the moved group in its old voice with a forward gap (or rests) of equal duration so later notes keep their beat.
+  const clones = group.map(g => Object.assign({}, g, { voice: nextVoice }));
+  if (durDivs > 0) {
+    const gap = sfMakeEntry({
+      kind: 'forward', partIndex, measureIndex, staff: st, voice: oldVoice,
+      durationDivs: durDivs, durationQ: durDivs / div
+    });
+    measure.entries.splice(startIdx, group.length, gap);
+  } else {
+    measure.entries.splice(startIdx, group.length);
+  }
+
+  // Insert a backup to the target onset (or append a new stream for targetVoice) and place the moved group at the exact beat.
+  const barIdx = measure.entries.findIndex(e => e.tag === 'barline');
+  const insertAt = barIdx >= 0 ? barIdx : measure.entries.length;
+  const inserted = [];
+  inserted.push(sfMakeEntry({
+    kind: 'backup', partIndex, measureIndex, durationDivs: 0, targetDivs: 0
+  }));
+  if (onsetDivs > 0) {
+    inserted.push(sfMakeEntry({
+      kind: 'forward', partIndex, measureIndex, staff: st, voice: nextVoice,
+      durationDivs: onsetDivs, durationQ: onsetDivs / div
+    }));
+  }
+  inserted.push(...clones);
+  measure.entries.splice(insertAt, 0, ...inserted);
+  sfReindexModelParts(model);
+  sfRecalcMeasureOnsets(measure);
+  return { ok: true, changed: true, entry: clones[0] };
 }
 
 function sfBuildTapMap(model, osmdMeasureList, instruments, svgRoot) {
@@ -6302,6 +6502,118 @@ function sfReconcileMeasureUnmarkedPitches(m, oldFifths, newFifths, partTranspos
   return updated;
 }
 
+function sfNormalizeSpuriousBassOctaveClefs(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  if (!Array.isArray(model.autoRepairs)) model.autoRepairs = [];
+  let fixedCount = 0;
+
+  for (const part of model.parts) {
+    const measures = part.measures || [];
+    const partTr = sfTransposeSemis(part.transpose);
+    const activeSpurious = {};
+    let prevClefs = null;
+
+    for (let mi = 0; mi < measures.length; mi++) {
+      const m = measures[mi];
+      if (!m) continue;
+      const mTr = m.activeTranspose ? sfTransposeSemis(m.activeTranspose) : partTr;
+      let clearedHere = false;
+
+      if (Array.isArray(m.clefs)) {
+        for (const c of m.clefs) {
+          if (!c) continue;
+          const st = c.number || 1;
+          if (c.sign === 'F' && Number(c.octaveChange) === -1) {
+            c.octaveChange = 0;
+            activeSpurious[st] = true;
+            clearedHere = true;
+          } else if (m.hasClefAttr) {
+            activeSpurious[st] = false;
+          }
+        }
+      }
+
+      const entries = m.entries || [];
+      for (const e of entries) {
+        if (!e) continue;
+        if (e.kind === 'other' && e.tag === 'attributes' && e.rawXml && /<clef\b/i.test(e.rawXml)) {
+          let updatedXml = e.rawXml.replace(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi, (blk) => {
+            if (!/<sign>\s*F\s*<\/sign>/i.test(blk) || !/<clef-octave-change>\s*-1\s*<\/clef-octave-change>/i.test(blk)) {
+              const numM = blk.match(/number\s*=\s*["'](\d+)["']/i);
+              const st = numM ? (parseInt(numM[1], 10) || 1) : 1;
+              activeSpurious[st] = false;
+              return blk;
+            }
+            const numM = blk.match(/number\s*=\s*["'](\d+)["']/i);
+            const st = numM ? (parseInt(numM[1], 10) || 1) : 1;
+            activeSpurious[st] = true;
+            clearedHere = true;
+            return blk.replace(/<clef-octave-change>\s*-1\s*<\/clef-octave-change>/i, '');
+          });
+          if (updatedXml !== e.rawXml) e.rawXml = updatedXml;
+          continue;
+        }
+        if (e.kind === 'note' && !e.isRest && !e.spoken && isFinite(e.octave)) {
+          const st = e.staff || 1;
+          if (activeSpurious[st]) {
+            e.octave = Number(e.octave) + 1;
+            const nextMidi = sfPitchToMidi(e.step, e.octave, e.alter || 0);
+            if (nextMidi !== null) {
+              e.midi = nextMidi;
+              e.soundingMidi = nextMidi + mTr;
+            }
+          }
+        }
+      }
+
+      if (mi > 0 && m.hasClefAttr && prevClefs && Array.isArray(m.clefs) && m.clefs.length === prevClefs.length) {
+        const sameAll = m.clefs.every((c) => {
+          const pc = prevClefs.find(p => p && p.number === c.number);
+          return pc && c.sign === pc.sign && c.line === pc.line && (c.octaveChange || 0) === (pc.octaveChange || 0);
+        });
+        if (sameAll) m.hasClefAttr = false;
+      }
+
+      if (clearedHere) {
+        fixedCount++;
+        model.autoRepairs.push({
+          kind: 'bass_octave_clef',
+          measureNumber: m.number || String(mi + 1),
+          partName: part.name || 'Part',
+          detail: 'Changed spurious bass 8vb clef to standard bass clef'
+        });
+      }
+      if (Array.isArray(m.clefs) && m.clefs.length) {
+        prevClefs = m.clefs.map(c => Object.assign({}, c));
+      }
+    }
+  }
+  return fixedCount;
+}
+
+function sfStripRedundantTimeAttrs(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  let stripped = 0;
+  for (const part of model.parts) {
+    const measures = part.measures || [];
+    let prevB = null;
+    let prevBt = null;
+    for (let mi = 0; mi < measures.length; mi++) {
+      const m = measures[mi];
+      if (!m || !m.time) continue;
+      const b = m.time.beats || 4;
+      const bt = m.time.beatType || 4;
+      if (mi > 0 && m.hasTimeAttr && b === prevB && bt === prevBt) {
+        m.hasTimeAttr = false;
+        stripped++;
+      }
+      prevB = b;
+      prevBt = bt;
+    }
+  }
+  return stripped;
+}
+
 function sfStabilizeKeySignatures(model, hints) {
   if (!model || !Array.isArray(model.parts)) return 0;
   if (!Array.isArray(model.autoRepairs)) model.autoRepairs = [];
@@ -6310,6 +6622,10 @@ function sfStabilizeKeySignatures(model, hints) {
 
   const keyMode = hints && hints.keyMode ? hints.keyMode : 'auto';
   if (keyMode === 'changes') return 0;
+  const rawFifths = hints && hints.keyFifths;
+  const hasExplicitKey = rawFifths !== null && rawFifths !== undefined && rawFifths !== '' &&
+    Number.isInteger(Number(rawFifths)) && Number(rawFifths) >= -7 && Number(rawFifths) <= 7;
+  const explicitFifths = hasExplicitKey ? Number(rawFifths) : null;
 
   const byTrans = new Map();
   for (const part of model.parts) {
@@ -6319,7 +6635,7 @@ function sfStabilizeKeySignatures(model, hints) {
   }
 
   let repairedCount = 0;
-  for (const group of byTrans.values()) {
+  for (const [trChrom, group] of byTrans.entries()) {
     let maxMeasures = 0;
     for (const part of group) {
       if (part.measures && part.measures.length > maxMeasures) maxMeasures = part.measures.length;
@@ -6345,11 +6661,21 @@ function sfStabilizeKeySignatures(model, hints) {
       if (barFifths.size >= 2) disagreementMeasures++;
     }
 
-    if (distinctFifths.size < 2 || totalPM === 0) continue;
+    if (!hasExplicitKey && (distinctFifths.size < 2 || totalPM === 0)) continue;
 
     const uniq = Array.from(distinctFifths);
     let targetFifths;
-    if (keyMode === 'single') {
+    if (hasExplicitKey && (byTrans.size === 1 || trChrom === 0)) {
+      targetFifths = explicitFifths;
+    } else if (hasExplicitKey) {
+      // Shift concert fifths to written fifths for transposing parts in a mixed-transposition score.
+      const semiToFifths = { 0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: 6, 5: -1, 10: -2, 3: -3, 8: -4, 1: -5 };
+      const deltaSemis = ((-trChrom) % 12 + 12) % 12;
+      let shifted = explicitFifths + (semiToFifths[deltaSemis] || 0);
+      while (shifted > 7) shifted -= 12;
+      while (shifted < -7) shifted += 12;
+      targetFifths = shifted;
+    } else if (keyMode === 'single') {
       uniq.sort((a, b) => (counts[b] - counts[a]) || (Math.abs(b) - Math.abs(a)));
       targetFifths = uniq[0];
     } else {
@@ -6419,6 +6745,8 @@ function sfStabilizeKeySignatures(model, hints) {
 if (typeof window !== 'undefined') {
   window.sfReconcileMeasureUnmarkedPitches = sfReconcileMeasureUnmarkedPitches;
   window.sfStabilizeKeySignatures = sfStabilizeKeySignatures;
+  window.sfNormalizeSpuriousBassOctaveClefs = sfNormalizeSpuriousBassOctaveClefs;
+  window.sfStripRedundantTimeAttrs = sfStripRedundantTimeAttrs;
 }
 
 function sfAlignPartSignatures(model) {
@@ -6454,8 +6782,10 @@ function sfAlignPartSignatures(model) {
       for (const it of timeItems) {
         if (it.key !== bestTimeKey) {
           const oldKey = it.key;
+          const prevM = mi > 0 && it.part.measures ? it.part.measures[mi - 1] : null;
+          const sameAsPrev = !!(prevM && prevM.time && prevM.time.beats === ref.beats && prevM.time.beatType === ref.beatType);
           it.m.time = { beats: ref.beats, beatType: ref.beatType, symbol: ref.symbol };
-          it.m.hasTimeAttr = true;
+          it.m.hasTimeAttr = mi === 0 || !sameAsPrev;
           model.autoRepairs.push({
             kind: 'time_signature',
             measureNumber: it.m.number,
@@ -6480,7 +6810,9 @@ function sfAlignPartSignatures(model) {
               detail: `Propagated ${ref.beats}/${ref.beatType} from ${ref.part.name}`
             });
           } else {
-            it.m.hasTimeAttr = true;
+            const prevM = it.part.measures ? it.part.measures[mi - 1] : null;
+            const sameAsPrev = !!(prevM && prevM.time && prevM.time.beats === ref.beats && prevM.time.beatType === ref.beatType);
+            if (!sameAsPrev) it.m.hasTimeAttr = true;
           }
         }
       }
@@ -7108,6 +7440,7 @@ function sfSetMeasureTimeSig(model, measureIndex, beats, beatType, opts) {
       sfPropagateTimeSigForward(p, mi, b, bt);
     }
   }
+  sfStripRedundantTimeAttrs(model);
   return true;
 }
 
@@ -7141,6 +7474,7 @@ function sfRemoveMeasureTimeSig(model, measureIndex) {
       }
     }
   }
+  sfStripRedundantTimeAttrs(model);
   return true;
 }
 
@@ -7149,10 +7483,10 @@ function sfBeatTotalToMeter(totalQ, activeBt) {
     { q: 1.5, beats: 3, beatType: 8 },
     { q: 2,   beats: 2, beatType: 4 },
     { q: 3,   beats: activeBt === 8 ? 6 : 3, beatType: activeBt === 8 ? 8 : 4 },
-    { q: 4,   beats: 4, beatType: 4 },
+    { q: 4,   beats: activeBt === 2 ? 2 : 4, beatType: activeBt === 2 ? 2 : 4 },
     { q: 4.5, beats: 9, beatType: 8 },
     { q: 5,   beats: 5, beatType: 4 },
-    { q: 6,   beats: 6, beatType: 4 }
+    { q: 6,   beats: activeBt === 2 ? 3 : 6, beatType: activeBt === 2 ? 2 : 4 }
   ];
   for (const c of candidates) {
     if (Math.abs(totalQ - c.q) <= 0.02) return { beats: c.beats, beatType: c.beatType };
@@ -7223,6 +7557,8 @@ function sfSuggestTimeSigChanges(model) {
     const [bStr, btStr] = bestKey.split('/');
     const beats = Number(bStr), beatType = Number(btStr);
     if (beats === eff.beats && beatType === eff.beatType) continue;
+    // Never suggest an equivalent-length meter (e.g. 4/4 for a complete 2/2 bar, or 3/4 for 6/8)
+    if (Math.abs((beats * 4 / beatType) - activeQ) <= 0.02) continue;
 
     // Determine if thisBarOnly: check if mi+1 matches activeQ
     let thisBarOnly = false;
@@ -7248,6 +7584,47 @@ function sfSuggestTimeSigChanges(model) {
 
 function sfAutoInferTimeSigChanges(model, hints) {
   const meterMode = hints && hints.meterMode ? hints.meterMode : 'auto';
+  const rawTimeSig = hints && hints.timeSig ? String(hints.timeSig).trim() : '';
+  const tsMatch = meterMode !== 'changes' ? rawTimeSig.match(/^(\d{1,2})\/(\d{1,2})$/) : null;
+  if (tsMatch) {
+    const targetB = Math.max(1, Number(tsMatch[1]));
+    const targetBt = Math.max(1, Number(tsMatch[2]));
+    const targetSym = (targetB === 2 && targetBt === 2) ? 'cut' : null;
+    const parts = (model && model.parts) || [];
+    let changedBars = 0;
+    for (const p of parts) {
+      const measures = p.measures || [];
+      for (let mi = 0; mi < measures.length; mi++) {
+        const m = measures[mi];
+        if (!m) continue;
+        const prevB = (m.time && m.time.beats) || 4;
+        const prevBt = (m.time && m.time.beatType) || 4;
+        const prevExpectedQ = prevB * 4 / prevBt;
+        const changed = prevB !== targetB || prevBt !== targetBt;
+        m.time = { beats: targetB, beatType: targetBt, symbol: targetSym };
+        m.hasTimeAttr = (mi === 0);
+        if (changed) {
+          changedBars++;
+          const normalized = sfNormalizeMeasureRestsInMeasure(m, { prevExpectedQ });
+          if (!normalized) {
+            sfSyncMeasureBackups(m);
+            sfRecalcMeasureOnsets(m);
+          }
+        }
+      }
+    }
+    if (changedBars > 0) {
+      model.autoRepairs = model.autoRepairs || [];
+      model.autoRepairs.push({
+        kind: 'time_signature_infer',
+        measureNumber: '1',
+        partName: 'All parts',
+        detail: `Applied pre-scan time signature ${targetB}/${targetBt}`
+      });
+    }
+    return model;
+  }
+
   if (meterMode === 'single') {
     const parts = (model && model.parts) || [];
     if (!parts.length) return model;
@@ -7690,8 +8067,13 @@ function sfNormalizeMeasureRestsInMeasure(m, opts) {
     const meterChangedRest = prevExpectedQ > 0 &&
       Math.abs(durQ - prevExpectedQ) <= 0.01 &&
       Math.abs(expectedQ - prevExpectedQ) > 0.01;
+    // A whole rest hangs under a line and a half rest sits on it, so scans often
+    // read a whole-bar rest as a half (or dotted half). Only the caller knows
+    // another staff fills the bar; a lone quarter rest more likely lost notes.
+    const shortWholeRestGlyph = !!(opts && opts.fillShortWholeRests) && !e.measureRest &&
+      durQ < expectedQ - 0.01 && (e.type === 'half' || e.type === 'whole');
 
-    if (!staleMeasureRest && !overfullLoneRest && !meterChangedRest) continue;
+    if (!staleMeasureRest && !overfullLoneRest && !meterChangedRest && !shortWholeRestGlyph) continue;
 
     const curDiv = m.divisions || 1;
     let scale = 0;
@@ -7732,6 +8114,74 @@ function sfNormalizeMeasureRestsInMeasure(m, opts) {
   return changed;
 }
 
+// True when some staff of this bar, in any part, plays exactly the full bar:
+// proof the bar really is that long (not a pickup) before a short lone rest is
+// stretched to fill it.
+function sfBarHasFullStaff(parts, mi, expectedQ) {
+  for (const part of parts) {
+    const m = part.measures && part.measures[mi];
+    if (!m || !Array.isArray(m.entries)) continue;
+    const totals = {};
+    for (const e of m.entries) {
+      if (e.isGrace || e.isChord) continue;
+      if (e.kind !== 'note' && e.kind !== 'rest' && e.kind !== 'forward') continue;
+      const key = `${e.staff || 1}:${e.voice || '1'}`;
+      totals[key] = (totals[key] || 0) + (e.durationQ || 0);
+    }
+    if (Object.values(totals).some(q => Math.abs(q - expectedQ) <= 0.01)) return true;
+  }
+  return false;
+}
+
+// Scans sometimes add a second layer that holds nothing but one short rest next
+// to a layer of notes that already fills the bar. It plays nothing and shows up
+// as a stray rest above or below the staff, so drop it (and its backup).
+function sfAutoDropStrayLayerRests(model) {
+  if (!model || !Array.isArray(model.parts)) return 0;
+  model.autoRepairs = model.autoRepairs || [];
+  let total = 0;
+  model.parts.forEach((part, pi) => (part.measures || []).forEach((m, mi) => {
+    if (!m || !Array.isArray(m.entries) || m.implicit || String(m.number) === '0') return;
+    const expectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
+    const layers = {};
+    for (const e of m.entries) {
+      if (e.isGrace) continue;
+      if (e.kind !== 'note' && e.kind !== 'rest' && e.kind !== 'forward') continue;
+      const key = `${e.staff || 1}:${e.voice || '1'}`;
+      (layers[key] || (layers[key] = { staff: e.staff || 1, entries: [] })).entries.push(e);
+    }
+    const playedQ = l => l.entries.reduce((q, e) => q + (e.isChord ? 0 : (e.durationQ || 0)), 0);
+    const drop = [];
+    for (const l of Object.values(layers)) {
+      const only = l.entries.length === 1 ? l.entries[0] : null;
+      if (!only || only.kind !== 'rest' || only.measureRest || (only.durationQ || 0) >= expectedQ - 0.01) continue;
+      const fullNotes = Object.values(layers).some(o => o !== l && o.staff === l.staff &&
+        o.entries.some(e => e.kind === 'note') && Math.abs(playedQ(o) - expectedQ) <= 0.01);
+      if (fullNotes) drop.push(only);
+    }
+    if (!drop.length) return;
+    m.entries = m.entries.filter(e => !drop.includes(e));
+    // A backup with no notes after it (before the next backup) now rewinds for nothing.
+    m.entries = m.entries.filter((e, i) => {
+      if (e.kind !== 'backup') return true;
+      for (let j = i + 1; j < m.entries.length && m.entries[j].kind !== 'backup'; j++) {
+        const k = m.entries[j].kind;
+        if (k === 'note' || k === 'rest' || k === 'forward') return true;
+      }
+      return false;
+    });
+    sfRecalcMeasureOnsets(m);
+    total += drop.length;
+    model.autoRepairs.push({
+      kind: 'stray_layer_rest',
+      measureNumber: m.number || String(mi + 1),
+      partName: part.name || ('Part ' + (pi + 1)),
+      detail: 'Removed a stray rest from an empty second layer'
+    });
+  }));
+  return total;
+}
+
 function sfAutoFixOverfullMeasureRests(model) {
   if (!model || !Array.isArray(model.parts)) return 0;
   model.autoRepairs = model.autoRepairs || [];
@@ -7743,7 +8193,10 @@ function sfAutoFixOverfullMeasureRests(model) {
     for (let mi = 0; mi < measures.length; mi++) {
       const m = measures[mi];
       if (!m || m.implicit || String(m.number) === '0') continue;
-      const fixed = sfNormalizeMeasureRestsInMeasure(m);
+      const expectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
+      const fixed = sfNormalizeMeasureRestsInMeasure(m, {
+        fillShortWholeRests: sfBarHasFullStaff(model.parts, mi, expectedQ)
+      });
       if (fixed > 0) {
         totalFixed += fixed;
         model.autoRepairs.push({
@@ -8569,6 +9022,84 @@ function sfSetPickupBar(model, on) {
     });
   }
   return { ok: changed, changed };
+}
+
+// Detect whether bar 1 (measureIndex 0) looks like a pickup whose written
+// content is shorter than the meter (ignoring whole-bar rests and hidden gaps).
+function sfDetectPickupCandidate(model) {
+  if (!model || !Array.isArray(model.parts) || !model.parts.length) return null;
+  const m0 = model.parts[0] && model.parts[0].measures && model.parts[0].measures[0];
+  if (!m0) return null;
+  const beats = (m0.time && m0.time.beats) || 4;
+  const bt = (m0.time && m0.time.beatType) || 4;
+  const expectedQ = (beats * 4) / bt;
+  if (!(expectedQ > 0)) return null;
+
+  const shortVoices = [];
+  let hasAnyGap = false;
+  for (const part of model.parts) {
+    const m = part && part.measures && part.measures[0];
+    if (!m || !Array.isArray(m.entries)) continue;
+    const byVoice = {};
+    for (const e of m.entries) {
+      if (e.kind === 'forward') {
+        if ((e.durationQ || 0) > 0 || (e.durationDivs || 0) > 0) hasAnyGap = true;
+        continue;
+      }
+      if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord) continue;
+      const key = `${e.staff || 1}:${String(e.voice || '1')}`;
+      const bucket = byVoice[key] || (byVoice[key] = { sumQ: 0, count: 0, wholeRest: false });
+      bucket.count++;
+      bucket.sumQ += Number(e.durationQ) || 0;
+      if (e.isRest && (e.measureRest || (e.type === 'whole' && !e.dots))) bucket.wholeRest = true;
+    }
+    for (const k of Object.keys(byVoice)) {
+      const v = byVoice[k];
+      if (!v.count || (v.count === 1 && v.wholeRest)) continue;
+      if (v.sumQ > 0.01 && v.sumQ < expectedQ - 0.01) shortVoices.push(v.sumQ);
+    }
+  }
+  if (!shortVoices.length) return null;
+  const targetQ = Math.min(...shortVoices);
+  const needsAction = !m0.implicit || !!m0.explicitFullBar || hasAnyGap;
+  if (!needsAction) return null;
+
+  const pickupBeats = (targetQ * bt) / 4;
+  const beatStr = typeof sfFmtQCount === 'function' ? sfFmtQCount(pickupBeats) : String(Math.round(pickupBeats * 100) / 100);
+  const label = hasAnyGap
+    ? `Make ${beatStr}-beat pickup (remove hidden gap)`
+    : `Make ${beatStr}-beat pickup`;
+  return {
+    targetQ,
+    beats: pickupBeats,
+    hasGap: hasAnyGap,
+    alreadyImplicit: !!m0.implicit,
+    label
+  };
+}
+
+// Mark bar 1 as a pickup and remove any hidden <forward> gaps stretching it.
+function sfApplyPickupFix(model) {
+  if (!model || !Array.isArray(model.parts)) return { ok: false, changed: false };
+  let changed = false;
+  const markRes = sfSetPickupBar(model, true);
+  if (markRes && markRes.changed) changed = true;
+
+  let removedGaps = 0;
+  for (const part of model.parts) {
+    const m = part && part.measures && part.measures[0];
+    if (!m || !Array.isArray(m.entries)) continue;
+    const beforeLen = m.entries.length;
+    const nextEntries = m.entries.filter(e => e.kind !== 'forward');
+    if (nextEntries.length !== beforeLen) {
+      removedGaps += (beforeLen - nextEntries.length);
+      m.entries = nextEntries;
+      changed = true;
+      sfRecalcMeasureOnsets(m);
+    }
+  }
+  if (removedGaps > 0) sfReindexModelParts(model);
+  return { ok: true, changed, removedGaps };
 }
 
 // ---------- Phantom Overflow <forward> Cleanup ----------
@@ -10615,6 +11146,7 @@ function sfRemoveMeasureClef(model, opts) {
 
 if (typeof window !== 'undefined') {
   window.sfAutoFixOverfullMeasureRests = sfAutoFixOverfullMeasureRests;
+  window.sfAutoDropStrayLayerRests = sfAutoDropStrayLayerRests;
   window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfEnsureTupletNotations = sfEnsureTupletNotations;
@@ -10623,6 +11155,8 @@ if (typeof window !== 'undefined') {
   window.sfSetSpokenEntries = sfSetSpokenEntries;
   window.sfMeasureVoiceSum = sfMeasureVoiceSum;
   window.sfSetPickupBar = sfSetPickupBar;
+  window.sfDetectPickupCandidate = sfDetectPickupCandidate;
+  window.sfApplyPickupFix = sfApplyPickupFix;
   window.sfExtractMeasureBoxes = sfExtractMeasureBoxes;
   window.sfClearAllLyrics = sfClearAllLyrics;
   window.sfInsertMeasure = sfInsertMeasure;
@@ -10665,4 +11199,11 @@ if (typeof window !== 'undefined') {
   window.sfGetMeasureGaps = sfGetMeasureGaps;
   window.sfFillGapWithRests = sfFillGapWithRests;
   window.sfRemoveGap = sfRemoveGap;
+  window.sfGetLyricPlacement = sfGetLyricPlacement;
+  window.sfSetLyricPlacement = sfSetLyricPlacement;
+  window.sfGetDirectionPlacement = sfGetDirectionPlacement;
+  window.sfSetDirectionPlacement = sfSetDirectionPlacement;
+  window.sfSwapMeasureVoices = sfSwapMeasureVoices;
+  window.sfNormalizeStaffVoices = sfNormalizeStaffVoices;
+  window.sfMoveEntryToVoice = sfMoveEntryToVoice;
 }

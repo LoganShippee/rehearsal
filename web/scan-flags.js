@@ -101,6 +101,7 @@ const SF_FLAG_WEIGHTS = {
   lyric_missing_syllable: 0.20,
   lyric_broken_hyphen: 0.25,
   lyric_unknown_word: 0.18,
+  lyric_uncertain_autofill: 0.22,
   voice_crossing: 0.30,
   silent_lower_staff: 0.40,
   cross_part_measure_count: 0.40,
@@ -390,6 +391,27 @@ function sfRuleLyricChecks(part, pi, addFinding, opts) {
   if (!hasV1Lyrics && firstLyricVoice) primaryVoice = firstLyricVoice;
   if (!hasV1Lyrics && !firstLyricVoice) return;
 
+  // Flag any auto-filled lyric syllables the scanner marked as uncertain (any verse/voice).
+  for (let mi = 0; mi < part.measures.length; mi++) {
+    for (const e of (part.measures[mi].entries || [])) {
+      if (e.kind !== 'note' || e.isRest || !Array.isArray(e.lyrics)) continue;
+      for (const lyr of e.lyrics) {
+        if (lyr && lyr.uncertain && lyr.text && lyr.text.trim()) {
+          addFinding(mi, {
+            rule: 'lyric_uncertain_autofill',
+            severity: 'medium',
+            weight: SF_FLAG_WEIGHTS.lyric_uncertain_autofill,
+            partIndex: pi,
+            voice: e.voice || primaryVoice,
+            noteId: e.id,
+            verse: String(lyr.number || '1'),
+            message: `Check auto-filled lyric "${lyr.text.trim()}" — scanner wasn't sure.`
+          });
+        }
+      }
+    }
+  }
+
   // Flatten timeline across voices per (measure, staff, onset) so shared staves
   // where lyrics alternate between voice 1 and voice 2 merge cleanly.
   const seq = [];
@@ -658,7 +680,14 @@ function sfIsKeyboardPart(part, instKey) {
 // run almost always means the scanner dropped that staff (common when the
 // printed system changes shape), not that the left hand stopped for bars.
 // Flag the run so the teacher compares it with the original in Split view.
-function sfRuleSilentLowerStaff(part, pi, instKey, addFinding) {
+// Staves above this part, so flags can say "Staff 3" counting from the top of the system.
+function sfStaffBase(parts, pi) {
+  let n = 0;
+  for (let i = 0; i < pi; i++) n += (parts[i] && parts[i].staves) || 1;
+  return n;
+}
+
+function sfRuleSilentLowerStaff(part, pi, instKey, addFinding, staffBase = 0) {
   if (!sfIsKeyboardPart(part, instKey)) return;
   const measures = part.measures || [];
   if (!measures.length) return;
@@ -684,7 +713,7 @@ function sfRuleSilentLowerStaff(part, pi, instKey, addFinding) {
       partIndex: pi,
       voice: firstNote ? (firstNote.voice || '1') : '1',
       noteId: firstNote ? firstNote.id : null,
-      message: `${part.name || 'Keyboard'} lower staff has no notes in ${label} — the scan may have missed a whole staff. Compare with the original in Split view.`
+      message: `Staff ${staffBase + 2} has no notes in ${label} — the scan may have missed a whole staff. Compare with the original in Split view.`
     });
   };
   for (let mi = firstPresent + 1; mi <= measures.length; mi++) {
@@ -737,8 +766,8 @@ function sfAnalyzeFlags(model, opts) {
 
   function addFinding(mi, finding) {
     const bucket = perMeasure[mi];
-    // Lyrics are editable text and never affect scan confidence or review.
-    if (!bucket || /^(?:cross_part_)?lyric_/.test(finding.rule)) return;
+    // General lyric rules stay out of scan confidence, but explicit uncertain auto-fill marks are surfaced.
+    if (!bucket || (/^(?:cross_part_)?lyric_/.test(finding.rule) && finding.rule !== 'lyric_uncertain_autofill')) return;
     bucket.findings.push(finding);
     if (!finding.advisory && finding.noteId && !bucket.noteIds.includes(finding.noteId)) {
       bucket.noteIds.push(finding.noteId);
@@ -781,7 +810,7 @@ function sfAnalyzeFlags(model, opts) {
       sfRuleVoiceCrossing(part, pi, choirKey, addFinding);
     }
     if (isRuleEnabled('silent_lower_staff')) {
-      sfRuleSilentLowerStaff(part, pi, instKey, addFinding);
+      sfRuleSilentLowerStaff(part, pi, instKey, addFinding, sfStaffBase(parts, pi));
     }
 
     // Precompute pitched non-chord note counts for Rule 4 (rhythm_density_anomaly)
@@ -912,6 +941,33 @@ function sfAnalyzeFlags(model, opts) {
         }
       }
 
+      // Piano music often splits one staff into two layers and leaves the second layer's rests
+      // out. That plays correctly when the layers together leave no silent stretch, so it gets a
+      // gentle "worth a look" note instead of an error.
+      const staffCoveredByLayers = new Set();
+      const staffOverfills = new Set();
+      for (const st of Object.keys(voicesPerStaff).map(Number)) {
+        if (voicesPerStaff[st] < 2 || staffComplete.has(st)) continue;
+        const spans = [];
+        for (const v of Object.values(voices)) {
+          if ((v.staff || 1) !== st) continue;
+          if (v.maxEndQ > expectedQ + 0.01) staffOverfills.add(st);
+          for (const it of v.items) {
+            const on = Number(it.onsetQ) || 0;
+            const d = Number(it.durationQ) || 0;
+            if (d > 0) spans.push([on, on + d]);
+          }
+        }
+        spans.sort((a, b) => a[0] - b[0]);
+        let reach = 0;
+        for (const [a, b] of spans) {
+          if (a > reach + 0.01) break;
+          reach = Math.max(reach, b);
+        }
+        if (reach >= expectedQ - 0.01) staffCoveredByLayers.add(st);
+      }
+      const layerNoteDone = new Set();
+
       for (const vid of Object.keys(voices)) {
         const v = voices[vid];
         if (!v.items.length) continue;
@@ -924,19 +980,42 @@ function sfAnalyzeFlags(model, opts) {
         const hasExplicitGap = v.forwards.some(f => f.isExplicitGap);
         const shortOrGap = (!isPickup || hasExplicitGap) && !staffComplete.has(v.staff || 1) &&
           (v.sumQ < expectedQ - 0.01 || v.maxEndQ < expectedQ - 0.01);
-        if (overfill || shortOrGap) {
+        const vStaff = v.staff || 1;
+        if (!overfill && shortOrGap && staffCoveredByLayers.has(vStaff) && !staffOverfills.has(vStaff)) {
+          if (isRuleEnabled('duration_mismatch') && !layerNoteDone.has(vStaff)) {
+            layerNoteDone.add(vStaff);
+            const layers = Object.entries(voices).filter(([, lv]) => (lv.staff || 1) === vStaff && lv.items.length);
+            const main = layers.reduce((best, cur) => (!best || cur[1].sumQ > best[1].sumQ ? cur : best), null);
+            const side = layers.filter(l => l !== main).reduce((best, cur) => (!best || cur[1].sumQ < best[1].sumQ ? cur : best), null);
+            const sideNote = side ? side[1].items.find(it => !it.isRest) : null;
+            const staffName = (parts.length > 1 || (part.staves || 1) > 1) ? `Staff ${sfStaffBase(parts, pi) + vStaff}` : 'This staff';
+            const how = sideNote && main
+              ? ` To join them, click the note on beat ${sfFormatBeats((Number(sideNote.onsetQ) || 0) * bt / 4 + 1)} and choose Move \u2192 V${main[0]} in the editor.`
+              : '';
+            addFinding(mi, {
+              rule: 'duration_mismatch',
+              severity: 'low',
+              advisory: true,
+              weight: 0,
+              partIndex: pi,
+              staff: vStaff,
+              voice: side ? side[0] : vid,
+              noteId: sideNote ? sideNote.id : null,
+              hiddenCause: 'split_layers',
+              message: `${staffName} is split into two layers. It plays correctly, but the notes may look disconnected.${how}`
+            });
+          }
+        } else if (overfill || shortOrGap) {
           if (isRuleEnabled('duration_mismatch')) {
             const actualQ = overfill ? v.maxEndQ : v.sumQ;
             const actualBeats = actualQ * bt / 4;
             const lastItem = v.items[v.items.length - 1];
+            // Count staves top to bottom ("Staff 3") rather than using part names like
+            // "Voice" or "Piano", which teachers found hard to match to the page.
             const showPart = parts.length > 1 || (part.staves || 1) > 1;
-            const staffLbl = showPart
-              ? ((part.staves || 1) > 1 && typeof sfStaffDisplayLabel === 'function'
-                  ? `${part.name || 'Part ' + (pi + 1)} (${sfStaffDisplayLabel(part, v.staff)})`
-                  : (part.name || 'Part ' + (pi + 1)))
-              : '';
+            const staffLbl = showPart ? `Staff ${sfStaffBase(parts, pi) + (v.staff || 1)}` : '';
             const showVoice = (voicesPerStaff[v.staff] || 0) > 1 || v.forwards.length > 0 || v.durGlitches.length > 0;
-            const scope = [staffLbl, showVoice ? `Voice ${vid}` : ''].filter(Boolean).join(', ');
+            const scope = [staffLbl, showVoice ? `voice ${vid}` : ''].filter(Boolean).join(', ');
             let message;
             let hiddenCause = null;
             let noteId = lastItem ? lastItem.id : null;
@@ -947,17 +1026,17 @@ function sfAnalyzeFlags(model, opts) {
               const gAt = sfFormatBeats(g.onsetQ * bt / 4 + 1);
               const gWord = v.forwards.length > 1 ? `${v.forwards.length} hidden gaps (first: ${gBeats}-beat at beat ${gAt})` : `a hidden ${gBeats}-beat gap at beat ${gAt}`;
               message = overfill
-                ? `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats} (includes ${gWord}).`
-                : `${scope ? scope + ' ' : `Measure ${m.number} `}has ${gWord} (${sfFormatBeats(actualBeats)} of ${beats} beats filled).`;
+                ? `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats} (includes ${gWord}).`
+                : `${scope ? scope + ' ' : `Bar ${m.number} `}has ${gWord} (${sfFormatBeats(actualBeats)} of ${beats} beats filled).`;
             } else if (v.durGlitches.length > 0) {
               hiddenCause = 'duration_glitch';
               const gl = v.durGlitches[0];
               const glAt = sfFormatBeats(gl.onsetQ * bt / 4 + 1);
               const glBeats = sfFormatBeats(gl.durQ * bt / 4);
               noteId = gl.id;
-              message = `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats} — ${gl.kind} at beat ${glAt} looks like a ${gl.type} but counts as ${glBeats} beat${glBeats === '1' ? '' : 's'}.`;
+              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats} — ${gl.kind} at beat ${glAt} looks like a ${gl.type} but counts as ${glBeats} beat${glBeats === '1' ? '' : 's'}.`;
             } else {
-              message = `${scope ? scope + ' ' : `Measure ${m.number} `}adds up to ${sfFormatBeats(actualBeats)} beats instead of ${beats}.`;
+              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats}.`;
             }
             addFinding(mi, {
               rule: 'duration_mismatch',
@@ -1052,16 +1131,19 @@ function sfAnalyzeFlags(model, opts) {
 
           if ((tooDense || tooSparse) && isRuleEnabled('rhythm_density_anomaly')) {
             const firstNote = curMeta.pitched[0] || null;
+            // Optional check only: a fast run or melisma looks exactly like this, and
+            // real misreads here almost always break the beat count too (caught above).
             addFinding(mi, {
               rule: 'rhythm_density_anomaly',
-              severity: 'medium',
-              weight: SF_FLAG_WEIGHTS.rhythm_density_anomaly,
+              severity: 'low',
+              advisory: true,
+              weight: 0,
               partIndex: pi,
               voice: (firstNote && firstNote.voice) || '1',
               noteId: firstNote ? firstNote.id : null,
               message: tooDense
-                ? `Measure ${m.number} has ${curMeta.count} notes (much denser than nearby measures).`
-                : `Measure ${m.number} has only ${curMeta.count} note(s) compared to dense nearby measures.`
+                ? `Bar ${m.number} has many more notes than the bars around it. Fine if it's a fast passage.`
+                : `Bar ${m.number} has far fewer notes than the bars around it. Check that no notes are missing.`
             });
           }
         }
@@ -1112,6 +1194,30 @@ function sfAnalyzeFlags(model, opts) {
     const runReport = sfCompareOcrRuns([model].concat(options.alternateModels), options);
     for (const f of (runReport && runReport.findings) || []) {
       addFinding(f.measureIndex, f);
+    }
+  }
+
+  // Flag any auto-filled lyric syllables the scanner marked as uncertain.
+  for (let pi = 0; pi < parts.length; pi++) {
+    const pMeasures = (parts[pi] && parts[pi].measures) || [];
+    for (let mi = 0; mi < pMeasures.length; mi++) {
+      for (const e of (pMeasures[mi].entries || [])) {
+        if (e.kind !== 'note' || e.isRest || !Array.isArray(e.lyrics)) continue;
+        for (const lyr of e.lyrics) {
+          if (lyr && lyr.uncertain && lyr.text && lyr.text.trim()) {
+            addFinding(mi, {
+              rule: 'lyric_uncertain_autofill',
+              severity: 'medium',
+              weight: SF_FLAG_WEIGHTS.lyric_uncertain_autofill,
+              partIndex: pi,
+              voice: e.voice || '1',
+              noteId: e.id,
+              verse: String(lyr.number || '1'),
+              message: `Check auto-filled lyric "${lyr.text.trim()}" — scanner wasn't sure.`
+            });
+          }
+        }
+      }
     }
   }
 

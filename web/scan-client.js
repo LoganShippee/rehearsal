@@ -9,6 +9,7 @@
   const BASE_STORAGE_KEY = 'rehearsal-omr-api';
   const CACHE_STORAGE_KEY = 'rehearsal-scan-cache-v1';
   const MAX_CACHE_ENTRIES = 20;
+  let lastHealth = null;
 
   function cleanBase(raw) {
     if (!raw || typeof raw !== 'string') return '';
@@ -256,7 +257,9 @@
         error: r.data?.error || r.error || 'Scan server is not running.'
       };
     }
-    return Object.assign({ ok: true, base }, r.data);
+    const res = Object.assign({ ok: true, base }, r.data);
+    lastHealth = res;
+    return res;
   }
 
   async function checkRemoteCache(uploadHash) {
@@ -271,16 +274,31 @@
   }
 
   async function apiRequest(path, opts = {}, errMsg, errCode) {
+    const base = getBaseUrl();
     const auth = getMemberAuth();
     const headers = Object.assign({}, opts.headers);
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json';
     if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
-    const r = await fetchJson(getBaseUrl() + path, {
+    const body = opts.json !== undefined ? JSON.stringify(opts.json) : opts.body;
+    let r = await fetchJson(base + path, {
       method: opts.method || 'GET',
       headers,
-      body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body,
+      body,
       signal: opts.signal
     }, opts.timeoutMs || 15000);
+    // In local optional-auth mode (e.g. Mac app signed in to staging or offline),
+    // a token the local OMR server cannot verify against prod should fall back to local.
+    if (!r.ok && r.status === 401 && headers.Authorization && (!lastHealth || (lastHealth.base === base && lastHealth.authMode !== 'required'))) {
+      const retryHeaders = Object.assign({}, headers);
+      delete retryHeaders.Authorization;
+      const r2 = await fetchJson(base + path, {
+        method: opts.method || 'GET',
+        headers: retryHeaders,
+        body,
+        signal: opts.signal
+      }, opts.timeoutMs || 15000);
+      if (r2.ok || r2.status !== 401) r = r2;
+    }
     if (!r.ok) {
       const fallbackCode = typeof errCode === 'function' ? errCode(r) : errCode;
       return {
@@ -325,6 +343,7 @@
     if (opts.skipCache) fd.append('skipCache', '1');
     return apiRequest('/api/scan/jobs', {
       method: 'POST',
+      headers: opts.invite ? { 'X-Scan-Invite': opts.invite } : {},
       body: fd,
       signal: opts.signal,
       timeoutMs: 30000
@@ -413,6 +432,13 @@
   function originalUrl(jobId) {
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/original';
   }
+  function fetchOriginal(jobId) {
+    const { token } = getMemberAuth();
+    return fetch(originalUrl(jobId), {
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+      cache: 'no-store'
+    });
+  }
   function rawUrl(jobId) {
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/raw';
   }
@@ -474,6 +500,7 @@
     verifyMeasures,
     matchLyrics,
     originalUrl,
+    fetchOriginal,
     rawUrl,
     correctedMxlUrl,
     partialPageXmlUrl,

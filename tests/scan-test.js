@@ -76,6 +76,8 @@ const requiredGlobals = [
   'sfCopyStaves', 'sfPasteStaves',
   'sfGetNextEntryAfterDelete',
   'sfGetMeasureGaps', 'sfFillGapWithRests', 'sfRemoveGap',
+  'sfGetLyricPlacement', 'sfSetLyricPlacement', 'sfGetDirectionPlacement', 'sfSetDirectionPlacement',
+  'sfSwapMeasureVoices', 'sfNormalizeStaffVoices', 'sfMoveEntryToVoice',
   'sfStaffStepToPitch', 'sfPlaceNoteAt', 'sfStackChordNote',
   'sfCleanOcrLyrics', 'sfAlignPartSignatures', 'sfSuggestRhythmFixes', 'sfApplyRhythmFix',
   'sfFilterScoreByMode', 'sfGetHeaderTexts', 'sfRemoveHeaderText', 'sfClearHeaderCredits',
@@ -456,8 +458,8 @@ check('detect unknown -> auto', sfDetectInstrument('Voice Part') === 'auto');
   const sixteen16ths = Array(16).fill('<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type></note>').join('');
   const posDenseXml = makeXml([twoHalfs, twoHalfs, sixteen16ths, twoHalfs, twoHalfs]);
   const rDense = sfAnalyzeFlags(sfParseMusicXml(posDenseXml), { instrument: 'trumpet' });
-  check('Rule 4 POS (dense): 16-note spike surrounded by 2-note bars flagged',
-    rDense.measures[2].findings.some(f => f.rule === 'rhythm_density_anomaly'));
+  check('Rule 4 POS (dense): 16-note spike surrounded by 2-note bars noted as an optional check only',
+    rDense.measures[2].findings.some(f => f.rule === 'rhythm_density_anomaly' && f.advisory === true && f.weight === 0));
 
   const fourQuarters = Array(4).fill('<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>').join('');
   const eight8ths = Array(8).fill('<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type></note>').join('');
@@ -3022,6 +3024,38 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     !allFindings(presentRes).some(f => f.rule === 'silent_lower_staff'));
 }
 
+// 25c2. Piano staff split into two layers with the second layer's rests left out
+// (like "Begin" bar 5): plays correctly, so it is a gentle note, not an orange error.
+{
+  const n = (step, oct, dur, type, voice, dots = 0) =>
+    `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>${dur}</duration><voice>${voice}</voice><type>${type}</type>${dots ? '<dot/>' : ''}<staff>2</staff></note>`;
+  const buildXml = covered => {
+    const treble = '<note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>';
+    // Layer 1: three beamed eighths and two quarters (3.5 beats from beat 1).
+    const layer1 = n('B', 2, 2, 'eighth', 5) + n('E', 3, 2, 'eighth', 5) + n('B', 2, 2, 'eighth', 5) +
+      n('E', 3, 4, 'quarter', 5) + (covered ? n('E', 3, 4, 'quarter', 5) : '');
+    const l1Len = covered ? 14 : 10;
+    // Layer 2: low eighth on beat 1, rests left out, dotted-eighth + sixteenth on beat 4.
+    const layer2 = n('E', 2, 2, 'eighth', 6) + '<forward><duration>10</duration><voice>6</voice><staff>2</staff></forward>' +
+      n('E', 2, 3, 'eighth', 6, 1) + n('B', 2, 1, '16th', 6);
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>-3</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+${treble}<backup><duration>16</duration></backup>${n('E', 2, 16, 'whole', 5)}</measure><measure number="2">${treble}<backup><duration>16</duration></backup>${layer1}<backup><duration>${l1Len}</duration></backup>${layer2}</measure></part></score-partwise>`;
+  };
+  const durFindings = xml => (sfAnalyzeFlags(sfParseMusicXml(xml)).measures[1]?.findings || [])
+    .filter(f => f.rule === 'duration_mismatch');
+
+  const split = durFindings(buildXml(true));
+  check('split piano layers that cover the bar give one gentle note, not an error',
+    split.length === 1 && split[0].advisory === true && split[0].hiddenCause === 'split_layers' &&
+    /Staff 2 is split into two layers/.test(split[0].message) && /beat 1 and choose Move \u2192 V5/.test(split[0].message));
+
+  const gappy = durFindings(buildXml(false));
+  check('split layers that leave a silent stretch stay a real error',
+    gappy.length >= 1 && gappy.some(f => !f.advisory));
+}
+
 // =========================================================================
 // 25d. Regression fixes: backup scaling, forward-cleanup scope/closeness,
 //      page-2 quick-check bounds, sequential replay, async guards
@@ -4991,6 +5025,45 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     mmR1.measureRest === true && approx(mmR1.durationQ, 2.0) && mmR1.dots === 0 &&
     mmR2.measureRest === true && approx(mmR2.durationQ, 2.0) && mmR2.dots === 0 &&
     mmFlags.measures.every(m => !m.findings.some(f => f.rule === 'duration_mismatch')));
+
+  // Whole-bar rest misread as a half / dotted half: filled only when another
+  // staff proves the bar's length; a lone quarter rest still stays flagged.
+  const wbXml = (restA, restB, layerRest) => `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Voice 1</part-name></score-part><score-part id="P2"><part-name>Voice 2</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note></measure>
+    <measure number="2">${restA}</measure>
+  </part>
+  <part id="P2">
+    <measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note></measure>
+    <measure number="2"><note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>${layerRest || ''}</measure>
+  </part>
+</score-partwise>`;
+  const halfRest = '<note><rest/><duration>8</duration><voice>1</voice><type>half</type></note>';
+  const dotHalfRest = '<note><rest/><duration>12</duration><voice>1</voice><type>half</type><dot/></note>';
+  const qRest = '<note><rest/><duration>4</duration><voice>1</voice><type>quarter</type></note>';
+  const strayRest = '<backup><duration>16</duration></backup><note><rest/><duration>8</duration><voice>2</voice><type>half</type></note>';
+  const restOf = (mdl, pi) => mdl.parts[pi].measures[1].entries.filter(e => e.kind === 'rest');
+  const wbHalf = sfParseMusicXml(wbXml(halfRest));
+  const wbDot = sfParseMusicXml(wbXml(dotHalfRest));
+  const wbQ = sfParseMusicXml(wbXml(qRest));
+  check('Lone half rest beside a full staff becomes a whole-bar rest',
+    restOf(wbHalf, 0)[0].measureRest === true && approx(restOf(wbHalf, 0)[0].durationQ, 4) &&
+    !sfAnalyzeFlags(wbHalf).measures[1].findings.some(f => f.rule === 'duration_mismatch'));
+  check('Lone dotted-half rest beside a full staff becomes a whole-bar rest',
+    restOf(wbDot, 0)[0].measureRest === true && approx(restOf(wbDot, 0)[0].durationQ, 4) && restOf(wbDot, 0)[0].dots === 0);
+  check('Lone quarter rest is left alone and flagged (notes were more likely missed)',
+    restOf(wbQ, 0)[0].measureRest === false && approx(restOf(wbQ, 0)[0].durationQ, 1) &&
+    sfAnalyzeFlags(wbQ).measures[1].findings.some(f => f.rule === 'duration_mismatch'));
+
+  const wbStray = sfParseMusicXml(wbXml(halfRest, null, strayRest));
+  const strayM = wbStray.parts[1].measures[1];
+  check('Stray rest alone in a second layer beside full notes is removed with its backup',
+    restOf(wbStray, 1).length === 0 && !strayM.entries.some(e => e.kind === 'backup') &&
+    wbStray.autoRepairs.some(r => r.kind === 'stray_layer_rest' && String(r.measureNumber) === '2'));
 }
 
 {
@@ -5540,6 +5613,74 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     polyLeadGaps.length === 1 && polyLeadGaps[0].isPolyOffset &&
     !sfAnalyzeFlags(polyLeadModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
 
+  // Mid-bar secondary-voice <forward> also stays unflagged and marked isPolyOffset
+  const polyMidModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>' +
+    '<backup><duration>16</duration></backup>' +
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type><staff>1</staff></note>' +
+    '<forward><duration>4</duration><voice>2</voice><staff>1</staff></forward>' +
+    '<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>'
+  ], { partName: 'Piano' }));
+  const polyMidGaps = sfGetMeasureGaps(polyMidModel, 0);
+  check('mid-bar polyphonic <forward> stays marked isPolyOffset with hasFollowingInVoice',
+    polyMidGaps.length === 1 && polyMidGaps[0].isPolyOffset && polyMidGaps[0].hasFollowingInVoice &&
+    !sfAnalyzeFlags(polyMidModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
+
+  // Removing a gap that has following notes in a non-overflowing voice requires forceShift
+  const guardModel = sfCloneModel(polyMidModel);
+  const guardRes = sfRemoveGap(guardModel, polyMidGaps[0].id);
+  check('sfRemoveGap refuses to shift later notes without forceShift',
+    !guardRes.ok && guardRes.needsConfirmShift && sfGetMeasureGaps(guardModel, 0).length === 1);
+  const forceRes = sfRemoveGap(guardModel, polyMidGaps[0].id, { forceShift: true });
+  check('sfRemoveGap with forceShift removes the gap when confirmed',
+    forceRes.ok && sfGetMeasureGaps(guardModel, 0).length === 0);
+
+  // Placing a note into an empty staff 1 when staff 2 already has notes inserts a <backup> so onsetQ = 0 (beat 1)
+  const twoStaffModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><voice>5</voice><type>whole</type><staff>2</staff></note>'
+  ], { partName: 'Piano', staves: 2 }));
+  const placedStaff1 = sfPlaceNoteAt(twoStaffModel, {
+    partIndex: 0, measureIndex: 0, staff: 1, voice: '1',
+    step: 'G', octave: 4, alter: 0, type: 'half', dots: 0
+  });
+  check('sfPlaceNoteAt into empty staff 1 after staff 2 places note at beat 1 (onsetQ === 0)',
+    placedStaff1.ok && placedStaff1.entry && placedStaff1.entry.onsetQ === 0);
+
+  // Above / below placement for lyrics and direction text
+  const placeModel = sfParseMusicXml(makeXml([
+    '<direction placement="above"><direction-type><words>a tempo</words></direction-type><staff>1</staff></direction>' +
+    '<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><lyric number="1"><syllabic>single</syllabic><text>Loo</text></lyric></note>'
+  ]));
+  const dirE = placeModel.parts[0].measures[0].entries.find(e => e.tag === 'direction');
+  const noteE = placeModel.parts[0].measures[0].entries.find(e => e.kind === 'note');
+  check('sfGetDirectionPlacement reads above and sfSetDirectionPlacement flips to below',
+    sfGetDirectionPlacement(dirE) === 'above' &&
+    sfSetDirectionPlacement(placeModel, dirE.id, 'below').changed &&
+    sfGetDirectionPlacement(dirE) === 'below');
+  check('sfGetLyricPlacement defaults to below and sfSetLyricPlacement flips to above',
+    sfGetLyricPlacement(noteE, 1) === 'below' &&
+    sfSetLyricPlacement(placeModel, noteE.id, 'above', { verse: 1 }).changed &&
+    sfGetLyricPlacement(noteE, 1) === 'above');
+
+  // Voice normalization (higher pitch -> V1, lower pitch -> V2), swap, and move preserving onsetQ
+  const swappedVoicesModel = sfParseMusicXml(makeXml([
+    '<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>' +
+    '<note><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>' +
+    '<backup><duration>16</duration></backup>' +
+    '<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>' +
+    '<note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>'
+  ]));
+  const normRes = sfNormalizeStaffVoices(swappedVoicesModel, 0, 0, 1);
+  const v1Notes = swappedVoicesModel.parts[0].measures[0].entries.filter(e => e.kind === 'note' && e.voice === '1');
+  const v2Notes = swappedVoicesModel.parts[0].measures[0].entries.filter(e => e.kind === 'note' && e.voice === '2');
+  check('sfNormalizeStaffVoices puts higher-pitched line in Voice 1 and lower in Voice 2',
+    normRes.changed && v1Notes[0].step === 'G' && v2Notes[0].step === 'C');
+
+  const moveTarget = v1Notes[1]; // A4 at onsetQ = 2
+  const moveRes = sfMoveEntryToVoice(swappedVoicesModel, moveTarget.id, '2');
+  check('sfMoveEntryToVoice moves note to target voice and preserves beat position (onsetQ === 2)',
+    moveRes.ok && moveRes.changed && moveRes.entry.voice === '2' && approx(moveRes.entry.onsetQ, 2));
+
   // Fill gap with rest, Remove gap, and Place note in gap (entry vs repair)
   const fillModel = sfCloneModel(gapModel);
   const fillRes = sfFillGapWithRests(fillModel, gaps[0].id);
@@ -5548,7 +5689,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     !sfAnalyzeFlags(fillModel).measures[0].findings.some(f => f.rule === 'duration_mismatch'));
 
   const remModel = sfCloneModel(gapModel);
-  const remRes = sfRemoveGap(remModel, gaps[0].id);
+  const remRes = sfRemoveGap(remModel, gaps[0].id, { forceShift: true });
   check('sfRemoveGap deletes the <forward> entry',
     remRes.ok && sfGetMeasureGaps(remModel, 0).length === 0);
 
@@ -5675,6 +5816,192 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'tuplet', autoAccepted: true }, cleanM) === true);
   check('sfCanLiveDecisionConfirmMeasure allows explicit one-by-one duration_mismatch confirm',
     sfCanLiveDecisionConfirmMeasure({ verdict: 'confirmed', rule: 'duration_mismatch', autoAccepted: false }, durFlagM) === true);
+}
+
+// Pickup length hint + bar-1 pickup candidate detector & fix
+{
+  const hPickup = sfNormalizeScanHints({ pickupMode: 'pickup', pickupQ: 0.5 });
+  check('sfNormalizeScanHints keeps pickupQ when pickupMode is pickup',
+    hPickup.pickupMode === 'pickup' && hPickup.pickupQ === 0.5 && sfHasCustomHints(hPickup) === true);
+  const hFull = sfNormalizeScanHints({ pickupMode: 'full', pickupQ: 0.5 });
+  check('sfNormalizeScanHints clears pickupQ when pickupMode is not pickup',
+    hFull.pickupMode === 'full' && hFull.pickupQ === null);
+  const hBadQ = sfNormalizeScanHints({ pickupMode: 'pickup', pickupQ: 7 });
+  check('sfNormalizeScanHints ignores unsupported pickupQ values',
+    hBadQ.pickupMode === 'pickup' && hBadQ.pickupQ === null);
+
+  const pickupXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Vocal</part-name></score-part><score-part id="P2"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><rest measure="yes"/><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <forward><duration>7</duration></forward>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const pickupModel = sfParseMusicXml(pickupXml);
+  const cand = sfDetectPickupCandidate(pickupModel);
+  check('sfDetectPickupCandidate finds 0.5-beat pickup ignoring whole-bar rest and hidden gap',
+    cand !== null && approx(cand.targetQ, 0.5) && cand.hasGap === true && cand.label.includes('remove hidden gap'));
+
+  const applied = sfApplyPickupFix(pickupModel);
+  check('sfApplyPickupFix marks bar 1 implicit="yes" number="0" and removes hidden gap',
+    applied.ok && applied.changed && applied.removedGaps === 1 &&
+    pickupModel.parts[0].measures[0].implicit === true &&
+    pickupModel.parts[0].measures[0].number === '0' &&
+    pickupModel.parts[0].measures[1].number === '1' &&
+    pickupModel.parts[1].measures[0].entries.every(e => e.kind !== 'forward'));
+  check('sfDetectPickupCandidate returns null once bar 1 is a clean pickup',
+    sfDetectPickupCandidate(pickupModel) === null);
+
+  // Uncertain auto-filled lyrics trigger lyric_uncertain_autofill flag, omit data-uncertain on export, and clear on edit
+  const uncXml = makeXml([
+    '<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type>' +
+    '<lyric number="1"><syllabic>single</syllabic><text>Sing</text></lyric></note>' +
+    '<note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type>' +
+    '<lyric number="1" data-uncertain="1"><syllabic>single</syllabic><text>on</text></lyric></note>'
+  ]);
+  const uncModel = sfParseMusicXml(uncXml);
+  const uncNotes = uncModel.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  check('sfParseLyricElement parses data-uncertain="1" onto lyric.uncertain',
+    uncNotes[0].lyrics[0].uncertain === false && uncNotes[1].lyrics[0].uncertain === true);
+  check('sfExportMusicXml strips data-uncertain attribute from saved MusicXML',
+    !sfExportMusicXml(uncModel).includes('data-uncertain'));
+  const uncReport = sfAnalyzeFlags(uncModel, { instrument: 'choir' });
+  const uncFindings = (uncReport.measures[0].findings || []).filter(f => f.rule === 'lyric_uncertain_autofill');
+  check('sfAnalyzeFlags flags uncertain auto-filled lyric with noteId',
+    uncFindings.length === 1 && uncFindings[0].noteId === uncNotes[1].id);
+  const confirmRes = sfSetNoteLyric(uncModel, uncNotes[1].id, 'on', { verse: 1 });
+  check('sfSetNoteLyric clears lyric.uncertain even when confirming same text',
+    confirmRes.ok && confirmRes.changed && uncNotes[1].lyrics[0].uncertain === false);
+  const afterReport = sfAnalyzeFlags(uncModel, { instrument: 'choir' });
+  check('lyric_uncertain_autofill flag clears after editing/confirming lyric',
+    (afterReport.measures[0].findings || []).filter(f => f.rule === 'lyric_uncertain_autofill').length === 0);
+}
+
+// ============================================================
+// Pre-scan key/time signature hints, redundant time attrs, and bass 8vb clef cleanup
+// ============================================================
+{
+  const h1 = sfNormalizeScanHints({ keyFifths: -2, timeSig: '2/2' });
+  check('sfNormalizeScanHints promotes keyFifths/timeSig to single mode',
+    h1.keyMode === 'single' && h1.keyFifths === -2 && h1.meterMode === 'single' && h1.timeSig === '2/2');
+  const h2 = sfNormalizeScanHints({ keyMode: 'changes', keyFifths: -2, meterMode: 'changes', timeSig: '2/2' });
+  check('sfNormalizeScanHints clears keyFifths/timeSig when mode is changes',
+    h2.keyFifths === null && h2.timeSig === null);
+
+  const cutTimeXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>2</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <attributes><time><beats>2</beats><beat-type>2</beat-type></time></attributes>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>-2</fifths></key><time><beats>2</beats><beat-type>2</beat-type></time><clef><sign>F</sign><line>4</line><clef-octave-change>-1</clef-octave-change></clef></attributes>
+      <note><pitch><step>B</step><alter>-1</alter><octave>1</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>2</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <attributes><time><beats>2</beats><beat-type>2</beat-type></time></attributes>
+      <note><pitch><step>D</step><octave>2</octave></pitch><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+  const cutModel = sfParseMusicXml(cutTimeXml, { hints: { keyFifths: -2, timeSig: '2/2' } });
+  const p1m = cutModel.parts[0].measures;
+  const p2m = cutModel.parts[1].measures;
+  check('Pre-scan timeSig 2/2 locks all measures to 2/2 without repeating hasTimeAttr after m. 1',
+    p1m.every((m, idx) => m.time.beats === 2 && m.time.beatType === 2 && m.hasTimeAttr === (idx === 0)) &&
+    p2m.every((m, idx) => m.time.beats === 2 && m.time.beatType === 2 && m.hasTimeAttr === (idx === 0)));
+  check('Pre-scan keyFifths -2 locks all parts to -2 and reconciles unmarked B -> Bb',
+    p1m.every(m => m.key.fifths === -2) &&
+    p1m[0].entries.find(e => e.step === 'B').alter === -1);
+  check('Spurious bass clef 8vb is normalized to standard bass clef and notes shift up 1 octave with accurate MIDI',
+    p2m[0].clefs[0].sign === 'F' &&
+    p2m[0].clefs[0].octaveChange === 0 &&
+    p2m[0].entries.find(e => e.step === 'B').octave === 2 &&
+    p2m[0].entries.find(e => e.step === 'B').midi === 46 &&
+    p2m[0].entries.find(e => e.step === 'B').soundingMidi === 46 &&
+    p2m[1].entries.find(e => e.step === 'C').octave === 3 &&
+    p2m[1].entries.find(e => e.step === 'C').midi === 48 &&
+    p2m[2].entries.find(e => e.step === 'D').octave === 3 &&
+    p2m[2].entries.find(e => e.step === 'D').midi === 50);
+
+  // Mid-piece spurious bass 8vb clef on grand staff followed by redundant standard bass clef, then a real treble clef change
+  const grandBass8vbXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>-2</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+      <backup><duration>4</duration></backup>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <attributes><clef number="2"><sign>F</sign><line>4</line><clef-octave-change>-1</clef-octave-change></clef></attributes>
+      <note><pitch><step>E</step><alter>-1</alter><octave>2</octave></pitch><duration>4</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="3">
+      <attributes><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>4</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+    <measure number="4">
+      <attributes><clef number="2"><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>5</voice><type>whole</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const gbModel = sfParseMusicXml(grandBass8vbXml);
+  const gbm = gbModel.parts[0].measures;
+  const ebNote = gbm[1].entries.find(e => e.kind === 'note' && e.staff === 2);
+  check('Grand-staff spurious bass 8vb fixes MIDI (Eb2->Eb3=51), strips redundant follow-up bass clef, and keeps real clef change',
+    ebNote.octave === 3 &&
+    ebNote.midi === 51 &&
+    ebNote.soundingMidi === 51 &&
+    gbm[1].hasClefAttr === false &&
+    gbm[2].hasClefAttr === false &&
+    gbm[3].hasClefAttr === true &&
+    gbm[3].clefs.find(c => c.number === 2).sign === 'G');
+  const cutFlags = sfAnalyzeFlags(cutModel, {});
+  check('No cross_part_signature_mismatch flags remain after pre-scan key/time lock',
+    cutFlags.measures.every(m => !(m.findings || []).some(f => f.rule === 'cross_part_signature_mismatch')));
+  check('sfSuggestTimeSigChanges never suggests 4/4 for complete 2/2 bars',
+    sfSuggestTimeSigChanges(cutModel).length === 0);
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

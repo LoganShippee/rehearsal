@@ -7,14 +7,19 @@ const SF_VALID_SETUPS = ['auto', 'choir-piano', 'choir-acappella', 'single-part'
 const SF_VALID_KEY_MODES = ['auto', 'single', 'changes'];
 const SF_VALID_METER_MODES = ['auto', 'single', 'changes'];
 const SF_VALID_PICKUP_MODES = ['auto', 'pickup', 'full'];
+const SF_VALID_PICKUP_QS = [0.5, 1, 1.5, 2, 3];
+const SF_VALID_TIME_SIGS = ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/2', '3/8', '6/8', '9/8', '12/8'];
 
 function sfDefaultScanHints() {
   return {
     setup: 'auto',
     voiceCount: null,
     keyMode: 'auto',
+    keyFifths: null,
     meterMode: 'auto',
-    pickupMode: 'auto'
+    timeSig: null,
+    pickupMode: 'auto',
+    pickupQ: null
   };
 }
 
@@ -26,10 +31,31 @@ function sfNormalizeScanHints(raw) {
     const n = Number(src.voiceCount);
     if (Number.isInteger(n) && n >= 1 && n <= 4) voiceCount = n;
   }
-  const keyMode = SF_VALID_KEY_MODES.includes(src.keyMode) ? src.keyMode : 'auto';
-  const meterMode = SF_VALID_METER_MODES.includes(src.meterMode) ? src.meterMode : 'auto';
+  let keyMode = SF_VALID_KEY_MODES.includes(src.keyMode) ? src.keyMode : 'auto';
+  let keyFifths = null;
+  if (keyMode !== 'changes' && src.keyFifths !== null && src.keyFifths !== undefined && src.keyFifths !== '' && src.keyFifths !== 'auto') {
+    const f = Number(src.keyFifths);
+    if (Number.isInteger(f) && f >= -7 && f <= 7) {
+      keyFifths = f;
+      if (keyMode === 'auto') keyMode = 'single';
+    }
+  }
+  let meterMode = SF_VALID_METER_MODES.includes(src.meterMode) ? src.meterMode : 'auto';
+  let timeSig = null;
+  if (meterMode !== 'changes' && src.timeSig !== null && src.timeSig !== undefined && src.timeSig !== '' && src.timeSig !== 'auto') {
+    const ts = String(src.timeSig).trim();
+    if (SF_VALID_TIME_SIGS.includes(ts)) {
+      timeSig = ts;
+      if (meterMode === 'auto') meterMode = 'single';
+    }
+  }
   const pickupMode = SF_VALID_PICKUP_MODES.includes(src.pickupMode) ? src.pickupMode : 'auto';
-  return { setup, voiceCount, keyMode, meterMode, pickupMode };
+  let pickupQ = null;
+  if (pickupMode === 'pickup' && src.pickupQ !== null && src.pickupQ !== undefined && src.pickupQ !== '') {
+    const q = Number(src.pickupQ);
+    if (SF_VALID_PICKUP_QS.includes(q)) pickupQ = q;
+  }
+  return { setup, voiceCount, keyMode, keyFifths, meterMode, timeSig, pickupMode, pickupQ };
 }
 
 function sfHasCustomHints(hints) {
@@ -37,8 +63,11 @@ function sfHasCustomHints(hints) {
   return norm.setup !== 'auto' ||
     norm.voiceCount !== null ||
     norm.keyMode !== 'auto' ||
+    norm.keyFifths !== null ||
     norm.meterMode !== 'auto' ||
-    norm.pickupMode !== 'auto';
+    norm.timeSig !== null ||
+    norm.pickupMode !== 'auto' ||
+    norm.pickupQ !== null;
 }
 
 function sfAllPages(totalPages) {
@@ -140,8 +169,7 @@ function sfRenderPreflightScreen(host, ctx) {
       ? (Array.isArray(ctx.selectedPages) ? ctx.selectedPages.filter(p => p >= 1 && p <= totalPages) : sfAllPages(totalPages))
       : []
   );
-  let scanMode = ctx.scanMode || 'notes-only';
-  if (!allowFullMode && scanMode === 'full') scanMode = 'notes-only';
+  const scanMode = 'notes-only';
   let hints = sfNormalizeScanHints(ctx.hints);
   let instrument = ctx.instrument || 'auto';
   let title = ctx.title || '';
@@ -179,15 +207,55 @@ function sfRenderPreflightScreen(host, ctx) {
     ['single', 'One key'],
     ['changes', 'Changes key']
   ];
+  const keySigOptions = [
+    ['', 'Auto'],
+    ['0', '0 (C / Am)'],
+    ['1', '1♯ (G / Em)'],
+    ['2', '2♯ (D / Bm)'],
+    ['3', '3♯ (A / F♯m)'],
+    ['4', '4♯ (E / C♯m)'],
+    ['5', '5♯ (B / G♯m)'],
+    ['6', '6♯ (F♯ / D♯m)'],
+    ['7', '7♯ (C♯ / A♯m)'],
+    ['-1', '1♭ (F / Dm)'],
+    ['-2', '2♭ (B♭ / Gm)'],
+    ['-3', '3♭ (E♭ / Cm)'],
+    ['-4', '4♭ (A♭ / Fm)'],
+    ['-5', '5♭ (D♭ / B♭m)'],
+    ['-6', '6♭ (G♭ / E♭m)'],
+    ['-7', '7♭ (C♭ / A♭m)']
+  ];
   const meterOptions = [
     ['auto', 'Auto'],
     ['single', 'One meter'],
     ['changes', 'Changes meter']
   ];
+  const timeSigOptions = [
+    ['', 'Auto'],
+    ['4/4', '4/4 (Common)'],
+    ['3/4', '3/4'],
+    ['2/4', '2/4'],
+    ['2/2', '2/2 (Cut time)'],
+    ['6/8', '6/8'],
+    ['3/8', '3/8'],
+    ['9/8', '9/8'],
+    ['12/8', '12/8'],
+    ['3/2', '3/2'],
+    ['5/4', '5/4'],
+    ['6/4', '6/4']
+  ];
   const pickupOptions = [
     ['auto', 'Auto'],
     ['pickup', 'Pickup bar first'],
     ['full', 'Full bar first']
+  ];
+  const pickupLengthOptions = [
+    ['', 'Auto'],
+    ['0.5', 'Eighth'],
+    ['1', 'Quarter'],
+    ['1.5', 'Dotted quarter'],
+    ['2', 'Half'],
+    ['3', 'Dotted half']
   ];
   const voiceOptions = [
     ['', 'Auto'],
@@ -222,6 +290,7 @@ function sfRenderPreflightScreen(host, ctx) {
         <span class="sf-pf-sec-title">Pages to scan</span>
         <span class="sf-pf-count" id="sf-pf-count">${selectedSet.size} of ${totalPages} selected</span>
       </div>
+      <div class="sf-pf-quiet">Only select pages with music — skip covers, blank pages, and text-only pages.</div>
       <div class="sf-pg-controls">
         <button type="button" class="sf-btn" id="sf-pg-all">Select all</button>
         <label class="sf-pg-range-wrap">
@@ -241,6 +310,7 @@ function sfRenderPreflightScreen(host, ctx) {
 
   const showInstField = hints.setup === 'auto' || hints.setup === 'single-part';
   const showVoiceRow = hints.setup === 'choir-piano' || hints.setup === 'choir-acappella';
+  const showPickupLenRow = hints.pickupMode === 'pickup';
 
   host.innerHTML = `<div class="sf-root">
     <div class="sf-center">
@@ -260,26 +330,6 @@ function sfRenderPreflightScreen(host, ctx) {
         ${previewHtml}
         <div class="sf-pf-options">
         ${pagesSectionHtml}
-
-        <div class="sf-pf-section">
-          <div class="sf-pf-sec-head">
-            <span class="sf-pf-sec-title">What to scan</span>
-          </div>
-          <div class="sf-mode-seg" role="group" aria-label="What to scan">
-            <button type="button" class="sf-mode-btn ${scanMode === 'notes-only' ? 'on' : ''}" data-sf-pf-mode="notes-only">
-              <strong>Notes only</strong>
-              <span>Review rhythm first</span>
-            </button>
-            <button type="button" class="sf-mode-btn ${scanMode === 'notes-lyrics' ? 'on' : ''}" data-sf-pf-mode="notes-lyrics">
-              <strong>Notes &amp; lyrics</strong>
-              <span>Skips extra markings</span>
-            </button>
-            ${allowFullMode ? `<button type="button" class="sf-mode-btn ${scanMode === 'full' ? 'on' : ''}" data-sf-pf-mode="full">
-              <strong>Full score</strong>
-              <span>Notes, lyrics &amp; markings</span>
-            </button>` : ''}
-          </div>
-        </div>
 
         <div class="sf-pf-section sf-hint-section">
           <div class="sf-pf-sec-head">
@@ -312,6 +362,12 @@ function sfRenderPreflightScreen(host, ctx) {
               ${keyOptions.map(([val, lbl]) =>
                 `<button type="button" class="sf-hint-pill ${hints.keyMode === val ? 'on' : ''}" data-sf-hint-key="${val}" aria-pressed="${hints.keyMode === val}">${hEsc(lbl)}</button>`
               ).join('')}
+              <select class="sf-hint-select" id="sf-hint-key-sig" aria-label="Specific key signature" ${hints.keyMode === 'changes' ? 'hidden' : ''}>
+                ${keySigOptions.map(([val, lbl]) => {
+                  const sel = (val === '' && hints.keyFifths === null) || (val !== '' && String(hints.keyFifths) === val);
+                  return `<option value="${val}" ${sel ? 'selected' : ''}>${hEsc(lbl)}</option>`;
+                }).join('')}
+              </select>
             </div>
           </div>
 
@@ -321,6 +377,12 @@ function sfRenderPreflightScreen(host, ctx) {
               ${meterOptions.map(([val, lbl]) =>
                 `<button type="button" class="sf-hint-pill ${hints.meterMode === val ? 'on' : ''}" data-sf-hint-meter="${val}" aria-pressed="${hints.meterMode === val}">${hEsc(lbl)}</button>`
               ).join('')}
+              <select class="sf-hint-select" id="sf-hint-time-sig" aria-label="Specific time signature" ${hints.meterMode === 'changes' ? 'hidden' : ''}>
+                ${timeSigOptions.map(([val, lbl]) => {
+                  const sel = (val === '' && hints.timeSig === null) || (val !== '' && hints.timeSig === val);
+                  return `<option value="${val}" ${sel ? 'selected' : ''}>${hEsc(lbl)}</option>`;
+                }).join('')}
+              </select>
             </div>
           </div>
 
@@ -330,6 +392,16 @@ function sfRenderPreflightScreen(host, ctx) {
               ${pickupOptions.map(([val, lbl]) =>
                 `<button type="button" class="sf-hint-pill ${hints.pickupMode === val ? 'on' : ''}" data-sf-hint-pickup="${val}" aria-pressed="${hints.pickupMode === val}">${hEsc(lbl)}</button>`
               ).join('')}
+            </div>
+          </div>
+
+          <div class="sf-hint-row sf-hint-subrow" id="sf-hint-pickup-len-row" ${showPickupLenRow ? '' : 'hidden'}>
+            <span class="sf-hint-lbl">Pickup length</span>
+            <div class="sf-hint-pills" role="group" aria-label="Pickup length">
+              ${pickupLengthOptions.map(([val, lbl]) => {
+                const isOn = (val === '' && hints.pickupQ === null) || (val !== '' && String(hints.pickupQ) === val);
+                return `<button type="button" class="sf-hint-pill ${isOn ? 'on' : ''}" data-sf-hint-pickup-q="${val}" aria-pressed="${isOn}">${hEsc(lbl)}</button>`;
+              }).join('')}
             </div>
           </div>
         </div>
@@ -401,18 +473,38 @@ function sfRenderPreflightScreen(host, ctx) {
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    const keySigSel = host.querySelector('#sf-hint-key-sig');
+    if (keySigSel) {
+      keySigSel.hidden = hints.keyMode === 'changes';
+      keySigSel.value = hints.keyFifths === null ? '' : String(hints.keyFifths);
+      keySigSel.classList.toggle('on', hints.keyFifths !== null);
+    }
     host.querySelectorAll('[data-sf-hint-meter]').forEach((b) => {
       const on = b.dataset.sfHintMeter === hints.meterMode;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    const timeSigSel = host.querySelector('#sf-hint-time-sig');
+    if (timeSigSel) {
+      timeSigSel.hidden = hints.meterMode === 'changes';
+      timeSigSel.value = hints.timeSig || '';
+      timeSigSel.classList.toggle('on', hints.timeSig !== null);
+    }
     host.querySelectorAll('[data-sf-hint-pickup]').forEach((b) => {
       const on = b.dataset.sfHintPickup === hints.pickupMode;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    host.querySelectorAll('[data-sf-hint-pickup-q]').forEach((b) => {
+      const v = b.dataset.sfHintPickupQ;
+      const on = (v === '' && hints.pickupQ === null) || (v !== '' && String(hints.pickupQ) === v);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
     const voicesRow = host.querySelector('#sf-hint-voices-row');
     if (voicesRow) voicesRow.hidden = hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella';
+    const pickupLenRow = host.querySelector('#sf-hint-pickup-len-row');
+    if (pickupLenRow) pickupLenRow.hidden = hints.pickupMode !== 'pickup';
     const instWrap = host.querySelector('#sf-pf-inst-wrap');
     if (instWrap) instWrap.hidden = !(hints.setup === 'auto' || hints.setup === 'single-part');
   }
@@ -470,14 +562,6 @@ function sfRenderPreflightScreen(host, ctx) {
     syncSelectionUI(false);
   }
 
-  host.querySelectorAll('[data-sf-pf-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      scanMode = btn.dataset.sfPfMode || 'notes-only';
-      host.querySelectorAll('[data-sf-pf-mode]').forEach(b => b.classList.toggle('on', b === btn));
-      emitChange();
-    });
-  });
-
   host.querySelectorAll('[data-sf-hint-setup]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.setup = btn.dataset.sfHintSetup || 'auto';
@@ -499,22 +583,64 @@ function sfRenderPreflightScreen(host, ctx) {
   host.querySelectorAll('[data-sf-hint-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.keyMode = btn.dataset.sfHintKey || 'auto';
+      if (hints.keyMode !== 'single') hints.keyFifths = null;
       syncHintUI();
       emitChange();
     });
   });
+
+  const keySigSelEl = host.querySelector('#sf-hint-key-sig');
+  if (keySigSelEl) {
+    keySigSelEl.addEventListener('change', () => {
+      const v = keySigSelEl.value;
+      if (v === '') {
+        hints.keyFifths = null;
+      } else {
+        hints.keyFifths = Number(v);
+        if (hints.keyMode === 'auto') hints.keyMode = 'single';
+      }
+      syncHintUI();
+      emitChange();
+    });
+  }
 
   host.querySelectorAll('[data-sf-hint-meter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.meterMode = btn.dataset.sfHintMeter || 'auto';
+      if (hints.meterMode !== 'single') hints.timeSig = null;
       syncHintUI();
       emitChange();
     });
   });
 
+  const timeSigSelEl = host.querySelector('#sf-hint-time-sig');
+  if (timeSigSelEl) {
+    timeSigSelEl.addEventListener('change', () => {
+      const v = timeSigSelEl.value;
+      if (!v) {
+        hints.timeSig = null;
+      } else {
+        hints.timeSig = v;
+        if (hints.meterMode === 'auto') hints.meterMode = 'single';
+      }
+      syncHintUI();
+      emitChange();
+    });
+  }
+
   host.querySelectorAll('[data-sf-hint-pickup]').forEach((btn) => {
     btn.addEventListener('click', () => {
       hints.pickupMode = btn.dataset.sfHintPickup || 'auto';
+      if (hints.pickupMode !== 'pickup') hints.pickupQ = null;
+      syncHintUI();
+      emitChange();
+    });
+  });
+
+  host.querySelectorAll('[data-sf-hint-pickup-q]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.sfHintPickupQ;
+      hints.pickupQ = v ? Number(v) : null;
       syncHintUI();
       emitChange();
     });
@@ -653,7 +779,7 @@ function sfGetMeasureTimeLabel(pageModel, measureIndex) {
   return '4/4';
 }
 
-function sfBuildMiniPreviewXml(pageModel, measureIndices) {
+function sfBuildMiniPreviewXml(pageModel, measureIndices, keepHeading = false) {
   if (!pageModel || !Array.isArray(pageModel.parts) || !pageModel.parts.length) return '';
   if (typeof sfExportMusicXml !== 'function') return '';
   if (!Array.isArray(measureIndices) || !measureIndices.length) return '';
@@ -742,8 +868,8 @@ function sfBuildMiniPreviewXml(pageModel, measureIndices) {
   });
 
   const mini = Object.assign({}, cloned, {
-    workTitle: '',
-    composer: '',
+    workTitle: keepHeading ? cloned.workTitle : '',
+    composer: keepHeading ? cloned.composer : '',
     parts
   });
   return sfExportMusicXml(mini) || '';
@@ -793,8 +919,9 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
     }
   }
 
-  // 2. Meter suggestions
-  if (items.length < 3 && pageModel && typeof sfSuggestTimeSigChanges === 'function') {
+  // 2. Meter suggestions (skip when user already locked a single meter or specific time sig)
+  const lockedMeter = !!(pageMeta && pageMeta.hints && (pageMeta.hints.meterMode === 'single' || pageMeta.hints.timeSig));
+  if (!lockedMeter && items.length < 3 && pageModel && typeof sfSuggestTimeSigChanges === 'function') {
     const suggs = sfSuggestTimeSigChanges(pageModel) || [];
     for (const ms of suggs) {
       if (items.length >= 3) break;
