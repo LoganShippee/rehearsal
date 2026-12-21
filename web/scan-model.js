@@ -1582,10 +1582,25 @@ function sfModelToPlaybackScore(model) {
   const measureRepeatTimes = {};
   const partPassCues = parts.map(() => []);
 
+  const measureMaxAll = [];
+  for (const p of model.parts || []) {
+    (p.measures || []).forEach((m, mi) => {
+      let mx = measureMaxAll[mi] || 0;
+      for (const e of m.entries || []) {
+        if (e.isGrace) continue;
+        if (e.kind !== 'note' && e.kind !== 'rest' && e.kind !== 'forward') continue;
+        const endQ = (e.onsetQ || 0) + (e.durationQ || 0);
+        if (endQ > mx) mx = endQ;
+      }
+      measureMaxAll[mi] = mx;
+    });
+  }
+
   (model.parts || []).forEach((part, pi) => {
     let q = 0;
     let ending = null;
     const open = {};
+    const openSpoken = {};
 
     (part.measures || []).forEach((m, mi) => {
       const mStart = (pi === 0 || !measures[mi]) ? q : measures[mi].start;
@@ -1621,14 +1636,32 @@ function sfModelToPlaybackScore(model) {
 
         if (e.isRest || e.isCue) continue;
         if (e.spoken) {
-          spokenEvents.push({
+          const voice = e.voice || '1';
+          const staff = e.staff || 1;
+          const at = mStart + e.onsetQ;
+          const ties = e.ties || [];
+          const sk = `${voice}:${staff}`;
+          const prevSp = openSpoken[sk];
+          if (ties.includes('stop') && prevSp && Math.abs(prevSp.q + prevSp.dur - at) < 1e-3) {
+            prevSp.dur += e.durationQ;
+            if (!ties.includes('start')) delete openSpoken[sk];
+            continue;
+          }
+          if (e.isChord && spokenEvents.some(se => se.part === pi && se.voice === voice && se.staff === staff && Math.abs(se.q - at) < 1e-3)) {
+            continue;
+          }
+          const se = {
             part: pi,
-            voice: e.voice || '1',
-            q: mStart + e.onsetQ,
+            voice,
+            staff,
+            q: at,
             dur: e.durationQ,
             m: mi,
             noteId: e.id
-          });
+          };
+          spokenEvents.push(se);
+          if (ties.includes('start')) openSpoken[sk] = se;
+          else delete openSpoken[sk];
           continue;
         }
         if (e.soundingMidi === null || e.soundingMidi === undefined) continue;
@@ -1663,9 +1696,12 @@ function sfModelToPlaybackScore(model) {
         if (rp.ending) ending = rp.ending;
         let repBack = rp.back || 0;
         if (repBack >= 2 && measureRepeatTimes[mi] >= 2) repBack = measureRepeatTimes[mi];
+        const p0Max = maxPos;
+        const allMax = measureMaxAll[mi] || 0;
+        const effLen = Math.max(p0Max, Math.min(allMax, nominal));
         measures[mi] = {
           start: mStart,
-          len: maxPos > 1e-6 ? maxPos : nominal,
+          len: effLen > 1e-6 ? effLen : nominal,
           num: m.number || String(mi + 1),
           beats,
           bt,
@@ -1689,9 +1725,11 @@ function sfModelToPlaybackScore(model) {
   parts.forEach((p, pi) => {
     const acc = staves[pi] > 1 || /accomp|organ|guitar|harp|synth|celest|bass guitar|drum/i.test(p.name);
     const evs = events.filter(e => e.part === pi);
+    const spks = spokenEvents.filter(e => e.part === pi);
+    const allEvs = evs.concat(spks);
     const counts = {};
-    evs.forEach(e => { counts[e.voice] = (counts[e.voice] || 0) + 1; });
-    const vs = Object.keys(counts).filter(v => counts[v] > evs.length * 0.1).sort();
+    allEvs.forEach(e => { counts[e.voice] = (counts[e.voice] || 0) + 1; });
+    const vs = Object.keys(counts).filter(v => counts[v] > allEvs.length * 0.1).sort();
     if (!acc && vs.length >= 2) {
       const names = p.name.split(/\s*(?:\/|&|,|\band\b)\s*/i).filter(Boolean);
       vs.forEach((v, k) => lines.push({
@@ -1700,13 +1738,13 @@ function sfModelToPlaybackScore(model) {
         acc: false,
         name: names.length === vs.length ? names[k] : `${p.name} ${k === 0 ? 'upper' : k === vs.length - 1 ? 'lower' : k + 1}`
       }));
-      evs.forEach(e => {
+      allEvs.forEach(e => {
         const k = vs.indexOf(e.voice);
         e.line = lines.length - vs.length + (k < 0 ? 0 : k);
       });
     } else {
       lines.push({ part: pi, voice: null, acc, name: p.name });
-      evs.forEach(e => { e.line = lines.length - 1; });
+      allEvs.forEach(e => { e.line = lines.length - 1; });
     }
   });
   parts.forEach((p, pi) => { p.acc = lines.some(l => l.part === pi && l.acc); });
@@ -2254,6 +2292,42 @@ function sfToggleDot(model, noteId) {
   return sfEditDuration(model, noteId, baseType, nextDotted);
 }
 
+function _sfTransferChordHeadProps(oldHead, newHead, chordGroup) {
+  newHead.isChord = false;
+  const tmCopy = oldHead.timeModification ? { ...oldHead.timeModification } : null;
+  for (const g of chordGroup) {
+    if (!g || g === oldHead) continue;
+    if (oldHead.durationDivs != null) g.durationDivs = oldHead.durationDivs;
+    if (oldHead.durationQ != null) g.durationQ = oldHead.durationQ;
+    if (oldHead.type != null) g.type = oldHead.type;
+    if (oldHead.dots != null) g.dots = oldHead.dots;
+    g.timeModification = tmCopy ? { ...tmCopy } : null;
+    if (oldHead.onsetQ != null) g.onsetQ = oldHead.onsetQ;
+  }
+  const oldXml = String(oldHead.extraXml || '');
+  const tupletTags = oldXml.match(/<tuplet\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g) || [];
+  let newXml = String(newHead.extraXml || '');
+  const beamTags = oldXml.match(/<beam\b[^>]*>[\s\S]*?<\/beam>/g) || [];
+  if (beamTags.length && !/<beam\b/i.test(newXml)) {
+    const beamStr = beamTags.join('');
+    const insertBefore = newXml.search(/<(?:notations|tied|slur|lyric)\b/i);
+    newXml = insertBefore >= 0
+      ? newXml.slice(0, insertBefore) + beamStr + newXml.slice(insertBefore)
+      : beamStr + newXml;
+  }
+  if (tupletTags.length) {
+    newXml = newXml.replace(/<tuplet\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g, '').replace(/<notations>\s*<\/notations>/g, '');
+    const joined = tupletTags.join('');
+    if (/<notations\b[^>]*\/>/.test(newXml)) newXml = newXml.replace(/<notations(\b[^>]*)?\/>/, `<notations$1>${joined}</notations>`);
+    else if (/<\/notations>/.test(newXml)) newXml = newXml.replace(/<\/notations>/, `${joined}</notations>`);
+    else newXml += `<notations>${joined}</notations>`;
+  }
+  newHead.extraXml = newXml;
+  if (Array.isArray(oldHead.lyrics) && oldHead.lyrics.length && !(Array.isArray(newHead.lyrics) && newHead.lyrics.length)) {
+    newHead.lyrics = oldHead.lyrics.map(l => ({ ...l }));
+  }
+}
+
 function sfDeleteOrMakeRest(model, noteId, mode) {
   const found = sfFindEntry(model, noteId);
   if (!found) return { ok: false, changed: false, entry: null };
@@ -2295,15 +2369,17 @@ function sfDeleteOrMakeRest(model, noteId, mode) {
   const leaveGap = action === 'gap' && !entry.isGrace && entry.durationDivs > 0 &&
     sfCollectChordGroup(measure, entryIndex).length === 1;
   // Delete note/rest; if deleting base note of a chord, promote the next chord tone
+  // and preserve rhythmic/tuplet/beam/lyric metadata on the surviving chord stack.
   const partners = sfSnapshotTiePartners(model, found);
   if (partners.nextPartner) sfRemoveTieType(partners.nextPartner, 'stop');
   if (partners.prevPartner) sfRemoveTieType(partners.prevPartner, 'start');
   if (!entry.isChord) {
+    const chordGroup = sfCollectChordGroup(measure, entryIndex);
     for (let i = entryIndex + 1; i < measure.entries.length; i++) {
       const nxt = measure.entries[i];
       if (nxt.kind === 'backup' || nxt.kind === 'forward') break;
       if ((nxt.kind === 'note' || nxt.kind === 'rest') && nxt.voice === entry.voice && !nxt.isGrace) {
-        if (nxt.isChord) nxt.isChord = false;
+        if (nxt.isChord) _sfTransferChordHeadProps(entry, nxt, chordGroup);
         break;
       }
     }
@@ -3413,7 +3489,11 @@ function sfVocalMeasureRhythmMatches(srcNotes, dstNotes) {
   if (!srcNotes.length || srcNotes.length !== dstNotes.length) return false;
   for (let i = 0; i < srcNotes.length; i++) {
     if (Math.abs((srcNotes[i].onsetQ || 0) - (dstNotes[i].onsetQ || 0)) > 0.02) return false;
-    if (Math.abs((srcNotes[i].durationQ || 0) - (dstNotes[i].durationQ || 0)) > 0.02) return false;
+    // Allow the final note's release duration to differ (e.g. half vs quarter + rest)
+    // as long as all syllable onsets and non-final note durations match.
+    if (i < srcNotes.length - 1 && Math.abs((srcNotes[i].durationQ || 0) - (dstNotes[i].durationQ || 0)) > 0.02) {
+      return false;
+    }
   }
   return true;
 }
@@ -3610,6 +3690,302 @@ function sfPropagatePartLyricsToMatchingParts(model, sourcePartIndex, opts) {
     filledParts,
     skippedConflict
   };
+}
+
+function sfCountMatchingPartFillBars(model, sourcePartIndex, opts) {
+  const srcPart = model?.parts?.[sourcePartIndex];
+  if (!srcPart || _sfIsKeyboardLikePart(srcPart)) return 0;
+  const o = opts || {};
+  const staff = o.staff || 1;
+  const voice = o.voice || '1';
+  const verse = Math.max(1, Math.trunc(Number(o.verse) || 1));
+  const lookupVision = typeof o.lookupVision === 'function' ? o.lookupVision : null;
+  const requireComplete = o.requireComplete !== false;
+
+  let measuresFilled = 0;
+  for (let mi = 0; mi < (srcPart.measures || []).length; mi++) {
+    const srcMeasure = srcPart.measures[mi];
+    if (!srcMeasure) continue;
+    if (requireComplete && !sfIsMeasureLyricsComplete(model, sourcePartIndex, mi, staff, voice, verse)) continue;
+    const srcNotes = sfMeasureSungNotes(srcMeasure, staff, voice);
+    if (!srcNotes.length) continue;
+    const srcInfos = srcNotes.map(n => sfGetNoteLyricInfo(n, verse));
+    if (!srcInfos.some(info => info.text && info.text.trim())) continue;
+
+    let wouldFill = false;
+    for (let pi = 0; pi < (model.parts || []).length; pi++) {
+      const part = model.parts[pi];
+      if (!part || _sfIsKeyboardLikePart(part)) continue;
+      const dstMeasure = part.measures?.[mi];
+      if (!dstMeasure) continue;
+      const staves = Math.max(1, part.staves || 1);
+      for (let targetStaff = 1; targetStaff <= staves; targetStaff++) {
+        if (pi === sourcePartIndex && targetStaff === staff) continue;
+        const dstVoice = _sfPrimaryVocalVoice(dstMeasure, targetStaff);
+        const dstNotes = sfMeasureSungNotes(dstMeasure, targetStaff, dstVoice);
+        if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
+        const hasExisting = dstNotes.some(n => {
+          const info = sfGetNoteLyricInfo(n, verse);
+          return !!((info.text && info.text.trim()) || info.extend);
+        });
+        if (hasExisting) continue;
+        const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, {
+          part,
+          measure: dstMeasure
+        });
+        if (check.status !== 'conflict') {
+          wouldFill = true;
+          break;
+        }
+      }
+      if (wouldFill) break;
+    }
+    if (wouldFill) measuresFilled++;
+  }
+  return measuresFilled;
+}
+
+function sfEnrichSuggestionsAcrossParts(model, suggestionsMap, anchorFn) {
+  const enriched = new Map(suggestionsMap instanceof Map ? suggestionsMap : []);
+  if (!model?.parts?.length || !enriched.size || typeof anchorFn !== 'function') return enriched;
+
+  const measureCount = Math.max(0, ...model.parts.map(p => (p?.measures?.length || 0)));
+  for (let mi = 0; mi < measureCount; mi++) {
+    const vocalLines = [];
+    const versesInBar = new Set([1]);
+    for (let pi = 0; pi < model.parts.length; pi++) {
+      const part = model.parts[pi];
+      if (!part || _sfIsKeyboardLikePart(part)) continue;
+      const measure = part.measures?.[mi];
+      if (!measure) continue;
+      const staves = Math.max(1, part.staves || 1);
+      for (let st = 1; st <= staves; st++) {
+        const voice = _sfPrimaryVocalVoice(measure, st);
+        const notes = sfMeasureSungNotes(measure, st, voice);
+        if (!notes.length) continue;
+        vocalLines.push({ partIndex: pi, part, measure, staff: st, voice, notes });
+        for (const n of notes) {
+          for (const key of enriched.keys()) {
+            if (key.startsWith(n.id + ':')) {
+              const v = Number(key.slice(n.id.length + 1));
+              if (Number.isInteger(v) && v >= 1) versesInBar.add(v);
+            }
+          }
+        }
+      }
+    }
+    if (vocalLines.length < 2) continue;
+
+    for (const verse of versesInBar) {
+      const getVis = (note) => {
+        const rec = suggestionsMap.get(`${note.id}:${verse}`);
+        return rec && rec.lyric ? rec.lyric : null;
+      };
+      for (let a = 0; a < vocalLines.length; a++) {
+        const donor = vocalLines[a];
+        const donorVis = donor.notes.map(n => getVis(n));
+        const donorNonEmpty = donorVis.filter(v => v && v.text && v.text.trim()).length;
+        if (donorNonEmpty < 2) continue;
+
+        for (let b = 0; b < vocalLines.length; b++) {
+          if (a === b) continue;
+          const rec = vocalLines[b];
+          if (!sfVocalMeasureRhythmMatches(donor.notes, rec.notes)) continue;
+          const recVis = rec.notes.map(n => getVis(n));
+          const hasGap = rec.notes.some((_, i) => !recVis[i] && donorVis[i] && donorVis[i].text && donorVis[i].text.trim());
+          if (!hasGap) continue;
+          const recNonEmpty = recVis.filter(v => v && v.text && v.text.trim()).length;
+          const srcInfos = donorVis.map(v => ({ text: v?.text || '', hasHyphen: v?.syllabic === 'begin' || v?.syllabic === 'middle', extend: !!v?.extend }));
+          const check = sfCheckVisionLyricAgreement(
+            srcInfos,
+            rec.notes,
+            verse,
+            (note) => getVis(note),
+            { part: rec.part, measure: rec.measure }
+          );
+          const allow = (recNonEmpty >= 1 && check.status === 'agreed') || (recNonEmpty === 0 && check.status === 'no-vision');
+          if (!allow) continue;
+          for (let i = 0; i < rec.notes.length; i++) {
+            const key = `${rec.notes[i].id}:${verse}`;
+            if (enriched.has(key) || !donorVis[i] || !donorVis[i].text || !donorVis[i].text.trim()) continue;
+            enriched.set(key, {
+              lyric: { ...donorVis[i] },
+              anchor: anchorFn({ part: rec.part, measure: rec.measure, entry: rec.notes[i] }),
+              source: 'part-match'
+            });
+          }
+        }
+      }
+    }
+  }
+  return enriched;
+}
+
+function sfSuggestLyricFromScoreContext(model, entryId, verse = 1) {
+  const found = sfFindEntry(model, entryId);
+  if (!found || !model?.parts) return null;
+  const { partIndex, measureIndex, entry } = found;
+  const part = model.parts[partIndex];
+  const measure = part?.measures?.[measureIndex];
+  if (!part || !measure || _sfIsKeyboardLikePart(part)) return null;
+  const staff = entry.staff || 1;
+  const voice = entry.voice || '1';
+  if (!_sfIsLyricNote(entry, staff, voice) || _sfIsTiedStopNote(entry)) return null;
+  const vNum = Math.max(1, Math.trunc(Number(verse) || 1));
+
+  // Source A: sibling vocal part at the same beat onset in this measure
+  for (let pi = 0; pi < model.parts.length; pi++) {
+    const otherPart = model.parts[pi];
+    if (!otherPart || _sfIsKeyboardLikePart(otherPart)) continue;
+    const otherMeasure = otherPart.measures?.[measureIndex];
+    if (!otherMeasure) continue;
+    const staves = Math.max(1, otherPart.staves || 1);
+    for (let st = 1; st <= staves; st++) {
+      if (pi === partIndex && st === staff) continue;
+      const otherVoice = _sfPrimaryVocalVoice(otherMeasure, st);
+      const otherNotes = sfMeasureSungNotes(otherMeasure, st, otherVoice);
+      for (const on of otherNotes) {
+        if (Math.abs((on.onsetQ || 0) - (entry.onsetQ || 0)) > 0.02) continue;
+        const info = sfGetNoteLyricInfo(on, vNum);
+        if (info.text && info.text.trim()) {
+          return {
+            number: String(vNum),
+            text: info.text,
+            syllabic: info.syllabic || 'single',
+            extend: !!info.extend,
+            source: 'sibling'
+          };
+        }
+      }
+    }
+  }
+
+  // Source B: repeated refrain/phrase in the same vocal line
+  if (measureIndex >= 1) {
+    const curNotes = sfMeasureSungNotes(measure, staff, voice);
+    const curIdx = curNotes.findIndex(n => n.id === entryId);
+    const prevNotes = sfMeasureSungNotes(part.measures[measureIndex - 1], staff, voice);
+    const prevSeq = prevNotes.map(n => _sfNormLyricSyl(sfGetNoteLyricInfo(n, vNum).text)).filter(Boolean);
+    if (curIdx >= 0 && (prevSeq.length >= 2 || (prevSeq.length === 1 && prevNotes.length === 1 && prevSeq[0].length >= 4))) {
+      const prevKey = prevSeq.join('|');
+      for (let k = measureIndex - 1; k >= 1; k--) {
+        const candPrev = sfMeasureSungNotes(part.measures[k - 1], staff, voice);
+        const candSeq = candPrev.map(n => _sfNormLyricSyl(sfGetNoteLyricInfo(n, vNum).text)).filter(Boolean);
+        if (candSeq.join('|') !== prevKey) continue;
+        const candCur = sfMeasureSungNotes(part.measures[k], staff, voice);
+        if (!sfVocalMeasureRhythmMatches(candCur, curNotes)) continue;
+        const info = sfGetNoteLyricInfo(candCur[curIdx], vNum);
+        if (info.text && info.text.trim()) {
+          return {
+            number: String(vNum),
+            text: info.text,
+            syllabic: info.syllabic || 'single',
+            extend: !!info.extend,
+            source: 'refrain'
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function sfSuggestErrorFixes(model, flagReport, measureIndex, partIndex = 0, staff = 1) {
+  const out = { templates: [], canClear: false, tip: '' };
+  if (!model?.parts?.length || !flagReport?.measures?.[measureIndex]) return out;
+  const part = model.parts[partIndex];
+  const measure = part?.measures?.[measureIndex];
+  if (!part || !measure) return out;
+
+  const barFlag = flagReport.measures[measureIndex];
+  const findings = (barFlag.findings || []).filter(f => !f.advisory);
+  const rules = new Set(findings.map(f => f.rule || f.code));
+  out.canClear = rules.has('duration_mismatch') || rules.has('outlier_density') || findings.length >= 2;
+
+  const isCompleteClean = (pi, st, mi) => {
+    const p = model.parts[pi];
+    const m = p?.measures?.[mi];
+    if (!p || !m) return false;
+    const fRec = flagReport.measures[mi];
+    if (fRec?.findings?.some(f => !f.advisory && f.severity === 'high' && (f.partIndex == null || f.partIndex === pi))) {
+      return false;
+    }
+    const pitched = (m.entries || []).filter(e => e.kind === 'note' && !e.isRest && !e.isGrace && (e.staff || 1) === st);
+    if (!pitched.length) return false;
+    const voice = pitched[0].voice || '1';
+    if (typeof sfMeasureVoiceSum === 'function') {
+      const sum = sfMeasureVoiceSum(model, pi, mi, st, voice);
+      if (sum && sum.found && !sum.complete && !sum.pickup) return false;
+    }
+    return true;
+  };
+
+  // 1) Clean sibling vocal part in the same measure
+  if (!_sfIsKeyboardLikePart(part)) {
+    for (let pi = 0; pi < model.parts.length; pi++) {
+      const other = model.parts[pi];
+      if (!other || _sfIsKeyboardLikePart(other)) continue;
+      const staves = Math.max(1, other.staves || 1);
+      for (let st = 1; st <= staves; st++) {
+        if (pi === partIndex && st === staff) continue;
+        if (!isCompleteClean(pi, st, measureIndex)) continue;
+        const baseName = other.name ? String(other.name).trim() : `Part ${pi + 1}`;
+        const name = staves > 1 ? `${baseName} (staff ${st})` : baseName;
+        out.templates.push({
+          kind: 'copy_part',
+          sourcePartIndex: pi,
+          sourceStaff: st,
+          sourceMeasureIndex: measureIndex,
+          label: `Copy from ${name}`
+        });
+        break;
+      }
+      if (out.templates.length >= 1) break;
+    }
+  }
+
+  // 2) Clean beat-complete unflagged bar in the same part & staff
+  const curTime = typeof sfGetEffectiveTimeSig === 'function' ? sfGetEffectiveTimeSig(model, measureIndex) : null;
+  const curCount = (measure.entries || []).filter(e => e.kind === 'note' && !e.isRest && !e.isGrace && !e.isChord && (e.staff || 1) === staff).length;
+  let bestMi = -1;
+  let bestScore = -Infinity;
+  const prefDist = new Set([1, 2, 4, 8]);
+  for (let mi = 0; mi < part.measures.length; mi++) {
+    if (mi === measureIndex) continue;
+    if (!isCompleteClean(partIndex, staff, mi)) continue;
+    if (curTime && typeof sfGetEffectiveTimeSig === 'function') {
+      const t = sfGetEffectiveTimeSig(model, mi);
+      if (t && (t.beats !== curTime.beats || t.beatType !== curTime.beatType)) continue;
+    }
+    const dist = Math.abs(mi - measureIndex);
+    const cnt = (part.measures[mi].entries || []).filter(e => e.kind === 'note' && !e.isRest && !e.isGrace && !e.isChord && (e.staff || 1) === staff).length;
+    let score = (prefDist.has(dist) ? 40 : 0) - Math.min(dist, 20) - Math.abs(cnt - curCount) * 3;
+    if (dist === 4) score += 12;
+    if (dist === 2) score += 8;
+    if (score > bestScore) { bestScore = score; bestMi = mi; }
+  }
+  if (bestMi >= 0 && out.templates.length < 2) {
+    out.templates.push({
+      kind: 'copy_bar',
+      sourcePartIndex: partIndex,
+      sourceStaff: staff,
+      sourceMeasureIndex: bestMi,
+      label: `Copy from m. ${bestMi + 1}`
+    });
+  }
+
+  if (rules.has('duration_mismatch') || rules.has('outlier_density')) {
+    out.tip = out.templates.length
+      ? 'Fastest fix: copy a clean bar here, then drag notes up or down to match.'
+      : 'Fastest fix: clear this bar or paste a matching bar, then drag notes to match.';
+  } else if (rules.has('out_of_range') || rules.has('implausible_leap')) {
+    out.tip = 'Drag the note up or down on the staff, or press Shift+↑/↓ to move an octave.';
+  } else if (rules.has('silent_lower_staff')) {
+    out.tip = 'Turn on Add (N) to place notes, or copy a matching piano bar.';
+  } else if (findings.length) {
+    out.tip = 'Drag notes up or down to adjust pitch, or click Looks right if it matches your PDF.';
+  }
+  return out;
 }
 
 // ---------- Musical Markings Normalization & Spoken / Clear Measure
@@ -10279,6 +10655,10 @@ if (typeof window !== 'undefined') {
   window.sfCheckVisionLyricAgreement = sfCheckVisionLyricAgreement;
   window.sfPropagateMeasureLyricsToMatchingParts = sfPropagateMeasureLyricsToMatchingParts;
   window.sfPropagatePartLyricsToMatchingParts = sfPropagatePartLyricsToMatchingParts;
+  window.sfCountMatchingPartFillBars = sfCountMatchingPartFillBars;
+  window.sfEnrichSuggestionsAcrossParts = sfEnrichSuggestionsAcrossParts;
+  window.sfSuggestLyricFromScoreContext = sfSuggestLyricFromScoreContext;
+  window.sfSuggestErrorFixes = sfSuggestErrorFixes;
   window.sfCopyStaves = sfCopyStaves;
   window.sfPasteStaves = sfPasteStaves;
   window.sfGetNextEntryAfterDelete = sfGetNextEntryAfterDelete;

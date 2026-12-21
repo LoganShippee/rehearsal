@@ -863,6 +863,23 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
       usedMeasures.add(mi);
       const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
       const curTime = sfGetMeasureTimeLabel(pageModel, mi);
+      let sawDuplet = false;
+      let sawTriplet = false;
+      let sawOther = false;
+      for (const p of (pageModel && Array.isArray(pageModel.parts) ? pageModel.parts : [])) {
+        const pm = p && Array.isArray(p.measures) ? p.measures[mi] : null;
+        if (!pm || !Array.isArray(pm.entries)) continue;
+        for (const en of pm.entries) {
+          const tm = en && en.timeModification;
+          if (!tm) continue;
+          if (tm.actualNotes === 2 && tm.normalNotes === 3) sawDuplet = true;
+          else if (tm.actualNotes === 3 && tm.normalNotes === 2) sawTriplet = true;
+          else sawOther = true;
+        }
+      }
+      const tupletType = (sawDuplet && !sawTriplet && !sawOther)
+        ? 'duplet'
+        : ((sawTriplet && !sawDuplet && !sawOther) ? 'triplet' : 'tuplet');
       items.push({
         id: 'p' + page + '-r-' + mi + '-tuplet',
         page,
@@ -870,6 +887,7 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
         measureNumber: mNum,
         previewMeasures: [mi],
         rule: 'tuplet',
+        tupletType,
         kind: 'auto_repair',
         question: 'Page ' + page + ', bar ' + mNum + ': Adjusted rhythm to tuplets so ' + curTime + ' adds up.',
         detail: r.detail ? String(r.detail) : '',
@@ -927,6 +945,72 @@ function sfBuildPageQuickChecks(pageModel, flagReport, pageMeta) {
   }
 
   return items.slice(0, 3);
+}
+
+function sfGroupSimilarQuickChecks(queue, answeredIds, activeItem, opts) {
+  const answeredSet = answeredIds instanceof Set ? answeredIds : new Set(answeredIds || []);
+  const skipKinds = new Set((opts && Array.isArray(opts.skipKinds)) ? opts.skipKinds : []);
+  const remaining = (Array.isArray(queue) ? queue : []).filter(c => c && !answeredSet.has(c.id));
+  if (!remaining.length) return null;
+
+  if (!skipKinds.has('tuplet')) {
+    const tupletItems = remaining.filter(c => c.rule === 'tuplet');
+    if (tupletItems.length >= 2 && (!activeItem || activeItem.rule === 'tuplet' || tupletItems.length >= 3)) {
+      const allDuplet = tupletItems.every(c => c.tupletType === 'duplet');
+      const allTriplet = tupletItems.every(c => c.tupletType === 'triplet');
+      const label = allDuplet
+        ? 'duplets (2 against 3)'
+        : (allTriplet ? 'triplets' : 'tuplets or triplets');
+      return {
+        groupKey: 'tuplet',
+        kind: 'tuplet',
+        label,
+        count: tupletItems.length,
+        items: tupletItems,
+        supportsFuturePref: true
+      };
+    }
+  }
+
+  if (!activeItem) return null;
+  if (activeItem.rule === 'split_measure') {
+    const same = remaining.filter(c => c.rule === 'split_measure');
+    if (same.length >= 2) {
+      return { groupKey: 'split_measure', kind: 'split_measure', label: 'split bars', count: same.length, items: same };
+    }
+  } else if (activeItem.rule === 'time_sig_change') {
+    const primaryOp = (activeItem.actions || []).find(a => a && a.primary && a.fixOp)?.fixOp;
+    if (primaryOp && primaryOp.beats && primaryOp.beatType) {
+      const same = remaining.filter(c => {
+        if (c.rule !== 'time_sig_change') return false;
+        const op = (c.actions || []).find(a => a && a.primary && a.fixOp)?.fixOp;
+        return !!(op && op.beats === primaryOp.beats && op.beatType === primaryOp.beatType);
+      });
+      if (same.length >= 2) {
+        return {
+          groupKey: 'meter:' + primaryOp.beats + '/' + primaryOp.beatType,
+          kind: 'time_sig_change',
+          label: primaryOp.beats + '/' + primaryOp.beatType + ' bars',
+          beats: primaryOp.beats,
+          beatType: primaryOp.beatType,
+          count: same.length,
+          items: same
+        };
+      }
+    }
+  } else if (activeItem.rule === 'silent_lower_staff' || activeItem.rule === 'duration_mismatch') {
+    const same = remaining.filter(c => c.rule === activeItem.rule);
+    if (same.length >= 3) {
+      return {
+        groupKey: activeItem.rule,
+        kind: activeItem.rule,
+        label: activeItem.rule === 'silent_lower_staff' ? 'missing lower-staff bars' : 'uneven-beat bars',
+        count: same.length,
+        items: same
+      };
+    }
+  }
+  return null;
 }
 
 function sfMapPartialDecisionsToGlobal(decisions, partialPages, totalModelMeasures) {
@@ -1112,6 +1196,7 @@ if (typeof window !== 'undefined') {
   window.sfRenderPreflightScreen = sfRenderPreflightScreen;
   window.sfBuildMiniPreviewXml = sfBuildMiniPreviewXml;
   window.sfBuildPageQuickChecks = sfBuildPageQuickChecks;
+  window.sfGroupSimilarQuickChecks = sfGroupSimilarQuickChecks;
   window.sfMapPartialDecisionsToGlobal = sfMapPartialDecisionsToGlobal;
   window.sfSummarizePageForFeed = sfSummarizePageForFeed;
 }

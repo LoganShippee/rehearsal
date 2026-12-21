@@ -152,7 +152,7 @@ function sfDetectChoirPart(partName, measure0) {
   if (/^(?:b|bas\.?|basso|bass|bar\.?|baritone)(?:\s*\d+)?$/i.test(name) || /\b(?:basso|bass|baritone)\b/i.test(name)) {
     return 'bass';
   }
-  if (/\b(?:voice|vocal|choir|choral|sing(?:er|ers)?|cantus|chorus)\b/i.test(name)) {
+  if (/\b(?:voice|vocal|choir|choral|sing(?:er|ers)?|cantus|chorus|satb|ssa|ssaa|ttbb|sab|mezzo|cantor)\b/i.test(name)) {
     return 'voice_generic';
   }
   return null;

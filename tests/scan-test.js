@@ -4469,18 +4469,31 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
           { part: 1, midi: 65, q: 4, dur: 4, m: 1 },
           { part: 2, midi: 55, q: 4, dur: 4, m: 1 }
         ],
+        spokenEvents: [
+          { part: 0, voice: '1', staff: 1, q: 1, dur: 1, m: 0 },
+          { part: 1, voice: '1', staff: 1, q: 2, dur: 1, m: 0 },
+          { part: 0, voice: '1', staff: 1, q: 4, dur: 1, m: 1 }
+        ],
         beats: [],
         tempos: [{ q: 0, bpm: 100 }]
       };
       spSc.passRules = spHelpers.spBuildPassRules(spSc.measures, [[{ fromPass: 2 }], [{ fromPass: 3 }], []]);
       spHelpers.spPerformance(spSc);
       const spPartsByPm = (pm) => spSc.pevents.filter(ev => ev.pm === pm).map(ev => ev.part).sort().join(',');
+      const spSpokenByPm = (pm) => spSc.pspokenEvents.filter(ev => ev.pm === pm).map(ev => `${ev.part}@${ev.q}`).sort().join(',');
       check('score.js parity: perf length == 5 with pass numbers', spSc.perf.length === 5 && spSc.perf[3].pass === 4);
       check('score.js parity: pass 1 -> Piano only', spPartsByPm(0) === '2');
       check('score.js parity: pass 2 -> Voice 1 + Piano', spPartsByPm(1) === '0,2');
       check('score.js parity: pass 3 -> all 3', spPartsByPm(2) === '0,1,2');
       check('score.js parity: pass 4 -> all 3', spPartsByPm(3) === '0,1,2');
       check('score.js parity: bar 2 -> all 3', spPartsByPm(4) === '0,1,2');
+      check('score.js parity: spokenEvents unroll passes obeying passRules and shift bar 2 to q=16',
+        spSpokenByPm(0) === '' &&
+        spSpokenByPm(1) === '0@5' &&
+        spSpokenByPm(2) === '0@9,1@10' &&
+        spSpokenByPm(3) === '0@13,1@14' &&
+        spSpokenByPm(4) === '0@16',
+        JSON.stringify(spSc.pspokenEvents));
     }
   }
 }
@@ -5550,6 +5563,50 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('sfPlaceNoteAt inside a Freeform Repair gap keeps the leftover time as a smaller gap',
     placeGapRes.ok && placeGapRes.entry.step === 'F' &&
     remGapsAfterHalf.length === 1 && approx(remGapsAfterHalf[0].durationBeats, 0.5));
+}
+
+// ---- Choir abbreviation detection & Live Quick-Check Grouping
+{
+  check('sfDetectChoirPart recognizes SATB and TTBB as voice_generic',
+    sfDetectChoirPart('SATB') === 'voice_generic' &&
+    sfDetectChoirPart('TTBB') === 'voice_generic' &&
+    sfDetectChoirPart('SSA') === 'voice_generic' &&
+    sfIsKeyboardPart({ name: 'SATB', staves: 2, measures: [] }, 'auto') === false);
+
+  const dupModel = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification></note>
+    </measure>
+  </part>
+</score-partwise>`);
+  dupModel.autoRepairs = [{ kind: 'tuplet', measureIndex: 0, measureNumber: '1', detail: 'Fixed 1 duplet' }];
+  const dupCards = sfBuildPageQuickChecks(dupModel, { measures: [] }, { page: 1 });
+  check('sfBuildPageQuickChecks tags duplet tupletType',
+    dupCards.length === 1 && dupCards[0].tupletType === 'duplet');
+
+  const queue = [
+    { id: 't1', rule: 'tuplet', tupletType: 'duplet', page: 1 },
+    { id: 't2', rule: 'tuplet', tupletType: 'duplet', page: 2 },
+    { id: 's1', rule: 'split_measure', page: 1 },
+    { id: 's2', rule: 'split_measure', page: 2 },
+    { id: 'm1', rule: 'time_sig_change', page: 1, actions: [{ primary: true, fixOp: { beats: 3, beatType: 4 } }] },
+    { id: 'm2', rule: 'time_sig_change', page: 2, actions: [{ primary: true, fixOp: { beats: 3, beatType: 4 } }] }
+  ];
+  const gTup = sfGroupSimilarQuickChecks(queue, new Set(), queue[0]);
+  check('sfGroupSimilarQuickChecks groups duplets with supportsFuturePref',
+    gTup && gTup.kind === 'tuplet' && gTup.label === 'duplets (2 against 3)' && gTup.count === 2 && gTup.supportsFuturePref === true);
+  const gSplit = sfGroupSimilarQuickChecks(queue, new Set(['t1', 't2']), queue[2]);
+  check('sfGroupSimilarQuickChecks groups split_measure bars',
+    gSplit && gSplit.kind === 'split_measure' && gSplit.count === 2);
+  const gMeter = sfGroupSimilarQuickChecks(queue, new Set(['t1', 't2', 's1', 's2']), queue[4]);
+  check('sfGroupSimilarQuickChecks groups matching time_sig_change bars',
+    gMeter && gMeter.kind === 'time_sig_change' && gMeter.label === '3/4 bars' && gMeter.count === 2);
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code

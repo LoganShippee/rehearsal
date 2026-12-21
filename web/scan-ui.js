@@ -251,6 +251,9 @@
       saving: false,
       lyricPass: null,
       lyricSuggestions: new Map(),
+      lyricSuggestionsXml: '',
+      lyricSuggestionsAttemptedXml: '',
+      autoSuggestLyrics: true,
       lyricConflictToasted: new Set(),
       savedFileId: null,
       savedName: '',
@@ -271,6 +274,7 @@
       quickCheckPreviewMeasures: {},
       quickCheckTargetMeasures: {},
       quickCheckRenderedKey: '',
+      liveTupletPref: null,
       liveViewPage: 1,
       liveFollowLatest: true,
       liveZoomToBar: true,
@@ -332,7 +336,11 @@
         activity: [],
         logOpen: false,
         stoppedEarly: false,
-        pendingCompletionJob: null
+        pendingCompletionJob: null,
+        inFlightPromises: new Set(),
+        completedJob: null,
+        completedHints: null,
+        openingReview: false
       };
     }
     state.liveScan = createEmptyLiveScan();
@@ -478,6 +486,7 @@
       state.quickCheckPreviewMeasures = {};
       state.quickCheckTargetMeasures = {};
       state.quickCheckRenderedKey = '';
+      state.liveTupletPref = null;
       state.liveViewPage = 1;
       state.liveFollowLatest = true;
       state.liveZoomToBar = true;
@@ -976,7 +985,42 @@
       }
 
       handlePartialPagesProgress(job, created.jobId, null, job.hints || effectiveHints, job.scanMode || state.scanMode || 'full');
-      await enterReviewWithLiveDecisions(job, effectiveHints);
+      const lsBefore = state.liveScan;
+      await Promise.allSettled(Array.from(lsBefore?.inFlightPromises || []));
+      if (state.destroyed || state.screen !== 'scanning' || state.liveScan !== lsBefore || !state.liveScan) return;
+      const lsDone = state.liveScan;
+      lsDone.active = false;
+      lsDone.completedJob = job;
+      lsDone.completedHints = effectiveHints;
+      const totalPages = Math.max(state.scanTotalPages || 0, lsDone.totalPages || 0, lsDone.loadedPages?.size || 0, 1);
+      const answeredIds = getAnsweredQuickCheckIdSet();
+      const remainingCount = (state.quickCheckQueue || []).filter(c => c && !answeredIds.has(c.id)).length;
+      state.scanProgress = 100;
+      state.scanStage = 'All pages scanned';
+      state.scanDetail = remainingCount > 0
+        ? `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — check remaining ${remainingCount} issue${remainingCount === 1 ? '' : 's'} or open the full editor.`
+        : `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — ready for the full editor.`;
+      addLiveActivity({
+        id: 'scan-complete',
+        kind: 'done',
+        text: `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — click Open full editor when ready.`
+      });
+      updateScanningDOM();
+    }
+
+    async function openFullEditorFromScan() {
+      const ls = state.liveScan;
+      if (!ls || !ls.completedJob || ls.openingReview) return;
+      ls.openingReview = true;
+      host.querySelectorAll('#sf-scan-open-editor, #sf-qc-open-editor').forEach(btn => {
+        btn.disabled = true;
+        btn.textContent = 'Opening editor\u2026';
+      });
+      try {
+        await enterReviewWithLiveDecisions(ls.completedJob, ls.completedHints);
+      } finally {
+        if (state.liveScan === ls) ls.openingReview = false;
+      }
     }
 
     // ---------- 2-Column Live Scanning Screen, Mini OSMD Preview & Direct Fixes
@@ -1280,14 +1324,32 @@
 
     function updateScanningLogDOM() {
       const logEl = host.querySelector('#sf-scan-log');
+      const latestEl = host.querySelector('#sf-scan-log-latest');
+      const countEl = host.querySelector('#sf-scan-log-count');
+      const dotEl = host.querySelector('#sf-scan-log-dot');
+      const ls = state.liveScan;
+      const activity = ls?.activity || [];
+      const rows = activity.map(item => liveActivityRowHtml(item));
+      if (ls && ls.active && ls.stageDetail) {
+        rows.push(liveActivityRowHtml({ id: 'active-line', kind: 'working', text: ls.stageDetail }));
+      }
+      if (latestEl) {
+        const latest = (ls && ls.active && ls.stageDetail)
+          ? { kind: 'working', text: ls.stageDetail }
+          : (activity[activity.length - 1] || { kind: 'working', text: state.scanDetail || 'Preparing scan\u2026' });
+        latestEl.textContent = latest.text;
+        if (dotEl) {
+          dotEl.className = 'sf-live-dot ' + (
+            latest.kind === 'done' ? 'done'
+              : latest.kind === 'fix' ? 'fix'
+                : latest.kind === 'unsure' ? 'unsure' : 'working'
+          );
+        }
+      }
+      if (countEl) countEl.textContent = `Activity (${activity.length})`;
       if (!logEl) return;
       const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 24;
       const prevScroll = logEl.scrollTop;
-      const ls = state.liveScan;
-      const rows = (ls?.activity || []).map(item => liveActivityRowHtml(item));
-      if (ls && ls.stageDetail) {
-        rows.push(liveActivityRowHtml({ id: 'active-line', kind: 'working', text: ls.stageDetail }));
-      }
       logEl.innerHTML = rows.join('');
       if (wasAtBottom) logEl.scrollTop = logEl.scrollHeight;
       else logEl.scrollTop = prevScroll;
@@ -1328,7 +1390,7 @@
         ls.fetchedPages.add(pNum);
         if (!client || typeof client.fetchPartialPageXml !== 'function') continue;
         ls.inFlightFetches.add(pNum);
-        (async () => {
+        const fetchPromise = (async () => {
           try {
             const res = await client.fetchPartialPageXml(jobId, pNum, signal);
             if (!res || !res.ok || !res.xml) {
@@ -1352,13 +1414,32 @@
             ls.pageModels.set(pNum, pm);
             ls.loadedPages.add(pNum);
 
-            let newCards = [];
+            const queuedCards = [];
             if (typeof sfBuildPageQuickChecks === 'function') {
-              newCards = sfBuildPageQuickChecks(pm, flags, pageMeta) || [];
-              for (const card of newCards) {
+              const built = sfBuildPageQuickChecks(pm, flags, pageMeta) || [];
+              for (const card of built) {
                 if (!card || !card.id || state.quickCheckSeenIds.has(card.id)) continue;
                 state.quickCheckSeenIds.add(card.id);
+                if (card.rule === 'tuplet' && (state.liveTupletPref === 'keep' || state.liveTupletPref === 'flag')) {
+                  state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== card.id);
+                  state.quickCheckDecisions.push({
+                    id: card.id,
+                    page: card.page,
+                    localMeasureIndex: card.localMeasureIndex,
+                    verdict: state.liveTupletPref === 'keep' ? 'confirmed' : 'needs_fix',
+                    question: card.question,
+                    actionLabel: 'Piece preference',
+                    fixOp: null
+                  });
+                  addLiveActivity({
+                    id: `qc-auto-${card.id}`,
+                    kind: 'done',
+                    text: `Page ${card.page}, bar ${card.measureNumber}: ${state.liveTupletPref === 'keep' ? 'Kept tuplets' : 'Flagged tuplets'} (piece setting)`
+                  });
+                  continue;
+                }
                 state.quickCheckQueue.push(card);
+                queuedCards.push(card);
               }
             }
 
@@ -1378,7 +1459,7 @@
               });
             }
 
-            newCards.forEach((card) => {
+            queuedCards.forEach((card) => {
               addLiveActivity({
                 id: `qc-log-${card.id}`,
                 kind: 'unsure',
@@ -1403,8 +1484,10 @@
             }
           } finally {
             ls.inFlightFetches.delete(pNum);
+            ls.inFlightPromises.delete(fetchPromise);
           }
         })();
+        ls.inFlightPromises.add(fetchPromise);
       }
     }
 
@@ -1950,8 +2033,9 @@
       const sc = sfModelToPlaybackScore(working);
       const firstMi = previewMeasures[0];
       const lastMi = previewMeasures[previewMeasures.length - 1];
-      const pmFirst = sc?.perf?.find(x => x.w === firstMi);
-      const pmLast = sc?.perf?.find(x => x.w === lastMi);
+      const firstIdx = sc?.perf?.findIndex(x => x.w === firstMi) ?? -1;
+      const pmFirst = firstIdx >= 0 ? sc.perf[firstIdx] : null;
+      const pmLast = firstIdx >= 0 ? sc.perf.slice(firstIdx).find(x => x.w === lastMi) : null;
       const mFirst = sc?.measures?.[firstMi];
       const mLast = sc?.measures?.[lastMi];
       if (!mFirst || !mLast) {
@@ -1959,9 +2043,9 @@
         return;
       }
       const rStart = pmFirst ? pmFirst.start : mFirst.start;
-      const rEnd = pmLast ? (pmLast.start + pmLast.len) : (mLast.start + mLast.len);
+      const rEnd = pmLast ? (pmLast.start + pmLast.len) : (pmFirst ? (pmFirst.start + pmFirst.len) : (mLast.start + mLast.len));
       const evs = (sc.events || []).filter(e => e.m >= firstMi && e.m <= lastMi);
-      const spk = (sc.spokenEvents || []).filter(e => e.m >= firstMi && e.m <= lastMi);
+      const spk = (sc.pspokenEvents || sc.spokenEvents || []).filter(e => e.m >= firstMi && e.m <= lastMi);
       if (!evs.length && !spk.length) {
         showToast('No notes to play in this bar.');
         return;
@@ -1979,11 +2063,236 @@
         if (state.destroyed || state.screen !== 'scanning' || state.livePreviewToken !== myToken) return;
         livePreviewCtl.sc = sc;
         livePreviewCtl.startAt = firstMi;
-        const ret = spPlay(livePreviewCtl, { range: { a: rStart, b: rEnd, loop: false }, noCountIn: true, noMetro: true });
-        scheduleSpokenClicks(ret, sc, rStart, rEnd);
+        spPlay(livePreviewCtl, { range: { a: rStart, b: rEnd, loop: false }, noCountIn: true, noMetro: true });
       } catch {
         stopLivePreview();
       }
+    }
+
+    function getAnsweredQuickCheckIdSet() {
+      return new Set((state.quickCheckDecisions || []).map(d => d && d.id).filter(Boolean));
+    }
+
+    function findNextUnansweredQuickCheckIndex(fromIdx) {
+      const q = state.quickCheckQueue || [];
+      if (!q.length) return 0;
+      const answered = getAnsweredQuickCheckIdSet();
+      const start = Math.max(0, Math.min(q.length, fromIdx));
+      for (let i = start; i < q.length; i++) {
+        if (!answered.has(q[i].id)) return i;
+      }
+      for (let i = 0; i < start && i < q.length; i++) {
+        if (!answered.has(q[i].id)) return i;
+      }
+      return q.length;
+    }
+
+    function stepQuickCheck(dir) {
+      const q = state.quickCheckQueue || [];
+      if (!q.length) return;
+      stopLivePreview();
+      state.qcOsmd = null;
+      state.quickCheckRenderedKey = '';
+      const cur = Math.max(0, Math.min(q.length - 1, state.quickCheckIndex || 0));
+      const nextIdx = Math.max(0, Math.min(q.length - 1, cur + (dir < 0 ? -1 : 1)));
+      if (nextIdx === state.quickCheckIndex) return;
+      state.quickCheckIndex = nextIdx;
+      const next = getActiveQuickCheckItem();
+      if (next && state.liveFollowLatest) {
+        state.liveViewPage = next.page;
+        state.liveCropCacheKey = '';
+      }
+      updateScanningDOM();
+    }
+
+    function applyBatchQuickCheck(group, actionKind) {
+      if (!group || !Array.isArray(group.items) || !group.items.length) return;
+      stopLivePreview();
+      state.qcOsmd = null;
+      state.quickCheckRenderedKey = '';
+      if (group.kind === 'tuplet' && actionKind === 'ask') {
+        state.liveTupletPref = 'ask';
+        updateQuickCheckLiveCounters();
+        return;
+      }
+
+      let count = 0;
+      let toastMsg = '';
+      if (group.kind === 'tuplet') {
+        const verdict = actionKind === 'keep' ? 'confirmed' : 'needs_fix';
+        state.liveTupletPref = actionKind === 'keep' ? 'keep' : 'flag';
+        for (const c of group.items) {
+          state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
+          state.quickCheckDecisions.push({
+            id: c.id,
+            page: c.page,
+            localMeasureIndex: c.localMeasureIndex,
+            verdict,
+            question: c.question,
+            actionLabel: actionKind === 'keep' ? 'Keep all tuplets' : 'Flag all tuplets'
+          });
+          count++;
+        }
+        toastMsg = actionKind === 'keep'
+          ? `Keeping all ${count} ${group.label} (and any more found in this piece).`
+          : `Flagged all ${count} ${group.label} to fix after scanning.`;
+      } else if (group.kind === 'split_measure') {
+        const isMerge = actionKind === 'merge';
+        for (const c of group.items) {
+          const primaryAct = (c.actions || []).find(a => a && a.primary && a.fixOp);
+          state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
+          state.quickCheckDecisions.push({
+            id: c.id,
+            page: c.page,
+            localMeasureIndex: c.localMeasureIndex,
+            verdict: isMerge ? 'apply_fix' : 'confirmed',
+            question: c.question,
+            actionLabel: isMerge ? 'Merge all split bars' : 'Keep all as 2 bars',
+            fixOp: isMerge ? (primaryAct?.fixOp || { op: 'merge_measures', localMeasureIndex: c.localMeasureIndex }) : null
+          });
+          count++;
+        }
+        toastMsg = isMerge ? `Queued merge for ${count} split bars.` : `Keeping ${count} pairs as separate bars.`;
+      } else if (group.kind === 'time_sig_change') {
+        const isApply = actionKind === 'apply';
+        for (const c of group.items) {
+          const primaryAct = (c.actions || []).find(a => a && a.primary && a.fixOp);
+          state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
+          state.quickCheckDecisions.push({
+            id: c.id,
+            page: c.page,
+            localMeasureIndex: c.localMeasureIndex,
+            verdict: isApply ? 'apply_fix' : 'needs_fix',
+            question: c.question,
+            actionLabel: isApply ? `Change all to ${group.beats}/${group.beatType}` : 'Flag all meter bars',
+            fixOp: isApply ? (primaryAct?.fixOp || null) : null
+          });
+          count++;
+        }
+        toastMsg = isApply ? `Changing ${count} bars to ${group.beats}/${group.beatType}.` : `Flagged ${count} meter bars for review.`;
+      } else {
+        const isConfirm = actionKind === 'confirm';
+        for (const c of group.items) {
+          state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== c.id);
+          state.quickCheckDecisions.push({
+            id: c.id,
+            page: c.page,
+            localMeasureIndex: c.localMeasureIndex,
+            verdict: isConfirm ? 'confirmed' : 'needs_fix',
+            question: c.question,
+            actionLabel: isConfirm ? 'Matches score' : 'Flag all similar'
+          });
+          count++;
+        }
+        toastMsg = isConfirm ? `Confirmed ${count} ${group.label}.` : `Flagged ${count} ${group.label} for review.`;
+      }
+
+      if (toastMsg) showToast(toastMsg);
+      state.quickCheckIndex = findNextUnansweredQuickCheckIndex((state.quickCheckIndex || 0) + 1);
+      const next = getActiveQuickCheckItem();
+      if (next && state.liveFollowLatest) {
+        state.liveViewPage = next.page;
+        state.liveCropCacheKey = '';
+      }
+      updateScanningDOM();
+    }
+
+    function renderQuickCheckBatchBox() {
+      const box = host.querySelector('#sf-qc-batch');
+      if (!box) return;
+      const activeItem = getActiveQuickCheckItem();
+      const answeredIds = getAnsweredQuickCheckIdSet();
+      const effectiveGroup = (typeof sfGroupSimilarQuickChecks === 'function')
+        ? sfGroupSimilarQuickChecks(state.quickCheckQueue || [], answeredIds, activeItem, {
+            skipKinds: state.liveTupletPref ? ['tuplet'] : []
+          })
+        : null;
+
+      if (!effectiveGroup) {
+        if (state.liveTupletPref === 'keep' || state.liveTupletPref === 'flag') {
+          const prefKey = `pref:${state.liveTupletPref}`;
+          if (box.dataset.sfBatchKey === prefKey) return;
+          box.dataset.sfBatchKey = prefKey;
+          box.hidden = false;
+          box.innerHTML = `<div class="sf-qc-batch-pill">
+            <span>Tuplets: ${state.liveTupletPref === 'keep' ? 'keeping all' : 'flagging all'}</span>
+            <button type="button" class="sf-qc-batch-link" data-sf-batch-reset>Change</button>
+          </div>`;
+          box.querySelector('[data-sf-batch-reset]')?.addEventListener('click', () => {
+            state.liveTupletPref = 'ask';
+            updateQuickCheckLiveCounters();
+          });
+          return;
+        }
+        box.dataset.sfBatchKey = '';
+        box.hidden = true;
+        box.innerHTML = '';
+        return;
+      }
+
+      const bKey = `${effectiveGroup.groupKey}:${effectiveGroup.count}`;
+      if (box.dataset.sfBatchKey === bKey) return;
+      box.dataset.sfBatchKey = bKey;
+      box.hidden = false;
+
+      let title = '';
+      let btns = '';
+      if (effectiveGroup.kind === 'tuplet') {
+        title = `This piece uses ${effectiveGroup.label} (${effectiveGroup.count} bars found so far). Keep them all?`;
+        btns = `
+          <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="keep">Yes \u2014 keep all ${effectiveGroup.count}</button>
+          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="flag">No \u2014 flag all ${effectiveGroup.count}</button>
+          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="ask">Ask each bar</button>
+        `;
+      } else if (effectiveGroup.kind === 'split_measure') {
+        title = `Found ${effectiveGroup.count} split bars. Handle them all at once?`;
+        btns = `
+          <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="merge">Merge all ${effectiveGroup.count}</button>
+          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="keep">Keep as 2 bars</button>
+        `;
+      } else if (effectiveGroup.kind === 'time_sig_change') {
+        title = `Found ${effectiveGroup.count} bars that add up to ${effectiveGroup.beats}/${effectiveGroup.beatType}.`;
+        btns = `
+          <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="apply">Change all ${effectiveGroup.count} to ${effectiveGroup.beats}/${effectiveGroup.beatType}</button>
+          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="flag">Flag all</button>
+        `;
+      } else {
+        title = `Found ${effectiveGroup.count} ${effectiveGroup.label}.`;
+        btns = `
+          <button type="button" class="sf-btn primary sf-qc-batch-btn" data-sf-batch-act="flag">Flag all ${effectiveGroup.count}</button>
+          <button type="button" class="sf-btn sf-qc-batch-btn" data-sf-batch-act="confirm">Matches score</button>
+        `;
+      }
+
+      box.innerHTML = `<div class="sf-qc-batch-text">${hEsc(title)}</div><div class="sf-qc-batch-acts">${btns}</div>`;
+      box.querySelectorAll('[data-sf-batch-act]').forEach(btn => {
+        btn.addEventListener('click', () => applyBatchQuickCheck(effectiveGroup, btn.dataset.sfBatchAct));
+      });
+    }
+
+    function updateQuickCheckLiveCounters() {
+      const body = host.querySelector('#sf-qc-body');
+      if (!body) return;
+      const queue = state.quickCheckQueue || [];
+      const answeredIds = getAnsweredQuickCheckIdSet();
+      const answeredCount = (state.quickCheckDecisions || []).length;
+      const remainingCount = queue.filter(c => c && !answeredIds.has(c.id)).length;
+      const item = getActiveQuickCheckItem();
+
+      const prog = body.querySelector('.sf-qc-progress');
+      if (prog && item) {
+        prog.textContent = `${state.quickCheckIndex + 1} of ${queue.length} \u00b7 ${remainingCount} left`;
+      }
+      const prevBtn = body.querySelector('#sf-qc-prev');
+      if (prevBtn) prevBtn.disabled = (state.quickCheckIndex || 0) <= 0;
+      const nextBtn = body.querySelector('#sf-qc-next');
+      if (nextBtn) nextBtn.disabled = (state.quickCheckIndex || 0) >= queue.length - 1;
+      const countEl = body.querySelector('.sf-qc-count');
+      if (countEl) {
+        countEl.textContent = answeredCount > 0 ? `${answeredCount} check${answeredCount === 1 ? '' : 's'} saved for review.` : '';
+        countEl.hidden = answeredCount <= 0;
+      }
+      renderQuickCheckBatchBox();
     }
 
     function advanceQuickCheck(decision) {
@@ -1994,7 +2303,7 @@
         state.quickCheckDecisions = (state.quickCheckDecisions || []).filter(d => d.id !== decision.id);
         state.quickCheckDecisions.push(decision);
       }
-      state.quickCheckIndex = (state.quickCheckIndex || 0) + 1;
+      state.quickCheckIndex = findNextUnansweredQuickCheckIndex((state.quickCheckIndex || 0) + 1);
       const next = getActiveQuickCheckItem();
       if (next && state.liveFollowLatest) {
         state.liveViewPage = next.page;
@@ -2089,11 +2398,13 @@
       const queue = state.quickCheckQueue || [];
       const item = getActiveQuickCheckItem();
       const answeredCount = (state.quickCheckDecisions || []).length;
+      const isComplete = !!state.liveScan?.completedJob;
 
       const stateKey = item
-        ? `item:${item.id}:${state.quickCheckTweakRev[item.id] || 0}:${queue.length}:${answeredCount}`
-        : `empty:${queue.length}:${answeredCount}:${state.liveScan?.active ? 1 : 0}`;
+        ? `item:${item.id}:${state.quickCheckTweakRev[item.id] || 0}`
+        : `empty:${isComplete ? 'done' : (state.liveScan?.active ? 'scan' : 'idle')}`;
       if (!forceRebuild && body.dataset.sfQcKey === stateKey) {
+        updateQuickCheckLiveCounters();
         return;
       }
       body.dataset.sfQcKey = stateKey;
@@ -2102,15 +2413,22 @@
         stopLivePreview();
         state.qcOsmd = null;
         state.quickCheckRenderedKey = '';
-        const text = queue.length === 0
-          ? 'Reading page 1 \u2014 we\u2019ll show each bar to check right here.'
-          : (state.liveScan?.active
-            ? 'All caught up \u2014 scanning continues\u2026'
-            : 'All caught up \u2014 finishing up\u2026');
+        const text = isComplete
+          ? (queue.length === 0
+            ? 'All pages scanned with no quick checks needed. Ready for the full editor.'
+            : 'All caught up \u2014 open the full editor whenever you\u2019re ready.')
+          : (queue.length === 0
+            ? 'Reading page 1 \u2014 we\u2019ll show each bar to check right here.'
+            : 'All caught up \u2014 scanning continues\u2026');
         const countLine = answeredCount > 0
           ? `<div class="sf-qc-detail sf-qc-count">${answeredCount} check${answeredCount === 1 ? '' : 's'} saved for review.</div>`
+          : `<div class="sf-qc-detail sf-qc-count" hidden></div>`;
+        const openBtn = isComplete
+          ? `<button type="button" class="sf-btn primary" id="sf-qc-open-editor">Open full editor \u2192</button>`
           : '';
-        body.innerHTML = `<div class="sf-qc-note">${hEsc(text)}${countLine}</div>`;
+        body.innerHTML = `<div class="sf-qc-scroll"><div class="sf-qc-note">${hEsc(text)}</div><div class="sf-qc-batch" id="sf-qc-batch" hidden></div></div><div class="sf-qc-footer">${openBtn ? `<div class="sf-qc-acts">${openBtn}</div>` : ''}${countLine}</div>`;
+        body.querySelector('#sf-qc-open-editor')?.addEventListener('click', openFullEditorFromScan);
+        renderQuickCheckBatchBox();
         return;
       }
 
@@ -2125,6 +2443,8 @@
       const curSpoken = isBarAllSpoken(working, targetMi);
       const meterOpts = QC_METERS.includes(curTime) ? QC_METERS : [curTime, ...QC_METERS];
       const barLabel = getBarLabelForItem(item);
+      const answeredIds = getAnsweredQuickCheckIdSet();
+      const remainingCount = queue.filter(c => c && !answeredIds.has(c.id)).length;
 
       const actsHtml = stagedOps.length > 0
         ? `
@@ -2136,50 +2456,60 @@
         ).join('');
 
       body.innerHTML = `
-        <div class="sf-qc-meta">
-          <div class="sf-qc-meta-left">
-            <span class="sf-qc-progress">${state.quickCheckIndex + 1} of ${queue.length}</span>
-            <span class="sf-qc-loc">PDF \u00b7 Page ${item.page}, ${hEsc(barLabel)}</span>
+        <div class="sf-qc-scroll">
+          <div class="sf-qc-meta">
+            <div class="sf-qc-meta-left">
+              <button type="button" class="sf-qc-nav-btn" id="sf-qc-prev" title="Previous issue" aria-label="Previous issue" ${(state.quickCheckIndex || 0) <= 0 ? 'disabled' : ''}>\u2039</button>
+              <span class="sf-qc-progress">${state.quickCheckIndex + 1} of ${queue.length} \u00b7 ${remainingCount} left</span>
+              <button type="button" class="sf-qc-nav-btn" id="sf-qc-next" title="Next issue" aria-label="Next issue" ${(state.quickCheckIndex || 0) >= queue.length - 1 ? 'disabled' : ''}>\u203a</button>
+              <span class="sf-qc-loc">PDF \u00b7 Page ${item.page}, ${hEsc(barLabel)}</span>
+            </div>
+            <button type="button" class="sf-btn ${livePreviewCtl.playing ? 'primary' : ''}" id="sf-qc-listen">
+              ${livePreviewCtl.playing ? `${iconHtml('stop', '■')}<span>Stop</span>` : `${iconHtml('play', '▶')}<span>Listen</span>`}
+            </button>
           </div>
-          <button type="button" class="sf-btn ${livePreviewCtl.playing ? 'primary' : ''}" id="sf-qc-listen">
-            ${livePreviewCtl.playing ? `${iconHtml('stop', '■')}<span>Stop</span>` : `${iconHtml('play', '▶')}<span>Listen</span>`}
-          </button>
+
+          <div class="sf-qc-batch" id="sf-qc-batch" hidden></div>
+
+          <div class="sf-qc-score-wrap">
+            <div class="sf-qc-score-lbl">What Rehearsal read</div>
+            <div class="sf-qc-score" id="sf-qc-score"></div>
+          </div>
+
+          <p class="sf-qc-q">${hEsc(item.question)}</p>
+          ${item.detail ? `<div class="sf-qc-detail">${hEsc(item.detail)}</div>` : ''}
+
+          <div class="sf-qc-tools" role="group" aria-label="Quick fixes for this bar">
+            <label class="sf-qc-tool-sel">
+              <span class="sf-qc-tool-lbl">Meter</span>
+              <select id="sf-qc-meter" class="sf-qc-select" aria-label="Time signature">
+                ${meterOpts.map(m => `<option value="${hEsc(m)}" ${m === curTime ? 'selected' : ''}>${hEsc(m)}</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-merge-prev" ${targetMi <= 0 ? 'disabled' : ''} title="Merge with previous bar">Merge \u2190</button>
+            <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-merge-next" ${targetMi + 1 >= barCount ? 'disabled' : ''} title="Merge with next bar">Merge \u2192</button>
+            <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-del-bar" ${barCount <= 1 ? 'disabled' : ''} title="Delete this bar">Delete bar</button>
+            <button type="button" class="sf-btn sf-qc-tool ${curSpoken ? 'on' : ''}" id="sf-qc-spoken" title="Toggle spoken X-noteheads">Spoken \u2715</button>
+            <label class="sf-qc-tool-sel">
+              <span class="sf-qc-tool-lbl">Repeat</span>
+              <select id="sf-qc-repeat" class="sf-qc-select" aria-label="Bar repeat">
+                <option value="none" ${curRep === 'none' ? 'selected' : ''}>None</option>
+                <option value="fwd" ${curRep === 'fwd' ? 'selected' : ''}>|:</option>
+                <option value="back2" ${curRep === 'back2' ? 'selected' : ''}>:|</option>
+                <option value="back4" ${curRep === 'back4' ? 'selected' : ''}>4\u00d7</option>
+              </select>
+            </label>
+          </div>
         </div>
 
-        <div class="sf-qc-score-wrap">
-          <div class="sf-qc-score-lbl">What Rehearsal read</div>
-          <div class="sf-qc-score" id="sf-qc-score"></div>
+        <div class="sf-qc-footer">
+          <div class="sf-qc-acts">${actsHtml}</div>
+          <div class="sf-qc-detail sf-qc-count" ${answeredCount > 0 ? '' : 'hidden'}>${answeredCount > 0 ? `${answeredCount} check${answeredCount === 1 ? '' : 's'} saved for review.` : ''}</div>
         </div>
-
-        <p class="sf-qc-q">${hEsc(item.question)}</p>
-        ${item.detail ? `<div class="sf-qc-detail">${hEsc(item.detail)}</div>` : ''}
-
-        <div class="sf-qc-tools" role="group" aria-label="Quick fixes for this bar">
-          <label class="sf-qc-tool-sel">
-            <span class="sf-qc-tool-lbl">Meter</span>
-            <select id="sf-qc-meter" class="sf-qc-select" aria-label="Time signature">
-              ${meterOpts.map(m => `<option value="${hEsc(m)}" ${m === curTime ? 'selected' : ''}>${hEsc(m)}</option>`).join('')}
-            </select>
-          </label>
-          <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-merge-prev" ${targetMi <= 0 ? 'disabled' : ''} title="Merge with previous bar">Merge \u2190</button>
-          <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-merge-next" ${targetMi + 1 >= barCount ? 'disabled' : ''} title="Merge with next bar">Merge \u2192</button>
-          <button type="button" class="sf-btn sf-qc-tool" id="sf-qc-del-bar" ${barCount <= 1 ? 'disabled' : ''} title="Delete this bar">Delete bar</button>
-          <button type="button" class="sf-btn sf-qc-tool ${curSpoken ? 'on' : ''}" id="sf-qc-spoken" title="Toggle spoken X-noteheads">Spoken \u2715</button>
-          <label class="sf-qc-tool-sel">
-            <span class="sf-qc-tool-lbl">Repeat</span>
-            <select id="sf-qc-repeat" class="sf-qc-select" aria-label="Bar repeat">
-              <option value="none" ${curRep === 'none' ? 'selected' : ''}>None</option>
-              <option value="fwd" ${curRep === 'fwd' ? 'selected' : ''}>|:</option>
-              <option value="back2" ${curRep === 'back2' ? 'selected' : ''}>:|</option>
-              <option value="back4" ${curRep === 'back4' ? 'selected' : ''}>4\u00d7</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="sf-qc-acts">${actsHtml}</div>
-        ${answeredCount > 0 ? `<div class="sf-qc-detail sf-qc-count">${answeredCount} check${answeredCount === 1 ? '' : 's'} saved for review.</div>` : ''}
       `;
 
+      body.querySelector('#sf-qc-prev')?.addEventListener('click', () => stepQuickCheck(-1));
+      body.querySelector('#sf-qc-next')?.addEventListener('click', () => stepQuickCheck(1));
       body.querySelector('#sf-qc-listen')?.addEventListener('click', () => listenQuickCheckItem(item));
       body.querySelector('#sf-qc-meter')?.addEventListener('change', (e) => applyDirectQuickCheckTweak(item, 'meter', e.target.value));
       body.querySelector('#sf-qc-merge-prev')?.addEventListener('click', () => applyDirectQuickCheckTweak(item, 'merge_prev'));
@@ -2218,6 +2548,7 @@
         });
       });
 
+      renderQuickCheckBatchBox();
       renderQuickCheckMiniScore(item);
     }
 
@@ -2252,8 +2583,9 @@
         } else {
           strip.hidden = false;
           const pendingPages = new Set();
-          (state.quickCheckQueue || []).forEach((c, idx) => {
-            if (idx >= (state.quickCheckIndex || 0)) pendingPages.add(Number(c.page));
+          const answeredIds = getAnsweredQuickCheckIdSet();
+          (state.quickCheckQueue || []).forEach(c => {
+            if (c && !answeredIds.has(c.id)) pendingPages.add(Number(c.page));
           });
           const pills = [];
           for (let p = 1; p <= total; p++) {
@@ -2276,27 +2608,29 @@
       const pagePill = state.scanTotalPages && state.scanTotalPages > 1
         ? `<span class="sf-page-pill" id="sf-scan-pages">${state.scanCurrentPage ? `Page ${state.scanCurrentPage} of ${state.scanTotalPages}` : `${state.scanTotalPages} pages`}</span>`
         : `<span class="sf-page-pill" id="sf-scan-pages" hidden></span>`;
+      const isComplete = !!state.liveScan?.completedJob;
       host.innerHTML = `<div class="sf-root">
-        <div class="sf-center">
+        <div class="sf-center sf-scan-center">
           <div class="sf-scan-shell">
             <div class="sf-card sf-scan-prog-card">
-              <div class="sf-card-head">
-                <div>
-                  <h2>Scanning sheet music\u2026</h2>
-                  <p class="sf-sub">${hEsc(state.file?.name || 'Uploaded page')}</p>
+              <div class="sf-scan-prog-row">
+                <div class="sf-scan-prog-title">
+                  <h2 id="sf-scan-heading">${isComplete ? 'All pages scanned' : 'Scanning sheet music\u2026'}</h2>
+                  <span class="sf-scan-file">${hEsc(state.file?.name || 'Uploaded page')}</span>
+                  <span class="sf-scan-detail-inline" id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
                 </div>
-                <button type="button" class="sf-btn" id="sf-scan-cancel">Cancel</button>
+                <div class="sf-scan-prog-right">
+                  <span class="sf-prog-nums">
+                    ${pagePill}
+                    <span id="sf-scan-pct">${state.scanProgress}%</span>
+                    <span>\u00b7</span>
+                    <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
+                  </span>
+                  <button type="button" class="sf-btn primary" id="sf-scan-open-editor" ${isComplete ? '' : 'hidden'}>Open full editor \u2192</button>
+                  <button type="button" class="sf-btn" id="sf-scan-cancel" ${isComplete ? 'hidden' : ''}>Cancel</button>
+                </div>
               </div>
-              <div class="sf-prog-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
-              <div class="sf-prog-detail">
-                <span id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
-                <span class="sf-prog-nums">
-                  ${pagePill}
-                  <span id="sf-scan-pct">${state.scanProgress}%</span>
-                  <span>\u00b7</span>
-                  <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
-                </span>
-              </div>
+              <div class="sf-prog-track sf-scan-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
             </div>
 
             <div class="sf-live-grid">
@@ -2319,7 +2653,14 @@
               </section>
 
               <section class="sf-checkin-card" aria-label="Live activity and quick checks">
-                <div class="sf-live-log" id="sf-scan-log" aria-live="polite"></div>
+                <details class="sf-live-log-fold" id="sf-scan-log-fold">
+                  <summary class="sf-live-log-sum">
+                    <span class="sf-live-dot working" id="sf-scan-log-dot" aria-hidden="true"></span>
+                    <span class="sf-live-log-latest" id="sf-scan-log-latest">${hEsc(state.scanDetail || state.scanStage)}</span>
+                    <span class="sf-live-log-badge" id="sf-scan-log-count">Activity (0)</span>
+                  </summary>
+                  <div class="sf-live-log" id="sf-scan-log" aria-live="polite"></div>
+                </details>
                 <div class="sf-qc-body" id="sf-qc-body"></div>
               </section>
             </div>
@@ -2327,6 +2668,7 @@
         </div>
       </div>`;
 
+      host.querySelector('#sf-scan-open-editor')?.addEventListener('click', openFullEditorFromScan);
       host.querySelector('#sf-scan-cancel')?.addEventListener('click', () => stopActiveScan(true));
       host.querySelector('#sf-live-zoom-btn')?.addEventListener('click', () => {
         state.liveZoomToBar = !state.liveZoomToBar;
@@ -2372,14 +2714,23 @@
 
     function updateScanningDOM() {
       const det = host.querySelector('#sf-scan-detail');
+      const head = host.querySelector('#sf-scan-heading');
       const fl = host.querySelector('#sf-scan-fill');
       const pct = host.querySelector('#sf-scan-pct');
       const el = host.querySelector('#sf-scan-elapsed');
       const pg = host.querySelector('#sf-scan-pages');
+      const openBtn = host.querySelector('#sf-scan-open-editor');
+      const cancelBtn = host.querySelector('#sf-scan-cancel');
+      const sweep = host.querySelector('#sf-live-sweep');
+      const isComplete = !!state.liveScan?.completedJob;
+      if (head) head.textContent = isComplete ? 'All pages scanned' : 'Scanning sheet music\u2026';
       if (det) det.textContent = state.scanDetail || state.scanStage;
       if (fl) fl.style.width = `${state.scanProgress}%`;
       if (pct) pct.textContent = `${state.scanProgress}%`;
       if (el) el.textContent = formatDurationMs(state.scanElapsedMs);
+      if (openBtn) openBtn.hidden = !isComplete;
+      if (cancelBtn) cancelBtn.hidden = isComplete;
+      if (sweep && isComplete) sweep.hidden = true;
       if (pg) {
         if (state.scanTotalPages && state.scanTotalPages > 1) {
           pg.hidden = false;
@@ -2556,6 +2907,8 @@
       state.lyricPass?.abort();
       state.lyricPass = null;
       state.lyricSuggestions.clear();
+      state.lyricSuggestionsXml = '';
+      state.lyricSuggestionsAttemptedXml = '';
       state.lyricConflictToasted.clear();
       state.screen = 'review';
       state.model = model;
@@ -2632,6 +2985,14 @@
       renderOriginalPane();
       renderOsmdScore(false);
       if (autoToastMsg) showToast(autoToastMsg, 3500);
+      if (state.autoSuggestLyrics && state.jobId && client && countVocalLines(model) >= 1 && !allVocalNotesHaveLyrics(model)) {
+        const expectedModel = model;
+        setTimeout(() => {
+          if (!state.destroyed && state.screen === 'review' && state.model === expectedModel && !state.lyricPass) {
+            matchReviewLyrics(true, { silent: true });
+          }
+        }, 120);
+      }
     }
 
     function renderReviewShell() {
@@ -2919,56 +3280,36 @@
           ...entries.map(note => String(note.voice || '1')),
           ...staffGaps.map(g => String(g.voice || '1'))
         ])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        voicePanel.hidden = !voices.length;
-        if (voices.length) {
-          const voice = (e && String(e.voice || '1'))
+        const hasAnyModelParts = !!(state.model.parts && state.model.parts.length);
+        voicePanel.hidden = !hasAnyModelParts;
+        const activeVoiceNow = voices.length
+          ? ((e && String(e.voice || '1'))
             || (selGap && String(selGap.voice || '1'))
-            || (state.activeVoice && voices.includes(state.activeVoice) ? state.activeVoice : voices[0]);
-          const onset = e?.onsetQ ?? selGap?.onsetQ ?? 0;
-          const gapActs = selGap
-            ? `<div class="sf-voice-gap-acts">
-                <button type="button" class="sf-ebtn" id="sf-gap-fill-btn" title="Replace this hidden gap with rests">Fill rest</button>
-                <button type="button" class="sf-ebtn danger" id="sf-gap-remove-btn" title="Remove this hidden gap">Remove gap</button>
-              </div>`
-            : '';
-          const noteDesc = selGap
-            ? `Hidden gap · ${selGap.durationBeats} beat${selGap.durationBeats === 1 ? '' : 's'}`
-            : e ? `${DUR_LABELS[e.type] || ''} ${isRest ? 'rest' : 'note'}`.trim() : 'Choose a voice to edit';
-          voicePanel.innerHTML = `
+            || (state.activeVoice && voices.includes(state.activeVoice) ? state.activeVoice : voices[0]))
+          : (state.activeVoice || '1');
+        const onset = e?.onsetQ ?? selGap?.onsetQ ?? 0;
+        const gapActs = selGap
+          ? `<div class="sf-voice-gap-acts">
+              <button type="button" class="sf-ebtn" id="sf-gap-fill-btn" title="Replace this hidden gap with rests">Fill rest</button>
+              <button type="button" class="sf-ebtn danger" id="sf-gap-remove-btn" title="Remove this hidden gap">Remove gap</button>
+            </div>`
+          : '';
+        const noteDesc = selGap
+          ? `Hidden gap · ${selGap.durationBeats} beat${selGap.durationBeats === 1 ? '' : 's'}`
+          : e ? `${DUR_LABELS[e.type] || ''} ${isRest ? 'rest' : 'note'}`.trim() : 'Choose a voice to edit';
+        var inspVoices = voices;
+        var inspEntries = entries;
+        var inspStaffGaps = staffGaps;
+        var inspOnset = onset;
+        var inspVoiceHtml = `
+          <div class="sf-insp-voice">
             <strong>${hEsc(staffLabelOf(partIndex, staff))}</strong>
-            <div class="sf-voice-controls" role="group" aria-label="Voice">
-              ${voices.map((v, i) => `<button type="button" class="sf-ebtn ${v === voice ? 'on' : ''}" data-voice-index="${i}" aria-label="Voice ${hEsc(v)}" aria-pressed="${v === voice}" title="Select voice ${hEsc(v)}">${musicGlyph(0xe1d5)}${hEsc(v)}</button>`).join('')}
-            </div>
+            ${voices.length ? `<div class="sf-voice-controls" role="group" aria-label="Voice">
+              ${voices.map((v, i) => `<button type="button" class="sf-ebtn ${v === activeVoiceNow ? 'on' : ''}" data-voice-index="${i}" aria-label="Voice ${hEsc(v)}" aria-pressed="${v === activeVoiceNow}" title="Select voice ${hEsc(v)}">${musicGlyph(0xe1d5)}${hEsc(v)}</button>`).join('')}
+            </div>` : ''}
             <small>${hEsc(noteDesc)}</small>
-            ${gapActs}`;
-          voicePanel.querySelectorAll('[data-voice-index]').forEach(button => {
-            button.onclick = () => {
-              const targetVoice = voices[Number(button.dataset.voiceIndex)];
-              state.activeVoice = targetVoice;
-              const target = entries.filter(note => String(note.voice || '1') === targetVoice)
-                .reduce((best, note) => !best || Math.abs(note.onsetQ - onset) < Math.abs(best.onsetQ - onset) ? note : best, null);
-              if (target) {
-                selectNote(target.id);
-                scrollNoteIntoView(target.id);
-              } else {
-                const gapTarget = staffGaps.find(g => String(g.voice || '1') === targetVoice);
-                if (gapTarget) {
-                  clearSelection();
-                  state.selectedGapId = gapTarget.id;
-                  state.activeVoice = targetVoice;
-                  renderEditBar();
-                  updateMeasureOverlays();
-                } else {
-                  renderEditBar();
-                }
-              }
-              const replacement = voicePanel.querySelector(`[data-voice-index="${button.dataset.voiceIndex}"]`);
-              replacement?.focus({ preventScroll: true });
-            };
-          });
-          voicePanel.querySelector('#sf-gap-fill-btn')?.addEventListener('click', () => selGap && fillGapById(selGap.id));
-          voicePanel.querySelector('#sf-gap-remove-btn')?.addEventListener('click', () => selGap && removeGapById(selGap.id));
-        }
+            ${gapActs}
+          </div>`;
       }
 
       const isAllStaves = totalStaves > 1 && selStaves.length === totalStaves;
@@ -3112,15 +3453,44 @@
         <button type="button" class="sf-ebtn" id="sf-bar-btn" title="Bar settings and merge options">Bar ▾</button>
         ${clear}
         ${deleteBars}`;
+      const barGroupMenu = `
+        <button type="button" class="sf-ebtn" data-sf-bar-act="add-bar" title="Insert an empty bar after this measure">+ Bar</button>
+        <button type="button" class="sf-ebtn" data-sf-pop="bar" title="Bar settings and merge options">Bar ▾</button>
+        ${clear}
+        <button type="button" class="sf-ebtn danger" data-sf-bar-act="delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
+      const settingsGroupMenu = `
+        <button type="button" class="sf-ebtn" data-sf-pop="meter" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
+        <button type="button" class="sf-ebtn" data-sf-pop="key" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
+        <button type="button" class="sf-ebtn" data-sf-pop="tempo" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
+        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" data-sf-pop="repeat" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats &amp; Roadmap ▾</button>`;
       const settingsGroup = `
         <button type="button" class="sf-ebtn" id="sf-meter-btn" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
         <button type="button" class="sf-ebtn" id="sf-key-btn" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
         <button type="button" class="sf-ebtn" id="sf-tempo-btn" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
-        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats &amp; Roadmap ▾</button>`;
+        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" id="sf-repeat-btn" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats ▾</button>`;
       const clipTools = `
         <button type="button" class="sf-ebtn" data-sf-ed="copy-all" title="Copy all notes, rhythm, lyrics, and markings from selected measure(s) (⌘C)">Copy</button>
         <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
         <button type="button" class="sf-ebtn ${clip ? 'on' : ''}" data-sf-ed="paste" ${!clip ? 'disabled' : ''} title="${hEsc(pasteTitle)}">Paste</button>`;
+
+      const vocalLineCount = countVocalLines(state.model);
+      const canCopyParts = vocalLineCount >= 2 && hasLyrics;
+      const fillablePartBars = (canCopyParts && typeof sfCountMatchingPartFillBars === 'function')
+        ? sfCountMatchingPartFillBars(state.model, noteFound?.partIndex ?? activePi, {
+            staff: e?.staff || state.selectedStaff || 1,
+            voice: e?.voice || state.activeVoice || '1',
+            verse: state.inlineEditor?.kind === 'lyric' ? (state.inlineEditor.verse || 1) : (state.selectedLyricVerse || 1),
+            lookupVision: lookupVisionLyric,
+            requireComplete: true
+          })
+        : 0;
+      const suggestCount = state.lyricSuggestions?.size || 0;
+      const suggestBadge = !state.autoSuggestLyrics
+        ? 'Off'
+        : (state.lyricPass ? 'Reading\u2026' : (suggestCount > 0 ? `On \u00b7 ${suggestCount}` : 'On'));
+      const curInlineInput = host.querySelector('#sf-inline-in');
+      const curInlineSug = state.inlineEditor?.kind === 'lyric' ? getInlineLyricSuggestion(curInlineInput) : null;
+      const copyPartsLabel = fillablePartBars > 0 ? `Copy to matching parts (${fillablePartBars})` : 'Copy to matching parts';
 
       const menu = (label, content) => `<details class="sf-edit-menu sf-edit-more">
         <summary class="sf-ebtn">${label} ▾</summary>
@@ -3140,19 +3510,67 @@
         <div class="sf-eb-grp" role="group" aria-label="Text and cleanup">
           ${lyric}${spoken}
           ${state.jobId ? `<button type="button" class="sf-ebtn" data-sf-ed="suggest-lyrics" ${state.lyricPass ? 'disabled' : ''} title="Read suggestions from the original score">Suggest lyrics</button>` : ''}
-          ${state.inlineEditor?.kind === 'lyric' && state.lyricSuggestions.size
-            ? `<button type="button" class="sf-ebtn" data-sf-ed="accept-lyric" ${getInlineLyricSuggestion(host.querySelector('#sf-inline-in')) ? '' : 'disabled'} title="Accept and advance (Tab)">Use suggested lyric</button>` : ''}
+          ${state.inlineEditor?.kind === 'lyric'
+            ? `<button type="button" class="sf-ebtn" data-sf-ed="accept-lyric" ${curInlineSug ? '' : 'disabled'} title="Accept and advance (Tab)">Use suggested lyric</button>` : ''}
           ${direction}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header" title="Remove all page-1 titles, credits, and composer text">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics" title="Remove all lyrics from the scanned score (you can Undo)">Clear lyrics</button>' : ''}
-          ${countVocalLines(state.model) >= 2 && hasLyrics ? '<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts" title="Copy completed lyrics from this part to empty vocal parts with the same rhythm (checked against the scan)">Copy to matching parts</button>' : ''}
+          ${canCopyParts ? `<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts" title="Copy completed lyrics from this part to empty vocal parts with the same rhythm (checked against the scan)">${hEsc(copyPartsLabel)}</button>` : ''}
           ${erase}
         </div>`);
       const measureMenu = menu('Measure', `
-        <div class="sf-eb-grp" role="group" aria-label="Measure structure">${barGroup}</div>
-        <div class="sf-eb-grp" role="group" aria-label="Measure settings">${settingsGroup}
-          ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" id="sf-scope-toggle" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
+        <div class="sf-eb-grp" role="group" aria-label="Measure structure">${barGroupMenu}</div>
+        <div class="sf-eb-grp" role="group" aria-label="Measure settings">${settingsGroupMenu}
+          ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" data-sf-bar-act="scope" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
         </div>`);
+
+      if (voicePanel && !voicePanel.hidden) {
+        const pitchMini = [
+          ['step', '-1', '↓', 'Step down (↓)'],
+          ['step', '1', '↑', 'Step up (↑)'],
+          ['oct', '-1', '−8va', 'Octave down (Shift+↓)'],
+          ['oct', '1', '+8va', 'Octave up (Shift+↑)'],
+        ].map(([ed, val, lbl, title]) =>
+          `<button type="button" class="sf-ebtn" data-sf-ed="${ed}" data-v="${val}" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="${hEsc(title)}">${lbl}</button>`
+        ).join('') +
+        `<button type="button" class="sf-ebtn" data-sf-ed="respell" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Respell enharmonic (♯↔♭)">♯↔♭</button>`;
+        voicePanel.innerHTML = `
+          ${inspVoiceHtml || ''}
+          ${totalStaves > 1 ? `<div class="sf-insp-extra sf-insp-scope"><button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" id="sf-scope-toggle" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button></div>` : ''}
+          <div class="sf-insp-sec sf-insp-extra">
+            <div class="sf-insp-hd">Note &amp; Insert</div>
+            <div class="sf-insp-grid">
+              ${insNote}
+              ${insRestBefore}
+              <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
+              ${insRest}
+              ${stackBtn}
+              ${spoken}
+              ${erase}
+            </div>
+            <div class="sf-insp-row">${pitchMini}</div>
+          </div>
+          <div class="sf-insp-sec sf-insp-extra">
+            <div class="sf-insp-hd">Lyrics</div>
+            <div class="sf-insp-grid">
+              ${lyric}
+              ${direction}
+              <button type="button" class="sf-ebtn sf-insp-wide ${state.autoSuggestLyrics ? 'on' : ''}" data-sf-ed="toggle-auto-suggest" title="Automatically suggest lyrics as you type">Suggest: ${hEsc(suggestBadge)}</button>
+              ${state.inlineEditor?.kind === 'lyric' ? `<button type="button" class="sf-ebtn sf-insp-wide" data-sf-ed="accept-lyric" ${curInlineSug ? '' : 'disabled'} title="Accept and advance (Tab)">Use suggestion</button>` : ''}
+              ${state.inlineEditor?.kind === 'lyric' || (canLyric && state.autoSuggestLyrics && suggestCount > 0) ? `<button type="button" class="sf-ebtn sf-insp-wide" data-sf-ed="accept-lyric-bar" title="Fill remaining empty syllables in this bar using scan/context suggestions">Fill bar</button>` : ''}
+              ${canCopyParts ? `<button type="button" class="sf-ebtn sf-insp-wide" data-sf-ed="copy-lyrics-parts" title="Copy completed lyrics to empty vocal parts with the same rhythm">${hEsc(copyPartsLabel)}</button>` : ''}
+              ${state.jobId ? `<button type="button" class="sf-ebtn sf-insp-wide" data-sf-ed="suggest-lyrics" ${state.lyricPass ? 'disabled' : ''} title="Re-read suggestions from the original score">Refresh scan text</button>` : ''}
+            </div>
+          </div>
+          <div class="sf-insp-sec sf-insp-extra">
+            <div class="sf-insp-hd">Measure &amp; Clipboard</div>
+            <div class="sf-insp-grid">
+              ${settingsGroup}
+              ${barGroup}
+            </div>
+            <div class="sf-insp-grid sf-insp-clip">${clipTools}</div>
+          </div>`;
+      }
 
       const modeHint = state.editMode === 'entry'
         ? 'Keeps bar beats exact · Delete makes a rest'
@@ -3203,10 +3621,7 @@
         renderEditBar();
         bar.querySelector('.sf-edit-mode')?.focus();
       };
-      bar.querySelectorAll('[data-sf-mode]').forEach((btn) => {
-        btn.addEventListener('click', () => setToolMode(btn.dataset.sfMode));
-      });
-      bar.querySelector('#sf-scope-toggle')?.addEventListener('click', () => {
+      const toggleScope = () => {
         if (totalStaves <= 1) return;
         if (state.selectedStaves.length === totalStaves) {
           state.selectedStaves = [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
@@ -3217,36 +3632,101 @@
         }
         renderEditBar();
         updateMeasureOverlays();
-      });
-      bar.querySelector('#sf-add-bar')?.addEventListener('click', () => applyInsertMeasure(state.activeMeasure || 0));
-      bar.querySelector('#sf-delete-bar')?.addEventListener('click', () => applyDeleteMeasure(deleteStart, deleteEnd));
-      bar.querySelectorAll('[data-sf-nav]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          btn.closest('.sf-edit-menu').open = false;
-          stepSelection(Number(btn.dataset.sfNav));
-        });
-      });
-      bar.querySelectorAll('[data-sf-ed]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const menu = btn.closest('.sf-edit-menu');
-          if (menu) menu.open = false;
-          applyToolbarEdit(btn.dataset.sfEd, btn.dataset.v);
-        });
-      });
-      const bindBarPop = (sel, openFn) => {
-        bar.querySelector(sel)?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const btn = ev.currentTarget;
-          const menu = btn.closest('.sf-edit-menu');
-          openFn(btn);
-          if (menu) menu.open = false;
-        });
       };
-      bindBarPop('#sf-meter-btn', toggleMeterPopover);
-      bindBarPop('#sf-bar-btn', toggleBarPopover);
-      bindBarPop('#sf-repeat-btn', toggleRepeatPopover);
-      bindBarPop('#sf-tempo-btn', toggleTempoPopover);
-      bindBarPop('#sf-key-btn', toggleKeyPopover);
+      const popMap = {
+        meter: toggleMeterPopover,
+        bar: toggleBarPopover,
+        repeat: toggleRepeatPopover,
+        tempo: toggleTempoPopover,
+        key: toggleKeyPopover
+      };
+      const bindToolContainer = (container) => {
+        if (!container) return;
+        container.querySelectorAll('[data-sf-mode]').forEach((btn) => {
+          btn.addEventListener('click', () => setToolMode(btn.dataset.sfMode));
+        });
+        container.querySelectorAll('#sf-scope-toggle, [data-sf-bar-act="scope"]').forEach((btn) => {
+          btn.addEventListener('click', toggleScope);
+        });
+        container.querySelectorAll('#sf-add-bar, [data-sf-bar-act="add-bar"]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const menu = btn.closest('.sf-edit-menu');
+            if (menu) menu.open = false;
+            applyInsertMeasure(state.activeMeasure || 0);
+          });
+        });
+        container.querySelectorAll('#sf-delete-bar, [data-sf-bar-act="delete-bar"]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const menu = btn.closest('.sf-edit-menu');
+            if (menu) menu.open = false;
+            applyDeleteMeasure(deleteStart, deleteEnd);
+          });
+        });
+        container.querySelectorAll('[data-sf-nav]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const menu = btn.closest('.sf-edit-menu');
+            if (menu) menu.open = false;
+            stepSelection(Number(btn.dataset.sfNav));
+          });
+        });
+        container.querySelectorAll('[data-sf-ed]').forEach((btn) => {
+          if (btn.dataset.sfEd === 'accept-lyric' || btn.dataset.sfEd === 'accept-lyric-bar') {
+            btn.addEventListener('mousedown', (ev) => ev.preventDefault());
+          }
+          btn.addEventListener('click', () => {
+            const menu = btn.closest('.sf-edit-menu');
+            if (menu) menu.open = false;
+            applyToolbarEdit(btn.dataset.sfEd, btn.dataset.v);
+          });
+        });
+        const bindPop = (sel, openFn) => {
+          container.querySelectorAll(sel).forEach((el) => {
+            el.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const btn = ev.currentTarget;
+              const menu = btn.closest('.sf-edit-menu');
+              openFn(btn);
+              if (menu) menu.open = false;
+            });
+          });
+        };
+        bindPop('#sf-meter-btn, [data-sf-pop="meter"]', popMap.meter);
+        bindPop('#sf-bar-btn, [data-sf-pop="bar"]', popMap.bar);
+        bindPop('#sf-repeat-btn, [data-sf-pop="repeat"]', popMap.repeat);
+        bindPop('#sf-tempo-btn, [data-sf-pop="tempo"]', popMap.tempo);
+        bindPop('#sf-key-btn, [data-sf-pop="key"]', popMap.key);
+      };
+      bindToolContainer(bar);
+      if (voicePanel && !voicePanel.hidden) {
+        bindToolContainer(voicePanel);
+        voicePanel.querySelectorAll('[data-voice-index]').forEach(button => {
+          button.onclick = () => {
+            const targetVoice = inspVoices[Number(button.dataset.voiceIndex)];
+            state.activeVoice = targetVoice;
+            const target = inspEntries.filter(note => String(note.voice || '1') === targetVoice)
+              .reduce((best, note) => !best || Math.abs(note.onsetQ - inspOnset) < Math.abs(best.onsetQ - inspOnset) ? note : best, null);
+            if (target) {
+              selectNote(target.id);
+              scrollNoteIntoView(target.id);
+            } else {
+              const gapTarget = inspStaffGaps.find(g => String(g.voice || '1') === targetVoice);
+              if (gapTarget) {
+                clearSelection();
+                state.selectedGapId = gapTarget.id;
+                state.activeVoice = targetVoice;
+                renderEditBar();
+                updateMeasureOverlays();
+              } else {
+                renderEditBar();
+              }
+            }
+            const replacement = voicePanel.querySelector(`[data-voice-index="${button.dataset.voiceIndex}"]`);
+            replacement?.focus({ preventScroll: true });
+          };
+        });
+        voicePanel.querySelector('#sf-gap-fill-btn')?.addEventListener('click', () => selGap && fillGapById(selGap.id));
+        voicePanel.querySelector('#sf-gap-remove-btn')?.addEventListener('click', () => selGap && removeGapById(selGap.id));
+      }
     }
 
     function closeBarPopovers(rootEl) {
@@ -3973,7 +4453,25 @@
       updateMeasureOverlays();
     }
 
-    async function matchReviewLyrics(suggestOnly = false) {
+    function allVocalNotesHaveLyrics(model) {
+      if (!model?.parts?.length) return true;
+      let sawSung = false;
+      for (const part of model.parts) {
+        if (!part || (typeof sfIsKeyboardPart === 'function' && sfIsKeyboardPart(part, 'auto'))) continue;
+        for (const m of part.measures || []) {
+          for (const e of m.entries || []) {
+            if (e.kind !== 'note' || e.isRest || e.isGrace || e.isCue || e.isChord) continue;
+            if (Array.isArray(e.ties) && e.ties.includes('stop')) continue;
+            sawSung = true;
+            if (!Array.isArray(e.lyrics) || !e.lyrics.some(l => l && l.text && l.text.trim())) return false;
+          }
+        }
+      }
+      return sawSung;
+    }
+
+    async function matchReviewLyrics(suggestOnly = false, opts = {}) {
+      const silent = !!(opts && opts.silent);
       if (!client || !state.jobId || !state.model || state.lyricPass) return;
       const model = state.model;
       const jobId = state.jobId;
@@ -3983,37 +4481,48 @@
       renderEditBar();
       try {
         const musicxml = sfExportMusicXml(model);
+        if (suggestOnly && silent) state.lyricSuggestionsAttemptedXml = musicxml;
         const sourceBars = model.parts.map(part => part.measures.map(bar => bar.sourceMeasureIndex ?? null));
         const result = await client.matchLyrics(jobId, musicxml, sourceBars, request.signal);
-        if (request.signal.aborted || state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
+        if (request.signal.aborted) {
+          if (suggestOnly && silent && state.lyricSuggestionsAttemptedXml === musicxml) state.lyricSuggestionsAttemptedXml = '';
+          return;
+        }
+        if (state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
         if (!result.ok) {
-          showToast(result.error || 'Could not match lyrics.');
+          if (!silent) showToast(result.error || 'Could not match lyrics.');
           return;
         }
         if (state.model !== model || sfExportMusicXml(state.model) !== musicxml) {
-          showToast('The score changed while matching lyrics. Click Match lyrics again.');
+          if (!silent) showToast('The score changed while matching lyrics. Click Match lyrics again.');
           return;
         }
         if (suggestOnly) {
           const matches = sfCollectMatchedLyrics(model, musicxml, result.musicxml);
           if (matches === null) {
-            showToast('The lyric results could not be lined up with this score.');
+            if (!silent) showToast('The lyric results could not be lined up with this score.');
             return;
           }
-          state.lyricSuggestions = new Map(matches.map(match => [
+          const rawMap = new Map(matches.map(match => [
             `${match.entry.id}:${match.lyric.number}`,
             { lyric: match.lyric, anchor: sfLyricSuggestionAnchor(match) }
           ]));
+          state.lyricSuggestions = (typeof sfEnrichSuggestionsAcrossParts === 'function')
+            ? sfEnrichSuggestionsAcrossParts(model, rawMap, sfLyricSuggestionAnchor)
+            : rawMap;
+          state.lyricSuggestionsXml = musicxml;
           state.lyricConflictToasted.clear();
           const input = host.querySelector('#sf-inline-in');
           if (state.inlineEditor?.kind === 'lyric' && input) {
             resizeLyricInput(input);
             input.focus({ preventScroll: true });
-          } else if (matches.length) {
+          } else if (!silent && matches.length) {
             const target = getLyricStartTarget();
             if (target) openInlineLyricEditor(target.noteId, target.verse);
           }
-          showToast(matches.length ? 'Press Tab to accept a suggested lyric.' : 'No additional lyrics could be matched confidently.');
+          if (!silent) {
+            showToast(state.lyricSuggestions.size ? 'Press Tab to accept a suggested lyric.' : 'No additional lyrics could be matched confidently.');
+          }
           return;
         }
         const working = sfCloneModel(model);
@@ -4027,7 +4536,7 @@
           showToast(`Added ${added} lyric syllable${added === 1 ? '' : 's'}. You can undo this pass.`);
         }
       } catch {
-        if (!request.signal.aborted && !state.destroyed) showToast('Could not match lyrics. Try again.');
+        if (!silent && !request.signal.aborted && !state.destroyed) showToast('Could not match lyrics. Try again.');
       } finally {
         if (state.lyricPass === request) {
           state.lyricPass = null;
@@ -4147,7 +4656,116 @@
       });
 
       const scrollEl = host.querySelector('#sf-score-scroll');
+      let suppressNextClick = false;
+      let dragPitch = null;
+      const calcPreviewLabel = (entry, deltaSteps) => {
+        const steps = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+        const baseIdx = steps.indexOf(String(entry.step || 'C').toUpperCase());
+        if (baseIdx < 0 || !isFinite(entry.octave)) return '';
+        const abs = (Number(entry.octave) * 7) + baseIdx + deltaSteps;
+        const oct = Math.floor(abs / 7);
+        const st = steps[((abs % 7) + 7) % 7];
+        return `${st}${oct}`;
+      };
+      const clearDragUi = () => {
+        if (dragPitch?.noteEl) dragPitch.noteEl.style.transform = '';
+        const layer = host.querySelector('#sf-ghost-layer');
+        if (layer && state.mode !== 'input') layer.innerHTML = '';
+        dragPitch = null;
+      };
+      const onDragMove = (ev) => {
+        if (!dragPitch || state.destroyed || state.screen !== 'review') return;
+        const dy = dragPitch.startY - ev.clientY;
+        if (!dragPitch.active && Math.abs(dy) < Math.max(4, dragPitch.stepPx * 0.6)) return;
+        dragPitch.active = true;
+        const deltaSteps = Math.max(-21, Math.min(21, Math.round(dy / dragPitch.stepPx)));
+        if (deltaSteps === dragPitch.currentSteps) return;
+        dragPitch.currentSteps = deltaSteps;
+        if (dragPitch.noteEl) {
+          const svgDy = (-deltaSteps * dragPitch.stepPx) / (dragPitch.svgScaleY || 1);
+          dragPitch.noteEl.style.transform = `translateY(${svgDy.toFixed(1)}px)`;
+        }
+        const stage = host.querySelector('#sf-score-stage');
+        const layer = host.querySelector('#sf-ghost-layer');
+        if (stage && layer) {
+          const sr = stage.getBoundingClientRect();
+          const lbl = calcPreviewLabel(dragPitch.entry, deltaSteps);
+          const sign = deltaSteps > 0 ? `+${deltaSteps}` : `${deltaSteps}`;
+          layer.innerHTML = `<span class="sf-drag-tag" style="left:${Math.round(ev.clientX - sr.left + 14)}px;top:${Math.round(ev.clientY - sr.top - 26)}px">${hEsc(lbl ? `${lbl} (${deltaSteps === 0 ? '0' : sign})` : sign)}</span>`;
+        }
+        const steps = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+        const baseIdx = steps.indexOf(String(dragPitch.entry.step || 'C').toUpperCase());
+        if (baseIdx >= 0 && isFinite(dragPitch.entry.octave) && typeof sfPitchToMidi === 'function') {
+          const abs = (Number(dragPitch.entry.octave) * 7) + baseIdx + deltaSteps;
+          const nextOct = Math.floor(abs / 7);
+          const nextStep = steps[((abs % 7) + 7) % 7];
+          const alter = typeof sfKeyAlterForStep === 'function' ? sfKeyAlterForStep(dragPitch.fifths || 0, nextStep) : 0;
+          const midi = sfPitchToMidi(nextStep, nextOct, alter);
+          if (midi !== null) previewMidiNote(midi + (dragPitch.transpose || 0));
+        }
+      };
+      const detachDragListeners = () => {
+        window.removeEventListener('pointermove', onDragMove);
+        window.removeEventListener('pointerup', onDragEnd);
+        window.removeEventListener('pointercancel', onDragEnd);
+      };
+      const cancelDragPitch = () => {
+        detachDragListeners();
+        clearDragUi();
+      };
+      const onDragEnd = (ev) => {
+        detachDragListeners();
+        if (!dragPitch) return;
+        const finished = dragPitch;
+        clearDragUi();
+        const cancelled = !ev || ev.type === 'pointercancel' || state.destroyed || state.screen !== 'review';
+        if (finished.active) {
+          suppressNextClick = true;
+          setTimeout(() => { suppressNextClick = false; }, 120);
+          if (!cancelled && finished.currentSteps !== 0 && typeof sfEditPitchDiatonic === 'function') {
+            const working = sfCloneModel(state.model);
+            const res = sfEditPitchDiatonic(working, finished.noteId, finished.currentSteps);
+            if (res?.ok && res.changed) {
+              closeInlineEditor();
+              commitModelChange('Change pitch', working, finished.measureIndex, finished.noteId, false);
+            }
+          }
+        }
+      };
+      state._cancelDragPitch = cancelDragPitch;
+      scrollEl.addEventListener('pointerdown', (e) => {
+        if (state.mode !== 'select' || state.eraserMode || e.button !== 0) return;
+        if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target.closest('.sf-m-bar, .sf-inline-pill, .sf-gap-marker, [data-sf-lyric], [data-sf-dir]')) return;
+        const noteEl = e.target.closest('[data-sf-note]');
+        if (!noteEl || !state.model) return;
+        const noteId = noteEl.dataset.sfNote;
+        const found = sfFindEntry(state.model, noteId);
+        if (!found || found.entry.kind !== 'note' || found.entry.isRest || found.entry.isGrace) return;
+        const sb = state.staffMeasureBoxes[`${found.partIndex}:${found.entry.staff || 1}:${found.measureIndex}`];
+        const stepPx = Math.max(3, (sb?.lineSpacingPx || 10) / 2);
+        const transpose = typeof sfTransposeSemis === 'function'
+          ? sfTransposeSemis(found.part?.transpose)
+          : ((found.part?.transpose?.chromatic || 0) + 12 * (found.part?.transpose?.octaveChange || 0));
+        dragPitch = {
+          noteId,
+          noteEl,
+          entry: found.entry,
+          measureIndex: found.measureIndex,
+          startY: e.clientY,
+          stepPx,
+          svgScaleY: sb?.svgScaleY || 1,
+          fifths: (found.measure?.key?.fifths) || 0,
+          transpose,
+          currentSteps: 0,
+          active: false
+        };
+        window.addEventListener('pointermove', onDragMove);
+        window.addEventListener('pointerup', onDragEnd);
+        window.addEventListener('pointercancel', onDragEnd);
+      });
       scrollEl.addEventListener('click', (e) => {
+        if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); e.stopPropagation(); return; }
         if (e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) return;
         if (e.target.closest('.sf-gap-marker') && state.mode !== 'input') return;
         handleScoreClick(e);
@@ -4159,12 +4777,12 @@
           if (state.hoverNote) clearGhostPreview();
           return;
         }
-        lastPointerEv = { x: e.clientX, y: e.clientY, shiftKey: e.shiftKey };
+        lastPointerEv = { x: e.clientX, y: e.clientY, shiftKey: e.shiftKey, altKey: e.altKey };
         if (hoverRaf) return;
         hoverRaf = requestAnimationFrame(() => {
           hoverRaf = 0;
           if (!lastPointerEv || state.mode !== 'input') return;
-          const target = computeHoverNoteTarget(lastPointerEv.x, lastPointerEv.y, lastPointerEv.shiftKey);
+          const target = computeHoverNoteTarget(lastPointerEv.x, lastPointerEv.y, lastPointerEv.shiftKey, lastPointerEv.altKey);
           state.hoverNote = target;
           renderGhostPreview(target);
         });
@@ -4316,6 +4934,7 @@
       document.addEventListener('keydown', onKey);
       host.__sfCleanup = () => {
         state.destroyed = true;
+        state._cancelDragPitch?.();
         state.lyricPass?.abort();
         host.__sfMounted = false;
         disposePreflight();
@@ -4746,7 +5365,7 @@
       if (layer) layer.innerHTML = '';
     }
 
-    function computeHoverNoteTarget(clientX, clientY, shiftKey) {
+    function computeHoverNoteTarget(clientX, clientY, shiftKey, altKey) {
       const stage = host.querySelector('#sf-score-stage');
       if (!stage || !state.staffBoxes.length || !state.model) return null;
       const sr = stage.getBoundingClientRect();
@@ -4837,11 +5456,26 @@
       voiceRecs.sort((a, b) => a.cx - b.cx);
 
       for (const item of voiceRecs) {
-        const thresh = item.rec.isRest ? 14 : 11;
+        const thresh = item.rec.isRest ? 14 : 13;
         if (Math.abs(px - item.cx) <= thresh) {
+          let targetKind = item.rec.isRest ? 'rest' : 'replace';
+          if (!item.rec.isRest) {
+            if (shiftKey) {
+              targetKind = 'chord';
+            } else if (!altKey && typeof sfCollectChordGroup === 'function') {
+              const found = sfFindEntry(state.model, item.rec.noteId);
+              if (found && found.measure) {
+                const grp = sfCollectChordGroup(found.measure, found.entryIndex);
+                const matchesExisting = grp.some(g =>
+                  g.step === pitch.step && g.octave === pitch.octave && (Number(g.alter) || 0) === (Number(pitch.alter) || 0)
+                );
+                if (!matchesExisting) targetKind = 'chord';
+              }
+            }
+          }
           return {
             ...base,
-            targetKind: item.rec.isRest ? 'rest' : (shiftKey ? 'chord' : 'replace'),
+            targetKind,
             targetEntryId: item.rec.noteId,
             x: item.cx
           };
@@ -4935,8 +5569,8 @@
       layer.innerHTML = `${guideHtml}<svg class="sf-ghost-svg" width="68" height="88" viewBox="0 0 68 88" style="left:${(target.x - cx).toFixed(1)}px;top:${(target.snappedY - cy).toFixed(1)}px">${parts.join('')}</svg><span class="sf-ghost-tag" style="left:${(target.x + 14).toFixed(1)}px;top:${(target.snappedY - 26).toFixed(1)}px">${hEsc(actionLabel)}</span>`;
     }
 
-    function placeHoverNote(clientX, clientY, shiftKey) {
-      const target = computeHoverNoteTarget(clientX, clientY, shiftKey);
+    function placeHoverNote(clientX, clientY, shiftKey, altKey) {
+      const target = computeHoverNoteTarget(clientX, clientY, shiftKey, altKey);
       if (!target || !state.model) return;
       const working = sfCloneModel(state.model);
       const dur = state.inputDuration || 'quarter';
@@ -5085,6 +5719,7 @@
               h: Math.max(36, (Math.max(bb, 5) - Math.min(bt, -1)) * U),
               staffTopY,
               lineSpacingPx,
+              svgScaleY: sy || 1,
               noteStartX,
               noteEndX,
               clefSign
@@ -5098,6 +5733,7 @@
               w: sBox.w,
               staffTopY,
               lineSpacingPx,
+              svgScaleY: sy || 1,
               noteStartX,
               noteEndX,
               clefSign,
@@ -5586,36 +6222,13 @@
 
     // ---------- Flag & History Drawer Helpers
 
-    function scheduleSpokenClicks(playRet, sc, qFrom, qTo) {
-      if (!playRet?.master || !sc?.spokenEvents?.length || typeof spTimeBetweenQ !== 'function') return;
-      const ctx = playRet.master.context;
-      if (!ctx) return;
-      const inRange = sc.spokenEvents.filter(ev => ev.q >= qFrom - 1e-6 && ev.q < qTo - 1e-6);
-      for (const ev of inRange) {
-        const dt = spTimeBetweenQ(sc, qFrom, ev.q, 1);
-        const t = playRet.when0 + dt;
-        if (!isFinite(t) || t < ctx.currentTime - 0.05) continue;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(1150, t);
-        osc.frequency.exponentialRampToValueAtTime(520, t + 0.035);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.18, t + 0.003);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-        osc.connect(g).connect(playRet.master);
-        osc.start(t);
-        osc.stop(t + 0.055);
-      }
-    }
-
     // ---------- Continuous & measure-level piano playback (borrows web/score.js spPlay / spStop)
     async function toggleContinuousPlayback() {
       if (sfCtl.playing) {
         stopPlayback();
         return;
       }
-      const sc = sfCtl.sc || state.playbackScore;
+      const sc = state.playbackScore || sfCtl.sc;
       if (!sc || (!sc.events?.length && !sc.spokenEvents?.length)) {
         showToast('No notes to play in this score.');
         return;
@@ -5632,13 +6245,9 @@
         if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
           await ctx.resume().catch(() => {});
         }
-        sfCtl.sc = state.playbackScore;
+        sfCtl.sc = state.playbackScore || sc;
         sfCtl.startAt = Math.max(0, state.activeMeasure || 0);
-        const ret = spPlay(sfCtl, { noCountIn: true, noMetro: true });
-        const startPm = sc.perf?.find(x => x.w === sfCtl.startAt);
-        const startM = sc.measures?.[sfCtl.startAt];
-        const qFrom = startPm ? startPm.start : (startM ? startM.start : 0);
-        scheduleSpokenClicks(ret, sc, qFrom, sc.ptotal || sc.total || 0);
+        spPlay(sfCtl, { noCountIn: true, noMetro: true });
       } catch (err) {
         console.error('[scan-fix playback]', err);
         showToast('Could not start piano playback.');
@@ -5656,7 +6265,7 @@
       if (!sc) return;
       const m = sc.measures?.[mi];
       const evs = (sc.events || []).filter(e => e.m === mi);
-      const spk = (sc.spokenEvents || []).filter(e => e.m === mi);
+      const spk = (sc.pspokenEvents || sc.spokenEvents || []).filter(e => e.m === mi);
       if (!m || (!evs.length && !spk.length)) {
         showToast(`Measure ${mi + 1} has no notes to play.`);
         return;
@@ -5681,8 +6290,7 @@
         const pm = sc.perf?.find(x => x.w === mi);
         const rStart = pm ? pm.start : m.start;
         const rLen = pm ? pm.len : m.len;
-        const ret = spPlay(sfCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
-        scheduleSpokenClicks(ret, sc, rStart, rStart + rLen);
+        spPlay(sfCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
       } catch (err) {
         console.error('[scan-fix playback]', err);
         showToast('Could not start piano playback.');
@@ -5880,6 +6488,19 @@
           ? `Error ${posInFlagged + 1} of ${allFlagged.length} · Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`
           : `Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`;
 
+        const errFixes = (typeof sfSuggestErrorFixes === 'function')
+          ? sfSuggestErrorFixes(state.model, state.flagReport, state.activeMeasure, state.selectedPartIndex || 0, state.selectedStaff || 1)
+          : { templates: [], canClear: false, tip: '' };
+        const tplBtnsHtml = (errFixes.templates || []).map((t, idx) =>
+          `<button type="button" class="sf-btn" data-sf-tpl="${idx}" title="Replace this bar's staff with ${hEsc(t.label)} (undoable with ⌘Z)">${hEsc(t.label)}</button>`
+        ).join('');
+        const clearBarFixHtml = errFixes.canClear
+          ? `<button type="button" class="sf-btn" id="sf-flag-clear-bar" title="Clear this bar so you can paste or re-enter notes (undoable with ⌘Z)">Clear bar</button>`
+          : '';
+        const errTipHtml = errFixes.tip
+          ? `<div class="sf-flag-tip">${hEsc(errFixes.tip)}</div>`
+          : '';
+
         strip.className = 'sf-flag-strip';
         strip.innerHTML = `
           ${cropHtml}
@@ -5887,6 +6508,7 @@
             <div class="sf-flag-strip-title">${stripTitle}</div>
             <ul class="sf-flag-strip-list">${reasons}</ul>
             ${advisoryHtml}
+            ${errTipHtml}
             ${aiNoteHtml}
           </div>
           <div class="sf-banner-acts">
@@ -5894,6 +6516,8 @@
             ${splitMergeBtnHtml}
             ${gapBtnsHtml}
             ${fixBtns}
+            ${tplBtnsHtml}
+            ${clearBarFixHtml}
             ${tenorBtnHtml}
             ${aiPatchBtnsHtml}
             ${aiBtnHtml}
@@ -5950,6 +6574,28 @@
             commitModelChange('Auto-fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
           });
         });
+        strip.querySelectorAll('[data-sf-tpl]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tpl = (errFixes.templates || [])[Number(btn.dataset.sfTpl)];
+            if (!tpl || typeof sfCopyStaves !== 'function' || typeof sfPasteStaves !== 'function') return;
+            const targetPi = state.selectedPartIndex || 0;
+            const targetSt = state.selectedStaff || 1;
+            const working = sfCloneModel(state.model);
+            const clipData = sfCopyStaves(
+              working,
+              [{ partIndex: tpl.sourcePartIndex, staff: tpl.sourceStaff }],
+              tpl.sourceMeasureIndex,
+              tpl.sourceMeasureIndex,
+              'all'
+            );
+            if (!clipData) return;
+            const res = sfPasteStaves(working, clipData, [{ partIndex: targetPi, staff: targetSt }], state.activeMeasure);
+            if (!res?.ok || !res.changed) return;
+            commitModelChange(tpl.label, working, state.activeMeasure, res.firstEntryId || null, false);
+            showToast(`${tpl.label} — drag notes up/down to adjust pitches (⌘Z to undo).`);
+          });
+        });
+        strip.querySelector('#sf-flag-clear-bar')?.addEventListener('click', () => applyToolbarEdit('clear-bar'));
         strip.querySelector('#sf-fix-tenor-oct')?.addEventListener('click', () => {
           if (tenorFinding) applyOctaveDownPart(tenorFinding.partIndex, 'Shift Tenor down an octave');
         });
@@ -6477,7 +7123,7 @@
         ae.blur();
       }
       if (state.mode === 'input') {
-        placeHoverNote(e.clientX, e.clientY, e.shiftKey);
+        placeHoverNote(e.clientX, e.clientY, e.shiftKey, e.altKey);
         return;
       }
       const cmdKey = !!(e.metaKey || e.ctrlKey);
@@ -6653,6 +7299,7 @@
     }
 
     function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview) {
+      state._cancelDragPitch?.();
       state.history.push(label, working);
       state.model = state.history.current();
       state.dirty = true;
@@ -7004,6 +7651,74 @@
         return;
       }
 
+      if (act === 'toggle-auto-suggest') {
+        state.autoSuggestLyrics = !state.autoSuggestLyrics;
+        if (state.autoSuggestLyrics && state.jobId && client && !state.lyricPass && !state.lyricSuggestions.size) {
+          matchReviewLyrics(true, { silent: true });
+        }
+        renderEditBar();
+        const input = host.querySelector('#sf-inline-in');
+        if (input) resizeLyricInput(input);
+        showToast(state.autoSuggestLyrics ? 'Auto-suggest lyrics on.' : 'Auto-suggest lyrics off.');
+        return;
+      }
+
+      if (act === 'accept-lyric-bar') {
+        const working = sfCloneModel(state.model);
+        const selFound = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
+        const pi = state.inlineEditor?.kind === 'lyric' ? state.inlineEditor.partIndex : (selFound?.partIndex ?? (state.selectedPartIndex || 0));
+        const mi = state.inlineEditor?.kind === 'lyric' ? state.inlineEditor.measureIndex : (selFound?.measureIndex ?? (state.activeMeasure || 0));
+        const staff = selFound ? (selFound.entry.staff || 1) : (state.selectedStaff || 1);
+        const voice = selFound ? (selFound.entry.voice || '1') : (state.activeVoice || '1');
+        const verse = state.inlineEditor?.kind === 'lyric' ? (state.inlineEditor.verse || 1) : (state.selectedLyricVerse || 1);
+        const m = working.parts?.[pi]?.measures?.[mi];
+        if (!m || typeof sfMeasureSungNotes !== 'function') return;
+        const sung = sfMeasureSungNotes(m, staff, voice);
+        let filled = 0;
+        for (const n of sung) {
+          const info = sfGetNoteLyricInfo(n, verse);
+          if ((info.text && info.text.trim()) || info.extend) continue;
+          const sug = lookupVisionLyric(n, verse, { part: working.parts[pi], measure: m })
+            || (typeof sfSuggestLyricFromScoreContext === 'function' ? sfSuggestLyricFromScoreContext(working, n.id, verse) : null);
+          if (!sug || !sug.text || !sug.text.trim()) continue;
+          const r = sfSetNoteLyric(working, n.id, sug.text, {
+            verse,
+            hyphen: ['begin', 'middle'].includes(sug.syllabic),
+            extend: !!sug.extend,
+            skipNormalize: true
+          });
+          if (r?.changed) filled++;
+        }
+        if (!filled) {
+          showToast('No suggested lyrics left to fill in this bar.');
+          return;
+        }
+        if (typeof sfNormalizeVerseSyllabics === 'function') sfNormalizeVerseSyllabics(working, pi, staff, voice, verse);
+        let propRes = null;
+        let propagated = null;
+        if (typeof sfPropagateMeasureLyricsToMatchingParts === 'function') {
+          propagated = sfCloneModel(working);
+          propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, pi, mi, {
+            staff, voice, verse, lookupVision: lookupVisionLyric, requireComplete: true
+          });
+        }
+        const fillLabel = `Fill ${filled} lyric syllable${filled === 1 ? '' : 's'}`;
+        closeInlineEditor();
+        if (propRes?.changed) {
+          state.history.push(fillLabel, working);
+          state.model = state.history.current();
+          saveCurrentHistoryUiSnapshot();
+          commitModelChange(`Fill matching parts · m. ${mi + 1}`, propagated, mi, state.selectedNoteId, false);
+          showToast(formatPropToast(`m. ${mi + 1}`, propRes.filledParts, propRes.skippedConflict));
+        } else {
+          commitModelChange(fillLabel, working, mi, state.selectedNoteId, false);
+          showToast(propRes?.skippedConflict?.length
+            ? formatPropToast(`m. ${mi + 1}`, [], propRes.skippedConflict)
+            : `Filled ${filled} suggested syllable${filled === 1 ? '' : 's'} in m. ${mi + 1}.`);
+        }
+        return;
+      }
+
       if (act === 'accept-lyric') {
         host.querySelector('#sf-inline-in')?.dispatchEvent(new Event('sf-accept-lyric'));
         return;
@@ -7326,6 +8041,12 @@
         initialInfo: Object.assign({}, info)
       };
       renderInlinePill(formatLyricForInput(head, v), '', 'select');
+      if (state.autoSuggestLyrics && state.jobId && client && !state.lyricPass) {
+        const curXml = sfExportMusicXml(state.model);
+        if (curXml !== state.lyricSuggestionsXml && curXml !== state.lyricSuggestionsAttemptedXml) {
+          matchReviewLyrics(true, { silent: true });
+        }
+      }
     }
 
     function openInlineTextEditor(dirId) {
@@ -7390,11 +8111,16 @@
 
     function getInlineLyricSuggestion(input) {
       const ed = state.inlineEditor;
-      if (ed?.kind !== 'lyric' || !input || input.value || ed.initialInfo.text || ed.initialInfo.extend) return null;
+      if (!state.autoSuggestLyrics || ed?.kind !== 'lyric' || !input || input.value || ed.initialInfo.text || ed.initialInfo.extend) return null;
       const suggestion = state.lyricSuggestions.get(`${ed.targetId}:${ed.verse}`);
-      if (!suggestion) return null;
-      const found = sfFindEntry(state.model, ed.targetId);
-      return found && sfLyricSuggestionAnchor(found) === suggestion.anchor ? suggestion.lyric : null;
+      if (suggestion) {
+        const found = sfFindEntry(state.model, ed.targetId);
+        if (found && sfLyricSuggestionAnchor(found) === suggestion.anchor) return suggestion.lyric;
+      }
+      if (typeof sfSuggestLyricFromScoreContext === 'function') {
+        return sfSuggestLyricFromScoreContext(state.model, ed.targetId, ed.verse);
+      }
+      return null;
     }
 
     function lookupVisionLyric(entry, verse, ctx) {
@@ -7449,8 +8175,9 @@
       input.placeholder = suggestion ? suggestion.text + (['begin', 'middle'].includes(suggestion.syllabic) ? '-' : '') : '';
       input.setAttribute('aria-description', suggestion ? `Suggested lyric: ${input.placeholder}. Tab accepts. ${shortcuts}` : shortcuts);
       input.style.setProperty('--sf-lyric-width', `${Math.max(2, Math.min(24, (input.value || input.placeholder).length + 0.7))}ch`);
-      const accept = host.querySelector('[data-sf-ed="accept-lyric"]');
-      if (accept) accept.disabled = !suggestion;
+      host.querySelectorAll('[data-sf-ed="accept-lyric"]').forEach(btn => {
+        btn.disabled = !suggestion;
+      });
     }
 
     function renderInlinePill(initialValue, placeholder, caretMode) {
@@ -7887,7 +8614,7 @@
 
     function closeInlineEditor() {
       state.inlineEditor = null;
-      host.querySelector('[data-sf-ed="accept-lyric"]')?.remove();
+      host.querySelectorAll('[data-sf-ed="accept-lyric"]').forEach(btn => btn.remove());
       host.querySelector('.sf-lyric-being-edited')?.classList.remove('sf-lyric-being-edited');
       const pill = host.querySelector('#sf-inline-pill');
       if (pill) {

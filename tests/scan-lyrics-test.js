@@ -516,6 +516,220 @@ for (const fn of [
     sfGetNoteLyricInfo(notesIn(satbCross, 1, 0)[3], 1).syllabic === 'middle' &&
     sfGetNoteLyricInfo(notesIn(satbCross, 1, 1)[0], 1).syllabic === 'end',
     JSON.stringify({ measuresFilled: propAll.measuresFilled, syls: propAll.syllablesCopied }));
+
+  // 9f. Deleting the bottom (head) note of a chord stack inside a tuplet preserves rhythm, tuplet tag, beam, and lyric
+  const TUPLET_CHORD_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>9</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification>
+        <beam number="1">begin</beam>
+        <notations><tuplet number="1" type="start" show-number="actual"/></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>La</text></lyric>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>9</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>9</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <time-modification><actual-notes>2</actual-notes><normal-notes>3</normal-notes></time-modification>
+        <beam number="1">end</beam>
+        <notations><tuplet number="1" type="stop"/></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`;
+  for (const mode of ['rest', 'delete', 'gap']) {
+    const tm = sfParseMusicXml(TUPLET_CHORD_XML);
+    const tNotes = notesIn(tm, 0, 0);
+    const delRes = sfDeleteOrMakeRest(tm, tNotes[0].id, mode);
+    const surv = notesIn(tm, 0, 0);
+    const head = surv[0];
+    const totalQ = surv.reduce((s, e) => s + (e.durationQ || 0), 0);
+    const exportedXml = sfExportMusicXml(tm);
+    const beamPos = exportedXml.indexOf('<beam');
+    const notPos = exportedXml.indexOf('<notations');
+    check(`tuplet chord head delete (${mode}) preserves tuplet, duration, beam (< notations), lyric & bar sum`,
+      delRes.ok && delRes.changed && !head.isChord && head.step === 'E' &&
+      head.timeModification && head.timeModification.actualNotes === 2 && head.timeModification.normalNotes === 3 &&
+      approx(head.durationQ, 1.5) && approx(totalQ, 3.0) &&
+      /<tuplet\b[^>]*type="start"/.test(head.extraXml || '') &&
+      /<beam\b[^>]*>begin<\/beam>/.test(head.extraXml || '') &&
+      beamPos > 0 && notPos > beamPos &&
+      sfGetNoteLyricInfo(head, 1).text === 'La',
+      JSON.stringify({ mode, step: head?.step, tm: head?.timeModification, q: head?.durationQ, totalQ, beamPos, notPos, extra: head?.extraXml }));
+  }
+
+  // 9g. Final-note release duration tolerance in sfVocalMeasureRhythmMatches
+  check('sfVocalMeasureRhythmMatches allows final-note release difference',
+    sfVocalMeasureRhythmMatches(
+      [{ onsetQ: 0, durationQ: 1 }, { onsetQ: 1, durationQ: 1 }, { onsetQ: 2, durationQ: 2 }],
+      [{ onsetQ: 0, durationQ: 1 }, { onsetQ: 1, durationQ: 1 }, { onsetQ: 2, durationQ: 1 }]
+    ) === true);
+  check('sfVocalMeasureRhythmMatches still rejects non-final duration mismatch',
+    sfVocalMeasureRhythmMatches(
+      [{ onsetQ: 0, durationQ: 2 }, { onsetQ: 2, durationQ: 1 }],
+      [{ onsetQ: 0, durationQ: 1 }, { onsetQ: 2, durationQ: 1 }]
+    ) === false);
+
+  // 9h. sfEnrichSuggestionsAcrossParts cross-pollinates agreeing parts & skips conflicts/piano
+  const enModel = sfParseMusicXml(SATB_XML);
+  const enSop = notesIn(enModel, 0, 0);
+  const enAlto = notesIn(enModel, 1, 0);
+  const enTenor = notesIn(enModel, 2, 0); // different rhythm
+  const enBass = notesIn(enModel, 3, 0); // empty Vision
+  const fakeAnchor = ({ part, measure, entry }) => `${part.id}:${measure.number}:${entry.id}`;
+  const rawMap = new Map([
+    [`${enSop[0].id}:1`, { lyric: { number: '1', text: 'Hal', syllabic: 'begin', extend: false }, anchor: fakeAnchor({ part: enModel.parts[0], measure: enModel.parts[0].measures[0], entry: enSop[0] }) }],
+    [`${enSop[2].id}:1`, { lyric: { number: '1', text: 'lu', syllabic: 'middle', extend: false }, anchor: fakeAnchor({ part: enModel.parts[0], measure: enModel.parts[0].measures[0], entry: enSop[2] }) }],
+    [`${enSop[3].id}:1`, { lyric: { number: '1', text: 'jah', syllabic: 'end', extend: false }, anchor: fakeAnchor({ part: enModel.parts[0], measure: enModel.parts[0].measures[0], entry: enSop[3] }) }],
+    [`${enAlto[0].id}:1`, { lyric: { number: '1', text: 'Hal', syllabic: 'begin', extend: false }, anchor: fakeAnchor({ part: enModel.parts[1], measure: enModel.parts[1].measures[0], entry: enAlto[0] }) }],
+    [`${enAlto[1].id}:1`, { lyric: { number: '1', text: 'le', syllabic: 'middle', extend: false }, anchor: fakeAnchor({ part: enModel.parts[1], measure: enModel.parts[1].measures[0], entry: enAlto[1] }) }],
+    [`${enAlto[2].id}:1`, { lyric: { number: '1', text: 'lu', syllabic: 'middle', extend: false }, anchor: fakeAnchor({ part: enModel.parts[1], measure: enModel.parts[1].measures[0], entry: enAlto[2] }) }],
+    [`${enAlto[3].id}:1`, { lyric: { number: '1', text: 'jah', syllabic: 'end', extend: false }, anchor: fakeAnchor({ part: enModel.parts[1], measure: enModel.parts[1].measures[0], entry: enAlto[3] }) }]
+  ]);
+  const enriched = sfEnrichSuggestionsAcrossParts(enModel, rawMap, fakeAnchor);
+  check('sfEnrichSuggestionsAcrossParts fills Soprano gap from agreeing Alto & fills empty Bass',
+    enriched.get(`${enSop[1].id}:1`)?.lyric?.text === 'le' &&
+    enriched.get(`${enBass[1].id}:1`)?.lyric?.text === 'le' &&
+    !enriched.has(`${notesIn(enModel, 4, 0)[0].id}:1`) &&
+    !enriched.has(`${enTenor[0].id}:1`));
+
+  // 9i. sfSuggestLyricFromScoreContext (sibling + repeated refrain) & sfCountMatchingPartFillBars & sfSuggestErrorFixes
+  const ctxModel = sfParseMusicXml(SATB_XML);
+  const cs1 = notesIn(ctxModel, 0, 0);
+  const ca1 = notesIn(ctxModel, 1, 0);
+  sfSetNoteLyric(ctxModel, ca1[0].id, 'Joy', { verse: 1 });
+  check('sfSuggestLyricFromScoreContext falls back to sibling same onset',
+    sfSuggestLyricFromScoreContext(ctxModel, cs1[0].id, 1)?.text === 'Joy');
+
+  // Refrain test: copy bar 1 to bar 3, bar 2 to bar 4 in a 4-bar single-part score
+  const REF_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="3">
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="4">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note></measure>
+  </part>
+</score-partwise>`;
+  const refM = sfParseMusicXml(REF_XML);
+  sfSetNoteLyric(refM, notesIn(refM, 0, 0)[0].id, 'Come', { verse: 1 });
+  sfSetNoteLyric(refM, notesIn(refM, 0, 0)[1].id, 'and', { verse: 1 });
+  sfSetNoteLyric(refM, notesIn(refM, 0, 1)[0].id, 'sing', { verse: 1 });
+  sfSetNoteLyric(refM, notesIn(refM, 0, 1)[1].id, 'now', { verse: 1 });
+  sfSetNoteLyric(refM, notesIn(refM, 0, 2)[0].id, 'Come', { verse: 1 });
+  sfSetNoteLyric(refM, notesIn(refM, 0, 2)[1].id, 'and', { verse: 1 });
+  check('sfSuggestLyricFromScoreContext suggests refrain lyric from earlier matching phrase',
+    sfSuggestLyricFromScoreContext(refM, notesIn(refM, 0, 3)[0].id, 1)?.text === 'sing' &&
+    sfSuggestLyricFromScoreContext(refM, notesIn(refM, 0, 3)[1].id, 1)?.text === 'now');
+
+  const cntM = sfParseMusicXml(SATB_XML);
+  notesIn(cntM, 0, 0).forEach((n, idx) => sfSetNoteLyric(cntM, n.id, ['A', 'B', 'C', 'D'][idx], { verse: 1 }));
+  check('sfCountMatchingPartFillBars counts fillable bars without mutating model',
+    sfCountMatchingPartFillBars(cntM, 0, { verse: 1 }) === 1 &&
+    !sfGetNoteLyricInfo(notesIn(cntM, 1, 0)[0], 1).text);
+
+  const errM = sfParseMusicXml(SATB_XML);
+  const fakeFlags = {
+    measures: [
+      { measureIndex: 0, findings: [{ rule: 'duration_mismatch', severity: 'high', partIndex: 0, message: 'Too short' }] },
+      { measureIndex: 1, findings: [] }
+    ]
+  };
+  const errSugg = sfSuggestErrorFixes(errM, fakeFlags, 0, 0, 1);
+  check('sfSuggestErrorFixes suggests sibling vocal part, clean same-part bar, canClear, and tip',
+    errSugg.canClear === true &&
+    errSugg.templates.some(t => t.kind === 'copy_part' && t.label === 'Copy from Alto') &&
+    errSugg.templates.some(t => t.kind === 'copy_bar' && t.label === 'Copy from m. 2') &&
+    errSugg.tip.length > 0,
+    JSON.stringify(errSugg));
+
+  // 10. Spoken playback alignment across repeats, endings, ties, chords, .line mapping & underfull P0
+  const SPOKEN_REPEAT_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Spoken Solo</part-name></score-part>
+    <score-part id="P2"><part-name>Voice 2</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1"><attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="2"><note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="3"><barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/><voice>1</voice><type>quarter</type><notehead>x</notehead></note>
+      <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><notehead>x</notehead></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/><voice>1</voice><type>eighth</type><notehead>x</notehead></note>
+      <note><rest/><duration>3</duration><voice>1</voice><type>quarter</type><dot/></note></measure>
+    <measure number="4"><barline location="left"><ending number="1" type="start"/></barline>
+      <note><rest/><duration>6</duration><voice>1</voice><type>half</type></note>
+      <barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline></measure>
+    <measure number="5"><barline location="left"><ending number="2" type="start"/></barline>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><notehead>x</notehead></note>
+      <note><rest/><duration>4</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="6">
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><notehead>x</notehead></note>
+      <barline location="right"><ending number="2" type="stop"/></barline></measure>
+  </part>
+  <part id="P2">
+    <measure number="1"><attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="2"><note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="3"><note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="4"><note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="5"><note><rest/><duration>6</duration><voice>1</voice><type>half</type></note></measure>
+    <measure number="6">
+      <note><rest/><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><notehead>x</notehead></note></measure>
+  </part>
+</score-partwise>`;
+  const spModel = sfParseMusicXml(SPOKEN_REPEAT_XML);
+  const spSc = sfModelToPlaybackScore(spModel);
+  const m3Spk = spSc.pspokenEvents.filter(se => se.m === 2);
+  const m5Spk = spSc.pspokenEvents.filter(se => se.m === 4);
+  const m6P2Spk = spSc.pspokenEvents.filter(se => se.m === 5 && se.part === 1);
+  const allAligned = spSc.pspokenEvents.every(se => {
+    const pm = spSc.perf[se.pm];
+    return pm && pm.w === se.m && se.q >= pm.start - 1e-6 && se.q < pm.start + pm.len - 1e-6;
+  });
+  check('spoken playback aligns across repeat + 1st/2nd endings, merges ties, dedupes chords, assigns .line, and avoids underfull P0 spill',
+    allAligned &&
+    m3Spk.length === 2 && approx(m3Spk[0].dur, 1.5) && approx(m3Spk[0].q, 6) && approx(m3Spk[1].q, 12) &&
+    m5Spk.length === 1 && approx(m5Spk[0].q, 15) &&
+    m6P2Spk.length === 1 && approx(m6P2Spk[0].q, 20) &&
+    spSc.pspokenEvents.every(se => Number.isInteger(se.line) && se.line >= 0 && se.line < spSc.lines.length),
+    JSON.stringify({ perf: spSc.perf, spk: spSc.pspokenEvents, lines: spSc.lines }));
+
+  // 11. sfGroupSimilarQuickChecks skipKinds skips tuplets without suppressing split_measure
+  if (typeof sfGroupSimilarQuickChecks === 'function') {
+    const gQueue = [
+      { id: 't1', rule: 'tuplet', tupletType: 'duplet', page: 1 },
+      { id: 't2', rule: 'tuplet', tupletType: 'duplet', page: 1 },
+      { id: 's1', rule: 'split_measure', page: 1 },
+      { id: 's2', rule: 'split_measure', page: 2 }
+    ];
+    const gSkip = sfGroupSimilarQuickChecks(gQueue, new Set(), gQueue[2], { skipKinds: ['tuplet'] });
+    check('sfGroupSimilarQuickChecks skipKinds:["tuplet"] still groups split_measure',
+      gSkip && gSkip.kind === 'split_measure' && gSkip.count === 2,
+      JSON.stringify(gSkip));
+  }
 }
 
 print(`scan-lyrics-test: ${passed} passed, ${failed} failed`);

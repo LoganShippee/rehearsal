@@ -89,11 +89,11 @@ function spParse(xml) {
   const info = [...doc.querySelectorAll('part-list > score-part')].map(sp => ({ id: sp.getAttribute('id'), name: (sp.querySelector('part-name')?.textContent || '').trim() }));
   const partEls = [...doc.documentElement.children].filter(e => e.tagName === 'part');
   const parts = partEls.map((p, i) => ({ id: p.getAttribute('id'), name: info.find(x => x.id === p.getAttribute('id'))?.name || `Part ${i + 1}` }));
-  const measures = [], events = [], tempos = [];
+  const measures = [], events = [], spokenEvents = [], tempos = [];
   const num = (el, sel) => Number(el.querySelector(sel)?.textContent);
   const staves = [], partPassCues = [], measureRepeatTimes = {};
   partEls.forEach((part, pi) => {
-    let div = 1, q = 0, trans = 0, beats = 4, bt = 4, fifths = 0, mode = 'major', modeGiven = false, ending = null; const open = {}; staves[pi] = 1;
+    let div = 1, q = 0, trans = 0, beats = 4, bt = 4, fifths = 0, mode = 'major', modeGiven = false, ending = null; const open = {}, openSpoken = {}; staves[pi] = 1;
     [...part.children].filter(m => m.tagName === 'measure').forEach((m, mi) => {
       const mStart = pi === 0 || !measures[mi] ? q : measures[mi].start;
       let pos = 0, maxPos = 0, lastStart = 0; const rp = { fwd: false, back: 0, ending: null };
@@ -138,6 +138,26 @@ function spParse(xml) {
           const start = chord ? lastStart : pos;
           if (!chord) { lastStart = pos; pos += d; }
           maxPos = Math.max(maxPos, pos);
+          const isRest = !!el.querySelector(':scope > rest');
+          const unpitched = !!el.querySelector(':scope > unpitched');
+          const nhText = (el.querySelector(':scope > notehead')?.textContent || '').trim().toLowerCase();
+          const isSpoken = !isRest && !el.querySelector(':scope > cue') && (unpitched || nhText === 'x' || nhText === 'cross' || nhText === 'circle-x');
+          if (isSpoken) {
+            const voice = (el.querySelector(':scope > voice')?.textContent || '1').trim();
+            const staff = num(el, ':scope > staff') || 1;
+            const ties = [...el.querySelectorAll(':scope > tie')].map(x => x.getAttribute('type'));
+            const at = mStart + start, sk = `${voice}:${staff}`, prevSp = openSpoken[sk];
+            if (ties.includes('stop') && prevSp && Math.abs(prevSp.q + prevSp.dur - at) < 1e-3) {
+              prevSp.dur += d;
+              if (!ties.includes('start')) delete openSpoken[sk];
+              continue;
+            }
+            if (chord && spokenEvents.some(se => se.part === pi && se.voice === voice && se.staff === staff && Math.abs(se.q - at) < 1e-3)) continue;
+            const se = { part: pi, voice, staff, q: at, dur: d, m: mi };
+            spokenEvents.push(se);
+            if (ties.includes('start')) openSpoken[sk] = se; else delete openSpoken[sk];
+            continue;
+          }
           const p = el.querySelector(':scope > pitch');
           if (!p || el.querySelector(':scope > cue')) continue;
           const midi = (num(p, 'octave') + 1) * 12 + SP_PC[p.querySelector('step').textContent.trim()] + (num(p, 'alter') || 0) + trans;
@@ -163,6 +183,7 @@ function spParse(xml) {
     });
   });
   events.sort((a, b) => a.q - b.q);
+  spokenEvents.sort((a, b) => a.q - b.q);
   // Lines you can focus on / give pitches for. Accompaniment (piano etc.) stays one line; a vocal part
   // written with two voices on one staff (e.g. "Soprano/Alto") is split into its two voices.
   const ACC = /piano|pno|keyboard|keys|organ|accomp|harp|guitar|synth|celest/i;
@@ -172,13 +193,15 @@ function spParse(xml) {
     // when MuseScore calls them "Piano 1" (common when a choir score was set up with piano sounds)
     const acc = staves[pi] > 1 || /accomp|organ|guitar|harp|synth|celest|bass guitar|drum/i.test(p.name);
     const evs = events.filter(e => e.part === pi);
-    const counts = {}; evs.forEach(e => counts[e.voice] = (counts[e.voice] || 0) + 1);
-    const vs = Object.keys(counts).filter(v => counts[v] > evs.length * 0.1).sort();
+    const spks = spokenEvents.filter(e => e.part === pi);
+    const allEvs = evs.concat(spks);
+    const counts = {}; allEvs.forEach(e => counts[e.voice] = (counts[e.voice] || 0) + 1);
+    const vs = Object.keys(counts).filter(v => counts[v] > allEvs.length * 0.1).sort();
     if (!acc && vs.length >= 2) {
       const names = p.name.split(/\s*(?:\/|&|,|\band\b)\s*/i).filter(Boolean);
       vs.forEach((v, k) => lines.push({ part: pi, voice: v, acc: false, name: names.length === vs.length ? names[k] : `${p.name} ${k === 0 ? 'upper' : k === vs.length - 1 ? 'lower' : k + 1}` }));
-      evs.forEach(e => { const k = vs.indexOf(e.voice); e.line = lines.length - vs.length + (k < 0 ? 0 : k); });
-    } else { lines.push({ part: pi, voice: null, acc, name: p.name }); evs.forEach(e => e.line = lines.length - 1); }
+      allEvs.forEach(e => { const k = vs.indexOf(e.voice); e.line = lines.length - vs.length + (k < 0 ? 0 : k); });
+    } else { lines.push({ part: pi, voice: null, acc, name: p.name }); allEvs.forEach(e => e.line = lines.length - 1); }
   });
   parts.forEach((p, pi) => p.acc = lines.some(l => l.part === pi && l.acc));
   if (!tempos.length || tempos[0].q > 0) tempos.unshift({ q: 0, bpm: tempos[0]?.bpm || 100 });
@@ -208,7 +231,7 @@ function spParse(xml) {
   for (let mi = 0; mi < measures.length; mi++) {
     if (measures[mi].repBack >= 2 && measureRepeatTimes[mi] >= 2) measures[mi].repBack = measureRepeatTimes[mi];
   }
-  const sc = { parts, lines, measures, events, tempos, beats: beatList, total, passRules: spBuildPassRules(measures, partPassCues) };
+  const sc = { parts, lines, measures, events, spokenEvents, tempos, beats: beatList, total, passRules: spBuildPassRules(measures, partPassCues) };
   spPerformance(sc);
   return sc;
 }
@@ -333,7 +356,8 @@ function spUnroll(M) { return spUnrollPasses(M).map(x => x.w); }
 function spPerformance(sc) {
   const M = sc.measures, order = spUnrollPasses(M), passRules = sc.passRules || [];
   const byM = M.map(() => []); for (const e of sc.events) (byM[e.m] ||= []).push(e);
-  const perf = [], pevents = [], pbeats = [], ptempos = []; let q = 0;
+  const byMSpoken = M.map(() => []); for (const se of sc.spokenEvents || []) (byMSpoken[se.m] ||= []).push(se);
+  const perf = [], pevents = [], pspokenEvents = [], pbeats = [], ptempos = []; let q = 0;
   order.forEach(({ w, pass }, k) => {
     const m = M[w], off = q - m.start;
     perf.push({ w, start: q, len: m.len, pass });
@@ -342,12 +366,17 @@ function spPerformance(sc) {
       if (rule && (rule.passes ? !rule.passes.includes(pass) : (rule.fromPass ? pass < rule.fromPass : false))) continue;
       pevents.push({ ...e, q: e.q + off, pm: k });
     }
+    for (const se of byMSpoken[w] || []) {
+      const rule = passRules[se.part]?.[w];
+      if (rule && (rule.passes ? !rule.passes.includes(pass) : (rule.fromPass ? pass < rule.fromPass : false))) continue;
+      pspokenEvents.push({ ...se, q: se.q + off, pm: k });
+    }
     for (const b of sc.beats) if (b.q >= m.start - 1e-9 && b.q < m.start + m.len - 1e-9) pbeats.push({ ...b, q: b.q + off });
     for (const t of sc.tempos) if (t.q >= m.start - 1e-9 && t.q < m.start + m.len - 1e-9) ptempos.push({ ...t, q: t.q + off });
     q += m.len;
   });
   if (!ptempos.length || ptempos[0].q > 0) ptempos.unshift({ q: 0, bpm: sc.tempos[0]?.bpm || 100 });
-  Object.assign(sc, { perf, pevents, pbeats, ptempos, ptotal: q, hasRepeats: order.length !== M.length || order.some(({ w }, k) => w !== k) });
+  Object.assign(sc, { perf, pevents, pspokenEvents, pbeats, ptempos, ptotal: q, hasRepeats: order.length !== M.length || order.some(({ w }, k) => w !== k) });
 }
 // Count-in click schedule for normal and pickup (anacrusis) starting measures.
 // 1-bar count-in plays shortened lead-in clicks when >= 2 silent beats exist, or auto-prepends 1 full bar first;
@@ -452,6 +481,22 @@ function spClick(dest, time, accent) {
   os.type = 'sine'; os.frequency.value = accent ? 3200 : 2500;
   g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime((accent ? 0.3 : 0.2) * v, time + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
   os.connect(g).connect(dest.clk || dest); os.start(time); os.stop(time + 0.04);
+}
+function spSpokenClick(dest, time) {
+  if (!dest || !isFinite(time)) return;
+  const c = dest.context || ac();
+  if (!c || time < c.currentTime - 0.05) return;
+  const t = Math.max(c.currentTime, time);
+  const os = c.createOscillator(), g = c.createGain();
+  os.type = 'triangle';
+  os.frequency.setValueAtTime(1150, t);
+  os.frequency.exponentialRampToValueAtTime(520, t + 0.035);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.22, t + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+  os.connect(g).connect(dest);
+  os.start(t);
+  os.stop(t + 0.055);
 }
 
 // ---------- hold a chord (for tuning)
@@ -1031,9 +1076,10 @@ function spPlay(ctl, playOpts = null) {
     const a = M[i], b = M[i + 1];
     return a.hold || !b || b.jump ? a.q : a.q + (b.q - a.q) * Math.max(0, Math.min(1, (nowT - a.t) / ((b.t - a.t) || 1)));
   };
-  // what happens at each position: notes, metronome beats, tempo changes
-  const byQ = new Map(); const at = q => { const k = spKey(q); if (!byQ.has(k)) byQ.set(k, { q, evs: [], beat: null }); return byQ.get(k); };
+  // what happens at each position: notes, spoken cues, metronome beats, tempo changes
+  const byQ = new Map(); const at = q => { const k = spKey(q); if (!byQ.has(k)) byQ.set(k, { q, evs: [], spks: [], beat: null }); return byQ.get(k); };
   for (const e of sc.pevents) at(e.q).evs.push(e);
+  for (const se of sc.pspokenEvents || []) at(se.q).spks.push(se);
   for (const b of sc.pbeats) at(b.q).beat = b;
   for (const t of sc.ptempos) at(t.q);
   const stops = [...byQ.values()].sort((x, y) => x.q - y.q);
@@ -1085,6 +1131,25 @@ function spPlay(ctl, playOpts = null) {
             if (!playOpts?.ignoreVocalRecs && spIsLineSung(ctl, e.line)) continue;
             const len = Math.min(e.q + e.dur, R.b) - e.q;
             spPianoNote(ctl.gains[e.line], Math.max(now, walker.t), e.midi, len * sp * 0.97);
+          }
+          if (s.spks.length) {
+            let bestDest = null, bestVol = -1;
+            for (const se of s.spks) {
+              const li = se.line;
+              const hasLine = li != null && ctl.gains[li];
+              if (playOpts?.recordingLine != null) {
+                if (!st.recHeadphones) continue;
+                if (hasLine && !spRecHear(st, sc, playOpts.recordingLine, li)) continue;
+              } else if (hasLine) {
+                if (st.parts[li]?.on === false) continue;
+                const soloSet = spSoloNow(ctl).filter(x => sc.lines[x]);
+                if (soloSet.length && !soloSet.includes(li)) continue;
+              }
+              if (hasLine && !playOpts?.ignoreVocalRecs && spIsLineSung(ctl, li)) continue;
+              const v = hasLine ? recVolFor(li) : 1;
+              if (v > 1e-4 && v > bestVol) { bestVol = v; bestDest = hasLine ? ctl.gains[li] : master; }
+            }
+            if (bestDest) spSpokenClick(bestDest, Math.max(now, walker.t));
           }
           const anySungHasMetro = !playOpts?.ignoreVocalRecs && sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro);
           const allowMetro = playOpts?.recordingLine != null
