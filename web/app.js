@@ -1448,7 +1448,7 @@ function findRes(id) { if (P.tourSampleCls) { const r = (P.tourSampleCls.resourc
 // Scan & fix loads the first time a Scan window is on screen (see loadOnce), and never while it's
 // turned off (SHOW_SCAN_FIX), so its files aren't downloaded at all until it's re-enabled.
 // PDF.js comes first: Scan & fix previews PDFs and expects it to be there already.
-const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-ui.js'];
+const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-ui.js'];
 function mountScanHosts(root) {
   if (!SHOW_SCAN_FIX) return;
   const hosts = [...root.querySelectorAll('[data-scan-win]')];

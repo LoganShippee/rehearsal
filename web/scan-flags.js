@@ -744,6 +744,11 @@ function sfFormatBeats(val) {
   return String(rounded);
 }
 
+function sfBeatsWord(val) {
+  const n = sfFormatBeats(val);
+  return `${n} beat${n === '1' ? '' : 's'}`;
+}
+
 // ---------- Consistency Engine (All 5 Rules)
 function sfAnalyzeFlags(model, opts) {
   const options = opts || {};
@@ -1026,7 +1031,7 @@ function sfAnalyzeFlags(model, opts) {
               const gAt = sfFormatBeats(g.onsetQ * bt / 4 + 1);
               const gWord = v.forwards.length > 1 ? `${v.forwards.length} hidden gaps (first: ${gBeats}-beat at beat ${gAt})` : `a hidden ${gBeats}-beat gap at beat ${gAt}`;
               message = overfill
-                ? `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats} (includes ${gWord}).`
+                ? `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfBeatsWord(actualBeats)} instead of ${beats} (includes ${gWord}).`
                 : `${scope ? scope + ' ' : `Bar ${m.number} `}has ${gWord} (${sfFormatBeats(actualBeats)} of ${beats} beats filled).`;
             } else if (v.durGlitches.length > 0) {
               hiddenCause = 'duration_glitch';
@@ -1034,9 +1039,9 @@ function sfAnalyzeFlags(model, opts) {
               const glAt = sfFormatBeats(gl.onsetQ * bt / 4 + 1);
               const glBeats = sfFormatBeats(gl.durQ * bt / 4);
               noteId = gl.id;
-              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats} — ${gl.kind} at beat ${glAt} looks like a ${gl.type} but counts as ${glBeats} beat${glBeats === '1' ? '' : 's'}.`;
+              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfBeatsWord(actualBeats)} instead of ${beats} — ${gl.kind} at beat ${glAt} looks like a ${gl.type} but counts as ${glBeats} beat${glBeats === '1' ? '' : 's'}.`;
             } else {
-              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfFormatBeats(actualBeats)} beats instead of ${beats}.`;
+              message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfBeatsWord(actualBeats)} instead of ${beats}.`;
             }
             addFinding(mi, {
               rule: 'duration_mismatch',

@@ -253,6 +253,8 @@
       clipboard: null,
       drawerOpen: false,
       drawerTab: 'flags',
+      flagPanelOpen: false,
+      paneResizeWatcher: null,
       playingMeasure: -1,
       inlineEditor: null, // { kind: 'lyric' | 'dir', targetId, measureIndex, partIndex }
       saving: false,
@@ -3893,6 +3895,11 @@
       state.mode = 'select';
       state.eraserMode = false;
       state.drawerOpen = false;
+      state.flagPanelOpen = false;
+      if (state.paneResizeWatcher) {
+        state.paneResizeWatcher.disconnect();
+        state.paneResizeWatcher = null;
+      }
       if (state.instrument === 'auto' && model.parts?.[0]?.name) {
         const detected = sfDetectInstrument(model.parts[0].name);
         if (detected && detected !== 'auto') state.instrument = detected;
@@ -3969,39 +3976,38 @@
       ).join('');
       const authMissing = client && client.isMemberSignInRequired(state.health) && !client.getMemberAuth().token;
       if (typeof loadOnce === 'function') loadOnce('notation-glyphs.js').catch(() => {});
+      if (state.paneResizeWatcher) {
+        state.paneResizeWatcher.disconnect();
+        state.paneResizeWatcher = null;
+      }
 
       host.innerHTML = `<div class="sf-root sf-review ${state.mode === 'erase' ? 'is-eraser' : ''} ${state.mode === 'input' ? 'is-note-input' : ''}">
-        <div class="sf-bar sf-review-bar" aria-label="Scan &amp; Fix controls">
-          <div class="sf-review-group" id="sf-orig-ctrls" aria-label="Page navigation"></div>
+        <div class="sf-bar sf-review-bar sf-review-row1" aria-label="Piece and view controls">
           <div class="sf-review-group">
-            <button type="button" class="sf-btn" id="sf-play-btn" title="Play or stop from selected measure (Space)">${iconHtml('play', '▶')} Play</button>
-            <button type="button" class="sf-btn icon" id="sf-undo" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${iconHtml('undo', '↶')}</button>
-            <button type="button" class="sf-btn icon" id="sf-redo" aria-label="Redo" title="Redo (Cmd/Ctrl+Shift+Z)">${iconHtml('redo', '↷')}</button>
+            <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
+            <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title" aria-label="Piece title">
+            <select class="sf-inst-sel" id="sf-rev-inst" aria-label="Instrument for range checking">${instOpts}</select>
           </div>
-          <div class="sf-review-group" id="sf-editbar" aria-label="Notation editing"></div>
           <div class="sf-review-group sf-seg" role="group" aria-label="Page view">
             <button type="button" data-sf-view="v" aria-pressed="${state.scoreLayout !== 'h'}" class="${state.scoreLayout !== 'h' ? 'on' : ''}">Pages</button>
             <button type="button" data-sf-view="h" aria-pressed="${state.scoreLayout === 'h'}" class="${state.scoreLayout === 'h' ? 'on' : ''}">Line by line</button>
           </div>
-          <details class="sf-edit-menu sf-edit-more">
-            <summary class="sf-ebtn">More ▾</summary>
-            <div class="sf-edit-pop">
-              <div class="sf-eb-grp">
-                <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
-                <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title" aria-label="Piece title">
-                <select class="sf-inst-sel" id="sf-rev-inst" aria-label="Instrument for range checking">${instOpts}</select>
-              </div>
-              <div class="sf-seg sf-review-layout" role="group" aria-label="View layout">
-                <button type="button" class="${state.layout === 'split' ? 'on' : ''}" data-sf-layout="split">Side by side</button>
-                <button type="button" class="${state.layout === 'focus' ? 'on' : ''}" data-sf-layout="focus">Check errors</button>
-                <button type="button" class="${state.layout === 'score' ? 'on' : ''}" data-sf-layout="score">Score</button>
-                <button type="button" class="${state.layout === 'original' ? 'on' : ''}" data-sf-layout="original">Original</button>
-              </div>
-              <div class="sf-eb-grp" id="sf-orig-zoom" aria-label="Original scan zoom"></div>
-            </div>
-          </details>
+          <div class="sf-review-group sf-seg" role="group" aria-label="View layout">
+            <button type="button" class="${state.layout === 'split' ? 'on' : ''}" data-sf-layout="split">Side by side</button>
+            <button type="button" class="${state.layout === 'focus' ? 'on' : ''}" data-sf-layout="focus">Check errors</button>
+            <button type="button" class="${state.layout === 'score' ? 'on' : ''}" data-sf-layout="score">Score</button>
+            <button type="button" class="${state.layout === 'original' ? 'on' : ''}" data-sf-layout="original">Original</button>
+          </div>
           <div class="sf-spacer"></div>
-          <button type="button" class="sf-btn primary" id="sf-save-btn">Save</button>
+          <div class="sf-review-group sf-review-save-grp">
+            <button type="button" class="sf-btn icon" id="sf-undo" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${iconHtml('undo', '↶')}</button>
+            <button type="button" class="sf-btn icon" id="sf-redo" aria-label="Redo" title="Redo (Cmd/Ctrl+Shift+Z)">${iconHtml('redo', '↷')}</button>
+            <button type="button" class="sf-btn primary" id="sf-save-btn">Save</button>
+          </div>
+        </div>
+
+        <div class="sf-bar sf-review-bar sf-review-row2" aria-label="Notation editing">
+          <div class="sf-editbar-row" id="sf-editbar"></div>
         </div>
 
         ${state.cacheBanner ? `<div class="sf-banner info" id="sf-cache-banner"><span>${hEsc(state.cacheBanner)}</span><div class="sf-banner-acts">${state.file ? `<button type="button" class="sf-btn" id="sf-rescan-btn">Re-scan fresh</button>` : ''}<button type="button" class="sf-btn" id="sf-cache-dismiss">Dismiss</button></div></div>` : ''}
@@ -4014,30 +4020,42 @@
           </div>
         </div>
 
-        <div class="sf-workspace" id="sf-workspace" data-layout="${hEsc(state.layout)}">
-          <section class="sf-pane sf-orig-pane" aria-label="Original uploaded scan">
-            <div class="sf-pane-head">
-              <span>Original scan</span>
-            </div>
-            <div class="sf-orig-view" id="sf-orig-view"></div>
-          </section>
+        <div class="sf-review-body" id="sf-review-body">
+          <div class="sf-workspace" id="sf-workspace" data-layout="${hEsc(state.layout)}">
+            <section class="sf-pane sf-orig-pane" aria-label="Original uploaded scan">
+              <div class="sf-pane-head">
+                <span>Original scan</span>
+              </div>
+              <div class="sf-orig-view" id="sf-orig-view"></div>
+            </section>
 
-          <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
-            <div class="sf-pane-head">Digital score</div>
-            <div class="sf-score-editor">
-              <div class="sf-score-scroll" id="sf-score-scroll">
-                <div class="sf-score-stage" id="sf-score-stage">
-                  <div class="sf-osmd" id="sf-osmd"></div>
-                  <div class="sf-ov" id="sf-ov"></div>
-                  <div class="sf-ghost-layer" id="sf-ghost-layer" aria-hidden="true"></div>
-                  <div class="sf-ph" id="sf-ph" hidden></div>
-                  <div class="sf-inline-pill" id="sf-inline-pill" hidden></div>
+            <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
+              <div class="sf-pane-head">Digital score</div>
+              <div class="sf-score-editor">
+                <div class="sf-score-scroll" id="sf-score-scroll">
+                  <div class="sf-score-stage" id="sf-score-stage">
+                    <div class="sf-osmd" id="sf-osmd"></div>
+                    <div class="sf-ov" id="sf-ov"></div>
+                    <div class="sf-ghost-layer" id="sf-ghost-layer" aria-hidden="true"></div>
+                    <div class="sf-ph" id="sf-ph" hidden></div>
+                    <div class="sf-inline-pill" id="sf-inline-pill" hidden></div>
+                  </div>
                 </div>
               </div>
+            </section>
+          </div>
+          <aside class="sf-flag-panel" id="sf-flag-panel" aria-label="Flag details" ${state.flagPanelOpen ? '' : 'hidden'}>
+            <div class="sf-flag-panel-head">
+              <span class="sf-flag-panel-title" id="sf-flag-panel-title">Flag details</span>
+              <button type="button" class="sf-btn sf-flag-panel-close" id="sf-flag-panel-close" aria-label="Close flag panel" title="Close flag panel">${iconHtml('close', '×')} Close</button>
             </div>
-          </section>
+            <div class="sf-flag-panel-body">
+              <div class="sf-flag-strip" id="sf-flag-strip"></div>
+              <div class="sf-drawer" id="sf-drawer"></div>
+            </div>
+          </aside>
         </div>
-        ${renderFlagBar()}
+        ${renderReviewBottomBar()}
       </div>`;
 
       sfCtl.root = host.querySelector('.sf-root');
@@ -4051,7 +4069,14 @@
         sfCtl.root.addEventListener('keydown', ev => {
           if (ev.key !== 'Escape') return;
           const menu = sfCtl.root.querySelector('.sf-edit-menu[open]');
-          if (!menu) return;
+          if (!menu) {
+            if (state.flagPanelOpen && ev.target.closest?.('#sf-flag-panel, .sf-flag-nav')) {
+              setFlagPanelOpen(false);
+              host.querySelector('#sf-flag-pill')?.focus({ preventScroll: true });
+              ev.stopPropagation();
+            }
+            return;
+          }
           menu.open = false;
           menu.querySelector('summary')?.focus();
           ev.stopPropagation();
@@ -4060,23 +4085,60 @@
       window.__spaceTarget = 'sf';
 
       bindReviewEvents();
+      state.paneResizeWatcher = window.SF_LAYOUT.createPaneResizeWatcher({
+        origPane: host.querySelector('.sf-orig-pane'),
+        scorePane: host.querySelector('.sf-score-pane'),
+        isActive: () => !state.destroyed && state.screen === 'review',
+        onOrigResize: redrawOriginalForWidth,
+        onScoreResize: redrawScoreForWidth
+      });
+      for (const type of ['wheel', 'pointerdown']) {
+        host.querySelector('#sf-score-scroll').addEventListener(type, () => { state.pendingScrollMeasure = null; }, { passive: true });
+      }
       updateTopBarState();
       renderEditBar();
       renderFlagStrip();
+      if (state.flagPanelOpen) renderDrawer();
     }
 
-    function renderFlagBar() {
-      return `<div class="sf-bar sf-review-flags" aria-label="Flag review">
-        <details class="sf-edit-menu sf-edit-more" id="sf-flag-menu">
-          <summary class="sf-ebtn" id="sf-flag-pill">Flags: 0 ▾</summary>
-          <div class="sf-edit-pop">
-            <div class="sf-flag-strip" id="sf-flag-strip"></div>
-            <div class="sf-drawer" id="sf-drawer" hidden></div>
-          </div>
-        </details>
-        <button type="button" class="sf-btn" id="sf-flag-prev">Previous flag</button>
-        <button type="button" class="sf-btn" id="sf-flag-next">Next flag</button>
+    function renderReviewBottomBar() {
+      return `<div class="sf-bar sf-review-bottom" aria-label="Navigation and flags">
+        <div class="sf-review-group" id="sf-orig-ctrls" aria-label="Page navigation"></div>
+        <div class="sf-review-group">
+          <button type="button" class="sf-btn" id="sf-play-btn" title="Play or stop from selected measure (Space)">${iconHtml('play', '▶')} Play</button>
+        </div>
+        <div class="sf-review-group" id="sf-orig-zoom" aria-label="Original scan zoom"></div>
+        <div class="sf-spacer"></div>
+        <div class="sf-review-group sf-flag-nav" aria-label="Flag review">
+          <button type="button" class="sf-btn sf-flag-count ${state.flagPanelOpen ? 'on' : ''}" id="sf-flag-pill" aria-expanded="${state.flagPanelOpen ? 'true' : 'false'}" aria-controls="sf-flag-panel">0 flags</button>
+          <button type="button" class="sf-btn sf-flag-prev" id="sf-flag-prev">Previous flag</button>
+          <button type="button" class="sf-btn sf-flag-next" id="sf-flag-next">Next flag</button>
+        </div>
       </div>`;
+    }
+
+    function setFlagPanelOpen(open) {
+      const next = !!open;
+      state.flagPanelOpen = next;
+      state.drawerOpen = next;
+      const panel = host.querySelector('#sf-flag-panel');
+      if (panel) panel.hidden = !next;
+      const pill = host.querySelector('#sf-flag-pill');
+      if (pill) {
+        pill.setAttribute('aria-expanded', next ? 'true' : 'false');
+        pill.classList.toggle('on', next);
+      }
+      if (next) {
+        renderFlagStrip();
+        renderDrawer();
+      }
+    }
+
+    function openFlagPanel(mi, forceOpen = false) {
+      const flagged = !!(state.flagReport?.measures?.[mi]?.flagged);
+      if (!forceOpen && !flagged) return;
+      if (state.dismissedFlagMeasure === mi) state.dismissedFlagMeasure = -1;
+      setFlagPanelOpen(true);
     }
 
     function findGapById(model, gapId) {
@@ -4353,7 +4415,7 @@
         if (sumInfo && sumInfo.found) {
           const fmtB = q => String(Math.round(q * 100) / 100);
           const sumBeats = sumInfo.occupiedQ * sumInfo.beatType / 4;
-          selText += ` · ${sumInfo.pickup ? 'Pickup' : 'Bar'} ${fmtB(sumBeats)}/${sumInfo.beats} beats${sumInfo.complete || sumInfo.pickup ? '' : ' \u2014 does not add up'}`;
+          selText += ` · ${sumInfo.pickup ? 'Pickup' : 'Bar'} ${fmtB(sumBeats)}/${sumInfo.beats} ${sumInfo.beats === 1 ? 'beat' : 'beats'}${sumInfo.complete || sumInfo.pickup ? '' : ' \u2014 does not add up'}`;
         }
       }
 
@@ -4429,22 +4491,27 @@
       const durEnabled = hasNote || hasNoteRange || barEntryIds.length > 0 || armInput;
       const durGroup = DURATIONS.map(([val, lbl, glyph]) => {
         const on = armInput ? state.inputDuration === val : (hasNote && !hasNoteRange && e.type === val);
-        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!durEnabled ? 'disabled' : ''} title="${lbl} duration" aria-label="${lbl} duration">${musicGlyph(glyph)}</button>`;
+        return `<button type="button" class="sf-ebtn is-icon ${on ? 'on' : ''}" data-sf-ed="dur" data-v="${val}" ${!durEnabled ? 'disabled' : ''} title="${lbl} duration" aria-label="${lbl} duration">${musicGlyph(glyph)}</button>`;
       }).join('') +
-      `<button type="button" class="sf-ebtn ${(armInput ? state.inputDotted : (hasNote && !hasNoteRange && e.dots)) ? 'on' : ''}" data-sf-ed="dot" ${!durEnabled ? 'disabled' : ''} title="Toggle augmentation dot (.)" aria-label="Toggle augmentation dot">${musicGlyph(0xe1e7)}</button>` +
-      `<button type="button" class="sf-ebtn ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!(hasNote || hasNoteRange || barEntryIds.length >= 2) ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)" aria-label="Toggle duplet">${musicGlyph(0xe882)}</button>` +
-      `<button type="button" class="sf-ebtn ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!(hasNote || hasNoteRange || barEntryIds.length >= 2) ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)" aria-label="Toggle triplet">${musicGlyph(0xe883)}</button>`;
+      `<button type="button" class="sf-ebtn is-icon ${(armInput ? state.inputDotted : (hasNote && !hasNoteRange && e.dots)) ? 'on' : ''}" data-sf-ed="dot" ${!durEnabled ? 'disabled' : ''} title="Toggle augmentation dot (.)" aria-label="Toggle augmentation dot">${musicGlyph(0xe1e7)}</button>`;
+      const tupletGroup =
+      `<button type="button" class="sf-ebtn is-icon ${isDuplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="duplet" ${!(hasNote || hasNoteRange || barEntryIds.length >= 2) ? 'disabled' : ''} title="Toggle duplet (2 in the time of 3) on this pair (2)" aria-label="Toggle duplet">${musicGlyph(0xe882)}</button>` +
+      `<button type="button" class="sf-ebtn is-icon ${isTriplet ? 'on' : ''}" data-sf-ed="tuplet" data-v="triplet" ${!(hasNote || hasNoteRange || barEntryIds.length >= 2) ? 'disabled' : ''} title="Toggle triplet (3 in the time of 2) on this group (Shift+2)" aria-label="Toggle triplet">${musicGlyph(0xe883)}</button>`;
       const insNote = `<button type="button" class="sf-ebtn" data-sf-ed="ins-note" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a note after selection">+ Note</button>`;
       const insRest = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest" ${!hasNote && !barSelection ? 'disabled' : ''} title="Insert a rest after selection">+ Rest</button>`;
       const insRestBefore = `<button type="button" class="sf-ebtn" data-sf-ed="ins-rest-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a rest before selection (Shift+R)">+ Rest before</button>`;
       const stackBtn = `<button type="button" class="sf-ebtn" data-sf-ed="stack" ${!isPitched || hasNoteRange ? 'disabled' : ''} title="Stack chord note above selection (Shift+A..G)">+ Stack</button>`;
       const restAction = selGap ? 'Fill gap with rest' : (isRest ? 'Convert to note' : 'Convert to rest');
-      const toggleRestBtn = `<button type="button" class="sf-ebtn" data-sf-ed="toggle-rest" ${!(hasNote || hasNoteRange || barEntryIds.length > 0 || selGap) ? 'disabled' : ''} title="${restAction} (R)" aria-label="${restAction}">${musicGlyph(isRest ? 0xe1d5 : 0xe4e5)}</button>`;
+      const toggleRestBtn = `<button type="button" class="sf-ebtn is-icon" data-sf-ed="toggle-rest" ${!(hasNote || hasNoteRange || barEntryIds.length > 0 || selGap) ? 'disabled' : ''} title="${restAction} (R)" aria-label="${restAction}">${musicGlyph(isRest ? 0xe1d5 : 0xe4e5)}</button>`;
       const canTieMulti = (isPitched && !hasNoteRange && tieEnabled) || rangeHasPitched || barPitchedIds.length >= 2;
-      const tieBtn = `<button type="button" class="sf-ebtn ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!canTieMulti ? 'disabled' : ''} title="${hEsc(tieTitle)}" aria-label="Toggle tie">${iconHtml('tie', '⌒')}</button>`;
-      const pitchGroup = [
+      const tieBtn = `<button type="button" class="sf-ebtn is-icon ${isTied ? 'on' : ''}" data-sf-ed="tie" ${!canTieMulti ? 'disabled' : ''} title="${hEsc(tieTitle)}" aria-label="Toggle tie">${iconHtml('tie', '⌒')}</button>`;
+      const stepBtns = [
         ['step', '-1', '↓', 'Step down (↓)'],
         ['step', '1', '↑', 'Step up (↑)'],
+      ].map(([ed, val, lbl, title]) =>
+        `<button type="button" class="sf-ebtn is-icon" data-sf-ed="${ed}" data-v="${val}" ${!canPitchEdit ? 'disabled' : ''} title="${hEsc(title)}" aria-label="${hEsc(title)}">${lbl}</button>`
+      ).join('');
+      const pitchExtraGroup = [
         ['oct', '-1', '−8va', 'Octave down (Shift+↓)'],
         ['oct', '1', '+8va', 'Octave up (Shift+↑)'],
       ].map(([ed, val, lbl, title]) =>
@@ -4454,18 +4521,17 @@
       const accidentalGroup = ACCIDENTALS.map(([val, glyph]) => {
         const on = armInput ? state.inputAccidental === val : (isPitched && !hasNoteRange && e.accidental === val);
         const accEnabled = canPitchEdit || armInput;
-        return `<button type="button" class="sf-ebtn ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!accEnabled ? 'disabled' : ''} title="${val}" aria-label="${val}">${musicGlyph(glyph)}</button>`;
+        return `<button type="button" class="sf-ebtn is-icon ${on ? 'on' : ''}" data-sf-ed="acc" data-v="${val}" ${!accEnabled ? 'disabled' : ''} title="${val}" aria-label="${val}">${musicGlyph(glyph)}</button>`;
       }).join('');
-      const barGroupMenu = `
+      const directBarBtns = `
         <button type="button" class="sf-ebtn" data-sf-bar-act="add-bar" title="Insert an empty bar after this measure">+ Bar</button>
-        <button type="button" class="sf-ebtn" data-sf-pop="bar" title="Bar settings and merge options">Bar ▾</button>
-        ${clear}
         <button type="button" class="sf-ebtn danger" data-sf-bar-act="delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
-      const settingsGroupMenu = `
-        <button type="button" class="sf-ebtn" data-sf-pop="meter" title="Change time signature for this bar or from here on">${curTime.beats}/${curTime.beatType} ▾</button>
-        <button type="button" class="sf-ebtn" data-sf-pop="key" title="Change key signature at this measure">${hEsc(keyLbls[String(curKey.fifths)] || '0 C')} ▾</button>
-        <button type="button" class="sf-ebtn" data-sf-pop="tempo" title="Set tempo marking (BPM) at this measure">${hEsc(`${tempoSym}=${curTempo.bpm}`)} ▾</button>
-        <button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" data-sf-pop="repeat" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats &amp; Roadmap ▾</button>`;
+      const timeKeyTempoBtns = `
+        <button type="button" class="sf-ebtn" data-sf-pop="meter" title="Change time signature for this bar or from here on">Time ${curTime.beats}/${curTime.beatType}</button>
+        <button type="button" class="sf-ebtn" data-sf-pop="key" title="Change key signature at this measure">Key ${hEsc(keyLbls[String(curKey.fifths)] || '0 C')}</button>
+        <button type="button" class="sf-ebtn" data-sf-pop="tempo" title="Set tempo marking (BPM) at this measure">Tempo ${hEsc(`${tempoSym}=${curTempo.bpm}`)}</button>`;
+      const repeatPopBtn = `<button type="button" class="sf-ebtn ${repeatBtnOn ? 'on' : ''}" data-sf-pop="repeat" title="Repeat barlines, endings, roadmap jumps, and when this part plays">Repeats ▾</button>`;
+      const barOptionsBtn = `<button type="button" class="sf-ebtn" data-sf-pop="bar" title="Merge bars, pickup bar, spoken passage, clear bar, and staff scope">Bar ▾</button>`;
       const clipTools = `
         <button type="button" class="sf-ebtn" data-sf-ed="copy-all" title="Copy all notes, rhythm, lyrics, and markings from selected measure(s) (⌘C)">Copy</button>
         <button type="button" class="sf-ebtn" data-sf-ed="copy-rhythm" title="Copy only the rhythm from selected measure(s) — keeps target pitches when pasting (⌘⇧C)">Copy rhythm</button>
@@ -4490,70 +4556,73 @@
       const curInlineSug = state.inlineEditor?.kind === 'lyric' ? getInlineLyricSuggestion(curInlineInput) : null;
       const copyPartsLabel = fillablePartBars > 0 ? `Copy to matching parts (${fillablePartBars})` : 'Copy to matching parts';
 
-      const menu = (label, content) => `<details class="sf-edit-menu sf-edit-more">
-        <summary class="sf-ebtn">${label} ▾</summary>
+      const menu = (label, content, summaryCls = '') => `<details class="sf-edit-menu">
+        <summary class="sf-ebtn${summaryCls ? ' ' + summaryCls : ''}">${label} ▾</summary>
         <div class="sf-edit-pop">${content}</div>
       </details>`;
-      const notesMenu = menu('Notes', `
-        <div class="sf-eb-grp" role="group" aria-label="Insert and stack">
-          ${insNote}
-          <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
-          ${insRest}${insRestBefore}${stackBtn}
-        </div>
-        <div class="sf-eb-grp" role="group" aria-label="Pitch tools">${pitchGroup}</div>
-        <div class="sf-eb-grp" role="group" aria-label="Navigate notes">
-          <button type="button" class="sf-ebtn" data-sf-nav="-1" title="Previous note or rest (←)">Previous</button>
-          <button type="button" class="sf-ebtn" data-sf-nav="1" title="Next note or rest (→)">Next</button>
-        </div>
-        <div class="sf-eb-grp" role="group" aria-label="Note length">${addNoteBtn}${durGroup}</div>
-        <div class="sf-eb-grp" role="group" aria-label="Accidentals and edits">
-          ${accidentalGroup}${toggleRestBtn}${tieBtn}${spoken}${remove}${erase}
-        </div>
-        <div class="sf-eb-grp" id="sf-voice-panel">${inspVoiceHtml || ''}</div>
+      const timeKeyMenu = menu('Time &amp; Key', `
+        <div class="sf-eb-grp" role="group" aria-label="Time, key, and tempo">${timeKeyTempoBtns}</div>
         <div class="sf-edit-selection">${hEsc(selText)}</div>`);
-      const lastMeasure = Math.max(0, ...state.model.parts.map(part => part.measures.length - 1));
-      const measureMenu = menu('Measure', `
-        <div class="sf-eb-grp" role="group" aria-label="Measure navigation">
-          <button type="button" class="sf-ebtn" data-sf-goto="${activeMi - 1}" ${activeMi === 0 ? 'disabled' : ''}>Previous measure</button>
-          <button type="button" class="sf-ebtn" data-sf-goto="${activeMi + 1}" ${activeMi >= lastMeasure ? 'disabled' : ''}>Next measure</button>
-        </div>
-        <div class="sf-eb-grp" role="group" aria-label="Measure structure">${barGroupMenu}</div>
-        <div class="sf-eb-grp" role="group" aria-label="Measure settings">${settingsGroupMenu}
-          ${totalStaves > 1 ? `<button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" data-sf-bar-act="scope" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button>` : ''}
-        </div>
+      const lyricsMenu = menu('Lyrics &amp; text', `
         <div class="sf-eb-grp" role="group" aria-label="Lyrics and text">
           ${lyric}${direction}${placementBtns}
+        </div>
+        <div class="sf-eb-grp" role="group" aria-label="Bulk lyric tools">
           ${state.inlineEditor?.kind === 'lyric' ? `<button type="button" class="sf-ebtn" data-sf-ed="accept-lyric" ${curInlineSug ? '' : 'disabled'}>Use suggested lyric</button>` : ''}
           <button type="button" class="sf-ebtn ${state.autoSuggestLyrics ? 'on' : ''}" data-sf-ed="toggle-auto-suggest" title="Automatically suggest lyrics as you type">Suggest: ${hEsc(suggestBadge)}</button>
           ${state.inlineEditor?.kind === 'lyric' || (canLyric && state.autoSuggestLyrics && suggestCount > 0) ? `<button type="button" class="sf-ebtn" data-sf-ed="accept-lyric-bar" title="Fill remaining empty syllables in this bar using scan/context suggestions">Fill bar</button>` : ''}
           ${state.jobId ? `<button type="button" class="sf-ebtn" data-sf-pop="fill-song" ${state.lyricPass ? 'disabled' : ''} title="Fill lyrics across the whole song (best for simple music; Tab autocomplete is more accurate)">Fill whole song…</button>` : ''}
+          ${canCopyParts ? `<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts">${hEsc(copyPartsLabel)}</button>` : ''}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics">Clear lyrics</button>' : ''}
-          ${canCopyParts ? `<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts">${hEsc(copyPartsLabel)}</button>` : ''}
+        </div>`);
+      const noteToolsMenu = menu('Note tools', `
+        <div class="sf-eb-grp" role="group" aria-label="Insert before and stack">
+          <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
+          ${insRestBefore}${stackBtn}
         </div>
-        <div class="sf-edit-selection">${hEsc(selText)}</div>`);
+        <div class="sf-eb-grp" role="group" aria-label="Octave, respell, and tuplets">${pitchExtraGroup}${tupletGroup}</div>
+        <div class="sf-eb-grp" role="group" aria-label="Spoken, erase, and navigation">
+          ${spoken}${erase}${clear}
+          <button type="button" class="sf-ebtn" data-sf-nav="-1" title="Previous note or rest (←)">Previous</button>
+          <button type="button" class="sf-ebtn" data-sf-nav="1" title="Next note or rest (→)">Next</button>
+        </div>
+        ${totalStaves > 1 ? `<div class="sf-eb-grp" role="group" aria-label="Staff scope"><button type="button" class="sf-scope-pill ${isMulti ? 'multi' : ''}" data-sf-bar-act="scope" title="${hEsc(scopeTitle)}">${hEsc(scopeLabel)}</button></div>` : ''}
+        <div class="sf-eb-grp" id="sf-voice-panel">${inspVoiceHtml || ''}</div>
+        <div class="sf-edit-selection">${hEsc(selText)}</div>`, state.mode === 'erase' ? 'eraser on' : '');
 
       const modeHint = state.editMode === 'entry'
         ? 'Keeps bar beats exact · Delete makes a rest'
         : 'Deletes freely · later notes stay on beat';
       const openTool = bar.querySelector('details[open] summary')?.textContent;
       bar.innerHTML = `
-        <select class="sf-edit-mode" aria-label="Editing mode" title="${hEsc(modeHint)}">
-          <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
-          <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
-        </select>
-        ${notesMenu}${measureMenu}
-        ${menu('Clipboard', `<div class="sf-eb-grp">${clipTools}</div>`)}
+        <div class="sf-review-group sf-tool-grp" role="group" aria-label="Note lengths">${addNoteBtn}${durGroup}</div>
+        <div class="sf-review-group sf-tool-grp" role="group" aria-label="Accidentals">${accidentalGroup}</div>
+        <div class="sf-review-group sf-tool-grp" role="group" aria-label="Note edits">${insNote}${insRest}${toggleRestBtn}${tieBtn}${stepBtns}${remove}${state.mode === 'erase' ? `<button type="button" class="sf-ebtn eraser on" data-sf-mode="select" title="Exit erase mode (E)">Done erasing</button>` : ''}</div>
+        <div class="sf-review-group sf-tool-grp" role="group" aria-label="Clipboard">${clipTools}</div>
+        <div class="sf-review-group sf-tool-grp" role="group" aria-label="Bars">${directBarBtns}</div>
+        <div class="sf-review-group sf-tool-grp sf-tool-menus" role="group" aria-label="More tools">${timeKeyMenu}${repeatPopBtn}${barOptionsBtn}${lyricsMenu}${noteToolsMenu}</div>
+        <div class="sf-review-group sf-tool-grp sf-mode-grp">
+          <select class="sf-edit-mode" aria-label="Editing mode" title="${hEsc(modeHint)}">
+            <option value="entry" ${state.editMode === 'entry' ? 'selected' : ''}>Score Entry</option>
+            <option value="repair" ${state.editMode === 'repair' ? 'selected' : ''}>Freeform Repair</option>
+          </select>
+        </div>
       `;
+      const row2Bar = bar.closest('.sf-bar');
+      bar.querySelectorAll('.sf-edit-menu').forEach(menuEl => {
+        menuEl.addEventListener('toggle', () => {
+          if (!menuEl.open) return;
+          closeBarPopovers(host.querySelector('.sf-root'));
+          bar.querySelectorAll('.sf-edit-menu[open]').forEach(other => {
+            if (other !== menuEl) other.open = false;
+          });
+          window.SF_LAYOUT?.positionMenuPopover?.(menuEl, row2Bar);
+        });
+      });
       for (const summary of bar.querySelectorAll('summary')) {
         if (summary.textContent === openTool) summary.parentElement.open = true;
       }
-      bar.querySelectorAll('[data-sf-goto]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          btn.closest('details').open = false;
-          focusMeasure(Number(btn.dataset.sfGoto));
-        });
-      });
 
       bar.querySelector('.sf-edit-mode').onchange = ev => {
         state.editMode = ev.target.value;
@@ -4644,8 +4713,9 @@
               ev.stopPropagation();
               const btn = ev.currentTarget;
               const menu = btn.closest('.sf-edit-menu');
-              openFn(btn);
+              const anchor = menu?.querySelector(':scope > summary') || btn;
               if (menu) menu.open = false;
+              openFn(anchor);
             });
           });
         };
@@ -4770,16 +4840,9 @@
       const popRect = pop.getBoundingClientRect();
       const popH = popRect.height || 0;
       const popW = popRect.width || maxWidth;
-      const belowTop = rBtn.bottom - rRoot.top + 6;
-      const aboveTop = rBtn.top - rRoot.top - popH - 6;
-      let finalTop = belowTop;
-      if (belowTop + popH > rRoot.height - 8) {
-        if (aboveTop >= 8) finalTop = aboveTop;
-        else finalTop = Math.max(8, rRoot.height - popH - 8);
-      }
-      const finalLeft = Math.max(8, Math.min(rRoot.width - popW - 8, rBtn.left - rRoot.left));
-      pop.style.top = `${Math.round(finalTop)}px`;
-      pop.style.left = `${Math.round(finalLeft)}px`;
+      const pos = window.SF_LAYOUT.clampPopoverPosition(rRoot, rBtn, popW, popH);
+      pop.style.top = `${pos.top}px`;
+      pop.style.left = `${pos.left}px`;
       const closePop = bindBarPopoverLifecycle(rootEl, pop, anchorBtn, onClose);
       bind(pop, closePop);
     }
@@ -4903,15 +4966,24 @@
       const isPickupNow = !!(state.model.parts?.[0]?.measures?.[0]?.implicit);
       const showAllVoices = voiceTargets.length > 1;
       const curInVoices = voiceTargets.some(t => t.partIndex === (state.selectedPartIndex || 0));
+      const allStaves = getOrderedStaves();
+      const totalStaves = allStaves.length;
+      const isAllStaves = totalStaves > 1 && (state.selectedStaves?.length || 1) === totalStaves;
 
       const pop = document.createElement('div');
       pop.className = 'sf-meter-pop sf-bar-pop';
       pop.innerHTML = `
         <div class="sf-meter-head">Bar ${mi + 1} of ${totalMeasures}</div>
+        <div class="sf-bar-pop-acts">
+          <button type="button" class="sf-ebtn" data-sf-bar-goto="${mi - 1}" ${mi === 0 ? 'disabled' : ''}>Prev bar</button>
+          <button type="button" class="sf-ebtn" data-sf-bar-goto="${mi + 1}" ${mi >= totalMeasures - 1 ? 'disabled' : ''}>Next bar</button>
+        </div>
         <button type="button" class="sf-ebtn" id="sf-bar-merge-prev" ${mi === 0 ? 'disabled' : ''}>Merge with previous bar</button>
         <button type="button" class="sf-ebtn" id="sf-bar-merge-next" ${mi >= totalMeasures - 1 ? 'disabled' : ''}>Merge with next bar</button>
+        <button type="button" class="sf-ebtn danger" id="sf-bar-clear">Clear bar</button>
         <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Delete this bar</button>
         ${mi === 0 ? `<button type="button" class="sf-ebtn" id="sf-bar-pickup">${isPickupNow ? 'First bar is full (not pickup)' : 'First bar is a pickup'}</button>` : ''}
+        ${totalStaves > 1 ? `<button type="button" class="sf-ebtn ${isAllStaves ? 'on' : ''}" id="sf-bar-scope">${isAllStaves ? `All ${totalStaves} staves selected` : `Select all ${totalStaves} staves`}</button>` : ''}
         <div class="sf-pop-divider"></div>
         <div class="sf-bar-pop-sec">
           <div class="sf-bar-pop-lbl">Spoken passage</div>
@@ -4930,10 +5002,18 @@
       `;
       const rRoot = rootEl.getBoundingClientRect();
       const rBtn = anchorBtn.getBoundingClientRect();
-      pop.style.top = `${Math.max(8, rBtn.bottom - rRoot.top + 6)}px`;
-      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 256, rBtn.left - rRoot.left))}px`;
       rootEl.appendChild(pop);
+      const popRect = pop.getBoundingClientRect();
+      const pos = window.SF_LAYOUT.clampPopoverPosition(rRoot, rBtn, popRect.width, popRect.height);
+      pop.style.top = `${pos.top}px`;
+      pop.style.left = `${pos.left}px`;
       const closePop = bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
+      pop.querySelectorAll('[data-sf-bar-goto]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          closePop();
+          focusMeasure(Number(btn.dataset.sfBarGoto));
+        });
+      });
       pop.querySelector('#sf-bar-merge-prev')?.addEventListener('click', () => {
         closePop();
         applyMergeMeasures(mi - 1);
@@ -4942,9 +5022,27 @@
         closePop();
         applyMergeMeasures(mi);
       });
+      pop.querySelector('#sf-bar-clear')?.addEventListener('click', () => {
+        closePop();
+        applyToolbarEdit('clear-bar');
+      });
       pop.querySelector('#sf-bar-delete')?.addEventListener('click', () => {
         closePop();
         applyDeleteMeasure(mi);
+      });
+      pop.querySelector('#sf-bar-scope')?.addEventListener('click', () => {
+        if (totalStaves > 1) {
+          if (state.selectedStaves.length === totalStaves) {
+            state.selectedStaves = [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
+            state.selectedParts = [state.selectedPartIndex || 0];
+          } else {
+            state.selectedStaves = allStaves;
+            state.selectedParts = Array.from({ length: state.model.parts?.length || 1 }, (_, i) => i);
+          }
+          renderEditBar();
+          updateMeasureOverlays();
+        }
+        closePop();
       });
       pop.querySelector('#sf-bar-pickup')?.addEventListener('click', () => {
         closePop();
@@ -5031,9 +5129,13 @@
 
       const rRoot = rootEl.getBoundingClientRect();
       const rBtn = anchorBtn.getBoundingClientRect();
-      pop.style.top = `${Math.max(8, rBtn.bottom - rRoot.top + 6)}px`;
-      pop.style.left = `${Math.max(8, Math.min(rRoot.width - 344, rBtn.left - rRoot.left))}px`;
       rootEl.appendChild(pop);
+      const placeRepeatPop = () => {
+        const popRect = pop.getBoundingClientRect();
+        const pos = window.SF_LAYOUT.clampPopoverPosition(rRoot, rBtn, popRect.width, popRect.height);
+        pop.style.top = `${pos.top}px`;
+        pop.style.left = `${pos.left}px`;
+      };
       bindBarPopoverLifecycle(rootEl, pop, anchorBtn);
 
       const ROADMAP_ITEMS = [
@@ -5254,6 +5356,7 @@
       };
 
       renderRepeatPop();
+      placeRepeatPop();
     }
 
     function toggleMeterPopover(anchorBtn) {
@@ -5629,9 +5732,11 @@
           const ws = host.querySelector('#sf-workspace');
           if (ws) ws.dataset.layout = state.layout;
           host.querySelectorAll('[data-sf-layout]').forEach(b => b.classList.toggle('on', b.dataset.sfLayout === state.layout));
+          state.paneResizeWatcher?.syncNow();
           renderFlagStrip();
           renderOriginalPane();
           setTimeout(() => {
+            state.paneResizeWatcher?.syncNow();
             renderOsmdScore(false);
           }, 20);
         });
@@ -5655,16 +5760,19 @@
       });
       host.querySelector('#sf-undo').addEventListener('click', doUndo);
       host.querySelector('#sf-redo').addEventListener('click', doRedo);
+      host.querySelector('#sf-flag-pill')?.addEventListener('click', () => {
+        setFlagPanelOpen(!state.flagPanelOpen);
+      });
+      host.querySelector('#sf-flag-panel-close')?.addEventListener('click', () => {
+        setFlagPanelOpen(false);
+        host.querySelector('#sf-flag-pill')?.focus({ preventScroll: true });
+      });
       host.querySelector('#sf-flag-prev').addEventListener('click', () => {
         stepAllFlags(-1);
-        host.querySelector('#sf-flag-menu').open = true;
+        openFlagPanel(state.activeMeasure, true);
       });
       host.querySelector('#sf-flag-next').addEventListener('click', () => {
         jumpToNextFlagged();
-      });
-      host.querySelector('#sf-flag-menu').addEventListener('toggle', ev => {
-        state.drawerOpen = ev.currentTarget.open;
-        renderDrawer();
       });
       host.querySelector('#sf-save-btn').addEventListener('click', handleSaveToLibrary);
 
@@ -5970,6 +6078,10 @@
       document.addEventListener('keydown', onKey);
       host.__sfCleanup = () => {
         state.destroyed = true;
+        if (state.paneResizeWatcher) {
+          state.paneResizeWatcher.disconnect();
+          state.paneResizeWatcher = null;
+        }
         state._cancelDragPitch?.();
         state.lyricPass?.abort();
         host.__sfMounted = false;
@@ -6213,11 +6325,12 @@
     }
 
     // ---------- Pixel-Locked OSMD rendering + tap map + measure overlays
-    async function renderOsmdScore(preservePixelLock = true, anchorMeasureIdx = null) {
+    async function renderOsmdScore(preservePixelLock = true, anchorMeasureIdx = null, opts = null) {
       const osmdHost = host.querySelector('#sf-osmd');
       const scrollEl = host.querySelector('#sf-score-scroll');
       if (!osmdHost || !scrollEl) return;
 
+      const allowShrink = !!(opts && opts.allowShrink);
       const isFocus = state.layout === 'focus';
       const pdfPage = isPagedReview() ? state.pdfPage : null;
       const measures = isFocus ? [state.activeMeasure || 0] : (pdfPage == null ? null : measuresOnReviewPage(pdfPage));
@@ -6247,7 +6360,10 @@
       const oldBoxTop = preservePixelLock && !isFocus ? (state.measureBoxes[anchorM]?.y ?? null) : null;
       const oldBoxLeft = preservePixelLock && !isFocus ? (state.measureBoxes[anchorM]?.x ?? null) : null;
 
-      if (preservePixelLock && !isFocus && prevHostH > 0) {
+      if (allowShrink) {
+        osmdHost.style.minHeight = '';
+        osmdHost.style.minWidth = '';
+      } else if (preservePixelLock && !isFocus && prevHostH > 0) {
         osmdHost.style.minHeight = prevHostH + 'px';
         if (prevHostW > 0) osmdHost.style.minWidth = prevHostW + 'px';
       }
@@ -7166,21 +7282,11 @@
           e.stopPropagation();
           const mi = Number(btn.dataset.sfBadge);
           focusMeasure(mi, false, e.shiftKey, false);
-          if (!e.shiftKey) openFlagPopover(mi);
+          if (e.shiftKey) return;
+          openFlagPanel(mi, true);
+          host.querySelector('#sf-flag-strip button')?.focus({ preventScroll: true });
         });
       });
-    }
-
-    function openFlagPopover(mi) {
-      const anchor = host.querySelector(`[data-sf-badge="${mi}"]`);
-      const strip = host.querySelector('#sf-flag-strip');
-      const menu = host.querySelector('#sf-flag-menu');
-      const panel = menu?.querySelector('.sf-edit-pop');
-      if (!anchor || !strip || strip.hidden || !panel) return;
-      menu.open = false;
-      openBarPopover(anchor, 'sf-flag-pop', 380, strip, () => {
-        strip.querySelector('button')?.focus({ preventScroll: true });
-      }, () => panel.prepend(strip));
     }
 
     function syncOriginalToMeasure(measureIndex, renderPage = true) {
@@ -7249,17 +7355,61 @@
       updateMeasureOverlays();
       syncOriginalToMeasure(mi);
 
-      if (!scroll) return;
+      if (scroll) scrollScoreToMeasure(mi, 'smooth');
+    }
+
+    function scrollScoreToMeasure(mi, behavior) {
       const ov = host.querySelector('#sf-ov');
       const scrollEl = host.querySelector('#sf-score-scroll');
       const bar = ov?.querySelector(`[data-sf-play="${mi}"]`)?.closest('.sf-m-bar');
       if (bar && scrollEl) {
         const top = parseFloat(bar.style.top || '0');
         const left = parseFloat(bar.style.left || '0');
+        // Opening the flag panel redraws the score mid-scroll, so remember where we were heading.
+        state.pendingScrollMeasure = behavior === 'smooth' ? mi : null;
+        clearTimeout(state.pendingScrollTimer);
+        state.pendingScrollTimer = setTimeout(() => { state.pendingScrollMeasure = null; }, 1200);
         scrollEl.scrollTo(state.scoreLayout === 'h'
-          ? { left: Math.max(0, left - 64), behavior: 'smooth' }
-          : { top: Math.max(0, top - 64), behavior: 'smooth' });
+          ? { left: Math.max(0, left - 64), behavior }
+          : { top: Math.max(0, top - 64), behavior });
       }
+    }
+
+    function firstVisibleMeasure() {
+      const scrollEl = host.querySelector('#sf-score-scroll');
+      if (!scrollEl) return null;
+      const across = state.scoreLayout === 'h';
+      const from = across ? scrollEl.scrollLeft : scrollEl.scrollTop;
+      const to = from + (across ? scrollEl.clientWidth : scrollEl.clientHeight);
+      const seen = mi => {
+        const b = state.measureBoxes[mi];
+        const at = across ? b?.x : b?.y;
+        return at >= from && at < to;
+      };
+      if (seen(state.activeMeasure || 0)) return state.activeMeasure || 0;
+      const first = state.measureBoxes.findIndex((_, mi) => seen(mi));
+      return first < 0 ? null : first;
+    }
+
+    // Redraws after a pane changes width, keeping the teacher's place on both sides.
+    async function redrawScoreForWidth() {
+      if (!state.model) return;
+      const target = state.pendingScrollMeasure;
+      await renderOsmdScore(true, target ?? firstVisibleMeasure(), { allowShrink: true });
+      if (target != null && target === state.activeMeasure) scrollScoreToMeasure(target, 'auto');
+    }
+
+    async function redrawOriginalForWidth() {
+      if (state.fileKind !== 'pdf' || !state.pdfDoc) return;
+      const view = host.querySelector('#sf-orig-view');
+      if (!view) return;
+      const page = state.pdfPage;
+      const x = view.scrollLeft / Math.max(1, view.scrollWidth);
+      const y = view.scrollTop / Math.max(1, view.scrollHeight);
+      await renderOriginalPane();
+      if (!view.isConnected || page !== state.pdfPage) return;
+      view.scrollLeft = x * view.scrollWidth;
+      view.scrollTop = y * view.scrollHeight;
     }
 
     function stepAllFlags(dir) {
@@ -7346,18 +7496,12 @@
             <button type="button" class="${state.drawerTab === 'flags' ? 'on' : ''}" data-sf-dtab="flags">Flags (${log.length})</button>
             <button type="button" class="${state.drawerTab === 'fixes' ? 'on' : ''}" data-sf-dtab="fixes">Fixes (${totalFixes})</button>
           </div>
-          <button type="button" class="sf-btn" id="sf-drawer-close">Close</button>
         </div>
         <div class="sf-drawer-list">
           ${state.drawerTab === 'flags' ? flagsHtml : fixesHtml}
         </div>
       `;
 
-      drawer.querySelector('#sf-drawer-close').addEventListener('click', () => {
-        const menu = drawer.closest('details');
-        menu.open = false;
-        menu.querySelector('summary').focus();
-      });
       drawer.querySelectorAll('[data-sf-dtab]').forEach((b) => {
         b.addEventListener('click', () => { state.drawerTab = b.dataset.sfDtab; renderDrawer(); });
       });
@@ -7638,27 +7782,14 @@
         const suggestions = (hasDurMismatch && typeof sfSuggestRhythmFixes === 'function')
           ? sfSuggestRhythmFixes(state.model, state.flagReport)
               .filter(s => s.measureIndex === state.activeMeasure)
-              .slice(0, 2)
+              .slice(0, 4)
           : [];
+        const fixLabels = window.SF_LAYOUT.formatAutoFixLabels(state.model, suggestions);
         const fixBtns = suggestions.map((s, idx) =>
-          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Apply 1-click rhythm fix (undoable with ⌘Z)">Auto-fix: ${hEsc(s.label)}</button>`
+          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Apply 1-click rhythm fix (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
         ).join('');
         const tenorBtnHtml = tenorFinding
           ? `<button type="button" class="sf-btn" id="sf-fix-tenor-oct" title="Transpose all notes in this part down 12 semitones (undoable with ⌘Z)">Shift Tenor down an octave</button>`
-          : '';
-
-        const pdfBox = state.pdfMeasureBoxes?.[state.activeMeasure];
-        const origCanvas = host.querySelector('#sf-orig-canvas');
-        const canShowCrop = !isFocus
-          && state.fileKind === 'pdf'
-          && pdfBox
-          && Number.isFinite(pdfBox.x)
-          && pdfBox.page === Number(origCanvas?.dataset.pdfPage)
-          && origCanvas
-          && origCanvas.width > 0
-          && origCanvas.height > 0;
-        const cropHtml = canShowCrop
-          ? `<canvas class="sf-flag-crop" id="sf-flag-crop" title="Original PDF crop for measure ${state.activeMeasure + 1}"></canvas>`
           : '';
 
         const canAiVerify = !!(state.health?.aiVerifyAvailable && state.jobId && state.fileKind === 'pdf' && client && typeof client.verifyMeasures === 'function');
@@ -7682,6 +7813,8 @@
         const stripTitle = (isFocus && posInFlagged >= 0)
           ? `Error ${posInFlagged + 1} of ${allFlagged.length} · Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`
           : `Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`;
+        const panelTitle = host.querySelector('#sf-flag-panel-title');
+        if (panelTitle) panelTitle.textContent = `Measure ${state.activeMeasure + 1}`;
 
         const errFixes = (typeof sfSuggestErrorFixes === 'function')
           ? sfSuggestErrorFixes(state.model, state.flagReport, state.activeMeasure, state.selectedPartIndex || 0, state.selectedStaff || 1)
@@ -7698,7 +7831,6 @@
 
         strip.className = 'sf-flag-strip';
         strip.innerHTML = `
-          ${cropHtml}
           <div class="sf-flag-strip-reasons">
             <div class="sf-flag-strip-title">${stripTitle}</div>
             <ul class="sf-flag-strip-list">${reasons}</ul>
@@ -7729,30 +7861,6 @@
           state.dismissedFlagMeasure = state.activeMeasure;
           strip.hidden = true;
         });
-
-        if (canShowCrop) {
-          const cropCanvas = strip.querySelector('#sf-flag-crop');
-          if (cropCanvas) {
-            const sx = Math.max(0, Math.floor(pdfBox.x * origCanvas.width));
-            const sy = Math.max(0, Math.floor(pdfBox.y * origCanvas.height));
-            const sw = Math.max(1, Math.min(origCanvas.width - sx, Math.ceil(pdfBox.w * origCanvas.width)));
-            const sh = Math.max(1, Math.min(origCanvas.height - sy, Math.ceil(pdfBox.h * origCanvas.height)));
-            const dpr = Math.min(2, window.devicePixelRatio || 1);
-            const scale = Math.min(96 / sh, 280 / sw, 1.5);
-            const cssW = Math.max(24, Math.round(sw * scale));
-            const cssH = Math.max(20, Math.round(sh * scale));
-            cropCanvas.width = Math.max(1, Math.round(cssW * dpr));
-            cropCanvas.height = Math.max(1, Math.round(cssH * dpr));
-            cropCanvas.style.width = `${cssW}px`;
-            cropCanvas.style.height = `${cssH}px`;
-            const ctx = cropCanvas.getContext('2d');
-            if (ctx) {
-              ctx.fillStyle = '#ffffff';
-              ctx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
-              ctx.drawImage(origCanvas, sx, sy, sw, sh, 0, 0, cropCanvas.width, cropCanvas.height);
-            }
-          }
-        }
 
         strip.querySelector('#sf-flag-make-pickup')?.addEventListener('click', () => {
           if (!pickupCandidate || typeof sfApplyPickupFix !== 'function') return;
@@ -7867,6 +7975,8 @@
         return;
       }
 
+      const panelTitle = host.querySelector('#sf-flag-panel-title');
+      if (panelTitle) panelTitle.textContent = 'Flag details';
       if (unresolved.length > 0) {
         strip.hidden = false;
         strip.className = 'sf-flag-strip';
@@ -7906,8 +8016,25 @@
       const totalFlags = state.saveGate?.exportLog()?.length || 0;
       const pillBtn = host.querySelector('#sf-flag-pill');
       if (pillBtn) {
-        pillBtn.textContent = `Flags: ${totalFlags} ▾`;
-        pillBtn.title = unresolved.length ? `${unresolved.length} flagged measures need review` : 'All flagged measures checked';
+        const lbl = window.SF_LAYOUT.formatFlagCountLabel(unresolved.length, totalFlags);
+        pillBtn.textContent = lbl.text;
+        pillBtn.title = lbl.title;
+        pillBtn.setAttribute('aria-expanded', state.flagPanelOpen ? 'true' : 'false');
+        pillBtn.classList.toggle('on', !!state.flagPanelOpen);
+      }
+      const hasUnresolved = unresolved.length > 0;
+      const hasAnyFlags = totalFlags > 0;
+      const prevBtn = host.querySelector('#sf-flag-prev');
+      const nextBtn = host.querySelector('#sf-flag-next');
+      if (prevBtn) {
+        prevBtn.classList.toggle('is-done', !hasUnresolved);
+        prevBtn.disabled = !hasAnyFlags;
+        prevBtn.title = hasUnresolved ? 'Go to previous flagged measure' : (hasAnyFlags ? 'All flags checked — step through checked measures' : 'No flagged measures');
+      }
+      if (nextBtn) {
+        nextBtn.classList.toggle('is-done', !hasUnresolved);
+        nextBtn.disabled = !hasAnyFlags;
+        nextBtn.title = hasUnresolved ? 'Go to next unresolved flag' : (hasAnyFlags ? 'All flags checked — step through checked measures' : 'No flagged measures');
       }
       if (saveBtn) {
         const ls = state.liveScan;
@@ -7950,8 +8077,9 @@
       const priority = mi => findings(mi).some(f => sfFlagReviewPriority(f) === 0) ? 0 : 1;
       list.sort((a, b) => priority(a) - priority(b) || a - b);
       const current = list.indexOf(state.activeMeasure);
-      focusMeasure(list[(current + 1) % list.length]);
-      host.querySelector('#sf-flag-menu').open = true;
+      const target = list[(current + 1) % list.length];
+      focusMeasure(target);
+      openFlagPanel(target, true);
     }
 
     // ---------- Selection, 1-click Eraser, & Direct Editing
@@ -8492,7 +8620,7 @@
           if (!e.shiftKey && !cmdKey) {
             state.saveGate?.visitMeasure(hitStaff.measureIndex);
             renderFlagStrip();
-            openFlagPopover(hitStaff.measureIndex);
+            openFlagPanel(hitStaff.measureIndex, false);
           }
           return;
         }

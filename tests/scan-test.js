@@ -26,7 +26,7 @@ function tryRead(path) {
 print('==== scan-test');
 
 // 1. Syntax-check Scan & Fix scripts
-const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js'];
+const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js', 'web/scan-layout.js'];
 const optionalScripts = ['web/scan-client.js', 'web/scan-ui.js'];
 
 for (const f of requiredScripts) {
@@ -6002,6 +6002,126 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     cutFlags.measures.every(m => !(m.findings || []).some(f => f.rule === 'cross_part_signature_mismatch')));
   check('sfSuggestTimeSigChanges never suggests 4/4 for complete 2/2 bars',
     sfSuggestTimeSigChanges(cutModel).length === 0);
+}
+
+// =========================================================================
+// Review screen redesign (Step 1): scan-layout.js helpers & structural guards
+// =========================================================================
+{
+  const layoutSrc = tryRead('web/scan-layout.js') || '';
+  const uiSrc = tryRead('web/scan-ui.js') || '';
+  const cssSrc = tryRead('web/scan.css') || '';
+  const prevWin = globalThis.window;
+  globalThis.window = globalThis.window || {};
+  eval(layoutSrc);
+  const L = globalThis.window.SF_LAYOUT;
+  check('SF_LAYOUT global helper namespace loads cleanly', !!L && typeof L.formatAutoFixLabels === 'function');
+
+  // 1. Auto-fix button label disambiguation
+  const choirModel = {
+    parts: [
+      { name: 'Soprano', staves: 1, measures: [] },
+      { name: 'Alto', staves: 1, measures: [] },
+      { name: 'Tenor', staves: 1, measures: [] },
+      { name: 'Bass', staves: 1, measures: [] }
+    ]
+  };
+  const singleFix = L.formatAutoFixLabels(choirModel, [
+    { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
+  ]);
+  check('Single auto-fix keeps Auto-fix prefix', singleFix.length === 1 && singleFix[0] === 'Auto-fix: Add half rest to finish measure');
+
+  const multiNamed = L.formatAutoFixLabels(choirModel, [
+    { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' },
+    { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
+  ]);
+  check('Multiple auto-fixes name their parts distinctly',
+    multiNamed[0] === 'Alto: add half rest' && multiNamed[1] === 'Bass: add half rest',
+    JSON.stringify(multiNamed));
+
+  const unnamedModel = {
+    parts: [
+      { name: 'Part 1', staves: 1, measures: [] },
+      { name: 'Part 2', staves: 1, measures: [] },
+      { name: '', staves: 1, measures: [] },
+      { name: '', staves: 1, measures: [] }
+    ]
+  };
+  const multiUnnamed = L.formatAutoFixLabels(unnamedModel, [
+    { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' },
+    { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
+  ]);
+  check('Unnamed/generic parts fall back to Staff N labels',
+    multiUnnamed[0] === 'Staff 2: add half rest' && multiUnnamed[1] === 'Staff 4: add half rest',
+    JSON.stringify(multiUnnamed));
+
+  const pianoModel = { parts: [{ name: 'Piano', staves: 2, measures: [] }] };
+  const multiPiano = L.formatAutoFixLabels(pianoModel, [
+    { partIndex: 0, staff: 1, voice: '1', label: 'Add quarter rest to finish measure' },
+    { partIndex: 0, staff: 2, voice: '5', label: 'Add quarter rest to finish measure' }
+  ]);
+  check('Grand-staff auto-fixes distinguish Treble and Bass staves',
+    multiPiano[0] === 'Piano (Treble): add quarter rest' && multiPiano[1] === 'Piano (Bass): add quarter rest',
+    JSON.stringify(multiPiano));
+
+  const sameStaffVoices = L.formatAutoFixLabels(choirModel, [
+    { partIndex: 0, staff: 1, voice: '1', label: 'Add quarter rest to finish measure' },
+    { partIndex: 0, staff: 1, voice: '2', label: 'Add quarter rest to finish measure' }
+  ]);
+  check('Same-staff different-voice auto-fixes append voice numbers',
+    sameStaffVoices[0] === 'Soprano V1: add quarter rest' && sameStaffVoices[1] === 'Soprano V2: add quarter rest',
+    JSON.stringify(sameStaffVoices));
+
+  // 2. Flag count labels
+  check('Flag count label handles 0 flags, unresolved flags, and all checked',
+    L.formatFlagCountLabel(0, 0).text === '0 flags' &&
+    L.formatFlagCountLabel(2, 3).text === '2 flags left' &&
+    L.formatFlagCountLabel(1, 3).text === '1 flag left' &&
+    L.formatFlagCountLabel(0, 3).text === 'All 3 checked');
+
+  // 3. Popover clamping stays on screen
+  const posRightEdge = L.clampPopoverPosition(
+    { left: 0, top: 0, width: 700, height: 600 },
+    { left: 650, top: 60, bottom: 88 },
+    260, 200, 8, 6
+  );
+  check('clampPopoverPosition clamps horizontally within container right edge',
+    posRightEdge.left === 432 && posRightEdge.top === 94, JSON.stringify(posRightEdge));
+  const posBottomEdge = L.clampPopoverPosition(
+    { left: 0, top: 0, width: 700, height: 400 },
+    { left: 100, top: 340, bottom: 370 },
+    240, 200, 8, 6
+  );
+  check('clampPopoverPosition flips above anchor when clipped at bottom',
+    posBottomEdge.top === 134 && posBottomEdge.left === 100, JSON.stringify(posBottomEdge));
+
+  // 4. Loop-free pane width redraw gating
+  check('shouldRedrawForWidth ignores zero-width hidden panes and <4px jitter, fires on real width delta',
+    L.shouldRedrawForWidth(0, 500) === false &&
+    L.shouldRedrawForWidth(500, 0) === false &&
+    L.shouldRedrawForWidth(500, 502) === false &&
+    L.shouldRedrawForWidth(500, 504) === true &&
+    L.shouldRedrawForWidth(720, 574) === true);
+
+  // 5. Structural guards for review controls & docked flag panel
+  check('scan-ui uses two top editing rows, one bottom navigation bar, and docked flag panel',
+    uiSrc.includes('sf-review-row1') &&
+    uiSrc.includes('sf-review-row2') &&
+    uiSrc.includes('sf-review-bottom') &&
+    uiSrc.includes('id="sf-flag-panel"') &&
+    uiSrc.includes('id="sf-flag-panel-close"') &&
+    !uiSrc.includes('openFlagPopover') &&
+    !uiSrc.includes('sf-flag-crop') &&
+    !uiSrc.includes('sf-flag-pop') &&
+    !uiSrc.includes('sf-flag-menu'));
+  check('scan.css defines --sf-flag token, docks flag panel cleanly, and removes dead flag-pop/flag-crop CSS',
+    cssSrc.includes('--sf-flag:') &&
+    cssSrc.includes('.sf-flag-panel') &&
+    cssSrc.includes('.sf-review-bottom') &&
+    !cssSrc.includes('.sf-flag-pop') &&
+    !cssSrc.includes('.sf-flag-crop'));
+
+  if (prevWin === undefined) delete globalThis.window;
 }
 
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
