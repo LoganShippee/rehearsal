@@ -2513,10 +2513,13 @@ async function main() {
     // A fake class: one student, one recording assignment, one worksheet id; marks live in `saved`.
     const saved = new Map();
     const runs = [];
-    const env = { __now: () => 5000, DB: { prepare(sql) {
+    const batches = [];   // recorded only: the SQL itself is checked on real SQLite in hw-schema-test.py
+    const env = { __now: () => 5000, DB: { async batch(list) { batches.push(list); return []; }, prepare(sql) {
       const q = sql.replace(/\s+/g, ' ').trim();
       let p = [];
       const st = {
+        get q() { return q; },
+        get p() { return p; },
         bind(...a) { p = a; return st; },
         async first() {
           if (q.startsWith('SELECT * FROM classes')) return p[0] === 'cls_m' && p[1] === 'tch_m' ? { id: 'cls_m', name: 'Band', join_code: 'X' } : null;
@@ -2584,7 +2587,17 @@ async function main() {
     assertEq((await put({ ...many, itemId: 'asg_m', studentIds: ['stu_other'] })).data.code, 'STUDENTS_NOT_FOUND', 'Students from other classes cannot be marked');
     assertEq((await put({ ...many, itemId: 'asg_m', mark: 'score', scorePct: 300 })).data.code, 'INVALID_SCORE', 'A bad score is refused for many too');
     assertEq((await put({ ...many, itemId: 'asg_m' }, 'cls_m', { teacher: { id: 'tch_other', plan_status: 'active', plan_ends_at: 10 ** 13 } })).status, 404, 'Another teacher cannot mark many');
+    // Each with their own mark (in-class scores): the same checks, and one bad row refuses the whole list.
+    const each = entries => put({ itemId: 'asg_m', entries });
+    assertEq((await each([])).data.code, 'INVALID_STUDENTS', 'An empty list of scores is refused');
+    assertEq((await each('stu_m')).data.code, 'INVALID_STUDENTS', 'Scores must be a list');
+    assertEq((await each([{ studentId: 'stu_n', mark: 'excused' }, { studentId: 'stu_m', mark: 'score', scorePct: 101 }])).data.code, 'INVALID_SCORE', 'One bad score refuses the list');
+    assertEq((await each([null, { studentId: 'stu_m', mark: 'late' }])).data.code, 'INVALID_MARK', 'One unknown mark refuses the list');
     assertEq(runs.length, before, 'Refused lists changed nothing');
+    r = await each([{ studentId: 'stu_m', mark: 'score', scorePct: 90 }, { studentId: 'stu_n', mark: null }, { studentId: 'stu_other', mark: 'excused' }]);
+    assertEq([r.status, r.data.count, batches.length], [200, 2, 1], 'Scores and clears go in one batch, skipping students from other classes');
+    assertEq(JSON.parse(batches[0].find(b => b.q.startsWith('INSERT')).p.at(-1)), [{ studentId: 'stu_m', mark: 'score', scorePct: 90 }], 'Only real scores are written');
+    assertEq(JSON.parse(batches[0].find(b => b.q.startsWith('DELETE')).p.at(-1)), ['stu_n'], 'A blank clears that student only');
 
     // The gradebook: Pat has 40 on Scale (typed-in 92 replaces it) and 70 on Etude; Sam has 60 on Scale only.
     const gb = async () => JSON.parse(await (await subsMod.handleGetGradebook(new Request('https://hw.example.com/api/classes/cls_m/gradebook'), env, auth, 'cls_m')).text());
@@ -2680,6 +2693,47 @@ async function main() {
     assertEq([late('s1'), late('s2')], [false, true], 'Late goes by the first try');
     const csv = await (await subsMod.handleExportGradebookCsv(new Request('https://hw.example.com/x?assignmentId=a_all'), env, auth, 'c1')).text();
     assert(csv.includes('Late. Nice'), 'The one-assignment CSV says Late beside the comment');
+  }
+
+  // ---------- In-class grades (in-class.js): a column with nothing to turn in, never published to students
+  {
+    const am = await import('../tools/hw-worker/src/assignments.js');
+    const db = new Map();
+    const COLS = ['id', 'class_id', 'teacher_id', 'title', 'instructions', 'type', 'mode', 'config_json', 'due_at', 'max_attempts', 'grade_policy', 'published', 'created_at', 'updated_at'];
+    const env = { __now: () => 5000, DB: { prepare(sql) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      let p = [];
+      const st = {
+        bind(...a) { p = a; return st; },
+        async first() { return q.includes('FROM classes') ? { id: 'c1' } : db.get(p[0]) || null; },
+        async all() { return { results: [] }; },
+        async run() {
+          if (q.startsWith('INSERT INTO assignments')) db.set(p[0], Object.fromEntries(COLS.map((c, i) => [c, p[i]])));
+          if (q.startsWith('UPDATE assignments')) q.match(/SET (.*) WHERE/)[1].split(', ').forEach((c, i) => { db.get(p.at(-2))[c.split(' ')[0]] = p[i]; });
+          return {};
+        },
+      };
+      return st;
+    } } };
+    const auth = { teacher: { id: 't1', plan_status: 'active', plan_ends_at: 10 ** 13 } };
+    const send = async (fn, id, body) => JSON.parse(await (await fn(new Request('https://hw.example.com/x', { method: 'POST', body: JSON.stringify(body) }), env, auth, id)).text());
+    const make = body => send(am.handleCreateAssignment, 'c1', { title: 'Playing test', type: 'audio', published: true, ...body });
+    const edit = (id, body) => send(am.handleUpdateAssignment, id, body);
+
+    let a = (await make({ config: { inClass: { points: 20, extra: 1 } } })).assignment;
+    assertEq([a.published, a.config.inClass], [false, { points: 20 }], 'An in-class grade is never published, even when asked');
+    assertEq((await edit(a.id, { published: true })).assignment.published, false, 'Nor can it be published later');
+    a = (await edit(a.id, { title: 'Scales', config: { targetGroup: 'all' } })).assignment;
+    assertEq([a.title, a.config.inClass], ['Scales', { points: 20 }], 'An edit that leaves it out keeps it an in-class grade');
+    a = (await edit(a.id, { config: null, published: true })).assignment;
+    assertEq([a.published, a.config.inClass], [false, { points: 20 }], 'Nor does an empty config undo it');
+    assertEq((await edit(a.id, { config: { inClass: { points: 25 } } })).assignment.config.inClass, { points: 25 }, 'Its points can change');
+    for (const points of [0, 101, 2.5, 'x', undefined]) assertEq((await make({ config: { inClass: { points } } })).code, 'INVALID_CONFIG', `Out of ${points} is refused`);
+    assertEq((await make({ type: 'sight', config: { inClass: { points: 5 } } })).code, 'INVALID_CONFIG', 'Sight reading cannot be an in-class grade');
+    const hw = (await make({ config: {} })).assignment;
+    assertEq([hw.published, 'inClass' in hw.config], [true, false], 'Ordinary homework is unchanged');
+    const same = (await edit(hw.id, { config: { inClass: { points: 5 } }, published: true })).assignment;
+    assertEq([same.published, 'inClass' in same.config], [true, false], 'Homework never turns into an in-class grade');
   }
 
   // ---------- Unsubmit & Reassign (worksheets + regular assignments)

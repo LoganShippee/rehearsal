@@ -21,6 +21,7 @@ import {
 } from './util.js';
 import { assertTeacherWritable } from './billing.js';
 import { cleanRecipients, isRecipient, keepClassStudents, keepOldAppRecipients, publicConfig } from './recipients.js';
+import { cleanInClass, keepInClass } from './in-class.js';
 import { studentMarks } from './marks.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { PREVIEW_TOKEN_TTL_MS, signPreviewToken, verifyPreviewToken } from './crypto.js';
@@ -186,8 +187,8 @@ export function sanitizeAssignmentConfig(type, mode, rawConfig) {
     cfg.studySeconds = Number.isFinite(sVal) ? clamp(Math.round(sVal), 15, 60) : 30;
   }
 
-  const recipientsError = cleanRecipients(cfg);
-  if (recipientsError) return { ok: false, error: recipientsError };
+  const cfgError = cleanRecipients(cfg) || cleanInClass(cfg, type);
+  if (cfgError) return { ok: false, error: cfgError };
 
   const configJson = JSON.stringify(cfg);
   if (utf8ByteLength(configJson) > MAX_CONFIG_BYTES) {
@@ -327,7 +328,8 @@ export async function handleCreateAssignment(request, env, auth, classId) {
     return errResponse('Grade policy must be best or last.', 400, 'INVALID_GRADE_POLICY', request, env);
   }
 
-  const published = d.published === undefined ? 1 : (d.published ? 1 : 0);
+  // An in-class grade is never published: that is what keeps it off every student page (in-class.js).
+  const published = !to.config.inClass && (d.published === undefined || d.published) ? 1 : 0;
   const now = nowMs(env);
   const id = makeId('asgn');
 
@@ -395,9 +397,11 @@ export async function handleUpdateAssignment(request, env, auth, assignmentId) {
     binds.push(nextMode);
   }
 
+  const savedCfg = safeJsonParse(existing.config_json, {});
   if (d.config !== undefined || nextMode !== existing.mode) {
-    const savedCfg = safeJsonParse(existing.config_json, {});
-    const rawCfg = d.config !== undefined ? keepOldAppRecipients(d.config, savedCfg, d.knowsRecipients === true) : savedCfg;
+    const rawCfg = d.config !== undefined
+      ? keepInClass(keepOldAppRecipients(d.config, savedCfg, d.knowsRecipients === true), savedCfg)
+      : savedCfg;
     const cfgOut = sanitizeAssignmentConfig(existing.type, nextMode, rawCfg);
     if (!cfgOut.ok) return errResponse(cfgOut.error, 400, 'INVALID_CONFIG', request, env);
     // Only a new list is checked, so changing the mode still works after a chosen student has left.
@@ -444,7 +448,7 @@ export async function handleUpdateAssignment(request, env, auth, assignmentId) {
 
   if (d.published !== undefined) {
     updates.push('published = ?');
-    binds.push(d.published ? 1 : 0);
+    binds.push(d.published && !savedCfg?.inClass ? 1 : 0);
   }
 
   if (d.archived !== undefined) {

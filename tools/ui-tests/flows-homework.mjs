@@ -84,6 +84,125 @@ async function checkMarkSeveral(page, root) {
   await page.evaluate(() => { [window.HW_TEACHER_API.isDemoMode, window.HW_TEACHER_API.liveFetch] = window.__was; });
 }
 
+// In-class grade: add a column, type scores down the list, then change the points. A small stand-in keeps what the
+// server would (the real one is checked in tests/hw-worker-unit.mjs).
+async function checkInClassGrade(page, root) {
+  await page.evaluate(() => {
+    const api = window.HW_TEACHER_API, gb = window.HWT_GB;
+    const names = ['isDemoMode', 'liveFetch', 'createAssignment', 'updateAssignment', 'deleteAssignment', 'listAssignments', 'getGradebook'];
+    const was = Object.fromEntries(names.map(n => [n, api[n]])), act = gb.act;
+    window.__sent = [];
+    window.__marksFail = true;
+    let col = null, S = null;
+    gb.act = (name, btn, ctx) => { S = ctx.S_STATE; S.capabilities = { recipients: true, inClass: true }; return act(name, btn, ctx); };
+    const start = { assignments: null, gradebook: null };
+    const keep = () => { start.assignments ||= S.assignments; start.gradebook ||= JSON.parse(JSON.stringify(S.gradebook)); };
+    const cells = {};
+    Object.assign(api, {
+      isDemoMode: () => false,
+      createAssignment: async (cls, b) => { keep(); window.__sent.push(['create', b]); col = { ...b, id: 'ic1' }; return { ok: false, networkError: true }; },   // added, but the answer was lost
+      updateAssignment: async (id, b) => { keep(); window.__sent.push(['update', b]); Object.assign(col, b); return { ok: true, assignment: col }; },
+      deleteAssignment: async id => { window.__sent.push(['delete', id]); col = null; return { ok: true }; },
+      listAssignments: async () => ({ ok: true, assignments: col ? [...start.assignments, col] : start.assignments }),
+      getGradebook: async () => {
+        const g = JSON.parse(JSON.stringify(start.gradebook));
+        if (col) g.assignments.push({ id: 'ic1', title: col.title, type: 'audio', inClass: col.config.inClass, dueAt: col.dueAt, published: false });
+        if (col) for (const st of g.students) st.cells.ic1 = { status: 'missing', score: null, attempts: 0, ...cells[st.id] };
+        return { ok: true, ...g };
+      },
+      liveFetch: async (path, o) => {
+        window.__sent.push(['marks', o.json]);
+        if (window.__marksFail) { window.__marksFail = false; return { ok: false, error: 'Busy.' }; }
+        for (const m of o.json.entries) cells[m.studentId] = m.mark ? { mark: m.mark, score: m.scorePct ?? null } : {};
+        return { ok: true, count: o.json.entries.length };
+      },
+    });
+    window.__undo = async () => { gb.act = act; Object.assign(api, was); };
+  });
+  const sent = () => page.evaluate(() => window.__sent);
+  const win = page.locator('dialog.hwgb-ic');
+  const go = win.locator('[data-ic-save]');
+  const boxes = win.locator('[data-ic-score]');
+  await root.locator('.hwgb-tools [data-hwt="gbx-inclass"]').click();
+  await win.waitFor();
+  const total = await boxes.count();
+  assert.ok(total > 2, 'Everyone in the class is listed');
+  await go.click();
+  assert.match(await win.locator('[data-b-note]').innerText(), /Give it a name/);
+  await win.locator('[data-ic="title"]').fill('Playing test');
+  await win.locator('[data-ic="points"]').fill('20');
+  await boxes.nth(0).click();
+  await page.keyboard.type('18');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('ex');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('25');
+  await go.click();
+  assert.match(await win.locator('[data-b-note]').innerText(), /whole numbers from 0 to 20/);
+  assert.equal((await sent()).length, 0, 'A score over the points is never sent');
+  await boxes.nth(2).fill('');
+  await win.locator('[data-ic-act="close"]').waitFor();
+  if (process.env.IC_SHOT) await page.screenshot({ path: process.env.IC_SHOT });
+  await go.click();
+  await win.getByText('won’t be added twice').waitFor({ timeout: 5000 });
+  await go.click();   // finds the column that did go in, then the scores are refused once
+  await win.getByText('The scores didn’t save').waitFor({ timeout: 5000 });
+  await go.click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  let log = await sent();
+  assert.deepEqual(log.map(x => x[0]), ['create', 'update', 'marks', 'marks'], 'Trying again never adds a second column');
+  assert.deepEqual([log[0][1].type, log[0][1].published, log[0][1].config.inClass], ['audio', false, { points: 20 }]);
+  assert.deepEqual(log[3][1].entries.map(x => [x.mark, x.scorePct]), [['score', 90], ['excused', undefined]], 'Points are saved as a percent; blanks are not sent');
+
+  const head = root.locator('.hwgb-tbl thead th', { hasText: 'Playing test' });
+  assert.match(await head.innerText(), /Today · In class/);
+  assert.match(await head.innerText(), new RegExp(`1/${total} scored`));
+  assert.match(await root.locator('.hwgb-needs').innerText(), /\b1 missing/, 'Still just the drummer: a blank in-class grade is never missing');
+  assert.equal(await root.locator('td[data-gb-asgn="ic1"]').nth(2).innerText(), '—');
+  if (process.env.IC_GRID_SHOT) await page.screenshot({ path: process.env.IC_GRID_SHOT });
+
+  // Opening it again shows points, not percents. New points re-count every score; nothing else is sent.
+  await head.locator('[data-hwt="gbx-inclass"]').click();
+  assert.deepEqual([await boxes.nth(0).inputValue(), await boxes.nth(1).inputValue(), await boxes.nth(2).inputValue()], ['18', 'EX', '']);
+  await win.locator('[data-ic="points"]').fill('24');
+  await page.evaluate(() => { window.__marksFail = true; });
+  await go.click();
+  await win.getByText('The scores didn’t save').waitFor({ timeout: 5000 });
+  page.once('dialog', d => d.dismiss());
+  await win.locator('[data-ic-act="close"]').click();
+  assert.ok(await win.isVisible(), 'New points without their scores ask before closing');
+  await win.locator('[data-hwt-change="target-group"]').selectOption('percussion');
+  assert.match(await win.locator('[data-b-note]').innerText(), /^\d+ of \d+ filled in\.$/, 'Students with a score stay listed');
+  await win.locator('[data-hwt-change="target-group"]').selectOption('all');
+  await go.click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  log = (await sent()).slice(4);
+  assert.deepEqual([log[0][0], log.length, log.at(-1)[1].entries.map(x => x.scorePct)], ['update', 3, [75]]);
+
+  // Half-typed scores ask before closing; the Assignment list leaves in-class grades out.
+  await head.locator('[data-hwt="gbx-inclass"]').click();
+  await boxes.nth(3).fill('9');   // a flute
+  await win.locator('[data-hwt-change="target-group"]').selectOption('percussion');
+  assert.match(await win.locator('[data-b-note]').innerText(), /1 score you typed won’t be saved/);
+  page.once('dialog', d => d.dismiss());
+  await page.keyboard.press('Escape');
+  assert.ok(await win.isVisible(), 'Escape keeps the window when the teacher says no');
+  page.once('dialog', d => d.accept());
+  await win.locator('[data-ic-act="close"]').click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
+  await root.locator('.hwt-arow').first().waitFor();
+  assert.equal(await root.locator('.hwt-arow', { hasText: 'Playing test' }).count(), 0);
+  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+
+  await head.locator('[data-hwt="gbx-inclass"]').click();
+  page.once('dialog', d => d.accept());
+  await win.locator('[data-ic-act="delete"]').click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  await head.waitFor({ state: 'detached', timeout: 5000 });
+  await page.evaluate(() => window.__undo());
+}
+
 // Edit that assignment to go to chosen parts, then to one student: the form saves it, and the grid follows.
 async function checkAssignToPicker(page, root) {
   const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).assignments.find(a => a.id === 'perc-only').config, DEMO_DB);
@@ -168,6 +287,7 @@ async function checkPercussionOnly(page) {
   assert.equal(await root.locator('.hwgb-tbl tbody tr').count(), 1, 'The missing filter should show only the drummer');
   await missing.click();
   await checkMarkSeveral(page, root);
+  await checkInClassGrade(page, root);
   await checkAssignToPicker(page, root);
   await page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [DEMO_DB, before]);
   await page.reload({ waitUntil: 'domcontentloaded' });

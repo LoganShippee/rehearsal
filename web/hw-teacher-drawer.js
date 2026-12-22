@@ -1923,7 +1923,7 @@
     const cur = D.curriculumTrack || tracks[0]?.id || 'scales';
     const isPerc = cur === 'perc';
     const isWs = cur === 'worksheets';
-    const asgns = D.classAssignments || [];
+    const asgns = (D.classAssignments || []).filter(a => !a.config?.inClass);
     const assignedUnitIds = new Set(asgns.map(a => a.config?.curriculumUnit?.id).filter(Boolean));
     const assignedTitles = new Set(asgns.map(a => String(a.title || '').trim().toLowerCase()));
 

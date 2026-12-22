@@ -80,11 +80,30 @@ async function itemKind(env, classId, itemId) {
   return ws ? 'ws' : null;
 }
 
-// One mark for many students, saved by a single statement so it is all or nothing. Students who aren't in this
-// class (or left it a moment ago) are skipped; count says how many were marked. A new mark keeps any
-// private note; clearing deletes it with the mark, as it does for one student.
-async function setManyMarks(request, env, classId, itemId, rawIds, mark, scorePct) {
-  const ids = Array.isArray(rawIds) ? [...new Set(rawIds.filter(x => typeof x === 'string').map(x => cleanText(x, 64)).filter(Boolean))] : [];
+// The mark and score in a request: { mark, scorePct }, or { error, code } when they don't make sense.
+function readMark(d) {
+  const mark = d?.mark === null || d?.mark === undefined || d.mark === '' ? null : String(d.mark);
+  if (mark !== null && !MARKS.has(mark)) return { error: 'Unknown mark.', code: 'INVALID_MARK' };
+  if (mark !== 'score') return { mark, scorePct: null };
+  // Only a real number or a string of digits counts; true, ' ' or [50] would otherwise sneak through Number().
+  const v = d.scorePct;
+  const n = typeof v === 'number' || (typeof v === 'string' && /^\s*\d+\s*$/.test(v)) ? Number(v) : NaN;
+  if (!Number.isInteger(n) || n < 0 || n > 100) return { error: 'The score must be a whole number from 0 to 100.', code: 'INVALID_SCORE' };
+  return { mark, scorePct: n };
+}
+
+// Marks for many students on one assignment, saved together or not at all. entries: [{ studentId, mark, scorePct }].
+// Students who aren't in this class (or left it a moment ago) are skipped; count says how many were saved.
+// A new mark keeps any private note; clearing deletes it with the mark, as it does for one student.
+async function setManyMarks(request, env, classId, itemId, entries) {
+  const byStudent = new Map();
+  for (const e of entries) {
+    const id = typeof e?.studentId === 'string' ? cleanText(e.studentId, 64) : '';
+    const m = readMark(e);
+    if (m.error) return errResponse(m.error, 400, m.code, request, env);
+    if (id) byStudent.set(id, m);
+  }
+  const ids = [...byStudent.keys()];
   if (!ids.length || ids.length > MANY_MAX) {
     return errResponse(`Choose between 1 and ${MANY_MAX} students.`, 400, 'INVALID_STUDENTS', request, env);
   }
@@ -96,26 +115,33 @@ async function setManyMarks(request, env, classId, itemId, rawIds, mark, scorePc
   ).bind(classId, JSON.stringify(ids)).all();
   const here = (found?.results || []).map(r => r.id);
   if (!here.length) return errResponse('None of those students are in this class.', 404, 'STUDENTS_NOT_FOUND', request, env);
-  const list = JSON.stringify(here);
+  const cleared = here.filter(id => byStudent.get(id).mark === null);
+  const marked = here.filter(id => byStudent.get(id).mark !== null).map(id => ({ studentId: id, ...byStudent.get(id) }));
 
-  if (mark === null) {
-    await env.DB.prepare('DELETE FROM grade_marks WHERE item_id = ? AND class_id = ? AND student_id IN (SELECT value FROM json_each(?))')
-      .bind(itemId, classId, list).run();
-  } else {
-    await env.DB.prepare(
+  // A batch is one transaction: if either statement fails, neither is kept.
+  const work = [];
+  if (cleared.length) {
+    work.push(env.DB.prepare('DELETE FROM grade_marks WHERE item_id = ? AND class_id = ? AND student_id IN (SELECT value FROM json_each(?))')
+      .bind(itemId, classId, JSON.stringify(cleared)));
+  }
+  if (marked.length) {
+    work.push(env.DB.prepare(
       `INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, score_pct, note, updated_at)
-       SELECT ?, value, ?, ?, ?, ?, '', ? FROM json_each(?) WHERE true
+       SELECT ?, json_extract(value, '$.studentId'), ?, ?, json_extract(value, '$.mark'), json_extract(value, '$.scorePct'), '', ?
+       FROM json_each(?) WHERE true
        ON CONFLICT(student_id, item_id) DO UPDATE SET
          class_id = excluded.class_id, item_kind = excluded.item_kind, mark = excluded.mark,
          score_pct = excluded.score_pct, updated_at = excluded.updated_at`
-    ).bind(classId, itemId, kind, mark, scorePct, nowMs(env), list).run();
+    ).bind(classId, itemId, kind, nowMs(env), JSON.stringify(marked)));
   }
-  return jsonResponse({ ok: true, count: here.length, mark }, 200, request, env);
+  await env.DB.batch(work);
+  return jsonResponse({ ok: true, count: here.length }, 200, request, env);
 }
 
 // ---------- PUT /api/classes/:classId/marks  { studentId, itemId, mark, scorePct?, note? }
 // mark is 'excused', 'absent' or 'score' (with a whole-number scorePct); null clears the mark.
-// studentIds (a list) in place of studentId puts the same mark on many students at once: see setManyMarks.
+// In place of studentId, two ways to mark many at once (setManyMarks): studentIds, a list who all get this mark,
+// or entries, [{ studentId, mark, scorePct }], each with their own.
 // Leaving note out keeps the note already saved.
 export async function handleSetMark(request, env, auth, classId) {
   const planErr = assertTeacherWritable(auth.teacher, request, env);
@@ -128,21 +154,14 @@ export async function handleSetMark(request, env, auth, classId) {
   const d = body.data;
   const studentId = cleanText(d.studentId, 64);
   const itemId = cleanText(d.itemId, 64);
-  const mark = d.mark === null || d.mark === undefined || d.mark === '' ? null : String(d.mark);
-  if (mark !== null && !MARKS.has(mark)) return errResponse('Unknown mark.', 400, 'INVALID_MARK', request, env);
+  if (d.entries !== undefined) return setManyMarks(request, env, classId, itemId, Array.isArray(d.entries) ? d.entries : []);
 
-  let scorePct = null;
-  if (mark === 'score') {
-    // Only a real number or a string of digits counts; true, ' ' or [50] would otherwise sneak through Number().
-    const v = d.scorePct;
-    const n = typeof v === 'number' || (typeof v === 'string' && /^\s*\d+\s*$/.test(v)) ? Number(v) : NaN;
-    if (!Number.isInteger(n) || n < 0 || n > 100) {
-      return errResponse('The score must be a whole number from 0 to 100.', 400, 'INVALID_SCORE', request, env);
-    }
-    scorePct = n;
+  const { mark, scorePct, error, code } = readMark(d);
+  if (error) return errResponse(error, 400, code, request, env);
+  if (d.studentIds !== undefined) {
+    const ids = Array.isArray(d.studentIds) ? d.studentIds : [];
+    return setManyMarks(request, env, classId, itemId, ids.map(id => ({ studentId: id, mark, scorePct })));
   }
-
-  if (d.studentIds !== undefined) return setManyMarks(request, env, classId, itemId, d.studentIds, mark, scorePct);
 
   const student = studentId && await env.DB.prepare(
     'SELECT id FROM students WHERE id = ? AND class_id = ? AND archived_at IS NULL'

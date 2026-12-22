@@ -52,7 +52,7 @@
   // Not turned in, and the due day is over. Callers check isAssigned first. Used by the "missing" count and the hw-teacher.js filter.
   // A draft isn't missing: students can't see it yet. Nor is anything the teacher marked (excused, absent, scored).
   function isPastDueMissing(cell, asgn, now) {
-    if (turnedIn(cell) || cell?.mark || !asgn?.dueAt || asgn.published === false) return false;
+    if (turnedIn(cell) || cell?.mark || !asgn?.dueAt || asgn.published === false || asgn.inClass) return false;
     const due = Number(asgn.dueAt);
     const t = now || Date.now();
     return t > due && !sameDay(t, due);
@@ -72,17 +72,20 @@
   }
 
   // The teacher's own mark wins over the automatic status. Absent with the make-up turned in shows the make-up.
-  function describeMark(cell) {
+  function describeMark(cell, asgn) {
     const note = cell.markNote ? ` Your note: ${cell.markNote}` : '';
     if (cell.mark === 'excused') {
       return { kind: 'mark', label: 'EX', sub: '', title: `Excused: left out of the average.${note}`, mark: true };
     }
     if (cell.mark === 'absent' && !turnedIn(cell)) {
-      return { kind: 'mark', label: 'AB', sub: '', title: `Absent: the make-up is open, and it stays out of the average until it's turned in.${note}`, mark: true };
+      const open = asgn?.inClass ? 'left out of the average until you type a score' : "the make-up is open, and it stays out of the average until it's turned in";
+      return { kind: 'mark', label: 'AB', sub: '', title: `Absent: ${open}.${note}`, mark: true };
     }
     if (cell.mark === 'score' && cell.score != null) {
       const n = Math.round(Number(cell.score));
-      return { kind: band(n), label: `${n}%`, sub: '', title: `A score you typed in.${note}`, mark: true };
+      const pts = asgn?.inClass?.points;
+      const got = pts && pts !== 100 ? `${Math.round(n * pts / 100)} of ${pts} points.` : 'A score you typed in.';
+      return { kind: band(n), label: `${n}%`, sub: '', title: `${got}${note}`, mark: true };
     }
     return null;
   }
@@ -90,7 +93,7 @@
   // One description per cell: a short label, at most one quiet word beside it, and its look.
   // Color is only for what needs the teacher (low scores, missing, waiting); the rest is plain text.
   function describeCell(cell, asgn, ctx) {
-    const m = cell?.mark ? describeMark(cell) : null;
+    const m = cell?.mark ? describeMark(cell, asgn) : null;
     if (m) return m;
     const d = describeStatus(cell, asgn, ctx);
     if (cell?.mark === 'absent') {
@@ -103,6 +106,7 @@
   function describeStatus(cell, asgn, ctx) {
     const { now, formatDateShort } = ctx;
     if (!turnedIn(cell)) {
+      if (asgn?.inClass) return { kind: 'notin', label: '—', sub: '', title: 'Not graded yet' };
       if (asgn?.published === false) {
         return { kind: 'notdue', label: '', sub: '', title: 'Not assigned yet: students can\'t see this' };
       }
@@ -160,7 +164,7 @@
     // The cell knows its student and assignment, so a right-click anywhere can open the marks menu.
     const td = `<td class="hwt-gb-cell" data-gb-stu="${escHtml(st.id)}" data-gb-asgn="${escHtml(asgn.id)}">`;
     // Marked cells, and work that isn't in, open the marks menu. A draft stays plain: students can't see it yet.
-    if (d.mark || (!turnedIn(cell) && asgn.published !== false)) {
+    if (d.mark || (!turnedIn(cell) && (asgn.published !== false || asgn.inClass))) {
       const tip = d.mark ? `${d.title} Click to change.` : `${d.title}. Click to mark Excused or Absent, or type a score.`;
       return `${td}<button type="button" class="${cls}" data-hwt="gbx-mark-menu" title="${escHtml(tip)}">${inner}</button></td>`;
     }
@@ -272,6 +276,7 @@
           </select>` : ''}
         <label class="small hwgb-compact"><input type="checkbox" data-hwt="gbx-compact" ${compact ? 'checked' : ''}> Compact rows</label>
         ${(gb.assignments || []).length ? '<button type="button" class="btn small" data-hwt="gbx-bulk" title="Mark many students Excused or Absent, or give them the same score">Mark several</button>' : ''}
+        ${(gb.students || []).length ? '<button type="button" class="btn small" data-hwt="gbx-inclass" title="Add a column for something heard or done in class, with nothing to turn in">Add in-class grade</button>' : ''}
         <span class="hwgb-key small muted" aria-label="Key">
           <span class="hwgb-k hwgb-mid">65–84%</span>
           <span class="hwgb-k hwgb-lo">under 65%</span>
@@ -329,15 +334,17 @@
       const s = sums[i];
       const who = audience(a, S_STATE.assignments);
       const type = typeLabel(a.type, a);
-      const sub = [a.dueAt ? `Due ${shortDate(a.dueAt, now)}` : '', type.split(' ').find(w => SHORT_TYPES.includes(w)) || type].filter(Boolean).join(' · ');
-      const sum = `${s.inCount}/${s.total} in${s.avg != null ? ` · ${s.avg}%` : ''}`;
-      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}${who ? `, ${who}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
+      const due = a.dueAt ? `${a.inClass ? '' : 'due '}${shortDate(a.dueAt, now)}` : '';
+      const sub = [due && due[0].toUpperCase() + due.slice(1), type.split(' ').find(w => SHORT_TYPES.includes(w)) || type].filter(Boolean).join(' · ');
+      const sum = `${s.inCount}/${s.total} ${a.inClass ? 'scored' : 'in'}${s.avg != null ? ` · ${s.avg}%` : ''}`;
+      const tip = `${a.title}\n${[type, due, who].filter(Boolean).join(', ')}\n${s.inCount} of ${s.total} ${a.inClass ? 'scored' : 'turned in'}${s.avg != null ? `, average ${s.avg}%` : ''}`;
       return `
         <th title="${escHtml(tip)}">
           <div class="hwgb-th-title">${escHtml(a.title)}</div>
           <div class="small muted hwgb-th-sub">${escHtml(sub)}</div>
           <div class="small hwgb-th-sum">${escHtml(sum)}</div>
           ${s.toGrade ? `<button type="button" class="hwgb-grade-link" data-hwt="gbx-grade-asgn" data-id="${escHtml(a.id)}">Grade ${s.toGrade}</button>` : ''}
+          ${a.inClass ? `<button type="button" class="hwgb-grade-link" data-hwt="gbx-inclass" data-id="${escHtml(a.id)}">Scores</button>` : ''}
         </th>`;
     }).join('');
 
@@ -385,7 +392,7 @@
   const DEMO_NOTE = 'Marks are saved on the homework server, so they aren\'t in Local Preview.';
   const DONE = {
     excused: 'Marked Excused.',
-    absent: 'Marked Absent. The make-up stays open.',
+    absent: 'Marked Absent.',
     score: 'Score saved.',
     clear: 'Mark cleared.',
   };
@@ -404,7 +411,7 @@
       <div class="hwgb-pop-head"><b>${escHtml(st.displayName)}</b><span class="small muted">${escHtml(asgn.title)}</span></div>
       ${open}
       ${opt('excused', 'Excused', 'Left out of the average')}
-      ${opt('absent', 'Absent', 'Make-up stays open')}
+      ${opt('absent', 'Absent', asgn.inClass ? 'Until you type a score' : 'Make-up stays open')}
       <div class="hwgb-pop-score">
         <label>Score it myself <input type="number" min="0" max="100" step="1" inputmode="numeric" value="${score}" data-gb-score aria-label="Score out of 100"> %</label>
         <button type="button" data-hwt="gbx-mark-score">Save</button>
@@ -526,7 +533,7 @@
     ctx.renderMain();
     const again = document.getElementById('hwt-gb-table-wrap');
     if (again && keep) [again.scrollLeft, again.scrollTop] = keep;
-    ctx.showToast(done);
+    if (done) ctx.showToast(done);
   }
 
   // Right-click any cell (turned in or not) for the same menu; a plain click on a turned-in cell still opens the take.
@@ -547,6 +554,12 @@
       case 'gbx-bulk': {
         if (window.HW_TEACHER_API?.isDemoMode?.()) { ctx.showToast(DEMO_NOTE); return; }
         window.HWT_GB_BULK.open(ctx, reloadGrid);
+        return;
+      }
+      case 'gbx-inclass': {
+        if (window.HW_TEACHER_API?.isDemoMode?.()) { ctx.showToast('In-class grades are saved on the homework server, so they aren\'t in Local Preview.'); return; }
+        if (!S_STATE.capabilities?.inClass) { ctx.showToast('The homework server needs an update before you can add in-class grades.'); return; }
+        window.HWT_GB_INCLASS.open(ctx, reloadGrid, btn.dataset.id || null);
         return;
       }
       case 'gbx-mark': {

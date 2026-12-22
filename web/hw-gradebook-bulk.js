@@ -16,8 +16,8 @@
   const s = n => (n === 1 ? '' : 's');
   let B = null;   // { ctx, reload, dialog, asgnId, mark, score, on: Set of student ids, busy }
 
-  // Newest work first; drafts are left out, since students can't see them yet.
-  const choices = ctx => (ctx.S_STATE.gradebook?.assignments || []).filter(a => a.published !== false).reverse();
+  // Newest work first; drafts are left out, since students can't see them yet. In-class grades are never published.
+  const choices = ctx => (ctx.S_STATE.gradebook?.assignments || []).filter(a => a.published !== false || a.inClass).reverse();
 
   function students() {
     const { S_STATE } = B.ctx;
@@ -32,6 +32,7 @@
     const cell = st.cells?.[B.asgnId];
     if (cell?.mark === 'excused') return 'Excused';
     if (cell?.mark === 'absent' && !cell.attempts) return 'Absent';
+    if (isOut(cell) && asgn().inClass) return 'Not graded';
     if (isOut(cell)) return window.HWT_GB.isPastDueMissing(cell, asgn(), B.ctx.now) ? 'Missing' : 'Not turned in';
     const d = window.HWT_GB.describeCell(cell, asgn(), B.ctx);
     return cell.mark === 'score' ? `${d.label}, your score` : [d.label, d.sub].filter(Boolean).join(', ');
@@ -68,11 +69,11 @@
         <div class="hwt-modal-head"><h3 id="hwgb-bulk-title">Mark several students</h3><button type="button" class="btn small" data-b="close">Close</button></div>
         <div class="hwt-modal-body">
           <label class="fld"><span>Assignment</span>
-            <select data-b-asgn>${choices(B.ctx).map(a => `<option value="${e(a.id)}" ${a.id === B.asgnId ? 'selected' : ''}>${e(a.title)}${a.dueAt ? ` (due ${e(B.ctx.formatDateShort(a.dueAt))})` : ''}</option>`).join('')}</select>
+            <select data-b-asgn>${choices(B.ctx).map(a => `<option value="${e(a.id)}" ${a.id === B.asgnId ? 'selected' : ''}>${e(a.title)}${a.dueAt ? ` (${a.inClass ? '' : 'due '}${e(B.ctx.formatDateShort(a.dueAt))})` : ''}</option>`).join('')}</select>
           </label>
           <div class="fld">
             <div class="hwgb-bulk-picks"><span>Students</span>
-              <button type="button" class="btn small" data-b="out">Not turned in (${list.filter(st => isOut(st.cells?.[B.asgnId])).length})</button>
+              <button type="button" class="btn small" data-b="out">${asgn().inClass ? 'Not graded' : 'Not turned in'} (${list.filter(st => isOut(st.cells?.[B.asgnId])).length})</button>
               <button type="button" class="btn small" data-b="all">All</button>
               <button type="button" class="btn small" data-b="none">None</button>
             </div>
@@ -83,7 +84,7 @@
             </div>` : '<div class="small muted">No students were given this one.</div>'}
           </div>
           <div class="fld" role="radiogroup" aria-label="Mark as"><span>Mark as</span>
-            ${MARKS.map(([id, word, hint]) => `<label class="chk"><input type="radio" name="hwgb-bulk-mark" value="${id}" ${B.mark === id ? 'checked' : ''}><span>${word} <span class="muted small">${hint}</span></span>${id === 'score'
+            ${MARKS.map(([id, word, hint]) => `<label class="chk"><input type="radio" name="hwgb-bulk-mark" value="${id}" ${B.mark === id ? 'checked' : ''}><span>${word} <span class="muted small">${id === 'absent' && asgn().inClass ? 'Until you type a score' : hint}</span></span>${id === 'score'
               ? ` <input type="number" min="0" max="100" step="1" inputmode="numeric" data-b-score value="${e(B.score)}" aria-label="Score out of 100"> %` : ''}</label>`).join('')}
           </div>
           <div class="small" data-b-note role="status"></div>

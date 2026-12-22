@@ -16,8 +16,8 @@
     const turnedIn = classes.some(c => c.turnedInCount != null)
       ? sum('turnedInCount')
       : sum('submissionCount') + worksheets.reduce((n, w) => n + Number(w.studentsDone || 0), 0);
-    // The class total includes drafts. A link only helps once students can open the work.
-    const assignments = (S.assignments || []).filter(a => a.classId === S.selectedClassId && !a.archivedAt);
+    // The class total includes drafts. A link only helps once students can open the work (never an in-class grade).
+    const assignments = (S.assignments || []).filter(a => a.classId === S.selectedClassId && !a.archivedAt && !a.config?.inClass);
     const published = assignments.some(a => a.published) || worksheets.some(w => w.published !== false);
     const draft = !published && assignments.find(a => a.published === false);
     const selected = classes.find(c => c.id === S.selectedClassId);

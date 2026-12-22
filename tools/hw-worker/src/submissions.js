@@ -767,6 +767,7 @@ export async function handleGetGradebook(request, env, auth, classId) {
       type: a.type,
       mode: a.mode,
       practiceGoal: safeJsonParse(a.config_json, {})?.practiceGoal || null,
+      inClass: safeJsonParse(a.config_json, {})?.inClass || null,
       dueAt: a.due_at,
       maxAttempts: a.max_attempts,
       gradePolicy: a.grade_policy,

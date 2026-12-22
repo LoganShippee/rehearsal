@@ -20,6 +20,9 @@ const GUEST_DEVICE_COUNT_SQL =
 // For the teacher's Getting-started checklist: worksheets assigned, and homework or worksheets turned in
 // by real students (a teacher trying the Test Student doesn't count). Worksheet submissions are reached
 // through the class's worksheets because worksheet_submissions has no class_id index.
+// Homework only: in-class grades (in-class.js) aren't in the assignment lists this number sits beside.
+const ASSIGNMENT_COUNT_SQL = `(SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL
+         AND a.config_json NOT LIKE '%"inClass":{%') AS assignment_count`;
 const START_COUNTS_SQL = `
        (SELECT COUNT(*) FROM worksheet_assignments w WHERE w.class_id = c.id AND w.archived_at IS NULL) AS worksheet_count,
        ((SELECT COUNT(*) FROM submissions sub JOIN students st ON st.id = sub.student_id
@@ -156,7 +159,7 @@ export async function handleListClasses(request, env, auth) {
     `SELECT
        c.*,
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
-       (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
+       ${ASSIGNMENT_COUNT_SQL},
        (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
        ${START_COUNTS_SQL},
        ${GUEST_DEVICE_COUNT_SQL}
@@ -345,7 +348,7 @@ export async function handleUpdateClass(request, env, auth, classId) {
     `SELECT
        c.*,
        (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id AND st.archived_at IS NULL AND st.is_test = 0) AS student_count,
-       (SELECT COUNT(*) FROM assignments a WHERE a.class_id = c.id AND a.archived_at IS NULL) AS assignment_count,
+       ${ASSIGNMENT_COUNT_SQL},
        (SELECT COUNT(*) FROM submissions sub WHERE sub.class_id = c.id) AS submission_count,
        ${START_COUNTS_SQL},
        ${GUEST_DEVICE_COUNT_SQL}

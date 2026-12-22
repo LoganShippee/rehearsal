@@ -5,6 +5,7 @@ Checks all 11 tables, UNIQUE constraints, CHECK constraints, and ON DELETE CASCA
 Zero external dependencies (Python 3 stdlib sqlite3).
 """
 
+import json
 import os
 import sqlite3
 import sys
@@ -87,11 +88,14 @@ def check_grade_marks(conn, now):
     conn.execute("INSERT INTO students (id, class_id, display_name, created_at, updated_at) VALUES ('stu_many', 'cls_1', 'Many', ?, ?)", (now, now))
     save("asgn_1", "absent", None, "Keep me", True)
     many = mark_upsert_sql("json_each")
-    conn.execute(many, ("cls_1", "asgn_1", "rec", "score", 77, now, '["stu_1","stu_many"]'))
+    entries = lambda *rows: json.dumps([{"studentId": s, "mark": m, "scorePct": p} for s, m, p in rows])
+    conn.execute(many, ("cls_1", "asgn_1", "rec", now, entries(("stu_1", "score", 77), ("stu_many", "excused", None))))
     check(row("asgn_1") == ("score", 77, "Keep me"), "Marking many replaces the mark and keeps the private note")
+    check(conn.execute("SELECT mark, score_pct FROM grade_marks WHERE student_id = 'stu_many' AND item_id = 'asgn_1'").fetchone() == ("excused", None),
+          "Each student on the list gets their own mark")
     count = lambda: conn.execute("SELECT COUNT(*) FROM grade_marks WHERE item_id = 'asgn_1'").fetchone()[0]
     check(count() == 2, "Marking many marks everyone on the list once")
-    expect_integrity_error(conn, many, ("cls_1", "asgn_1", "rec", "excused", None, now, '["stu_1","stu_nobody"]'), "One bad student stops the whole list")
+    expect_integrity_error(conn, many, ("cls_1", "asgn_1", "rec", now, entries(("stu_1", "excused", None), ("stu_nobody", "excused", None))), "One bad student stops the whole list")
     check(row("asgn_1") == ("score", 77, "Keep me"), "A stopped list changed nothing")
     conn.execute("DELETE FROM students WHERE id = 'stu_many'")
     check(count() == 1, "A deleted student's marks go too")

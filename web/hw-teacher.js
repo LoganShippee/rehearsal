@@ -364,6 +364,7 @@
   // Pass the assignment too when you have it: a practice time goal is server type 'audio' with config.practiceGoal.
   function typeLabel(t, a) {
     if (a && (a.practiceGoal || a.config?.practiceGoal)) return 'Practice Goal';
+    if (a && (a.inClass || a.config?.inClass)) return 'In class';
     if (t === 'sight') return 'Sight Reading';
     if (t === 'score') return 'Score Practice';
     if (t === 'audio') return 'Audio Recording';
@@ -1175,7 +1176,7 @@
       Promise.all([api.listAssignments(id, false), api.listWorksheets?.(id, false)]).then(([r, ws]) => {
         if (gen !== S_STATE.allGen) return;   // cleared while this was loading: the next draw fetches fresh
         const sheets = (ws?.ok ? ws.worksheets || [] : []).map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
-        S_STATE.allData[id] = r?.ok ? [...(r.assignments || []), ...sheets] : 'error';
+        S_STATE.allData[id] = r?.ok ? [...homeworkOnly(r.assignments), ...sheets] : 'error';
       }, () => { if (gen === S_STATE.allGen) S_STATE.allData[id] = 'error'; })
         .then(() => { if (gen === S_STATE.allGen && S_STATE.subTab === 'allclasses') renderMain(); });
     }
@@ -1667,12 +1668,15 @@
 
   // ---------- Sub-tab 2: Assignments
   // Recordings and theory worksheets in one list; a worksheet row is marked so the page can show its own buttons.
+  // In-class grades have nothing to turn in, so they live in the grid only (hw-gradebook-inclass.js).
+  const homeworkOnly = list => (list || []).filter(a => !a.config?.inClass);
+
   function assignmentListItems() {
     const sheets = (S_STATE.worksheets || [])
       .filter(w => S_STATE.showArchivedAssignments || !w.archivedAt)
       .map(w => ({ ...w, isWs: true, type: 'worksheet', turnedInCount: w.studentsDone }));
     // Newest first across both kinds (the server sorts each kind this way), so worksheets don't all sink to the bottom.
-    return [...(S_STATE.assignments || []), ...sheets].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    return [...homeworkOnly(S_STATE.assignments), ...sheets].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   }
 
   function renderAssignmentsSubTabHTML() {

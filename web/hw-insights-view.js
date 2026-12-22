@@ -99,7 +99,7 @@
       { draw: pane => { pane.textContent = 'Music view unavailable. Use Breakdown to review measures.'; } };
     let progressStudents = [];
     const earlierWork = assignments.filter(a => a.classId === assignment.classId &&
-      a.type === assignment.type && a.createdAt < assignment.createdAt).sort((a, b) => b.createdAt - a.createdAt);
+      a.type === assignment.type && !a.config?.inClass && a.createdAt < assignment.createdAt).sort((a, b) => b.createdAt - a.createdAt);
     function renderProgress() {
       if (!earlierWork.length) {
         pane.textContent = 'Open a newer assignment to compare it with earlier work of the same type in this class.';

@@ -64,6 +64,7 @@
   flex-wrap: wrap;
   gap: 4px 14px;
   margin-left: auto;
+  order: 1;   /* last, so on a narrower window the key wraps to its own line, not a button */
 }
 /* The key looks like the cells it explains. */
 .hwgb-k {
@@ -255,6 +256,15 @@ button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96
 .hwgb-bulk-picks > span { margin-right: auto; }
 .hwgb-bulk [data-b-score] { width: 4.5em; }
 .hwgb-bulk [data-b-note] { min-height: 1.4em; }
+
+/* In-class grade window (hw-gradebook-inclass.js): the same window with a column of score boxes */
+.hwgb-ic-top { display: flex; flex-wrap: wrap; gap: 10px; }
+.hwgb-ic-name { flex: 1 1 200px; }
+.hwgb-ic [data-ic="points"] { width: 5em; }
+.hwgb-ic .hwgb-ic-list { max-height: 320px; }
+.hwgb-ic-row { display: flex; align-items: center; gap: 8px; }
+.hwgb-ic [data-ic-score] { width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+.hwgb-ic [aria-invalid="true"] { border-color: var(--e-danger); }
 
 /* Average column and class average row */
 .hwgb-miss {
