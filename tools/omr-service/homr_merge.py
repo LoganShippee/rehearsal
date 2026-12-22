@@ -1512,21 +1512,21 @@ def extract_page_measure_boxes(xml_path, img_path, staff_boxes=None):
         matching_staffs = [
             (sy0, sy1)
             for sy0, sy1 in norm_staffs
-            if sy1 >= y_min - 0.06 and sy0 <= y_max + 0.06
+            if sy1 >= y_min - 0.025 and sy0 <= y_max + 0.025
         ]
         if matching_staffs:
             y_top = min(y_min, min(sy0 for sy0, _ in matching_staffs))
             y_bot = max(y_max, max(sy1 for _, sy1 in matching_staffs))
-            y0 = max(0.0, y_top - 0.012)
-            y1 = min(1.0, y_bot + 0.012)
+            y0 = max(0.0, y_top - 0.008)
+            y1 = min(1.0, y_bot + 0.008)
         else:
-            y0 = max(0.0, y_min - 0.03)
-            y1 = min(1.0, y_max + 0.03)
+            y0 = max(0.0, y_min - 0.025)
+            y1 = min(1.0, y_max + 0.025)
 
-        x0 = round(max(0.0, min(0.98, x_min - 0.025)), 4)
-        x1 = min(1.0, x_max + 0.025)
+        x0 = round(max(0.0, min(0.98, x_min - 0.02)), 4)
+        x1 = min(1.0, x_max + 0.03)
         y0 = round(max(0.0, min(0.98, y0)), 4)
-        w = round(min(1.0 - x0, max(0.02, x1 - x0)), 4)
+        w = round(min(1.0 - x0, max(0.08, x1 - x0)), 4)
         h = round(min(1.0 - y0, max(0.02, y1 - y0)), 4)
 
         boxes.append({
@@ -1538,6 +1538,39 @@ def extract_page_measure_boxes(xml_path, img_path, staff_boxes=None):
             "h": h,
         })
     return boxes
+
+
+def extract_page_note_dots(xml_path, img_path, max_dots=360):
+    """Extract normalized pitched-note positions [{x,y,p}] and total note count from HOMR imgpos comments."""
+    dims = png_dimensions(img_path)
+    if not dims or dims[0] <= 0 or dims[1] <= 0:
+        return [], 0
+    width, height = float(dims[0]), float(dims[1])
+    try:
+        parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+        root = ET.parse(xml_path, parser).getroot()
+    except (OSError, ET.ParseError):
+        return [], 0
+
+    dots = []
+    total_notes = 0
+    for pi, part_el in enumerate(root.findall("part")):
+        for note_el in part_el.iter("note"):
+            if note_el.find("pitch") is None:
+                continue
+            total_notes += 1
+            for child in note_el:
+                if child.tag is ET.Comment:
+                    match = _IMGPOS_RE.search(child.text or "")
+                    if match:
+                        nx = round(max(0.0, min(1.0, int(match.group(1)) / width)), 4)
+                        ny = round(max(0.0, min(1.0, int(match.group(2)) / height)), 4)
+                        dots.append({"x": nx, "y": ny, "p": pi})
+                        break
+    if len(dots) > max_dots:
+        step = len(dots) / float(max_dots)
+        dots = [dots[int(i * step)] for i in range(max_dots)]
+    return dots, total_notes
 
 
 def summarize_page_xml(xml_path):

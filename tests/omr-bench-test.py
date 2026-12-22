@@ -112,6 +112,73 @@ class HOMRLyricTestSuite(unittest.TestCase):
         self.assertEqual(spoken_cue_counts([]), [])
         self.assertEqual(spoken_cue_counts(["clap twice"]), [{"text": "clap", "count": 1}])
 
+    def test_ocr_tiers_crosscheck_and_gemini_strip_verify(self):
+        import ocr_tiers
+
+        # 1. Cross-check: matching boxes agree (uncertain=False), differing text flags uncertain=True
+        primary = [
+            {"text": "Silent", "box": [10.0, 20.0, 40.0, 12.0], "hyphen": False, "confidence": 0.85},
+            {"text": "nlght", "box": [60.0, 20.0, 40.0, 12.0], "hyphen": False, "confidence": 0.70},
+        ]
+        secondary = [
+            {"text": "Silent", "box": [11.0, 20.0, 39.0, 12.0], "hyphen": False, "confidence": 0.80},
+            {"text": "night", "box": [60.0, 20.0, 40.0, 12.0], "hyphen": False, "confidence": 0.82},
+        ]
+        merged = ocr_tiers.cross_check_ocr(primary, secondary)
+        self.assertEqual(len(merged), 2)
+        self.assertFalse(merged[0]["uncertain"])
+        self.assertGreaterEqual(merged[0]["confidence"], 0.95)
+        self.assertTrue(merged[1]["uncertain"])
+        self.assertEqual(merged[1]["altText"], "night")
+
+        # 2. Deskew coordinate round-trip stays within 1px
+        orig_box = [120.0, 300.0, 50.0, 18.0]
+        mapped = ocr_tiers._unrotate_box(orig_box, 1000, 1000, 0.0)
+        self.assertEqual(mapped, orig_box)
+
+        # 3. Tier 2 Gemini strip verifier: only sends uncertain lines and preserves boxes/hyphens
+        try:
+            from PIL import Image
+        except ImportError:
+            return
+        with tempfile.TemporaryDirectory() as td:
+            img_path = Path(td) / "page.png"
+            Image.new("RGB", (300, 120), "white").save(img_path)
+            lines = [
+                {
+                    "text": "Silent night",
+                    "tokens": [
+                        {"text": "Silent", "box": [10.0, 20.0, 40.0, 12.0], "hyphen": False, "uncertain": False},
+                        {"text": "night", "box": [60.0, 20.0, 40.0, 12.0], "hyphen": False, "uncertain": False},
+                    ],
+                },
+                {
+                    "text": "Ho-ly nlght",
+                    "tokens": [
+                        {"text": "Ho", "box": [10.0, 60.0, 24.0, 12.0], "hyphen": True, "uncertain": False},
+                        {"text": "ly", "box": [38.0, 60.0, 20.0, 12.0], "hyphen": False, "uncertain": False},
+                        {"text": "nlght", "box": [64.0, 60.0, 40.0, 12.0], "hyphen": False, "uncertain": True},
+                    ],
+                },
+            ]
+            calls = []
+
+            def fake_requester(url, payload, timeout):
+                calls.append(url)
+                return {
+                    "candidates": [{"content": {"parts": [{"text": '["Ho", "ly", "night"]'}]}}]
+                }
+
+            updated, checked = ocr_tiers.verify_uncertain_strips_gemini(
+                img_path, lines, api_key="test-key", requester=fake_requester
+            )
+            self.assertEqual(checked, 1)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual([t["text"] for t in updated[1]["tokens"]], ["Ho", "ly", "night"])
+            self.assertEqual(updated[1]["tokens"][2]["box"], [64.0, 60.0, 40.0, 12.0])
+            self.assertTrue(updated[1]["tokens"][0]["hyphen"])
+            self.assertFalse(updated[1]["tokens"][2]["uncertain"])
+
 
 class OMRBenchTestSuite(unittest.TestCase):
     def test_01_identical_score_is_100_percent(self) -> None:

@@ -21,6 +21,24 @@ Zero-dependency Python 3.9+ grader and issue-identification harness for Scan & F
 /usr/bin/python3 tools/omr-bench/grade.py --update-baseline
 ```
 
+## Lyrics OCR comparison
+
+```bash
+p="$HOME/Library/Application Support/Rehearsal Test/Scan Prototype"
+"$p/runtime/bin/python" tools/omr-bench/bench_lyrics_engine.py --engine vision --vision-bin "$p/vision-lyrics" --key-only
+```
+
+Use `--engine both` with Tesseract on PATH, or `--engine tesseract` for Tesseract alone.
+Use `--root` to change the Rule Trial directory, repeat `--song` to filter by
+song substring, or use `--json PATH` to save results outside the corpus.
+The benchmark runs offline on temporary copies. Recall and precision use the
+embedded PDF words as the key, including any page text the extractor returns.
+Scanned PDFs can contain old OCR in that layer. Repeat `--exclude-key NAME`
+for suspect keys, such as `--exclude-key "Son De Camaquey Scan"`. Glued
+`I` counts unexpected tokens starting with `I` whose remainder appears in the key.
+Without a key, agreement is the shared word count divided by the multiset union
+and requires results from both engines. Remove `--key-only` to include those pages.
+
 ## Regression Gate
 
 - Drift `>= 1.0` point prints a warning.

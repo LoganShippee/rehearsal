@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -490,13 +491,13 @@ class MockAuthHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         auth = self.headers.get("Authorization", "")
         if self.path == "/api/auth/teacher/me":
-            if auth == "Bearer teacher-google-token":
+            if auth in ("Bearer teacher-google-token", "Bearer second-teacher-token"):
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "teacher": {
-                            "id": "tch_001",
+                            "id": "tch_001" if auth == "Bearer teacher-google-token" else "tch_002",
                             "email": "director@school.edu",
                             "name": "Ms. Rivera",
                         },
@@ -921,7 +922,7 @@ class OMRServiceTestSuite(unittest.TestCase):
     # 4, 5, 6, 7, 8: Member auth (teacher & student), save gate, confirm, library, and cacheHit
     def test_04_auth_save_gate_confirm_library_and_cache_hit(self) -> None:
         srv, base = self._start_omr_server(
-            auth_mode="required",
+            auth_mode="optional",
             engine_cmd=[sys.executable, self.fake_cli_path],
             subdir="data_auth_cache",
         )
@@ -949,16 +950,6 @@ class OMRServiceTestSuite(unittest.TestCase):
             {"measureNumber": 4, "visited": True, "status": "confirmed", "reasons": ["Dotted rhythm"]},
         ]
 
-        # Auth check: missing token -> 401 UNAUTHORIZED
-        st_no_auth, _h, err_no_auth = http_json(
-            base,
-            "POST",
-            f"/api/scan/jobs/{job_id}/confirm",
-            {"correctedXml": corrected_xml, "flaggedLog": resolved_flags},
-        )
-        self.assertEqual(st_no_auth, 401)
-        self.assertEqual(err_no_auth["errorCode"], "UNAUTHORIZED")
-
         # Auth check: invalid token -> 401 UNAUTHORIZED
         st_bad_auth, _h, err_bad_auth = http_json(
             base,
@@ -969,10 +960,6 @@ class OMRServiceTestSuite(unittest.TestCase):
         )
         self.assertEqual(st_bad_auth, 401)
         self.assertEqual(err_bad_auth["errorCode"], "UNAUTHORIZED")
-
-        # Auth check on /api/scan/library without token -> 401
-        st_lib_unauth, _h, _ = http_json(base, "GET", "/api/scan/library")
-        self.assertEqual(st_lib_unauth, 401)
 
         # Save gate check: unresolved flagged measures rejected with 400 UNRESOLVED_FLAGS
         teacher_headers = {"Authorization": "Bearer teacher-google-token"}
@@ -1145,6 +1132,39 @@ class OMRServiceTestSuite(unittest.TestCase):
         job3 = self._poll_job(base, created3["jobId"])
         self.assertEqual(job3["status"], "completed")
         self.assertEqual(self._invocation_count(), invocations_before + 1)
+
+    def test_04b_hosted_scan_ownership(self) -> None:
+        invite_env = patch.dict(os.environ, {"OMR_INVITE_CODE": "test-invite"})
+        invite_env.start()
+        self.addCleanup(invite_env.stop)
+        _srv, base = self._start_omr_server(
+            auth_mode="required",
+            engine_cmd=[sys.executable, self.fake_cli_path],
+            subdir="data_hosted_ownership",
+        )
+        upload = b"\x89PNG\r\n\x1a\nHOSTED_SCORE"
+        headers = {"Content-Type": "image/png", "X-Filename": "score.png"}
+        teacher = {"Authorization": "Bearer teacher-google-token"}
+        other = {"Authorization": "Bearer second-teacher-token"}
+        self.assertEqual(http_request(base, "POST", "/api/scan/jobs", upload, headers)[0], 401)
+        self.assertEqual(http_request(base, "POST", "/api/scan/jobs", upload, {**headers, **teacher})[0], 403)
+        self.assertEqual(http_request(base, "POST", "/api/scan/jobs", upload, {
+            **headers, **teacher, "X-Scan-Invite": "wrong"
+        })[0], 403)
+        self.assertEqual(http_request(base, "GET", "/api/scan/library")[0], 401)
+        status, _, created = http_post_raw_json(
+            base, "/api/scan/jobs", upload, {**headers, **teacher, "X-Scan-Invite": "test-invite"}
+        )
+        self.assertEqual(status, 202)
+        job_path = "/api/scan/jobs/" + created["jobId"]
+        self.assertEqual(http_request(base, "GET", job_path + "/original", headers=teacher)[2], upload)
+        for suffix in ("", "/original", "/raw", "/corrected.mxl", "/pages/1/image", "/pages/1/xml"):
+            self.assertEqual(http_request(base, "GET", job_path + suffix)[0], 401)
+            self.assertEqual(http_request(base, "GET", job_path + suffix, headers=other)[0], 404)
+        for suffix in ("/confirm", "/cancel", "/lyrics-ocr", "/verify-measures"):
+            self.assertEqual(http_request(base, "POST", job_path + suffix, b"{}", other)[0], 404)
+        cache_path = "/api/scan/cache/" + hashlib.sha256(upload).hexdigest()
+        self.assertEqual(http_request(base, "GET", cache_path, headers=teacher)[0], 404)
 
     # 5. Optional local auth mode + env config parsing
     def test_05_optional_auth_and_env_config(self) -> None:
@@ -1438,6 +1458,124 @@ class OMRServiceTestSuite(unittest.TestCase):
             omr_server.normalize_scan_hints({"pickupMode": "bogus"})["pickupMode"], "auto")
         self.assertTrue(omr_server.has_custom_scan_hints({"pickupMode": "full"}))
 
+    def test_08b3_lyric_word_i_repairs(self) -> None:
+        # The word "I" is easy for OCR to glue, garble or swap; each case below came from a real scan.
+        from homr_vision import _split_glued_word, _repair_dot_junk, _straighten_voice_x
+        self.assertEqual(_split_glued_word("Iwill"), ["I", "will"])
+        self.assertEqual(_split_glued_word("Ice"), ["Ice"])
+        self.assertEqual(_split_glued_word("In"), ["In"])
+        self.assertEqual(_repair_dot_junk("ỊiỊẠỊẠII"), "I'll")
+        self.assertEqual(_repair_dot_junk("WeạỊẠỊiI"), "We'll")
+        self.assertIsNone(_repair_dot_junk("Ill"))
+        self.assertIsNone(_repair_dot_junk("Gloria"))
+        # Neighboring tiles: one saw the "I", the one that won the merge did not.
+        from ocr_tiers import _restore_word_i
+        tok = lambda text, x, w: {"text": text, "box": [x, 10, w, 40], "hyphen": False}
+        words = lambda toks: [t["text"] for t in sorted(toks, key=lambda t: t["box"][0])]
+        will = tok("will", 1684, 77)
+        self.assertEqual(words(_restore_word_i([will], [tok("Iwill", 1630, 130), will])), ["Iwill"])
+        wide = tok("will", 1631, 132)
+        self.assertEqual(words(_restore_word_i([wide], [tok("I", 1633, 25), wide])), ["I", "will"])
+        self.assertEqual(words(_restore_word_i([tok("I", 1633, 25)], [tok("I", 1633, 25)])), ["I"])
+        self.assertEqual(words(_restore_word_i([will], [will])), ["will"])
+        # A 16th placed right of the next note goes back in time order.
+        a = ET.fromstring("<note><voice>1</voice></note>")
+        b = ET.fromstring("<note><voice>1</voice></note>")
+        c = ET.fromstring("<note><voice>2</voice></note>")
+        out = _straighten_voice_x([(300, 10, a), (200, 12, b), (100, 40, c)])
+        self.assertLess(out[0][0], out[1][0])
+        self.assertEqual(out[2], (100, 40, c))
+
+    def test_08b4_one_stray_note_does_not_shift_the_line(self) -> None:
+        # From a real scan: one bad position used to push every later word over by one note.
+        from homr_vision import _beat_positions, _straighten_voice_x
+        notes = [ET.fromstring("<note><voice>1</voice></note>") for _ in range(6)]
+        out = _straighten_voice_x([(x, 10, n) for x, n in zip([100, 900, 300, 400, 500, 600], notes)])
+        self.assertEqual([x for x, _, _ in out], [100, 200, 300, 400, 500, 600])
+
+        # Three staves share a beat (with different divisions); the two good readings win.
+        def part(x, divisions):
+            return (f"<part><measure><attributes><divisions>{divisions}</divisions></attributes>"
+                    f"<note><rest/><duration>{divisions}</duration></note>"
+                    f"<note><!--imgpos: {x}, 50--><pitch><step>C</step><octave>4</octave></pitch>"
+                    f"<duration>{divisions}</duration></note></measure></part>")
+        page = ET.fromstring("<score-partwise>" + part(200, 1) + part(420, 2) + part(204, 4) + "</score-partwise>",
+                             ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+        self.assertEqual(set(_beat_positions(page).values()), {204})
+
+    def test_08b2_lyrics_find_pages_after_skipped_cover(self) -> None:
+        # A cover page with no music leaves partials/page_2.png, page_3.png for
+        # music pages 1 and 2; matching lyrics must still find them.
+        from homr_vision import _partial_page_image
+        folder = os.path.join(self.tmpdir.name, "skipped")
+        os.mkdir(folder)
+        for n in (2, 3):
+            with open(os.path.join(folder, f"page_{n}.png"), "wb") as f:
+                f.write(b"png")
+        self.assertEqual(_partial_page_image(folder, {"page": 3}, 2, 2).name, "page_3.png")
+        self.assertEqual(_partial_page_image(folder, {}, 1, 2).name, "page_2.png")
+        self.assertEqual(_partial_page_image(folder, {}, 2, 2).name, "page_3.png")
+        self.assertIsNone(_partial_page_image(folder, {"page": 9}, 1, 2))
+        self.assertIsNone(_partial_page_image(folder, {}, 1, 3))
+
+    def test_08b5_page_words_are_read_once(self) -> None:
+        import homr_vision
+        page = os.path.join(self.tmpdir.name, "words_page_1.png")
+        reads = []
+
+        def fake_read(img, vision_bin=None):
+            reads.append(img)
+            img.with_suffix(".ocr.json").write_text("{}")
+
+        original = homr_vision.run_tiered_page_ocr
+        homr_vision.run_tiered_page_ocr = fake_read
+        try:
+            first = homr_vision._read_page_words(page, "0 0.5 0.5 1 0.1", "vision")
+            second = homr_vision._read_page_words(page, "0 0.5 0.5 1 0.1", "vision")
+        finally:
+            homr_vision.run_tiered_page_ocr = original
+        self.assertTrue(first.is_file())
+        self.assertEqual(first, second)
+        self.assertEqual(len(reads), 1)
+
+    def test_08b6_half_found_staff_is_stretched_to_its_system(self) -> None:
+        import staff_extend
+
+        class Point:
+            def __init__(self, x, y, angle=0.0):
+                self.x, self.y, self.angle = x, y, angle
+
+        class Staff:
+            symbols = ()
+            is_grandstaff = False
+            average_unit_size = 10.0
+
+            def __init__(self, grid):
+                self.grid = grid
+                self.min_x, self.max_x = grid[0].x, grid[-1].x
+                self.min_y = min(p.y[0] for p in grid)
+
+        def staff(top, start, stop):
+            # The page is crooked: every staff drops 1 for each 10 across.
+            return Staff([Point(x, [top + x / 10 + 10 * n for n in range(5)]) for x in range(start, stop + 1, 50)])
+
+        def system():
+            return type("System", (), {"staffs": [staff(100, 100, 1000), staff(300, 100, 550), staff(500, 100, 1000)]})()
+
+        original = staff_extend._line_ink
+        try:
+            staff_extend._line_ink = lambda image, points, unit: 1.0
+            printed = system()
+            self.assertEqual(staff_extend.extend_short_staffs([printed], None), 1)
+            staff_extend._line_ink = lambda image, points, unit: 0.0
+            blank = system()
+            self.assertEqual(staff_extend.extend_short_staffs([blank], None), 0)
+        finally:
+            staff_extend._line_ink = original
+        self.assertEqual(printed.staffs[1].max_x, 1000)
+        self.assertAlmostEqual(printed.staffs[1].grid[-1].y[0], 400)
+        self.assertEqual(blank.staffs[1].max_x, 550)
+
     def test_08c_second_lyrics_pass_after_deleted_bar(self) -> None:
         from homr_vision import rematch_lyrics
 
@@ -1552,6 +1690,39 @@ class OMRServiceTestSuite(unittest.TestCase):
             [(n.findtext("lyric/syllabic"), n.findtext("lyric/text")) for n in notes],
             [("begin", "Hal"), ("middle", "le"), ("middle", "lu"), ("end", "jah")],
         )
+
+    def test_08i_clap_names_are_not_lyrics_and_flag_a_missing_staff(self) -> None:
+        from body_percussion import find_clap_labels, is_clap_label
+        from server import merge_spoken_cues
+
+        for text in ("Hand claps", "Optional hand claps", "stomp and clap", "Body percussion"):
+            self.assertTrue(is_clap_label(text.casefold().split()), text)
+        for text in ("clap your hands", "clap clap clap", "hands and feet", "body", "foot"):
+            self.assertFalse(is_clap_label(text.split()), text)
+
+        def line(x, y, *words):
+            return {"tokens": [{"text": w, "box": [x + 70 * i, y, 60, 20]} for i, w in enumerate(words)]}
+
+        def found(*lines):
+            rows = [{"x0": 200, "x1": 2000, "top": y, "bottom": y + 40, "y": y + 20, "height": 40} for y in (300, 700)]
+            return [(c["text"], c["missingStaff"]) for c in find_clap_labels(lines, rows)]
+
+        self.assertEqual(found(line(300, 550, "Hand", "claps")), [("hand claps", True)])   # its staff should be here
+        self.assertEqual(found(line(300, 660, "Hand", "claps")), [("hand claps", False)])  # right above a staff
+        self.assertEqual(found(line(20, 520, "Clap")), [("clap", True)])                   # in the margin, no staff beside it
+        self.assertEqual(found(line(20, 310, "Clap")), [("clap", False)])
+        self.assertEqual(found(line(900, 360, "clap"), line(300, 360, "clap", "your", "hands")), [])  # sung
+
+        for lyric in ("Come and clap hands with me now stomp feet with me", "Stomp and clap stomp and clap all day"):
+            tokens, x = [], 300
+            for i, word in enumerate(lyric.split()):
+                tokens.append({"text": word, "box": [x, 360, 60, 20]})
+                x += 80 if i % 3 else 110   # some words sit close together, some far apart
+            self.assertEqual(found({"tokens": tokens}), [], lyric)
+
+        clap = {"text": "hand claps", "count": 1, "kind": "percussion", "missingPages": [3]}
+        merged = merge_spoken_cues([{"text": "claps", "count": 2}, {"text": "hand claps", "count": 1}], [clap])
+        self.assertEqual(merged, [{"text": "claps", "count": 2}, dict(clap, count=2)])
 
     def test_08h_copyright_just_under_a_piano_staff_is_not_lyrics(self) -> None:
         from homr_vision import lyric_lines
@@ -1709,6 +1880,173 @@ class OMRServiceTestSuite(unittest.TestCase):
         )
         self.assertEqual([(n is d1 or n is d2 or n is d4, w) for n, w, _ in res_dp],
                          [(True, "Sing"), (True, "la"), (True, "on")])
+
+    def test_08h_two_voice_staff_above_and_below_lyrics(self) -> None:
+        from pathlib import Path
+        from homr_vision import add_lyrics
+        import xml.etree.ElementTree as ET
+
+        page_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>S.A.</part-name>'
+            '<score-instrument id="P1-I1"><instrument-sound>voice</instrument-sound></score-instrument>'
+            '</score-part></part-list>'
+            '<part id="P1"><measure number="1">'
+            '<note><!-- imgpos: 300, 300 --><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>'
+            '<note><!-- imgpos: 700, 300 --><pitch><step>F</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>'
+            '<backup><duration>16</duration></backup>'
+            '<note><!-- imgpos: 300, 320 --><pitch><step>D</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>'
+            '<note><!-- imgpos: 700, 320 --><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>'
+            '</measure></part></score-partwise>'
+        )
+        ocr = {
+            "width": 2500,
+            "height": 3300,
+            "lines": [
+                {"text": "a tempo", "tokens": [
+                    {"text": "a", "box": [240, 210, 25, 22], "hyphen": False},
+                    {"text": "tempo", "box": [275, 210, 75, 22], "hyphen": False},
+                ]},
+                {"text": "Loo loo", "tokens": [
+                    {"text": "Loo", "box": [280, 240, 50, 24], "hyphen": False},
+                    {"text": "loo", "box": [680, 240, 50, 24], "hyphen": False},
+                ]},
+                {"text": "Mu- sic", "tokens": [
+                    {"text": "Mu", "box": [280, 390, 45, 24], "hyphen": True},
+                    {"text": "sic", "box": [680, 390, 45, 24], "hyphen": False},
+                ]},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            score_path = td / "score.musicxml"
+            score_path.write_text(page_xml, encoding="utf-8")
+            img_path = td / "page_1.png"
+            img_path.with_suffix(".ocr.json").write_text(json.dumps(ocr), encoding="utf-8")
+            img_path.with_suffix(".txt").write_text("0 0.2 0.095 0.6 0.018\n", encoding="utf-8")
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            page_el = ET.fromstring(page_xml, parser=parser)
+            add_lyrics(score_path, [(img_path, page_el)])
+            out = ET.fromstring(score_path.read_text(encoding="utf-8"))
+            v1_lyrics = [n.findtext("lyric/text") for n in out.findall("part/measure/note") if n.findtext("voice") == "1"]
+            v2_lyrics = [n.findtext("lyric/text") for n in out.findall("part/measure/note") if n.findtext("voice") == "2"]
+            v1_places = [n.find("lyric").get("placement") for n in out.findall("part/measure/note") if n.findtext("voice") == "1"]
+            v2_places = [n.find("lyric").get("placement") for n in out.findall("part/measure/note") if n.findtext("voice") == "2"]
+            self.assertEqual(v1_lyrics, ["Loo", "loo"])
+            self.assertEqual(v2_lyrics, ["Mu", "sic"])
+            self.assertEqual(v1_places, ["above", "above"])
+            self.assertEqual(v2_places, ["below", "below"])
+
+        # Even if OMR labels the lower notes voice 1 and the higher notes voice 2, pitch ranking keeps above/below right.
+        swapped_xml = page_xml.replace("<voice>1</voice>", "<voice>TMP</voice>").replace("<voice>2</voice>", "<voice>1</voice>").replace("<voice>TMP</voice>", "<voice>2</voice>")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            score_path = td / "score.musicxml"
+            score_path.write_text(swapped_xml, encoding="utf-8")
+            img_path = td / "page_1.png"
+            img_path.with_suffix(".ocr.json").write_text(json.dumps(ocr), encoding="utf-8")
+            img_path.with_suffix(".txt").write_text("0 0.2 0.095 0.6 0.018\n", encoding="utf-8")
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            page_el = ET.fromstring(swapped_xml, parser=parser)
+            add_lyrics(score_path, [(img_path, page_el)])
+            out = ET.fromstring(score_path.read_text(encoding="utf-8"))
+            high_lyrics = [n.findtext("lyric/text") for n in out.findall("part/measure/note") if n.findtext("voice") == "2"]
+            low_lyrics = [n.findtext("lyric/text") for n in out.findall("part/measure/note") if n.findtext("voice") == "1"]
+            self.assertEqual(high_lyrics, ["Loo", "loo"])
+            self.assertEqual(low_lyrics, ["Mu", "sic"])
+
+    def _hymn_verses(self, lines, marks=(), alto_xs=(), above=(), systems=1):
+        """Words as {(voice, x, system): {verse: word}} for a treble staff with a bass staff below it."""
+        from homr_vision import rematch_lyrics
+
+        xs = (300, 400, 500, 600, 700, 800)
+
+        def note(x, y, voice):
+            return (f"<note><!--imgpos: {x}, {y}--><pitch><step>{'C' if voice == 1 else 'A'}</step><octave>{5 if voice == 1 else 3}</octave>"
+                    f"</pitch><duration>4</duration><voice>{voice}</voice></note>")
+
+        treble = bass = ""
+        for system in range(systems):
+            top = 200 + 400 * system
+            alto, beat = "<backup><duration>24</duration></backup>" if alto_xs else "", 0
+            for x in alto_xs:
+                alto += f"<forward><duration>{(x - 300) // 25 - beat}</duration></forward>{note(x, top + 5, 2)}"
+                beat = (x - 300) // 25 + 4
+            treble += f'<measure number="{system + 1}">{"".join(note(x, top, 1) for x in xs)}{alto}</measure>'
+            bass += f'<measure number="{system + 1}">{"".join(note(x, top + 220, 1) for x in xs)}</measure>'
+        score = f'<score-partwise><part id="P1">{treble}</part><part id="P2">{bass}</part></score-partwise>'
+
+        def line(y, words):
+            return {"text": " ".join(w for w, _ in words), "tokens": [
+                {"text": w, "box": [x - 16, y - 6, 32, 12], "hyphen": False} for w, x in words]}
+
+        geometry = {
+            "partIds": ["P1", "P2"], "partMaps": [{"0": 0, "1": 1}], "measureCounts": [systems],
+            "sourcePages": [{"xml": score, "staffs": "\n".join(
+                f"{i} 0.5 {y / 1000} 0.8 0.04" for i, y in enumerate(
+                    y for system in range(systems) for y in (200 + 400 * system, 420 + 400 * system)))}],
+            "pages": [{
+                "page": 1, "width": 1000, "height": 1000,
+                "lines": [line(y, words) for y, words in [*above, *lines]],
+                "verseNumbers": [{"number": n, "box": [x - 4, y - 6, 8, 12]} for n, x, y in marks],
+            }],
+        }
+        result, _ = rematch_lyrics(score, geometry, self.tmpdir.name, None, {})
+        out = {}
+        for system, bar in enumerate(ET.fromstring(result).find("part").findall("measure")):
+            seen = {"1": iter(xs), "2": iter(alto_xs)}
+            for n in bar.findall("note"):
+                voice = n.findtext("voice")
+                words = {lyric.get("number"): lyric.findtext("text") for lyric in n.findall("lyric")}
+                x = next(seen[voice])
+                if words:
+                    out[int(voice), x, system] = words
+        return out
+
+    @staticmethod
+    def _verse(name, xs=(300, 400, 500, 600, 700, 800)):
+        return [(name + "abcdef"[i], x) for i, x in enumerate(xs)]
+
+    def test_08i_verses_stay_whole_when_the_altos_split_for_one_beat(self) -> None:
+        verses = [(240 + 24 * i, self._verse(name)) for i, name in enumerate(("one", "two", "red"))]
+        words = self._hymn_verses(verses, alto_xs=(500,))
+        self.assertEqual(sorted(words), [(1, x, 0) for x in (300, 400, 500, 600, 700, 800)])
+        self.assertEqual(words[1, 300, 0], {"1": "onea", "2": "twoa", "3": "reda"})
+        # A Bible verse printed above the staff is not the sopranos' own words.
+        titled = self._hymn_verses(verses, alto_xs=(500,), above=[(150, self._verse("psalm"))])
+        self.assertEqual(titled, words)
+
+    def test_08j_fifth_and_sixth_verses_reach_down_to_the_next_staff(self) -> None:
+        verses = [(238 + 23 * i, self._verse(name)) for i, name in enumerate(("one", "two", "red", "four", "five", "six"))]
+        self.assertEqual(self._hymn_verses(verses)[1, 800, 0], {
+            "1": "onef", "2": "twof", "3": "redf", "4": "fourf", "5": "fivef", "6": "sixf"})
+
+    def test_08k_printed_verse_numbers_win_and_carry_to_the_next_line(self) -> None:
+        lines = [(240, self._verse("red")), (264, self._verse("four")), (640, self._verse("ruby")), (664, self._verse("fort"))]
+        words = self._hymn_verses(lines, marks=[(3, 270, 240), (4, 270, 264)], systems=2)
+        self.assertEqual(words[1, 300, 0], {"3": "reda", "4": "foura"})
+        self.assertEqual(words[1, 300, 1], {"3": "rubya", "4": "forta"})
+        # A misread number falls back to counting the lines.
+        words = self._hymn_verses(lines, marks=[(4, 270, 240), (3, 270, 264)], systems=2)
+        self.assertEqual(words[1, 300, 0], {"1": "reda", "2": "foura"})
+
+    def test_08l_unread_verse_chorus_and_echo_words_keep_their_numbers(self) -> None:
+        full = [(240 + 24 * i, self._verse(name)) for i, name in enumerate(("one", "two", "red"))]
+        # Verse 2 could not be read on the second line: verse 3 stays verse 3.
+        words = self._hymn_verses([*full, (640, self._verse("ones")), (688, self._verse("reds"))], systems=2)
+        self.assertEqual(words[1, 300, 1], {"1": "onesa", "3": "redsa"})
+        # One line after three verses is the chorus, kept with verse 1.
+        words = self._hymn_verses([*full, (664, self._verse("joy"))], systems=2)
+        self.assertEqual(words[1, 300, 1], {"1": "joya"})
+        # A chorus that starts partway along the line, level with verse 2.
+        half = [(y, line[:3]) for y, line in full]
+        half[1] = (half[1][0], full[1][1])
+        words = self._hymn_verses(half)
+        self.assertEqual((words[1, 500, 0]["2"], words[1, 600, 0]), ("twoc", {"1": "twod"}))
+        # Echo words for the altos are not verse 2.
+        words = self._hymn_verses([(240, self._verse("oh", (300, 400))), (264, self._verse("echo", (550, 650)))], alto_xs=(550, 650))
+        self.assertEqual((words[1, 300, 0], words[2, 550, 0]), ({"1": "oha"}, {"1": "echoa"}))
 
     # 9. Vector PDF text metadata, EngineAdapter abstraction & per-page adaptive retry
     def test_09_pdf_text_metadata_engine_adapter_and_adaptive_retry(self) -> None:
@@ -2826,6 +3164,401 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(job["totalPages"], 3)
         self.assertEqual(job["currentPage"], 2)
 
+    def _line_role_pages(self, systems, labels=True, name="page", piano="read"):
+        """One made-up page: each system is (single-staff lines, bars), every line above a piano.
+
+        A line is (letter, words, label) and maybe a clef. Lines fill the page's parts from the
+        top, as HOMR does. piano "missed" prints it as two loose staffs, and None leaves it out.
+        """
+        if piano == "missed":
+            systems = [(lines + [("E", False, None), ("E", False, None, "F")], bars) for lines, bars in systems]
+        width = height = 1000
+        most = max(len(lines) for lines, _ in systems)
+        parts = [[] for _ in range(most + 1)]
+        staffs, printed = [], []
+
+        def say(x, y, *words):
+            tokens = []
+            for word in words:
+                tokens.append({"text": word, "box": [x, y - 5, 8 * len(word), 10], "hyphen": False})
+                x += 8 * len(word) + 4
+            printed.append({"text": " ".join(words), "tokens": tokens})
+
+        clefs = [next((l[i][3] for l, _ in systems if len(l) > i and len(l[i]) > 3), "G") for i in range(most)]
+
+        def bar(notes, y, step, divisions, first, clef="G"):
+            head = (
+                f"<attributes><divisions>{divisions}</divisions><key><fifths>1</fifths></key>"
+                "<time><beats>4</beats><beat-type>4</beat-type></time>"
+                f"<clef><sign>{clef}</sign><line>{4 if clef == 'F' else 2}</line></clef></attributes>" if first else ""
+            )
+            if notes is None:
+                return f'<measure>{head}<note><rest measure="yes"/><duration>{4 * divisions}</duration></note></measure>'
+            return "<measure>" + head + "".join(
+                f"<note><!--imgpos: {x}, {y}--><pitch><step>{step}</step><octave>5</octave></pitch>"
+                f"<duration>{divisions}</duration><voice>1</voice></note>" for x in notes
+            ) + "</measure>"
+
+        y = 100
+        for lines, count in systems:
+            xs = [[150 + int(800 / count * (b + n / 4)) for n in range(4)] for b in range(count)]
+            for index in range(most):
+                # Each line writes its note lengths differently, as separate scanned staffs do.
+                divisions = 2 + index
+                if index >= len(lines):
+                    parts[index] += [bar(None, 0, "C", divisions, not parts[index] and b == 0, clefs[index]) for b in range(count)]
+                    continue
+                step, words, label = lines[index][:3]
+                staffs.append(f"0 0.5 {y / height} 0.8 0.03")
+                if label and labels:
+                    say(120, y - 27, *label.split())
+                if words:
+                    for b in range(count):
+                        for x in xs[b]:
+                            say(x - 8, y + 30, "la")
+                parts[index] += [bar(xs[b], y, step, divisions, not parts[index] and b == 0, clefs[index]) for b in range(count)]
+                y += 80
+            if piano != "read":
+                y += 40
+                continue
+            staffs.append(f"1 0.5 {(y + 20) / height} 0.8 0.08")
+            for b in range(count):
+                first = not parts[most]
+                parts[most].append(
+                    bar(xs[b], y + 20, "E", 1, first).replace(
+                        "<clef><sign>G</sign>", '<staves>2</staves><clef number="2"><sign>F</sign><line>4</line></clef>'
+                        '<clef number="1"><sign>G</sign>'))
+            y += 110
+        names = ["Voice"] * most + ["Piano"]
+        if piano != "read":
+            parts, names = parts[:most], names[:most]
+        xml = "<score-partwise><part-list>" + "".join(
+            f'<score-part id="P{i + 1}"><part-name>{name}</part-name><score-instrument id="I{i + 1}"><instrument-sound>'
+            f'{"voice" if name == "Voice" else "keyboard.piano"}</instrument-sound></score-instrument></score-part>'
+            for i, name in enumerate(names)
+        ) + "</part-list>" + "".join(
+            f'<part id="P{i + 1}">{"".join(bars)}</part>' for i, bars in enumerate(parts)
+        ) + "</score-partwise>"
+        path = os.path.join(self.tmpdir.name, name + ".musicxml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(xml)
+        ocr = {"width": width, "height": height, "lines": printed}
+        return path, {"ocr": ocr, "staffs": "\n".join(staffs), "page": 3}, xml
+
+    # The hard case: voices, then an instrument alone, then the instrument above the voices, then voices.
+    _MIXED = [
+        ([("A", True, None)], 2),
+        ([("F", False, "C Instrument")], 2),
+        ([("F", False, "C Instrument"), ("A", True, "All voices in unison")], 2),
+        ([("A", True, None)], 2),
+    ]
+
+    def test_20b_instrument_lines_get_their_own_part_system_by_system(self) -> None:
+        import homr_merge
+
+        path, words, _xml = self._line_role_pages(self._MIXED)
+        info: Dict[str, Any] = {}
+        root, _, bars, maps, counts = homr_merge.merge_pages_with_maps([path], page_words=[words], line_info=info)
+        self.assertEqual((bars, counts), (8, [8]))
+        self.assertEqual([e.text for e in root.findall("part-list/score-part/part-name")],
+                         ["C Instrument", "Voice", "Piano"])
+        self.assertNotIn("voice", root.findtext("part-list/score-part/score-instrument/instrument-sound"))
+
+        def steps(part):
+            return ["".join(sorted({s.text for s in m.findall("note/pitch/step")})) for m in part.findall("measure")]
+
+        parts = root.findall("part")
+        self.assertEqual(steps(parts[0]), ["", "", "F", "F", "F", "F", "", ""])
+        self.assertEqual(steps(parts[1]), ["A", "A", "", "", "A", "A", "A", "A"])
+        self.assertEqual(steps(parts[2]), ["E"] * 8)
+        # Bars from staffs with different note lengths still add up to four beats.
+        for part in parts:
+            divisions = 0
+            for measure in part.findall("measure"):
+                divisions = int(measure.findtext("attributes/divisions") or divisions)
+                length = sum(int(n.findtext("duration")) for n in measure.findall("note") if n.findtext("staff") != "2")
+                self.assertEqual(length, 4 * divisions)
+        self.assertEqual(info["lineQuestions"], [])
+        self.assertEqual(info["instrumentParts"], [0])
+        self.assertEqual(info["barMaps"][0][0], {0: 1, 2: 2})
+        self.assertEqual(info["barMaps"][0][4], {0: 0, 1: 1, 2: 2})
+
+    def test_20c_no_printed_instrument_or_none_keeps_the_old_merge(self) -> None:
+        import xml.etree.ElementTree as ET
+        import homr_merge
+
+        path, words, _xml = self._line_role_pages(self._MIXED)
+        plain = homr_merge.merge_pages_with_maps([path])
+        info: Dict[str, Any] = {}
+        off = homr_merge.merge_pages_with_maps([path], hints={"otherLines": "none"}, page_words=[words], line_info=info)
+        self.assertEqual(ET.tostring(off[0]), ET.tostring(plain[0]))
+        path, words, _xml = self._line_role_pages(self._MIXED, labels=False)
+        auto = homr_merge.merge_pages_with_maps([path], page_words=[words], line_info=info)
+        self.assertEqual(ET.tostring(auto[0]), ET.tostring(plain[0]))
+        self.assertEqual(auto[1:], plain[1:])
+        self.assertEqual(info, {})
+
+    def test_20d_a_guessed_line_becomes_a_question(self) -> None:
+        import homr_merge
+
+        path, words, _xml = self._line_role_pages([
+            ([("F", False, None)], 2),
+            ([("F", False, None), ("A", True, "All voices")], 2),
+            ([("F", False, "Flute")], 2),
+        ])
+        info: Dict[str, Any] = {}
+        root = homr_merge.merge_pages_with_maps([path], page_words=[words], line_info=info)[0]
+        self.assertEqual(root.findtext("part-list/score-part/part-name"), "Flute")
+        self.assertEqual(info["lineQuestions"], [{
+            "startBar": 0, "endBar": 1, "page": 3, "staffIndex": 0, "lineIndex": 0,
+            "partIndex": 0, "otherPartIndex": 1, "guess": "instrument", "kind": "instrument",
+        }])
+
+    def test_20e_line_names_are_not_mistaken_for_lyrics(self) -> None:
+        from homr_merge import _read_label
+
+        for text in ("C Instrument", "Flute", "Violin", "Hand Drum", "Flute or Violin"):
+            self.assertEqual(_read_label(text.split())["role"], "instrument", text)
+        for text in ("All voices in unison", "Unison", "Soprano"):
+            self.assertEqual(_read_label(text.split())["role"], "voice", text)
+        for text in ("Trumpet shall sound", "All in white", "Voices", "a tempo", "Fl", "horn", "Piano"):
+            self.assertIsNone(_read_label(text.split()), text)
+        self.assertEqual(_read_label(["Fl"], in_margin=True)["name"], "Flute")
+
+    def test_20f_lyrics_follow_bars_between_the_voice_and_instrument_parts(self) -> None:
+        import copy
+        import xml.etree.ElementTree as ET
+        import homr_merge
+        from homr_vision import rematch_lyrics
+
+        path, words, xml = self._line_role_pages(self._MIXED)
+        info: Dict[str, Any] = {}
+        root, _, _, maps, counts = homr_merge.merge_pages_with_maps([path], page_words=[words], line_info=info)
+        geometry = json.loads(json.dumps({
+            "partIds": ["P1", "P2", "P3"], "partMaps": maps, "measureCounts": counts,
+            "sourcePages": [{"xml": xml, "staffs": words["staffs"], "page": 3}],
+            "pages": [dict(words["ocr"], page=1)], **info,
+        }))
+
+        def sung(score, *sources):
+            result, _ = rematch_lyrics(ET.tostring(score, encoding="unicode"), geometry, self.tmpdir.name, None, {}, *sources)
+            parts = ET.fromstring(result).findall("part")
+            self.assertLessEqual({t.text for p in parts for t in p.findall("measure/note/lyric/text")}, {"la"})
+            return [[i for i, m in enumerate(p.findall("measure")) if m.find("note/lyric") is not None] for p in parts]
+
+        self.assertEqual(sung(copy.deepcopy(root)), [[], [0, 1, 4, 5, 6, 7], []])
+
+        # The teacher moves the first two bars to the instrument, then puts them back.
+        moved = copy.deepcopy(root)
+        top, voice = moved.findall("part")[:2]
+        sources = [[part] * 8 for part in range(3)]
+        for bar in (0, 1):
+            top[bar], voice[bar] = voice[bar], top[bar]
+            sources[0][bar], sources[1][bar] = 1, 0
+        self.assertEqual(sung(moved, [list(range(8))] * 3, sources), [[], [4, 5, 6, 7], []])
+        self.assertEqual(sung(copy.deepcopy(root), [list(range(8))] * 3, [[p] * 8 for p in range(3)]),
+                         [[], [0, 1, 4, 5, 6, 7], []])
+        with self.assertRaises(ValueError):
+            sung(copy.deepcopy(root), [list(range(8))] * 3, [[0] * 8, [0] * 8, [2] * 8])
+
+        # A voice line first scanned into the instrument part takes its words once it is moved to the voices.
+        geometry["barMaps"][0][0] = geometry["barMaps"][0][1] = {"0": 0, "2": 2}
+        self.assertEqual(sung(copy.deepcopy(root), [list(range(8))] * 3, sources), [[], [0, 1, 4, 5, 6, 7], []])
+
+    def test_20g_line_questions_are_kept_with_the_job(self) -> None:
+        question = {"startBar": 0, "endBar": 4, "page": 3, "staffIndex": 0,
+                    "partIndex": 0, "otherPartIndex": 1, "guess": "instrument"}
+        script = os.path.join(self.tmpdir.name, "fake_lines.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import json, os, sys\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                "open(os.path.join(out, 'input.musicxml'), 'w').write('<score-partwise version=\"4.0\"><part-list>"
+                "<score-part id=\"P1\"><part-name>Voice</part-name></score-part></part-list><part id=\"P1\">"
+                "<measure number=\"1\"><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>"
+                "</measure></part></score-partwise>')\n"
+                f"json.dump({{'pages': [], 'sourcePages': [], 'lineQuestions': [{question!r}]}}, "
+                "open(os.path.join(out, 'input.lyrics-ocr.json'), 'w'))\n"
+            )
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, script], job_timeout=15.0, subdir="data_line_questions", preprocess=False)
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only", "hints": json.dumps({"otherLines": "instrument"})},
+            ("file", "lines.png", "image/png", b"\x89PNG\r\n\x1a\nFAKE_LINES_PNG"))
+        _st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self._poll_job(base, created["jobId"], timeout=10.0)
+        reopened = self._poll_job(base, created["jobId"], timeout=10.0)
+        self.assertEqual(reopened["lineQuestions"], [question])
+        self.assertEqual(reopened["hints"]["otherLines"], "instrument")
+
+    def _merged_lines(self, *pages, hints=None):
+        """Merge made-up pages; returns {part name: letters per bar}, the line info, and the score."""
+        import homr_merge
+
+        info: Dict[str, Any] = {}
+        root = homr_merge.merge_pages_with_maps(
+            [p[0] for p in pages], hints=hints, page_words=[p[1] for p in pages], line_info=info)[0]
+        letters = {}
+        for name, part in zip(root.findall("part-list/score-part/part-name"), root.findall("part")):
+            letters[name.text] = "".join(m.findtext("note/pitch/step") or "-" for m in part.findall("measure"))
+        return letters, info, root
+
+    def _assert_plain_merge(self, *pages, hints=None):
+        import xml.etree.ElementTree as ET
+        import homr_merge
+
+        letters, info, root = self._merged_lines(*pages, hints=hints)
+        plain = homr_merge.merge_pages_with_maps([p[0] for p in pages], hints=hints)[0]
+        self.assertEqual(ET.tostring(root), ET.tostring(plain))
+        self.assertEqual(info, {})
+        self.assertNotIn("rehearsal-lines", ET.tostring(root, encoding="unicode"))
+        return letters
+
+    def test_20h_two_named_instruments_never_trade_places(self) -> None:
+        named = [("F", False, "Flute"), ("C", False, "Clarinet"), ("A", True, None)]
+        later = [("F", False, None), ("C", False, None), ("A", True, None)]
+        letters, info, _ = self._merged_lines(self._line_role_pages([(named, 2), (later, 2), (later, 2)]))
+        self.assertEqual(letters, {"Flute": "FFFFFF", "Clarinet": "CCCCCC", "Voice": "AAAAAA", "Piano": "EEEEEE"})
+        self.assertEqual(info["lineQuestions"], [])
+        # When the lower one is named alone first, the parts still follow the printed order.
+        letters, _, _ = self._merged_lines(self._line_role_pages([([named[1]], 2), (named, 2)]))
+        self.assertEqual(list(letters), ["Flute", "Clarinet", "Voice", "Piano"])
+        self.assertEqual((letters["Flute"], letters["Clarinet"]), ("--FF", "CCCC"))
+
+    def test_20i_missed_piano_brace_is_joined_or_left_alone_like_the_plain_merge(self) -> None:
+        lines = [("F", False, "Flute"), ("A", True, None)]
+        letters, _, _ = self._merged_lines(
+            self._line_role_pages([(lines, 2)], piano="missed"), hints={"setup": "choir-piano"})
+        self.assertEqual(letters, {"Flute": "FF", "Voice": "AA", "Piano": "EE"})
+        letters, _, _ = self._merged_lines(
+            self._line_role_pages([(lines + [("B", True, None, "F")], 2)], piano=None), hints={"setup": "choir-acappella"})
+        self.assertEqual(letters, {"Flute": "FF", "Voice 1": "AA", "Voice 2": "BB"})
+        # Without a piano in the setup, the bottom treble and bass lines are singers and must stay.
+        first = self._line_role_pages([(lines, 2)], name="one")
+        second = self._line_role_pages([(lines + [("B", True, None, "F")], 2)], name="two", piano=None)
+        letters = self._assert_plain_merge(first, second, hints={"setup": "choir-acappella"})
+        self.assertTrue(any("B" in line for line in letters.values()), letters)
+
+    def test_20j_any_unplaced_line_or_planning_slip_keeps_the_plain_merge(self) -> None:
+        from unittest import mock
+        import homr_merge
+
+        page = self._line_role_pages(self._MIXED)
+        self.assertIn("C Instrument", self._merged_lines(page)[0])
+        real = homr_merge._bar_slots
+
+        def spoiled(change):
+            def bar_slots(*args):
+                return [change(dict(slots)) for slots in real(*args) or []] or None
+            return bar_slots
+
+        for change in (lambda s: {k: v for k, v in s.items() if k}, lambda s: {k: 1 for k in s}):
+            with mock.patch.object(homr_merge, "_bar_slots", spoiled(change)):
+                self._assert_plain_merge(page)
+        for name in ("_plan_line_roles", "_assign_roles", "_line_questions", "_piano_slots"):
+            with mock.patch.object(homr_merge, name, side_effect=KeyError(3)):
+                self._assert_plain_merge(page)
+
+    def test_20k_bass_clef_choir_staff_stays_with_the_voices(self) -> None:
+        choir = [("A", True, None), ("B", False, None, "F")]
+        first = self._line_role_pages([([("F", False, "Flute"), ("A", True, None), ("B", False, None, "F")], 2)], name="one")
+        second = self._line_role_pages([(choir, 2), (choir, 2)], name="two")
+        letters, info, _ = self._merged_lines(first, second)
+        self.assertEqual(letters, {"Flute": "FF----", "Voice 1": "AAAAAA", "Voice 2": "BBBBBB", "Piano": "EEEEEE"})
+        self.assertEqual(info["lineQuestions"], [])
+
+    def test_20l_a_cue_above_sung_words_does_not_make_an_instrument(self) -> None:
+        cue = ([("A", True, "Tambourine"), ("B", True, None)], 2)
+        plain = ([("A", True, None), ("B", True, None)], 2)
+        self._assert_plain_merge(self._line_role_pages([cue, plain]))
+        # With a real instrument elsewhere the line stays sung, keeps its words, and is asked about.
+        letters, info, root = self._merged_lines(self._line_role_pages([cue, ([("F", False, "Drum")], 2)]))
+        self.assertEqual((letters["Drum"], letters["Voice 1"], letters["Voice 2"]), ("--FF", "AA--", "BB--"))
+        self.assertEqual([(q["guess"], q["kind"], q["startBar"], q["endBar"], q["lineIndex"])
+                          for q in info["lineQuestions"]], [("voice", "percussion", 0, 1, 0)])
+        import xml.etree.ElementTree as ET
+        from homr_vision import add_lyrics
+        page = self._line_role_pages([cue, ([("F", False, "Drum")], 2)])
+        from pathlib import Path
+        image = Path(self.tmpdir.name) / "cue.png"
+        image.with_suffix(".txt").write_text(page[1]["staffs"])
+        image.with_suffix(".ocr.json").write_text(json.dumps(page[1]["ocr"]))
+        score = Path(self.tmpdir.name) / "cue-score.musicxml"
+        ET.ElementTree(root).write(score)
+        source = ET.fromstring(page[2], parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+        add_lyrics(score, [(image, source)], page_part_maps=[{}], page_measure_counts=[4],
+                   page_bar_maps=info["barMaps"], instrument_parts=info["instrumentParts"], piano_parts=info["pianoParts"])
+        names = [e.text for e in root.findall("part-list/score-part/part-name")]
+        words = {n: len(p.findall("measure/note/lyric")) for n, p in zip(names, ET.parse(score).findall("part"))}
+        self.assertEqual(words, {"Drum": 0, "Voice 1": 8, "Voice 2": 8, "Piano": 0})
+
+    def test_20m_two_staff_choir_beside_an_instrument_keeps_its_words(self) -> None:
+        import xml.etree.ElementTree as ET
+        from homr_vision import accompaniment_parts
+
+        page = self._line_role_pages([([("F", False, "Flute"), ("A", True, None)], 4)])
+        _, info, root = self._merged_lines(page)
+        score = ET.ElementTree(root)
+        self.assertEqual(info["pianoParts"], [2])  # no words anywhere near its staffs
+        self.assertEqual(accompaniment_parts(score, instrument_parts=[0], piano_parts=[2]), {"P3"})
+        self.assertEqual(accompaniment_parts(score, instrument_parts=[0]), set())
+        # The same staffs with words between them are a choir.
+        rows = [line.split() for line in page[1]["staffs"].splitlines()]
+        y = next(float(row[2]) for row in rows if row[0] == "1") * 1000
+        page[1]["ocr"]["lines"].append({"text": "la", "tokens": [
+            {"text": "la", "box": [150 + 50 * n, y - 5, 16, 10], "hyphen": False} for n in range(14)]})
+        self.assertEqual(self._merged_lines(page)[1]["pianoParts"], [])
+
+    def test_20n_ordinary_choral_shapes_merge_as_before(self) -> None:
+        s, a, t, b = ("A", True, None), ("B", True, None), ("C", True, None), ("D", True, None, "F")
+        for systems in (
+            [([s, a, t, b], 2), ([s, a, t, b], 2)],
+            [([s], 2), ([s], 2)],
+            [([s, a], 2), ([s], 2), ([s, a], 2)],
+            [([s], 2), ([s, a], 2), ([s, a, t], 2)],
+            [([("A", True, "Soprano"), ("B", True, "Alto")], 2), ([("A", False, None)], 2), ([s, a], 2)],
+        ):
+            for piano in ("read", None):
+                self._assert_plain_merge(self._line_role_pages(systems, piano=piano))
+
+    def test_20o_unsure_lines_stay_voices_and_each_gets_its_own_way_out(self) -> None:
+        both = [("F", False, "Flute"), ("C", False, "Clarinet"), ("A", True, None), ("B", True, None)]
+        unnamed = [("A", False, None), ("B", False, None)]
+        letters, info, _ = self._merged_lines(self._line_role_pages([(both, 2), (unnamed, 2)]))
+        self.assertEqual((letters["Voice 1"], letters["Voice 2"]), ("AAAA", "BBBB"))
+        questions = info["lineQuestions"]
+        self.assertEqual([(q["guess"], q["lineIndex"], q["staffIndex"], q["partIndex"]) for q in questions],
+                         [("voice", 0, 5, 2), ("voice", 1, 6, 3)])
+        self.assertEqual({q["otherPartIndex"] for q in questions}, {0, 1})
+
+    def test_20q_an_extra_wordless_line_above_a_full_choir_is_the_instrument(self) -> None:
+        choir = [("A", True, None), ("B", True, None)]
+        for systems, hints, name in (
+            ([(choir, 2), ([("F", False, None)] + choir, 2)], {"otherLines": "instrument"}, "Instrument"),
+            ([([("F", False, "Flute")] + choir, 2), (choir, 2), ([("F", False, None)] + choir, 2)], None, "Flute"),
+        ):
+            letters, info, _ = self._merged_lines(self._line_role_pages(systems), **({"hints": hints} if hints else {}))
+            bars = 2 * len(systems)
+            self.assertEqual((letters["Voice 1"], letters["Voice 2"]), ("A" * bars, "B" * bars))
+            self.assertEqual(letters[name][-4:], "--FF")
+            self.assertEqual([(q["startBar"], q["guess"]) for q in info["lineQuestions"]], [(bars - 2, "instrument")])
+
+    def test_20p_sorted_scores_are_marked_for_the_editor(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        page = self._line_role_pages(self._MIXED)
+        field = "identification/miscellaneous/miscellaneous-field[@name='rehearsal-lines']"
+        self.assertEqual(self._merged_lines(page)[2].findtext(field), "[]")
+        kept = page[2].replace("<part-list>", '<identification><creator type="composer">X</creator><miscellaneous>'
+                               '<miscellaneous-field name="other">1</miscellaneous-field></miscellaneous></identification><part-list>')
+        with open(page[0], "w", encoding="utf-8") as handle:
+            handle.write(kept)
+        root = self._merged_lines(page)[2]
+        self.assertEqual(root.findtext(field), "[]")
+        self.assertEqual(len(root.findall("identification/miscellaneous")), 1)
+        self.assertEqual(len(root.findall("identification/miscellaneous/miscellaneous-field")), 2)
+        self.assertEqual(ET.tostring(root).count(b"rehearsal-lines"), 1)
+
     # 21. Selected page slicing, scan hints normalization, cache key isolation, and env propagation
     def test_21_pages_slicing_and_scan_hints(self) -> None:
         import shutil
@@ -2841,7 +3574,7 @@ class OMRServiceTestSuite(unittest.TestCase):
         default_hints = omr_server.normalize_scan_hints({})
         self.assertEqual(
             default_hints,
-            {"setup": "auto", "voiceCount": None, "keyMode": "auto", "meterMode": "auto", "pickupMode": "auto"},
+            {"setup": "auto", "voiceCount": None, "keyMode": "auto", "meterMode": "auto", "pickupMode": "auto", "pickupQ": None, "otherLines": "auto"},
         )
         self.assertFalse(omr_server.has_custom_scan_hints(default_hints))
         self.assertFalse(omr_server.has_custom_scan_hints(None))
@@ -2851,10 +3584,18 @@ class OMRServiceTestSuite(unittest.TestCase):
         )
         self.assertEqual(
             custom_hints,
-            {"setup": "choir-piano", "voiceCount": 2, "keyMode": "single", "meterMode": "changes", "pickupMode": "auto"},
+            {"setup": "choir-piano", "voiceCount": 2, "keyMode": "single", "meterMode": "changes", "pickupMode": "auto", "pickupQ": None, "otherLines": "auto"},
         )
         self.assertTrue(omr_server.has_custom_scan_hints(custom_hints))
+        pickup_hints = omr_server.normalize_scan_hints({"pickupMode": "pickup", "pickupQ": 0.5})
+        self.assertEqual(pickup_hints["pickupQ"], 0.5)
+        self.assertIsNone(omr_server.normalize_scan_hints({"pickupMode": "full", "pickupQ": 0.5})["pickupQ"])
 
+        self.assertEqual(omr_server.normalize_scan_hints({"otherLines": "Both"})["otherLines"], "both")
+        self.assertEqual(omr_server.normalize_scan_hints({"otherLines": "tuba"})["otherLines"], "auto")
+        # Verified scans saved before this choice existed must still be found.
+        self.assertNotIn("otherLines", omr_server.scan_cache_key("h", "full", None, {"voiceCount": 2}))
+        self.assertIn("otherLines", omr_server.scan_cache_key("h", "full", None, {"otherLines": "none"}))
         bad_hints = omr_server.normalize_scan_hints(
             {"setup": "bogus", "voiceCount": 9, "keyMode": "weird", "meterMode": ""}
         )
@@ -3149,15 +3890,15 @@ class OMRServiceTestSuite(unittest.TestCase):
             for key in ("x", "y", "w", "h"):
                 self.assertGreaterEqual(b[key], 0.0)
                 self.assertLessEqual(b[key], 1.0)
-            # Expanded vertically to cover matching staves (y=0.10..0.29 +/- 0.012), ignoring y=0.60
-            self.assertAlmostEqual(b["y"], 0.088, places=4)
-            self.assertAlmostEqual(b["y"] + b["h"], 0.302, places=4)
+            # Grown to cover the staff its notes sit on (y=0.10..0.18 +/- 0.008), not the staves below
+            self.assertAlmostEqual(b["y"], 0.092, places=4)
+            self.assertAlmostEqual(b["y"] + b["h"], 0.188, places=4)
 
         self.assertLess(boxes[0]["x"], boxes[1]["x"])
-        self.assertAlmostEqual(boxes[0]["x"], 0.075, places=4)
+        self.assertAlmostEqual(boxes[0]["x"], 0.08, places=4)
         self.assertAlmostEqual(boxes[0]["w"], 0.25, places=4)
-        self.assertAlmostEqual(boxes[1]["x"], 0.475, places=4)
-        self.assertAlmostEqual(boxes[1]["w"], 0.05, places=4)
+        self.assertAlmostEqual(boxes[1]["x"], 0.48, places=4)
+        self.assertAlmostEqual(boxes[1]["w"], 0.08, places=4)
 
         # Out-of-range imgpos coordinates must clamp cleanly so x+w <= 1.0 and y+h <= 1.0
         oob_xml_path = os.path.join(self.tmpdir.name, "page1_oob.musicxml")

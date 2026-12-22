@@ -17,6 +17,7 @@ import collections
 import concurrent.futures
 import datetime
 import hashlib
+import hmac
 import importlib.util
 import io
 import json
@@ -52,6 +53,7 @@ VALID_MULTI_RUN_MODES = ("off", "all", "flagged")
 VALID_SCAN_SETUPS = ("auto", "choir-piano", "choir-acappella", "single-part", "piano-solo")
 VALID_HINT_MODES = ("auto", "single", "changes")
 VALID_PICKUP_MODES = ("auto", "pickup", "full")
+VALID_OTHER_LINES = ("auto", "none", "instrument", "percussion", "both")
 MAX_SELECTED_PAGES = 500
 
 
@@ -177,12 +179,28 @@ def normalize_scan_hints(raw: Any) -> Dict[str, Any]:
     if pickup_mode not in VALID_PICKUP_MODES:
         pickup_mode = "auto"
 
+    raw_pq = data.get("pickupQ")
+    pickup_q: Optional[float] = None
+    if pickup_mode == "pickup" and not isinstance(raw_pq, bool) and raw_pq is not None:
+        try:
+            pq = float(raw_pq)
+        except (TypeError, ValueError):
+            pq = 0.0
+        if pq in (0.5, 1.0, 1.5, 2.0, 3.0):
+            pickup_q = int(pq) if pq.is_integer() else pq
+
+    other_lines = str(data.get("otherLines") or "auto").strip().lower()
+    if other_lines not in VALID_OTHER_LINES:
+        other_lines = "auto"
+
     return {
         "setup": setup,
         "voiceCount": voice_count,
         "keyMode": key_mode,
         "meterMode": meter_mode,
         "pickupMode": pickup_mode,
+        "pickupQ": pickup_q,
+        "otherLines": other_lines,
     }
 
 
@@ -194,6 +212,8 @@ def has_custom_scan_hints(hints: Any) -> bool:
         or norm["keyMode"] != "auto"
         or norm["meterMode"] != "auto"
         or norm.get("pickupMode", "auto") != "auto"
+        or norm.get("pickupQ") is not None
+        or norm["otherLines"] != "auto"
     )
 
 
@@ -210,6 +230,8 @@ def scan_cache_key(
         key += ":p=" + ",".join(str(p) for p in norm_pages)
     norm_hints = normalize_scan_hints(hints)
     if has_custom_scan_hints(norm_hints):
+        if norm_hints["otherLines"] == "auto":
+            del norm_hints["otherLines"]  # keep matching scans saved before this choice existed
         key += ":h=" + json.dumps(norm_hints, sort_keys=True, separators=(",", ":"))
     return key
 
@@ -1152,6 +1174,7 @@ def merge_spoken_cues(
 ) -> List[Dict[str, Any]]:
     """Sum spoken-cue counts from two sources (PDF text + engine OCR sidecar)."""
     counts: Dict[str, int] = {}
+    claps: Dict[str, List[int]] = {}   # printed clap or stomp names, with pages whose staff is missing
     for cues in (base or [], extra or []):
         for cue in cues or []:
             if not isinstance(cue, dict):
@@ -1164,8 +1187,11 @@ def merge_spoken_cues(
             except (TypeError, ValueError):
                 count = 1
             counts[word] = counts.get(word, 0) + max(1, count)
+            if cue.get("kind") == "percussion":
+                pages = [n for n in cue.get("missingPages") or [] if isinstance(n, int)]
+                claps[word] = sorted({*claps.get(word, []), *pages})
     return [
-        {"text": word, "count": count}
+        {"text": word, "count": count, **({"kind": "percussion", "missingPages": claps[word]} if word in claps else {})}
         for word, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
 
@@ -1450,6 +1476,7 @@ class OMRService:
         self._state_lock = threading.Lock()
         self._active_jobs = 0
         self._active_procs: Dict[str, Tuple[subprocess.Popen, threading.Event]] = {}
+        self._live_preview: Dict[str, Dict[str, Any]] = {}
         self._queue: "queue.Queue[str]" = queue.Queue()
         self._stop_event = threading.Event()
         self._workers: List[threading.Thread] = []
@@ -1547,7 +1574,10 @@ class OMRService:
                     ("partial_pages_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("spoken_cues_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("pdf_text_meta_json", "TEXT NOT NULL DEFAULT '{}'"),
+                    ("line_questions_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("warning", "TEXT NOT NULL DEFAULT ''"),
+                    ("uploader_type", "TEXT NOT NULL DEFAULT ''"),
+                    ("uploader_id", "TEXT NOT NULL DEFAULT ''"),
                 ):
                     if col_name not in existing_cols:
                         conn.execute(
@@ -1690,6 +1720,11 @@ class OMRService:
             active = self._active_jobs
         adapter = build_engine_adapter(self.config)
         ai_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+        try:
+            import ocr_tiers as _ocr_tiers
+            lyrics_tiers = _ocr_tiers.available_tiers()
+        except Exception:
+            lyrics_tiers = []
         return {
             "ok": True,
             "service": SERVICE_NAME,
@@ -1699,13 +1734,15 @@ class OMRService:
             "availableEngines": self.available_engines(),
             "aiVerifyAvailable": ai_key,
             "ocrAvailable": bool(self.config.tessdata_dir),
-            "tessdataDir": self.config.tessdata_dir,
+            "lyricsOcrTiers": lyrics_tiers,
+            "tessdataDir": self.config.tessdata_dir if self.config.auth_mode != "required" else None,
             "preprocessAvailable": self.preprocess_available(),
             "multiRun": self.config.multi_run_mode,
             "retentionHours": self.config.retention_hours,
             "queueDepth": self._queue.qsize(),
             "activeJobs": active,
             "authMode": self.config.auth_mode,
+            "inviteRequired": self.config.auth_mode == "required" and bool(os.environ.get("OMR_INVITE_CODE")),
             "version": SERVICE_VERSION,
         }
 
@@ -1771,6 +1808,7 @@ class OMRService:
         multi_run_mode: Optional[str] = None,
         selected_pages: Any = None,
         hints: Any = None,
+        uploader: Optional[Tuple[str, str]] = None,
     ) -> Dict[str, Any]:
         norm_mode = normalize_scan_mode(scan_mode)
         eff_multi_run = normalize_multi_run_mode(
@@ -1803,7 +1841,7 @@ class OMRService:
                 except OSError:
                     pass
 
-        cached = None if skip_cache else self.get_cache(cache_key)
+        cached = None if skip_cache or self.config.auth_mode == "required" else self.get_cache(cache_key)
         if cached is not None:
             cached_xml = cached["musicxml"]
             raw_path = os.path.join(jdir, "raw.musicxml")
@@ -1874,8 +1912,8 @@ class OMRService:
                         job_id, status, progress, stage, stage_detail, total_pages, cache_hit, upload_hash,
                         filename, mime_type, instrument, title, scan_mode, multi_run_mode,
                         hints_json, selected_pages_json,
-                        original_path, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        original_path, created_at, updated_at, uploader_type, uploader_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         job_id,
@@ -1897,6 +1935,7 @@ class OMRService:
                         original_path,
                         now,
                         now,
+                        *(uploader or ("", "")),
                     ),
                 )
                 conn.commit()
@@ -1956,6 +1995,12 @@ class OMRService:
                 alternate_runs = []
         except Exception:
             alternate_runs = []
+        try:
+            line_questions = json.loads(row.get("line_questions_json") or "[]")
+            if not isinstance(line_questions, list):
+                line_questions = []
+        except ValueError:
+            line_questions = []
         hints = normalize_scan_hints(row.get("hints_json"))
         selected_pages = normalize_selected_pages(row.get("selected_pages_json"))
         raw_exists = bool(row.get("raw_path") and os.path.isfile(row["raw_path"]))
@@ -1964,6 +2009,14 @@ class OMRService:
             and row.get("corrected_mxl_path")
             and os.path.isfile(row["corrected_mxl_path"])
         )
+        with self._state_lock:
+            live_preview = (
+                self._live_preview.get(job_id)
+                if row["status"] in ("queued", "running")
+                else None
+            )
+            if isinstance(live_preview, dict):
+                live_preview = dict(live_preview)
         return {
             "ok": True,
             "jobId": job_id,
@@ -1973,6 +2026,7 @@ class OMRService:
             "stageDetail": row.get("stage_detail") or "",
             "currentPage": row.get("current_page"),
             "totalPages": row.get("total_pages"),
+            "livePreview": live_preview,
             "cacheHit": bool(row["cache_hit"]),
             "uploadHash": row["upload_hash"],
             "filename": row["filename"],
@@ -1995,6 +2049,7 @@ class OMRService:
             "skippedPages": skipped_pages,
             "partialPages": partial_pages,
             "detectedSpokenCues": spoken_cues,
+            "lineQuestions": line_questions,
             "pdfTextMeta": pdf_text_meta or None,
             "rawMusicxml": row["raw_musicxml"] or None,
             "correctedMusicxml": row["corrected_musicxml"] or None,
@@ -2730,6 +2785,7 @@ class OMRService:
             stage="completed",
             stage_detail=stage_detail,
             spoken_cues_json=json.dumps(spoken_cues),
+            line_questions_json=json.dumps((lyrics_ocr or {}).get("lineQuestions") or []),
             pdf_text_meta_json=json.dumps(pdf_meta),
             raw_path=raw_dest,
             raw_musicxml=raw_musicxml,
@@ -2989,6 +3045,36 @@ class OMRService:
                                         if total_pages is not None:
                                             upd["total_pages"] = total_pages
                                         self._update_job(job_id, **upd)
+                                        if any(k in ev for k in ("staffBoxes", "staffIndex", "staffDone", "staffNotes", "staffBars", "page")):
+                                            with self._state_lock:
+                                                lp = self._live_preview.get(job_id)
+                                                if not isinstance(lp, dict) or (current_page is not None and lp.get("page") != current_page):
+                                                    lp = {
+                                                        "page": current_page or 1,
+                                                        "staffBoxes": [],
+                                                        "staffIndex": 0,
+                                                        "staffDone": 0,
+                                                        "staffTotal": 0,
+                                                        "noteDots": [],
+                                                        "barlines": [],
+                                                    }
+                                                if isinstance(ev.get("staffBoxes"), list):
+                                                    lp["staffBoxes"] = ev["staffBoxes"]
+                                                if isinstance(ev.get("staffIndex"), int):
+                                                    lp["staffIndex"] = ev["staffIndex"]
+                                                if isinstance(ev.get("staffDone"), int):
+                                                    lp["staffDone"] = max(int(lp.get("staffDone") or 0), ev["staffDone"])
+                                                if isinstance(ev.get("staffTotal"), int):
+                                                    lp["staffTotal"] = max(int(lp.get("staffTotal") or 0), ev["staffTotal"])
+                                                if isinstance(ev.get("staffNotes"), list) and ev["staffNotes"]:
+                                                    existing = lp.get("noteDots") or []
+                                                    if len(existing) < 360:
+                                                        lp["noteDots"] = (existing + ev["staffNotes"])[:360]
+                                                if isinstance(ev.get("staffBars"), list) and ev["staffBars"]:
+                                                    existing_bars = lp.get("barlines") or []
+                                                    if len(existing_bars) < 200:
+                                                        lp["barlines"] = (existing_bars + ev["staffBars"])[:200]
+                                                self._live_preview[job_id] = lp
                                 except (ValueError, TypeError):
                                     pass
                                 continue
@@ -3098,6 +3184,7 @@ class OMRService:
                     timer.cancel()
                     with self._state_lock:
                         self._active_procs.pop(job_id, None)
+                        self._live_preview.pop(job_id, None)
                     if proc.stdout is not None:
                         try:
                             proc.stdout.close()
@@ -3870,10 +3957,12 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        if self.service.config.auth_mode == "required":
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Authorization, Content-Type, X-Filename, X-Instrument, X-Title, X-Skip-Cache, X-Scan-Pages, X-Scan-Hints",
+            "Authorization, Content-Type, X-Filename, X-Instrument, X-Title, X-Skip-Cache, X-Scan-Pages, X-Scan-Hints, X-Scan-Invite",
         )
         self.send_header("Access-Control-Max-Age", "86400")
 
@@ -3953,9 +4042,31 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
+    def _allow_hosted_job_request(self, path: str) -> bool:
+        if self.service.config.auth_mode != "required":
+            return True
+        if path.startswith("/api/scan/cache/"):
+            self._send_error(404, "NOT_FOUND", "Shared scan cache is unavailable.")
+            return False
+        match = re.match(r"^/api/scan/jobs/([^/]+)", path)
+        if not match:
+            return True
+        ok, identity = self.service.resolve_auth(self.headers.get("Authorization"))
+        if not ok or identity is None:
+            self._send_error(401, "UNAUTHORIZED", "Sign in to access your scan.")
+            return False
+        job_id = match.group(1)
+        row = self.service.get_job_row(job_id) if JOB_ID_RE.fullmatch(job_id) else None
+        if not row or identity != (row["uploader_type"], row["uploader_id"]):
+            self._send_error(404, "JOB_NOT_FOUND", "Scan job not found.")
+            return False
+        return True
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if not self._allow_hosted_job_request(path):
+            return
 
         if path == "/health":
             self._send_json(200, self.service.health_info())
@@ -4109,6 +4220,8 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+        if not self._allow_hosted_job_request(path):
+            return
 
         if path == "/api/scan/jobs":
             self._handle_create_job(qs)
@@ -4151,6 +4264,17 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
         self._send_error(404, "NOT_FOUND", "Endpoint not found.")
 
     def _handle_create_job(self, qs: Dict[str, List[str]]) -> None:
+        uploader = None
+        if self.service.config.auth_mode == "required":
+            ok, uploader = self.service.resolve_auth(self.headers.get("Authorization"))
+            if not ok or uploader is None or uploader[0] != "teacher":
+                self._send_error(401, "UNAUTHORIZED", "Sign in as a teacher to scan a score.")
+                return
+            invite = os.environ.get("OMR_INVITE_CODE", "")
+            supplied = self.headers.get("X-Scan-Invite", "").strip()
+            if invite and not hmac.compare_digest(invite.encode(), supplied.encode()):
+                self._send_error(403, "SCAN_INVITE_REQUIRED", "Enter a valid Scan & Fix invite code.")
+                return
         # Allow slight overhead for multipart headers above max_upload_bytes
         max_bytes = self.service.config.max_upload_bytes
         content_type = self.headers.get("Content-Type", "")
@@ -4214,6 +4338,7 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             multi_run_mode=multi_run,
             selected_pages=pages,
             hints=hints,
+            uploader=uploader,
         )
         self._send_json(202, result)
 
@@ -4263,7 +4388,7 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             result, added = rematch_lyrics(
                 musicxml, geometry, os.path.join(job_dir, "partials"),
                 os.environ.get("OMR_VISION_BIN"), normalize_scan_hints(row.get("hints_json")),
-                payload.get("sourceBars"),
+                payload.get("sourceBars"), payload.get("sourceParts"),
             )
         except (ET.ParseError, ValueError) as error:
             self._send_error(422, "LYRIC_MATCH_FAILED", str(error))
