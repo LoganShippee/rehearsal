@@ -2598,6 +2598,79 @@ async function main() {
     assertEq(patLine, 'Pat,,,40,EX,40', 'The CSV shows EX and leaves it out of the average');
   }
 
+  // --- Recipients (recipients.js): work for chosen parts or students stays with them; late recordings are marked
+  {
+    const rc = await import('../tools/hw-worker/src/recipients.js');
+    const am = await import('../tools/hw-worker/src/assignments.js');
+    const subsMod = await import('../tools/hw-worker/src/submissions.js');
+    const cfgOf = c => am.sanitizeAssignmentConfig('sight', 'practice', c);
+    assertEq(cfgOf({ targetGroup: 'parts', targetParts: [' Trumpet ', 'trumpet', 'Horn', 5], targetStudents: ['x'] }).config.targetParts, ['trumpet', 'Horn'], 'Parts are tidied and repeats dropped');
+    assertEq(cfgOf({ targetGroup: 'parts', targetParts: ['Horn'], targetStudents: ['x'] }).config.targetStudents, undefined, 'A leftover student list is dropped');
+    assertEq([cfgOf({ targetGroup: 'parts' }).ok, cfgOf({ targetGroup: 'students', targetStudents: [] }).ok, cfgOf({ targetGroup: 'percussion' }).ok, cfgOf({}).ok],
+      [false, false, true, true], 'An empty list is refused; the older choices still save');
+    const kid = (student_id, part, is_test = 0) => ({ student_id, part, is_test, class_id: 'c1' });
+    const parts = { targetGroup: 'parts', targetParts: ['Trumpet'] }, kids = { targetGroup: 'students', targetStudents: ['s1'] };
+    assertEq([rc.isRecipient(parts, kid('s1', 'TRUMPET ')), rc.isRecipient(parts, kid('s1', 'Flute')), rc.isRecipient(parts, kid('s1', '')), rc.isRecipient(parts, kid('t', '', 1))],
+      [true, false, false, true], 'Parts match by name; the Test Student sees everything');
+    assertEq([rc.isRecipient(kids, kid('s1', '')), rc.isRecipient(kids, kid('s2', '')), rc.isRecipient({ targetGroup: 'percussion' }, kid('s2', 'Flute')), rc.isRecipient({}, kid('s2', ''))],
+      [true, false, true, true], 'Chosen students only; older choices are left to the student page');
+
+    const rows = [
+      { id: 'a_all', title: 'All', type: 'sight', mode: 'practice', class_id: 'c1', published: 1, config_json: '{}', due_at: 100, created_at: 1 },
+      { id: 'a_kids', title: 'Kids', type: 'sight', mode: 'practice', class_id: 'c1', published: 1, config_json: JSON.stringify(kids), due_at: 100, created_at: 2 },
+      { id: 'a_kept', title: 'Kept', type: 'sight', mode: 'practice', class_id: 'c1', published: 1, config_json: JSON.stringify(kids), due_at: null, created_at: 3 },
+    ];
+    const takes = [
+      { id: 'k1', assignment_id: 'a_kept', student_id: 's2', attempt_num: 1, overall_pct: 50, submitted_at: 50, teacher_comment: '' },
+      { id: 'k2', assignment_id: 'a_all', student_id: 's2', attempt_num: 1, overall_pct: 60, submitted_at: 101, teacher_comment: 'Nice' },
+      { id: 'k3', assignment_id: 'a_all', student_id: 's1', attempt_num: 1, overall_pct: 60, submitted_at: 99, teacher_comment: '' },
+      { id: 'k4', assignment_id: 'a_all', student_id: 's1', attempt_num: 2, overall_pct: 90, submitted_at: 150, teacher_comment: '' },
+    ];
+    const env = { __now: () => 5000, DB: { prepare(sql) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      let p = [];
+      const st = {
+        bind(...a) { p = a; return st; },
+        async first() {
+          if (q.startsWith('SELECT * FROM classes')) return { id: 'c1', name: 'Band', join_code: 'X' };
+          if (q.includes('FROM assignments')) return rows.find(r => r.id === p[0]) || null;
+          if (q.startsWith('SELECT 1 AS n FROM submissions')) return takes.some(t => t.assignment_id === p[0] && t.student_id === p[1]) ? { n: 1 } : null;
+          return null;
+        },
+        async all() {
+          if (q.startsWith('SELECT id FROM students')) return { results: [{ id: 's1' }, { id: 's2' }] };
+          if (q.includes('FROM students')) return { results: [{ id: 's1', display_name: 'Ann', part: 'Trumpet' }, { id: 's2', display_name: 'Ben', part: 'Flute' }] };
+          if (q.includes('FROM assignments')) return { results: rows };
+          if (q.includes('FROM submissions')) return { results: q.includes('student_id = ?') ? takes.filter(t => p.includes(t.student_id)) : takes };
+          return { results: [] };
+        },
+      };
+      return st;
+    } } };
+    const list = async s => JSON.parse(await (await am.handleStudentListAssignments(new Request('https://hw.example.com/x'), env, { student: s })).text()).assignments;
+    const get = async (s, id) => (await am.handleStudentGetAssignment(new Request('https://hw.example.com/x'), env, { student: s }, id)).status;
+    const forAnn = await list(kid('s1', 'Trumpet')), forBen = await list(kid('s2', 'Flute'));
+    assertEq(forAnn.map(a => a.id), ['a_all', 'a_kids', 'a_kept'], 'A chosen student sees their work');
+    assertEq(forBen.map(a => a.id), ['a_all', 'a_kept'], 'Others do not, except work they already did');
+    assert(!JSON.stringify([forAnn, forBen]).includes('targetStudents'), 'Students never receive the list of who was chosen');
+    assertEq([await get(kid('s1', ''), 'a_kids'), await get(kid('s2', ''), 'a_kids'), await get(kid('s2', ''), 'a_kept')], [200, 404, 200], 'Opening it directly follows the same rule');
+    assertEq((await subsMod.handleStartAttempt(new Request('https://hw.example.com/x', { method: 'POST', body: '{}' }), env, { student: kid('s2', '') }, 'a_kids')).status, 404, 'Nor can they start a try');
+    assertEq((await rc.keepClassStudents(env, { targetGroup: 'students', targetStudents: ['s1', 'other'] }, 'c1')).config.targetStudents, ['s1'], 'Students from another class are dropped');
+    assert(!!(await rc.keepClassStudents(env, { targetGroup: 'students', targetStudents: ['other'] }, 'c1')).error, 'A list with nobody in the class is refused');
+
+    // An app from before this feature saves "everyone": the private list stays unless a newer app changes it.
+    assertEq(rc.keepOldAppRecipients({ targetGroup: 'all', bpm: 90 }, kids, false), { targetGroup: 'students', bpm: 90, targetParts: undefined, targetStudents: ['s1'] }, 'An older app cannot open private work to the class');
+    assertEq(rc.keepOldAppRecipients({ targetGroup: 'all' }, kids, true).targetGroup, 'all', 'A newer app can');
+    assertEq(rc.keepOldAppRecipients({ targetGroup: 'winds' }, { targetGroup: 'all' }, false).targetGroup, 'winds', 'Ordinary edits from older apps are untouched');
+
+    const auth = { teacher: { id: 't1', plan_status: 'active', plan_ends_at: 10 ** 13 } };
+    const g = JSON.parse(await (await subsMod.handleGetGradebook(new Request('https://hw.example.com/x'), env, auth, 'c1')).text());
+    const late = id => g.students.find(s => s.id === id).cells.a_all.late;
+    assertEq([late('s1'), late('s2')], [false, true], 'Late goes by the first try');
+    const csv = await (await subsMod.handleExportGradebookCsv(new Request('https://hw.example.com/x?assignmentId=a_all'), env, auth, 'c1')).text();
+    assert(csv.includes('Late. Nice'), 'The one-assignment CSV says Late beside the comment');
+  }
+
   // ---------- Unsubmit & Reassign (worksheets + regular assignments)
   {
     const wsMod = await import('../tools/hw-worker/src/worksheets.js');

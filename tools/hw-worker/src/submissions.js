@@ -11,6 +11,8 @@ import {
 import { requireTeacherOrStudent } from './auth.js';
 import { assertClassTeacherWritable, assertTeacherWritable } from './billing.js';
 import { worksheetGradebook } from './worksheets.js';
+import { isRecipient, publicConfig } from './recipients.js';
+import { isLate } from './worksheets-rules.js';
 import { averageOf, classMarks, csvScore, markCell } from './marks.js';
 import { PRACTICE_JSON_SQL, practiceGoalOf } from './assignments.js';
 
@@ -278,7 +280,7 @@ export function validateAndRecomputeSubmission({
 // ---------- POST /api/student/assignments/:id/start
 export async function handleStartAttempt(request, env, auth, assignmentId) {
   const student = auth.student;
-  const { assignment, error: asgnErr } = await requirePublishedAssignment(request, env, assignmentId, student.class_id);
+  const { assignment, error: asgnErr } = await requirePublishedAssignment(request, env, assignmentId, student);
   if (asgnErr) return asgnErr;
 
   const writable = await assertClassTeacherWritable(student.class_id, request, env);
@@ -306,7 +308,7 @@ export async function handleStartAttempt(request, env, auth, assignmentId) {
         ok: true,
         reused: true,
         attemptStart: formatAttemptStart(active, { includeMeta: true }),
-        config,
+        config: publicConfig(config),
       }, 200, request, env);
     }
   }
@@ -356,14 +358,14 @@ export async function handleStartAttempt(request, env, auth, assignmentId) {
     ok: true,
     reused: false,
     attemptStart: formatAttemptStart(created, { includeMeta: true }),
-    config,
+    config: publicConfig(config),
   }, 200, request, env);
 }
 
 // ---------- POST /api/student/assignments/:id/submissions
 export async function handleSubmitAttempt(request, env, auth, assignmentId) {
   const student = auth.student;
-  const { assignment, error: asgnErr } = await requirePublishedAssignment(request, env, assignmentId, student.class_id);
+  const { assignment, error: asgnErr } = await requirePublishedAssignment(request, env, assignmentId, student);
   if (asgnErr) return asgnErr;
 
   const writable = await assertClassTeacherWritable(student.class_id, request, env);
@@ -730,6 +732,9 @@ export async function handleGetGradebook(request, env, auth, classId) {
         teacherOverridePct: chosen.teacher_override_pct,
         overridden: chosen.teacher_override_pct !== null && chosen.teacher_override_pct !== undefined,
         attempts: list.length,
+        // Late goes by the first try, as for worksheets: turned in on time and improved later isn't late.
+        // Practice goals keep only their latest save, so they can't tell.
+        late: !pg && isLate(a, list[0].submitted_at),
         hasFlags,
         flagCount: chosenFlags.length,
         submissionId: chosen.id,
@@ -986,7 +991,7 @@ export async function handleLogPracticeGoalProgress(request, env, auth, assignme
   const writable = await assertClassTeacherWritable(student.class_id, request, env);
   if (writable.error) return writable.error;
 
-  const { assignment, error: aErr } = await requirePublishedAssignment(request, env, assignmentId, student.class_id);
+  const { assignment, error: aErr } = await requirePublishedAssignment(request, env, assignmentId, student);
   if (aErr) return aErr;
 
   const cfg = safeJsonParse(assignment.config_json, {});
@@ -1100,7 +1105,7 @@ export async function handleUnsubmitSubmission(request, env, auth, submissionId)
   const sub = await env.DB.prepare(
     `SELECT s.id, s.assignment_id, s.student_id, s.class_id, s.audio_r2_key,
             s.teacher_override_pct, s.teacher_comment,
-            a.mode, a.published, a.archived_at
+            a.mode, a.published, a.archived_at, a.config_json
      FROM submissions s
      JOIN assignments a ON a.id = s.assignment_id
      WHERE s.id = ? AND s.student_id = ? AND s.class_id = ?`
@@ -1112,6 +1117,10 @@ export async function handleUnsubmitSubmission(request, env, auth, submissionId)
   }
   if (!sub.published || sub.archived_at) {
     return errResponse('This assignment is closed and cannot be unsubmitted.', 409, 'ASSIGNMENT_CLOSED', request, env);
+  }
+  // Taken off the list since: this take is all that keeps the assignment open for them, so it stays.
+  if (!isRecipient(safeJsonParse(sub.config_json, {}), student)) {
+    return errResponse('Your teacher is no longer assigning this to you, so your take stays turned in.', 409, 'NOT_ASSIGNED', request, env);
   }
   if (sub.teacher_override_pct != null || (sub.teacher_comment && String(sub.teacher_comment).trim() !== '')) {
     return errResponse('Your teacher has already graded or commented on this take.', 409, 'ALREADY_GRADED', request, env);
@@ -1143,13 +1152,13 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
   const wsg = await worksheetGradebook(env, classId, filterAssignmentId || null);
   if (filterAssignmentId) {
     const one = await env.DB.prepare(
-      'SELECT id, title, type, grade_policy FROM assignments WHERE id = ? AND class_id = ? AND archived_at IS NULL'
+      'SELECT id, title, type, config_json, grade_policy, due_at, created_at FROM assignments WHERE id = ? AND class_id = ? AND archived_at IS NULL'
     ).bind(filterAssignmentId, classId).first();
     if (!one && !wsg.columns.length) return errResponse('Assignment not found', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
     assignments = one ? [one] : [];
   } else {
     const aRes = await env.DB.prepare(
-      `SELECT id, title, type, grade_policy, due_at, created_at
+      `SELECT id, title, type, config_json, grade_policy, due_at, created_at
        FROM assignments
        WHERE class_id = ? AND archived_at IS NULL
        ORDER BY COALESCE(due_at, created_at) ASC, created_at ASC`
@@ -1189,18 +1198,21 @@ export async function handleExportGradebookCsv(request, env, auth, classId) {
     result(st) {
       const list = byPair.get(`${st.id}:${a.id}`) || [];
       const chosen = pickGradedSubmission(list, a.grade_policy);
-      return { score: chosen ? effectiveSubmissionScore(chosen) : null, attempts: list.length, comment: chosen?.teacher_comment || '' };
+      const late = list.length > 0 && isLate(a, list[0].submitted_at) && !safeJsonParse(a.config_json, {})?.practiceGoal;
+      return { score: chosen ? effectiveSubmissionScore(chosen) : null, attempts: list.length, late, comment: chosen?.teacher_comment || '' };
     },
   })).concat(wsg.columns.map(w => ({
     id: w.id, title: w.title, sortAt: w.sortAt,
-    result(st) { const c = wsg.cell(st.id, w.id); return { score: c ? c.score : null, attempts: c ? c.attempts : 0, comment: c?.late ? 'Late' : '' }; },
+    result(st) { const c = wsg.cell(st.id, w.id); return { score: c ? c.score : null, attempts: c ? c.attempts : 0, late: !!c?.late, comment: '' }; },
   }))).sort((x, y) => x.sortAt - y.sortAt);
 
   // The teacher's marks: EX and AB in the score cell, a typed-in score in place of the turned-in one.
   const marks = await classMarks(env, classId);
   const marked = (a, st) => {
     const r = a.result(st), m = marks.get(`${st.id}:${a.id}`);
-    return { ...r, text: csvScore(r.score, m), cell: markCell({ score: r.score }, m) };
+    // As in the grid, a mark (excused, absent make-up, typed-in score) says more than "Late" does.
+    const comment = [r.late && !m ? 'Late' : '', r.comment].filter(Boolean).join('. ');
+    return { ...r, comment, text: csvScore(r.score, m), cell: markCell({ score: r.score }, m) };
   };
 
   const lines = [];

@@ -1,5 +1,7 @@
 // Shared response, validation, ID, CORS, and CSV helpers (zero external deps).
 
+import { mayOpen } from './recipients.js';
+
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_SCORE_BYTES = 10 * 1024 * 1024; // 10 MB (.mxl / .musicxml)
 export const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB student recording
@@ -220,12 +222,13 @@ export async function requireOwnedAssignment(request, env, assignmentId, teacher
   return { assignment };
 }
 
-export async function requirePublishedAssignment(request, env, assignmentId, classId) {
+// `student` is the signed-in student: an assignment given only to others answers "not found", like one that isn't there.
+export async function requirePublishedAssignment(request, env, assignmentId, student) {
   const assignment = await env.DB.prepare(
     `SELECT * FROM assignments
      WHERE id = ? AND class_id = ? AND published = 1 AND archived_at IS NULL`
-  ).bind(assignmentId, classId).first();
-  if (!assignment) {
+  ).bind(assignmentId, student.class_id).first();
+  if (!assignment || !await mayOpen(env, assignment, student)) {
     return { error: errResponse('Assignment not found.', 404, 'ASSIGNMENT_NOT_FOUND', request, env) };
   }
   return { assignment };

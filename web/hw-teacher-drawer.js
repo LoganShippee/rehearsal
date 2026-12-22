@@ -155,7 +155,9 @@
       curriculumTrack: 'scales',
       rudimentTier: 1,
       curriculumUnit: null,
-      targetGroup: 'all',
+      targetGroup: 'all',         // who it's for; the lists go with 'parts' and 'students' (hw-recipients.js)
+      targetParts: [],
+      targetStudents: [],
       classAssignments: [],
       classAssignmentsFor: '',
       editId: null,
@@ -392,12 +394,14 @@
         a.listClasses(false).catch(() => null),
       ]);
       if (!D) return;
+      D.canChoose = !!(meRes?.capabilities?.recipients || a.isDemoMode?.());   // older servers can't keep work to a few students
       const planObj = meRes?.ok ? (meRes.teacher?.plan || meRes.plan || null) : null;
       if (planObj) D.plan = planObj;
       if (clsRes?.ok && Array.isArray(clsRes.classes)) {
         D.classes = clsRes.classes.filter(c => !c.archivedAt);
         D.classesLoaded = true;
-        if (!D.classId || !D.classes.some(c => c.id === D.classId)) {
+        // An edit keeps the assignment's own class, even an archived one.
+        if (!D.editId && (!D.classId || !D.classes.some(c => c.id === D.classId))) {
           const activeLocal = typeof selClass === 'function' ? selClass() : null;
           const localName = String(activeLocal?.name || '').trim().toLowerCase();
           const localMatch = localName ? D.classes.find(c => {
@@ -922,6 +926,7 @@
       return;
     }
 
+    if (act === 'to-retry') { window.HWT_TO.retry(D); render(); return; }
     if (act === 'toggle-optional-fields') {
       D.optionalFieldsOpen = !D.optionalFieldsOpen;
       render();
@@ -1146,7 +1151,7 @@
     D.curriculumPreviewPart = '';
     D.percLessonId = id;
     D.rhythmInput = 'mic';
-    D.targetGroup = 'percussion';
+    keepOrSetGroup('percussion');
     const base = getSrDefaults();
     D.srState = { ...base, mode: 'rhythm', show: false, solRhythm: false, rhythm: { ...base.rhythm, ...L.rhythm }, ex: {} };
     regenSightExcerpt(D.srState);
@@ -1177,7 +1182,7 @@
     D.selectedPresetId = '';
     D.percLessonId = '';
     D.rhythmInput = 'tap';
-    D.targetGroup = def.targetGroup || 'all';
+    keepOrSetGroup(def.targetGroup || 'all');
     D.curriculumUnit = clone(def.curriculumUnit);
     D.curriculumPreviewPart = def.curriculumUnit.kind === 'choir' ? 'soprano' : 'flute';
     D.srState = {
@@ -1205,8 +1210,14 @@
     render();
   }
 
+  // A ready-made lesson sets who it suits, unless the teacher already chose parts or students.
+  function keepOrSetGroup(group) {
+    if (!['parts', 'students'].includes(D.targetGroup)) D.targetGroup = group;
+  }
+
   function handleChange(key, el) {
     if (!D) return;
+    if (window.HWT_TO.change(D, key, el)) return;
     if (key === 'auth-ephemeral') {
       D.auth.ephemeral = !!el.checked;
       return;
@@ -1217,6 +1228,7 @@
         : el.checked ? [...new Set([...(D.classIds || []), el.value])] : (D.classIds || []).filter(id => id !== el.value);
       D.classIds = D.classes.map(c => c.id).filter(id => ids.includes(id));   // keep the list order
       D.classId = D.classIds[0] || '';
+      D.targetStudents = [];   // they belong to the class that was checked before
       render();
       return;
     }
@@ -1235,7 +1247,7 @@
       return;
     }
     if (key === 'target-group') {
-      D.targetGroup = ['all', 'winds', 'percussion'].includes(el.value) ? el.value : 'all';
+      D.targetGroup = el.value || 'all';
       if (D.targetGroup === 'winds' && D.curriculumPreviewPart === 'percussion') {
         D.curriculumPreviewPart = 'flute';
       }
@@ -1434,6 +1446,7 @@
 
   function handleInput(key, el) {
     if (!D) return;
+    if (key === 'to-search') { window.HWT_TO.search(el); return; }
     if (key === 'auth-email') { D.auth.email = el.value; return; }
     if (key === 'auth-name') { D.auth.name = el.value; return; }
     if (key === 'auth-code') { D.auth.code = el.value; return; }
@@ -1548,7 +1561,7 @@
         countingSystem: D.countingSystem || 'numbers',
         gradePlayhead,
         rhythmInput,
-        targetGroup: D.targetGroup || 'all',
+        ...window.HWT_TO.toConfig(D),
         strictness: {
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
@@ -1602,7 +1615,7 @@
         gradeMode,
         gradePlayhead,
         countingSystem: D.countingSystem || 'numbers',
-        targetGroup: D.targetGroup || 'all',
+        ...window.HWT_TO.toConfig(D),
         strictness: {
           rhythm: Math.round(D.strictness.rhythm),
           pitch: Math.round(D.strictness.pitch),
@@ -1623,7 +1636,7 @@
           trackId: track ? track.id : null,
           trackKind: track ? (track.kind === 'audio' ? 'audio' : 'score') : null,
         },
-        targetGroup: D.targetGroup || 'all',
+        ...window.HWT_TO.toConfig(D),
       };
       return { title, instructions, type: 'audio', mode: 'practice', dueAt, maxAttempts: null, gradePolicy: 'best', published, config };
     }
@@ -1634,7 +1647,7 @@
       prompt,
       countIn: !!D.audioCountIn,
       bpm: Math.max(30, Math.min(240, Math.round(Number(D.audioBpm) || 84))),
-      targetGroup: D.targetGroup || 'all',
+      ...window.HWT_TO.toConfig(D),
       strictness: { rhythm: 25, pitch: 25 },
     };
     return { title, instructions, type: 'audio', mode: 'practice', dueAt, maxAttempts, gradePolicy, published, config };
@@ -1707,6 +1720,13 @@
       render();
       return;
     }
+    const toProblem = window.HWT_TO.problem(D);
+    if (toProblem) {
+      D.error = toProblem;
+      D.optionalFieldsOpen = true;
+      render();
+      return;
+    }
     const maxRaw = String(D.maxAttemptsStr || '').trim();
     if (maxRaw !== '') {
       const m = Number(maxRaw);
@@ -1749,6 +1769,7 @@
         instructions: payload.instructions,
         mode: payload.mode,
         config: payload.config,
+        knowsRecipients: true,   // so the server trusts a change of who it's for (recipients.js)
         dueAt: payload.dueAt,
         maxAttempts: payload.maxAttempts,
         gradePolicy: payload.gradePolicy,
@@ -2639,7 +2660,7 @@
         </label>
         <div style="grid-column:1 / -1">
           <button type="button" class="btn small" data-hwt="toggle-optional-fields" aria-expanded="${D.optionalFieldsOpen}">${D.optionalFieldsOpen ? 'Hide settings' : 'More settings'}</button>
-          <span class="small muted">${D.targetGroup === 'winds' ? 'Winds &amp; Brass only' : D.targetGroup === 'percussion' ? 'Percussion only' : 'Everyone'}${!D.goalMode && D.maxAttemptsStr ? ` · ${esc(D.maxAttemptsStr)} ${Number(D.maxAttemptsStr) === 1 ? 'try' : 'tries'}` : ''}${D.instructions ? ' · Instructions added' : ''}</span>
+          <span class="small muted"><span id="hwt-to-sum">${esc(window.HWT_TO.summary(D))}</span>${!D.goalMode && D.maxAttemptsStr ? ` · ${esc(D.maxAttemptsStr)} ${Number(D.maxAttemptsStr) === 1 ? 'try' : 'tries'}` : ''}${D.instructions ? ' · Instructions added' : ''}</span>
         </div>
         ${D.optionalFieldsOpen ? `
         <label class="fld" style="grid-column:1 / -1">
@@ -2658,14 +2679,7 @@
             <option value="last" ${D.gradePolicy === 'last' ? 'selected' : ''}>Last try</option>
           </select>
         </label>`}
-        <label class="fld">
-          <span>Assign to</span>
-          <select data-hwt-change="target-group">
-            <option value="all" ${(D.targetGroup || 'all') === 'all' ? 'selected' : ''}>Everyone (whole class)</option>
-            <option value="winds" ${D.targetGroup === 'winds' ? 'selected' : ''}>Winds &amp; Brass only (hide from Percussion)</option>
-            <option value="percussion" ${D.targetGroup === 'percussion' ? 'selected' : ''}>Percussion only (hide from Winds &amp; Brass)</option>
-          </select>
-        </label>
+        ${window.HWT_TO.pickerHTML(D, esc, api(), () => { if (D) render(); })}
         ` : ''}
       </div>
     `;
@@ -2868,7 +2882,7 @@
     D.published = assignment.published !== false;
 
     const cfg = assignment.config || {};
-    D.targetGroup = ['all', 'winds', 'percussion'].includes(cfg.targetGroup) ? cfg.targetGroup : 'all';
+    window.HWT_TO.fromConfig(D, cfg);
     D.countingSystem = cfg.countingSystem || D.countingSystem;
     if (cfg.strictness) {
       D.strictness = {

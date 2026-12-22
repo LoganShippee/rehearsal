@@ -20,6 +20,7 @@ import {
   safeJsonParse,
 } from './util.js';
 import { assertTeacherWritable } from './billing.js';
+import { cleanRecipients, isRecipient, keepClassStudents, keepOldAppRecipients, publicConfig } from './recipients.js';
 import { studentMarks } from './marks.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { PREVIEW_TOKEN_TTL_MS, signPreviewToken, verifyPreviewToken } from './crypto.js';
@@ -185,6 +186,9 @@ export function sanitizeAssignmentConfig(type, mode, rawConfig) {
     cfg.studySeconds = Number.isFinite(sVal) ? clamp(Math.round(sVal), 15, 60) : 30;
   }
 
+  const recipientsError = cleanRecipients(cfg);
+  if (recipientsError) return { ok: false, error: recipientsError };
+
   const configJson = JSON.stringify(cfg);
   if (utf8ByteLength(configJson) > MAX_CONFIG_BYTES) {
     return { ok: false, error: 'Assignment config exceeds the 128 KB size limit.' };
@@ -295,6 +299,8 @@ export async function handleCreateAssignment(request, env, auth, classId) {
   if (!cfgOut.ok) {
     return errResponse(cfgOut.error, 400, 'INVALID_CONFIG', request, env);
   }
+  const to = await keepClassStudents(env, cfgOut.config, classId);
+  if (to.error) return errResponse(to.error, 400, 'INVALID_RECIPIENTS', request, env);
 
   let dueAt = null;
   if (d.dueAt !== undefined && d.dueAt !== null && d.dueAt !== '') {
@@ -331,7 +337,7 @@ export async function handleCreateAssignment(request, env, auth, classId) {
        due_at, max_attempts, grade_policy, published, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
-    id, classId, auth.teacher.id, title, instructions, type, mode, cfgOut.configJson,
+    id, classId, auth.teacher.id, title, instructions, type, mode, JSON.stringify(to.config),
     dueAt, maxAttempts, gradePolicy, published, now, now
   ).run();
 
@@ -390,11 +396,15 @@ export async function handleUpdateAssignment(request, env, auth, assignmentId) {
   }
 
   if (d.config !== undefined || nextMode !== existing.mode) {
-    const rawCfg = d.config !== undefined ? d.config : safeJsonParse(existing.config_json, {});
+    const savedCfg = safeJsonParse(existing.config_json, {});
+    const rawCfg = d.config !== undefined ? keepOldAppRecipients(d.config, savedCfg, d.knowsRecipients === true) : savedCfg;
     const cfgOut = sanitizeAssignmentConfig(existing.type, nextMode, rawCfg);
     if (!cfgOut.ok) return errResponse(cfgOut.error, 400, 'INVALID_CONFIG', request, env);
+    // Only a new list is checked, so changing the mode still works after a chosen student has left.
+    const to = d.config !== undefined ? await keepClassStudents(env, cfgOut.config, existing.class_id) : cfgOut;
+    if (to.error) return errResponse(to.error, 400, 'INVALID_RECIPIENTS', request, env);
     updates.push('config_json = ?');
-    binds.push(cfgOut.configJson);
+    binds.push(JSON.stringify(to.config));
   }
 
   if (d.dueAt !== undefined) {
@@ -681,7 +691,7 @@ export async function handleDownloadAssignmentScore(request, env, assignmentId) 
 
   const lookup = actor.role === 'teacher'
     ? await requireOwnedAssignment(request, env, assignmentId, actor.teacher.id)
-    : await requirePublishedAssignment(request, env, assignmentId, actor.student.class_id);
+    : await requirePublishedAssignment(request, env, assignmentId, actor.student);
   if (lookup.error) return lookup.error;
 
   return streamAssignmentScoreResponse(request, env, lookup.assignment, 'private, max-age=300');
@@ -732,7 +742,7 @@ export async function handleGetPreviewAssignment(request, env) {
     return errResponse('This assignment is no longer available.', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
   }
 
-  const config = safeJsonParse(row.config_json, {});
+  const config = publicConfig(safeJsonParse(row.config_json, {}));
   const res = jsonResponse({
     ok: true,
     preview: true,
@@ -802,7 +812,7 @@ export function buildStudentAssignmentSummary(row, rawSubs = [], unconsumedStart
   const latestSubmission = cleanSubs[0] || null;
   const bestSubmission = pickBestSubmission(cleanSubs);
 
-  const parsedConfig = safeJsonParse(row.config_json, {});
+  const parsedConfig = publicConfig(safeJsonParse(row.config_json, {}));
   // Keep excerpt locked until an attempt is actively open or at least one submission exists
   const excerptLocked = row.mode === 'true_sight_read' && !activeStart && cleanSubs.length === 0;
   const outConfig = excerptLocked ? stripTrueSightReadExcerpt(parsedConfig) : parsedConfig;
@@ -870,7 +880,10 @@ export async function handleStudentListAssignments(request, env, auth) {
 
   // The teacher's Excused / Absent / typed-in score, so the list can say "nothing to do" or "make-up".
   const marks = await studentMarks(env, studentId, classId);
-  const assignments = rows.map(row => ({
+  // Work given only to other students or parts is left out, unless this student already has something in it.
+  const mine = rows.filter(row => subsByAsgn.has(row.id) || startsByAsgn.has(row.id) || marks.has(row.id)
+    || isRecipient(safeJsonParse(row.config_json, {}), auth.student));
+  const assignments = mine.map(row => ({
     ...buildStudentAssignmentSummary(row, subsByAsgn.get(row.id) || [], startsByAsgn.get(row.id) || [], now),
     mark: null, markScorePct: null, ...marks.get(row.id),
   }));
@@ -880,14 +893,10 @@ export async function handleStudentListAssignments(request, env, auth) {
 
 export async function handleStudentGetAssignment(request, env, auth, assignmentId) {
   const now = nowMs(env);
-  const classId = auth.student.class_id;
   const studentId = auth.student.student_id;
 
-  const row = await env.DB.prepare(
-    `SELECT * FROM assignments
-     WHERE id = ? AND class_id = ? AND published = 1 AND archived_at IS NULL`
-  ).bind(assignmentId, classId).first();
-  if (!row) return errResponse('Assignment not found.', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
+  const { assignment: row, error } = await requirePublishedAssignment(request, env, assignmentId, auth.student);
+  if (error) return error;
 
   const subsRes = await env.DB.prepare(
     `SELECT id, assignment_id, attempt_num, attempt_start_id, overall_pct, rhythm_pct, pitch_pct,

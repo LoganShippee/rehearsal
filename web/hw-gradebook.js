@@ -26,7 +26,8 @@
     flagged: 'Has a heads-up',
     missing: 'Not turned in',
   };
-  const GROUP_LABELS = { winds: 'Winds & Brass only', percussion: 'Percussion only' };
+  const isAssigned = (st, asgn, list) => window.HWT_TO.isAssigned(st, asgn, list);   // is this student meant to do it?
+  const audience = (asgn, list) => window.HWT_TO.label(window.HWT_TO.configOf(asgn, list));
 
   function sameDay(a, b) {
     const x = new Date(a);
@@ -46,26 +47,6 @@
 
   function turnedIn(cell) {
     return !!(cell && cell.status !== 'missing' && cell.attempts);
-  }
-
-  // Who an assignment is for: 'winds', 'percussion' or 'all'. The gradebook's own columns don't carry it,
-  // so it is looked up in the class's assignment list.
-  function groupOf(asgn, list) {
-    const a = asgn?.config ? asgn : (list || []).find(x => x.id === asgn?.id);
-    return a?.config?.targetGroup || 'all';
-  }
-
-  // Is this student meant to do it? Same rule as the student page (hwAssignmentVisibleForStudent in hw-student.js):
-  // no part set means they see everything. Work they turned in, or a mark the teacher gave, counts either way.
-  function isAssigned(st, asgn, list) {
-    const group = groupOf(asgn, list);
-    const cell = st.cells?.[asgn.id];
-    const part = String(st.part || '').trim();
-    if (!['percussion', 'winds'].includes(group) || !part || cell?.attempts || cell?.mark) return true;
-    const perc = typeof CURRICULUM !== 'undefined'
-      ? CURRICULUM.matchBandPart(part).kind === 'perc'
-      : /perc|snare|drum|battery|timpani|pad/i.test(part);
-    return perc === (group === 'percussion');
   }
 
   // Not turned in, and the due day is over. Callers check isAssigned first. Used by the "missing" count and the hw-teacher.js filter.
@@ -113,7 +94,7 @@
     if (m) return m;
     const d = describeStatus(cell, asgn, ctx);
     if (cell?.mark === 'absent') {
-      d.sub = d.sub || 'make-up';
+      d.sub = d.sub && d.sub !== 'late' ? d.sub : 'make-up';   // made up after the due date is expected, not late
       d.title = `Make-up after an absence. ${d.title}`;
     }
     return d;
@@ -170,7 +151,7 @@
     const { escHtml } = ctx;
     const cell = st.cells?.[asgn.id];
     if (!isAssigned(st, asgn, ctx.S_STATE.assignments)) {
-      const who = GROUP_LABELS[groupOf(asgn, ctx.S_STATE.assignments)];
+      const who = audience(asgn, ctx.S_STATE.assignments);
       return `<td class="hwt-gb-cell" data-gb-stu="${escHtml(st.id)}" data-gb-asgn="${escHtml(asgn.id)}"><span class="hwgb-chip hwgb-na" title="Not assigned to this student: ${escHtml(who)}"><span class="hwgb-sub">n/a</span></span></td>`;
     }
     const d = describeCell(cell, asgn, ctx);
@@ -195,6 +176,13 @@
       ? `data-hwt="ws-student" data-id="${escHtml(asgn.id)}"`
       : `data-hwt="open-sub" data-asgn="${escHtml(asgn.id)}"`;
     return `${open} data-stu="${escHtml(st.id)}"`;
+  }
+
+  // What "Copy for gradebook" puts in a cell: the same EX, AB and scores the CSV file has.
+  function copyText(cell) {
+    if (cell?.mark === 'excused') return 'EX';
+    if (cell?.score != null && (turnedIn(cell) || cell.mark === 'score')) return Math.round(Number(cell.score));
+    return cell?.mark === 'absent' ? 'AB' : '';
   }
 
   // Per assignment, over everyone it was assigned to (not just the rows a search shows): how many turned it in and their average.
@@ -338,10 +326,11 @@
     // Every assignment column is the same width (the <col>s below); long titles wrap to two lines.
     const head = asgns.map((a, i) => {
       const s = sums[i];
+      const who = audience(a, S_STATE.assignments);
       const type = typeLabel(a.type, a);
       const sub = [a.dueAt ? `Due ${shortDate(a.dueAt, now)}` : '', type.split(' ').find(w => SHORT_TYPES.includes(w)) || type].filter(Boolean).join(' · ');
       const sum = `${s.inCount}/${s.total} in${s.avg != null ? ` · ${s.avg}%` : ''}`;
-      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}${GROUP_LABELS[groupOf(a, S_STATE.assignments)] ? `, ${GROUP_LABELS[groupOf(a, S_STATE.assignments)]}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
+      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}${who ? `, ${who}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
       return `
         <th title="${escHtml(tip)}">
           <div class="hwgb-th-title">${escHtml(a.title)}</div>
@@ -585,5 +574,5 @@
     }
   }
 
-  window.HWT_GB = { pageHTML, tableHTML, act, isAssigned, isPastDueMissing, describeCell };
+  window.HWT_GB = { pageHTML, tableHTML, act, copyText, isPastDueMissing, describeCell };
 })();

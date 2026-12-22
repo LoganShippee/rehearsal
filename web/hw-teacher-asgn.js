@@ -37,15 +37,13 @@
   const progHTML = (turned, roster, pct, avg) =>
     `<span class="hwt-arow-prog"><span class="hwt-prog-bar"><i style="width:${pct}%"></i></span><span class="small"><b>${turned}${roster ? `/${roster}` : ''}</b>${avg != null ? ` · avg ${num(avg)}%` : ''}</span></span>`;
 
-  const audBadge = a => {
-    const tg = a?.config?.targetGroup;
-    if (tg === 'winds') return ' <span class="hwt-pill info">Winds &amp; Brass</span>';
-    if (tg === 'percussion') return ' <span class="hwt-pill warn">Percussion only</span>';
-    return '';
+  const audBadge = (a, esc) => {
+    const who = window.HWT_TO.label(a?.config);
+    return who ? ` <span class="hwt-pill ${a.config.targetGroup === 'percussion' ? 'warn' : 'info'}">${esc(who)}</span>` : '';
   };
 
   function assignedStudents(a, c) {
-    return c.students.filter(st => !st.isTest && window.HWT_GB.isAssigned(st, a));
+    return c.students.filter(st => !st.isTest && window.HWT_TO.isAssigned(st, a));
   }
 
   function rowHTML(a, c) {
@@ -62,7 +60,7 @@
     const due = a.dueAt ? `Due ${c.formatDateTimeShort(a.dueAt)}` : 'No due date';
     return `<button type="button" class="hwt-arow ${a.id === c.selId ? 'on' : ''}" data-hwt="asgn-select" data-id="${e(a.id)}">
       <span class="hwt-arow-main">
-        <span class="hwt-arow-title">${e(a.title)}${audBadge(a)}${!a.published ? ' <span class="hwt-pill muted">Draft</span>' : ''}${a.archivedAt ? ' <span class="hwt-pill muted">Archived</span>' : ''}</span>
+        <span class="hwt-arow-title">${e(a.title)}${audBadge(a, e)}${!a.published ? ' <span class="hwt-pill muted">Draft</span>' : ''}${a.archivedAt ? ' <span class="hwt-pill muted">Archived</span>' : ''}</span>
         <span class="small muted">${e(c.typeLabel(a.type, a))} · ${e(due)}</span>
         ${progHTML(turned, roster, pct, a.avgPct)}
       </span>
@@ -91,7 +89,7 @@
       <div class="hwt-adetail-head">
         <button type="button" class="btn small hwt-aback" data-hwt="asgn-back">← All assignments</button>
         <div class="grow" style="min-width:0">
-          <h3 style="margin:0">${e(a.title)}${audBadge(a)}</h3>
+          <h3 style="margin:0">${e(a.title)}${audBadge(a, e)}</h3>
           <div class="small muted">${e(c.typeLabel(a.type, a))} · ${a.dueAt ? `Due ${e(c.formatDateTimeShort(a.dueAt))}` : 'No due date'} · ${e(tries)}</div>
         </div>
         ${review ? `<button type="button" class="btn small primary" data-hwt="week-review" data-id="${e(a.id)}">Grade ${review}</button>` : ''}

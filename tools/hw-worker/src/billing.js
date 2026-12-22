@@ -23,7 +23,8 @@ export function getServerCapabilities(env) {
     String(env.STRIPE_SECRET_KEY).trim() &&
     (String(env?.STRIPE_PRICE_ID_MONTHLY || '').trim() || String(env?.STRIPE_PRICE_ID_ANNUAL || '').trim())
   );
-  return { googleSignInEnabled, billingEnabled };
+  // recipients: this server keeps work for chosen parts or students from everyone else, so the app may offer it.
+  return { googleSignInEnabled, billingEnabled, recipients: true };
 }
 
 export function computePlanState(teacher, now = Date.now()) {

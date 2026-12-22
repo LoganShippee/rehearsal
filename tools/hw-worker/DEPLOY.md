@@ -162,3 +162,9 @@ Guest tokens and device IDs are keyed with `SESSION_PEPPER` and do not use `PREV
 Teachers can choose when students may open the games (Rhythm Rush, Solfege Rocket) on the student page: any time, only on chosen days and times (in the teacher's time zone), or off. Set with `PATCH /api/classes/:id { gameHours }` (`null` = any time, `{ mode: 'off' }`, or `{ mode: 'times', days, from, to, tz }`). It comes back as `class.gameHours` on the class list, student sign-in, `GET /api/auth/student/me`, and guest responses. Adds the nullable `classes.game_hours` column. The games are static pages, so the student page enforces the hours, not the server.
 
 Deploy order matters: student sign-in reads `c.game_hours`, so a worker deployed before the migration signs every student out. Run `tools/hw-worker/backup-d1.sh`, apply `migrations/0009_game_hours.sql` (staging first with `tools/staging.sh`, then production), deploy the worker, and only then publish the web UI.
+
+---
+
+## 11. Assign to chosen parts or students (no migration)
+
+`src/recipients.js` keeps an assignment with `config.targetGroup` of `parts` or `students` from everyone else in the class, and strips the lists from every student reply. Deploy order: the worker first, then the web UI. The form shows "Chosen parts" and "Chosen students" only when `GET /api/auth/teacher/me` answers `capabilities.recipients: true`, so a newer app on an older server can't send a private assignment to the whole class. The other way round, an older app saving an edit doesn't send `knowsRecipients`, so the worker keeps the saved list. Don't roll the worker back past this once teachers use it: an older one shows those assignments to everyone. Worksheets don't have it yet (they would need a new column).

@@ -147,7 +147,7 @@ export async function requireStudent(request, env) {
   const now = nowMs(env);
   const row = await env.DB.prepare(
     `SELECT ss.id AS session_id, ss.auth_method, ss.expires_at, ss.last_seen_at AS session_last_seen_at,
-            st.id AS student_id, st.class_id, st.display_name, st.email, st.part, st.google_sub, st.archived_at AS student_archived,
+            st.id AS student_id, st.class_id, st.display_name, st.email, st.part, st.is_test, st.google_sub, st.archived_at AS student_archived,
             c.name AS class_name, c.join_code, c.teacher_id, c.archived_at AS class_archived, c.game_hours
      FROM student_sessions ss
      JOIN students st ON st.id = ss.student_id

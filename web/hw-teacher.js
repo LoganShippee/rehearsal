@@ -1776,7 +1776,7 @@
   function renderAsgnMenuHTML(a, writable, online) {
     // Counted from the gradebook when it's loaded, so "Who hasn't?" only asks about students it was assigned to.
     const rows = S_STATE.gradebook?.assignments?.some(x => x.id === a.id) ? S_STATE.gradebook.students : null;
-    const rosterCount = rows ? rows.filter(st => window.HWT_GB.isAssigned(st, a)).length : Number(getSelectedClass()?.studentCount || 0);
+    const rosterCount = rows ? rows.filter(st => window.HWT_TO.isAssigned(st, a)).length : Number(getSelectedClass()?.studentCount || 0);
     const turnedIn = Math.min(rosterCount || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
     const missing = a.published && !a.archivedAt && rosterCount > turnedIn;
     return `
@@ -1808,7 +1808,7 @@
     const asgns = focusedAsgnId
       ? (gb.assignments || []).filter(a => a.id === focusedAsgnId)
       : (gb.assignments || []);
-    const given = (st, a) => !window.HWT_GB || window.HWT_GB.isAssigned(st, a, S_STATE.assignments);
+    const given = (st, a) => window.HWT_TO.isAssigned(st, a, S_STATE.assignments);
 
     return gb.students.filter(st => {
       if (q && !`${st.displayName} ${st.part || ''} ${st.email || ''}`.toLowerCase().includes(q)) {
@@ -3829,7 +3829,7 @@
         const rows = [['Student', ...asgns.map(a => a.title), 'Average %']];
         getFilteredGradebookStudents().filter(st => !st.isTest).forEach(st => rows.push([
           st.displayName,
-          ...asgns.map(a => { const c = st.cells?.[a.id]; return c && c.attempts && c.score != null ? Math.round(Number(c.score)) : ''; }),
+          ...asgns.map(a => window.HWT_GB.copyText(st.cells?.[a.id])),
           st.averagePct != null ? Math.round(Number(st.averagePct)) : '',
         ]));
         copyText(rows.map(r => r.join('\t')).join('\n'), 'Grades');
@@ -3850,6 +3850,11 @@
         break;
       case 'asgn-reassign': {
         const name = btn.dataset.name || 'this student';
+        const row = (S_STATE.gradebook?.students || []).find(s => s.id === btn.dataset.stu);
+        if (row && !window.HWT_TO.isAssigned({ ...row, cells: {} }, { id: btn.dataset.asgn }, S_STATE.assignments)) {
+          showToast(`${name} isn't on this assignment's list. Edit it and add them under Assign to first.`);
+          break;
+        }
         if (!confirm(`Unsubmit all tries and reassign this assignment to ${name}? They will start fresh with 0 tries used.`)) break;
         const res = await api.deleteAssignmentStudentSubmissions(btn.dataset.asgn, btn.dataset.stu);
         if (!res?.ok) { showToast(res?.error || 'Could not reassign this assignment.'); break; }

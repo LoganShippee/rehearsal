@@ -13,6 +13,53 @@ const catchCopies = page => page.evaluate(() => {
   try { navigator.clipboard.writeText = async t => { window.__copied.push(t); }; } catch { }
 });
 
+// Edit that assignment to go to chosen parts, then to one student: the form saves it, and the grid follows.
+async function checkAssignToPicker(page, root) {
+  const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).assignments.find(a => a.id === 'perc-only').config, DEMO_DB);
+  const edit = async () => {
+    await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
+    await root.locator('.hwt-adetail .hwt-more summary').click();
+    await root.locator('.hwt-adetail [data-hwt="edit-asgn"]').click();
+    await page.locator('[data-hwt="toggle-optional-fields"]').click();
+  };
+  const to = page.locator('[data-hwt-change="target-group"]');
+  const save = async () => {
+    await page.locator('[data-hwt="submit"]:visible').click();
+    await to.waitFor({ state: 'detached', timeout: 5000 });
+    await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  };
+
+  await edit();
+  await to.selectOption('parts');
+  await page.locator('[data-hwt="submit"]:visible').click();
+  await page.getByText('Check at least one part under Assign to.').waitFor({ timeout: 5000 });
+  await page.locator('[data-hwt-change="to-part"][value="Flute"]').check();
+  assert.equal(await page.locator('#hwt-to-sum').innerText(), 'Flute only');
+  await save();
+  assert.deepEqual((await saved()).targetParts, ['Flute']);
+  const total = await root.locator('.hwgb-tbl tbody tr').count();
+  assert.equal(await root.locator('.hwgb-na').count(), 1, 'Only the drummer is left out of flute work');
+
+  await edit();
+  assert.equal(await to.inputValue(), 'parts', 'Editing shows who it was for');
+  await to.selectOption('students');
+  await page.locator('[data-hwt-change="to-student"]').first().check();
+  if (process.env.TO_SHOT) { await to.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.TO_SHOT }); }
+  assert.equal(await page.locator('#hwt-to-sum').innerText(), '1 student only');
+  await save();
+  const cfg = await saved();
+  assert.equal(cfg.targetStudents.length, 1);
+  assert.equal(cfg.targetParts, undefined);
+  const nas = await root.locator('.hwgb-na').count();
+  assert.ok(nas >= total - 2 && nas < total, `Everyone but the chosen student (and the one who turned it in) is n/a, got ${nas} of ${total}`);
+
+  // Copy for gradebook: excused is EX even with a score turned in, and typed-in scores are included.
+  assert.deepEqual(await page.evaluate(() => [
+    { mark: 'excused', score: 70, attempts: 1, status: 'graded' }, { mark: 'score', score: 88, attempts: 0, status: 'missing' },
+    { mark: 'absent', score: null, attempts: 1, status: 'submitted' }, { score: 64.4, attempts: 1, status: 'graded' }, undefined,
+  ].map(c => window.HWT_GB.copyText(c))), ['EX', 88, 'AB', 64, '']);
+}
+
 // A "Percussion only" assignment, past due: the drummer is missing it, the flutes aren't, and a flute who did it
 // anyway still counts. The original preview data goes back afterwards.
 async function checkPercussionOnly(page) {
@@ -48,6 +95,8 @@ async function checkPercussionOnly(page) {
   assert.match(await missing.innerText(), /^1 missing/);
   await missing.click();
   assert.equal(await root.locator('.hwgb-tbl tbody tr').count(), 1, 'The missing filter should show only the drummer');
+  await missing.click();
+  await checkAssignToPicker(page, root);
   await page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [DEMO_DB, before]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissModals(page);

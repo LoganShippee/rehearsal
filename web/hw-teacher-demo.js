@@ -1223,6 +1223,7 @@
             teacherOverridePct: chosen.teacherOverridePct,
             overridden: chosen.teacherOverridePct !== null && chosen.teacherOverridePct !== undefined,
             attempts: list.length,
+            late: !chosen.goalSec && !!a.dueAt && list[0].submittedAt > a.dueAt,
             hasFlags,
             flagCount: chosenFlags.length,
             submissionId: chosen.id,
