@@ -121,6 +121,8 @@ If a Google file on the Present screen shows "You need access", use the **Drive 
 
 **Automatic backups:** each day you use the app, the first save keeps a dated copy of your data in `~/Library/Application Support/Rehearsal/backups/` on Mac or `%LOCALAPPDATA%\Rehearsal\backups\` on Windows (newest 30 kept). App settings → Settings → Automatic backups lists them with **Restore** (what you have now is backed up first) and **Back up now**.
 
+**Library files:** Settings → Backups → Library files lists every file in your library (PDFs, scores, recordings). **Export** saves one file. An edited score from Scan & Fix exports as the fixed version.
+
 **Fast score tabs:** a few seconds after opening (and when the class changes) the app quietly loads the notation library, the piano, and this class's scores, and draws its first score tab off-screen so it opens instantly.
 Everything is saved in `~/Library/Application Support/Rehearsal/` on Mac or `%LOCALAPPDATA%\Rehearsal\` on Windows (`data.json` plus a `files/` folder). Use Settings → Export backup to move it to another computer.
 
