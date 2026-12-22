@@ -1888,10 +1888,12 @@
   color: var(--sf-accent);
 }
 
-/* Meter, Tempo, Key, and Fill-whole-song popovers */
+/* Meter, Tempo, Key, Clef, Save, and Fill-whole-song popovers */
 .sf-meter-pop,
 .sf-tempo-pop,
 .sf-key-pop,
+.sf-clef-pop,
+.sf-save-pop,
 .sf-fill-song-pop {
   position: absolute;
   z-index: 55;
@@ -1910,8 +1912,23 @@
 }
 
 .sf-tempo-pop,
-.sf-key-pop {
+.sf-key-pop,
+.sf-clef-pop,
+.sf-save-pop {
   width: 266px;
+}
+
+.sf-clef-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.sf-clef-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--sf-muted);
 }
 
 .sf-repeat-pop {

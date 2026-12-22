@@ -1202,6 +1202,9 @@ function sfAnalyzeFlags(model, opts) {
     }
   }
 
+  // Things the teacher said this song doesn't have (web/scan-song-asks.js).
+  if (options.songAnswers) for (const f of sfSongAskFindings(model, options.songAnswers)) addFinding(f.measureIndex, f);
+
   // Flag any auto-filled lyric syllables the scanner marked as uncertain.
   for (let pi = 0; pi < parts.length; pi++) {
     const pMeasures = (parts[pi] && parts[pi].measures) || [];

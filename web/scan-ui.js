@@ -975,6 +975,7 @@
       state.liveScan.jobId = created.jobId;
       state.liveScan.active = true;
       winState.jobId = created.jobId;
+      winState.songAnswers = null;
       winState.title = state.title;
       winState.instrument = state.instrument;
       if (typeof onChange === 'function') onChange();
@@ -2615,10 +2616,24 @@
       updateScanningDOM();
     }
 
+    // What the teacher said about the whole song (web/scan-song-asks.js), kept with this window's scan.
+    function setSongAnswer(kind, answer) {
+      winState.songAnswers = { ...winState.songAnswers, [kind]: answer };
+      onChange?.();
+    }
+
     function renderQuickCheckBatchBox() {
       const box = host.querySelector('#sf-qc-batch');
       if (!box) return;
-      if (!LIVE_SCAN_ASKS) { box.hidden = true; return; }
+      if (!LIVE_SCAN_ASKS) {   // one question about the whole song, never about single bars
+        const pages = [...(state.liveScan?.pageModels || [])].sort((a, b) => a[0] - b[0])
+          .map(([page, model]) => ({ page: getLivePdfPageNumber(page), model }));
+        sfRenderScanAsk(box, sfFindSongThings(pages), winState.songAnswers, (kind, answer) => {
+          setSongAnswer(kind, answer);
+          renderQuickCheckBatchBox();
+        });
+        return;
+      }
       const activeItem = getActiveQuickCheckItem();
       const answeredIds = getAnsweredQuickCheckIdSet();
       const effectiveGroup = (typeof sfGroupSimilarQuickChecks === 'function')
@@ -3835,7 +3850,7 @@
       const inst = (state.instrument === 'auto' || state.instrument === 'choir')
         ? sfDetectInstrument(state.model.parts?.[0]?.name || '')
         : state.instrument;
-      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [] });
+      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [], songAnswers: winState.songAnswers });
       if (!state.saveGate) {
         state.saveGate = new SfSaveGate(state.flagReport);
       } else {
@@ -3961,6 +3976,7 @@
         if (detected && detected !== 'auto') state.instrument = detected;
       }
       if (!state.title) state.title = model.workTitle || 'Scanned Score';
+      state.openedTitle = state.title;
 
       const autoNotes = [];
       if (pdfTextMeta?.lyricVocabulary?.length && typeof sfCleanOcrLyrics === 'function') {
@@ -3997,7 +4013,10 @@
       state.copyRange = { partIndex: 0, staff: 1, anchor: 0, anchorPartIndex: 0, anchorStaff: 1, start: 0, end: 0 };
       state.clipboard = null;
       state.inlineEditor = null;
-      state.savedFileId = null;
+      // Only a score opened from the Library has an original to update, and answers saved with it.
+      if (!opts?.clean) winState.sourceFileId = null;
+      if (!state.jobId) winState.songAnswers = (opts?.clean && S.files[winState.sourceFileId]?.songAnswers) || null;
+      state.savedFileId = state.jobId && winState.saved?.jobId === state.jobId ? winState.saved.fileId : null;
       state.cacheBanner = cacheBanner || '';
       state.scanWarning = scanWarning || '';
       analyzeAndSyncGate(undefined);
@@ -4589,6 +4608,7 @@
         <button type="button" class="sf-ebtn" data-sf-bar-act="add-bar" title="Insert an empty bar after this measure">+ Bar</button>
         <button type="button" class="sf-ebtn danger" data-sf-bar-act="delete-bar" ${canDeleteBars ? '' : 'disabled'} title="Delete the selected measures from every staff. You can undo this.">${deleteCount > 1 ? `Delete ${deleteCount} bars` : 'Delete bar'}</button>`;
       const timeKeyTempoBtns = `
+        <button type="button" class="sf-ebtn" data-sf-pop="clef" title="Change the clef from this bar, or from the selected note">Clef</button>
         <button type="button" class="sf-ebtn" data-sf-pop="meter" title="Change time signature for this bar or from here on">Time ${curTime.beats}/${curTime.beatType}</button>
         <button type="button" class="sf-ebtn" data-sf-pop="key" title="Change key signature at this measure">Key ${hEsc(keyLbls[String(curKey.fifths)] || '0 C')}</button>
         <button type="button" class="sf-ebtn" data-sf-pop="tempo" title="Set tempo marking (BPM) at this measure">Tempo ${hEsc(`${tempoSym}=${curTempo.bpm}`)}</button>`;
@@ -4622,7 +4642,7 @@
         <summary class="sf-ebtn${summaryCls ? ' ' + summaryCls : ''}">${label} ▾</summary>
         <div class="sf-edit-pop">${content}</div>
       </details>`;
-      const timeKeyMenu = menu('Time &amp; Key', `
+      const timeKeyMenu = menu('Clef, time &amp; key', `
         <div class="sf-eb-grp" role="group" aria-label="Time, key, and tempo">${timeKeyTempoBtns}</div>
         <div class="sf-edit-selection">${hEsc(selText)}</div>`);
       const lyricsMenu = menu('Lyrics &amp; text', `
@@ -4724,6 +4744,7 @@
         repeat: toggleRepeatPopover,
         tempo: toggleTempoPopover,
         key: toggleKeyPopover,
+        clef: toggleClefPopover,
         'fill-song': toggleFillSongPopover
       };
       const bindToolContainer = (container) => {
@@ -4786,6 +4807,7 @@
         bindPop('#sf-repeat-btn, [data-sf-pop="repeat"]', popMap.repeat);
         bindPop('#sf-tempo-btn, [data-sf-pop="tempo"]', popMap.tempo);
         bindPop('#sf-key-btn, [data-sf-pop="key"]', popMap.key);
+        bindPop('[data-sf-pop="clef"]', popMap.clef);
         bindPop('[data-sf-pop="fill-song"]', popMap['fill-song']);
       };
       bindToolContainer(bar);
@@ -4845,7 +4867,7 @@
       if (typeof rootEl?.__sfCloseBarPop === 'function') {
         rootEl.__sfCloseBarPop();
       }
-      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-bar-pop, .sf-repeat-pop, .sf-fill-song-pop').forEach(el => el.remove());
+      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-clef-pop, .sf-save-pop, .sf-bar-pop, .sf-repeat-pop, .sf-fill-song-pop').forEach(el => el.remove());
     }
 
     function bindBarPopoverLifecycle(rootEl, pop, anchorBtn, onClose) {
@@ -5604,6 +5626,46 @@
       });
     }
 
+    // Where a new clef would start: the clef that is selected, the selected note, or the current bar.
+    function clefPlace() {
+      const c = state.selectedClef;
+      if (c) return sfClefPlace(state.model, { ...c, entryId: c.kind === 'mid' ? c.entryId : undefined });
+      const found = state.selectedNoteId && sfFindEntry(state.model, state.selectedNoteId);
+      if (found) return sfClefPlace(state.model, { partIndex: found.partIndex, measureIndex: found.measureIndex, staff: found.entry.staff, noteId: found.entry.id });
+      return sfClefPlace(state.model, { partIndex: state.selectedPartIndex || 0, measureIndex: state.activeMeasure || 0, staff: state.selectedStaff || 1 });
+    }
+
+    function toggleClefPopover(anchor) {
+      if (!state.model) return;
+      const at = clefPlace();
+      const part = state.model.parts[at.partIndex];
+      const hand = (part.staves || 1) === 2 ? (at.staff === 2 ? ', lower staff' : ', upper staff') : '';
+      const where = `m. ${at.measureIndex + 1}${at.noteId ? ', from the selected note' : ''} · ${part.name || 'Part'}${hand}`;
+      const change = (label, message, edit) => {
+        const working = sfCloneModel(state.model);
+        if (!edit(working)) return;
+        state.selectedClef = null;
+        commitModelChange(label, working, at.measureIndex, undefined, false);
+        showToast(message);
+      };
+      openBarPopover(anchor, 'sf-clef-pop', 280, sfClefPopHtml(state.model, at, where, hEsc), (pop, closePop) => {
+        pop.querySelectorAll('[data-sf-clef]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const clef = SF_CLEF_CHOICES.find(c => c.id === b.dataset.sfClef);
+            const keepNames = !pop.querySelector('#sf-clef-lines').checked;
+            closePop();
+            change(`Clef ${clef.label}`, `Changed the clef to ${clef.label} from m. ${at.measureIndex + 1}. Undo with ⌘Z.`,
+              w => sfSetClef(w, at, clef, keepNames).changed);
+          });
+        });
+        pop.querySelector('#sf-clef-remove')?.addEventListener('click', () => {
+          closePop();
+          change('Remove clef', `Removed the clef change at m. ${at.measureIndex + 1}.`,
+            w => sfRemoveMeasureClef(w, { ...at, kind: at.entryId ? 'mid' : 'attr' }));
+        });
+      });
+    }
+
     function setToolMode(mode) {
       state.mode = mode === 'erase' ? 'erase' : (mode === 'input' ? 'input' : 'select');
       state.eraserMode = state.mode === 'erase';
@@ -5851,7 +5913,7 @@
       host.querySelector('#sf-flag-next').addEventListener('click', () => {
         jumpToNextFlagged();
       });
-      host.querySelector('#sf-save-btn').addEventListener('click', handleSaveToLibrary);
+      host.querySelector('#sf-save-btn').addEventListener('click', handleSaveClick);
 
       host.querySelector('#sf-cache-dismiss')?.addEventListener('click', () => {
         const b = host.querySelector('#sf-cache-banner');
@@ -6831,9 +6893,32 @@
       return { targetKind: gap ? 'gap' : 'rest', targetEntryId: hit.id, atQ: at, x };
     }
 
+    // The clefs drawn partway through one staff of a bar, left to right.
+    function clefsDrawnInBar(sb) {
+      const sr = host.querySelector('#sf-score-stage').getBoundingClientRect();
+      const sp = sb.lineSpacingPx || 10;
+      return [...host.querySelectorAll('.vf-clef')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, x: (r.left + r.right) / 2 - sr.left, y: (r.top + r.bottom) / 2 - sr.top };
+      }).filter(({ x, y }) => x > (sb.noteStartX ?? sb.x) && x < sb.x + sb.w && Math.abs(y - (sb.staffTopY + 2 * sp)) < 4 * sp)
+        .sort((a, b) => a.x - b.x);
+    }
+
+    // What a drawn clef stands for: a change partway through the bar, one for the bar after (drawn just
+    // before its barline), or the clef this bar opens with, whether or not it changes there.
+    function clefTargetAt(sb, clefEl) {
+      const changes = mi => sfGetMeasureClefChanges(state.model, mi).filter(c => c.partIndex === sb.partIndex && c.staff === sb.staff);
+      const here = changes(sb.measureIndex);
+      const at = clefsDrawnInBar(sb).findIndex(c => c.el === clefEl);
+      const drawn = here.filter(c => c.kind === 'mid').concat(changes(sb.measureIndex + 1).filter(c => c.kind === 'attr'));
+      if (at >= 0 && drawn.length) return drawn[Math.min(at, drawn.length - 1)];
+      return here.find(c => c.kind === 'attr')
+        || { partIndex: sb.partIndex, measureIndex: sb.measureIndex, staff: sb.staff, kind: 'start', label: 'Clef' };
+    }
+
     // The clef in force at a point in the bar: the opening one, or a change printed to its left.
     function clefBeforePoint(sb, clientX) {
-      const opening = { sign: sb.clefSign, line: sb.clefLine };
+      const opening = sfClefAt(state.model, sb) || { sign: sb.clefSign, line: sb.clefLine };
       const changes = (sfGetMeasureClefChanges(state.model, sb.measureIndex) || [])
         .filter(c => c.kind === 'mid' && c.partIndex === sb.partIndex && c.staff === sb.staff);
       const stage = host.querySelector('#sf-score-stage');
@@ -6842,14 +6927,8 @@
       // In an empty bar a new note goes on beat 1, before any change.
       const onStaff = measure.entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === sb.staff);
       if (onStaff.every(e => e.kind === 'rest' && (e.measureRest || e.isWholeMeasureRest))) return opening;
-      const sr = stage.getBoundingClientRect();
-      const sp = sb.lineSpacingPx || 10;
-      const passed = [...host.querySelectorAll('.vf-clef')].filter((el) => {
-        const r = el.getBoundingClientRect();
-        const x = (r.left + r.right) / 2 - sr.left, y = (r.top + r.bottom) / 2 - sr.top;
-        return x > (sb.noteStartX ?? sb.x) && x < sb.x + sb.w && x < clientX - sr.left &&
-          Math.abs(y - (sb.staffTopY + 2 * sp)) < 4 * sp;
-      }).length;
+      const stageLeft = stage.getBoundingClientRect().left;
+      const passed = clefsDrawnInBar(sb).filter(c => c.x < clientX - stageLeft).length;
       // A change with nothing after it is drawn at the barline, but the empty beats before that
       // barline are already in the new clef.
       const waiting = sfTrailingClefEntries(measure).some(t => t.entry.id === changes[changes.length - 1].entryId);
@@ -6888,7 +6967,7 @@
       const snappedY = sb.staffTopY + stepsFromTopLine * (sp / 2);
       const clef = clefBeforePoint(sb, clientX);
       const pitch = typeof sfStaffStepToPitch === 'function'
-        ? sfStaffStepToPitch(clef.sign, clef.line, stepsFromTopLine, sb.keyFifths, state.inputAccidental)
+        ? sfStaffStepToPitch(clef.sign, clef.line, stepsFromTopLine - 7 * (clef.octaveChange || 0), sb.keyFifths, state.inputAccidental)
         : { step: 'B', octave: 4, alter: 0, accidental: null, label: 'B4' };
 
       const m = state.model.parts?.[sb.partIndex]?.measures?.[sb.measureIndex];
@@ -7511,6 +7590,7 @@
           state.selectedClef = target;
           renderEditBar();
           updateMeasureOverlays();
+          toggleClefPopover(ov.querySelector('.sf-clef-chip.selected') || btn);
         });
       });
       ov.querySelectorAll('[data-sf-badge]').forEach((btn) => {
@@ -8288,6 +8368,17 @@
         model: state.model, questions: state.lineQuestions,
         onAnswer: answerLineQuestion, onShow: bars => focusMeasure(bars.start)
       });
+      sfRenderEditorAsk(host.querySelector('#sf-line-ask'), {
+        model: state.model, answers: winState.songAnswers,
+        shown: () => state.activeMeasure, onShow: mi => focusMeasure(mi),
+        onAnswer: (kind, answer) => {
+          setSongAnswer(kind, answer);
+          analyzeAndSyncGate(undefined);
+          updateTopBarState();
+          renderFlagStrip();
+          updateMeasureOverlays();
+        }
+      });
       const undoBtn = host.querySelector('#sf-undo');
       const redoBtn = host.querySelector('#sf-redo');
       const saveBtn = host.querySelector('#sf-save-btn');
@@ -8827,36 +8918,18 @@
             }
           }
           if (bestBox) {
-            const mi = bestBox.measureIndex;
-            const pi = bestBox.partIndex;
-            const st = bestBox.staff || 1;
-            const relX = (cx - bestBox.x) / Math.max(1, bestBox.w);
-            const curChanges = (sfGetMeasureClefChanges(state.model, mi) || [])
-              .filter(c => c.partIndex === pi && (c.staff || 1) === st);
-            const nextAttrChanges = (sfGetMeasureClefChanges(state.model, mi + 1) || [])
-              .filter(c => c.partIndex === pi && (c.staff || 1) === st && c.kind === 'attr');
-            let target = null;
-            if (relX >= 0.5) {
-              target = curChanges.find(c => c.kind === 'mid') || nextAttrChanges[0] || curChanges[0] || null;
+            const target = clefTargetAt(bestBox, clefEl);
+            if (state.eraserMode || state.mode === 'erase') {
+              eraseClefTarget(target);
             } else {
-              target = curChanges.find(c => c.kind === 'attr') || curChanges[0] || null;
-            }
-            if (target) {
-              if (state.eraserMode || state.mode === 'erase') {
-                eraseClefTarget(target);
-              } else {
-                closeInlineEditor();
-                clearSelection();
-                state.activeMeasure = target.measureIndex;
-                state.selectedClef = target;
-                clefEl.classList.add('sf-clef-selected');
-                renderEditBar();
-                updateMeasureOverlays();
-              }
-            } else {
-              showToast(mi === 0
-                ? 'Opening clef at m. 1 cannot be deleted — only mid-score clef changes can be removed.'
-                : 'Only mid-score clef changes can be removed.');
+              closeInlineEditor();
+              clearSelection();
+              state.activeMeasure = target.measureIndex;
+              state.selectedClef = target;
+              clefEl.classList.add('sf-clef-selected');
+              renderEditBar();
+              updateMeasureOverlays();
+              toggleClefPopover(clefEl);
             }
             return;
           }
@@ -9142,6 +9215,10 @@
 
     function eraseClefTarget(target) {
       if (!target || !state.model || typeof sfRemoveMeasureClef !== 'function') return;
+      if (target.kind === 'start') {
+        showToast('Every staff needs a clef, so this one can’t be erased. Turn the eraser off and click it to change it.');
+        return;
+      }
       const working = sfCloneModel(state.model);
       const ok = sfRemoveMeasureClef(working, {
         partIndex: target.partIndex,
@@ -10378,7 +10455,40 @@
     }
 
     // ---------- Verified Save to Library
-    async function handleSaveToLibrary() {
+    // The Library score this one was opened from or last saved as, when it is a kind that can be written.
+    function savedOriginal() {
+      const id = state.savedFileId || winState.sourceFileId;
+      const file = typeof S !== 'undefined' && id ? S.files?.[id] : null;
+      return file && /\.(mxl|musicxml|xml)$/i.test(file.name) ? { id, file, title: file.name.replace(/\.[^.]+$/, '') } : null;
+    }
+
+    // Save: a score that is already in the Library asks whether to update it or keep both.
+    function handleSaveClick() {
+      const original = savedOriginal();
+      if (!original || !state.saveGate?.canSave()) return handleSaveToLibrary();
+      openBarPopover(host.querySelector('#sf-save-btn'), 'sf-save-pop', 280, `
+        <div class="sf-meter-head">Save “${hEsc(original.title)}”</div>
+        <p class="sf-clef-note">Updating replaces the score in your Library everywhere it is used. A copy leaves it as it was.</p>
+        <button type="button" class="sf-btn primary" data-sf-save="update">Update it</button>
+        <button type="button" class="sf-btn" data-sf-save="copy">Save a copy</button>`, (pop, closePop) => {
+        pop.querySelectorAll('[data-sf-save]').forEach((b) => {
+          b.addEventListener('click', () => { closePop(); handleSaveToLibrary(b.dataset.sfSave === 'update'); });
+        });
+        pop.querySelector('button').focus({ preventScroll: true });
+      });
+    }
+
+    // A name no other Library score has: "Song", then "Song (copy)", "Song (copy 2)".
+    function unusedTitle(title) {
+      const used = new Set(Object.values(S.files || {}).map(f => String(f?.name || '').replace(/\.[^.]+$/, '').toLowerCase()));
+      let name = title;
+      for (let n = 1; used.has(name.toLowerCase()); n++) name = `${title} (copy${n > 1 ? ` ${n}` : ''})`;
+      return name;
+    }
+
+    // replace: write over the score this one came from, instead of adding another.
+    async function handleSaveToLibrary(replace = false) {
+      const original = savedOriginal();
       if (!state.saveGate?.canSave()) {
         showToast('Please check and confirm every flagged measure before saving.');
         jumpToNextFlagged();
@@ -10398,7 +10508,11 @@
       updateTopBarState();
 
       try {
-        const cleanTitle = slugFileName(state.title || state.model.workTitle);
+        const typed = slugFileName(state.title || state.model.workTitle);
+        // An update only renames the Library score if the title was changed here.
+        const cleanTitle = !original ? typed
+          : !replace ? unusedTitle(typed)
+            : typed === slugFileName(state.openedTitle) ? original.title : typed;
         state.model.workTitle = cleanTitle;
         const correctedXml = sfExportMusicXml(state.model);
         const mxlBytes = sfExportMxl(state.model);
@@ -10430,11 +10544,16 @@
           }
         }
 
-        const fileName = `${cleanTitle}.mxl`;
-        const fileObj = new File([mxlBytes], fileName, { type: 'application/vnd.recordare.musicxml' });
-        const fileId = await storeFile(fileObj);
+        // An update keeps the file's kind: plain MusicXML stays readable by whatever else opens it.
+        const ext = replace && original ? original.file.name.split('.').pop() : 'mxl';
+        const fileName = `${cleanTitle}.${ext}`;
+        const fileObj = /^mxl$/i.test(ext)
+          ? new File([mxlBytes], fileName, { type: 'application/vnd.recordare.musicxml' })
+          : new File([correctedXml], fileName, { type: 'application/xml' });
+        const fileId = await storeFile(fileObj, replace && original ? original.id : undefined);
         if (typeof S !== 'undefined' && S.files && S.files[fileId]) {
           S.files[fileId].scanVerified = true;
+          if (winState.songAnswers) S.files[fileId].songAnswers = winState.songAnswers;
           S.files[fileId].scanInstrument = state.instrument;
           S.files[fileId].scanConfirmedAt = confirmedAt;
           if (typeof save === 'function') save();
@@ -10449,17 +10568,21 @@
           });
         }
 
-        if (typeof SP_XML !== 'undefined' && SP_XML && winState.sourceFileId) {
-          delete SP_XML[winState.sourceFileId];
-        }
+        if (replace && typeof spScoreChanged === 'function') spScoreChanged(fileId);
         state.savedFileId = fileId;
         state.savedName = fileName;
+        if (state.jobId) winState.saved = { jobId: state.jobId, fileId };
+        state.title = state.openedTitle = cleanTitle;
+        winState.title = cleanTitle;
+        const titleIn = host.querySelector('#sf-rev-title');
+        if (titleIn) titleIn.value = cleanTitle;
         state.dirty = false;
         const banner = host.querySelector('#sf-saved-banner');
         const msg = host.querySelector('#sf-saved-msg');
-        if (msg) msg.textContent = `Saved verified "${fileName}" to your Library.`;
+        const said = replace && original ? `Updated "${fileName}" in your Library.` : `Saved "${fileName}" to your Library.`;
+        if (msg) msg.textContent = said;
         if (banner) banner.hidden = false;
-        showToast(`Saved "${fileName}" to your Library.`);
+        showToast(said);
         onChange();
         return true;
       } catch (err) {
@@ -10690,7 +10813,9 @@
         <p class="sf-close-msg">${hEsc(msgText)}</p>
         <div class="sf-close-actions">
           ${canSave
-            ? '<button type="button" class="sf-btn primary" data-sf-close="save">Save &amp; close</button>'
+            ? (savedOriginal()
+              ? '<button type="button" class="sf-btn primary" data-sf-close="update">Update &amp; close</button><button type="button" class="sf-btn" data-sf-close="save">Save a copy &amp; close</button>'
+              : '<button type="button" class="sf-btn primary" data-sf-close="save">Save &amp; close</button>')
             : '<button type="button" class="sf-btn primary" data-sf-close="review">Review flags</button>'}
           <button type="button" class="sf-btn danger" data-sf-close="discard">Close without saving</button>
           <button type="button" class="sf-btn" data-sf-close="cancel">Cancel</button>
@@ -10723,16 +10848,16 @@
         } else if (act === 'review') {
           dismiss();
           jumpToNextFlagged();
-        } else if (act === 'save') {
+        } else if (act === 'save' || act === 'update') {
           modal.querySelectorAll('button').forEach(b => { b.disabled = true; });
-          const ok = await handleSaveToLibrary();
+          const ok = await handleSaveToLibrary(act === 'update');
           dismiss();
           if (ok) onProceedClose();
         }
       });
 
       rootEl.appendChild(modal);
-      const primaryBtn = modal.querySelector('[data-sf-close="save"], [data-sf-close="review"]');
+      const primaryBtn = modal.querySelector('.sf-btn.primary');
       if (primaryBtn) primaryBtn.focus();
     }
 

@@ -11305,6 +11305,7 @@ function sfGetMeasureClefChanges(model, measureIndex) {
           kind: 'attr',
           sign: c.sign,
           line: c.line,
+          octaveChange: Number(c.octaveChange) || 0,
           label: _sfClefLabel(c.sign, c.line, c.octaveChange)
         });
       }
@@ -11323,6 +11324,7 @@ function sfGetMeasureClefChanges(model, measureIndex) {
             entryId: e.id,
             sign: c.sign,
             line: c.line,
+            octaveChange: c.octaveChange,
             label: _sfClefLabel(c.sign, c.line, c.octaveChange)
           });
         }

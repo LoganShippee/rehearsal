@@ -282,8 +282,9 @@ async function loadBrowserFiles() {
     navigator.storage?.persist?.();                            // ask the browser not to clear them when space is low
   } catch (e) { console.warn('files', e); }
 }
-async function storeFile(file) {
-  const id = uid();
+// Adds a file to the Library. With a Library file's id it takes that file's place, wherever it is used.
+async function storeFile(file, replaceId) {
+  const id = replaceId || uid();
   const mime = file.type || guessMime(file.name);
   if (HAS_SERVER) {
     // The Mac and Windows apps refuse anything over 256 MB: say so instead of the file quietly not appearing.
@@ -298,7 +299,8 @@ async function storeFile(file) {
       toast("Couldn't save this file on this device, so it will be gone after you reload.");
     }
   }
-  S.files[id] = { name: file.name, mime, size: file.size, added: Date.now() };
+  if (blobUrls[id]) { URL.revokeObjectURL(blobUrls[id]); delete blobUrls[id]; }
+  S.files[id] = { added: Date.now(), ...S.files[id], name: file.name, mime, size: file.size };
   save(); return id;
 }
 // PDF marks are kept per Library file (S.pdfInk[fileId] = { page: [strokes] }), so every tab or window of
@@ -1448,7 +1450,7 @@ function findRes(id) { if (P.tourSampleCls) { const r = (P.tourSampleCls.resourc
 // Scan & fix loads the first time a Scan window is on screen (see loadOnce), and never while it's
 // turned off (SHOW_SCAN_FIX), so its files aren't downloaded at all until it's re-enabled.
 // PDF.js comes first: Scan & fix previews PDFs and expects it to be there already.
-const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-lyric-shift.js', 'scan-lines.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
+const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-lyric-shift.js', 'scan-lines.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
 function mountScanHosts(root) {
   if (!SHOW_SCAN_FIX) return;
   const hosts = [...root.querySelectorAll('[data-scan-win]')];

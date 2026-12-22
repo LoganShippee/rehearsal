@@ -1567,6 +1567,16 @@ function spApplyAll() { Object.values(SP_CACHE).forEach(c => c.root?.isConnected
 // (what's on the page → playing it → what's written on the music → tools)
 const SP_BARCFG = { key: 'spBar', ctl: true, defaults: ['file', 'play', 'tempo', 'metronome', 'loop', 'range', 'spots', 'grade', 'voices', 'nums', 'solfege', 'counts', 'layout', 'gap', 'zoom', 'settings'], groups: ['play', 'nums', 'grade'], breaks: ['nums'] };
 const SP_CACHE = {};
+// A Library score's file was replaced: open players of it read it again.
+function spScoreChanged(fileId) {
+  delete SP_XML[fileId];
+  for (const [k, c] of Object.entries(SP_CACHE)) {
+    if (c.st.fileId !== fileId) continue;
+    if (SP_PLAY.ctl === c) spStop();
+    delete SP_CACHE[k];
+  }
+  mountSightHosts();
+}
 function mountScore(host, st, onChange0, key) {
   spDefaults(st);
   // every change is also remembered per score, so reopening or switching back restores it
