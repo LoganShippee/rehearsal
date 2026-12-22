@@ -1420,41 +1420,31 @@ class SfSaveGate {
     return this.getMeasureState(measureIndex);
   }
 
-  removeMeasure(measureIndex) {
-    if (!Number.isInteger(measureIndex) || measureIndex < 0) return;
+  // Decisions are kept by bar position, so they move along when bars are added or taken out.
+  _shiftFrom(index, by) {
+    if (!Number.isInteger(index) || index < 0) return;
     const next = new Map();
-    const keys = [...this._records.keys()].sort((a, b) => a - b);
-    for (const k of keys) {
-      if (k === measureIndex) continue;
-      const rec = this._records.get(k);
-      if (k > measureIndex) {
-        rec.measureIndex = k - 1;
-        rec.measureNumber = String(k);
-        next.set(k - 1, rec);
-      } else {
-        next.set(k, rec);
+    for (const [k, rec] of this._records) {
+      if (k >= index) {
+        rec.measureIndex = k + by;
+        rec.measureNumber = String(k + by + 1);
       }
+      next.set(rec.measureIndex, rec);
     }
     this._records = next;
   }
 
+  insertMeasure(newIndex) {
+    this._shiftFrom(newIndex, 1);
+  }
+
+  removeMeasure(measureIndex) {
+    this._records.delete(measureIndex);
+    this._shiftFrom(measureIndex + 1, -1);
+  }
+
   mergeMeasure(firstIndex) {
-    if (!Number.isInteger(firstIndex) || firstIndex < 0) return;
-    const dropIndex = firstIndex + 1;
-    const next = new Map();
-    const keys = [...this._records.keys()].sort((a, b) => a - b);
-    for (const k of keys) {
-      if (k === dropIndex) continue;
-      const rec = this._records.get(k);
-      if (k > dropIndex) {
-        rec.measureIndex = k - 1;
-        rec.measureNumber = String(k);
-        next.set(k - 1, rec);
-      } else {
-        next.set(k, rec);
-      }
-    }
-    this._records = next;
+    this.removeMeasure(firstIndex + 1);
   }
 
   syncFlags(newFlagReport, editedMeasureIndex) {

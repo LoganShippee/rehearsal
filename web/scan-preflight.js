@@ -1287,7 +1287,6 @@ function sfSummarizePageForFeed(pageModel, flagReport, pageMeta) {
     const mNum = r.measureNumber != null ? String(r.measureNumber) : String(mi + 1);
     let desc;
     if (kind === 'tuplet') desc = 'tuplets so the bar adds up';
-    else if (kind === 'missing_dot') desc = 'a missing dot';
     else if (kind.startsWith('key_signature')) desc = 'the key signature';
     else if (kind.startsWith('time_signature')) desc = 'the time signature';
     else desc = r.detail ? String(r.detail) : 'rhythm so the bar adds up';

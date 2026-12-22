@@ -97,18 +97,16 @@
 
   function summarizeAutoRepairs(repairs) {
     if (!Array.isArray(repairs) || !repairs.length) return '';
-    let tuplets = 0, dots = 0, keys = 0, times = 0, other = 0;
+    let tuplets = 0, keys = 0, times = 0, other = 0;
     for (const r of repairs) {
       const k = String(r?.kind || '');
       if (k === 'tuplet') tuplets++;
-      else if (k === 'missing_dot') dots++;
       else if (k.startsWith('key_signature')) keys++;
       else if (k.startsWith('time_signature')) times++;
       else other++;
     }
     const parts = [];
     if (tuplets) parts.push(`${tuplets} tuplet group${tuplets === 1 ? '' : 's'}`);
-    if (dots) parts.push(`${dots} missing dot${dots === 1 ? '' : 's'}`);
     if (keys) parts.push(`${keys} key signature${keys === 1 ? '' : 's'}`);
     if (times) parts.push(`${times} time signature${times === 1 ? '' : 's'}`);
     if (other) parts.push(`${other} other fix${other === 1 ? '' : 'es'}`);
@@ -837,7 +835,7 @@
         const input = (head[0] === 0x50 && head[1] === 0x4b)
           ? new Uint8Array(buf)
           : new TextDecoder().decode(buf);
-        const model = await sfParseScoreInput(input);
+        const model = await sfParseScoreInput(input, { finished: true });
         if (!state.title) state.title = model.workTitle || file.name.replace(/\.(mxl|musicxml|xml)$/i, '');
         enterReview(model, '', '');
       } catch (err) {
@@ -915,7 +913,7 @@
         const localHit = client.getLocalCache(state.uploadHash);
         if (localHit && localHit.musicxml) {
           try {
-            const model = sfParseMusicXml(localHit.musicxml);
+            const model = sfParseMusicXml(localHit.musicxml, { finished: true });
             if (localHit.instrument && state.instrument === 'auto') state.instrument = localHit.instrument;
             if (localHit.title) state.title = localHit.title;
             enterReview(model, 'Loaded your previously verified copy from this browser.', '', null, { rawXml: localHit.musicxml });
@@ -989,19 +987,13 @@
           resetLiveScanState();
           await reloadSlicedPdfPreview(doneJob.jobId);
           const xml = doneJob.correctedMusicxml || doneJob.rawMusicxml;
-          const jobHints = doneJob.hints || effectiveHints;
-          state.lastJobHints = jobHints || null;
-          const model = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
-          const effectiveMode = doneJob?.scanMode || state.scanMode || 'full';
-          if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
-            sfFilterScoreByMode(model, effectiveMode);
-          }
+          const model = readJobScore(doneJob, effectiveHints);
           const warnParts = [];
           if (doneJob.warning) warnParts.push(doneJob.warning);
           else if (Array.isArray(doneJob.skippedPages) && doneJob.skippedPages.length) warnParts.push(`Skipped unreadable page(s): ${doneJob.skippedPages.join(', ')}`);
           const cueWarn = formatSpokenCuesWarning(doneJob.detectedSpokenCues);
           if (cueWarn) warnParts.push(cueWarn);
-          enterReview(model, 'Instant match — loaded previously verified scan from the server.', warnParts.join(' '), doneJob.pdfTextMeta, {
+          enterReview(model, 'Instant match — loaded previously verified scan from the server.', warnParts.join(' '), doneJob.correctedMusicxml ? null : doneJob.pdfTextMeta, {
             alternateRuns: doneJob.alternateRuns, rawXml: xml, partialPages: doneJob.partialPages,
             skippedPages: doneJob.skippedPages
           });
@@ -1725,6 +1717,17 @@
       };
     }
 
+    // A job's score: the teacher's corrected copy exactly as saved, or the fresh scan with repairs.
+    function readJobScore(job, fallbackHints) {
+      const hints = job.hints || fallbackHints;
+      state.lastJobHints = hints || null;
+      if (job.correctedMusicxml) return sfParseMusicXml(job.correctedMusicxml, { finished: true });
+      const model = sfParseMusicXml(job.rawMusicxml, hints ? { hints } : undefined);
+      const mode = job.scanMode || state.scanMode || 'full';
+      if (typeof sfFilterScoreByMode === 'function' && mode !== 'full') sfFilterScoreByMode(model, mode);
+      return model;
+    }
+
     async function enterReviewWithLiveDecisions(job, effectiveHints) {
       stopLivePreview();
       cancelLiveRenderTask();
@@ -1744,13 +1747,7 @@
 
       try {
         await reloadSlicedPdfPreview(job.jobId);
-        const jobHints = job.hints || effectiveHints;
-        state.lastJobHints = jobHints || null;
-        const baseModel = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
-        const effectiveMode = job?.scanMode || state.scanMode || 'full';
-        if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
-          sfFilterScoreByMode(baseModel, effectiveMode);
-        }
+        const baseModel = readJobScore(job, effectiveHints);
 
         const rawXml = job.rawMusicxml || xml;
         const applied = applyDecisionsAndShiftBoxes(baseModel, savedDecisions, savedPartialPages, rawXml);
@@ -1772,7 +1769,7 @@
         if (cueWarn) warnParts.push(cueWarn);
 
         resetLiveScanState();
-        enterReview(applied.working, banner, warnParts.join(' '), job.pdfTextMeta, {
+        enterReview(applied.working, banner, warnParts.join(' '), job.correctedMusicxml ? null : job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
           pdfMeasureBoxes: applied.boxes,
           partialPages: savedPartialPages,
@@ -4924,7 +4921,7 @@
       }
       stopPlayback();
       saveCurrentHistoryUiSnapshot();
-      state.saveGate?.insertMeasure?.(afterMi);
+      state.saveGate?.insertMeasure(res.measureIndex);
       shiftPageRangesAndBoxes('insert', afterMi);
       const nextActive = Number.isInteger(res.measureIndex) ? res.measureIndex : afterMi + 1;
       state.activeMeasure = nextActive;
@@ -4948,7 +4945,7 @@
       stopPlayback();
       saveCurrentHistoryUiSnapshot();
       for (let i = endMi; i >= mi; i--) {
-        state.saveGate?.removeMeasure?.(i);
+        state.saveGate?.removeMeasure(i);
         shiftPageRangesAndBoxes('delete', i);
       }
       const newLen = Math.max(1, ...(working.parts || []).map(p => (p.measures || []).length));
@@ -4971,7 +4968,7 @@
         return;
       }
       saveCurrentHistoryUiSnapshot();
-      state.saveGate?.mergeMeasure?.(firstMi);
+      state.saveGate?.mergeMeasure(firstMi);
       shiftPageRangesAndBoxes('merge', firstMi);
       const newLen = Math.max(1, ...(working.parts || []).map(p => (p.measures || []).length));
       const nextActive = Math.max(0, Math.min(firstMi, newLen - 1));
@@ -10620,13 +10617,7 @@
         state.fileKind = 'image';
       }
       try {
-        const jobHints = job.hints || state.lastJobHints;
-        state.lastJobHints = jobHints || null;
-        const model = sfParseMusicXml(xml, jobHints ? { hints: jobHints } : undefined);
-        const effectiveMode = job?.scanMode || state.scanMode || 'full';
-        if (typeof sfFilterScoreByMode === 'function' && effectiveMode !== 'full') {
-          sfFilterScoreByMode(model, effectiveMode);
-        }
+        const model = readJobScore(job, state.lastJobHints);
         const warnParts = [];
         if (job.warning) warnParts.push(job.warning);
         else if (Array.isArray(job.skippedPages) && job.skippedPages.length) warnParts.push(`Skipped unreadable page(s): ${job.skippedPages.join(', ')}`);
@@ -10634,7 +10625,7 @@
         if (cueWarn) warnParts.push(cueWarn);
         // Measures may have been added or removed since the scan; then its page data no longer fits.
         const scannedBars = (job.partialPages || []).reduce((n, p) => n + (Number(p?.measureCount) || 0), 0);
-        enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, {
+        enterReview(model, '', warnParts.join(' '), job.correctedMusicxml ? null : job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
           rawXml: xml,
           lineQuestions: job.correctedMusicxml ? [] : job.lineQuestions,
@@ -10664,7 +10655,7 @@
           const head = new Uint8Array(ab, 0, 2);
           input = (head[0] === 0x50 && head[1] === 0x4b) ? new Uint8Array(ab) : new TextDecoder().decode(ab);
         }
-        const model = await sfParseScoreInput(input);
+        const model = await sfParseScoreInput(input, { finished: true });
         if (!state.title) state.title = model.workTitle || (fMeta.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
         enterReview(model, '', '', null, { clean: true });
       } catch (err) {

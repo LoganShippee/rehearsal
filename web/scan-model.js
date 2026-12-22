@@ -1124,15 +1124,22 @@ function sfParseMusicXml(xmlString, opts) {
     headerXml,
     parts
   };
+  const lines = sfReadLineSources(headerXml);
+  if (lines) sfApplyLineSources(model, lines);
+  if (!opts || !opts.finished) sfRepairScan(model, hints, !!lines);
+  return model;
+}
+
+// Fixes the usual mistakes in raw scanner output. Only for a fresh scan: a score someone has already
+// finished is read exactly as it is ({ finished: true }), or their own corrections would be undone.
+// A bar that is only short is left alone and flagged. A missing dot is one of many possible reasons.
+function sfRepairScan(model, hints, linesSorted) {
   sfNormalizeMusicalMarkings(model);
   sfNormalizeSpuriousBassOctaveClefs(model);
-  const lines = sfReadLineSources(headerXml);
-  if (lines) sfApplyLineSources(model, lines);   // singers and instruments were sorted apart: don't join them again
-  else sfMergeSplitParts(model);
+  if (!linesSorted) sfMergeSplitParts(model);   // sorted singers and instruments aren't joined again
   sfStabilizeKeySignatures(model, hints);
   sfAlignPartSignatures(model);
   sfDedupeChordNotes(model);
-  sfAutoFixMissingDots(model);
   sfAutoFixTuplets(model);
   sfEnsureTupletNotations(model);
   sfStripOverflowForwards(model);
@@ -1142,7 +1149,6 @@ function sfParseMusicXml(xmlString, opts) {
   sfAutoFixOverfullMeasureRests(model);
   if (hints && hints.pickupMode === 'pickup') sfApplyPickupFix(model, hints.pickupQ || null);
   else if (hints && hints.pickupMode === 'full') sfSetPickupBar(model, false);
-  return model;
 }
 
 // ---------- Async .mxl & Auto-Detect Input Loaders
@@ -1239,18 +1245,29 @@ function sfClefXml(c, numbered) {
   return `<clef${numbered || c.number > 1 ? ` number="${c.number || 1}"` : ''}><sign>${sfXmlEscape(c.sign)}</sign><line>${c.line}</line>${octTag}</clef>`;
 }
 
-function sfBuildAttributesXml(measure, needDiv, newClefs) {
+// A bar states its key or meter when it is printed there, and always when it differs from the bar before.
+function sfShowsKey(measure, prev) {
+  const a = measure.key, b = prev && prev.key;
+  return !!a && (measure.hasKeyAttr || !!(b && (a.fifths !== b.fifths || (a.mode || 'major') !== (b.mode || 'major'))));
+}
+
+function sfShowsTime(measure, prev) {
+  const a = measure.time, b = prev && prev.time;
+  return !!a && (measure.hasTimeAttr || !!(b && (a.beats !== b.beats || a.beatType !== b.beatType)));
+}
+
+function sfBuildAttributesXml(measure, needDiv, newClefs, prev) {
   const parts = [];
   if (needDiv || measure.hasDivisionsAttr) {
     parts.push(`<divisions>${measure.divisions}</divisions>`);
   }
-  if (measure.hasKeyAttr && measure.key) {
+  if (sfShowsKey(measure, prev)) {
     const modeTag = measure.key.modeGiven && measure.key.mode
       ? `<mode>${sfXmlEscape(measure.key.mode)}</mode>`
       : '';
     parts.push(`<key><fifths>${measure.key.fifths}</fifths>${modeTag}</key>`);
   }
-  if (measure.hasTimeAttr && measure.time) {
+  if (sfShowsTime(measure, prev)) {
     const sym = measure.time.symbol ? ` symbol="${sfXmlAttrEscape(measure.time.symbol)}"` : '';
     parts.push(`<time${sym}><beats>${measure.time.beats}</beats><beat-type>${measure.time.beatType}</beat-type></time>`);
   }
@@ -1455,8 +1472,8 @@ function sfExportMusicXml(model) {
         lines.push(`      <attributes>${newClefs.map(c => sfClefXml(c, m.clefs.length > 1)).join('')}</attributes>`);
         newClefs = [];
       }
-      if (!hasSlot && (needDiv || m.hasDivisionsAttr || m.hasKeyAttr || m.hasTimeAttr || newClefs.length || m.transposeAttr)) {
-        const aXml = sfBuildAttributesXml(m, needDiv, newClefs);
+      if (!hasSlot) {
+        const aXml = sfBuildAttributesXml(m, needDiv, newClefs, bars[mi - 1]);
         if (aXml) lines.push('      ' + aXml);
         emittedDiv = m.divisions;
         attrsEmitted = true;
@@ -1465,7 +1482,7 @@ function sfExportMusicXml(model) {
       for (const e of m.entries) {
         if (e.isAttributesSlot) {
           if (!attrsEmitted) {
-            const aXml = sfBuildAttributesXml(m, needDiv, newClefs);
+            const aXml = sfBuildAttributesXml(m, needDiv, newClefs, bars[mi - 1]);
             if (aXml) lines.push('      ' + aXml);
             emittedDiv = m.divisions;
             attrsEmitted = true;
@@ -5148,8 +5165,11 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     }
     return staves.size > 1;
   });
-  const destStaff = (!clipHasMultiStaves && numStaves > 1 && (targetStaff != null || clipboard.staff != null))
-    ? Math.max(1, Math.min(numStaves, Math.trunc(Number(targetStaff != null ? targetStaff : clipboard.staff))))
+  // One hand of a piano pasted onto a one-line part belongs to that line, whichever hand it came from.
+  const handOntoLine = !clipHasMultiStaves && numStaves === 1 && clipboard.measures.some(cm =>
+    (cm.entries || []).some(se => (se.kind === 'note' || se.kind === 'rest') && sfGetEntryStaff(se) > 1));
+  const destStaff = handOntoLine || (!clipHasMultiStaves && numStaves > 1 && (targetStaff != null || clipboard.staff != null))
+    ? Math.max(1, Math.min(numStaves, Math.trunc(Number(targetStaff != null ? targetStaff : clipboard.staff)) || 1))
     : null;
   const pasteMode = clipboard.mode === 'rhythm' ? 'rhythm' : 'all';
   const pastedCount = Math.min(clipboard.measures.length, part.measures.length - startMi);
@@ -5211,7 +5231,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     const voiceRemap = {};
     const resolvePastedVoice = v => {
       const orig = String(v || (destStaff === 2 ? '5' : '1'));
-      if (destStaff == null || !otherVoices.has(orig)) return orig;
+      if (destStaff == null || (!otherVoices.has(orig) && !handOntoLine)) return orig;
       if (voiceRemap[orig]) return voiceRemap[orig];
       const candidates = destStaff === 1
         ? ['1', '2', '3', '4', '5', '6', '7', '8']
@@ -5530,9 +5550,8 @@ function sfPasteStaves(model, clipboard, targetStaves, targetStartMeasureIdx) {
   for (const { track, dst } of pairs) {
     const dstPart = model.parts[dst.partIndex];
     if (!dstPart) continue;
-    const isGrand = (dstPart.staves || 1) > 1;
-    const staffArg = isGrand ? (tracks.length === 1 && track.clip.staff == null ? null : dst.staff) : null;
-    const res = sfPasteMeasures(model, track.clip, dst.partIndex, targetStartMeasureIdx, staffArg);
+    // Always the staff that was picked. A whole-piano clip still fills both hands (see sfPasteMeasures).
+    const res = sfPasteMeasures(model, track.clip, dst.partIndex, targetStartMeasureIdx, dst.staff);
     if (res && res.ok && res.changed) {
       anyChanged = true;
       pastedCount = Math.max(pastedCount, res.pastedCount || 0);
@@ -8112,7 +8131,12 @@ function sfAutoInferTimeSigChanges(model, hints) {
       j++;
     }
     const runLen = j - i + 1;
-    if (runLen >= 2) {
+    // Two half-length bars in a row are one printed bar split over a line break or repeat, not a new
+    // meter, unless the teacher said the meter changes.
+    const printed = sfGetEffectiveTimeSig(model, sugs[i].measureIndex);
+    const splitBar = meterMode !== 'changes' && !!printed &&
+      Math.abs(2 * sugs[i].beats / sugs[i].beatType - printed.beats / printed.beatType) < 1e-6;
+    if (runLen >= 2 && !splitBar) {
       const startMi = sugs[i].measureIndex;
       const b = sugs[i].beats, bt = sugs[i].beatType;
       sfSetMeasureTimeSig(model, startMi, b, bt, { thisBarOnly: false });
@@ -8403,50 +8427,6 @@ if (typeof window !== 'undefined') {
   window.sfDedupeChordNotes = sfDedupeChordNotes;
 }
 
-// ---------- Deterministic Missing-Dot Auto-Repair
-function sfSameMeasureDottedOnsets(model, mi, partIndex, staff, targetQ) {
-  const onsets = new Set();
-  const parts = (model && model.parts) || [];
-  for (let pi = 0; pi < parts.length; pi++) {
-    const m = parts[pi] && parts[pi].measures && parts[pi].measures[mi];
-    if (!m) continue;
-    for (const e of m.entries || []) {
-      if (e.kind !== 'note' || e.isRest || e.isChord || e.isGrace) continue;
-      if (pi === partIndex && String(e.staff || 1) === String(staff)) continue;
-      if ((e.dots || 0) > 0 && Math.abs((e.durationQ || 0) - targetQ) < 0.01 && isFinite(e.onsetQ)) {
-        onsets.add(Math.round(e.onsetQ * 1000));
-      }
-    }
-  }
-  return onsets;
-}
-
-function sfApplyDotToAnchor(measure, anchorObj) {
-  const targets = [anchorObj.anchor].concat(anchorObj.chords || []);
-  const needsDouble = targets.some(e => isFinite(e.durationDivs) && (Math.round(e.durationDivs) % 2 !== 0));
-  if (needsDouble) {
-    measure.divisions = (measure.divisions || 1) * 2;
-    for (const e of measure.entries || []) {
-      if (isFinite(e.durationDivs)) {
-        e.durationDivs = Math.round(e.durationDivs) * 2;
-      }
-      if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
-        e.targetDivs = Math.round(e.targetDivs) * 2;
-      }
-    }
-  }
-  const divs = measure.divisions || 1;
-  for (const e of targets) {
-    e.dots = (e.dots || 0) + 1;
-    if (isFinite(e.durationDivs)) {
-      e.durationDivs = Math.round(e.durationDivs * 1.5);
-      e.durationQ = e.durationDivs / divs;
-    } else if (isFinite(e.durationQ)) {
-      e.durationQ = e.durationQ * 1.5;
-    }
-  }
-}
-
 function sfNormalizeMeasureRestsInMeasure(m, opts) {
   if (!m || !Array.isArray(m.entries)) return 0;
   const expectedQ = ((m.time && m.time.beats) || 4) * 4 / ((m.time && m.time.beatType) || 4);
@@ -8616,139 +8596,6 @@ function sfAutoFixOverfullMeasureRests(model) {
   }
 
   model.autoFixedMeasureRests = totalFixed;
-  return totalFixed;
-}
-
-function sfAutoFixMissingDots(model) {
-  if (!model || !Array.isArray(model.parts)) return 0;
-  model.autoRepairs = model.autoRepairs || [];
-  let totalFixed = 0;
-
-  for (let pi = 0; pi < model.parts.length; pi++) {
-    const part = model.parts[pi];
-    const measures = part.measures || [];
-    for (let mi = 0; mi < measures.length; mi++) {
-      const m = measures[mi];
-      if (!m || mi === 0 || m.implicit || String(m.number) === '0') continue;
-      const beats = (m.time && m.time.beats) || 4;
-      const bt = (m.time && m.time.beatType) || 4;
-      const expectedQ = beats * 4 / bt;
-
-      // Group non-grace entries per (staff, voice)
-      const voiceGroups = {};
-      for (const e of m.entries || []) {
-        if (e.isGrace) continue;
-        if (e.kind !== 'note' && e.kind !== 'rest' && e.kind !== 'forward') continue;
-        const st = e.staff || 1;
-        const v = e.voice || '1';
-        const key = `${st}:${v}`;
-        (voiceGroups[key] || (voiceGroups[key] = { staff: st, voice: v, entries: [] })).entries.push(e);
-      }
-
-      let measureFixed = 0;
-      for (const gk of Object.keys(voiceGroups)) {
-        const g = voiceGroups[gk];
-        if (g.entries.some(e => e.kind === 'forward' || e.timeModification)) continue;
-
-        const anchors = [];
-        for (const e of g.entries) {
-          if (e.kind === 'note' && e.isChord) {
-            if (anchors.length) anchors[anchors.length - 1].chords.push(e);
-          } else {
-            anchors.push({ anchor: e, chords: [] });
-          }
-        }
-        if (!anchors.length) continue;
-        if (anchors.length === 1 && (anchors[0].anchor.measureRest || (anchors[0].anchor.kind === 'rest' && anchors[0].anchor.type === 'whole'))) {
-          continue;
-        }
-
-        const sumQ = anchors.reduce((acc, x) => acc + (x.anchor.durationQ || 0), 0);
-        const deficit = expectedQ - sumQ;
-        if (deficit <= 0.01) continue;
-
-        let chosen = [];
-
-        // Rule A: Single missing dot (deficit near 0.25, 0.5, 1.0, or 2.0)
-        const singleDeficits = [0.25, 0.5, 1.0, 2.0];
-        const matchedDef = singleDeficits.find(d => Math.abs(deficit - d) < 0.01);
-        if (matchedDef != null) {
-          const baseQ = matchedDef * 2;
-          const candidates = anchors.filter(x =>
-            x.anchor.kind === 'note' && !x.anchor.isRest && !(x.anchor.dots > 0) &&
-            Math.abs((x.anchor.durationQ || 0) - baseQ) < 0.01
-          );
-          if (candidates.length === 1) {
-            chosen = candidates;
-          } else if (candidates.length > 1 && (baseQ === 1.0 || baseQ === 0.5)) {
-            const halfFollow = candidates.filter(c => {
-              const idx = anchors.indexOf(c);
-              const nxt = anchors[idx + 1];
-              return nxt && Math.abs((nxt.anchor.durationQ || 0) - baseQ / 2) < 0.01;
-            });
-            if (halfFollow.length === 1) {
-              chosen = halfFollow;
-            } else {
-              const dottedOnsets = sfSameMeasureDottedOnsets(model, mi, pi, g.staff, baseQ * 1.5);
-              const onsetMatches = candidates.filter(c => isFinite(c.anchor.onsetQ) && dottedOnsets.has(Math.round(c.anchor.onsetQ * 1000)));
-              if (onsetMatches.length === 1) chosen = onsetMatches;
-            }
-          }
-        }
-
-        // Rule B: Paired missing dots & compound meter
-        if (!chosen.length && Math.abs(deficit - 1.0) < 0.01) {
-          const pairs = anchors.filter((x, idx) => {
-            if (x.anchor.kind !== 'note' || x.anchor.isRest || (x.anchor.dots > 0)) return false;
-            if (Math.abs((x.anchor.durationQ || 0) - 1.0) >= 0.01) return false;
-            const nxt = anchors[idx + 1];
-            return nxt && Math.abs((nxt.anchor.durationQ || 0) - 0.5) < 0.01;
-          });
-          if (pairs.length === 2) chosen = pairs;
-        }
-        if (!chosen.length && Math.abs(deficit - 0.5) < 0.01) {
-          const pairs = anchors.filter((x, idx) => {
-            if (x.anchor.kind !== 'note' || x.anchor.isRest || (x.anchor.dots > 0)) return false;
-            if (Math.abs((x.anchor.durationQ || 0) - 0.5) >= 0.01) return false;
-            const nxt = anchors[idx + 1];
-            return nxt && Math.abs((nxt.anchor.durationQ || 0) - 0.25) < 0.01;
-          });
-          if (pairs.length === 2) chosen = pairs;
-        }
-        if (!chosen.length && bt === 8 && beats % 3 === 0) {
-          const k = beats / 3;
-          if (Math.abs(k * 0.5 - deficit) < 0.01) {
-            const cands = anchors.filter(x =>
-              x.anchor.kind === 'note' && !x.anchor.isRest && !(x.anchor.dots > 0) &&
-              Math.abs((x.anchor.durationQ || 0) - 1.0) < 0.01
-            );
-            if (cands.length === k) chosen = cands;
-          }
-        }
-
-        if (chosen.length) {
-          for (const c of chosen) {
-            sfApplyDotToAnchor(m, c);
-            measureFixed++;
-            totalFixed++;
-          }
-        }
-      }
-
-      if (measureFixed > 0) {
-        sfRecalcMeasureOnsets(m);
-        sfSyncMeasureBackups(m);
-        model.autoRepairs.push({
-          kind: 'missing_dot',
-          measureNumber: m.number || String(mi + 1),
-          partName: part.name || ('Part ' + (pi + 1)),
-          detail: `Added ${measureFixed} missing augmentation dot${measureFixed > 1 ? 's' : ''}`
-        });
-      }
-    }
-  }
-
-  model.autoFixedDots = totalFixed;
   return totalFixed;
 }
 
@@ -11563,7 +11410,6 @@ function sfRemoveMeasureClef(model, opts) {
 if (typeof window !== 'undefined') {
   window.sfAutoFixOverfullMeasureRests = sfAutoFixOverfullMeasureRests;
   window.sfAutoDropStrayLayerRests = sfAutoDropStrayLayerRests;
-  window.sfAutoFixMissingDots = sfAutoFixMissingDots;
   window.sfAutoFixTuplets = sfAutoFixTuplets;
   window.sfEnsureTupletNotations = sfEnsureTupletNotations;
   window.sfSetTupletGroup = sfSetTupletGroup;

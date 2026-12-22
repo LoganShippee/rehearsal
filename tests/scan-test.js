@@ -2149,6 +2149,14 @@ check('pitch change breaks stale tie on both notes',
     infm.parts[0].measures[1].time.beats === 3 &&
     infm.parts[1].measures[2].time.beats === 3 &&
     sfAnalyzeFlags(infm).flaggedCount === 0);
+
+  // Two half-length bars are one printed bar split over a line break: the meter stays as printed.
+  const splitXml = inferXml.replace(/<duration>12<\/duration><voice>1<\/voice><type>half<\/type><dot\/>/g,
+    '<duration>8</duration><voice>1</voice><type>half</type>');
+  check('a bar split in two halves is not read as a new meter',
+    sfParseMusicXml(splitXml).parts.every(p => p.measures.every(m => m.time.beats === 4 && m.time.beatType === 4)));
+  check('a teacher who said the meter changes still gets 2/4 there',
+    sfParseMusicXml(splitXml, { hints: { meterMode: 'changes' } }).parts[0].measures[1].time.beats === 2);
 }
 
 // =========================================================================
@@ -2739,7 +2747,7 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 }
 
 // =========================================================================
-// 25. Deterministic Missing-Dot Auto-Repair (sfAutoFixMissingDots)
+// 25. A short bar is flagged, never lengthened with an invented dot
 // =========================================================================
 {
   const dotCasesXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -2803,47 +2811,22 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   const ms = dotModel.parts[0].measures;
   const notesOf = m => m.entries.filter(e => e.kind === 'note' && !e.isRest);
 
-  check('sfAutoFixMissingDots skips pickup bar (mi=0)',
-    notesOf(ms[0])[0].durationQ === 2 && !notesOf(ms[0])[0].dots);
-  check('sfAutoFixMissingDots repairs 4/4 N2 N0.5 N0.5 -> N3. N0.5 N0.5',
-    notesOf(ms[1])[0].durationQ === 3 && notesOf(ms[1])[0].dots === 1);
-  check('sfAutoFixMissingDots repairs 4/4 N1.5. N0.5 N1 N0.5 -> N1.5. N0.5 N1.5. N0.5',
-    notesOf(ms[2])[2].durationQ === 1.5 && notesOf(ms[2])[2].dots === 1);
-  check('sfAutoFixMissingDots repairs paired 4/4 N1 N0.5 N1 N0.5',
-    notesOf(ms[3])[0].durationQ === 1.5 && notesOf(ms[3])[2].durationQ === 1.5);
-  check('sfAutoFixMissingDots repairs 3/4 N2 -> N3.',
-    notesOf(ms[4])[0].durationQ === 3 && notesOf(ms[4])[0].dots === 1);
-  check('sfAutoFixMissingDots repairs compound 6/8 N1 N1 -> N1.5. N1.5.',
-    notesOf(ms[5])[0].durationQ === 1.5 && notesOf(ms[5])[1].durationQ === 1.5);
-  check('sfAutoFixMissingDots leaves ambiguous 4/4 N1 N1 N1 untouched and records autoRepairs',
-    notesOf(ms[7]).every(n => n.durationQ === 1 && !n.dots) &&
-    dotModel.autoFixedDots === 7 &&
-    Array.isArray(dotModel.autoRepairs) &&
-    dotModel.autoRepairs.some(r => r.kind === 'missing_dot'));
+  check('short bars keep the lengths that were scanned',
+    ms.map(m => notesOf(m).filter(e => e.dots).length).join('') === '00100000', ms.map(m => notesOf(m).filter(e => e.dots).length).join(''));
+  const dotFlags = sfAnalyzeFlags(dotModel, {});
+  check('and they are flagged, with a dot offered as a one-tap fix',
+    [1, 2, 4].every(mi => dotFlags.measures[mi].findings.some(f => f.rule === 'duration_mismatch' && !f.advisory)) &&
+    sfSuggestRhythmFixes(dotModel, dotFlags).some(s => s.measureIndex === 1 && s.kind === 'add_dot'));
 
-  // Explicit odd durationDivs + chord test (4/4: chord N1 + N1 + N1 + N0.5 -> chord N1.5. + N1 + N1 + N0.5? Wait: N1 + N0.5 + N2 with divisions=2 where N1 has durationDivs=1 at divisions=1 -> 4/4 N0.5? Better: 3/4 with divisions=1: N1 (odd!) + chord N1 + N1 + N0.5 -> wait: 3/4 with divisions=2: N1(divs=2) + N1(divs=2) -> use divisions=1, 4/4: N1(divs=1) + chord N1(divs=1) + N2(divs=2) + N0.5? Let's test divisions=1 in 3/8: beats=3, bt=8 (expectedQ=1.5): N1(divs=1) + chord N1(divs=1) -> deficit=0.5, baseQ=1.0 -> dots chord to N1.5. and doubles divisions 1->2!)
-  const oddChordXml = `<?xml version="1.0" encoding="UTF-8"?>
-<score-partwise version="4.0">
-  <part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>3</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>eighth</type></note>
-    </measure>
-    <measure number="2">
-      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-      <note><chord/><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-    </measure>
-  </part>
-</score-partwise>`;
-  const oddChordModel = sfParseMusicXml(oddChordXml);
-  const om1 = oddChordModel.parts[0].measures[1];
-  const om1Notes = om1.entries.filter(e => e.kind === 'note');
-  check('sfAutoFixMissingDots doubles odd divisions and dots both anchor and chord note',
-    om1.divisions === 2 &&
-    om1Notes[0].durationDivs === 3 && om1Notes[0].durationQ === 1.5 && om1Notes[0].dots === 1 &&
-    om1Notes[1].durationDivs === 3 && om1Notes[1].durationQ === 1.5 && om1Notes[1].dots === 1);
+  // A finished score is read exactly as it was saved, whatever a scan repair would make of it.
+  const facts = m => JSON.stringify(m.parts.map(p => p.measures.map(b => [b.time.beats, b.time.beatType, b.key.fifths, b.clefs.map(c => c.sign),
+    b.entries.filter(e => e.kind === 'note' || e.kind === 'rest').map(e => [e.step, e.alter, e.octave, e.durationQ, e.onsetQ, e.dots, e.type])])));
+  const kept = sfParseMusicXml(dotCasesXml);
+  kept.parts[0].measures[5].time = { beats: 2, beatType: 4, symbol: null };   // changed without marking it as printed
+  kept.parts[0].measures[7].key = { fifths: -3, mode: 'major', modeGiven: false };
+  const saved = sfParseMusicXml(sfExportMusicXml(kept), { finished: true });
+  check('a finished score comes back unchanged, with its meter and key changes', facts(saved) === facts(kept));
+  check('and nothing is listed as auto-fixed', !(saved.autoRepairs || []).length);
 }
 
 // =========================================================================
@@ -3206,7 +3189,7 @@ ${treble}<backup><duration>16</duration></backup>${n('E', 2, 16, 'whole', 5)}</m
     </measure>
   </part>
 </score-partwise>`;
-  const bsModel = sfParseMusicXml(backupScaleXml);
+  const bsModel = sfParseMusicXml(backupScaleXml, { finished: true });
   const bsM = bsModel.parts[0].measures[1];
   const bsBackup = bsM.entries.find(e => e.kind === 'backup');
   const bsFirst = bsM.entries.find(e => e.kind === 'note' && !e.isChord);
@@ -3242,32 +3225,6 @@ ${treble}<backup><duration>16</duration></backup>${n('E', 2, 16, 'whole', 5)}</m
     asM.divisions === 12 && asBackup.targetDivs === 14 &&
     asFirst.timeModification && asFirst.timeModification.actualNotes === 2 &&
     approx(asFirst.durationQ, 0.75, 1e-9));
-
-  // sfApplyDotToAnchor division doubling scales <backup> targetDivs too
-  const dotScaleModel = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
-<score-partwise version="4.0">
-  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef><sign>G</sign><line>2</line></clef></attributes>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
-    </measure>
-    <measure number="2">
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
-      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
-      <backup><duration>1</duration></backup>
-      <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
-    </measure>
-  </part>
-</score-partwise>`);
-  const dsM = dotScaleModel.parts[0].measures[1];
-  const dsAnchor = dsM.entries.find(e => e.kind === 'note' && !e.isChord);
-  const dsChords = dsM.entries.filter(e => e.isChord);
-  const dsBackupBefore = dsM.entries.find(e => e.kind === 'backup');
-  sfApplyDotToAnchor(dsM, { anchor: dsAnchor, chords: dsChords });
-  check('dot repair division doubling also scales <backup> targetDivs',
-    dsBackupBefore.targetDivs === 2 && dsM.divisions === 2 && dsAnchor.durationDivs === 3);
 
   // --- <forward> cleanup: scoped to edited bar + beam closeness guard ---
   const fwdModel = sfParseMusicXml(`<?xml version="1.0" encoding="UTF-8"?>
@@ -4466,6 +4423,17 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     gateShift.getMeasureState(1).measureNumber === '2' &&
     gateShift.getMeasureState(2) === null);
 
+  // Adding a bar moves every later decision along with its bar.
+  const flaggedBar = (measureIndex, message) => ({ measureIndex, measureNumber: String(measureIndex + 1), flagged: !!message, confidence: message ? 0.5 : 1, level: message ? 'high' : 'clean', findings: message ? [{ rule: 'duration_mismatch', message }] : [] });
+  const gateIns = new SfSaveGate({ measures: [flaggedBar(0, 'one'), flaggedBar(1), flaggedBar(2, 'three'), flaggedBar(3, 'four')] });
+  gateIns.confirmMeasure(0);
+  gateIns.confirmMeasure(2);
+  gateIns.insertMeasure(1);
+  gateIns.syncFlags({ measures: [flaggedBar(0, 'one'), flaggedBar(1), flaggedBar(2), flaggedBar(3, 'three'), flaggedBar(4, 'four')] }, 1);
+  check('adding a bar keeps confirmed bars confirmed and unchecked bars unchecked',
+    [0, 1, 2, 3, 4].map(mi => gateIns.getMeasureState(mi).status).join() === 'confirmed,clean,clean,confirmed,pending' &&
+    gateIns.getMeasureState(3).measureNumber === '4', [0, 1, 2, 3, 4].map(mi => gateIns.getMeasureState(mi).status).join());
+
   // syncFlags prunes stale trailing keys beyond report length
   gateShift.syncFlags({
     measures: [
@@ -5631,6 +5599,21 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   </part>
 </score-partwise>`;
   const msModel = sfParseMusicXml(msXml);
+  // One line of music goes only where it was pasted, on that line.
+  const staffNotes = (m, pi, mi) => m.parts[pi].measures[mi].entries.filter(e => e.kind === 'note' && !e.isRest).map(e => `${e.staff || 1}${e.step}${e.octave}`).sort().join(' ');
+  for (const mode of ['all', 'rhythm']) {
+    const toLeft = sfParseMusicXml(msXml);
+    sfPasteStaves(toLeft, sfCopyStaves(toLeft, [{ partIndex: 0, staff: 1 }], 0, 0, mode), [{ partIndex: 1, staff: 2 }], 0);
+    check(`singers pasted onto the left hand leave the right hand alone (${mode})`,
+      staffNotes(toLeft, 1, 0) === (mode === 'all' ? '1C5 1E5 1F5 2G4' : '1C5 1E5 1F5 2C3'), staffNotes(toLeft, 1, 0));
+    const toLine = sfParseMusicXml(msXml);
+    sfPasteStaves(toLine, sfCopyStaves(toLine, [{ partIndex: 1, staff: 2 }], 0, 0, mode), [{ partIndex: 0, staff: 1 }], 0);
+    const line = toLine.parts[0].measures[0].entries;
+    check(`the left hand pasted onto the singers becomes their line (${mode})`,
+      staffNotes(toLine, 0, 0) === (mode === 'all' ? '1C3' : '1G4') && line.every(e => !e.voice || e.voice === '1') &&
+      sfParseMusicXml(sfExportMusicXml(toLine), { finished: true }).parts[0].staves === 1, staffNotes(toLine, 0, 0));
+  }
+
   const grandClip = sfCopyStaves(msModel, [{ partIndex: 1, staff: 1 }, { partIndex: 1, staff: 2 }], 0, 0, 'all');
   // Paste both Piano hands when only Bass (staff 2) is clicked -> RH->RH (with both voices!), LH->LH
   const grandPaste = sfPasteStaves(msModel, grandClip, [{ partIndex: 1, staff: 2 }], 1);
