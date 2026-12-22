@@ -4657,7 +4657,8 @@
           ${canCopyParts ? `<button type="button" class="sf-ebtn" data-sf-ed="copy-lyrics-parts">${hEsc(copyPartsLabel)}</button>` : ''}
           ${hasHeaderTexts ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-header">Clear header</button>' : ''}
           ${hasLyrics ? '<button type="button" class="sf-ebtn danger" data-sf-ed="clear-lyrics">Clear lyrics</button>' : ''}
-        </div>`);
+        </div>
+        ${hasLyrics ? sfVerseMoveHtml(state.model, verseMoveAt(), lyricVerseNow()) : ''}`);
       const noteToolsMenu = menu('Note tools', `
         <div class="sf-eb-grp" role="group" aria-label="Insert before and stack">
           <button type="button" class="sf-ebtn" data-sf-ed="ins-note-before" ${!(hasNote && !hasNoteRange) && !barSelection ? 'disabled' : ''} title="Insert a note before selection">+ Note before</button>
@@ -8363,6 +8364,33 @@
       else if (res.message) showToast(res.message);
     }
 
+    function lyricVerseNow() {
+      return Number(state.inlineEditor?.kind === 'lyric' ? state.inlineEditor.verse : state.selectedLyricVerse) || 1;
+    }
+
+    // Where "Move verse" works: around the selected word or note, or on the bars picked together.
+    function verseMoveAt() {
+      const found = sfFindEntry(state.model, state.selectedLyricNoteId || state.selectedNoteId);
+      const range = state.copyRange;
+      return {
+        partIndex: found?.partIndex ?? (state.selectedPartIndex || 0),
+        staff: found?.entry.staff || state.selectedStaff || 1,
+        measureIndex: found?.measureIndex ?? (state.activeMeasure || 0),
+        picked: !found && range?.end > range?.start ? range : null,
+        boxes: state.pdfMeasureBoxes
+      };
+    }
+
+    function moveVerse(from, to) {
+      const working = sfCloneModel(state.model), at = verseMoveAt();
+      const bars = sfVerseMoveBars(working, at);
+      if (!sfMoveVerse(working, bars, from, to)) return;
+      closeInlineEditor();
+      state.selectedLyricVerse = to;   // the selection follows its words
+      commitModelChange(`Move verse ${from} to ${to}`, working, at.measureIndex);
+      showToast(`Verse ${from} in ${sfBarsLabel(working, bars)} is now verse ${to}. Undo brings it back.`);
+    }
+
     function updateTopBarState() {
       sfRenderLineQuestion(host.querySelector('#sf-line-ask'), {
         model: state.model, questions: state.lineQuestions,
@@ -8377,6 +8405,14 @@
           updateTopBarState();
           renderFlagStrip();
           updateMeasureOverlays();
+        }
+      });
+      sfRenderVerseAsk(host.querySelector('#sf-line-ask'), {
+        model: state.model, answers: winState.songAnswers, boxes: state.pdfMeasureBoxes,
+        onShow: mi => focusMeasure(mi), onAdd: openInlineLyricEditor,
+        onAnswer: (key, answer) => {
+          setSongAnswer(key, answer);
+          updateTopBarState();
         }
       });
       const undoBtn = host.querySelector('#sf-undo');
@@ -9360,6 +9396,11 @@
       if (act === 'lyric') {
         const target = getLyricStartTarget();
         if (target) openInlineLyricEditor(target.noteId, target.verse);
+        return;
+      }
+
+      if (act === 'move-verse') {
+        moveVerse(...val.split(':').map(Number));
         return;
       }
 

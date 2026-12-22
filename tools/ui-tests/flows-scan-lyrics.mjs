@@ -98,6 +98,44 @@ async function assertVersesAreExplained(page, scan) {
   assert.equal(await tip.isVisible(), false);
 }
 
+// A line with a verse fewer than its neighbours gets one question, and a line of words can change verse.
+async function assertVersesCanBeFixed(page, scan) {
+  // Soprano lines: bars 1-4, 5-7, 8-9 on page 1, then 10-12 and 13-14. Bars 5 to 7 lost verse 2.
+  const [soprano, alto] = scan.xml.replace(/<lyric[\s\S]*?<\/lyric>/g, '').split('<part id="P2">');
+  const lyric = (verse, text) => `<lyric number="${verse}"><syllabic>single</syllabic><text>${text}</text></lyric>`;
+  const xml = `${soprano.replace(/(<measure number="(\d+)">)([\s\S]*?)(<\/measure>)/g, (all, open, number, body, close) =>
+    open + body.replace(/<\/note>/g, end => (body.includes('<rest') ? '' : lyric(1, `one${number}`) + (+number >= 5 && +number <= 7 ? '' : lyric(2, `two${number}`))) + end) + close)}<part id="P2">${alto}`;
+  await page.evaluate(xml => {
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'lost-verse' }, () => { });
+  }, xml);
+  const ask = page.locator('#sf-line-ask'), input = page.locator('#sf-inline-in');
+  await ask.getByRole('button', { name: 'Add verse 2' }).waitFor({ timeout: 20000 });
+  await page.waitForTimeout(900);
+  assert.match(await ask.innerText(), /^Bars 5–7: is this the chorus, or is a verse missing\?/);
+  if (process.env.VERSE_SHOT) await page.screenshot({ path: process.env.VERSE_SHOT.replace('.png', '-ask.png') });
+  await ask.getByRole('button', { name: 'Add verse 2' }).click();
+  await input.waitFor();
+  assert.deepEqual([await page.locator('.sf-verse-now').innerText(), await input.inputValue()], ['Verse 2 of 2', ''], 'it opens the missing verse, ready to type');
+  assert.equal(await ask.locator('button').count(), 0, 'an answered question goes away');
+  await input.press('Escape');
+
+  const verses = async () => page.evaluate(() => [...document.querySelectorAll('#sf-osmd [data-sf-lyric]')]
+    .filter(el => /^(one|two)(1|4)$/.test(el.textContent.trim())).map(el => el.textContent.trim() + el.dataset.sfLyricVerse).filter((t, i, all) => all.indexOf(t) === i).sort().join(' '));
+  assert.equal(await verses(), 'one11 one41 two12 two42');
+  await page.locator('#sf-osmd [data-sf-lyric][data-sf-lyric-verse="1"]').first().click();
+  await page.locator('summary', { hasText: 'Lyrics & text' }).click();
+  if (process.env.VERSE_SHOT) await page.screenshot({ path: process.env.VERSE_SHOT.replace('.png', '-move.png') });
+  await page.getByRole('button', { name: 'Swap with verse 2' }).click();
+  await page.waitForTimeout(900);
+  assert.equal(await verses(), 'one12 one42 two11 two41', 'the whole line trades verses');
+  await page.locator('#sf-undo').click();
+  await page.waitForTimeout(900);
+  assert.equal(await verses(), 'one11 one41 two12 two42', 'one Undo puts the line back');
+}
+
 export async function runFlow15ScanLyricShift(browser, baseUrl) {
   console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -161,6 +199,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
 
   await assertTabStaysPut(page, scan);
   await assertVersesAreExplained(page, scan);
+  await assertVersesCanBeFixed(page, scan);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 15');

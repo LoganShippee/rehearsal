@@ -772,6 +772,37 @@ for (const fn of [
   check('A missing part has no verses', sfVerseCountNear(m, 4, 0, 1) === 0);
 }
 
+// Asking about a verse that looks missing, and moving a line of words to another verse.
+{
+  load('web/scan-page-layout.js');
+  load('web/scan-preflight.js');   // the text escaper
+  // One bar of four notes per printed line; each line lists the verses under it.
+  const song = (lines, marked = true) => sfParseMusicXml(`<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list><part id="P1">${lines.map((verses, i) => `<measure number="${i + 1}">${i && marked ? '<print new-system="yes"/>' : ''}${[0, 1, 2, 3].map(n => `<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice>${verses.map(v => `<lyric number="${v}"><syllabic>single</syllabic><text>v${v}n${n}</text></lyric>`).join('')}</note>`).join('')}</measure>`).join('')}</part></score-partwise>`);
+  const asks = (lines, answers) => sfVerseQuestions(song(lines), answers).map(q => `${q.start}-${q.end}:${q.verse}`).join(' ');
+  const is = (name, got, want) => check(name, got === want, `got "${got}"`);
+  is('Verses on every line ask nothing', asks([[1, 2, 3], [1, 2, 3]]), '');
+  is('One verse all the way through asks nothing', asks([[1], [1], [1]]), '');
+  is('A chorus at the end asks nothing', asks([[1, 2, 3], [1, 2, 3], [1], [1]]), '');
+  is('One line of words between verses is one question', asks([[1, 2, 3], [1], [1], [1, 2, 3]]), '1-2:2');
+  is('A skipped verse number is asked about, even on the last line', asks([[1, 2, 3], [1, 3]]), '1-1:2');
+  is('An answered question stays away', asks([[1, 2, 3], [1, 3]], { 'verses:1': 'fine' }), '');
+  is('A score without marked lines asks nothing', sfVerseQuestions(song([[1, 2], [1], [1, 2]], false)).length, 0);
+  is('The top of a new page starts a line', String(sfPrintedLineStarts(song([[1], [1], [1]], false), [{ page: 1 }, { page: 1 }, { page: 2 }])), '0,2');
+
+  const words = m => m.parts[0].measures.map(b => b.entries.filter(e => e.kind === 'note')[0].lyrics.map(l => `${l.number}${l.text}`).join(' ')).join(' | ');
+  const m = song([[1, 2], [1, 2], [1]]);
+  const at = { partIndex: 0, staff: 1, measureIndex: 1 };
+  is('A move counts the words', sfMoveVerse(m, sfVerseMoveBars(m, at), 1, 2), 4);
+  is('Verses trade places on that line only', words(m), '1v1n0 2v2n0 | 1v2n0 2v1n0 | 1v1n0');
+  sfMoveVerse(m, sfVerseMoveBars(m, { ...at, measureIndex: 2 }), 1, 3);
+  const saved = sfParseMusicXml(sfExportMusicXml(m));
+  is('A move to an empty verse is kept in the saved file', words(saved), '1v1n0 2v2n0 | 1v2n0 2v1n0 | 3v1n0');
+  is('Picked bars move together', sfVerseMoveBars(m, { ...at, picked: { start: 0, end: 1 } }).end, 1);
+  check('The menu offers a swap or a move', /Swap with verse 2</.test(sfVerseMoveHtml(m, at, 1)) && />Move to verse 3</.test(sfVerseMoveHtml(m, at, 1)));
+  check('With no words in that verse, the menu starts from one that has some', /Verse 1, bar 2:/.test(sfVerseMoveHtml(m, at, 3)));
+  is('No words, nothing to move', sfVerseMoveHtml(song([[1], []]), at, 1), '');
+}
+
 // Beams follow the notes when a length changes, a note is added or one is removed.
 {
   const beamXml = specs => `<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Alto</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${specs.map(([type, dur, beams]) => `<note><pitch><step>A</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${(beams || []).map((b, i) => `<beam number="${i + 1}">${b}</beam>`).join('')}</note>`).join('')}</measure></part></score-partwise>`;
