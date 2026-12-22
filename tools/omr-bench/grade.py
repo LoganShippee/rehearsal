@@ -205,11 +205,13 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                                         ties.add(ttype)
 
                     lyrics: List[str] = []
+                    verses: List[Tuple[str, str]] = []
                     for sub in ch:
                         if _strip_ns(sub.tag) == "lyric":
                             ltxt = _child_text(sub, "text")
                             if ltxt:
                                 lyrics.append(ltxt)
+                                verses.append((_verse_label(sub.attrib.get("number", "1")), _plain_word(ltxt)))
 
                     notes.append(
                         {
@@ -223,6 +225,7 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                             "dots": dots,
                             "ties": sorted(ties),
                             "lyrics": lyrics,
+                            "verses": verses,
                         }
                     )
 
@@ -239,6 +242,17 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
         parts.append({"id": pid, "name": pname, "measures": measures})
 
     return {"parts": parts}
+
+
+def _verse_label(number: str) -> str:
+    """Verse number as printed. Some editions write "part1verse2", with 0 for a chorus (our verse 1)."""
+    m = re.search(r"verse(\d+)$", number)
+    return "1" if m and m.group(1) == "0" else (m.group(1) if m else number)
+
+
+def _plain_word(text: str) -> str:
+    """Letters only, so "1. When" and "When" are the same word."""
+    return re.sub(r"[\W\d_]", "", text).casefold()
 
 
 def _f1_multiset(cand_items: List[Any], gold_items: List[Any]) -> float:
@@ -346,6 +360,8 @@ def grade_score(
     cand_acc_list: List[Tuple[str, str, int, int]] = []
     gold_lyric_tokens: List[str] = []
     cand_lyric_tokens: List[str] = []
+    gold_verse_words: List[Tuple[int, int, str, str]] = []
+    cand_verse_words: List[Tuple[int, int, str, str]] = []
     gold_text_tokens: List[str] = []
     cand_text_tokens: List[str] = []
 
@@ -502,6 +518,8 @@ def grade_score(
             # Lyrics
             g_lyrics = [ly for n in gm["notes"] for ly in n["lyrics"]]
             c_lyrics = [ly for n in cm["notes"] for ly in n["lyrics"]]
+            gold_verse_words.extend((pi, mi, *vw) for n in gm["notes"] for vw in n["verses"])
+            cand_verse_words.extend((pi, mi, *vw) for n in cm["notes"] for vw in n["verses"])
             gold_lyric_tokens.extend(g_lyrics)
             cand_lyric_tokens.extend(c_lyrics)
             gold_text_tokens.extend(g_lyrics)
@@ -614,6 +632,7 @@ def grade_score(
             "ties": ties_score,
             "accidentals": acc_score,
             "lyric": lyric_accuracy,
+            "verse": _f1_multiset(cand_verse_words, gold_verse_words),
             "text": text_score,
             "flags": flags_metrics,
         },
@@ -985,7 +1004,7 @@ def run_benchmark(
 
     # Print Choir summary table
     header = (
-        f"{'piece':<16} | {'overall':>7} | {'note':>6} | {'rhythm':>6} | {'lyric':>6} | "
+        f"{'piece':<16} | {'overall':>7} | {'note':>6} | {'rhythm':>6} | {'lyric':>6} | {'verse':>6} | "
         f"{'catch':>6} | {'prec':>6} | {'s/pg':>5} | {'p_err':>5} | {'r_err':>5} | "
         f"{'miss':>4} | {'extra':>5} | {'lyr_err':>7} | {'delta':>7}"
     )
@@ -1018,7 +1037,7 @@ def run_benchmark(
         tot_lyr_err += c["lyric_syllable_errors"]
         print(
             f"{r['name']:<16} | {r['overall']:7.2f} | {d['pitch']:6.1f} | {d['rhythm']:6.1f} | "
-            f"{d['lyric']:6.1f} | {f_rec:>6} | {f_prec:>6} | {spg_str:>5} | "
+            f"{d['lyric']:6.1f} | {d['verse']:6.1f} | {f_rec:>6} | {f_prec:>6} | {spg_str:>5} | "
             f"{c['pitch_errors']:5d} | {c['rhythm_errors']:5d} | {c['missing_notes']:4d} | "
             f"{c['extra_notes']:5d} | {c['lyric_syllable_errors']:7d} | {delta_str:>7}"
         )
@@ -1030,13 +1049,14 @@ def run_benchmark(
     mean_note = sum(r["dimensions"]["pitch"] for r in results) / n_res
     mean_rhy = sum(r["dimensions"]["rhythm"] for r in results) / n_res
     mean_lyr = sum(r["dimensions"]["lyric"] for r in results) / n_res
+    mean_verse = sum(r["dimensions"]["verse"] for r in results) / n_res
     mean_catch = f"{sum(catch_vals) / len(catch_vals):5.1f}%" if catch_vals else "   n/a"
     mean_prec = f"{sum(prec_vals) / len(prec_vals):5.1f}%" if prec_vals else "   n/a"
     mean_spg = f"{sum(spg_vals) / len(spg_vals):5.1f}" if spg_vals else "  n/a"
     print("-" * len(header))
     print(
         f"{'OVERALL':<16} | {mean_ov:7.2f} | {mean_note:6.1f} | {mean_rhy:6.1f} | "
-        f"{mean_lyr:6.1f} | {mean_catch:>6} | {mean_prec:>6} | {mean_spg:>5} | "
+        f"{mean_lyr:6.1f} | {mean_verse:6.1f} | {mean_catch:>6} | {mean_prec:>6} | {mean_spg:>5} | "
         f"{tot_p_err:5d} | {tot_r_err:5d} | {tot_miss:4d} | "
         f"{tot_extra:5d} | {tot_lyr_err:7d} | {'':>7}"
     )

@@ -762,6 +762,16 @@ for (const fn of [
   check('An unrelated word on an empty note offers nothing', fix(['', 'share', 'your'], 0, 'I').plan === null);
 }
 
+// The verse note counts the verses around the bar being typed in.
+{
+  load('web/scan-verses.js');
+  const bar = (n, verses) => `<measure number="${n}"><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice>${verses.map(v => `<lyric number="${v}"><text>la</text></lyric>`).join('')}</note></measure>`;
+  const m = sfParseMusicXml(`<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list><part id="P1">${bar(1, [1, 2, 3])}${bar(2, [])}${bar(3, [1])}${bar(4, [1])}</part></score-partwise>`);
+  const counts = [0, 1, 2, 3].map(i => sfVerseCountNear(m, 0, i, 1)).join(' ');
+  check('Verses are counted near the bar, and a chorus further on counts as one', counts === '3 3 1 1', counts);
+  check('A missing part has no verses', sfVerseCountNear(m, 4, 0, 1) === 0);
+}
+
 // Beams follow the notes when a length changes, a note is added or one is removed.
 {
   const beamXml = specs => `<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Alto</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${specs.map(([type, dur, beams]) => `<note><pitch><step>A</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${(beams || []).map((b, i) => `<beam number="${i + 1}">${b}</beam>`).join('')}</note>`).join('')}</measure></part></score-partwise>`;

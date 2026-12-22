@@ -1678,6 +1678,34 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 
+/* Which verse is being typed. Sits below the last verse so it never covers the words. */
+.sf-inline-pill .sf-verse-tip {
+  position: absolute;
+  top: calc(100% + 8px + var(--sf-verses-below, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  border-radius: 8px;
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  color: var(--e-text, var(--sf-text, #1d2330));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.sf-inline-pill .sf-verse-now {
+  font-weight: 600;
+}
+
+/* One note at a time under the lyric box. */
+.sf-inline-pill:has(.sf-lyric-shift) .sf-verse-tip {
+  display: none;
+}
+
 /* ---------- Whole page beside whole page (sized by scan-page-fit.js) ---------- */
 .sf-root.is-paged .sf-orig-view,
 .sf-root.is-paged .sf-score-scroll {

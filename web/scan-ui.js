@@ -10381,6 +10381,7 @@
           lyric?.classList.add('sf-lyric-being-edited');
           pill.style.left = `${Math.round(left)}px`;
           pill.style.top = `${Math.round(top)}px`;
+          sfShowVerseTip(pill, verse, sfVerseCountNear(state.model, partIndex, measureIndex, staff), 16 * pageFit.scale());
           return;
         }
       } else {

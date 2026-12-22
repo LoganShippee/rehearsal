@@ -187,6 +187,24 @@ class OMRBenchTestSuite(unittest.TestCase):
             self.assertGreater(pp_grade["overall"], raw_grade["overall"])
             self.assertGreater(pp_grade["dimensions"]["text"], raw_grade["dimensions"]["text"])
 
+    def test_03b_words_in_the_wrong_verse_lose_verse_points(self) -> None:
+        def score(first, second, chorus):
+            words = lambda n, text: f'<lyric number="{n}"><text>{text}</text></lyric>'
+            note = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>{}</note>'
+            return (
+                '<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
+                '<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>'
+                + note.format(words(first, "1. Joy") + words(second, "Peace")) + '</measure><measure number="2">'
+                + note.format(words(chorus, "Glory")) + '</measure></part></score-partwise>'
+            )
+
+        # Some editions call the verses part1verse1, part1verse2, and the chorus part1verse0.
+        gold = score("part1verse1", "part1verse2", "part1verse0")
+        self.assertEqual(omr_bench.grade_score(score("1", "2", "1"), gold)["dimensions"]["verse"], 100.0)
+        swapped = omr_bench.grade_score(score("2", "1", "1"), gold)["dimensions"]
+        self.assertLess(swapped["verse"], 50)
+        self.assertEqual(swapped["lyric"], 100.0)
+
     def test_04_baseline_gate_passes_and_catches_regression(self) -> None:
         code, results = omr_bench.run_benchmark(
             bench_dir=omr_bench.DEFAULT_BENCH_DIR,

@@ -126,7 +126,7 @@
       const hostEl = list.querySelector('#res-scan-host');
       if (hostEl) {
         const files = typeof SCAN_FIX_FILES !== 'undefined' ? SCAN_FIX_FILES
-          : ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-lyric-shift.js', 'scan-lines.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
+          : ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
         loadInOrder(files).then(() => {
           if (!hostEl.isConnected || typeof mountScanFix !== 'function') return;
           hostEl.innerHTML = '';

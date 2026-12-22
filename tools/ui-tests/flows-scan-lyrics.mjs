@@ -51,6 +51,53 @@ async function assertTabStaysPut(page, scan) {
   assert.deepEqual(seen, ['Page 1 of', '0', true], 'Tab should fill the word in and stay in that bar');
 }
 
+// With more than one verse, a note under the lyric box says which verse this is and how to switch.
+async function assertVersesAreExplained(page, scan) {
+  const verses = scan.xml.replace(/<lyric number="1">(<syllabic>single<\/syllabic><text>)(\w+)/g,
+    (all, open, word) => `<lyric number="2">${open}${word}2</text></lyric>${all}`);
+  const open = async (xml, jobId) => {
+    await page.evaluate(({ xml, jobId }) => {
+      const old = SCAN_CLIENT.getJob;
+      SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+      SCAN_CLIENT.matchLyrics = async () => ({ ok: false });
+      document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+      mountScanFix(document.getElementById('scan-test-host'), { jobId }, () => { });
+    }, { xml, jobId });
+    await page.locator('#sf-osmd [data-sf-lyric]').first().waitFor({ state: 'attached', timeout: 20000 });
+    await page.waitForTimeout(900);
+    await page.locator('#sf-osmd [data-sf-lyric][data-sf-lyric-verse="1"]').first().dblclick();
+  };
+  const tip = page.locator('.sf-verse-tip'), now = page.locator('.sf-verse-now'), how = page.locator('.sf-verse-how');
+  const input = page.locator('#sf-inline-in');
+
+  await open(scan.xml, 'one-verse');
+  await input.waitFor();
+  assert.equal(await tip.count(), 0, 'one verse needs no note');
+
+  await open(verses, 'two-verses');
+  await tip.waitFor({ timeout: 5000 });
+  assert.equal(await now.innerText(), 'Verse 1 of 2');
+  assert.equal(await how.isVisible(), true, 'the first time, it says which keys to press');
+  const clear = await page.evaluate(() => {
+    const note = document.querySelector('.sf-verse-tip').getBoundingClientRect();
+    const id = document.querySelector('#sf-osmd .sf-lyric-being-edited').dataset.sfLyric;
+    return note.top >= document.querySelector(`#sf-osmd [data-sf-lyric="${id}"][data-sf-lyric-verse="2"]`).getBoundingClientRect().bottom - 1;
+  });
+  assert.equal(clear, true, 'the note should not cover the second verse');
+  if (process.env.VERSE_SHOT) await page.screenshot({ path: process.env.VERSE_SHOT });
+  const first = await input.inputValue();
+  await input.press('ArrowDown');
+  await page.waitForTimeout(400);
+  assert.deepEqual([await now.innerText(), await input.inputValue()], ['Verse 2 of 2', `${first}2`]);
+  assert.equal(await how.isVisible(), false, 'the explanation goes away once used');
+  await tip.getByRole('button', { name: 'Verse above' }).click();
+  await page.waitForTimeout(400);
+  assert.deepEqual([await now.innerText(), await input.inputValue()], ['Verse 1 of 2', first]);
+  assert.equal(await input.evaluate(el => el === document.activeElement), true, 'the buttons keep the cursor in the lyric box');
+  await input.press('Escape');
+  assert.equal(await tip.isVisible(), false);
+}
+
 export async function runFlow15ScanLyricShift(browser, baseUrl) {
   console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -113,6 +160,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
   await lineBecomes(['we', ...PRINTED], 'one Undo takes the whole shift back');
 
   await assertTabStaysPut(page, scan);
+  await assertVersesAreExplained(page, scan);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 15');
