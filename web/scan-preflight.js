@@ -7,6 +7,7 @@ const SF_VALID_SETUPS = ['auto', 'choir-piano', 'choir-acappella', 'single-part'
 const SF_VALID_KEY_MODES = ['auto', 'single', 'changes'];
 const SF_VALID_METER_MODES = ['auto', 'single', 'changes'];
 const SF_VALID_PICKUP_MODES = ['auto', 'pickup', 'full'];
+const SF_VALID_OTHER_LINES = ['auto', 'none', 'instrument', 'percussion', 'both'];
 const SF_VALID_PICKUP_QS = [0.5, 1, 1.5, 2, 3];
 const SF_VALID_TIME_SIGS = ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/2', '3/8', '6/8', '9/8', '12/8'];
 
@@ -19,8 +20,14 @@ function sfDefaultScanHints() {
     meterMode: 'auto',
     timeSig: null,
     pickupMode: 'auto',
-    pickupQ: null
+    pickupQ: null,
+    otherLines: 'auto'
   };
+}
+
+// A lone part or a piano piece has no line that could be mistaken for the singers.
+function sfAsksOtherLines(setup) {
+  return setup !== 'single-part' && setup !== 'piano-solo';
 }
 
 function sfNormalizeScanHints(raw) {
@@ -55,7 +62,8 @@ function sfNormalizeScanHints(raw) {
     const q = Number(src.pickupQ);
     if (SF_VALID_PICKUP_QS.includes(q)) pickupQ = q;
   }
-  return { setup, voiceCount, keyMode, keyFifths, meterMode, timeSig, pickupMode, pickupQ };
+  const otherLines = sfAsksOtherLines(setup) && SF_VALID_OTHER_LINES.includes(src.otherLines) ? src.otherLines : 'auto';
+  return { setup, voiceCount, keyMode, keyFifths, meterMode, timeSig, pickupMode, pickupQ, otherLines };
 }
 
 function sfHasCustomHints(hints) {
@@ -67,7 +75,8 @@ function sfHasCustomHints(hints) {
     norm.meterMode !== 'auto' ||
     norm.timeSig !== null ||
     norm.pickupMode !== 'auto' ||
-    norm.pickupQ !== null;
+    norm.pickupQ !== null ||
+    norm.otherLines !== 'auto';
 }
 
 function sfAllPages(totalPages) {
@@ -201,6 +210,13 @@ function sfRenderPreflightScreen(host, ctx) {
     ['choir-acappella', 'Choir (no piano)'],
     ['single-part', 'Single part'],
     ['piano-solo', 'Piano solo']
+  ];
+  const otherLineOptions = [
+    ['none', 'None'],
+    ['instrument', 'Instrument'],
+    ['percussion', 'Body percussion'],
+    ['both', 'Both'],
+    ['auto', 'Not sure']
   ];
   const keyOptions = [
     ['auto', 'Auto'],
@@ -356,6 +372,16 @@ function sfRenderPreflightScreen(host, ctx) {
             </div>
           </div>
 
+          <div class="sf-hint-row" id="sf-hint-lines-row" ${sfAsksOtherLines(hints.setup) ? '' : 'hidden'}>
+            <span class="sf-hint-lbl">Other lines</span>
+            <div class="sf-hint-pills" role="group" aria-label="Other lines besides singers and piano?">
+              ${otherLineOptions.map(([val, lbl]) =>
+                `<button type="button" class="sf-hint-pill ${hints.otherLines === val ? 'on' : ''}" data-sf-hint-lines="${val}" aria-pressed="${hints.otherLines === val}">${hEsc(lbl)}</button>`
+              ).join('')}
+              <span class="sf-pf-quiet">Any lines besides singers and piano?</span>
+            </div>
+          </div>
+
           <div class="sf-hint-row">
             <span class="sf-hint-lbl">Key</span>
             <div class="sf-hint-pills" role="group" aria-label="Key signature">
@@ -468,6 +494,13 @@ function sfRenderPreflightScreen(host, ctx) {
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    host.querySelectorAll('[data-sf-hint-lines]').forEach((b) => {
+      const on = b.dataset.sfHintLines === hints.otherLines;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const linesRow = host.querySelector('#sf-hint-lines-row');
+    if (linesRow) linesRow.hidden = !sfAsksOtherLines(hints.setup);
     host.querySelectorAll('[data-sf-hint-key]').forEach((b) => {
       const on = b.dataset.sfHintKey === hints.keyMode;
       b.classList.toggle('on', on);
@@ -566,6 +599,7 @@ function sfRenderPreflightScreen(host, ctx) {
     btn.addEventListener('click', () => {
       hints.setup = btn.dataset.sfHintSetup || 'auto';
       if (hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella') hints.voiceCount = null;
+      if (!sfAsksOtherLines(hints.setup)) hints.otherLines = 'auto';
       syncHintUI();
       emitChange();
     });
@@ -575,6 +609,14 @@ function sfRenderPreflightScreen(host, ctx) {
     btn.addEventListener('click', () => {
       const v = btn.dataset.sfHintVoices;
       hints.voiceCount = v ? Number(v) : null;
+      syncHintUI();
+      emitChange();
+    });
+  });
+
+  host.querySelectorAll('[data-sf-hint-lines]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hints.otherLines = btn.dataset.sfHintLines || 'auto';
       syncHintUI();
       emitChange();
     });

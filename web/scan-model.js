@@ -1053,6 +1053,7 @@ function sfParseMusicXml(xmlString, opts) {
       const measureObj = {
         index: mi,
         sourceMeasureIndex: mi,
+        sourcePartIndex: pi,
         number,
         implicit,
         attrs: measureAttrs,
@@ -1097,7 +1098,9 @@ function sfParseMusicXml(xmlString, opts) {
   };
   sfNormalizeMusicalMarkings(model);
   sfNormalizeSpuriousBassOctaveClefs(model);
-  sfMergeSplitParts(model);
+  const lines = sfReadLineSources(headerXml);
+  if (lines) sfApplyLineSources(model, lines);   // singers and instruments were sorted apart: don't join them again
+  else sfMergeSplitParts(model);
   sfStabilizeKeySignatures(model, hints);
   sfAlignPartSignatures(model);
   sfDedupeChordNotes(model);
@@ -1275,6 +1278,44 @@ function sfSerializeNoteEntry(entry, part) {
   return `<note>${out.join('')}</note>`;
 }
 
+// A scan that sorted singers and instruments onto their own parts says so in the score's header, along
+// with any bars whose music was scanned from another part: [[part, first bar, last bar, scanned part], …].
+const SF_LINES_FIELD_RE = /<miscellaneous-field name="rehearsal-lines">([^<]*)<\/miscellaneous-field>/;
+
+function sfReadLineSources(headerXml) {
+  const found = SF_LINES_FIELD_RE.exec(headerXml || '');
+  if (!found) return null;
+  try {
+    const runs = JSON.parse(found[1]);
+    return Array.isArray(runs) ? runs.filter(run => Array.isArray(run) && run.length === 4 && run.every(n => Number.isInteger(n) && n >= 0)) : [];
+  } catch { return []; }
+}
+
+function sfApplyLineSources(model, runs) {
+  for (const [pi, start, end, source] of runs) {
+    for (const bar of (model.parts[pi]?.measures || []).slice(start, end + 1)) bar.sourcePartIndex = source;
+  }
+}
+
+function sfHeaderWithLineSources(model) {
+  const header = (model.headerXml || '').replace(/<(identification|miscellaneous)\s*\/>/g, '<$1></$1>');
+  const runs = [];
+  (model.parts || []).forEach((part, pi) => (part.measures || []).forEach((bar, mi) => {
+    const source = bar.sourcePartIndex ?? pi;
+    if (source === pi) return;
+    const last = runs[runs.length - 1];
+    if (last && last[0] === pi && last[2] === mi - 1 && last[3] === source) last[2] = mi;
+    else runs.push([pi, mi, mi, source]);
+  }));
+  const field = `<miscellaneous-field name="rehearsal-lines">${JSON.stringify(runs)}</miscellaneous-field>`;
+  if (SF_LINES_FIELD_RE.test(header)) return header.replace(SF_LINES_FIELD_RE, field);
+  if (!runs.length || !header.trim()) return model.headerXml;
+  if (header.includes('</miscellaneous>')) return header.replace('</miscellaneous>', `${field}</miscellaneous>`);
+  const block = `<miscellaneous>${field}</miscellaneous>`;
+  if (header.includes('</identification>')) return header.replace('</identification>', `${block}</identification>`);
+  return header.replace(/<(defaults|credit|part-list)\b/, `<identification>${block}</identification>\n  <$1`);
+}
+
 function sfExportMusicXml(model) {
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -1282,8 +1323,9 @@ function sfExportMusicXml(model) {
     `<score-partwise version="${sfXmlAttrEscape(model.version || '3.1')}">`
   ];
 
-  if (model.headerXml && model.headerXml.trim()) {
-    lines.push('  ' + model.headerXml.trim());
+  const headerXml = sfHeaderWithLineSources(model);
+  if (headerXml && headerXml.trim()) {
+    lines.push('  ' + headerXml.trim());
   } else {
     if (model.workTitle) {
       lines.push(`  <work><work-title>${sfXmlEscape(model.workTitle)}</work-title></work>`);

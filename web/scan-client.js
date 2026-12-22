@@ -420,10 +420,11 @@
     }, 'Could not verify measures with AI.', (r) => r.status === 401 ? 'UNAUTHORIZED' : 'AI_VERIFY_FAILED');
   }
 
-  function matchLyrics(jobId, musicxml, sourceBars, signal) {
+  // sourceParts: which scanned part each bar's music came from, for bars moved between lines.
+  function matchLyrics(jobId, musicxml, sourceBars, signal, sourceParts) {
     return apiRequest('/api/scan/jobs/' + encodeURIComponent(jobId) + '/lyrics-ocr', {
       method: 'POST',
-      json: { musicxml, sourceBars },
+      json: { musicxml, sourceBars, ...(sourceParts ? { sourceParts } : {}) },
       signal,
       timeoutMs: 180000
     }, 'Could not match lyrics.', 'LYRIC_MATCH_FAILED');

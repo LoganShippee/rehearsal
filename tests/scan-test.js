@@ -6309,6 +6309,28 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('a piano box does not shrink the notes', approx(space, 0.005), String(space));
 }
 
+// Singers and instruments sorted apart by the scan stay apart, and moved bars keep their source, across a save.
+{
+  const bar = step => step ? `<note><pitch><step>${step}</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>` : '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>';
+  const score = (ident, a = 'CD--', b = '--GA') => `<score-partwise version="3.1">${ident}<part-list><score-part id="P1"><part-name>Voice</part-name></score-part><score-part id="P2"><part-name>Flute</part-name></score-part></part-list>${[a, b].map((tune, pi) =>
+    `<part id="P${pi + 1}">${[...tune].map((step, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'}${bar(step === '-' ? '' : step)}</measure>`).join('')}</part>`).join('')}</score-partwise>`;
+  const field = '<identification><miscellaneous><miscellaneous-field name="rehearsal-lines">[]</miscellaneous-field></miscellaneous></identification>';
+  const sources = m => m.parts.map(p => p.measures.map(b => b.sourcePartIndex).join('')).join(' ');
+  check('an ordinary split part is still joined', sfParseMusicXml(score('')).parts.length === 1);
+  const kept = sfParseMusicXml(score(field));
+  check('lines the scan sorted apart are not joined', kept.parts.length === 2);
+  check('and stay apart after saving', sfParseMusicXml(sfExportMusicXml(kept)).parts.length === 2);
+  for (const [name, ident] of [['marked', field], ['no header', ''], ['empty header', '<identification/>'], ['composer', '<identification><creator type="composer">A</creator></identification><defaults/>']]) {
+    const m = sfParseMusicXml(score(ident, 'CDEF', 'GABC'));
+    [m.parts[0].measures[2], m.parts[1].measures[2]].forEach((b, i) => { b.sourcePartIndex = 1 - i; });
+    const xml = sfExportMusicXml(m), back = sfParseMusicXml(xml);
+    check(`moved bars remember their scanned line after saving (${name})`, sources(back) === '0010 1101', sources(back));
+    check(`one header note only (${name})`, xml.split('rehearsal-lines').length === 2 && xml.split('<identification').length === 2 && xml.indexOf('<identification') < xml.indexOf('<part-list'));
+    back.parts.forEach((p, pi) => p.measures.forEach(b => { b.sourcePartIndex = pi; }));
+    check(`and moving them back clears it (${name})`, sources(sfParseMusicXml(sfExportMusicXml(back))) === '0000 1111');
+  }
+}
+
 // Drive microtask queue in JSC so async assertions complete before final status & exit code
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 

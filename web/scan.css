@@ -3997,3 +3997,11 @@
   white-space: nowrap;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
+
+/* The scan's question about a line, beside the "Digital score" title (web/scan-lines.js). */
+/* One row at any width, so the two pages stay level: the question shortens before the buttons do. */
+.sf-pane-head > span:has(+ .sf-line-ask) { white-space: nowrap; }
+.sf-line-ask { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; margin-block: -4px; }
+.sf-line-ask-text { color: var(--sf-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-line-ask .sf-ebtn { min-height: 22px; flex: none; }
+@media (pointer: coarse) { .sf-line-ask .sf-ebtn { min-height: 34px; } }

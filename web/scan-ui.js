@@ -78,9 +78,21 @@
 
   function formatSpokenCuesWarning(cues) {
     if (!Array.isArray(cues) || !cues.length) return '';
-    const words = cues.map(c => c && c.text ? c.text : String(c || '')).filter(Boolean).slice(0, 6);
-    if (!words.length) return '';
-    return `Spoken choir cues detected in PDF (${words.join(', ')}) — Shift+click a range of measures (or open Bar ▾) and tap Spoken ✕ to mark them all at once.`;
+    const claps = cues.filter(c => c && c.kind === 'percussion');
+    const missing = claps.flatMap(c => c.missingPages || []);
+    const words = [...new Set(cues.filter(c => !(c && c.missingPages && c.missingPages.length))
+      .map(c => c && c.text ? c.text : String(c || '')).filter(Boolean)
+      // "clap" says nothing more once "hand claps" is listed or its line is known to be missing.
+      .filter(text => !claps.some(c => c.text !== text && c.text.includes(text.replace(/s$/, ''))))
+    )].slice(0, 6);
+    const out = [];
+    if (missing.length) {
+      out.push(`A clapping or stomping line may be missing, starting on page ${Math.min(...missing)}. The scan can't read one-line staffs yet, so compare with the original.`);
+    }
+    if (words.length) {
+      out.push(`Some notes may be spoken or clapped, not sung (${words.join(', ')}). Click the first bar, Shift-click the last, then choose Spoken.`);
+    }
+    return out.join(' ');
   }
 
   function summarizeAutoRepairs(repairs) {
@@ -1754,7 +1766,8 @@
           alternateRuns: job.alternateRuns,
           pdfMeasureBoxes: applied.boxes,
           partialPages: savedPartialPages,
-          skippedPages: job.skippedPages
+          skippedPages: job.skippedPages,
+          lineQuestions: job.lineQuestions
         });
 
         let confirmedCount = 0;
@@ -3895,6 +3908,7 @@
       state.editMode = 'repair';
       resetLiveScanState();
       state.alternateModels = parseAlternateRunModels(opts?.alternateRuns);
+      state.lineQuestions = opts?.lineQuestions || [];
       const pageBoxes = buildGlobalMeasureBoxesFromPartialPages(opts?.partialPages);
       const xmlBoxes = opts?.rawXml && typeof sfExtractMeasureBoxes === 'function'
         ? sfExtractMeasureBoxes(opts.rawXml) : [];
@@ -4059,7 +4073,7 @@
             </section>
 
             <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
-              <div class="sf-pane-head"><span>Digital score</span>${state.fileKind === 'pdf' && state.pdfDoc && !state.pageMapOk ? '<span class="sf-pane-note">Whole score shown. This saved scan can\'t be matched page by page.</span>' : ''}</div>
+              <div class="sf-pane-head"><span>Digital score</span><div class="sf-line-ask" id="sf-line-ask" hidden></div>${state.fileKind === 'pdf' && state.pdfDoc && !state.pageMapOk ? '<span class="sf-pane-note">Whole score shown. This saved scan can\'t be matched page by page.</span>' : ''}</div>
               <div class="sf-score-editor">
                 <div class="sf-score-scroll" id="sf-score-scroll">
                   <div class="sf-score-stage" id="sf-score-stage">
@@ -5023,6 +5037,7 @@
         <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Delete this bar</button>
         ${mi === 0 ? `<button type="button" class="sf-ebtn" id="sf-bar-pickup">${isPickupNow ? 'First bar is full (not pickup)' : 'First bar is a pickup'}</button>` : ''}
         ${totalStaves > 1 ? `<button type="button" class="sf-ebtn ${isAllStaves ? 'on' : ''}" id="sf-bar-scope">${isAllStaves ? `All ${totalStaves} staves selected` : `Select all ${totalStaves} staves`}</button>` : ''}
+        ${sfLineMenuHtml(state.model, state.selectedPartIndex || 0, cr ? cr.start : mi, cr ? cr.end : mi)}
         <div class="sf-pop-divider"></div>
         <div class="sf-bar-pop-sec">
           <div class="sf-bar-pop-lbl">Spoken passage</div>
@@ -5065,6 +5080,10 @@
         closePop();
         applyToolbarEdit('clear-bar');
       });
+      pop.querySelectorAll('[data-sf-line-role]').forEach(btn => btn.addEventListener('click', () => {
+        closePop();
+        setLineRole(btn.dataset.sfLineRole);
+      }));
       pop.querySelector('#sf-bar-delete')?.addEventListener('click', () => {
         closePop();
         applyDeleteMeasure(mi);
@@ -5618,7 +5637,7 @@
         const musicxml = sfExportMusicXml(model);
         if (suggestOnly && silent) state.lyricSuggestionsAttemptedXml = musicxml;
         const sourceBars = model.parts.map(part => part.measures.map(bar => bar.sourceMeasureIndex ?? null));
-        const result = await client.matchLyrics(jobId, musicxml, sourceBars, request.signal);
+        const result = await client.matchLyrics(jobId, musicxml, sourceBars, request.signal, sfLineSourceParts(model));
         if (request.signal.aborted) {
           if (suggestOnly && silent && state.lyricSuggestionsAttemptedXml === musicxml) state.lyricSuggestionsAttemptedXml = '';
           return;
@@ -8192,7 +8211,24 @@
       strip.querySelector('#sf-focus-next')?.addEventListener('click', () => stepAllFlags(1));
     }
 
+    function answerLineQuestion(question, role) {
+      const working = sfCloneModel(state.model);
+      if (sfAnswerLineQuestion(working, question, role).ok) commitModelChange('Set line', working);
+    }
+
+    function setLineRole(role) {
+      const { start, end } = state.copyRange || { start: state.activeMeasure, end: state.activeMeasure };
+      const working = sfCloneModel(state.model);
+      const res = sfSetLineRole(working, state.selectedPartIndex || 0, start, end, role);
+      if (res.changed) commitModelChange('Set line', working, start);
+      else if (res.message) showToast(res.message);
+    }
+
     function updateTopBarState() {
+      sfRenderLineQuestion(host.querySelector('#sf-line-ask'), {
+        model: state.model, questions: state.lineQuestions,
+        onAnswer: answerLineQuestion, onShow: bars => focusMeasure(bars.start)
+      });
       const undoBtn = host.querySelector('#sf-undo');
       const redoBtn = host.querySelector('#sf-redo');
       const saveBtn = host.querySelector('#sf-save-btn');
@@ -10539,6 +10575,7 @@
         enterReview(model, '', warnParts.join(' '), job.pdfTextMeta, {
           alternateRuns: job.alternateRuns,
           rawXml: xml,
+          lineQuestions: job.correctedMusicxml ? [] : job.lineQuestions,
           partialPages: job.correctedMusicxml && scannedBars !== countBars(model) ? [] : job.partialPages
         });
         pollAlternateRunsInBackground(job);

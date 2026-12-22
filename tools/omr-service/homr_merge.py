@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 import xml.etree.ElementTree as ET
 
 
@@ -22,6 +23,7 @@ _IMGPOS_RE = re.compile(r"imgpos:\s*(-?\d+),\s*(-?\d+)")
 VALID_SETUPS = ("auto", "choir-piano", "choir-acappella", "single-part", "piano-solo")
 VALID_KEY_MODES = ("auto", "single", "changes")
 VALID_METER_MODES = ("auto", "single", "changes")
+VALID_OTHER_LINES = ("auto", "none", "instrument", "percussion", "both")
 
 
 def parse_scan_hints(raw=None):
@@ -54,11 +56,15 @@ def parse_scan_hints(raw=None):
     meter_mode = str(data.get("meterMode") or "auto").strip().lower()
     if meter_mode not in VALID_METER_MODES:
         meter_mode = "auto"
+    other_lines = str(data.get("otherLines") or "auto").strip().lower()
+    if other_lines not in VALID_OTHER_LINES:
+        other_lines = "auto"
     return {
         "setup": setup,
         "voiceCount": voice_count,
         "keyMode": key_mode,
         "meterMode": meter_mode,
+        "otherLines": other_lines,
     }
 
 
@@ -612,15 +618,625 @@ def _build_whole_rest_measure(number, is_grand, clefs, divisions, key_el, time_e
     return m
 
 
-def _build_part_list(layout):
+# Printed names that prove a line is for an instrument: word -> (sound, MIDI program).
+_INSTRUMENTS = {
+    "instrument": ("wind.flutes.flute", 74), "flute": ("wind.flutes.flute", 74),
+    "piccolo": ("wind.flutes.flute.piccolo", 73), "fife": ("wind.flutes.flute", 73),
+    "recorder": ("wind.flutes.recorder", 75), "whistle": ("wind.flutes.whistle.tin", 79),
+    "oboe": ("wind.reed.oboe", 69), "clarinet": ("wind.reed.clarinet", 72),
+    "bassoon": ("wind.reed.bassoon", 71), "saxophone": ("wind.reed.saxophone", 66),
+    "trumpet": ("brass.trumpet", 57), "horn": ("brass.french-horn", 61),
+    "trombone": ("brass.trombone", 58), "tuba": ("brass.tuba", 59),
+    "violin": ("strings.violin", 41), "fiddle": ("strings.violin", 41),
+    "viola": ("strings.viola", 42), "cello": ("strings.cello", 43),
+    "violoncello": ("strings.cello", 43), "contrabass": ("strings.contrabass", 44),
+    "guitar": ("pluck.guitar", 25), "ukulele": ("pluck.ukulele", 25), "harp": ("pluck.harp", 47),
+    "glockenspiel": ("pitched-percussion.glockenspiel", 10),
+    "xylophone": ("pitched-percussion.xylophone", 14), "marimba": ("pitched-percussion.marimba", 13),
+    "metallophone": ("pitched-percussion.metallophone", 12), "vibraphone": ("pitched-percussion.vibraphone", 12),
+    "handbells": ("pitched-percussion.hand-bell", 15), "chimes": ("pitched-percussion.tubular-bells", 15),
+}
+_PERCUSSION = {
+    "percussion", "drum", "drums", "tambourine", "triangle", "congas", "conga", "bongos", "djembe",
+    "shaker", "maracas", "claves", "woodblock", "cymbal", "cymbals", "cowbell", "guiro", "cajon",
+}
+# Short forms are only trusted in the margin beside a staff; elsewhere they could be anything.
+_SHORT_NAMES = {
+    "inst": "instrument", "instr": "instrument", "fl": "flute", "ob": "oboe", "cl": "clarinet",
+    "vln": "violin", "vla": "viola", "vc": "cello", "tpt": "trumpet", "hn": "horn", "gtr": "guitar",
+    "glock": "glockenspiel", "sax": "saxophone", "perc": "percussion", "rec": "recorder",
+}
+_LABEL_EXTRAS = {
+    "a", "b", "c", "f", "g", "bb", "eb", "b♭", "e♭", "solo", "opt", "optional", "or", "and", "in",
+    "hand", "body", "bass", "snare", "alto", "tenor", "soprano", "sopranino", "descant", "treble",
+    "tin", "i", "ii", "iii", "1", "2", "3",
+}
+_VOICE_NAMES = {
+    "voices", "unison", "unis", "choir", "chorus", "soprano", "sopranos", "alto", "altos", "tenor",
+    "tenors", "baritone", "baritones", "descant", "solo",
+}
+_VOICE_EXTRAS = {
+    "all", "in", "voice", "part", "and", "only", "treble", "bass", "basses", "i", "ii", "iii", "1", "2", "3",
+}
+_NOT_SUNG = {
+    "p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sfz", "cresc", "dim", "decresc", "rit", "rall",
+    "accel", "tempo", "poco", "molto", "espr", "legato", "staccato", "dolce", "simile", "ped",
+}
+
+
+def _label_word(text):
+    return re.sub(r"[^\w♭♯]", "", text or "")
+
+
+def _read_label(words, in_margin=False):
+    """What a short printed text says about its line, or None when it isn't a line name."""
+    words = [w for w in (_label_word(w) for w in words) if w]
+    if not words or len(words) > 6 or not (words[0][0].isupper() or words[0][0].isdigit()):
+        return None
+    low = [w.casefold() for w in words]
+    full = [_SHORT_NAMES.get(w, w) if in_margin or w in ("inst", "instr") else w for w in low]
+    if any(pair in " ".join(full) for pair in ("double bass", "string bass")):
+        full = ["contrabass" if w == "bass" else ("solo" if w in ("double", "string") else w) for w in full]
+    names = [w for w in full if w in _INSTRUMENTS or w in _PERCUSSION]
+    if names and all(w in names or w in _LABEL_EXTRAS for w in full):
+        percussion = all(w in _PERCUSSION for w in names)
+        sound, program = ("drum.group.set", 1) if percussion else _INSTRUMENTS[
+            next(w for w in names if w in _INSTRUMENTS)]
+        shown = []
+        for word, plain, whole in zip(words, low, full):
+            if plain != whole and whole not in ("contrabass", "solo"):
+                word = whole
+            shown.append(word if len(word) <= 2 or plain in ("or", "and") else word[0].upper() + word[1:].lower())
+        return {"role": "instrument", "name": " ".join(shown), "percussion": percussion,
+                "sound": sound, "program": program}
+    if any(w in _VOICE_NAMES for w in low) and all(w in _VOICE_NAMES or w in _VOICE_EXTRAS for w in low):
+        # A lone "Voices" could be a sung word.
+        if low == ["voices"] and not in_margin:
+            return None
+        return {"role": "voice", "everyone": low[0] == "all" or low[0].startswith("unis")}
+    return None
+
+
+def read_staff_rows(staff_text, width, height):
+    """The page's staffs in pixels, in the order the staff file lists them."""
+    rows = []
+    for line in (staff_text or "").splitlines():
+        if not line.strip():
+            continue
+        try:
+            kind, x, y, w, h = map(float, line.split()[:5])
+        except ValueError:
+            continue
+        rows.append({
+            "index": len(rows), "grand": kind == 1, "x0": (x - w / 2) * width, "x1": (x + w / 2) * width,
+            "y": y * height, "top": (y - h / 2) * height, "bottom": (y + h / 2) * height, "height": h * height,
+        })
+    return rows
+
+
+def find_line_labels(lines, rows):
+    """Find line names ("C Instrument", "All voices in unison") printed at the start of a staff.
+
+    Returns [(staff index, label, tokens)]. A name sits just above the staff's left end, or
+    in the margin beside it.
+    """
+    if not rows:
+        return []
+    unit = min(row["height"] for row in rows)
+    found = []
+    margins = {}
+    for line in lines or []:
+        tokens = sorted((t for t in line.get("tokens") or [] if t.get("text")), key=lambda t: t["box"][0])
+        for row in rows:
+            for token in tokens:
+                x, y, w, h = token["box"]
+                if x + w <= row["x0"] + 0.01 * (row["x1"] - row["x0"]) and abs(y + h / 2 - row["y"]) <= 0.7 * row["height"]:
+                    margins.setdefault(row["index"], []).append(token)
+        if not tokens:
+            continue
+        # Handwriting further along can be read as part of the same line, so stop at the first wide gap.
+        run = [tokens[0]]
+        for token in tokens[1:]:
+            last = run[-1]["box"]
+            if token["box"][0] - (last[0] + last[2]) > max(last[3], 0.3 * unit):
+                break
+            run.append(token)
+        rest = len(tokens) - len(run)
+        if rest > (0 if len(run) == 1 else 2):
+            continue
+        label = _read_label([t["text"] for t in run])
+        if not label:
+            continue
+        middle = sorted(t["box"][1] + t["box"][3] / 2 for t in run)[len(run) // 2]
+        below = min((row for row in rows if row["top"] > middle), key=lambda row: row["top"], default=None)
+        if below is None or below["top"] - middle > 2.2 * unit:
+            continue
+        # Nearer the staff above, it is that staff's words.
+        if any(row["top"] < middle and middle - row["bottom"] <= below["top"] - middle for row in rows):
+            continue
+        if run[0]["box"][0] > below["x0"] + 0.18 * (below["x1"] - below["x0"]):
+            continue
+        found.append((below["index"], label, run))
+    for index, tokens in margins.items():
+        tokens.sort(key=lambda t: (round(t["box"][1] / max(1, t["box"][3])), t["box"][0]))
+        label = _read_label([t["text"] for t in tokens], in_margin=True)
+        if label:
+            found.append((index, label, tokens))
+    return found
+
+
+def _printed_points(measure_el):
+    points = []
+    for node in measure_el.iter():
+        if node.tag is ET.Comment:
+            match = _IMGPOS_RE.search(node.text or "")
+            if match:
+                points.append((int(match.group(1)), int(match.group(2))))
+    return points
+
+
+def _page_systems(xml_path, singles, rows, m_count):
+    """Split a page's bars into printed systems and say which staff each single-staff part uses.
+
+    A new system starts where the bars stop moving right. A part that isn't printed in a
+    system has no note positions there: HOMR only filled it with rests.
+    """
+    root = ET.parse(xml_path, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))).getroot()
+    parts = [part.findall("measure") for part in root.findall("part")]
+    attributes = [_attributes_by_bar(measures) for measures in parts]
+    points = [[_printed_points(m) for m in measures] for measures in parts]
+    starts = [0]
+    last_x = None
+    for bar in range(m_count):
+        xs = [x for part in points if bar < len(part) for x, _ in part[bar]]
+        if not xs:
+            continue
+        if last_x is not None and min(xs) <= last_x:
+            starts.append(bar)
+        last_x = min(xs)
+    systems = []
+    staffs = [row for row in rows if not row["grand"]] or rows
+    for start, end in zip(starts, starts[1:] + [m_count]):
+        lines = []
+        printed = [index for index, bars in enumerate(points) if any(bars[start:end])]
+        for index in singles:
+            ys = sorted(y for bar in points[index][start:end] for _, y in bar)
+            notes = sum(
+                1 for m in parts[index][start:end] for n in m.findall("note")
+                if n.find("pitch") is not None and n.find("chord") is None
+                and not any(t.get("type") == "stop" for t in n.findall("tie"))
+            )
+            if not ys and not notes:
+                continue
+            row = None
+            if ys and staffs:
+                y = ys[len(ys) // 2]
+                row = min(staffs, key=lambda r: (max(0, abs(y - r["y"]) - r["height"] / 2), abs(y - r["y"])))
+            in_force = attributes[index][start] if start < len(attributes[index]) else []
+            lines.append({
+                "part": index, "row": row, "notes": notes,
+                "index": sum(1 for other in printed if other < index),
+                "clef": next((el.findtext("sign") for el in in_force if el.tag == "clef"), "G"),
+            })
+        systems.append({"start": start, "end": end, "lines": lines})
+    return systems
+
+
+def _sung_word_count(row, rows, lines, label_tokens):
+    """Words printed in the lyric space right under a staff."""
+    floor = min((r["top"] for r in rows if r["top"] > row["y"]), default=float("inf"))
+    floor = min(floor, row["bottom"] + 1.3 * row["height"])
+    count = 0
+    for line in lines:
+        for token in line.get("tokens") or []:
+            if id(token) in label_tokens:
+                continue
+            word = _label_word(token.get("text")).casefold()
+            if not word.isalpha() or word in _NOT_SUNG or (len(word) == 1 and word not in "aioueyoé"):
+                continue
+            x, y, w, h = token["box"]
+            if row["bottom"] < y + h / 2 < floor and row["x0"] <= x + w / 2 <= row["x1"]:
+                count += 1
+    return count
+
+
+def _plan_line_roles(paths, pages, page_words, hints):
+    """Decide, system by system, which single-staff lines are instruments and which are sung.
+
+    Returns None when nothing shows an instrument, so ordinary choral scores merge as before.
+    Otherwise returns one list of systems per page (None where the page couldn't be studied).
+    """
+    wanted = hints["otherLines"]
+    if wanted == "none" or hints["setup"] in ("single-part", "piano-solo") or not page_words:
+        return None
+    # The merge joins a bottom treble + bass pair into a piano exactly when it expects a piano.
+    expects_piano = True in _determine_master_layout(pages, hints)
+    plan = []
+    for path, (_, parts), words in zip(paths, pages, page_words):
+        ocr = (words or {}).get("ocr") or {}
+        rows = read_staff_rows((words or {}).get("staffs"), ocr.get("width") or 0, ocr.get("height") or 0)
+        if not rows or not ocr.get("width"):
+            plan.append(None)
+            continue
+        singles = [p["index"] for p in parts if not p["is_grand"]]
+        if expects_piano and len(singles) == len(parts) and _looks_like_brace_missed_pair(parts):
+            singles = singles[:-2]
+        text_lines = ocr.get("lines") or []
+        labels = find_line_labels(text_lines, rows)
+        label_tokens = {id(token) for _, _, tokens in labels for token in tokens}
+        m_count = max((p["measure_count"] for p in parts), default=0)
+        systems = _page_systems(path, singles, rows, m_count)
+        for line in (l for system in systems for l in system["lines"]):
+            row = line["row"]
+            line["label"] = next((label for index, label, _ in labels if row and index == row["index"]), None)
+            count = _sung_word_count(row, rows, text_lines, label_tokens) if row else 0
+            # An aside like "(or voices humming)" is a few words under many notes, not lyrics.
+            line["sung"] = count >= 5 or 0 < 0.3 * line["notes"] <= count
+        plan.append(systems)
+
+    systems = [system for page in plan if page for system in page]
+    # In a full orchestral score one or two readable names can't place the other dozen lines.
+    if any(len(system["lines"]) > 8 for system in systems):
+        return None
+    known = _named_instruments(systems)
+    if not known:
+        if wanted == "auto" or not any(l["sung"] for s in systems for l in s["lines"]):
+            return None
+        # The teacher says there is one, but nothing names it: expect it above the singers.
+        kind = "percussion" if wanted == "percussion" else "instrument"
+        sound, program = ("drum.group.set", 1) if kind == "percussion" else _INSTRUMENTS["instrument"]
+        known = {kind: {"name": kind.title(), "sound": sound, "program": program, "key": kind,
+                        "percussion": kind == "percussion", "clefs": set(), "sides": {"above"}}}
+    _assign_roles(plan, known)
+    if not any(l["role"] == "instrument" for s in systems for l in s["lines"]):
+        return None
+    for system in systems:
+        for line in system["lines"]:
+            line["part_info"] = known.get(line["instrument"])
+    return plan
+
+
+def _is_named_instrument(line):
+    """A name above a staff full of lyrics is a cue for someone else; the line is still sung."""
+    return bool(line["label"]) and line["label"]["role"] == "instrument" and not line["sung"]
+
+
+def _named_instruments(systems):
+    """Every instrument the score names, with the clefs it is written in and where it sits."""
+    named = [(system, line) for system in systems for line in system["lines"] if _is_named_instrument(line)]
+    # A bare "Instrument" is the named one with a word missing, when there is a named one.
+    specific = {line["label"]["name"].casefold() for _, line in named} - {"instrument", "percussion"}
+    known = {}
+    for system in systems:
+        used = set()
+        for position, line in enumerate(system["lines"]):
+            if not _is_named_instrument(line):
+                continue
+            label = line["label"]
+            key = label["name"].casefold()
+            if key not in specific and specific:
+                key = next((k for k in known if k not in used and known[k]["percussion"] == label["percussion"]
+                            and line["clef"] in known[k]["clefs"]), key)
+            base, number = key, 1
+            while key in used:
+                number += 1
+                key = f"{base} {number}"
+            used.add(key)
+            name = label["name"] + (f" {number}" if number > 1 else "")
+            part = known.setdefault(key, dict(label, name=name, key=key, clefs=set(), sides=set()))
+            line["named_key"] = key
+            part["clefs"].add(line["clef"])
+            others = [i for i, l in enumerate(system["lines"]) if not _is_named_instrument(l)]
+            if others:
+                part["sides"].add("above" if position < others[0] else "below")
+    for part in known.values():
+        part["sides"] = part["sides"] or {"above"}
+    return known
+
+
+def _assign_roles(plan, known):
+    """Mark every line voice or instrument. A line with no name and no words is a voice unless
+    something positive (its clef, its place) says it is one of the known instruments."""
+    most = max([1] + [sum(map(_is_named_instrument, s["lines"])) for page in plan if page for s in page])
+    before = []
+    voices_seen = set()
+    choir = 0   # the most lines sung at once so far
+    for page in plan:
+        if page is None:
+            before = []
+            continue
+        for system in page:
+            lines = system["lines"]
+            everyone = any(l["label"] and l["label"].get("everyone") for l in lines)
+            for line in lines:
+                line.update(role=None, instrument=None, sure=True)
+                if _is_named_instrument(line):
+                    line.update(role="instrument", instrument=line["named_key"])
+                elif line["sung"] or (line["label"] and line["label"]["role"] == "voice"):
+                    line["role"] = "voice"
+                    line["sure"] = not (line["label"] and line["label"]["role"] == "instrument")
+            used = {l["instrument"] for l in lines if l["instrument"]}
+            same_shape = len(before) == len(lines) and all(
+                old["clef"] == line["clef"] and line["role"] in (None, old["role"])
+                and line["instrument"] in (None, old["instrument"]) for old, line in zip(before, lines))
+            certain = [line["role"] == "voice" or not line["notes"] for line in lines]
+            singing = sum(line["role"] == "voice" for line in lines)
+            for position, line in enumerate(lines):
+                if line["role"]:
+                    continue
+                line["role"] = "voice"
+                if same_shape:
+                    # Editors print a name when a line changes hands, so no name means no change.
+                    old = before[position]
+                    line.update(role=old["role"], instrument=old["instrument"])
+                    # A lone voice line with no words is still worth asking about: the name may have been misread.
+                    alone = len(lines) == 1 and line["role"] == "voice" and any(
+                        line["clef"] in k["clefs"] for k in known.values())
+                    line["sure"] = not line["notes"] or (old["sure"] and not alone)
+                    continue
+                fits = [k for k, part in known.items() if k not in used
+                        and (not part["clefs"] or line["clef"] in part["clefs"])]
+                if not line["notes"] or not fits or len(used) >= most and not everyone:
+                    continue
+                place = _line_place(lines, position)
+                above = not any(certain[:position]) and any(certain[position + 1:])
+                below = any(certain[:position]) and not any(certain[position + 1:])
+                fits_place = [k for k in fits if (above and "above" in known[k]["sides"])
+                              or (below and "below" in known[k]["sides"])]
+                if everyone:
+                    key, line["sure"] = (fits_place or fits)[0], True  # all the singers are on the other line
+                elif line["notes"] >= 4 and (
+                        # Every singer already has a line of words here, so this extra one is not theirs.
+                        fits_place and 0 < choir <= singing
+                        or (line["clef"], place) not in voices_seen and (
+                            fits_place or (place == "alone" and not voices_seen))):
+                    key, line["sure"] = (fits_place or fits)[0], False
+                else:
+                    # It could still be the instrument, so ask, unless it sits where that one never does.
+                    line["sure"] = not (fits_place or place == "alone" or not any(certain))
+                    continue
+                line.update(role="instrument", instrument=key)
+                used.add(key)
+            for position, line in enumerate(lines):
+                if line["role"] == "voice" and line["notes"]:
+                    voices_seen.add((line["clef"], _line_place([l for l in lines if l["role"] == "voice"],
+                                                               sum(l["role"] == "voice" for l in lines[:position]))))
+            choir = max(choir, sum(l["role"] == "voice" and l["notes"] > 0 for l in lines))
+            if lines:
+                before = lines
+
+
+def _line_place(lines, position):
+    return "alone" if len(lines) == 1 else ("top" if position == 0 else "lower")
+
+
+def _order_instruments(plan):
+    """The instrument parts, top to bottom as printed wherever two of them share a system."""
+    order = []
+    parts = {}
+    above = Counter()
+    for page in plan:
+        for system in page or []:
+            keys = [l["instrument"] for l in system["lines"] if l["role"] == "instrument"]
+            above.update(itertools.combinations(keys, 2))
+            for line in system["lines"]:
+                if line["instrument"]:
+                    parts.setdefault(line["instrument"], line["part_info"])
+    for key in parts:
+        at = next((i for i, other in enumerate(order) if above[key, other] > above[other, key]), len(order))
+        order.insert(at, key)
+    return {key: parts[key] for key in order}
+
+
+def _layout_with_instruments(plan, pages, hints):
+    """The merged parts once instrument lines have their own.
+
+    Voice parts are counted per system: a page with one line of singers and one of flute
+    needs one voice part, not two.
+    """
+    instruments = _order_instruments(plan)
+    sung_pages = []
+    instrument_clefs = {}
+    for systems, (root, parts) in zip(plan, pages):
+        if not systems or not any(l["role"] == "instrument" for s in systems for l in s["lines"]):
+            sung_pages.append((root, parts))
+            continue
+        studied = {l["part"] for s in systems for l in s["lines"]}
+        for system in systems:
+            voices = {l["part"] for l in system["lines"] if l["role"] == "voice"}
+            sung_pages.append((root, [p for p in parts if p["index"] in voices or p["index"] not in studied]))
+            for line in system["lines"]:
+                if line["role"] == "instrument":
+                    instrument_clefs.setdefault(line["instrument"], parts[line["part"]]["clefs"])
+    base = _determine_master_layout(sung_pages, hints)
+    if hints["voiceCount"] is None and all(p["is_grand"] for _, parts in sung_pages for p in parts):
+        base = [g for g in base if g]
+    clefs = iter(_learn_slot_clefs(sung_pages, base))
+    placed = _place_instruments(plan, pages, instruments, base)
+    return (
+        [is_grand for is_grand, _ in placed],
+        [instrument_clefs[key] if key else next(clefs) for _, key in placed],
+        {slot: instruments[key] for slot, (_, key) in enumerate(placed) if key},
+    )
+
+
+def _bar_slots(systems, by_index, page_map, voice_slots, slot_clefs, instrument_slots):
+    """For a page with an instrument on it: per bar, which merged part each page part belongs to."""
+    if not systems or not any(l["role"] == "instrument" for s in systems for l in s["lines"]):
+        return None
+    slot_of = {part["key"]: slot for slot, part in instrument_slots.items()}
+    grands = {i: slot for i, slot in page_map.items() if i not in by_index or by_index[i]["is_grand"]}
+    bars = []
+    for system in systems:
+        slots = dict(grands)
+        slots.update(_align_singles(
+            [by_index[l["part"]] for l in system["lines"] if l["role"] == "voice"], voice_slots, slot_clefs))
+        for line in system["lines"]:
+            if line["role"] == "instrument":
+                slots[line["part"]] = slot_of[line["instrument"]]
+        bars += [slots] * (system["end"] - system["start"])
+    return bars
+
+
+def _place_instruments(plan, pages, instruments, base_layout):
+    """Put each instrument part where it is printed: above the voices, below them, or below the piano."""
+    votes = {key: Counter() for key in instruments}
+    for systems, (_, parts) in zip(plan, pages):
+        grands = [p["index"] for p in parts if p["is_grand"]]
+        for system in systems or []:
+            voices = [l["part"] for l in system["lines"] if l["role"] == "voice"]
+            for line in system["lines"]:
+                if line["role"] != "instrument":
+                    continue
+                if grands and line["part"] > grands[-1]:
+                    votes[line["instrument"]]["bottom"] += 1
+                elif voices:
+                    votes[line["instrument"]]["top" if line["part"] < voices[0] else "middle"] += 1
+    places = {key: (v.most_common(1)[0][0] if v else "top") for key, v in votes.items()}
+    first_grand = base_layout.index(True) if True in base_layout else len(base_layout)
+    out = [(False, key) for key in instruments if places[key] == "top"]
+    out += [(g, None) for g in base_layout[:first_grand]]
+    out += [(False, key) for key in instruments if places[key] == "middle"]
+    out += [(g, None) for g in base_layout[first_grand:]]
+    out += [(False, key) for key in instruments if places[key] == "bottom"]
+    return out
+
+
+def _attributes_by_bar(measures):
+    """The divisions, key, time and clefs in force in each bar, written out in full."""
+    out = []
+    now = {}
+    clefs = {}
+    for measure in measures:
+        for attrib in measure.findall("attributes"):
+            for tag in ("divisions", "key", "time", "staves"):
+                if attrib.find(tag) is not None:
+                    now[tag] = attrib.find(tag)
+            for clef in attrib.findall("clef"):
+                clefs[clef.get("number") or "1"] = clef
+        out.append([now[t] for t in ("divisions", "key", "time", "staves") if t in now] + list(clefs.values()))
+    return out
+
+
+def _write_full_attributes(measure_el, in_force_here):
+    """A bar that follows another line's music can't rely on that line's clef, key or note lengths."""
+    first = next((ch for ch in measure_el if ch.tag in ("attributes", "note")), None)
+    if first is None or first.tag != "attributes":
+        first = ET.Element("attributes")
+        measure_el.insert(0, first)
+    own = {(ch.tag, ch.get("number") or "1") for ch in first if ch.tag == "clef"} | {
+        (ch.tag, "") for ch in first if ch.tag != "clef"}
+    for el in in_force_here:
+        if (el.tag, (el.get("number") or "1") if el.tag == "clef" else "") not in own:
+            first.append(copy.deepcopy(el))
+    order = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef")
+    first[:] = sorted(first, key=lambda ch: order.index(ch.tag) if ch.tag in order else len(order))
+
+
+def _line_questions(plan, bar_maps, page_maps, page_words, measure_counts, voice_slots, instruments):
+    """The stretches of music whose line is a guess, for the editor to ask about once each."""
+    questions = []
+    offset = 0
+    for index, systems in enumerate(plan):
+        for system in systems or []:
+            slots = bar_maps[index][system["start"]] if bar_maps[index] else page_maps[index]
+            offered = set()
+            for line in system["lines"]:
+                slot = slots.get(line["part"])
+                if line["sure"] or slot is None:
+                    continue
+                if line["role"] == "instrument":
+                    choices = list(voice_slots)
+                else:
+                    label = (line["label"] or {}).get("name", "").casefold()
+                    choices = sorted(instruments, key=lambda s: (
+                        instruments[s]["key"] != label, line["clef"] not in instruments[s]["clefs"], s))
+                # A line that may be wrong needs its own way out: a free part, else one not offered yet.
+                choices.sort(key=lambda s: (s in offered, s in slots.values()))
+                if not choices:
+                    continue
+                other = choices[0]
+                offered.add(other)
+                start, end = offset + system["start"], offset + system["end"] - 1
+                found = {
+                    "startBar": start, "endBar": end,
+                    "page": page_words[index].get("page") or index + 1,
+                    "staffIndex": line["row"]["index"] if line["row"] else 0, "lineIndex": line["index"],
+                    "partIndex": slot, "otherPartIndex": other, "guess": line["role"],
+                    "kind": "percussion" if instruments[slot if slot in instruments else other]["percussion"] else "instrument",
+                }
+                same = next((q for q in questions if q["endBar"] == start - 1 and all(
+                    q[k] == found[k] for k in ("lineIndex", "partIndex", "otherPartIndex", "guess"))), None)
+                if same:
+                    same["endBar"] = end
+                else:
+                    questions.append(found)
+        offset += measure_counts[index]
+    return questions
+
+
+def _check_every_line_placed(parts, page_bars, page_map, slot_count):
+    """Raise unless every line with notes went to exactly one merged part of its own."""
+    for part in parts:
+        for bar, measure in enumerate(part["measures"]):
+            if measure.find("note/pitch") is None:
+                continue
+            slots = page_bars[bar] if page_bars else page_map
+            slot = slots.get(part["index"])
+            others = [p["index"] for p in parts if p is not part and slots.get(p["index"]) == slot]
+            if slot is None or not 0 <= slot < slot_count or others:
+                raise ValueError(f"line {part['index'] + 1} has no part of its own in bar {bar + 1}")
+
+
+def _piano_slots(plan, pages, page_maps, page_words):
+    """Two-staff parts with next to no words between or under their staffs are pianos, not a choir."""
+    notes, sung = Counter(), Counter()
+    for page, (_, parts), slots, words in zip(plan, pages, page_maps, page_words):
+        if page is None:
+            continue
+        ocr = words["ocr"]
+        rows = read_staff_rows(words["staffs"], ocr["width"], ocr["height"])
+        unit = min(row["height"] for row in rows)
+        grands = [p for p in parts if p["is_grand"]]
+        if len(grands) != 1:
+            continue
+        slot = slots.get(grands[0]["index"])
+        notes[slot] += sum(1 for n in grands[0]["el"].iter("note")
+                           if n.find("pitch") is not None and n.find("chord") is None and n.findtext("staff") != "2")
+        for row in rows:
+            if row["grand"]:
+                space = dict(row, y=row["top"], bottom=row["top"], height=(row["height"] + unit) / 1.3)
+                sung[slot] += _sung_word_count(space, [r for r in rows if r is not row], ocr.get("lines") or [], ())
+    return sorted(slot for slot in notes if slot is not None and notes[slot] >= 8 and sung[slot] < 0.1 * notes[slot])
+
+
+def _mark_lines_sorted(root):
+    """Tell the editor that parts were split on purpose and must not be glued back together."""
+    identification = root.find("identification")
+    if identification is None:
+        identification = ET.Element("identification")
+        root.insert(1 if root.find("work") is not None else 0, identification)
+    fields = identification.find("miscellaneous")
+    if fields is None:
+        fields = ET.SubElement(identification, "miscellaneous")
+    ET.SubElement(fields, "miscellaneous-field", name="rehearsal-lines").text = "[]"
+
+
+def _build_part_list(layout, instruments=None):
     part_list = ET.Element("part-list")
-    single_count = sum(1 for g in layout if not g)
+    instruments = instruments or {}
+    single_count = sum(1 for g in layout if not g) - len(instruments)
     single_idx = 0
     grand_count = sum(1 for g in layout if g)
     grand_idx = 0
     for idx, is_grand in enumerate(layout):
         pid = f"P{idx + 1}"
-        if is_grand:
+        channel = idx + 1
+        if idx in instruments:
+            name, sound, prog = (instruments[idx][k] for k in ("name", "sound", "program"))
+            if instruments[idx]["percussion"]:
+                channel = 10
+        elif is_grand:
             grand_idx += 1
             name = "Piano" if grand_count == 1 else f"Piano {grand_idx}"
             sound, prog = "keyboard.piano", 1
@@ -634,30 +1250,56 @@ def _build_part_list(layout):
         ET.SubElement(si, "instrument-name").text = name
         ET.SubElement(si, "instrument-sound").text = sound
         mi = ET.SubElement(sp, "midi-instrument", id=f"{pid}-I1")
-        ET.SubElement(mi, "midi-channel").text = str(idx + 1)
+        ET.SubElement(mi, "midi-channel").text = str(channel)
         ET.SubElement(mi, "midi-program").text = str(prog)
         ET.SubElement(mi, "volume").text = "100"
         ET.SubElement(mi, "pan").text = "0"
     return part_list
 
 
-def merge_pages_with_maps(xml_paths, hints=None):
+def merge_pages_with_maps(xml_paths, hints=None, page_words=None, line_info=None):
     """Merge per-page HOMR MusicXML files without losing parts across layout changes.
+
+    page_words, one per page, is {"ocr", "staffs", "page"}: the printed words and staff boxes
+    that show which lines are instruments. When any are, the dict passed as line_info gets
+    barMaps (per page, per bar: page part -> merged part), instrumentParts, pianoParts and
+    lineQuestions. If the lines can't all be placed, the pages merge as if there were no words.
 
     Returns (root, page_count, total_measures, page_part_maps, page_measure_counts).
     """
     norm_hints = parse_scan_hints(hints)
-    sorted_paths = [str(p) for p in xml_paths if p and os.path.isfile(p)]
+    present = [i for i, p in enumerate(xml_paths) if p and os.path.isfile(p)]
+    sorted_paths = [str(xml_paths[i]) for i in present]
+    page_words = [page_words[i] or {} for i in present] if page_words and len(page_words) == len(xml_paths) else None
     if not sorted_paths:
         return None, 0, 0, [], []
 
     pages = [_extract_page_info(p) for p in sorted_paths]
-    layout = _determine_master_layout(pages, norm_hints)
-    slot_clefs_full = _learn_slot_clefs(pages, layout)
+    try:
+        plan = _plan_line_roles(sorted_paths, pages, page_words, norm_hints)
+        if plan:
+            found = {}
+            merged = _merge_pages(pages, norm_hints, plan, page_words, found)
+            if line_info is not None:
+                line_info.update(found)
+            return merged
+    except Exception as error:  # noqa: BLE001 - any slip in sorting lines must cost the names, never the music
+        print(f"Kept the plain merge; instrument lines could not be sorted out: {error!r}", file=sys.stderr)
+    return _merge_pages(pages, norm_hints)
+
+
+def _merge_pages(pages, norm_hints, plan=None, page_words=None, line_info=None):
+    """Merge read pages; with a plan from _plan_line_roles, instrument lines get their own parts."""
+    instrument_slots = {}
+    if plan is None:
+        layout = _determine_master_layout(pages, norm_hints)
+        slot_clefs_full = _learn_slot_clefs(pages, layout)
+    else:
+        layout, slot_clefs_full, instrument_slots = _layout_with_instruments(plan, pages, norm_hints)
     slot_primary_clef = {i: c[0][1] for i, c in enumerate(slot_clefs_full)}
 
     grand_slots = [i for i, g in enumerate(layout) if g]
-    single_slots = [i for i, g in enumerate(layout) if not g]
+    single_slots = [i for i, g in enumerate(layout) if not g and i not in instrument_slots]
 
     # Build output root preserving work/identification/defaults from page 1
     first_root = pages[0][0]
@@ -666,13 +1308,16 @@ def merge_pages_with_maps(xml_paths, hints=None):
         el = first_root.find(tag)
         if el is not None:
             root.append(copy.deepcopy(el))
-    root.append(_build_part_list(layout))
+    if plan:
+        _mark_lines_sorted(root)
+    root.append(_build_part_list(layout, instrument_slots))
 
     out_parts = [ET.SubElement(root, "part", id=f"P{i + 1}") for i in range(len(layout))]
     in_force = [{} for _ in layout]
     measure_offset = 0
     page_part_maps = []
     page_measure_counts = []
+    bar_maps = []
 
     for page_idx, (_, raw_parts) in enumerate(pages):
         # Optional brace-missed merge when page has no grand staff but layout expects one
@@ -682,7 +1327,7 @@ def merge_pages_with_maps(xml_paths, hints=None):
             grand_slots
             and not any(p["is_grand"] for p in parts)
             and _looks_like_brace_missed_pair(parts)
-            and len(parts) - 2 <= len(single_slots)
+            and len(parts) - 2 <= len(single_slots) + len(instrument_slots)
         ):
             upper_p, lower_p = parts[-2], parts[-1]
             grand_p = _merge_two_single_parts_to_grand(upper_p, lower_p)
@@ -710,23 +1355,42 @@ def merge_pages_with_maps(xml_paths, hints=None):
                 slot_to_part[s] = p
                 orig_to_slot[orig_idx] = s
 
+        by_index = {p["index"]: p for p in parts}
+        page_bars = _bar_slots(
+            plan[page_idx] if plan else None, by_index, orig_to_slot, single_slots, slot_primary_clef, instrument_slots)
+        bar_maps.append(page_bars)
+        if page_bars:
+            # The page-wide map can only name one part per line; the first use stands in for the rest.
+            for slots in reversed(page_bars):
+                orig_to_slot.update(slots)
         page_part_maps.append(orig_to_slot)
+        if plan:
+            _check_every_line_placed(parts, page_bars, orig_to_slot, len(layout))
 
         ref_part = max(parts, key=lambda p: p["measure_count"]) if parts else None
         m_count = ref_part["measure_count"] if ref_part else 0
         page_measure_counts.append(m_count)
         templates = _extract_measure_template(ref_part["measures"]) if ref_part else []
+        full_attributes = {i: _attributes_by_bar(p["measures"]) for i, p in by_index.items()} if page_bars else {}
 
         for slot_idx, is_grand in enumerate(layout):
             out_part = out_parts[slot_idx]
             src_part = slot_to_part.get(slot_idx)
             for local_mi in range(m_count):
+                new_line = False
+                if page_bars:
+                    last_part = src_part if local_mi else None
+                    src_part = next((by_index[i] for i, s in page_bars[local_mi].items()
+                                     if s == slot_idx and i in by_index), None)
+                    new_line = src_part is not last_part
                 new_num = measure_offset + local_mi + 1
                 is_score_first = (new_num == 1)
                 if src_part is not None and local_mi < len(src_part["measures"]):
                     m_el = copy.deepcopy(src_part["measures"][local_mi])
                     m_el.set("number", str(new_num))
-                    if page_idx > 0 and local_mi == 0:
+                    if new_line:
+                        _write_full_attributes(m_el, full_attributes[src_part["index"]][local_mi])
+                    if (page_idx > 0 and local_mi == 0) or (new_line and new_num > 1):
                         _strip_redundant_attributes(m_el, in_force[slot_idx])
                 else:
                     div_s, key_el, time_el = templates[local_mi] if local_mi < len(templates) else ("1", None, None)
@@ -739,14 +1403,26 @@ def merge_pages_with_maps(xml_paths, hints=None):
                         time_el,
                         include_header=is_score_first,
                     )
-                    if page_idx > 0 and local_mi == 0:
+                    if plan and not is_score_first:
+                        divisions = ET.Element("divisions")
+                        divisions.text = str(div_s)
+                        _write_full_attributes(m_el, [divisions])
+                    if (page_idx > 0 and local_mi == 0) or (plan and not is_score_first):
                         _strip_redundant_attributes(m_el, in_force[slot_idx])
                 out_part.append(m_el)
                 _update_in_force(in_force[slot_idx], m_el)
 
         measure_offset += m_count
 
-    return root, len(sorted_paths), measure_offset, page_part_maps, page_measure_counts
+    if plan and line_info is not None:
+        line_info.update({
+            "barMaps": bar_maps,
+            "instrumentParts": sorted(instrument_slots),
+            "pianoParts": _piano_slots(plan, pages, page_part_maps, page_words),
+            "lineQuestions": _line_questions(
+                plan, bar_maps, page_part_maps, page_words, page_measure_counts, single_slots, instrument_slots),
+        })
+    return root, len(pages), measure_offset, page_part_maps, page_measure_counts
 
 
 def merge_pages_smart(xml_paths, hints=None):
