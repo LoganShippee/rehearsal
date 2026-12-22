@@ -162,10 +162,7 @@ function sfCarryClefs(A, B, start, end) {
       if (mi === 0) bars[0].openingClefs = bars[0].openingClefs || old[side][0];   // to go back to if it empties again
       if (drum(old[0][mi - start]) || drum(old[1][mi - start])) continue;
       if (sfBarHasNotes(bars[mi])) bars[mi].clefs = old[1 - side][mi - start];
-      else if (sfBarHasNotes(other[mi])) bars[mi].clefs = JSON.parse(JSON.stringify(mi ? bars[mi - 1].clefs : bars[0].openingClefs));
-    }
-    for (let mi = start; mi <= Math.min(end + 1, bars.length - 1); mi++) {
-      bars[mi].hasClefAttr = mi === 0 || !sfSameSetting(bars[mi].clefs, bars[mi - 1].clefs);
+      else if (sfBarHasNotes(other[mi])) bars[mi].clefs = JSON.parse(JSON.stringify(mi ? Object.values(sfClefsAtBarEnd(bars[mi - 1])) : bars[0].openingClefs));
     }
   });
 }

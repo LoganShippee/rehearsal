@@ -6834,6 +6834,36 @@
       return { targetKind: gap ? 'gap' : 'rest', targetEntryId: hit.id, atQ: at, x };
     }
 
+    // The clef in force at a point in the bar: the opening one, or a change printed to its left.
+    function clefBeforePoint(sb, clientX) {
+      const opening = { sign: sb.clefSign, line: sb.clefLine };
+      const changes = (sfGetMeasureClefChanges(state.model, sb.measureIndex) || [])
+        .filter(c => c.kind === 'mid' && c.partIndex === sb.partIndex && c.staff === sb.staff);
+      const stage = host.querySelector('#sf-score-stage');
+      if (!changes.length || !stage) return opening;
+      const measure = state.model.parts[sb.partIndex].measures[sb.measureIndex];
+      // In an empty bar a new note goes on beat 1, before any change.
+      const onStaff = measure.entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && (e.staff || 1) === sb.staff);
+      if (onStaff.every(e => e.kind === 'rest' && (e.measureRest || e.isWholeMeasureRest))) return opening;
+      const sr = stage.getBoundingClientRect();
+      const sp = sb.lineSpacingPx || 10;
+      const passed = [...host.querySelectorAll('.vf-clef')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const x = (r.left + r.right) / 2 - sr.left, y = (r.top + r.bottom) / 2 - sr.top;
+        return x > (sb.noteStartX ?? sb.x) && x < sb.x + sb.w && x < clientX - sr.left &&
+          Math.abs(y - (sb.staffTopY + 2 * sp)) < 4 * sp;
+      }).length;
+      // A change with nothing after it is drawn at the barline, but the empty beats before that
+      // barline are already in the new clef.
+      const waiting = sfTrailingClefEntries(measure).some(t => t.entry.id === changes[changes.length - 1].entryId);
+      if (waiting) {
+        const ends = onStaff
+          .map(e => host.querySelector(`#sf-osmd [data-sf-note="${e.id}"]`)?.getBoundingClientRect().right).filter(Boolean);
+        if (!ends.length || clientX > Math.max(...ends)) return changes[changes.length - 1];
+      }
+      return passed ? changes[Math.min(passed, changes.length) - 1] : opening;
+    }
+
     function computeHoverNoteTarget(clientX, clientY, shiftKey, altKey, targetEl) {
       if (findClefAtPoint(clientX, clientY, targetEl)) return null;
       const stage = host.querySelector('#sf-score-stage');
@@ -6859,8 +6889,9 @@
       const sp = sb.lineSpacingPx || 10;
       const stepsFromTopLine = Math.max(-8, Math.min(16, Math.round((py - sb.staffTopY) / (sp / 2))));
       const snappedY = sb.staffTopY + stepsFromTopLine * (sp / 2);
+      const clef = clefBeforePoint(sb, clientX);
       const pitch = typeof sfStaffStepToPitch === 'function'
-        ? sfStaffStepToPitch(sb.clefSign, sb.clefLine, stepsFromTopLine, sb.keyFifths, state.inputAccidental)
+        ? sfStaffStepToPitch(clef.sign, clef.line, stepsFromTopLine, sb.keyFifths, state.inputAccidental)
         : { step: 'B', octave: 4, alter: 0, accidental: null, label: 'B4' };
 
       const m = state.model.parts?.[sb.partIndex]?.measures?.[sb.measureIndex];
@@ -7973,8 +8004,14 @@
       const allFlagged = (state.saveGate?.exportLog() || []).map(x => x.measureIndex).sort((a, b) => a - b);
       const posInFlagged = allFlagged.indexOf(state.activeMeasure);
       const unresolved = state.saveGate?.getUnresolvedMeasures() || [];
-      const activeFlag = state.flagReport.measures[state.activeMeasure];
+      const flagRec = state.flagReport.measures[state.activeMeasure];
       const gateState = state.saveGate?.getMeasureState(state.activeMeasure);
+      // The save gate can still hold a measure as flagged after the flag report
+      // has cleared it. Show the strip (with Confirm) so the teacher can clear it.
+      const gateHoldsFlag = !!(gateState && (gateState.flagged || gateState.currentlyFlagged));
+      const activeFlag = (flagRec?.flagged || !gateHoldsFlag)
+        ? flagRec
+        : { ...(flagRec || {}), flagged: true, findings: flagRec?.findings || [] };
       const findings = [...(activeFlag?.findings || [])].sort((a, b) => sfFlagReviewPriority(a) - sfFlagReviewPriority(b));
       const advisory = findings.filter(f => f.advisory);
       const advisoryHtml = advisory.length

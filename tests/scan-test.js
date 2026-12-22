@@ -2871,7 +2871,8 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 
   const cleared = sfParseMusicXml(xml);
   sfClearPartMeasure(cleared, 0, 0, 1);
-  check('emptying one staff of the bar keeps its clef change for the bars after it', midOf(cleared).length === 1);
+  check('emptying one staff takes out its clef change, and the next bar announces its own clef',
+    midOf(cleared).length === 0 && sfGetMeasureClefChanges(cleared, 1).map(c => c.staff + c.sign).join() === '1G');
   const otherStaff = sfParseMusicXml(xml);
   sfClearPartMeasure(otherStaff, 0, 0, 2);
   check('emptying the other staff does not double the clef change', midOf(otherStaff).length === 1);
@@ -2894,6 +2895,58 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 
   sfRemoveMeasureClef(model, { partIndex: 0, measureIndex: 0, staff: 1, kind: 'mid', entryId: midOf(model)[0].entryId });
   check('taking out a clef change in bar 1 puts the bars after it back in the first clef', signs(model, 1) === 'FF');
+
+  // Whatever is done to one bar, every other bar must still open in its own clef after saving.
+  // Right hand: F | F, G on beat 3 | G | G, F on beat 3 | F | explicit C | C
+  const hands = (mid) => `${n('C', 4, 8, 'half', 1)}${mid ? `<attributes>${mid}</attributes>` : ''}${n('F', 4, 4, 'quarter', 1)}<backup><duration>12</duration></backup>${n('C', 2, 12, 'half', 2, '<dot/>')}`;
+  const longXml = `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">` + [
+    `<attributes><divisions>4</divisions><time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves>${clef(1, 'F', 4)}${clef(2, 'F', 4)}</attributes>${hands()}`,
+    hands(clef(1, 'G', 2)), hands(), hands(clef(1, 'F', 4)), hands(), `<attributes>${clef(1, 'C', 3)}</attributes>${hands()}`, hands()
+  ].map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join('') + '</part></score-partwise>';
+  const opens = m => m.parts[0].measures.map(b => b.clefs.map(c => c.sign).join('')).join(' ');
+  const start = 'FF FF GF GF FF CF CF';
+  const after = (edit) => {
+    const m = sfParseMusicXml(longXml);
+    edit(m);
+    const inEditor = opens(m), saved = opens(sfParseMusicXml(sfExportMusicXml(m)));
+    return inEditor === saved ? saved : `editor ${inEditor}, saved ${saved}`;
+  };
+  const stays = (name, edit, want) => { const got = after(edit); check(name, got === want, got); };
+  stays('every bar opens in its own clef', () => {}, start);
+  stays('emptying one hand, then the other, keeps every later clef',
+    m => { sfClearPartMeasure(m, 0, 1, 1); sfClearPartMeasure(m, 0, 1, 2); }, start);
+  stays('emptying the same hand twice keeps every later clef',
+    m => { sfClearPartMeasure(m, 0, 3, 1); sfClearPartMeasure(m, 0, 3, 1); }, start);
+  stays('emptying several bars keeps every later clef', m => { for (let i = 0; i < 5; i++) sfClearPartMeasure(m, 0, i); }, start);
+  stays('deleting a bar with a clef change keeps every later clef', m => sfDeleteMeasure(m, 1), 'FF GF GF FF CF CF');
+  stays('deleting the bar with a printed clef keeps every later clef', m => sfDeleteMeasure(m, 5), 'FF FF GF GF FF CF');
+  stays('deleting bar 1 keeps every later clef', m => sfDeleteMeasure(m, 0), 'FF GF GF FF CF CF');
+  stays('a bar added after a clef change is in the new clef', m => sfInsertMeasure(m, 1), 'FF FF GF GF GF FF CF CF');
+  stays('a bar added before bar 1 keeps every clef', m => sfInsertMeasure(m, -1), 'FF ' + start);
+  for (const mode of ['all', 'rhythm']) {
+    stays(`pasting a bar with a clef change over a plain one (${mode})`,
+      m => sfPasteMeasures(m, sfCopyMeasures(m, 0, 1, 1, mode, 1), 0, 4, 1), start);
+    stays(`pasting a plain bar over one with a clef change (${mode})`,
+      m => sfPasteMeasures(m, sfCopyMeasures(m, 0, 0, 0, mode), 0, 3), start);
+  }
+  const removeClef = (m, mi) => sfRemoveMeasureClef(m, { partIndex: 0, staff: 1, ...sfGetMeasureClefChanges(m, mi)[0] });
+  stays('taking out a mid-bar clef stops at the next change', m => removeClef(m, 1), 'FF FF FF FF FF CF CF');
+  stays('taking out a printed clef goes back to the clef before it', m => removeClef(m, 5), 'FF FF GF GF FF FF FF');
+  stays('taking out a printed clef after a mid-bar change compares with that change', m => {
+    sfClearPartMeasure(m, 0, 1, 1);   // bar 3 now announces treble itself
+    removeClef(m, 2);
+  }, 'FF FF FF FF FF CF CF');
+  stays('merging two bars keeps every later clef', m => sfMergeMeasures(m, 1), 'FF FF GF FF CF CF');
+  const merged = sfParseMusicXml(longXml);
+  sfMergeMeasures(merged, 3);
+  check('merging keeps a clef change on its beat', sfMidClefSpots(merged.parts[0].measures[3]).spots.map(s => s.pos + s.clefs[0].sign).join() === '8F');
+  sfMergeMeasures(merged, 3);
+  check('merging adds the second bar\'s own clef where that bar begins',
+    sfMidClefSpots(merged.parts[0].measures[3]).spots.map(s => s.pos + s.clefs[0].sign).join() === '8F,24C');
+  const late = sfParseMusicXml(longXml.replace('<measure number="3">', '<measure number="3" >').replace(/(<measure number="3" >)(.*?)<backup>/, '$1$2<attributes><staff-details/></attributes><backup>'));
+  sfClearPartMeasure(late, 0, 1, 1);
+  check('a new clef is written before the first note even when the bar\'s settings come later',
+    /<measure number="3"[^>]*>\s*<attributes><clef number="1"><sign>G/.test(sfExportMusicXml(late)), sfExportMusicXml(late).split('</measure>')[2]);
 
   // Only the right hand changes at bar 2, though the scan states both clefs again.
   const both = sfParseMusicXml(xml.replace('<measure number="2">', `<measure number="2"><attributes>${clef(1, 'F', 4)}${clef(2, 'F', 4)}</attributes>`));

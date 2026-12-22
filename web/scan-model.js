@@ -1178,9 +1178,14 @@ async function sfParseScoreInput(input, opts) {
 }
 
 // ---------- Export Model -> MusicXML 3.1 & .mxl
-// Clef changes with no note or rest after them on their own staff in this bar. The score renderer
-// draws those partway into the next bar, so they are written at the start of that bar instead.
-function sfTrailingClefEntries(measure) {
+//
+// How clefs work here: every bar stores the clefs it opens with (measure.clefs), and a change
+// partway through a bar is an entry among its notes. Where a new clef is printed at the start of a
+// bar is never stored. It is worked out by comparing the bar with the end of the bar before it, so
+// emptying, pasting, inserting or deleting bars can't leave later bars in the wrong clef.
+
+// Clef changes partway through a bar, with their position, and where each staff's last note starts.
+function sfMidClefSpots(measure) {
   const spots = [], lastStart = {};
   let pos = 0;
   for (const e of measure.entries || []) {
@@ -1196,14 +1201,22 @@ function sfTrailingClefEntries(measure) {
       if (clefs.length) spots.push({ entry: e, clefs, pos });
     }
   }
+  return { spots, lastStart };
+}
+
+// Clef changes with no note or rest after them on their own staff in this bar. The score renderer
+// draws those partway into the next bar, so they are written at the start of that bar instead.
+function sfTrailingClefEntries(measure) {
+  const { spots, lastStart } = sfMidClefSpots(measure);
   return spots.filter(s => s.clefs.every(c => (lastStart[c.number] ?? -1) < s.pos));
 }
 
-// The clefs in force at the end of a bar, after any change partway through it.
-function sfClefsAtBarEnd(measure) {
+// The clefs in force at the end of a bar, after any change partway through it, by staff number.
+function sfClefsAtBarEnd(measure, skip) {
   const end = {};
   for (const c of measure.clefs || []) end[c.number || 1] = c;
   for (const e of sfMidClefEntries(measure.entries)) {
+    if (skip && skip.has(e)) continue;
     for (const blk of e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi)) {
       const c = _sfParseClefBlock(blk);
       end[c.number] = c;
@@ -1213,11 +1226,17 @@ function sfClefsAtBarEnd(measure) {
 }
 
 // The clefs that really change where a bar starts. A piano's other hand is left out when only one changes.
-function sfNewClefs(measure, prev) {
-  if (!measure.hasClefAttr || !Array.isArray(measure.clefs)) return [];
+// Pass prevUnwritten for changes in the bar before that aren't written there.
+function sfNewClefs(measure, prev, prevUnwritten) {
+  if (!Array.isArray(measure.clefs)) return [];
   if (!prev) return measure.clefs;
-  const before = sfClefsAtBarEnd(prev);
+  const before = sfClefsAtBarEnd(prev, prevUnwritten);
   return measure.clefs.filter(c => !_sfClefsEqual(before[c.number || 1], c));
+}
+
+function sfClefXml(c, numbered) {
+  const octTag = c.octaveChange ? `<clef-octave-change>${c.octaveChange}</clef-octave-change>` : '';
+  return `<clef${numbered || c.number > 1 ? ` number="${c.number || 1}"` : ''}><sign>${sfXmlEscape(c.sign)}</sign><line>${c.line}</line>${octTag}</clef>`;
 }
 
 function sfBuildAttributesXml(measure, needDiv, newClefs) {
@@ -1239,11 +1258,7 @@ function sfBuildAttributesXml(measure, needDiv, newClefs) {
     parts.push(`<staves>${measure.stavesAttr}</staves>`);
   }
   if (newClefs.length) {
-    for (const c of newClefs) {
-      const numAttr = (measure.clefs.length > 1 || c.number > 1) ? ` number="${c.number}"` : '';
-      const octTag = c.octaveChange ? `<clef-octave-change>${c.octaveChange}</clef-octave-change>` : '';
-      parts.push(`<clef${numAttr}><sign>${sfXmlEscape(c.sign)}</sign><line>${c.line}</line>${octTag}</clef>`);
-    }
+    for (const c of newClefs) parts.push(sfClefXml(c, measure.clefs.length > 1));
   }
   if (measure.transposeAttr) {
     const t = measure.transposeAttr;
@@ -1415,16 +1430,12 @@ function sfExportMusicXml(model) {
     let emittedDiv = null;
 
     const bars = part.measures || [];
-    let movedClefs = [];   // clefs from the end of the bar before
+    let movedEntries = null;   // clefs at the end of a bar, left for the next bar to announce
 
     for (let mi = 0; mi < bars.length; mi++) {
       const m = bars[mi];
-      const own = sfNewClefs(m, bars[mi - 1]);
-      const newClefs = movedClefs.filter(c => !own.some(o => (o.number || 1) === c.number)).concat(own)
-        .sort((a, b) => (a.number || 1) - (b.number || 1));
-      const trailing = mi + 1 < bars.length ? sfTrailingClefEntries(m) : [];
-      movedClefs = trailing.flatMap(t => t.clefs);
-      const movedEntries = new Set(trailing.map(t => t.entry));
+      let newClefs = sfNewClefs(m, bars[mi - 1], movedEntries);
+      movedEntries = new Set(mi + 1 < bars.length ? sfTrailingClefEntries(m).map(t => t.entry) : []);
       let mAttrStr = ` number="${sfXmlAttrEscape(m.number)}"`;
       if (m.implicit) mAttrStr += ' implicit="yes"';
       if (m.attrs) {
@@ -1437,7 +1448,13 @@ function sfExportMusicXml(model) {
 
       const needDiv = emittedDiv === null || m.divisions !== emittedDiv;
       let attrsEmitted = false;
-      const hasSlot = m.entries.some(e => e.isAttributesSlot);
+      const slotAt = m.entries.findIndex(e => e.isAttributesSlot);
+      const hasSlot = slotAt >= 0;
+      // Settings written partway through the bar are too late for the clef it opens with.
+      if (hasSlot && newClefs.length && m.entries.slice(0, slotAt).some(e => e.kind !== 'other')) {
+        lines.push(`      <attributes>${newClefs.map(c => sfClefXml(c, m.clefs.length > 1)).join('')}</attributes>`);
+        newClefs = [];
+      }
       if (!hasSlot && (needDiv || m.hasDivisionsAttr || m.hasKeyAttr || m.hasTimeAttr || newClefs.length || m.transposeAttr)) {
         const aXml = sfBuildAttributesXml(m, needDiv, newClefs);
         if (aXml) lines.push('      ' + aXml);
@@ -4406,13 +4423,23 @@ function sfGetEntryStaff(e) {
   return 1;
 }
 
-// Clef changes printed partway through a bar. Emptying or pasting over the bar must keep them,
-// because every bar after it is read in the new clef.
+// Clef changes printed partway through a bar.
 function sfMidClefEntries(entries, staff) {
   return (entries || []).filter(e => {
     if (!e || e.kind !== 'other' || e.isAttributesSlot || !/<clef\b/i.test(e.rawXml || '')) return false;
     if (staff == null) return true;
     return (e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || []).some(blk => _sfParseClefBlock(blk).number === staff);
+  });
+}
+
+// Takes one staff's clef changes (or every staff's) out of a bar whose notes are being replaced.
+// The bar after it still knows its own clef, and prints it.
+function sfDropMidClefs(measure, staff) {
+  measure.entries = measure.entries.filter(e => {
+    if (!sfMidClefEntries([e], staff).length) return true;
+    e.rawXml = e.rawXml.replace(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi,
+      blk => (staff == null || _sfParseClefBlock(blk).number === staff ? '' : blk));
+    return !/^\s*<attributes\b[^>]*>\s*<\/attributes>\s*$/i.test(e.rawXml);
   });
 }
 
@@ -4509,6 +4536,7 @@ function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
   const numStaves = part.staves || 1;
   const targetStaff = (staff != null && numStaves > 1) ? Math.trunc(Number(staff)) : null;
 
+  sfDropMidClefs(measure, targetStaff);
   const preserved = (measure.entries || []).filter(e => sfIsStructuralEntry(e));
 
   const beats = (measure.time && measure.time.beats) || 4;
@@ -4518,7 +4546,7 @@ function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
 
   // Put attributes/sound/tempo first, barlines last, and whole-measure rest(s) in between
   const head = preserved.filter(e => e.isAttributesSlot || e.tag === 'sound' || e.tag === 'print' || e.tag === 'direction');
-  const tail = sfMidClefEntries(measure.entries, targetStaff).concat(preserved.filter(e => e.tag === 'barline'));
+  const tail = preserved.filter(e => e.tag === 'barline');
 
   if (targetStaff != null) {
     const entriesByStaff = {};
@@ -4588,6 +4616,7 @@ function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
   }
   for (const b of tail) measure.entries.push(b);
 
+  sfReindexModelParts(model);
   sfRecalcMeasureOnsets(measure);
   return { ok: true, changed: true, entry: firstRest };
 }
@@ -5136,6 +5165,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
     const dstScale = nextDiv / dstDiv;
     const srcScale = nextDiv / srcDiv;
     dstM.divisions = nextDiv;
+    sfDropMidClefs(dstM, destStaff);
 
     const preserved = [];
     const entriesByOtherStaff = {};
@@ -5175,9 +5205,8 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
         }
       }
     }
-    const midClefs = pasteMode === 'rhythm' ? [] : sfMidClefEntries(dstM.entries, destStaff);
     const head = preserved.filter(e => e.tag !== 'barline');
-    const tail = midClefs.concat(preserved.filter(e => e.tag === 'barline'));
+    const tail = preserved.filter(e => e.tag === 'barline');
 
     const voiceRemap = {};
     const resolvePastedVoice = v => {
@@ -5200,6 +5229,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
       let wroteSrc = false;
       for (const se of srcM.entries || []) {
         if (destStaff != null && se.kind === 'backup' && !wroteSrc) continue;
+        if (sfMidClefEntries([se]).length) continue;   // notes are pasted, not the clef they were read in
         const clone = JSON.parse(JSON.stringify(se));
         clone.partIndex = targetPartIndex;
         clone.measureIndex = mi;
@@ -5253,6 +5283,7 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
 
       for (const se of srcM.entries || []) {
         if (destStaff != null && se.kind === 'backup' && !wroteSrc) continue;
+        if (se.kind === 'other') continue;   // only rhythms are pasted, not markings or clefs
         const divs = Math.round((se.durationDivs || 0) * srcScale);
         const durQ = divs / nextDiv;
         const vid = resolvePastedVoice(se.voice || '1');
@@ -10321,8 +10352,9 @@ function sfInsertMeasure(model, afterMeasureIndex) {
     const expectedQ = (time.beats * 4) / time.beatType;
     const expectedDivs = Math.max(1, Math.round(div * expectedQ));
     const key = refM && refM.key ? Object.assign({}, refM.key) : { fifths: 0, mode: 'major', modeGiven: false };
-    const clefs = (refM && Array.isArray(refM.clefs) && refM.clefs.length)
-      ? refM.clefs.map(c => Object.assign({}, c))
+    const refClefs = !refM ? [] : (insertIdx > 0 ? Object.values(sfClefsAtBarEnd(refM)) : refM.clefs || []);
+    const clefs = refClefs.length
+      ? refClefs.map(c => Object.assign({}, c))
       : Array.from({ length: staveCount }, (_, idx) => ({
           number: idx + 1,
           sign: idx === 1 ? 'F' : 'G',
@@ -10488,7 +10520,6 @@ function sfDeleteMeasure(model, measureIndex) {
         if (m.hasDivisionsAttr && !next.hasDivisionsAttr) { next.hasDivisionsAttr = true; transferred = true; }
         if (m.hasKeyAttr && !next.hasKeyAttr) { next.hasKeyAttr = true; transferred = true; }
         if (m.hasTimeAttr && !next.hasTimeAttr) { next.hasTimeAttr = true; transferred = true; }
-        if (m.hasClefAttr && !next.hasClefAttr) { next.hasClefAttr = true; transferred = true; }
         if (m.stavesAttr && !next.stavesAttr) { next.stavesAttr = m.stavesAttr; transferred = true; }
         if (m.transposeAttr && !next.transposeAttr) { next.transposeAttr = Object.assign({}, m.transposeAttr); transferred = true; }
       }
@@ -10518,6 +10549,22 @@ function sfDeleteMeasure(model, measureIndex) {
     if (p.measures && p.measures.length > newLen) newLen = p.measures.length;
   }
   return { ok: true, deletedIndex: measureIndex, newActiveMeasure: Math.min(measureIndex, Math.max(0, newLen - 1)) };
+}
+
+// Puts clef changes ({ clef, pos }, in order) into one voice's notes, each before the note at its position.
+function _sfPlaceMidClefs(notes, changes, partIndex, measureIndex, numbered) {
+  for (const { clef, pos } of changes) {
+    let at = 0, now = 0;
+    while (at < notes.length && (now < pos || notes[at].isChord)) {
+      const e = notes[at++];
+      if (!e.isGrace && !e.isChord) now += e.durationDivs || 0;
+    }
+    while (at < notes.length && sfMidClefEntries([notes[at]]).length) at++;
+    notes.splice(at, 0, {
+      id: '', kind: 'other', partIndex, measureIndex, tag: 'attributes', onsetQ: 0,
+      rawXml: `<attributes>${sfClefXml(clef, numbered)}</attributes>`
+    });
+  }
 }
 
 function sfMergeMeasures(model, firstMeasureIndex) {
@@ -10579,6 +10626,10 @@ function sfMergeMeasures(model, firstMeasureIndex) {
     const keptRightBars = [];
     const dirEntries = [];
     const seenRaw = new Set();
+    const clefSpots = [mA, mB].map(m => sfMidClefSpots(m).spots.flatMap(s => s.clefs.map(clef => ({ clef, pos: s.pos }))));
+    const endOfA = sfClefsAtBarEnd(mA);
+    sfDropMidClefs(mA);
+    sfDropMidClefs(mB);
 
     for (const e of mA.entries || []) {
       if (!e) continue;
@@ -10657,12 +10708,15 @@ function sfMergeMeasures(model, firstMeasureIndex) {
         const aV = aStaff.filter(e => (e.voice || '1') === v);
         const bV = bStaff.filter(e => (e.voice || '1') === v);
         const sumDivs = list => list.reduce((acc, item) => acc + ((item.isGrace || item.isChord) ? 0 : (item.durationDivs || 0)), 0);
+        const keep = { a: true, b: true };
 
         let combined;
         if (aV.length === 1 && isWholeRestEntry(aV[0]) && bV.some(isNonRest) && sumDivs(bV) >= expectedDivs - 1) {
           combined = bV.slice();
+          keep.a = false;
         } else if (bV.length === 1 && isWholeRestEntry(bV[0]) && aV.some(isNonRest) && sumDivs(aV) >= expectedDivs - 1) {
           combined = aV.slice();
+          keep.b = false;
         } else {
           combined = aV.concat(bV);
           if (combined.length > 1 && combined.every(isWholeRestEntry)) {
@@ -10683,6 +10737,19 @@ function sfMergeMeasures(model, firstMeasureIndex) {
             wr.isWholeMeasureRest = true;
             combined = [wr];
           }
+        }
+        // Clef changes go back to their beat, once per staff.
+        if (v === voiceOrder[0]) {
+          const lengthA = keep.a ? sumDivs(aV) : 0;
+          const openingB = _sfGetStaffClef(mB.clefs, s);
+          const here = [];
+          if (keep.a) here.push(...clefSpots[0].filter(c => c.clef.number === s));
+          if (keep.b && openingB) {
+            if (!keep.a) _sfSetStaffClef(mA, s, openingB);
+            else if (!_sfClefsEqual(endOfA[s], openingB)) here.push({ clef: openingB, pos: lengthA });
+            here.push(...clefSpots[1].filter(c => c.clef.number === s).map(c => ({ clef: c.clef, pos: c.pos + lengthA })));
+          }
+          _sfPlaceMidClefs(combined, here, pi, firstMeasureIndex, numStaves > 1);
         }
         if (combined.length) streams.push(combined);
       }
@@ -10747,7 +10814,6 @@ function sfMergeMeasures(model, firstMeasureIndex) {
       }
       if (mB.hasKeyAttr && !next.hasKeyAttr) { next.hasKeyAttr = true; transferred = true; }
       if (mB.hasTimeAttr && !next.hasTimeAttr) { next.hasTimeAttr = true; transferred = true; }
-      if (mB.hasClefAttr && !next.hasClefAttr) { next.hasClefAttr = true; transferred = true; }
       if (mB.stavesAttr && !next.stavesAttr) { next.stavesAttr = mB.stavesAttr; transferred = true; }
       if (mB.transposeAttr && !next.transposeAttr) { next.transposeAttr = Object.assign({}, mB.transposeAttr); transferred = true; }
       if (transferred) _sfEnsureAttributesSlot(next, pi, firstMeasureIndex + 1);
@@ -11252,17 +11318,16 @@ function sfAppendPageToModel(liveModel, pageModel, hints) {
         if (m0.time && prevM.time && m0.time.beats === prevM.time.beats && m0.time.beatType === prevM.time.beatType) {
           m0.hasTimeAttr = false;
         }
-        if (_sfClefsEqual(m0.clefs, prevM.clefs)) {
-          m0.hasClefAttr = false;
-        }
         if (m0.stavesAttr && m0.stavesAttr === (lPart.staves || 1)) {
           m0.stavesAttr = null;
         }
       }
       while (cloned.length < pageCount) {
-        const refM = getPageRef(cloned.length) || cloned[cloned.length - 1] || prevM;
+        const before = cloned[cloned.length - 1] || prevM;
+        const refM = getPageRef(cloned.length) || before;
         cloned.push(_sfMakeWholeRestMeasure(refM, li, liveCount + cloned.length, {
           includeHeader: false,
+          clefs: before ? Object.values(sfClefsAtBarEnd(before)) : null,
           isGrand
         }));
       }
@@ -11284,7 +11349,7 @@ function sfAppendPageToModel(liveModel, pageModel, hints) {
           hasDivisionsAttr: divChanged,
           hasKeyAttr: keyChanged,
           hasTimeAttr: timeChanged,
-          hasClefAttr: false,
+          clefs: curPrev ? Object.values(sfClefsAtBarEnd(curPrev)) : null,
           isGrand
         }));
       }
@@ -11420,6 +11485,18 @@ function sfGetMeasureClefChanges(model, measureIndex) {
   return out;
 }
 
+// Gives a bar, and the bars after it that were only carrying the same clef along, a new clef.
+// Stops at the next clef change on that staff.
+function sfSpreadClef(part, fromIndex, staff, oldClef, newClef) {
+  if (!newClef || _sfClefsEqual(oldClef, newClef)) return;
+  for (let i = fromIndex; i < part.measures.length; i++) {
+    const m = part.measures[i];
+    if (!_sfClefsEqual(_sfGetStaffClef(m.clefs, staff), oldClef)) return;
+    _sfSetStaffClef(m, staff, newClef);
+    if (sfMidClefEntries(m.entries, staff).length) return;
+  }
+}
+
 function sfRemoveMeasureClef(model, opts) {
   if (!model || !Array.isArray(model.parts) || !opts) return false;
   const pi = Math.trunc(Number(opts.partIndex) || 0);
@@ -11455,15 +11532,9 @@ function sfRemoveMeasureClef(model, opts) {
     if (!allBlocks.length) return false;
 
     const singleStaff = (part.staves || 1) <= 1 && allBlocks.length === 1;
-    let removedClef = null;
-    const nextXml = origXml.replace(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi, (blk) => {
-      const parsed = _sfParseClefBlock(blk);
-      if (singleStaff || parsed.number === staff) {
-        if (!removedClef) removedClef = parsed;
-        return '';
-      }
-      return blk;
-    });
+    const endClef = sfClefsAtBarEnd(m)[staff];
+    const nextXml = origXml.replace(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi,
+      blk => (singleStaff || _sfParseClefBlock(blk).number === staff ? '' : blk));
     if (nextXml === origXml) return false;
 
     entry.rawXml = nextXml;
@@ -11472,56 +11543,18 @@ function sfRemoveMeasureClef(model, opts) {
       entries.splice(eIdx, 1);
     }
 
-    // Update subsequent measures' inherited clefs if they were carrying the removed mid-measure clef
-    if (removedClef) {
-      const prevClef = _sfGetStaffClef(m.clefs, staff);
-      if (prevClef) {
-        for (let i = mi + 1; i < part.measures.length; i++) {
-          const nm = part.measures[i];
-          if (!nm) continue;
-          const curNmClef = _sfGetStaffClef(nm.clefs, staff);
-          if (nm.hasClefAttr && curNmClef && !_sfClefsEqual(curNmClef, removedClef)) break;
-          if (_sfClefsEqual(curNmClef, removedClef)) {
-            _sfSetStaffClef(nm, staff, prevClef);
-          }
-        }
-      }
-    }
+    sfSpreadClef(part, mi + 1, staff, endClef, sfClefsAtBarEnd(m)[staff]);
     return true;
   }
 
   if (kind === 'attr' && mi > 0) {
-    if (!m.hasClefAttr || !Array.isArray(m.clefs)) return false;
     const prevMeasure = part.measures[mi - 1];
-    if (!prevMeasure || !Array.isArray(prevMeasure.clefs)) return false;
-
-    const prevClef = _sfGetStaffClef(prevMeasure.clefs, staff);
-    if (!prevClef) return false;
-
-    const oldClef = _sfGetStaffClef(m.clefs, staff);
-    if (!oldClef) return false;
-
-    const clefChanged = !_sfClefsEqual(oldClef, prevClef);
-    if (clefChanged) {
-      _sfSetStaffClef(m, staff, prevClef);
-      for (let i = mi + 1; i < part.measures.length; i++) {
-        const nm = part.measures[i];
-        if (!nm) continue;
-        const nmClef = _sfGetStaffClef(nm.clefs, staff);
-        if (nm.hasClefAttr && nmClef && !_sfClefsEqual(nmClef, oldClef)) break;
-        _sfSetStaffClef(nm, staff, prevClef);
-      }
-    }
-
-    const anyDiff = m.clefs.some(c => {
-      const pc = _sfGetStaffClef(prevMeasure.clefs, c.number || 1);
-      return !_sfClefsEqual(c, pc);
-    });
-    if (!anyDiff) {
-      m.hasClefAttr = false;
-      return true;
-    }
-    return clefChanged;
+    if (!prevMeasure || !sfNewClefs(m, prevMeasure).some(c => (c.number || 1) === staff)) return false;
+    const before = sfClefsAtBarEnd(prevMeasure)[staff];
+    if (!before) return false;
+    sfSpreadClef(part, mi, staff, _sfGetStaffClef(m.clefs, staff), before);
+    m.hasClefAttr = sfNewClefs(m, prevMeasure).length > 0;
+    return true;
   }
 
   return false;

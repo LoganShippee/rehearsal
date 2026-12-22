@@ -62,6 +62,18 @@ class SpeckleTest(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertTrue((out == gray).all())
 
+    def test_small_pages_are_left_alone(self):
+        small = cv2.resize(page(True)[0], None, fx=0.4, fy=0.4, interpolation=cv2.INTER_AREA)
+        self.assertEqual(fill_specks(small)[1], 0)
+
+    def test_grain_in_a_shadow_is_not_specks(self):
+        gray = page(False)[0]
+        rng = np.random.default_rng(1)
+        for darkest in (148, 114, 80):
+            shadow = np.linspace(255, darkest, gray.shape[1]) / 255
+            shaded = np.clip(gray * shadow + rng.normal(0, 5, gray.shape), 0, 255).astype(np.uint8)
+            self.assertEqual(fill_specks(shaded)[1], 0)
+
     def test_the_original_page_can_be_put_back(self):
         with tempfile.TemporaryDirectory() as folder:
             for speckled in (True, False):
