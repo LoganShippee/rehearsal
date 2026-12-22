@@ -4434,6 +4434,13 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('sfSetMeasureRepeat adds Play 4× direction on part 0',
     vamp.parts[0].measures[0].entries.some(e => e.tag === 'direction' && sfGetDirectionText(e) === 'Play 4×'));
 
+  const endings = sfParseMusicXml(vampXml);
+  endings.parts[0].measures[0].repeats.fwd = true;
+  endings.parts[1].measures[0].repeats = { back: 3, ending: [1], endClose: true };
+  endings.parts[1].measures[1].repeats = { ending: [3], endClose: true };
+  check('a repeat on another part skips the first ending and reaches the third ending',
+    JSON.stringify(sfModelToPlaybackScore(endings).perf.map(({ w, pass }) => [w, pass])) === '[[0,1],[1,3]]');
+
   // Round-trip through MusicXML export -> parse
   const repXml = sfExportMusicXml(vamp);
   const repParsed = sfParseMusicXml(repXml);
@@ -5072,6 +5079,9 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
 {
   const score = sfParseMusicXml(tryRead('web/demo/ode-to-joy.musicxml'));
   const first = score.parts[0].measures[0].entries.find(e => e.kind === 'note' && !e.isRest);
+  sfSetMeasureTempo(score, 0, 84);
+  sfSetMeasureTempo(score, 2, 126);
+  const playbackBefore = sfModelToPlaybackScore(score);
   sfSetNoteLyric(score, first.id, 'Kept', { verse: 1 });
   const original = sfExportMusicXml(score);
   const matched = original.replace('</note>', '<lyric number="1"><text>Replace</text></lyric><lyric number="2"><syllabic>begin</syllabic><text>Found</text></lyric></note>');
@@ -5096,6 +5106,10 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('lyric pass adds another verse and preserves the existing verse',
     sfMergeMatchedLyrics(score, original, matched) === 1 &&
     sfGetNoteLyric(first, 1) === 'Kept' && sfGetNoteLyric(first, 2) === 'Found-');
+  const playbackAfter = sfModelToPlaybackScore(score);
+  check('filling lyrics preserves the tempo map and performed note timing',
+    JSON.stringify(playbackAfter.ptempos) === JSON.stringify(playbackBefore.ptempos) &&
+    JSON.stringify(playbackAfter.pevents) === JSON.stringify(playbackBefore.pevents));
   check('identical lyric pass does not duplicate syllables', sfMergeMatchedLyrics(score, original, matched) === 0);
 }
 

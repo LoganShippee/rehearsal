@@ -655,10 +655,10 @@ for (const fn of [
     ]
   };
   const errSugg = sfSuggestErrorFixes(errM, fakeFlags, 0, 0, 1);
-  check('sfSuggestErrorFixes suggests sibling vocal part, clean same-part bar, canClear, and tip',
+  check('sfSuggestErrorFixes suggests sibling vocal part and clear without a same-part copy shortcut',
     errSugg.canClear === true &&
     errSugg.templates.some(t => t.kind === 'copy_part' && t.label === 'Copy from Alto') &&
-    errSugg.templates.some(t => t.kind === 'copy_bar' && t.label === 'Copy from m. 2') &&
+    !errSugg.templates.some(t => t.kind === 'copy_bar') &&
     errSugg.tip.length > 0,
     JSON.stringify(errSugg));
 

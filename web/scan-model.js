@@ -1559,13 +1559,16 @@ function sfUnrollPasses(M) {
   while (i < M.length && guard++ < 20000) {
     const m = M[i];
     if (m.repFwd && i !== start) { start = i; pass = 1; }
-    if (m.ending && !m.ending.includes(pass)) { i++; continue; }
-    out.push({ w: i, pass });
-    if (m.repBack && !done.has(i)) {
+    const plays = !m.ending || m.ending.includes(pass);
+    if (plays) out.push({ w: i, pass });
+    if (m.repBack >= 2 && !done.has(i)) {
       if (pass < m.repBack) { pass++; i = start; continue; }
-      done.add(i); start = i + 1; pass = 1;
-    } else if (m.ending && !(M[i + 1] && M[i + 1].ending)) {
-      start = i + 1; pass = 1;
+      done.add(i);
+      start = i + 1;
+      if (!M[i + 1]?.ending) pass = 1;
+    } else if (m.ending && !M[i + 1]?.ending) {
+      start = i + 1;
+      pass = 1;
     }
     i++;
   }
@@ -1741,7 +1744,16 @@ function sfModelToPlaybackScore(model) {
         const beats = (m.time && m.time.beats) || 4;
         const bt = (m.time && m.time.beatType) || 4;
         const nominal = beats * 4 / bt;
-        const rp = m.repeats || { fwd: false, back: 0, ending: null, endClose: false };
+        // A scan may recognize a volta or repeat on only one of the staves.
+        const roadmaps = model.parts.map(p => p.measures?.[mi]?.repeats).filter(Boolean);
+        const bracket = roadmaps.find(rp => rp.ending?.length);
+        const rp = {
+          fwd: roadmaps.some(r => r.fwd),
+          back: Math.max(0, ...roadmaps.map(r => r.back || 0)),
+          ending: bracket?.ending,
+          endClose: roadmaps.some(r => r.endClose)
+        };
+        if (m._endingExplicit && !rp.ending) ending = null;
         if (rp.ending) ending = rp.ending;
         let repBack = rp.back || 0;
         if (repBack >= 2 && measureRepeatTimes[mi] >= 2) repBack = measureRepeatTimes[mi];
@@ -4114,40 +4126,8 @@ function sfSuggestErrorFixes(model, flagReport, measureIndex, partIndex = 0, sta
     }
   }
 
-  // 2) Clean beat-complete unflagged bar in the same part & staff
-  const curTime = typeof sfGetEffectiveTimeSig === 'function' ? sfGetEffectiveTimeSig(model, measureIndex) : null;
-  const curCount = (measure.entries || []).filter(e => e.kind === 'note' && !e.isRest && !e.isGrace && !e.isChord && (e.staff || 1) === staff).length;
-  let bestMi = -1;
-  let bestScore = -Infinity;
-  const prefDist = new Set([1, 2, 4, 8]);
-  for (let mi = 0; mi < part.measures.length; mi++) {
-    if (mi === measureIndex) continue;
-    if (!isCompleteClean(partIndex, staff, mi)) continue;
-    if (curTime && typeof sfGetEffectiveTimeSig === 'function') {
-      const t = sfGetEffectiveTimeSig(model, mi);
-      if (t && (t.beats !== curTime.beats || t.beatType !== curTime.beatType)) continue;
-    }
-    const dist = Math.abs(mi - measureIndex);
-    const cnt = (part.measures[mi].entries || []).filter(e => e.kind === 'note' && !e.isRest && !e.isGrace && !e.isChord && (e.staff || 1) === staff).length;
-    let score = (prefDist.has(dist) ? 40 : 0) - Math.min(dist, 20) - Math.abs(cnt - curCount) * 3;
-    if (dist === 4) score += 12;
-    if (dist === 2) score += 8;
-    if (score > bestScore) { bestScore = score; bestMi = mi; }
-  }
-  if (bestMi >= 0 && out.templates.length < 2) {
-    out.templates.push({
-      kind: 'copy_bar',
-      sourcePartIndex: partIndex,
-      sourceStaff: staff,
-      sourceMeasureIndex: bestMi,
-      label: `Copy from m. ${bestMi + 1}`
-    });
-  }
-
   if (rules.has('duration_mismatch') || rules.has('outlier_density')) {
-    out.tip = out.templates.length
-      ? 'Fastest fix: copy a clean bar here, then drag notes up or down to match.'
-      : 'Fastest fix: clear this bar or paste a matching bar, then drag notes to match.';
+    out.tip = 'Clear the bar to re-enter notes, or paste a matching bar.';
   } else if (rules.has('out_of_range') || rules.has('implausible_leap')) {
     out.tip = 'Drag the note up or down on the staff, or press Shift+↑/↓ to move an octave.';
   } else if (rules.has('silent_lower_staff')) {

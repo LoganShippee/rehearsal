@@ -342,12 +342,17 @@ function spUnrollPasses(M) {
   while (i < M.length && guard++ < 20000) {
     const m = M[i];
     if (m.repFwd && i !== start) { start = i; pass = 1; }
-    if (m.ending && !m.ending.includes(pass)) { i++; continue; }
-    out.push({ w: i, pass });
-    if (m.repBack && !done.has(i)) {
+    const plays = !m.ending || m.ending.includes(pass);
+    if (plays) out.push({ w: i, pass });
+    if (m.repBack >= 2 && !done.has(i)) {
       if (pass < m.repBack) { pass++; i = start; continue; }
-      done.add(i); start = i + 1; pass = 1;
-    } else if (m.ending && !(M[i + 1]?.ending)) { start = i + 1; pass = 1; }   // last ending finished
+      done.add(i);
+      start = i + 1;
+      if (!M[i + 1]?.ending) pass = 1;
+    } else if (m.ending && !M[i + 1]?.ending) {
+      start = i + 1;
+      pass = 1;
+    }
     i++;
   }
   return out;
@@ -1078,7 +1083,13 @@ function spPlay(ctl, playOpts = null) {
   };
   // what happens at each position: notes, spoken cues, metronome beats, tempo changes
   const byQ = new Map(); const at = q => { const k = spKey(q); if (!byQ.has(k)) byQ.set(k, { q, evs: [], spks: [], beat: null }); return byQ.get(k); };
-  for (const e of sc.pevents) at(e.q).evs.push(e);
+  for (const e of sc.pevents) {
+    if (playOpts?.resumeNotes && e.q < R.a - 1e-9 && e.q + e.dur > R.a + 1e-9) {
+      at(R.a).evs.push({ ...e, q: R.a, dur: e.q + e.dur - R.a });
+    } else {
+      at(e.q).evs.push(e);
+    }
+  }
   for (const se of sc.pspokenEvents || []) at(se.q).spks.push(se);
   for (const b of sc.pbeats) at(b.q).beat = b;
   for (const t of sc.ptempos) at(t.q);

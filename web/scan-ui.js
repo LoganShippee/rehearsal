@@ -376,6 +376,10 @@
     }
     state.liveScan = createEmptyLiveScan();
 
+    let reviewPlayback = null;
+    let pausedPlayback = null;
+    let playbackRequest = 0;
+    let playbackModel = null;
     const sfCtl = {
       host,
       root: null,
@@ -397,8 +401,8 @@
         const playBtn = host.querySelector('#sf-play-btn');
         if (playBtn) {
           playBtn.innerHTML = sfCtl.playing
-            ? `${iconHtml('stop', '■')} Stop`
-            : `${iconHtml('play', '▶')} Play`;
+            ? `${iconHtml(reviewPlayback ? 'pause' : 'stop', reviewPlayback ? 'Ⅱ' : '■')} ${reviewPlayback ? 'Pause' : 'Stop'}`
+            : `${iconHtml('play', '▶')} ${pausedPlayback ? 'Resume' : 'Play'}`;
           playBtn.classList.toggle('primary', sfCtl.playing);
         }
         updateMeasureOverlays();
@@ -414,6 +418,7 @@
         const q = a.hold || !b || b.jump
           ? a.q
           : a.q + (b.q - a.q) * Math.max(0, Math.min(1, (heard - a.t) / ((b.t - a.t) || 1)));
+        if (reviewPlayback) reviewPlayback.q = q;
         const P = sfCtl.sc.perf || [];
         const ms = sfCtl.sc.measures || [];
         if (!P.length || !ms.length) { ph.hidden = true; return; }
@@ -460,6 +465,8 @@
         }
       },
       hidePlayhead() {
+        reviewPlayback = null;
+        if (pausedPlayback) return;
         const ph = host.querySelector('#sf-ph');
         if (ph) ph.hidden = true;
         if (state.playingMeasure >= 0 && state.screen === 'review') syncOriginalToMeasure(state.activeMeasure);
@@ -567,13 +574,16 @@
     }
 
     function stopPlayback() {
+      playbackRequest++;
+      pausedPlayback = null;
+      reviewPlayback = null;
       stopLivePreview();
       if (sfCtl.playing && typeof spStop === 'function') {
         try { spStop(); } catch { }
       }
       sfCtl.playing = false;
       sfCtl.hidePlayhead();
-      updateMeasureOverlays();
+      sfCtl.updateBar();
     }
 
     async function refreshHealth() {
@@ -3824,7 +3834,7 @@
     }
 
     // ---------- Review & Fix workspace
-    function analyzeAndSyncGate(editedMeasureIndex) {
+    function analyzeAndSyncGate(editedMeasureIndex, lyricsOnly = false) {
       const inst = (state.instrument === 'auto' || state.instrument === 'choir')
         ? sfDetectInstrument(state.model.parts?.[0]?.name || '')
         : state.instrument;
@@ -3834,8 +3844,12 @@
       } else {
         state.saveGate.syncFlags(state.flagReport, editedMeasureIndex);
       }
-      state.playbackScore = sfModelToPlaybackScore(state.model);
-      sfCtl.sc = state.playbackScore;
+      if (state.model !== playbackModel && (!lyricsOnly || !state.playbackScore)) {
+        if (sfCtl.playing || pausedPlayback) stopPlayback();
+        state.playbackScore = sfModelToPlaybackScore(state.model);
+        sfCtl.sc = state.playbackScore;
+      }
+      playbackModel = state.model;
     }
 
     function cloneSaveGateRecords(gate) {
@@ -4151,7 +4165,7 @@
       return `<div class="sf-bar sf-review-bottom" aria-label="Navigation and flags">
         <div class="sf-review-group" id="sf-orig-ctrls" aria-label="Page navigation"></div>
         <div class="sf-review-group">
-          <button type="button" class="sf-btn" id="sf-play-btn" title="Play or stop from selected measure (Space)">${iconHtml('play', '▶')} Play</button>
+          <button type="button" class="sf-btn" id="sf-play-btn" title="Play or pause (Space)">${iconHtml('play', '▶')} Play</button>
         </div>
         <div class="sf-review-group" id="sf-orig-zoom" aria-label="Zoom"></div>
         <div class="sf-spacer"></div>
@@ -5690,7 +5704,7 @@
         } else if (added === 0) {
           showToast('No additional lyrics could be matched confidently.');
         } else {
-          commitModelChange('Fill whole song lyrics', working, undefined, undefined, false);
+          commitModelChange('Fill whole song lyrics', working, undefined, undefined, false, true);
           const unsureCount = (state.flagReport?.measures || []).reduce((acc, m) => (
             acc + (m.findings || []).filter(f => (
               f.rule === 'lyric_uncertain_autofill' || f.rule === 'lyric_unknown_word' || f.rule === 'lyric_broken_hyphen'
@@ -5946,6 +5960,7 @@
         if (state.mode !== 'select' || state.eraserMode || e.button !== 0) return;
         if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.target.closest('.sf-m-bar, .sf-inline-pill, .sf-gap-marker, [data-sf-lyric], [data-sf-dir]')) return;
+        if (e.target.closest('.vf-clef')) return;
         const noteEl = e.target.closest('[data-sf-note]');
         if (!noteEl || !state.model) return;
         const noteId = noteEl.dataset.sfNote;
@@ -6032,9 +6047,9 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
         if (document.querySelector('#bug-modal, #wn-modal, #av-cal, #sr-ws-modal, #gr-card, .modal:not([hidden])')) return;
 
-        if (e.code === 'Space' && !e.repeat && window.__spaceTarget === 'sf' && tag !== 'SUMMARY') {
+        if (e.code === 'Space' && !e.repeat && window.__spaceTarget === 'sf' &&
+            !document.activeElement?.closest('button, a, summary')) {
           e.preventDefault();
-          if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
           toggleContinuousPlayback();
           return;
         }
@@ -6765,6 +6780,7 @@
     function findClefAtPoint(clientX, clientY, targetEl) {
       const direct = targetEl?.closest?.('.vf-clef');
       if (direct) return direct;
+      if (targetEl?.closest?.('[data-sf-note]')) return null;
       const osmdHost = host.querySelector('#sf-osmd');
       if (!osmdHost) return null;
       for (const clefEl of osmdHost.querySelectorAll('.vf-clef')) {
@@ -7295,9 +7311,7 @@
         }
         if (state.playingMeasure === mi) clsList.push('sf-m-playing');
 
-        if (clsList.length > 1) {
-          html += `<div class="${clsList.join(' ')}" data-sf-m="${mi}" style="left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${width.toFixed(1)}px;height:${height.toFixed(1)}px"></div>`;
-        }
+        html += `<div class="${clsList.join(' ')}" data-sf-m="${mi}" style="left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${width.toFixed(1)}px;height:${height.toFixed(1)}px"></div>`;
 
         const selStaves = state.selectedStaves && state.selectedStaves.length
           ? state.selectedStaves
@@ -7365,9 +7379,9 @@
           }
         }
 
-        const isPlaying = state.playingMeasure === mi;
+        const isPlaying = sfCtl.playing && state.playingMeasure === mi;
         const barTop = paged ? Math.max(0, highestInkY - 17) : Math.max(4, highestInkY - 26);
-        html += `<div class="sf-m-bar ${isActiveM || isPlaying ? 'is-current' : ''}" data-sf-bar="${mi}" style="left:${left.toFixed(1)}px;top:${barTop.toFixed(1)}px">
+        html += `<div class="sf-m-bar ${isActiveM || state.playingMeasure === mi ? 'is-current' : ''}" data-sf-bar="${mi}" style="left:${left.toFixed(1)}px;top:${barTop.toFixed(1)}px">
           <button type="button" class="sf-m-play ${isPlaying ? 'playing' : ''}" data-sf-play="${mi}" title="Play measure ${mi + 1}. Shift-click to select a range.">${isPlaying ? '■' : '▶'} ${mi + 1}</button>
           ${roadmapHtml}
           ${clefHtml}
@@ -7758,10 +7772,15 @@
 
     // ---------- Continuous & measure-level piano playback (borrows web/score.js spPlay / spStop)
     async function toggleContinuousPlayback() {
-      if (sfCtl.playing) {
-        stopPlayback();
+      if (reviewPlayback && sfCtl.playing) {
+        // Keep the performed beat, since the same written bar can occur on several passes.
+        sfCtl._paintPlayhead?.();
+        pausedPlayback = { q: reviewPlayback.q, selectedMeasure: state.activeMeasure };
+        spStop();
         return;
       }
+      const resume = pausedPlayback?.selectedMeasure === state.activeMeasure ? pausedPlayback : null;
+      if (!resume) stopPlayback();
       const sc = state.playbackScore || sfCtl.sc;
       if (!sc || (!sc.events?.length && !sc.spokenEvents?.length)) {
         showToast('No notes to play in this score.');
@@ -7771,18 +7790,22 @@
         showToast('Piano playback is unavailable.');
         return;
       }
-      // Create & resume AudioContext synchronously inside user gesture before async sample decoding
+      const request = ++playbackRequest;
       const ctx = unlockAudioContext();
       try {
         await spPianoReady((sc.events || []).map(e => e.midi));
-        if (state.destroyed) return;
-        if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-          await ctx.resume().catch(() => {});
-        }
-        sfCtl.sc = state.playbackScore || sc;
+        if (ctx?.state === 'suspended') await ctx.resume().catch(() => {});
+        if (state.destroyed || request !== playbackRequest || sc !== state.playbackScore) return;
+        sfCtl.sc = sc;
         sfCtl.startAt = Math.max(0, state.activeMeasure || 0);
-        spPlay(sfCtl, { noCountIn: true, noMetro: true });
+        const start = sc.perf.find(m => m.w === sfCtl.startAt)?.start ?? 0;
+        const canResume = resume && resume.q < sc.ptotal - 1e-6;
+        const q = canResume ? resume.q : start;
+        pausedPlayback = null;
+        reviewPlayback = { q };
+        spPlay(sfCtl, { range: { a: q, b: sc.ptotal, loop: false }, resumeNotes: !!canResume, noCountIn: true, noMetro: true });
       } catch (err) {
+        if (request !== playbackRequest) return;
         console.error('[scan-fix playback]', err);
         showToast('Could not start piano playback.');
         stopPlayback();
@@ -7809,6 +7832,7 @@
         return;
       }
 
+      const request = ++playbackRequest;
       const ctx = unlockAudioContext();
       state.activeMeasure = mi;
       sfCtl.startAt = mi;
@@ -7816,16 +7840,17 @@
       syncOriginalToMeasure(mi);
       try {
         await spPianoReady(evs.map(e => e.midi));
-        if (state.destroyed) return;
         if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
           await ctx.resume().catch(() => {});
         }
-        sfCtl.sc = state.playbackScore;
+        if (state.destroyed || request !== playbackRequest || sc !== state.playbackScore) return;
+        sfCtl.sc = sc;
         const pm = sc.perf?.find(x => x.w === mi);
         const rStart = pm ? pm.start : m.start;
         const rLen = pm ? pm.len : m.len;
         spPlay(sfCtl, { range: { a: rStart, b: rStart + rLen, loop: false }, noCountIn: true, noMetro: true });
       } catch (err) {
+        if (request !== playbackRequest) return;
         console.error('[scan-fix playback]', err);
         showToast('Could not start piano playback.');
         stopPlayback();
@@ -8852,7 +8877,7 @@
       clearSelection();
     }
 
-    function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview) {
+    function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview, lyricsOnly = false) {
       state._cancelDragPitch?.();
       state.barsPicked = false;
       state.history.push(label, working);
@@ -8863,11 +8888,11 @@
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
       if (state.selectedGapId && !findGapById(state.model, state.selectedGapId)) state.selectedGapId = null;
 
-      analyzeAndSyncGate(measureIdx);
+      analyzeAndSyncGate(measureIdx, lyricsOnly);
       saveCurrentHistoryUiSnapshot();
       updateTopBarState();
       renderEditBar();
-      syncOriginalToMeasure(state.activeMeasure, false);
+      if (!lyricsOnly || (!sfCtl.playing && !pausedPlayback)) syncOriginalToMeasure(state.activeMeasure, false);
       renderFlagStrip();
       const renderPromise = renderOsmdScore(true, measureIdx);
 
