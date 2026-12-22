@@ -62,10 +62,10 @@ def expect_integrity_error(conn, sql, params, label):
     raise AssertionError(f"FAIL: expected IntegrityError for {label}")
 
 
-def mark_upsert_sql():
+def mark_upsert_sql(kind="VALUES"):
     import re
     src = open(os.path.join(ROOT, "tools", "hw-worker", "src", "marks.js"), encoding="utf-8").read()
-    return next(s for s in re.findall(r"prepare\(\s*`([^`]*)`", src) if s.strip().startswith("INSERT INTO grade_marks"))
+    return next(s for s in re.findall(r"prepare\(\s*`([^`]*)`", src) if s.strip().startswith("INSERT INTO grade_marks") and kind in s)
 
 
 def check_grade_marks(conn, now):
@@ -83,6 +83,19 @@ def check_grade_marks(conn, now):
     check(row("asgn_1") == ("excused", None, ""), "Sending an empty note clears it")
     check(conn.execute("SELECT COUNT(*) FROM grade_marks WHERE student_id = 'stu_1' AND item_id = 'asgn_1'").fetchone()[0] == 1,
           "One mark per student per assignment (saving again updates it)")
+    # Many students in one statement: marks both, keeps the note already there, and a bad row saves nothing.
+    conn.execute("INSERT INTO students (id, class_id, display_name, created_at, updated_at) VALUES ('stu_many', 'cls_1', 'Many', ?, ?)", (now, now))
+    save("asgn_1", "absent", None, "Keep me", True)
+    many = mark_upsert_sql("json_each")
+    conn.execute(many, ("cls_1", "asgn_1", "rec", "score", 77, now, '["stu_1","stu_many"]'))
+    check(row("asgn_1") == ("score", 77, "Keep me"), "Marking many replaces the mark and keeps the private note")
+    count = lambda: conn.execute("SELECT COUNT(*) FROM grade_marks WHERE item_id = 'asgn_1'").fetchone()[0]
+    check(count() == 2, "Marking many marks everyone on the list once")
+    expect_integrity_error(conn, many, ("cls_1", "asgn_1", "rec", "excused", None, now, '["stu_1","stu_nobody"]'), "One bad student stops the whole list")
+    check(row("asgn_1") == ("score", 77, "Keep me"), "A stopped list changed nothing")
+    conn.execute("DELETE FROM students WHERE id = 'stu_many'")
+    check(count() == 1, "A deleted student's marks go too")
+
     for label, args in [
         ("CHECK grade_marks.mark", ("asgn_x", "late", None)),
         ("A typed-in score needs a number", ("asgn_x", "score", None)),

@@ -13,6 +13,77 @@ const catchCopies = page => page.evaluate(() => {
   try { navigator.clipboard.writeText = async t => { window.__copied.push(t); }; } catch { }
 });
 
+// "Mark several": only students given the work are listed, the button says what it will do, and one request goes out.
+// Marks need the real server, so its replies are stood in for here.
+async function checkMarkSeveral(page, root) {
+  await page.evaluate(() => {
+    const api = window.HW_TEACHER_API;
+    window.__was = [api.isDemoMode, api.liveFetch];
+    window.__sent = [];
+    window.__reply = { ok: false, code: 'STUDENT_NOT_FOUND', error: 'Student not found.' };
+    api.isDemoMode = () => false;
+    api.liveFetch = async (path, o) => { window.__sent.push({ path, ...o }); return window.__reply; };
+  });
+  await root.locator('[data-hwt="gbx-bulk"]').click();
+  const win = page.locator('dialog.hwgb-bulk');
+  const go = win.locator('[data-b-save]');
+  await win.waitFor();
+  assert.equal(await win.locator('[data-b-stu]').count(), 2, 'Only the drummer and the flute who did it anyway are listed');
+  assert.ok(await go.isDisabled(), 'Nothing to save until someone is checked');
+  await win.locator('[data-b="out"]').click();
+  assert.equal(await go.innerText(), 'Mark 1 Excused');
+  await win.locator('[data-b="all"]').click();
+  assert.match(await win.locator('[data-b-note]').innerText(), /1 turned this in; their score won’t count/);
+  await win.locator('[data-b-stu]').first().press('Enter');
+  assert.equal(await page.evaluate(() => window.__sent.length), 0, 'Enter in the student list never saves');
+  await win.locator('input[value="absent"]').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await go.innerText(), 'Clear 2 marks', 'Arrow keys move past Score to Clear');
+  await win.locator('[data-b-score]').fill('85');
+  assert.equal(await go.innerText(), 'Give 2 students 85%');
+  if (process.env.BULK_SHOT) await page.screenshot({ path: process.env.BULK_SHOT });
+  await win.locator('[data-b-score]').fill('850');
+  await go.click();
+  assert.match(await win.locator('[data-b-note]').innerText(), /whole number from 0 to 100/);
+  assert.equal(await page.evaluate(() => window.__sent.length), 0, 'A bad score is never sent');
+  await win.locator('[data-b-score]').fill('85');
+  await go.click();
+  await win.getByText('Nothing was changed').waitFor({ timeout: 5000 });
+  await page.evaluate(() => { window.__reply = { ok: true, count: 2 }; });
+  await go.click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  const sent = await page.evaluate(() => window.__sent.at(-1));
+  assert.deepEqual([sent.method, sent.json.itemId, sent.json.studentIds.length, sent.json.mark, sent.json.scorePct], ['PUT', 'perc-only', 2, 'score', 85]);
+  await root.locator('[data-hwt="gbx-bulk"]').click();
+  await page.keyboard.press('Escape');
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  // A big class gets a search box; Enter there must not save. Clearing says when it deletes private notes.
+  await page.evaluate(() => {
+    const open = window.HWT_GB_BULK.open;
+    window.HWT_GB_BULK.open = (ctx, reload) => {
+      window.HWT_GB_BULK.open = open;
+      const kids = ctx.S_STATE.gradebook.students, one = kids.find(k => window.HWT_TO.isAssigned(k, { id: 'perc-only', targetGroup: 'percussion' }, ctx.S_STATE.assignments)) || kids[0];
+      const many = Array.from({ length: 14 }, (_, i) => ({ ...one, id: `x${i}`, displayName: `Kid ${i}`, cells: { 'perc-only': { mark: 'absent', markNote: 'n' } } }));
+      open({ ...ctx, S_STATE: { ...ctx.S_STATE, gradebook: { ...ctx.S_STATE.gradebook, students: many } } }, reload);
+    };
+    window.__sent = [];
+  });
+  await root.locator('[data-hwt="gbx-bulk"]').click();
+  await win.locator('[data-b-stu]').first().check();
+  await win.locator('[data-b-search]').fill('kid 3');
+  await win.locator('[data-b-search]').press('Enter');
+  assert.equal(await page.evaluate(() => window.__sent.length), 0, 'Enter in the search never saves');
+  await win.locator('input[value="clear"]').check();
+  assert.match(await win.locator('[data-b-note]').innerText(), /also deletes 1 private note\./);
+  await page.evaluate(() => { window.__reply = { ok: false, networkError: true }; });
+  await go.click();
+  await win.getByText('may not have saved').waitFor({ timeout: 5000 });
+  await win.locator('[data-b="close"]').click();
+  await win.waitFor({ state: 'detached', timeout: 5000 });
+  await page.evaluate(() => { [window.HW_TEACHER_API.isDemoMode, window.HW_TEACHER_API.liveFetch] = window.__was; });
+}
+
 // Edit that assignment to go to chosen parts, then to one student: the form saves it, and the grid follows.
 async function checkAssignToPicker(page, root) {
   const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).assignments.find(a => a.id === 'perc-only').config, DEMO_DB);
@@ -96,6 +167,7 @@ async function checkPercussionOnly(page) {
   await missing.click();
   assert.equal(await root.locator('.hwgb-tbl tbody tr').count(), 1, 'The missing filter should show only the drummer');
   await missing.click();
+  await checkMarkSeveral(page, root);
   await checkAssignToPicker(page, root);
   await page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [DEMO_DB, before]);
   await page.reload({ waitUntil: 'domcontentloaded' });

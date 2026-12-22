@@ -168,3 +168,7 @@ Deploy order matters: student sign-in reads `c.game_hours`, so a worker deployed
 ## 11. Assign to chosen parts or students (no migration)
 
 `src/recipients.js` keeps an assignment with `config.targetGroup` of `parts` or `students` from everyone else in the class, and strips the lists from every student reply. Deploy order: the worker first, then the web UI. The form shows "Chosen parts" and "Chosen students" only when `GET /api/auth/teacher/me` answers `capabilities.recipients: true`, so a newer app on an older server can't send a private assignment to the whole class. The other way round, an older app saving an edit doesn't send `knowsRecipients`, so the worker keeps the saved list. Don't roll the worker back past this once teachers use it: an older one shows those assignments to everyone. Worksheets don't have it yet (they would need a new column).
+
+## 12. Mark several students at once (no migration)
+
+`PUT /api/classes/:id/marks` also takes `studentIds` (up to 500) in place of `studentId`: one mark, one statement, all or nothing. Private notes are kept, except when clearing, which deletes the whole mark. Deploy order: the worker first, then the web UI. On an older worker **Mark several** saves nothing and says the server needs an update.

@@ -10,6 +10,7 @@ import { assertTeacherWritable } from './billing.js';
 
 const MARKS = new Set(['excused', 'absent', 'score']);
 const NOTE_MAX = 500;
+const MANY_MAX = 500;
 
 // Every mark in a class, keyed `${studentId}:${itemId}`. A database the migration hasn't reached yet has none.
 export async function classMarks(env, classId) {
@@ -79,8 +80,42 @@ async function itemKind(env, classId, itemId) {
   return ws ? 'ws' : null;
 }
 
+// One mark for many students, saved by a single statement so it is all or nothing. Students who aren't in this
+// class (or left it a moment ago) are skipped; count says how many were marked. A new mark keeps any
+// private note; clearing deletes it with the mark, as it does for one student.
+async function setManyMarks(request, env, classId, itemId, rawIds, mark, scorePct) {
+  const ids = Array.isArray(rawIds) ? [...new Set(rawIds.filter(x => typeof x === 'string').map(x => cleanText(x, 64)).filter(Boolean))] : [];
+  if (!ids.length || ids.length > MANY_MAX) {
+    return errResponse(`Choose between 1 and ${MANY_MAX} students.`, 400, 'INVALID_STUDENTS', request, env);
+  }
+  const kind = itemId ? await itemKind(env, classId, itemId) : null;
+  if (!kind) return errResponse('Assignment not found.', 404, 'ASSIGNMENT_NOT_FOUND', request, env);
+  const found = await env.DB.prepare(
+    `SELECT id FROM students
+     WHERE class_id = ? AND archived_at IS NULL AND id IN (SELECT value FROM json_each(?))`
+  ).bind(classId, JSON.stringify(ids)).all();
+  const here = (found?.results || []).map(r => r.id);
+  if (!here.length) return errResponse('None of those students are in this class.', 404, 'STUDENTS_NOT_FOUND', request, env);
+  const list = JSON.stringify(here);
+
+  if (mark === null) {
+    await env.DB.prepare('DELETE FROM grade_marks WHERE item_id = ? AND class_id = ? AND student_id IN (SELECT value FROM json_each(?))')
+      .bind(itemId, classId, list).run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO grade_marks (class_id, student_id, item_id, item_kind, mark, score_pct, note, updated_at)
+       SELECT ?, value, ?, ?, ?, ?, '', ? FROM json_each(?) WHERE true
+       ON CONFLICT(student_id, item_id) DO UPDATE SET
+         class_id = excluded.class_id, item_kind = excluded.item_kind, mark = excluded.mark,
+         score_pct = excluded.score_pct, updated_at = excluded.updated_at`
+    ).bind(classId, itemId, kind, mark, scorePct, nowMs(env), list).run();
+  }
+  return jsonResponse({ ok: true, count: here.length, mark }, 200, request, env);
+}
+
 // ---------- PUT /api/classes/:classId/marks  { studentId, itemId, mark, scorePct?, note? }
 // mark is 'excused', 'absent' or 'score' (with a whole-number scorePct); null clears the mark.
+// studentIds (a list) in place of studentId puts the same mark on many students at once: see setManyMarks.
 // Leaving note out keeps the note already saved.
 export async function handleSetMark(request, env, auth, classId) {
   const planErr = assertTeacherWritable(auth.teacher, request, env);
@@ -88,7 +123,7 @@ export async function handleSetMark(request, env, auth, classId) {
   const { error: clsErr } = await requireOwnedClass(request, env, classId, auth.teacher.id);
   if (clsErr) return clsErr;
 
-  const body = await readJsonBody(request, 8 * 1024);
+  const body = await readJsonBody(request, 64 * 1024);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
   const d = body.data;
   const studentId = cleanText(d.studentId, 64);
@@ -106,6 +141,8 @@ export async function handleSetMark(request, env, auth, classId) {
     }
     scorePct = n;
   }
+
+  if (d.studentIds !== undefined) return setManyMarks(request, env, classId, itemId, d.studentIds, mark, scorePct);
 
   const student = studentId && await env.DB.prepare(
     'SELECT id FROM students WHERE id = ? AND class_id = ? AND archived_at IS NULL'

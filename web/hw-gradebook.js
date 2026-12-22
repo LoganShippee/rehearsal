@@ -271,6 +271,7 @@
             ${parts.map(p => `<option value="${escHtml(p)}" ${S_STATE.gbFilter.part === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
           </select>` : ''}
         <label class="small hwgb-compact"><input type="checkbox" data-hwt="gbx-compact" ${compact ? 'checked' : ''}> Compact rows</label>
+        ${(gb.assignments || []).length ? '<button type="button" class="btn small" data-hwt="gbx-bulk" title="Mark many students Excused or Absent, or give them the same score">Mark several</button>' : ''}
         <span class="hwgb-key small muted" aria-label="Key">
           <span class="hwgb-k hwgb-mid">65–84%</span>
           <span class="hwgb-k hwgb-lo">under 65%</span>
@@ -381,6 +382,7 @@
   let pop = null;
   let popFrom = null;    // the cell button, to put focus back on Escape
   let lastCtx = null;    // for right-click, which doesn't come through hw-teacher.js
+  const DEMO_NOTE = 'Marks are saved on the homework server, so they aren\'t in Local Preview.';
   const DONE = {
     excused: 'Marked Excused.',
     absent: 'Marked Absent. The make-up stays open.',
@@ -418,7 +420,7 @@
     if (!td) return;
     const api = window.HW_TEACHER_API;
     if (!api || api.isDemoMode?.()) {
-      ctx.showToast('Marks are saved on the homework server, so they aren\'t in Local Preview.');
+      ctx.showToast(DEMO_NOTE);
       return;
     }
     const gb = ctx.S_STATE.gradebook;
@@ -511,7 +513,12 @@
       return;
     }
     closeMenu();
-    // Reload the grid so averages, counts and the Needs-you line all agree; keep the grid scrolled where it was.
+    await reloadGrid(ctx, classId, DONE[mark]);
+  }
+
+  // After marks change: reload so averages, counts and the Needs-you line all agree; keep the grid scrolled where it was.
+  async function reloadGrid(ctx, classId, done) {
+    const api = window.HW_TEACHER_API;
     const wrap = document.getElementById('hwt-gb-table-wrap');
     const keep = wrap ? [wrap.scrollLeft, wrap.scrollTop] : null;
     const gb = await api.getGradebook(classId);
@@ -519,7 +526,7 @@
     ctx.renderMain();
     const again = document.getElementById('hwt-gb-table-wrap');
     if (again && keep) [again.scrollLeft, again.scrollTop] = keep;
-    ctx.showToast(DONE[mark]);
+    ctx.showToast(done);
   }
 
   // Right-click any cell (turned in or not) for the same menu; a plain click on a turned-in cell still opens the take.
@@ -535,6 +542,11 @@
     switch (name) {
       case 'gbx-mark-menu': {
         openMenu(btn.closest('td'), ctx);
+        return;
+      }
+      case 'gbx-bulk': {
+        if (window.HW_TEACHER_API?.isDemoMode?.()) { ctx.showToast(DEMO_NOTE); return; }
+        window.HWT_GB_BULK.open(ctx, reloadGrid);
         return;
       }
       case 'gbx-mark': {

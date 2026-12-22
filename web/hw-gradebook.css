@@ -246,6 +246,16 @@ button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96
   .hwgb-pop.sheet button { min-height: 40px; }
 }
 
+/* "Mark several" window (hw-gradebook-bulk.js): the shared .hwt-modal look on a real dialog */
+.hwgb-bulk { width: 520px; padding: 0; }
+.hwgb-bulk::backdrop { background: rgb(15 20 30 / 52%); }
+.hwgb-bulk-form { display: flex; flex-direction: column; min-height: 0; }
+.hwgb-bulk .hwt-class-picks { max-height: 260px; }
+.hwgb-bulk-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hwgb-bulk-picks > span { margin-right: auto; }
+.hwgb-bulk [data-b-score] { width: 4.5em; }
+.hwgb-bulk [data-b-note] { min-height: 1.4em; }
+
 /* Average column and class average row */
 .hwgb-miss {
   display: block;

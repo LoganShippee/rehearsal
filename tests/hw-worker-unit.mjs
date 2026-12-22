@@ -2527,6 +2527,7 @@ async function main() {
           return null;
         },
         async all() {
+          if (q.startsWith('SELECT id FROM students')) return { results: JSON.parse(p[1]).filter(id => ['stu_m', 'stu_n'].includes(id)).map(id => ({ id })) };
           if (q.includes('FROM students')) return { results: [{ id: 'stu_m', display_name: 'Pat', email: null, part: '' }, { id: 'stu_n', display_name: 'Sam', email: null, part: '' }] };
           if (q.includes('FROM assignments')) return { results: [{ id: 'asg_m', title: 'Scale', type: 'sight', grade_policy: 'best', due_at: 1, created_at: 1 }, { id: 'asg_2', title: 'Etude', type: 'sight', grade_policy: 'best', due_at: 2, created_at: 2 }] };
           if (q.includes('FROM submissions')) return { results: [
@@ -2574,6 +2575,16 @@ async function main() {
     assertEq((await put({ studentId: 'stu_m', itemId: 'asg_m', mark: 'excused' }, 'cls_m', { teacher: { id: 'tch_m', plan_status: 'canceled' } })).status, 402,
       'A read-only plan cannot add marks');
     assertEq([...saved.keys()].sort(), ['asg_m', 'ws_m'], 'Refused requests changed nothing');
+
+    // Many at once: one statement, checked the same way, and only students in the class.
+    const before = runs.length;
+    const many = { itemId: 'ws_many', studentIds: ['stu_m'], mark: 'excused' };
+    assertEq((await put(many)).data.code, 'ASSIGNMENT_NOT_FOUND', 'Marking many needs homework from this class');
+    assertEq((await put({ ...many, itemId: 'asg_m', studentIds: [] })).data.code, 'INVALID_STUDENTS', 'An empty list is refused');
+    assertEq((await put({ ...many, itemId: 'asg_m', studentIds: ['stu_other'] })).data.code, 'STUDENTS_NOT_FOUND', 'Students from other classes cannot be marked');
+    assertEq((await put({ ...many, itemId: 'asg_m', mark: 'score', scorePct: 300 })).data.code, 'INVALID_SCORE', 'A bad score is refused for many too');
+    assertEq((await put({ ...many, itemId: 'asg_m' }, 'cls_m', { teacher: { id: 'tch_other', plan_status: 'active', plan_ends_at: 10 ** 13 } })).status, 404, 'Another teacher cannot mark many');
+    assertEq(runs.length, before, 'Refused lists changed nothing');
 
     // The gradebook: Pat has 40 on Scale (typed-in 92 replaces it) and 70 on Etude; Sam has 60 on Scale only.
     const gb = async () => JSON.parse(await (await subsMod.handleGetGradebook(new Request('https://hw.example.com/api/classes/cls_m/gradebook'), env, auth, 'cls_m')).text());
