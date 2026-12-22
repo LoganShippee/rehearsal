@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Copier specks inside solid notes are filled; clean pages and real half notes are left alone.
+
+Needs OpenCV, which only the scan runtime has. run.sh uses that runtime when it is installed.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "omr-service"))
+
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    print("speckle-test skipped (OpenCV is only in the scan runtime)")
+    sys.exit(0)
+
+from speckle import fill_page_file, fill_specks  # noqa: E402
+
+SPACE = 20   # pixels between staff lines
+
+
+def page(speckled):
+    """Staves with a solid note and a half note side by side, twelve times over."""
+    gray = np.full((1000, 1400), 255, np.uint8)
+    solid, hollow = [], []
+    for row in range(4):
+        top = 100 + row * 220
+        for line in range(5):
+            cv2.line(gray, (40, top + line * SPACE), (1360, top + line * SPACE), 0, 2)
+        for col in range(6):
+            x, y = 140 + col * 200, top + 30
+            cv2.ellipse(gray, (x, y), (13, 9), -20, 0, 360, 0, -1)
+            solid.append((x, y))
+            cv2.ellipse(gray, (x + 90, y), (13, 9), -20, 0, 360, 0, -1)
+            cv2.ellipse(gray, (x + 90, y), (9, 4), -30, 0, 360, 255, -1)
+            hollow.append((x + 90, y))
+    if speckled:
+        for x, y in solid:
+            for dx in range(-8, 9, 4):
+                for dy in range(-6, 7, 3):
+                    gray[y + dy, x + dx] = 255
+    return gray, solid, hollow
+
+
+class SpeckleTest(unittest.TestCase):
+    def test_specks_are_filled_and_half_notes_stay_open(self):
+        gray, solid, hollow = page(True)
+        out, count = fill_specks(gray)
+        self.assertGreater(count, 400)
+        for x, y in solid:
+            self.assertEqual(int(out[y - 5:y + 6, x - 6:x + 7].max()), 0)
+        for x, y in hollow:
+            self.assertEqual(int(out[y, x]), 255)
+
+    def test_clean_page_is_left_exactly_as_it_is(self):
+        gray, _, _ = page(False)
+        out, count = fill_specks(gray)
+        self.assertEqual(count, 0)
+        self.assertTrue((out == gray).all())
+
+    def test_the_original_page_can_be_put_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for speckled in (True, False):
+                path = os.path.join(folder, f"{speckled}.png")
+                cv2.imwrite(path, page(speckled)[0])
+                with open(path, "rb") as saved:
+                    before = saved.read()
+                original = fill_page_file(path)
+                with open(path, "rb") as saved:
+                    after = saved.read()
+                if speckled:
+                    self.assertEqual(original, before)
+                    self.assertNotEqual(after, before)
+                else:
+                    self.assertIsNone(original)
+                    self.assertEqual(after, before)
+
+
+if __name__ == "__main__":
+    unittest.main()

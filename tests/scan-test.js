@@ -2847,6 +2847,76 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
 }
 
 // =========================================================================
+// 25a. A clef change partway through a bar, and duplets that can't exist in 4/4
+// =========================================================================
+{
+  const n = (step, oct, dur, type, staff, extra) =>
+    `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>${dur}</duration><voice>${staff === 2 ? 5 : 1}</voice><type>${type}</type><staff>${staff}</staff>${extra || ''}</note>`;
+  const clef = (num, sign, line) => `<clef number="${num}"><sign>${sign}</sign><line>${line}</line></clef>`;
+  // Bar 1 right hand: bass clef, then treble for the last beat. Bar 2 has no clef of its own.
+  const xml = `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>4</divisions><time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves>${clef(1, 'F', 4)}${clef(2, 'F', 4)}</attributes>
+      ${n('C', 3, 8, 'half', 1)}<attributes>${clef(1, 'G', 2)}</attributes>${n('F', 4, 4, 'quarter', 1)}
+      <backup><duration>12</duration></backup>${n('C', 2, 12, 'half', 2, '<dot/>')}</measure>
+    <measure number="2">${n('E', 4, 12, 'half', 1, '<dot/>')}<backup><duration>12</duration></backup>${n('G', 2, 12, 'half', 2, '<dot/>')}</measure>
+  </part></score-partwise>`;
+  const signs = (model, mi) => model.parts[0].measures[mi].clefs.map(c => c.sign).join('');
+  const midOf = model => sfGetMeasureClefChanges(model, 0).filter(c => c.kind === 'mid');
+  const model = sfParseMusicXml(xml);
+  check('a clef change partway through bar 1 keeps the clef the bar starts with', signs(model, 0) === 'FF', signs(model, 0));
+  check('the clef change stays in the bar and carries into the next one',
+    midOf(model).length === 1 && midOf(model)[0].sign === 'G' && signs(model, 1) === 'GF');
+  const again = sfParseMusicXml(sfExportMusicXml(model));
+  check('both clefs survive saving and opening again', signs(again, 0) === 'FF' && midOf(again).length === 1 && signs(again, 1) === 'GF');
+
+  const cleared = sfParseMusicXml(xml);
+  sfClearPartMeasure(cleared, 0, 0, 1);
+  check('emptying one staff of the bar keeps its clef change for the bars after it', midOf(cleared).length === 1);
+  const otherStaff = sfParseMusicXml(xml);
+  sfClearPartMeasure(otherStaff, 0, 0, 2);
+  check('emptying the other staff does not double the clef change', midOf(otherStaff).length === 1);
+  const allCleared = sfParseMusicXml(xml);
+  sfClearPartMeasure(allCleared, 0, 0);
+  const reopened = sfParseMusicXml(sfExportMusicXml(allCleared));
+  check('emptying the whole bar keeps the clef change for the next bar',
+    signs(reopened, 0) === 'FF' && signs(reopened, 1) === 'GF');
+
+  // The scanner missed the note after the clef. The renderer would draw that clef inside bar 2.
+  const missed = sfParseMusicXml(xml);
+  missed.parts[0].measures[0].entries = missed.parts[0].measures[0].entries.filter(e => !(e.step === 'F' && e.octave === 4));
+  sfRecalcMeasureOnsets(missed.parts[0].measures[0]);
+  const bars = sfExportMusicXml(missed).split('</measure>');
+  check('a clef with nothing after it is written at the start of the next bar, for that hand only',
+    !/<sign>G</.test(bars[0]) && /<measure number="2">\s*<attributes><clef number="1"><sign>G<\/sign><line>2<\/line><\/clef><\/attributes>/.test(bars[1]), bars[1]);
+  const filled = sfPlaceNoteAt(missed, { partIndex: 0, measureIndex: 0, staff: 1, voice: '1', step: 'F', octave: 4, type: 'quarter' });
+  const kept = sfExportMusicXml(missed).split('</measure>')[0];
+  check('adding the missed note back puts it after the clef', filled.ok && /<sign>G<[\s\S]*<step>F<\/step>\s*<octave>4</.test(kept), kept);
+
+  sfRemoveMeasureClef(model, { partIndex: 0, measureIndex: 0, staff: 1, kind: 'mid', entryId: midOf(model)[0].entryId });
+  check('taking out a clef change in bar 1 puts the bars after it back in the first clef', signs(model, 1) === 'FF');
+
+  // Only the right hand changes at bar 2, though the scan states both clefs again.
+  const both = sfParseMusicXml(xml.replace('<measure number="2">', `<measure number="2"><attributes>${clef(1, 'F', 4)}${clef(2, 'F', 4)}</attributes>`));
+  check('a clef that did not change is not drawn or listed again',
+    sfGetMeasureClefChanges(both, 1).map(c => c.staff + c.sign).join() === '1F' && !/clef number="2"/.test(sfExportMusicXml(both).split('</measure>')[1]));
+
+  // 4/4 with one eighth misread as two sixteenths' worth: half a beat short, two beamed eighths at the end.
+  const beam = k => `<beam number="1">${k}</beam>`;
+  const short = (beats, type, lead) => sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>4</divisions><time><beats>${beats}</beats><beat-type>${type}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${n('C', 5, 4, 'quarter', 1)}</measure>
+    <measure number="2">${lead}${n('D', 5, 2, 'eighth', 1, beam('begin'))}${n('E', 5, 2, 'eighth', 1, beam('end'))}</measure>
+  </part></score-partwise>`);
+  const inFour = short(4, 4, n('C', 5, 8, 'half', 1) + n('C', 5, 2, 'eighth', 1));
+  check('a short 4/4 bar is never filled with an invented duplet',
+    !inFour.parts[0].measures[1].entries.some(e => e.timeModification) && !(inFour.autoRepairs || []).some(r => r.kind === 'tuplet'));
+  check('so the short 4/4 bar is flagged instead',
+    sfAnalyzeFlags(inFour, {}).measures[1].findings.some(f => f.rule === 'duration_mismatch' && !f.advisory));
+  const inSix = short(6, 8, n('C', 5, 6, 'quarter', 1, '<dot/>'));
+  check('a printed duplet in 6/8 is still recognised',
+    inSix.parts[0].measures[1].entries.filter(e => e.timeModification && e.timeModification.actualNotes === 2).length === 2);
+}
+
+// =========================================================================
 // 25b. Tuplet Auto-Repair (sfAutoFixTuplets): measure-fill-proven relabelling
 // =========================================================================
 {

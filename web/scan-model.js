@@ -790,10 +790,12 @@ function sfParseMusicXml(xmlString, opts) {
       const entries = [];
       let entryCounter = 0;
       let parseCurDivs = 0;
+      let openingClefs = curClefs.map(c => Object.assign({}, c));
 
       for (const ch of sfXmlChildren(mEl)) {
         const tag = ch.tag;
         if (tag === 'attributes') {
+          let midClefXml = '';
           const divEl = sfXmlChild(ch, 'divisions');
           if (divEl) {
             const v = Number(sfXmlText(divEl).trim());
@@ -859,23 +861,49 @@ function sfParseMusicXml(xmlString, opts) {
               else nextClefs.push(cObj);
             }
             curClefs = nextClefs;
-            hasClefAttr = true;
+            // A clef printed after the first beat changes only what follows it. Keep it where it
+            // is, or it would replace the clef the bar starts with (bass clef into treble).
+            if (parseCurDivs > 0) midClefXml = `<attributes>${clefEls.map(sfSerializeXmlNode).join('')}</attributes>`;
+            else {
+              for (const c of nextClefs) {
+                if (clefEls.some(cEl => (parseInt(cEl.attrs.number || '1', 10) || 1) === c.number)) {
+                  openingClefs = openingClefs.filter(o => o.number !== c.number).concat(c);
+                }
+              }
+              openingClefs.sort((a, b) => a.number - b.number);
+              hasClefAttr = true;
+            }
           }
           for (const sub of sfXmlChildren(ch)) {
             if (!SF_HANDLED_ATTR_TAGS.has(sub.tag)) {
               extraAttrChunks.push(sfSerializeXmlNode(sub));
             }
           }
-          entries.push({
-            id: `p${pi}_m${mi}_e${entryCounter++}`,
-            kind: 'other',
-            partIndex: pi,
-            measureIndex: mi,
-            tag: 'attributes',
-            isAttributesSlot: true,
-            rawXml: '',
-            onsetQ: 0
-          });
+          // The slot is where the bar's own settings are written back, so a lone clef change
+          // partway through must not become one.
+          if (!midClefXml || clefEls.length < sfXmlChildren(ch).length) {
+            entries.push({
+              id: `p${pi}_m${mi}_e${entryCounter++}`,
+              kind: 'other',
+              partIndex: pi,
+              measureIndex: mi,
+              tag: 'attributes',
+              isAttributesSlot: true,
+              rawXml: '',
+              onsetQ: 0
+            });
+          }
+          if (midClefXml) {
+            entries.push({
+              id: `p${pi}_m${mi}_e${entryCounter++}`,
+              kind: 'other',
+              partIndex: pi,
+              measureIndex: mi,
+              tag: 'attributes',
+              rawXml: midClefXml,
+              onsetQ: 0
+            });
+          }
         } else if (tag === 'note') {
           const isGrace = !!sfXmlChild(ch, 'grace');
           const isCue = !!sfXmlChild(ch, 'cue');
@@ -1063,7 +1091,7 @@ function sfParseMusicXml(xmlString, opts) {
         hasKeyAttr,
         time: { beats: curTime.beats, beatType: curTime.beatType, symbol: curTime.symbol || null },
         hasTimeAttr,
-        clefs: curClefs.map(c => Object.assign({}, c)),
+        clefs: openingClefs.map(c => Object.assign({}, c)),
         hasClefAttr,
         stavesAttr,
         transposeAttr,
@@ -1150,7 +1178,49 @@ async function sfParseScoreInput(input, opts) {
 }
 
 // ---------- Export Model -> MusicXML 3.1 & .mxl
-function sfBuildAttributesXml(measure, needDiv) {
+// Clef changes with no note or rest after them on their own staff in this bar. The score renderer
+// draws those partway into the next bar, so they are written at the start of that bar instead.
+function sfTrailingClefEntries(measure) {
+  const spots = [], lastStart = {};
+  let pos = 0;
+  for (const e of measure.entries || []) {
+    if (e.kind === 'backup') pos = Math.max(0, pos - (e.durationDivs || 0));
+    else if (e.kind === 'forward') pos += e.durationDivs || 0;
+    else if (e.kind === 'note' || e.kind === 'rest') {
+      if (e.isGrace || e.isChord) continue;
+      const staff = e.staff || 1;
+      lastStart[staff] = Math.max(lastStart[staff] ?? -1, pos);
+      pos += e.durationDivs || 0;
+    } else if (e.kind === 'other' && !e.isAttributesSlot) {
+      const clefs = (String(e.rawXml || '').match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || []).map(_sfParseClefBlock);
+      if (clefs.length) spots.push({ entry: e, clefs, pos });
+    }
+  }
+  return spots.filter(s => s.clefs.every(c => (lastStart[c.number] ?? -1) < s.pos));
+}
+
+// The clefs in force at the end of a bar, after any change partway through it.
+function sfClefsAtBarEnd(measure) {
+  const end = {};
+  for (const c of measure.clefs || []) end[c.number || 1] = c;
+  for (const e of sfMidClefEntries(measure.entries)) {
+    for (const blk of e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi)) {
+      const c = _sfParseClefBlock(blk);
+      end[c.number] = c;
+    }
+  }
+  return end;
+}
+
+// The clefs that really change where a bar starts. A piano's other hand is left out when only one changes.
+function sfNewClefs(measure, prev) {
+  if (!measure.hasClefAttr || !Array.isArray(measure.clefs)) return [];
+  if (!prev) return measure.clefs;
+  const before = sfClefsAtBarEnd(prev);
+  return measure.clefs.filter(c => !_sfClefsEqual(before[c.number || 1], c));
+}
+
+function sfBuildAttributesXml(measure, needDiv, newClefs) {
   const parts = [];
   if (needDiv || measure.hasDivisionsAttr) {
     parts.push(`<divisions>${measure.divisions}</divisions>`);
@@ -1168,8 +1238,8 @@ function sfBuildAttributesXml(measure, needDiv) {
   if (measure.stavesAttr && measure.stavesAttr > 1) {
     parts.push(`<staves>${measure.stavesAttr}</staves>`);
   }
-  if (measure.hasClefAttr && measure.clefs && measure.clefs.length) {
-    for (const c of measure.clefs) {
+  if (newClefs.length) {
+    for (const c of newClefs) {
       const numAttr = (measure.clefs.length > 1 || c.number > 1) ? ` number="${c.number}"` : '';
       const octTag = c.octaveChange ? `<clef-octave-change>${c.octaveChange}</clef-octave-change>` : '';
       parts.push(`<clef${numAttr}><sign>${sfXmlEscape(c.sign)}</sign><line>${c.line}</line>${octTag}</clef>`);
@@ -1344,7 +1414,17 @@ function sfExportMusicXml(model) {
     lines.push(`  <part id="${sfXmlAttrEscape(part.id)}">`);
     let emittedDiv = null;
 
-    for (const m of part.measures || []) {
+    const bars = part.measures || [];
+    let movedClefs = [];   // clefs from the end of the bar before
+
+    for (let mi = 0; mi < bars.length; mi++) {
+      const m = bars[mi];
+      const own = sfNewClefs(m, bars[mi - 1]);
+      const newClefs = movedClefs.filter(c => !own.some(o => (o.number || 1) === c.number)).concat(own)
+        .sort((a, b) => (a.number || 1) - (b.number || 1));
+      const trailing = mi + 1 < bars.length ? sfTrailingClefEntries(m) : [];
+      movedClefs = trailing.flatMap(t => t.clefs);
+      const movedEntries = new Set(trailing.map(t => t.entry));
       let mAttrStr = ` number="${sfXmlAttrEscape(m.number)}"`;
       if (m.implicit) mAttrStr += ' implicit="yes"';
       if (m.attrs) {
@@ -1358,8 +1438,8 @@ function sfExportMusicXml(model) {
       const needDiv = emittedDiv === null || m.divisions !== emittedDiv;
       let attrsEmitted = false;
       const hasSlot = m.entries.some(e => e.isAttributesSlot);
-      if (!hasSlot && (needDiv || m.hasDivisionsAttr || m.hasKeyAttr || m.hasTimeAttr || m.hasClefAttr || m.transposeAttr)) {
-        const aXml = sfBuildAttributesXml(m, needDiv);
+      if (!hasSlot && (needDiv || m.hasDivisionsAttr || m.hasKeyAttr || m.hasTimeAttr || newClefs.length || m.transposeAttr)) {
+        const aXml = sfBuildAttributesXml(m, needDiv, newClefs);
         if (aXml) lines.push('      ' + aXml);
         emittedDiv = m.divisions;
         attrsEmitted = true;
@@ -1368,7 +1448,7 @@ function sfExportMusicXml(model) {
       for (const e of m.entries) {
         if (e.isAttributesSlot) {
           if (!attrsEmitted) {
-            const aXml = sfBuildAttributesXml(m, needDiv);
+            const aXml = sfBuildAttributesXml(m, needDiv, newClefs);
             if (aXml) lines.push('      ' + aXml);
             emittedDiv = m.divisions;
             attrsEmitted = true;
@@ -1383,7 +1463,7 @@ function sfExportMusicXml(model) {
           const v = e.voice ? `<voice>${sfXmlEscape(e.voice)}</voice>` : '';
           const st = e.staff ? `<staff>${e.staff}</staff>` : '';
           lines.push(`      <forward><duration>${e.durationDivs}</duration>${v}${st}</forward>`);
-        } else if (e.rawXml) {
+        } else if (e.rawXml && !movedEntries.has(e)) {
           lines.push('      ' + e.rawXml);
         }
       }
@@ -4326,6 +4406,16 @@ function sfGetEntryStaff(e) {
   return 1;
 }
 
+// Clef changes printed partway through a bar. Emptying or pasting over the bar must keep them,
+// because every bar after it is read in the new clef.
+function sfMidClefEntries(entries, staff) {
+  return (entries || []).filter(e => {
+    if (!e || e.kind !== 'other' || e.isAttributesSlot || !/<clef\b/i.test(e.rawXml || '')) return false;
+    if (staff == null) return true;
+    return (e.rawXml.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/gi) || []).some(blk => _sfParseClefBlock(blk).number === staff);
+  });
+}
+
 function sfSplitMeasureStreams(entries) {
   const streams = [];
   let cur = null;
@@ -4428,7 +4518,7 @@ function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
 
   // Put attributes/sound/tempo first, barlines last, and whole-measure rest(s) in between
   const head = preserved.filter(e => e.isAttributesSlot || e.tag === 'sound' || e.tag === 'print' || e.tag === 'direction');
-  const tail = preserved.filter(e => e.tag === 'barline');
+  const tail = sfMidClefEntries(measure.entries, targetStaff).concat(preserved.filter(e => e.tag === 'barline'));
 
   if (targetStaff != null) {
     const entriesByStaff = {};
@@ -5085,8 +5175,9 @@ function sfPasteMeasures(model, clipboard, targetPartIndex, targetStartMeasureId
         }
       }
     }
+    const midClefs = pasteMode === 'rhythm' ? [] : sfMidClefEntries(dstM.entries, destStaff);
     const head = preserved.filter(e => e.tag !== 'barline');
-    const tail = preserved.filter(e => e.tag === 'barline');
+    const tail = midClefs.concat(preserved.filter(e => e.tag === 'barline'));
 
     const voiceRemap = {};
     const resolvePastedVoice = v => {
@@ -5785,6 +5876,9 @@ function sfPlaceNoteAt(model, opts) {
       break;
     }
   }
+  // A clef waiting at the end of the notes applies to the note being added.
+  const clefsHere = insertAt < 0 ? [] : sfMidClefEntries(measure.entries, staff);
+  while (clefsHere.includes(measure.entries[insertAt])) insertAt++;
   let needsBackup = false;
   if (insertAt < 0) {
     const barIdx = measure.entries.findIndex(e => e.tag === 'barline' && !_sfClassifyBarline(e.rawXml).isLeft);
@@ -6865,7 +6959,7 @@ function sfNormalizeSpuriousBassOctaveClefs(model) {
         });
       }
       if (Array.isArray(m.clefs) && m.clefs.length) {
-        prevClefs = m.clefs.map(c => Object.assign({}, c));
+        prevClefs = Object.values(sfClefsAtBarEnd(m));
       }
     }
   }
@@ -8777,6 +8871,9 @@ function sfAutoFixTuplets(model) {
         }
         const DUPLET = { actualNotes: 2, normalNotes: 3 };
         const TRIPLET = { actualNotes: 3, normalNotes: 2 };
+        // A duplet squeezes two notes into the time of three, so it belongs in 6/8, 9/8 and 12/8.
+        // In 4/4 a short bar means a note was misread or missed: leave it to be flagged.
+        const dupletFits = bt === 8 && beats % 3 === 0;
         for (const seg of segments) {
           const n = seg.items.length;
           const cur = seg.items.map(x => x.anchor.timeModification ? { ...x.anchor.timeModification } : null);
@@ -8791,7 +8888,7 @@ function sfAutoFixTuplets(model) {
           addOpt(cur, []);
           if (seg.items.every(x => x.plainQ != null)) {
             addOpt(seg.items.map(() => null), []);
-            if (n % 2 === 0) {
+            if (dupletFits && n % 2 === 0) {
               const groups = [];
               for (let i = 0; i < n; i += 2) groups.push([i, i + 1]);
               addOpt(seg.items.map(() => ({ ...DUPLET })), groups);
@@ -8810,7 +8907,7 @@ function sfAutoFixTuplets(model) {
               const rec = (pos, assign, groups) => {
                 if (pos === n) { addOpt(assign.slice(), groups.slice()); return; }
                 rec(pos + 1, [...assign, null], groups);
-                if (pos + 1 < n) rec(pos + 2, [...assign, { ...DUPLET }, { ...DUPLET }], [...groups, [pos, pos + 1]]);
+                if (dupletFits && pos + 1 < n) rec(pos + 2, [...assign, { ...DUPLET }, { ...DUPLET }], [...groups, [pos, pos + 1]]);
                 if (pos + 2 < n) rec(pos + 3, [...assign, { ...TRIPLET }, { ...TRIPLET }, { ...TRIPLET }], [...groups, [pos, pos + 2]]);
               };
               rec(0, [], []);
@@ -11287,8 +11384,8 @@ function sfGetMeasureClefChanges(model, measureIndex) {
   for (let pi = 0; pi < parts.length; pi++) {
     const m = parts[pi] && parts[pi].measures && parts[pi].measures[mi];
     if (!m) continue;
-    if (mi > 0 && m.hasClefAttr && Array.isArray(m.clefs)) {
-      for (const c of m.clefs) {
+    if (mi > 0) {
+      for (const c of sfNewClefs(m, parts[pi].measures[mi - 1])) {
         out.push({
           partIndex: pi,
           measureIndex: mi,
@@ -11376,9 +11473,8 @@ function sfRemoveMeasureClef(model, opts) {
     }
 
     // Update subsequent measures' inherited clefs if they were carrying the removed mid-measure clef
-    if (removedClef && mi > 0) {
-      const prevClef = _sfGetStaffClef(part.measures[mi - 1] && part.measures[mi - 1].clefs, staff) ||
-        _sfGetStaffClef(m.clefs, staff);
+    if (removedClef) {
+      const prevClef = _sfGetStaffClef(m.clefs, staff);
       if (prevClef) {
         for (let i = mi + 1; i < part.measures.length; i++) {
           const nm = part.measures[i];
