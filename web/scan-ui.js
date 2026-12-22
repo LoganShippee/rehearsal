@@ -229,6 +229,7 @@
       renderedPdfPage: null,
       renderedMeasures: null,
       scoreRenderSeq: 0,
+      staffShift: 0,   // Line by line: how far the music is moved to keep its staff still
       spotlightMeasure: null,
       aiChecks: {},
       staffBoxes: [],
@@ -6410,12 +6411,11 @@
     }
 
     // ---------- Pixel-Locked OSMD rendering + tap map + measure overlays
-    async function renderOsmdScore(preservePixelLock = true, anchorMeasureIdx = null, opts = null) {
+    async function renderOsmdScore(preservePixelLock = true, anchorMeasureIdx = null) {
       const osmdHost = host.querySelector('#sf-osmd');
       const scrollEl = host.querySelector('#sf-score-scroll');
       if (!osmdHost || !scrollEl) return;
 
-      const allowShrink = !!(opts && opts.allowShrink);
       const isFocus = state.layout === 'focus';
       const pdfPage = isPagedReview() ? state.pdfPage : null;
       const measures = isFocus ? [state.activeMeasure || 0] : (pdfPage == null ? null : measuresOnReviewPage(pdfPage));
@@ -6439,19 +6439,15 @@
         return;
       }
       const anchorM = anchorMeasureIdx != null ? anchorMeasureIdx : (state.activeMeasure || 0);
-      const prevScrollTop = scrollEl.scrollTop;
-      const prevScrollLeft = scrollEl.scrollLeft;
-      const prevHostH = osmdHost.offsetHeight;
-      const prevHostW = osmdHost.offsetWidth;
-      const oldBoxTop = preservePixelLock && !isFocus ? (state.measureBoxes[anchorM]?.y ?? null) : null;
-      const oldBoxLeft = preservePixelLock && !isFocus ? (state.measureBoxes[anchorM]?.x ?? null) : null;
+      const holdPlace = preservePixelLock && !isFocus && pdfPage == null;
+      let place = null;
 
-      if (allowShrink) {
-        osmdHost.style.minHeight = '';
-        osmdHost.style.minWidth = '';
-      } else if (preservePixelLock && !isFocus && prevHostH > 0) {
-        osmdHost.style.minHeight = prevHostH + 'px';
-        if (prevHostW > 0) osmdHost.style.minWidth = prevHostW + 'px';
+      // Keep the empty space open while the new score loads, so the view can't slide.
+      // Whole pages don't need it: their page is a fixed size.
+      const unlockSize = () => { osmdHost.style.minHeight = osmdHost.style.minWidth = ''; };
+      if (holdPlace && osmdHost.offsetHeight > 0) {
+        osmdHost.style.minHeight = osmdHost.offsetHeight + 'px';
+        osmdHost.style.minWidth = osmdHost.offsetWidth + 'px';
       }
 
       try {
@@ -6517,14 +6513,19 @@
         state.osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = pdfPage == null;
         await state.osmd.load(xml);
         if (superseded()) return;
+        if (holdPlace) place = rememberPlace(anchorM);
+        else {
+          state.staffShift = 0;
+          osmdHost.style.marginTop = '';
+        }
+        unlockSize();   // the renderer draws to this width, so a leftover one would resize the music
         if (pdfPage != null) drawMatchingPage(osmdHost, pdfPage, measures);
         else state.osmd.render();
         state.renderedPdfPage = pdfPage;
         state.renderedMeasures = measures;
       } catch (err) {
         if (superseded()) return;
-        osmdHost.style.minHeight = '';
-        osmdHost.style.minWidth = '';
+        unlockSize();
         osmdHost.innerHTML = `<div class="sf-orig-empty" style="color:#b91c1c">Could not draw score: ${hEsc(err?.message || 'invalid MusicXML')}</div>`;
         return;
       }
@@ -6532,46 +6533,57 @@
       rebuildTapMapAndOverlays();
 
       if (pdfPage != null) {
-        osmdHost.style.minHeight = '';
-        osmdHost.style.minWidth = '';
         pageFit.fit(true);
-        if (pageChanged) pageFit.toTop();
-        // After an edit, stay put unless the edited measure is out of sight.
-        if (pageChanged || anchorMeasureIdx != null) pageFit.reveal(state.measureBoxes[anchorM], !pageChanged);
+        // Only a page turn moves the view. An edit never does.
+        if (pageChanged) {
+          pageFit.toTop();
+          pageFit.reveal(state.measureBoxes[anchorM]);
+        }
         return;
       }
 
       if (isFocus || pageChanged) {
-        osmdHost.style.minHeight = '';
-        osmdHost.style.minWidth = '';
         scrollEl.scrollTop = isFocus ? 0 : Math.max(0, (state.measureBoxes[anchorM]?.y || 0) - 64);
         scrollEl.scrollLeft = 0;
-      } else if (preservePixelLock) {
-        if (state.scoreLayout === 'h') {
-          scrollEl.scrollTop = prevScrollTop;
-          const newBoxLeft = state.measureBoxes[anchorM]?.x ?? null;
-          if (oldBoxLeft != null && newBoxLeft != null) {
-            scrollEl.scrollLeft = Math.max(0, prevScrollLeft + (newBoxLeft - oldBoxLeft));
-          } else {
-            scrollEl.scrollLeft = prevScrollLeft;
-          }
-        } else {
-          scrollEl.scrollLeft = prevScrollLeft;
-          const newBoxTop = state.measureBoxes[anchorM]?.y ?? null;
-          if (oldBoxTop != null && newBoxTop != null) {
-            const deltaY = newBoxTop - oldBoxTop;
-            scrollEl.scrollTop = Math.max(0, prevScrollTop + deltaY);
-          } else {
-            scrollEl.scrollTop = prevScrollTop;
-          }
-        }
-        requestAnimationFrame(() => {
-          osmdHost.style.minHeight = '';
-          osmdHost.style.minWidth = '';
-        });
+      } else if (place) {
+        restorePlace(place);
       }
 
       if (state.inlineEditor) positionInlinePill();
+    }
+
+    // Where a measure's staff lines sit. Its box won't do: that grows and shrinks with the notes.
+    function staffSpot(mi) {
+      const staves = state.staffBoxes.filter(b => b.measureIndex === mi);
+      const b = staves.find(s => s.partIndex === state.selectedPartIndex && s.staff === state.selectedStaff) || staves[0];
+      return b ? { partIndex: b.partIndex, staff: b.staff, x: b.noteStartX, y: b.staffTopY } : null;
+    }
+
+    // Remembers one measure on screen (the given one if it can be seen), to put it back after a redraw.
+    function rememberPlace(mi) {
+      const scrollEl = host.querySelector('#sf-score-scroll');
+      const { scrollLeft: left, scrollTop: top, clientWidth: w, clientHeight: h } = scrollEl;
+      const b = state.measureBoxes[mi];
+      const seen = b && b.x < left + w && b.x + b.w > left && b.y < top + h && b.y + b.h > top;
+      const held = seen ? mi : (firstVisibleMeasure() ?? mi);
+      return { left, top, mi: held, spot: staffSpot(held) };
+    }
+
+    function restorePlace({ left, top, mi, spot }) {
+      const scrollEl = host.querySelector('#sf-score-scroll');
+      const now = spot && state.staffBoxes.find(b => b.measureIndex === mi && b.partIndex === spot.partIndex && b.staff === spot.staff);
+      const across = now && state.scoreLayout === 'h' ? now.noteStartX - spot.x : 0;
+      const wantTop = top + (now ? Math.round(now.staffTopY - spot.y) : 0);
+      scrollEl.scrollLeft = left + Math.round(across);
+      scrollEl.scrollTop = wantTop;
+      // With no room to scroll in Line by line, a new high note would push the staff down.
+      // Move the music by the difference instead, but never so far up that its top is cut off.
+      // The full amount is remembered, so undoing the note brings the staff back exactly.
+      const short = Math.round(wantTop - scrollEl.scrollTop);
+      if (!short || state.scoreLayout !== 'h') return;
+      state.staffShift -= short;
+      host.querySelector('#sf-osmd').style.marginTop = `${Math.max(-30, state.staffShift)}px`;
+      updateMeasureOverlays();
     }
 
     function rebuildTapMapAndOverlays() {
@@ -7518,7 +7530,7 @@
     async function redrawScoreForWidth() {
       if (!state.model || isPagedReview()) return;   // whole pages are only resized, by pageFit
       const target = state.pendingScrollMeasure;
-      await renderOsmdScore(true, target ?? firstVisibleMeasure(), { allowShrink: true });
+      await renderOsmdScore(true, target ?? firstVisibleMeasure());
       if (target != null && target === state.activeMeasure) scrollScoreToMeasure(target, 'auto');
     }
 
@@ -8522,19 +8534,7 @@
       }
       if (!targetId) return;
       selectNote(targetId);
-      if (isPagedReview()) {
-        scrollNoteIntoView(targetId);
-        return;
-      }
-      const scrollEl = host.querySelector('#sf-score-scroll');
-      const box = state.measureBoxes[state.activeMeasure];
-      if (scrollEl && box) {
-        const vt = scrollEl.scrollTop;
-        const vb = vt + scrollEl.clientHeight;
-        if (box.y < vt + 30 || box.y + box.h > vb - 30) {
-          scrollEl.scrollTo({ top: Math.max(0, box.y - 68), behavior: 'smooth' });
-        }
-      }
+      scrollNoteIntoView(targetId);
     }
 
     function selectHeaderText(text) {
@@ -8830,9 +8830,7 @@
         if (state.editMode === 'entry' && found.entry.isRest) showToast('Score Entry keeps the rest. Use Freeform Repair to remove it.');
         return;
       }
-      const selectAfter = (afterIds.nextId && sfFindEntry(working, afterIds.nextId))
-        ? afterIds.nextId
-        : (res.entry?.id || ((afterIds.prevId && sfFindEntry(working, afterIds.prevId)) ? afterIds.prevId : null));
+      const selectAfter = selectionAfterDelete(working, [entryId], afterIds.nextId, afterIds.prevId);
       const nextFound = selectAfter ? sfFindEntry(working, selectAfter) : null;
       if (nextFound) {
         state.activeMeasure = nextFound.measureIndex;
@@ -8842,8 +8840,7 @@
         state.selectedStaves = [{ partIndex: nextFound.partIndex, staff: state.selectedStaff }];
         updateCopyRange(nextFound.partIndex, state.selectedStaff, nextFound.measureIndex, false);
       }
-      const p = commitModelChange('Remove item', working, nextFound ? nextFound.measureIndex : found.measureIndex, selectAfter, false);
-      if (selectAfter && p?.then) p.then(() => scrollNoteIntoView(selectAfter));
+      commitDelete('Remove item', working, nextFound ? nextFound.measureIndex : found.measureIndex, [entryId], selectAfter);
     }
 
     function doCopyMeasures(mode) {
@@ -9322,11 +9319,10 @@
             if (r && r.ok && r.changed) removed++;
           }
           if (removed > 0) {
+            const deletedIds = state.noteRangeIds;
+            const selectAfter = selectionAfterDelete(working, deletedIds, nextRight, prevLeft);
             state.noteRangeIds = [];
             state.noteRangeAnchorId = null;
-            const selectAfter = (nextRight && sfFindEntry(working, nextRight))
-              ? nextRight
-              : ((prevLeft && sfFindEntry(working, prevLeft)) ? prevLeft : null);
             const nf = selectAfter ? sfFindEntry(working, selectAfter) : null;
             if (nf) {
               state.activeMeasure = nf.measureIndex;
@@ -9336,8 +9332,7 @@
               state.selectedStaves = [{ partIndex: nf.partIndex, staff: state.selectedStaff }];
               updateCopyRange(nf.partIndex, state.selectedStaff, nf.measureIndex, false);
             }
-            const p = commitModelChange(`Remove ${removed} item${removed === 1 ? '' : 's'}`, working, nf ? nf.measureIndex : state.activeMeasure, selectAfter, false);
-            if (selectAfter && p?.then) p.then(() => scrollNoteIntoView(selectAfter));
+            commitDelete(`Remove ${removed} item${removed === 1 ? '' : 's'}`, working, nf ? nf.measureIndex : state.activeMeasure, deletedIds, selectAfter);
           }
         } else if (state.selectedNoteId) {
           eraseEntryById(state.selectedNoteId);
@@ -9493,36 +9488,48 @@
       return voices.size === 1 ? anchors[0].id : null;
     }
 
+    function noteElement(noteId) {
+      return noteId ? host.querySelector(`#sf-osmd [data-sf-note="${CSS.escape(noteId)}"]`) : null;
+    }
+
+    // Moves the view only as far as it takes to see the note, with room for the word under it.
+    // Never centres it: that throws the teacher's place away.
     function scrollNoteIntoView(noteId) {
-      if (!noteId) return;
       const scrollEl = host.querySelector('#sf-score-scroll');
-      if (!scrollEl) return;
-      const noteEl = host.querySelector(`#sf-osmd [data-sf-note="${CSS.escape(noteId)}"]`);
-      if (isPagedReview()) {
-        const page = host.querySelector('#sf-score-stage').getBoundingClientRect();
-        const r = noteEl?.getBoundingClientRect();
-        pageFit.reveal(r ? { x: r.left - page.left, y: r.top - page.top, w: r.width, h: r.height } : state.measureBoxes[state.activeMeasure]);
-        return;
-      }
-      if (noteEl) {
-        const sr = scrollEl.getBoundingClientRect();
-        const nr = noteEl.getBoundingClientRect();
-        const padTop = 36;
-        const padBot = 96;
-        if (nr.top < sr.top + padTop || nr.bottom > sr.bottom - padBot) {
-          const delta = nr.top - sr.top - Math.round(scrollEl.clientHeight * 0.35);
-          scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + delta);
-        }
-        return;
-      }
-      const box = state.measureBoxes[state.activeMeasure];
-      if (box) {
-        const vt = scrollEl.scrollTop;
-        const vb = vt + scrollEl.clientHeight;
-        if (box.y < vt + 30 || box.y + box.h > vb - 80) {
-          scrollEl.scrollTop = Math.max(0, box.y - 68);
-        }
-      }
+      const noteEl = noteElement(noteId);
+      if (!scrollEl || !noteEl) return;
+      const view = scrollEl.getBoundingClientRect(), note = noteEl.getBoundingClientRect();
+      // slack: how close to the edge still counts as seen.   gap: the room left once it does have to move.
+      const move = (start, end, from, to, slack, gap) => {
+        if (start >= from + slack && end <= to - slack) return 0;
+        return start < from + slack ? start - from - gap : Math.min(end - to + gap, start - from - gap);
+      };
+      const left = move(note.left, note.right, view.left, view.left + scrollEl.clientWidth, 4, 60);
+      const top = move(note.top, note.bottom, view.top, view.top + scrollEl.clientHeight - 50, 4, 40);
+      if (left || top) scrollEl.scrollBy({ left, top });
+    }
+
+    function noteOnScreen(noteId) {
+      const view = host.querySelector('#sf-score-scroll')?.getBoundingClientRect();
+      const note = noteElement(noteId)?.getBoundingClientRect();
+      if (!view || !note) return false;
+      const x = note.left + note.width / 2, y = note.top + note.height / 2;
+      return x > view.left && x < view.right && y > view.top && y < view.bottom;
+    }
+
+    // What to select after a delete: the next note, or whatever is left on screen, so the view stays still.
+    // A deleted note that became a rest (or a hidden gap, which can't be picked here) keeps its id.
+    function selectionAfterDelete(working, deletedIds, nextId, prevId) {
+      const there = [nextId, ...deletedIds, prevId].filter(id => id && ['note', 'rest'].includes(sfFindEntry(working, id)?.entry.kind));
+      return there.find(noteOnScreen) || there[0] || null;
+    }
+
+    // With nothing left on screen to select, the view has to follow, or the next Delete would
+    // remove a note the teacher can't see.
+    function commitDelete(label, working, measureIdx, deletedIds, selectAfter) {
+      const follow = selectAfter && deletedIds.some(noteOnScreen) && !noteOnScreen(selectAfter);
+      const drawn = commitModelChange(label, working, measureIdx, selectAfter, false);
+      if (follow) drawn.then(() => scrollNoteIntoView(selectAfter));
     }
 
     function getLyricInfoSafe(entry, verse) {
@@ -9588,7 +9595,8 @@
 
     function applyCaretMode(input, caretMode) {
       if (!input) return;
-      input.focus();
+      // The lyric box is still at its old spot here; scrollNoteIntoView follows it instead of the browser.
+      input.focus({ preventScroll: state.inlineEditor?.kind === 'lyric' });
       const len = input.value.length;
       if (caretMode === 'start') {
         input.setSelectionRange(0, 0);

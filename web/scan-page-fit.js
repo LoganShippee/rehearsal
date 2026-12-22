@@ -151,14 +151,9 @@
     }
 
     // Brings part of the score into view on both sides. box is measured from the page's top-left corner.
-    // onlyIfHidden: leave the view alone when any of it can already be seen.
-    function reveal(box, onlyIfHidden) {
+    function reveal(box) {
       if (!size || !box || state.reviewZoom <= 1) return;
       const stage = $('#sf-score-stage');
-      if (onlyIfHidden) {
-        const x = stage.offsetLeft + box.x - scroller.scrollLeft, y = stage.offsetTop + box.y - scroller.scrollTop;
-        if (x < scroller.clientWidth && x + box.w > 0 && y < scroller.clientHeight && y + box.h > 0) return;
-      }
       const next = (start, length, from, room) => {
         const gap = Math.min(28, room * 0.06);
         if (start - gap >= from && start + length + gap <= from + room) return from;

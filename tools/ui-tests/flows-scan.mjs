@@ -95,11 +95,55 @@ export async function runFlow14ScanReview(browser, baseUrl) {
   });
   assert.deepEqual(tops, [200, 0], 'each side should follow the other');
   await clickNote(5);
+
+  // Edits never move the view. 400% is wider than the size the page is drawn at, which once made
+  // every edit there redraw the page smaller and slide the music away.
+  for (let i = 0; i < 3; i++) await page.locator('#sf-page-zin').click();
+  await page.waitForTimeout(400);
+  const where = () => page.evaluate(() => {
+    const score = document.querySelector('#sf-score-scroll'), scan = document.querySelector('#sf-orig-view');
+    const bars = [...document.querySelectorAll('.sf-m-bar')].map(b => Math.round(parseFloat(b.style.top)));
+    return { score: [score.scrollLeft, score.scrollTop], scan: [scan.scrollLeft, scan.scrollTop],
+      drawn: Math.round(document.querySelector('#sf-osmd svg').getBoundingClientRect().width), bars };
+  });
+  const press = async key => { await page.keyboard.press(key); await page.waitForTimeout(600); };
+  await clickNote(5);
+  await page.waitForTimeout(200);
+  const before = await where();
+  for (const key of ['ArrowUp', '4', 'Meta+z', 'r', 'Meta+z']) {
+    await press(key);
+    assert.deepEqual(await where(), before, `editing with ${key} should not move or resize the page`);
+  }
+  // Deleting a note whose neighbour is off screen must not chase that neighbour.
+  await page.evaluate(() => {
+    const score = document.querySelector('#sf-score-scroll'), v = score.getBoundingClientRect();
+    const r = document.querySelector('#sf-osmd .sf-note-selected').getBoundingClientRect();
+    score.scrollLeft += r.right - (v.left + score.clientWidth) + 3;
+  });
+  await page.waitForTimeout(200);
+  const edge = await where();
+  await press('Backspace');
+  assert.deepEqual((await where()).score, edge.score, 'deleting at the edge should not scroll');
+  assert.notDeepEqual(await page.evaluate(() => document.querySelector('#sf-undo').disabled), true);
+  await press('Meta+z');
   await page.locator('#sf-page-zfit').click();
 
   await page.locator('[data-sf-view="h"]').click();
   await page.waitForTimeout(700);
   assert.equal(await page.locator('.sf-root.is-paged').count(), 0, 'Line by line should not use page sizing');
+  await clickNote(4);
+  const staffAt = () => page.evaluate(() => {
+    const e = document.querySelectorAll('#sf-osmd [data-sf-note]')[3].getBoundingClientRect();
+    return [Math.round(e.x), Math.round(e.y)];
+  });
+  const [x, y] = await staffAt();
+  await press('Shift+ArrowUp');
+  await press('Shift+ArrowUp');
+  const [x2, y2] = await staffAt();
+  assert.ok(Math.abs(x2 - x) <= 2 && Math.abs(y2 - y) <= 2, `a high note should not push the staff around (${x},${y} to ${x2},${y2})`);
+  await press('Shift+ArrowUp');   // too high to make room for, so the staff may move here
+  for (let i = 0; i < 3; i++) await press('Meta+z');
+  assert.deepEqual(await staffAt(), [x, y], 'undoing the high notes should put the staff back');
   await page.locator('[data-sf-view="v"]').click();
   await assertMatching(page, scan.lines[0], 'back from Line by line');
   await page.locator('#sf-pdf-next').click();
