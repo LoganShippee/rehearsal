@@ -1806,6 +1806,8 @@ canvas.rec-pwave { height: 84px; cursor: pointer; touch-action: none; }
 .sp-top select, .sp-range input { font-size: 12px; padding: 0 6px; }
 .sp-range { height: var(--ctl-h); display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .sp-range input { width: 42px; }
+.sp-verse:empty { display: none; }
+.sp-osmd .sp-verse-off { opacity: .28; }   /* words of the verses you aren't practicing */
 .sp-file { max-width: 155px; }
 .sp-grp { display: inline-flex; align-items: center; gap: 4px; }
 .sp-choir { --ctl-h: 26px; padding: 4px 10px; gap: 4px; align-items: center; }

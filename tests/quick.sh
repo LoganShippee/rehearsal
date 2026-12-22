@@ -45,7 +45,7 @@ for f in $changed; do
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
     web/sight.js|tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
-    web/score.js|tests/pickup-test.js) run_pickup=1 ;;
+    web/score.js|web/score-verses.js|tests/pickup-test.js|tests/score-verses-test.js) run_pickup=1 ;;
     web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
     web/curriculum.js|tests/curriculum-test.js) run_curriculum=1 ;;
     web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;
@@ -81,6 +81,7 @@ if (( run_sight )); then
 fi
 if (( run_pickup )); then
   ran_any=1; echo "== pickup-test"; "$J" tests/pickup-test.js -- web/score.js pickup-test || exit 1
+  echo "== score-verses-test"; "$J" tests/score-verses-test.js -- web/score.js web/score-verses.js score-verses-test || exit 1
 fi
 if (( run_perc )); then
   ran_any=1; echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1

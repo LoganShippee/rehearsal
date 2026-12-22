@@ -358,14 +358,14 @@ function spUnrollPasses(M) {
   return out;
 }
 function spUnroll(M) { return spUnrollPasses(M).map(x => x.w); }
-function spPerformance(sc) {
-  const M = sc.measures, order = spUnrollPasses(M), passRules = sc.passRules || [];
+function spPerformance(sc, order = spUnrollPasses(sc.measures)) {
+  const M = sc.measures, passRules = sc.passRules || [];
   const byM = M.map(() => []); for (const e of sc.events) (byM[e.m] ||= []).push(e);
   const byMSpoken = M.map(() => []); for (const se of sc.spokenEvents || []) (byMSpoken[se.m] ||= []).push(se);
   const perf = [], pevents = [], pspokenEvents = [], pbeats = [], ptempos = []; let q = 0;
-  order.forEach(({ w, pass }, k) => {
+  order.forEach(({ w, pass, verse }, k) => {
     const m = M[w], off = q - m.start;
-    perf.push({ w, start: q, len: m.len, pass });
+    perf.push({ w, start: q, len: m.len, pass, verse });
     for (const e of byM[w] || []) {
       const rule = passRules[e.part]?.[w];
       if (rule && (rule.passes ? !rule.passes.includes(pass) : (rule.fromPass ? pass < rule.fromPass : false))) continue;
@@ -597,9 +597,12 @@ function spToAudioBuffer(c, samples, sr) {
   buf.getChannelData(0).set(samples);
   return buf;
 }
-async function spSaveVocalRec(fileId, lineIdx, recObj) {
+// takeKey is only set while practicing a verse other than the usual one (score-verses.js), so each verse keeps its own recording.
+const spVocalKey = (ctl, lineIdx) => `${ctl.st.fileId}:${lineIdx}${ctl.sc?.takeKey ? ':' + ctl.sc.takeKey : ''}`;
+async function spSaveVocalRec(ctl, lineIdx, recObj) {
+  const { fileId } = ctl.st;
   if (!fileId) return;
-  const key = `${fileId}:${lineIdx}`;
+  const key = spVocalKey(ctl, lineIdx);
   const stored = {
     key,
     fileId,
@@ -621,7 +624,7 @@ async function spSaveVocalRec(fileId, lineIdx, recObj) {
   try { await spVocalIdbDo('readwrite', st => st.put(stored, key)); } catch { }
 }
 async function spDeleteVocalRec(ctl, lineIdx) {
-  const { st } = ctl, key = `${st.fileId}:${lineIdx}`;
+  const { st } = ctl, key = spVocalKey(ctl, lineIdx);
   if (ctl.vocalRecs) delete ctl.vocalRecs[lineIdx];
   SP_VOCAL_MEM.delete(key);
   try { await spVocalIdbDo('readwrite', s => s.delete(key)); } catch { }
@@ -632,10 +635,10 @@ async function spDeleteVocalRec(ctl, lineIdx) {
 async function spLoadVocalRecs(ctl) {
   const { sc, st } = ctl;
   if (!sc || !st?.fileId) return;
-  ctl.vocalRecs ||= {};
+  const recs = ctl.vocalRecs ||= {};   // choosing another verse starts a new set
   let anyLoaded = false;
-  for (let i = 0; i < sc.lines.length; i++) {
-    const key = `${st.fileId}:${i}`;
+  for (let i = 0; i < sc.lines.length && recs === ctl.vocalRecs; i++) {
+    const key = spVocalKey(ctl, i);
     let rec = SP_VOCAL_MEM.get(key);
     if (!rec) {
       try { rec = await spVocalIdbDo('readonly', s => s.get(key)); } catch { rec = null; }
@@ -648,7 +651,7 @@ async function spLoadVocalRecs(ctl) {
         } catch { }
       }
       if (rec.audioBuffer) {
-        ctl.vocalRecs[i] = rec;
+        recs[i] = rec;
         SP_VOCAL_MEM.set(key, rec);
         (st.parts[i] ||= {}).source ??= 'sung';
         anyLoaded = true;
@@ -748,7 +751,7 @@ function spStopVocalRec(saveTake = true) {
       };
       (ctl.vocalRecs ||= {})[lineIdx] = recObj;
       (st.parts[lineIdx] ||= {}).source = 'sung';
-      spSaveVocalRec(st.fileId, lineIdx, recObj);
+      spSaveVocalRec(ctl, lineIdx, recObj);
       ctl.onChange?.();
       const pName = ctl.sc?.lines[lineIdx]?.name || `Part ${lineIdx + 1}`;
       toast(`Recorded ${pName} — now playing your Sung voice instead of MIDI.`);
@@ -1600,6 +1603,7 @@ function mountScore(host, st, onChange0, key) {
     metronome: () => `<button data-sp="metro" data-ctl="metronome" title="Metronome clicks while playing">Metronome</button>`,
     loop: () => `<button data-sp="loop" data-ctl="loop" title="Loop the selected measures (click or drag on the music to choose them)"><span class="sp-looplbl">Loop</span></button>`,
     range: () => `<span class="sp-range" data-ctl="range">m. <input type="number" min="1" data-spk="from" title="First measure"> – <input type="number" min="1" data-spk="to" title="Last measure"></span>`,
+    verse: () => `<span class="sp-verse" data-ctl="verse"></span>`,   // filled in by score-verses.js when the song has verses
     spots: () => `<button data-sp="spots" data-ctl="spots" class="sp-drop-btn" title="Rehearsal list: saved spots to step through">Spots <span class="sp-caret" aria-hidden="true">▾</span></button>`,
     grade: () => `<span class="sp-grp sp-grade-ctl" data-ctl="grade"><button data-sp="grade" title="Grade your performance of the selected voice part over the active loop (or full score)"><span class="sp-grlbl">Grade</span></button><button data-sp="grade-menu" title="Choose which voice part to grade and grading mode" aria-label="Grading options">▾</button></span>`,
     voices: () => `<button data-sp="voices" data-ctl="voices" class="sp-drop-btn" title="Voice parts mixer: per-part volume, Focus, and Solo"><span class="sp-voicelbl">Voices</span> <span class="sp-caret" aria-hidden="true">▾</span></button>`,
@@ -1607,7 +1611,7 @@ function mountScore(host, st, onChange0, key) {
     settings: () => `<button data-sp="settings" class="sp-drop-btn" title="Settings: count-in, display, vocal recording, speed-up, and which buttons show here">Settings <span class="sp-caret" aria-hidden="true">▾</span></button>`,
   };
   const spBarHTML = () => `<div class="sp-top">
-      ${BAR.file()}<span class="tb-div" aria-hidden="true"></span>${BAR.play()}${BAR.loop()}${BAR.range()}${BAR.tempo()}${BAR.metronome()}${BAR.spots()}
+      ${BAR.file()}<span class="tb-div" aria-hidden="true"></span>${BAR.play()}${BAR.loop()}${BAR.range()}${BAR.verse()}${BAR.tempo()}${BAR.metronome()}${BAR.spots()}
       <span class="sr-sp"></span>
       ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">Assign</button>` : ''}${BAR.voices()}${BAR.settings()}
     </div>`;
@@ -1637,7 +1641,7 @@ function mountScore(host, st, onChange0, key) {
   const mNum = i => ctl.sc?.measures[i]?.num ?? String(i + 1);
   const mIdx = txt => { const M = ctl.sc?.measures || []; const i = M.findIndex(m => m.num === String(txt).trim()); return i >= 0 ? i : Math.max(0, Math.min(M.length - 1, (parseInt(txt) || 1) - 1)); };
   const SP_CTLS = [
-    ['Top bar', [['file', 'Score list'], ['play', 'Play'], ['tempo', 'Tempo'], ['metronome', 'Metronome'], ['loop', 'Loop'], ['range', 'Measure range boxes'], ['spots', 'Spots'], ['grade', 'Grade'], ['voices', 'Voices']]],
+    ['Top bar', [['file', 'Score list'], ['play', 'Play'], ['tempo', 'Tempo'], ['metronome', 'Metronome'], ['loop', 'Loop'], ['range', 'Measure range boxes'], ['verse', 'Verse'], ['spots', 'Spots'], ['grade', 'Grade'], ['voices', 'Voices']]],
     ['Display & Zoom', [['nums', 'Measure #'], ['solfege', 'Solfege'], ['counts', 'Counts'], ['layout', 'Down / Sideways'], ['playhead', 'Playhead'], ['colour', 'Colour parts'], ['show', 'Show (staves)'], ['zoom', 'Zoom − ＋']]],
     ['Settings', [['countin', 'Count-in'], ['countevery', 'Count in every repeat'], ['startpitch', 'Starting pitches'], ['solminor', 'Minor: do- / la-based'], ['speedup', 'Speed up each repeat'], ['mixer', 'Metronome volume'], ['sync', 'Sound / playhead sync'], ['help', 'Help text']]],
   ];
@@ -2435,6 +2439,7 @@ function mountScore(host, st, onChange0, key) {
     const ph = $q('.sp-ph'); if (ph) { ph.hidden = true; ph.classList.remove('pulse'); }
     const mhl = $q('.sp-mhl'); if (mhl) { mhl.hidden = true; mhl.classList.remove('in-count'); }
     if (typeof grClearVisualMetro === 'function') grClearVisualMetro($q('.sp-score'));
+    ctl.showVerse?.();
   };
   ctl.drawPlayhead = (now, inCount = false) => {
     const M = ctl.marks; if (!M.length || !ctl.sc) return;
@@ -2443,6 +2448,7 @@ function mountScore(host, st, onChange0, key) {
     const q = a.hold || !b || b.jump ? a.q : a.q + (b.q - a.q) * Math.max(0, Math.min(1, (now - a.t) / ((b.t - a.t) || 1)));
     const P = ctl.sc.perf, ms = ctl.sc.measures;
     let pi = P.findIndex(m => q >= m.start - 1e-9 && q < m.start + m.len - 1e-9); if (pi < 0) pi = P.length - 1;
+    ctl.showVerse?.(P[pi].verse);
     const mi = P[pi].w, r = BOX[mi], ph = $q('.sp-ph'), mhl = $q('.sp-mhl');
     if (!r || !ph) { if (ph) ph.hidden = true; if (mhl) mhl.hidden = true; return; }
     // During grading, use the assignment's graded playhead setting ('measure' / 'beat' / 'off', defaulting to 'off' in standalone app);
@@ -2536,6 +2542,7 @@ function mountScore(host, st, onChange0, key) {
         for (const n of gve.notes || []) { const g = n.getSVGGElement?.(); if (g && li >= 0) g.setAttribute('data-line', li); }
       }
     }
+    ctl.tagVerses?.();
     ctl.paint();
   };
   // colour what you're hearing: playing parts in their colour (the focused one strongest), muted/non-soloed parts grey
@@ -3051,6 +3058,7 @@ function mountScore(host, st, onChange0, key) {
     else if (k === 'solMinor') { S.settings.solMinor = el.value; save(); ctl.drawLabels(); return; }
     else if (k === 'rhythmSystem') { S.settings.rhythmSystem = el.value; save(); ctl.drawLabels(); if (typeof refreshRhythmCounts === 'function') refreshRhythmCounts(); return; }
     else if (k === 'view') { st.view = el.value; onChange(); ctl.applyView(); return; }
+    else if (k === 'verse') { if (typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false); ctl.setVerse(el.value); }
     else if (k === 'countIn') st.countIn = Number(el.value);
     else if (k === 'metronome') st.metronome = el.checked;
     else if (k === 'countEvery') st.countEvery = el.checked;
@@ -3163,6 +3171,7 @@ function mountScore(host, st, onChange0, key) {
       ctl.sc = spParse(xml);
       ctl.setSelParts(null); ctl.selNote = null;       // a staff pick or note belongs to the score it was made on
       if (!ctl.sc.measures.length) throw new Error('no measures found');
+      if (typeof spSetUpVerses === 'function') spSetUpVerses(ctl, xml);
       await spLoadVocalRecs(ctl);
       status('Drawing the music…');
       await loadOnce('vendor/osmd.min.js');

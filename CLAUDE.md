@@ -117,6 +117,7 @@ Classic `<script>` files loaded in order by `index.html` (load → icons → vex
 - `app.js`: almost everything (data, schedule, Present screen, toolbar, windows, widgets, annotation, editor, actions). It's split into sections by `// ====… <name>` banner comments; grep the banners to navigate.
 - `sight.js`: sight-reading generator, VexFlow notation and playback.
 - `score.js`: score practice (OSMD rendering, piano playback, loops).
+- `score-verses.js`: Score Practice's Verse list. Deliberately not loaded on `hw.html`, so assigned scores keep their play order and grading.
 - `scan-page-layout.js`, `scan-page-fit.js`: Scan & Fix's matching pages. The first makes the score renderer use the scan's own lines and heights; the second sizes, zooms and scrolls both pages together without redrawing the score.
 - `scan-model.js`, `scan-flags.js`, `scan-client.js`, `scan-ui.js`, `scan.css`: Scan & Fix (MusicXML/`.mxl` editable model, consistency flagging + save gate, HTTP client for `tools/omr-service/`, split review UI).
 - `tools/omr-service/`: standalone Python stdlib HTTP wrapper around the Audiveris 5.x CLI subprocess (AGPL v3 isolated).

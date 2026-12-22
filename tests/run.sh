@@ -23,6 +23,7 @@ echo "== migrate-test"; "$J" tests/migrate-test.js -- web/app.js migrate-test ||
 echo "== setup-paste-test"; "$J" tests/setup-paste-test.js -- web/setup-paste.js setup-paste-test || exit 1
 echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
 echo "== pickup-test"; "$J" tests/pickup-test.js -- web/score.js pickup-test || exit 1
+echo "== score-verses-test"; "$J" tests/score-verses-test.js -- web/score.js web/score-verses.js score-verses-test || exit 1
 echo "== perc-lessons-test"; "$J" tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test || exit 1
 echo "== curriculum-test"; "$J" tests/curriculum-test.js -- web/sight.js web/band-fingerings.js web/perc-lessons.js web/curriculum.js curriculum-test || exit 1
 echo "== band-fingerings-test"; "$J" tests/band-fingerings-test.js -- web/band-fingerings.js band-fingerings-test || exit 1
