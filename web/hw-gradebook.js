@@ -8,6 +8,7 @@
   - a "Needs you" line that counts what to listen to, what is past due, and heads-ups (each one filters)
   - even-width columns and one-line rows; scores are plain text, color only for what needs the teacher
   - "Missing" (past due) vs a gray dash (not in yet) vs an empty cell (not due yet)
+  - a quiet "n/a" for work this student wasn't given (Percussion only, say): never missing, never counted
   - a summary under each assignment title, and a "Grade N" button when takes are waiting
   - the average says what it counts, a "N missing" note under it, and a Class average row
   - the teacher's own marks (Excused, Absent, a score typed in) from a small menu on each cell;
@@ -25,6 +26,7 @@
     flagged: 'Has a heads-up',
     missing: 'Not turned in',
   };
+  const GROUP_LABELS = { winds: 'Winds & Brass only', percussion: 'Percussion only' };
 
   function sameDay(a, b) {
     const x = new Date(a);
@@ -46,7 +48,27 @@
     return !!(cell && cell.status !== 'missing' && cell.attempts);
   }
 
-  // Not turned in, and the due day is over. Used by the "missing" count and the hw-teacher.js filter.
+  // Who an assignment is for: 'winds', 'percussion' or 'all'. The gradebook's own columns don't carry it,
+  // so it is looked up in the class's assignment list.
+  function groupOf(asgn, list) {
+    const a = asgn?.config ? asgn : (list || []).find(x => x.id === asgn?.id);
+    return a?.config?.targetGroup || 'all';
+  }
+
+  // Is this student meant to do it? Same rule as the student page (hwAssignmentVisibleForStudent in hw-student.js):
+  // no part set means they see everything. Work they turned in, or a mark the teacher gave, counts either way.
+  function isAssigned(st, asgn, list) {
+    const group = groupOf(asgn, list);
+    const cell = st.cells?.[asgn.id];
+    const part = String(st.part || '').trim();
+    if (!['percussion', 'winds'].includes(group) || !part || cell?.attempts || cell?.mark) return true;
+    const perc = typeof CURRICULUM !== 'undefined'
+      ? CURRICULUM.matchBandPart(part).kind === 'perc'
+      : /perc|snare|drum|battery|timpani|pad/i.test(part);
+    return perc === (group === 'percussion');
+  }
+
+  // Not turned in, and the due day is over. Callers check isAssigned first. Used by the "missing" count and the hw-teacher.js filter.
   // A draft isn't missing: students can't see it yet. Nor is anything the teacher marked (excused, absent, scored).
   function isPastDueMissing(cell, asgn, now) {
     if (turnedIn(cell) || cell?.mark || !asgn?.dueAt || asgn.published === false) return false;
@@ -147,6 +169,10 @@
   function cellHTML(st, asgn, ctx) {
     const { escHtml } = ctx;
     const cell = st.cells?.[asgn.id];
+    if (!isAssigned(st, asgn, ctx.S_STATE.assignments)) {
+      const who = GROUP_LABELS[groupOf(asgn, ctx.S_STATE.assignments)];
+      return `<td class="hwt-gb-cell" data-gb-stu="${escHtml(st.id)}" data-gb-asgn="${escHtml(asgn.id)}"><span class="hwgb-chip hwgb-na" title="Not assigned to this student: ${escHtml(who)}"><span class="hwgb-sub">n/a</span></span></td>`;
+    }
     const d = describeCell(cell, asgn, ctx);
     const inner = `<span class="hwgb-label">${escHtml(d.label)}</span>${d.sub ? `<span class="hwgb-sub">${escHtml(d.sub)}</span>` : ''}`;
     const cls = `hwgb-chip hwgb-${d.kind}`;
@@ -171,8 +197,9 @@
     return `${open} data-stu="${escHtml(st.id)}"`;
   }
 
-  // Per assignment, over the whole class (not just the rows a search shows): how many turned it in and their average.
-  function columnSummary(asgn, students, queue) {
+  // Per assignment, over everyone it was assigned to (not just the rows a search shows): how many turned it in and their average.
+  function columnSummary(asgn, everyone, queue, list) {
+    const students = everyone.filter(st => isAssigned(st, asgn, list));
     let inCount = 0;
     let sum = 0;
     let scored = 0;
@@ -200,7 +227,7 @@
     let pastdue = 0;
     let flagged = 0;
     for (const st of realStudents(gb)) {
-      if (asgns.some(a => isPastDueMissing(st.cells?.[a.id], a, ctx.now))) pastdue++;
+      if (asgns.some(a => isAssigned(st, a, ctx.S_STATE.assignments) && isPastDueMissing(st.cells?.[a.id], a, ctx.now))) pastdue++;
       if (asgns.some(a => st.cells?.[a.id]?.hasFlags)) flagged++;
     }
     return { review: needsQueue(ctx).length, pastdue, flagged };
@@ -304,7 +331,7 @@
 
     const asgns = visibleAssignments(ctx);
     const everyone = realStudents(gb);
-    const sums = asgns.map(a => columnSummary(a, everyone, ctx.reviewQueue));
+    const sums = asgns.map(a => columnSummary(a, everyone, ctx.reviewQueue, S_STATE.assignments));
     const avgs = everyone.map(s => s.averagePct).filter(v => v != null).map(Number);
     const classAvg = avgs.length ? Math.round(avgs.reduce((x, y) => x + y, 0) / avgs.length) : null;
 
@@ -314,7 +341,7 @@
       const type = typeLabel(a.type, a);
       const sub = [a.dueAt ? `Due ${shortDate(a.dueAt, now)}` : '', type.split(' ').find(w => SHORT_TYPES.includes(w)) || type].filter(Boolean).join(' · ');
       const sum = `${s.inCount}/${s.total} in${s.avg != null ? ` · ${s.avg}%` : ''}`;
-      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
+      const tip = `${a.title}\n${type}${a.dueAt ? `, due ${shortDate(a.dueAt, now)}` : ''}${GROUP_LABELS[groupOf(a, S_STATE.assignments)] ? `, ${GROUP_LABELS[groupOf(a, S_STATE.assignments)]}` : ''}\n${s.inCount} of ${s.total} turned in${s.avg != null ? `, average ${s.avg}%` : ''}`;
       return `
         <th title="${escHtml(tip)}">
           <div class="hwgb-th-title">${escHtml(a.title)}</div>
@@ -325,7 +352,7 @@
     }).join('');
 
     const body = rows.map(st => {
-      const miss = asgns.filter(a => isPastDueMissing(st.cells?.[a.id], a, ctx.now)).length;
+      const miss = asgns.filter(a => isAssigned(st, a, S_STATE.assignments) && isPastDueMissing(st.cells?.[a.id], a, ctx.now)).length;
       return `
         <tr>
           <td class="hwt-gb-sticky" title="${escHtml(st.displayName)}${st.part ? ` (${escHtml(st.part)})` : ''}">
@@ -558,5 +585,5 @@
     }
   }
 
-  window.HWT_GB = { pageHTML, tableHTML, act, isPastDueMissing, describeCell };
+  window.HWT_GB = { pageHTML, tableHTML, act, isAssigned, isPastDueMissing, describeCell };
 })();

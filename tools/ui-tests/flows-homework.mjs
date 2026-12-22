@@ -13,6 +13,47 @@ const catchCopies = page => page.evaluate(() => {
   try { navigator.clipboard.writeText = async t => { window.__copied.push(t); }; } catch { }
 });
 
+// A "Percussion only" assignment, past due: the drummer is missing it, the flutes aren't, and a flute who did it
+// anyway still counts. The original preview data goes back afterwards.
+async function checkPercussionOnly(page) {
+  const before = await page.evaluate(key => {
+    const raw = localStorage.getItem(key);
+    const db = JSON.parse(raw);
+    const source = db.assignments.find(a => a.id === 'asgn_true_sr');
+    const kids = db.students.filter(s => s.classId === source.classId && !s.archivedAt && !s.isTest);
+    kids.forEach((s, i) => { s.part = i === 0 ? 'Percussion' : 'Flute'; });
+    const old = Date.now() - 5 * 86400000;
+    db.assignments = db.assignments.filter(a => a.classId !== source.classId);
+    db.assignments.push({ ...source, id: 'perc-only', title: 'Drum rolls', published: true, dueAt: old, createdAt: old,
+      config: { ...source.config, targetGroup: 'percussion' } });
+    const take = db.submissions.find(t => t.assignmentId === source.id);
+    db.submissions.push({ ...take, id: 'perc-take', assignmentId: 'perc-only', studentId: kids[1].id });
+    localStorage.setItem(key, JSON.stringify(db));
+    return raw;
+  }, DEMO_DB);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  const root = await openTeacherHomework(page);
+  await root.locator('.hwt-subtab[data-subtab="gradebook"]').click();
+  const row = part => root.locator('.hwgb-tbl tbody tr', { has: page.locator('.hwgb-part', { hasText: part }) });
+  await row('Percussion').waitFor({ timeout: 5000 });
+  const total = await root.locator('.hwgb-tbl tbody tr').count();
+  assert.ok(total > 2, 'Expected a few students in the preview class');
+  if (process.env.GB_SHOT) await page.screenshot({ path: process.env.GB_SHOT });
+  assert.match(await row('Percussion').innerText(), /1 missing/);
+  assert.equal(await row('Flute').filter({ hasText: /missing/i }).count(), 0, 'Flutes should not be missing percussion work');
+  assert.equal(await root.locator('.hwgb-na').count(), total - 2, 'Everyone else gets a "not assigned" cell');
+  assert.match(await root.locator('.hwgb-th-sum').innerText(), /1\/2 in/);
+  const missing = root.locator('[data-hwt="gbx-needs"][data-val="pastdue"]');
+  assert.match(await missing.innerText(), /^1 missing/);
+  await missing.click();
+  assert.equal(await root.locator('.hwgb-tbl tbody tr').count(), 1, 'The missing filter should show only the drummer');
+  await page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [DEMO_DB, before]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissModals(page);
+  await openTeacherHomework(page);
+}
+
 // Give the preview class a repeat of the same exercise with known measure results.
 async function checkInsightsProgress(page) {
   await page.evaluate(key => {
@@ -266,6 +307,7 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   await root.locator('.hwt-subtab[data-subtab="assignments"]').click();
   await card.locator('[data-hwt="review-asgn"]').click();
   assert.equal(await root.locator('[data-gb-status]').getAttribute('data-gb-status'), 'all', 'Review Submissions should not keep the missing filter');
+  await checkPercussionOnly(page);
   await checkInsightsProgress(page);
   await ctx.close();
 

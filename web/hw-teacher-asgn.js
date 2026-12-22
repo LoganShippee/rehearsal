@@ -45,12 +45,7 @@
   };
 
   function assignedStudents(a, c) {
-    const group = a.config?.targetGroup;
-    return c.students.filter(st => {
-      if (st.isTest) return false;
-      if (!st.part?.trim() || st.cells?.[a.id]?.attempts || !['percussion', 'winds'].includes(group)) return true;
-      return (CURRICULUM.matchBandPart(st.part).kind === 'perc') === (group === 'percussion');
-    });
+    return c.students.filter(st => !st.isTest && window.HWT_GB.isAssigned(st, a));
   }
 
   function rowHTML(a, c) {

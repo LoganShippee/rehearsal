@@ -1774,7 +1774,9 @@
 
   // The "⋯" actions for one assignment; shared by the Today cards and the Assignments detail pane.
   function renderAsgnMenuHTML(a, writable, online) {
-    const rosterCount = Number(getSelectedClass()?.studentCount || 0);
+    // Counted from the gradebook when it's loaded, so "Who hasn't?" only asks about students it was assigned to.
+    const rows = S_STATE.gradebook?.assignments?.some(x => x.id === a.id) ? S_STATE.gradebook.students : null;
+    const rosterCount = rows ? rows.filter(st => window.HWT_GB.isAssigned(st, a)).length : Number(getSelectedClass()?.studentCount || 0);
     const turnedIn = Math.min(rosterCount || Infinity, Number(a.turnedInCount ?? a.uniqueStudentCount ?? 0));
     const missing = a.published && !a.archivedAt && rosterCount > turnedIn;
     return `
@@ -1806,6 +1808,7 @@
     const asgns = focusedAsgnId
       ? (gb.assignments || []).filter(a => a.id === focusedAsgnId)
       : (gb.assignments || []);
+    const given = (st, a) => !window.HWT_GB || window.HWT_GB.isAssigned(st, a, S_STATE.assignments);
 
     return gb.students.filter(st => {
       if (q && !`${st.displayName} ${st.part || ''} ${st.email || ''}`.toLowerCase().includes(q)) {
@@ -1816,10 +1819,10 @@
         return asgns.some(a => st.cells?.[a.id]?.hasFlags);
       }
       if (status === 'missing') {
-        return asgns.some(a => !st.cells?.[a.id] || st.cells[a.id].status === 'missing');
+        return asgns.some(a => given(st, a) && (!st.cells?.[a.id] || st.cells[a.id].status === 'missing'));
       }
       if (status === 'pastdue') {
-        return asgns.some(a => window.HWT_GB?.isPastDueMissing(st.cells?.[a.id], a));
+        return asgns.some(a => given(st, a) && window.HWT_GB?.isPastDueMissing(st.cells?.[a.id], a));
       }
       if (status === 'review') {
         return asgns.some(a => cellNeedsReview(st.cells?.[a.id]));

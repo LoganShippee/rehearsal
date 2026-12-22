@@ -171,6 +171,7 @@ button.hwgb-lo:hover { background: var(--hwt-danger-bg); filter: brightness(0.96
   border: 2px solid var(--e-accent);
 }
 .hwgb-missing { color: var(--hwt-danger-fg); }
+.hwgb-na,
 .hwgb-notin,
 .hwgb-notdue {
   color: var(--e-muted);
