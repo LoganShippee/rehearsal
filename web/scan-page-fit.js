@@ -15,6 +15,7 @@
     const $ = sel => host.querySelector(sel);
     const echo = new WeakMap();   // scroll positions set by us, so the two panes don't chase each other
     let view = null, scroller = null, observer = null, frame = 0, sharpTimer = 0, size = null, scale = 1;
+    let pinch = null, pinchFrame = 0;
 
     function mirror(from, to) {
       if (Math.abs(to.scrollLeft - from.scrollLeft) < 1 && Math.abs(to.scrollTop - from.scrollTop) < 1) return;
@@ -39,7 +40,8 @@
       $('#sf-page-zin').disabled = state.reviewZoom >= ZOOMS[ZOOMS.length - 1];
     }
 
-    function fit(force) {
+    // at: a spot on screen (clientX, clientY over the score) to hold still while the size changes.
+    function fit(force, at) {
       const root = $('.sf-root'), stage = $('#sf-score-stage');
       if (!root || !stage || !view) return;
       const paged = isPaged();
@@ -61,6 +63,7 @@
       const mid = old && old.w !== w
         ? { x: (scroller.scrollLeft + scroller.clientWidth / 2 - PAD) / old.w, y: (scroller.scrollTop + scroller.clientHeight / 2 - PAD) / old.h }
         : null;
+      const page = at && old ? stage.getBoundingClientRect() : null;
       beforeResize();
       size = { w, h };
       const media = $('#sf-orig-canvas');
@@ -77,7 +80,12 @@
         stage.style.setProperty('--sf-lyric-size', `${Math.max(12, 16 * scale).toFixed(1)}px`);
         afterResize();
       }
-      if (mid) {
+      if (page) {
+        const now = stage.getBoundingClientRect();
+        scroller.scrollLeft += now.left + (at.x - page.left) / old.w * w - at.x;
+        scroller.scrollTop += now.top + (at.y - page.top) / old.h * h - at.y;
+        mirror(scroller, view);
+      } else if (mid) {
         scroller.scrollLeft = mid.x * w + PAD - scroller.clientWidth / 2;
         scroller.scrollTop = mid.y * h + PAD - scroller.clientHeight / 2;
         mirror(scroller, view);
@@ -133,9 +141,54 @@
       }
     }
 
-    function setZoom(zoom) {
+    function setZoom(zoom, at) {
       state.reviewZoom = Math.max(1, Math.min(ZOOMS[ZOOMS.length - 1], zoom));
-      fit();
+      fit(false, at);
+    }
+
+    // Pinching over the scan holds the same spot as pinching over the score.
+    function overScore(x, y) {
+      const scan = view.getBoundingClientRect(), score = scroller.getBoundingClientRect();
+      return x >= scan.left && x < scan.right && y >= scan.top && y < scan.bottom
+        ? { x: x - scan.left + score.left, y: y - scan.top + score.top } : { x, y };
+    }
+
+    const canZoom = () => isPaged() && !!size && !!$('#sf-score-stage');
+
+    // Pinches arrive many times a frame, so they are added up and applied once. false: nothing here to zoom.
+    function zoomBy(factor, x, y) {
+      if (!canZoom()) return false;
+      if (!(factor > 0)) return true;
+      pinch = { factor: (pinch?.factor || 1) * factor, at: overScore(x, y) };
+      if (!pinchFrame) pinchFrame = requestAnimationFrame(() => {
+        const p = pinch;
+        pinch = null;
+        pinchFrame = 0;
+        if (!state.destroyed && canZoom()) setZoom(state.reviewZoom * p.factor, p.at);
+      });
+      return true;
+    }
+
+    function zoomToggle(x, y) {
+      if (!canZoom()) return false;
+      setZoom(state.reviewZoom > 1 ? 1 : 2, overScore(x, y));
+      return true;
+    }
+
+    function bindPinch(el) {
+      el.addEventListener('wheel', e => {   // Chrome and Edge send a trackpad pinch as Ctrl + scroll
+        if (!isPaged() || !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      }, { passive: false });
+      let last = 1;                         // Safari and iPad
+      el.addEventListener('gesturestart', e => { if (isPaged()) e.preventDefault(); last = 1; });
+      el.addEventListener('gesturechange', e => {
+        if (!isPaged()) return;
+        e.preventDefault();
+        zoomBy(e.scale / last, e.clientX, e.clientY);
+        last = e.scale;
+      });
     }
 
     function renderControls(box) {
@@ -191,6 +244,9 @@
       observer = null;
       cancelAnimationFrame(frame);
       frame = 0;
+      cancelAnimationFrame(pinchFrame);
+      pinchFrame = 0;
+      pinch = null;
       clearTimeout(sharpTimer);
     }
 
@@ -204,6 +260,8 @@
       scroller.addEventListener('scroll', () => onScroll(scroller, view), { passive: true });
       scroller.addEventListener('pointermove', onHover, { passive: true });
       scroller.addEventListener('pointerleave', () => $('.sf-m-bar.is-hover')?.classList.remove('is-hover'));
+      bindPinch(view);
+      bindPinch(scroller);
       observer = new ResizeObserver(() => {
         if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (!state.destroyed) fit(); });
       });
@@ -212,7 +270,7 @@
       fit();
     }
 
-    return { bind, disconnect, fit, reveal, toTop, renderControls, sizeNewScan, scanPixelWidth, scale: () => (isPaged() ? scale : 1) };
+    return { bind, disconnect, fit, reveal, toTop, zoomBy, zoomToggle, renderControls, sizeNewScan, scanPixelWidth, scale: () => (isPaged() ? scale : 1) };
   }
 
   window.SF_PAGE_FIT = { create };

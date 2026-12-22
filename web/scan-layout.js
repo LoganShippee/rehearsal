@@ -225,7 +225,47 @@
     };
   }
 
+  // ---- Where each beat of a bar sits on screen. points: [{ q: beat time in quarters, x }]
+
+  // Sorted left to right, one x per beat time, always moving right.
+  function sfBeatPoints(columns, startX, endX, barQ) {
+    const byQ = new Map();
+    for (const c of columns) {
+      if (c.q < -0.01 || c.q >= barQ - 0.01) continue;
+      const key = Math.round(c.q * 1000);   // the same beat, whichever part it came from
+      byQ.set(key, { q: c.q, x: Math.min(byQ.get(key)?.x ?? Infinity, c.x) });
+    }
+    if (!byQ.has(0)) byQ.set(0, { q: 0, x: startX });
+    const points = [];
+    for (const { q, x } of [...byQ.values()].sort((a, b) => a.q - b.q)) {
+      if (x < endX && (!points.length || x > points[points.length - 1].x)) points.push({ q, x });
+    }
+    points.push({ q: barQ, x: endX });
+    return points;
+  }
+
+  function sfXAtBeat(points, q) {
+    const i = points.findIndex(p => p.q >= q - 0.001);
+    if (i < 0) return points[points.length - 1].x;
+    if (i === 0 || Math.abs(points[i].q - q) < 0.002) return points[i].x;
+    const a = points[i - 1], b = points[i];
+    return a.x + (b.x - a.x) * (q - a.q) / (b.q - a.q);
+  }
+
+  // The beat nearest to x: one with music on it, or a multiple of step. Triplet beats are left out,
+  // since an ordinary note there would leave rests that can't be written.
+  function sfBeatAtX(points, x, step) {
+    const barQ = points[points.length - 1].q;
+    const choices = points.slice(0, -1).map(p => p.q).filter(q => Math.abs(q * 16 - Math.round(q * 16)) < 0.01);
+    for (let q = 0; q < barQ - 0.01; q += step) choices.push(q);
+    const far = q => Math.abs(sfXAtBeat(points, q) - x);
+    return choices.reduce((best, q) => (far(q) < far(best) - 0.01 ? q : best));
+  }
+
   window.SF_LAYOUT = {
+    beatPoints: sfBeatPoints,
+    xAtBeat: sfXAtBeat,
+    beatAtX: sfBeatAtX,
     formatAutoFixLabels: sfFormatAutoFixLabels,
     formatFlagCountLabel: sfFormatFlagCountLabel,
     clampPopoverPosition: sfClampPopoverPosition,

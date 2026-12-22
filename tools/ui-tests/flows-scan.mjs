@@ -36,6 +36,29 @@ async function assertMatching(page, lines, when) {
   assert.equal(seen.scrolls, false, `${when}: a fitted page should not scroll`);
 }
 
+// With the only errors on page 2, the editor still opens on page 1, and Next flag goes to the first one.
+async function assertOpensAtStart(page, scan) {
+  const short = bar => { scan.xml = scan.xml.replace(new RegExp(`(<measure number="${bar}">(?:(?!</measure>)[\\s\\S])*?)<note>(?:(?!</note>)[\\s\\S])*?</note>`), '$1'); };
+  short(12);
+  short(14);
+  await page.evaluate(xml => {
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'made-up-2' }, () => { });
+  }, scan.xml);
+  await page.locator('#sf-osmd svg [data-sf-note]').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.waitForTimeout(900);
+  const now = () => page.evaluate(() => [document.body.innerText.match(/Page \d+ of/)[0], document.querySelector('.sf-m-bar.is-current')?.dataset.sfBar]);
+  assert.deepEqual(await now(), ['Page 1 of', '0'], 'the editor should open at the start of the music');
+  await page.locator('#sf-flag-next').click();
+  await page.waitForTimeout(900);
+  assert.deepEqual(await now(), ['Page 2 of', '11'], 'Next flag should go to the first flagged measure');
+  await page.locator('#sf-flag-next').click();
+  await page.waitForTimeout(600);
+  assert.deepEqual(await now(), ['Page 2 of', '13'], 'then on to the next one');
+}
+
 export async function runFlow14ScanReview(browser, baseUrl) {
   console.log('Flow 14: Scan & Fix shows matching pages that fit, zoom and scroll together…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -149,6 +172,7 @@ export async function runFlow14ScanReview(browser, baseUrl) {
   await page.locator('#sf-pdf-next').click();
   await assertMatching(page, scan.lines[1], 'page 2');
 
+  await assertOpensAtStart(page, scan);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 14: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 14');

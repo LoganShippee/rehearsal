@@ -2849,6 +2849,18 @@ function sfNextEntryId(partIndex, measureIndex, measure) {
   return prefix + maxN;
 }
 
+function _sfScaleDivisions(measure, scale) {
+  measure.divisions *= scale;
+  for (const e of measure.entries) {
+    if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward') {
+      e.durationDivs = Math.round((e.durationDivs || 0) * scale);
+      if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
+        e.targetDivs = Math.round(e.targetDivs * scale);
+      }
+    }
+  }
+}
+
 function sfEnsureDivisionsForDuration(measure, baseType, dots) {
   const baseQ = SF_TYPE_TO_Q[baseType];
   if (!baseQ) return null;
@@ -2856,17 +2868,7 @@ function sfEnsureDivisionsForDuration(measure, baseType, dots) {
   const den = (SF_TYPE_TO_DEN[baseType] || 1) * (dots ? 2 : 1);
   const rawDivs = newQ * measure.divisions;
   if (Math.abs(rawDivs - Math.round(rawDivs)) > 1e-6) {
-    const nextDivs = sfLcm(measure.divisions, den);
-    const scale = nextDivs / measure.divisions;
-    measure.divisions = nextDivs;
-    for (const e of measure.entries) {
-      if (e.kind === 'note' || e.kind === 'rest' || e.kind === 'backup' || e.kind === 'forward') {
-        e.durationDivs = Math.round((e.durationDivs || 0) * scale);
-        if (e.kind === 'backup' && typeof e.targetDivs === 'number' && isFinite(e.targetDivs)) {
-          e.targetDivs = Math.round(e.targetDivs * scale);
-        }
-      }
-    }
+    _sfScaleDivisions(measure, sfLcm(measure.divisions, den) / measure.divisions);
   }
   return { newQ, durationDivs: Math.round(newQ * measure.divisions) };
 }
@@ -3392,6 +3394,15 @@ function sfGetAdjacentLyricNoteId(model, entryId, dir) {
     }
   }
   return null;
+}
+
+// The next note to type under. null when the part goes quiet and only sings again on another page,
+// so typing never leaps ahead. pageOf: the page a bar is on.
+function sfGetNearbyLyricNoteId(model, entryId, dir, pageOf) {
+  const nextId = sfGetAdjacentLyricNoteId(model, entryId, dir);
+  if (!nextId) return null;
+  const from = sfFindEntry(model, entryId).measureIndex, to = sfFindEntry(model, nextId).measureIndex;
+  return Math.abs(to - from) > 1 && pageOf(to) !== pageOf(from) ? null : nextId;
 }
 
 function sfGetAdjacentMeasureLyricNoteId(model, entryId, dir) {
@@ -4354,6 +4365,28 @@ function sfRebuildGrandStaffEntries(measure, numStaves, head, entriesByStaff, ta
   }
   for (const b of tail) out.push(b);
   measure.entries = out;
+}
+
+// Empties every bar from start to end on the given staves. Ties into and out of them are let go.
+function sfClearBars(model, staves, start, end) {
+  let cleared = 0, firstId = null;
+  for (const { partIndex, staff } of staves) {
+    const part = model.parts[partIndex];
+    const grand = (part?.staves || 1) > 1;
+    for (let mi = start; mi <= end; mi++) {
+      for (const e of part?.measures[mi]?.entries || []) {
+        if (e.kind !== 'note' || !e.ties?.length || (grand && (e.staff || 1) !== staff)) continue;
+        const next = _sfTiedNote(part, mi, e, 1), prev = _sfTiedNote(part, mi, e, -1);
+        if (next) sfRemoveTieType(next, 'stop');
+        if (prev) sfRemoveTieType(prev, 'start');
+      }
+      const res = sfClearPartMeasure(model, partIndex, mi, grand ? staff : null);
+      if (!res.ok || !res.changed) continue;
+      cleared++;
+      firstId ||= res.entry?.id || null;
+    }
+  }
+  return { cleared, firstId };
 }
 
 function sfClearPartMeasure(model, partIndex, measureIndex, staff) {
@@ -5494,6 +5527,28 @@ function sfFitScoreEntry(model, entry, before, adjustRests) {
     (!before.complete || after.complete);
 }
 
+// Cuts a rest or gap at a beat, so a note can start partway through it. The entry keeps the later part.
+// Returns how many entries were added before it, or -1 if it can't be cut there.
+function sfSplitSilenceAt(measure, entry, atQ) {
+  const raw = (atQ - (Number(entry.onsetQ) || 0)) * measure.divisions;
+  if (Math.abs(raw) < 0.01) return 0;
+  // The beat can come from another part that counts in smaller steps than this bar does.
+  const scale = [1, 2, 3, 4, 6, 8, 12].find(n => Math.abs(raw * n - Math.round(raw * n)) < 0.02);
+  const first = Math.round(raw * scale);
+  if (!scale || first <= 0 || first >= entry.durationDivs * scale || entry.timeModification) return -1;
+  if (scale > 1) _sfScaleDivisions(measure, scale);
+  const { partIndex, measureIndex, staff, voice } = entry;
+  const before = entry.kind === 'forward'
+    ? [sfMakeEntry({ kind: 'forward', partIndex, measureIndex, staff, voice, durationDivs: first, isGap: entry.isGap })]
+    : sfDecomposeRestDivs(first, measure.divisions).map(r => sfMakeEntry({ ...r, kind: 'rest', partIndex, measureIndex, staff, voice }));
+  measure.entries.splice(measure.entries.indexOf(entry), 0, ...before);
+  entry.durationDivs -= first;
+  entry.durationQ = entry.durationDivs / measure.divisions;
+  entry.measureRest = false;
+  return before.length;
+}
+
+// atQ: the beat (in quarters from the start of the bar) to start at, inside the target rest or gap.
 function sfPlaceNoteAt(model, opts) {
   const o = opts || {};
   const pi = o.partIndex != null ? o.partIndex : 0;
@@ -5504,12 +5559,17 @@ function sfPlaceNoteAt(model, opts) {
 
   const baseType = o.type || 'quarter';
   const dots = o.dots ? 1 : 0;
-  const durInfo = sfEnsureDivisionsForDuration(measure, baseType, dots);
-  if (!durInfo) return { ok: false, changed: false, entry: null };
+  if (!SF_TYPE_TO_Q[baseType]) return { ok: false, changed: false, entry: null };
 
   const targetFound = o.targetEntryId ? sfFindEntry(model, o.targetEntryId) : null;
   let targetEntry = (targetFound && targetFound.measure === measure) ? targetFound.entry : null;
   let targetIdx = (targetFound && targetFound.measure === measure) ? targetFound.entryIndex : -1;
+  if (o.atQ != null && (targetEntry?.kind === 'rest' || targetEntry?.kind === 'forward')) {
+    const added = sfSplitSilenceAt(measure, targetEntry, o.atQ);
+    if (added < 0) return { ok: false, changed: false, entry: null };
+    targetIdx += added;
+  }
+  const durInfo = sfEnsureDivisionsForDuration(measure, baseType, dots);
 
   const staff = o.staff || (targetEntry && targetEntry.staff) || 1;
   let voice = o.voice || (targetEntry && targetEntry.voice) || null;
@@ -5705,7 +5765,7 @@ function sfPlaceNoteAt(model, opts) {
   }
   let needsBackup = false;
   if (insertAt < 0) {
-    const barIdx = measure.entries.findIndex(e => e.tag === 'barline');
+    const barIdx = measure.entries.findIndex(e => e.tag === 'barline' && !_sfClassifyBarline(e.rawXml).isLeft);
     insertAt = barIdx >= 0 ? barIdx : measure.entries.length;
     needsBackup = measure.entries.slice(0, insertAt).some(e =>
       ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace) || (e.kind === 'forward' && (e.durationDivs || 0) > 0)
@@ -6062,7 +6122,81 @@ function sfNormalizeStaffVoices(model, partIndex, measureIndex, staff) {
   return { ok: true, changed: false };
 }
 
-function sfMoveEntryToVoice(model, entryId, targetVoice) {
+// The other end of a note's tie, by pitch and exact time, whatever voices sound around it.
+function _sfTiedNote(part, measureIndex, note, dir) {
+  const [mine, theirs] = dir > 0 ? ['start', 'stop'] : ['stop', 'start'];
+  if (!note.ties?.includes(mine)) return null;
+  const start = e => Number(e.onsetQ) || 0, end = e => start(e) + (Number(e.durationQ) || 0);
+  const tied = mi => (part.measures[mi]?.entries || []).filter(e => e !== note && e.kind === 'note' && !e.isGrace &&
+    (e.staff || 1) === (note.staff || 1) && e.ties?.includes(theirs) && sfSameWrittenPitch(e, note));
+  const ownVoiceFirst = list => list.find(e => String(e.voice || '1') === String(note.voice || '1')) || list[0] || null;
+  const here = tied(measureIndex).filter(e => Math.abs(dir > 0 ? start(e) - end(note) : end(e) - start(note)) < 0.01);
+  if (here.length) return ownVoiceFirst(here);
+  if (dir < 0 && start(note) > 0.01) return null;
+  const beside = tied(measureIndex + dir);
+  if (dir > 0) return ownVoiceFirst(beside.filter(e => start(e) < 0.01));
+  const lastEnd = Math.max(...beside.map(end));
+  return ownVoiceFirst(beside.filter(e => end(e) > lastEnd - 0.01));
+}
+
+// Puts notes over a rest or gap their voice already has at that beat, keeping what is left of it on
+// both sides. false: that voice has no silence there long enough, or already has a note in the way.
+function _sfPlaceInSilence(measure, notes, onsetDivs, durDivs) {
+  const { staff, voice, partIndex, measureIndex } = notes[0];
+  const from = e => Math.round((Number(e.onsetQ) || 0) * measure.divisions);
+  const busy = measure.entries.some(e => e.kind === 'note' && !e.isGrace && String(e.voice) === String(voice) &&
+    (e.staff || 1) === (staff || 1) && from(e) < onsetDivs + durDivs && from(e) + e.durationDivs > onsetDivs);
+  const isSilence = e => (e.kind === 'rest' || e.kind === 'forward') && !e.isGrace && !e.timeModification &&
+    e.voice && String(e.voice) === String(voice) && (e.staff || 1) === (staff || 1);
+  const first = busy || !durDivs ? -1 : measure.entries.findIndex(e => isSilence(e) && from(e) <= onsetDivs && from(e) + e.durationDivs > onsetDivs);
+  if (first < 0) return false;
+  let silence = measure.entries[first], last = first;
+  while (from(measure.entries[last]) + measure.entries[last].durationDivs < onsetDivs + durDivs) {
+    if (!measure.entries[last + 1] || !isSilence(measure.entries[last + 1])) return false;
+    last++;
+  }
+  if (last > first) {   // several rests in a row: treat the ones under the note as one
+    const run = measure.entries.slice(first, last + 1), gap = run.find(e => e.kind === 'forward');
+    const total = run.reduce((sum, e) => sum + e.durationDivs, 0);
+    silence = sfMakeEntry({ kind: gap ? 'forward' : 'rest', partIndex, measureIndex, staff, voice, durationDivs: total,
+      durationQ: total / measure.divisions, onsetQ: silence.onsetQ, isGap: gap?.isGap });
+    measure.entries.splice(first, run.length, silence);
+  }
+  if (silence.kind === 'rest' && notes[0].timeModification) {
+    // What is left beside a triplet note is no ordinary rest, so leave a gap to fill.
+    const gap = sfMakeEntry({ kind: 'forward', partIndex, measureIndex, staff, voice,
+      durationDivs: silence.durationDivs, durationQ: silence.durationQ, onsetQ: silence.onsetQ, isGap: true });
+    measure.entries[measure.entries.indexOf(silence)] = gap;
+    silence = gap;
+  }
+  if (sfSplitSilenceAt(measure, silence, onsetDivs / measure.divisions) < 0) return false;
+  const left = silence.durationDivs - durDivs;
+  const after = !left ? [] : silence.kind === 'forward'
+    ? [sfMakeEntry({ kind: 'forward', partIndex, measureIndex, staff, voice, durationDivs: left, isGap: silence.isGap })]
+    : sfDecomposeRestDivs(left, measure.divisions).map(r => sfMakeEntry({ ...r, kind: 'rest', partIndex, measureIndex, staff, voice }));
+  measure.entries.splice(measure.entries.indexOf(silence), 1, ...notes, ...after);
+  return true;
+}
+
+// Gets a note ready to leave its chord. Words, beams, slurs, staccatos and so on belong to the chord.
+function _sfLeaveChord(entry, chord) {
+  const stays = entry.isChord ? chord[0] : chord[1];
+  if (!entry.isChord) _sfTransferChordHeadProps(entry, stays, chord);
+  else if (entry.lyrics?.length && !stays.lyrics?.length) stays.lyrics = entry.lyrics.map(l => ({ ...l }));
+  const notations = /<notations\b[^>]*>([\s\S]*?)<\/notations>/g;
+  const marks = [...String(entry.extraXml || '').matchAll(notations)].map(m => m[1]).join('')
+    .replace(/<(tied|tuplet)\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g, '').trim();
+  const xml = String(stays.extraXml || '');
+  if (marks && !xml.includes(marks)) {
+    stays.extraXml = /<\/notations>/.test(xml) ? xml.replace('</notations>', () => `${marks}</notations>`) : `${xml}<notations>${marks}</notations>`;
+  }
+  entry.isChord = false;
+  entry.lyrics = [];
+  entry.extraXml = sfStripRestIncompatibleXml(String(entry.extraXml || '').replace(notations, ''));
+}
+
+// onlyNote: take just this note out of its chord; the rest of the chord stays where it is.
+function sfMoveEntryToVoice(model, entryId, targetVoice, onlyNote) {
   const found = sfFindEntry(model, entryId);
   if (!found || (found.entry.kind !== 'note' && found.entry.kind !== 'rest')) {
     return { ok: false, changed: false, entry: null };
@@ -6074,14 +6208,34 @@ function sfMoveEntryToVoice(model, entryId, targetVoice) {
   if (oldVoice === nextVoice) return { ok: true, changed: false, entry };
 
   const div = measure.divisions || 1;
-  const group = entry.kind === 'note' ? sfCollectChordGroup(measure, entryIndex) : [entry];
+  const chord = entry.kind === 'note' ? sfCollectChordGroup(measure, entryIndex) : [entry];
+  const split = !!onlyNote && chord.length > 1;
+  const group = split ? [entry] : chord;
   const startIdx = measure.entries.indexOf(group[0]);
   const durDivs = group[0].durationDivs || 0;
   const onsetDivs = Math.round((Number(group[0].onsetQ) || 0) * div);
 
   // Replace the moved group in its old voice with a forward gap (or rests) of equal duration so later notes keep their beat.
+  const joins = entry.kind === 'note' && !entry.isGrace && measure.entries.find(e => e.kind === 'note' && !e.isGrace && !e.isChord &&
+    String(e.voice || '1') === nextVoice && (e.staff || 1) === st && Math.abs((Number(e.onsetQ) || 0) - (Number(entry.onsetQ) || 0)) < 0.01);
+  const joinGroup = joins ? sfCollectChordGroup(measure, measure.entries.indexOf(joins)) : [];
+  const endQ = e => (Number(e.onsetQ) || 0) + (Number(e.durationQ) || 0);
+  const inTheWay = entry.kind === 'note' && !entry.isGrace && !joins && measure.entries.some(e => e.kind === 'note' && !e.isGrace &&
+    String(e.voice || '1') === nextVoice && (e.staff || 1) === st && (Number(e.onsetQ) || 0) < endQ(group[0]) - 0.01 && endQ(e) > (Number(group[0].onsetQ) || 0) + 0.01);
+  if (inTheWay) return { ok: false, changed: false, entry, reason: 'overlap' };
+  if (joinGroup.some(g => group.some(n => sfSameWrittenPitch(g, n)))) return { ok: false, changed: false, entry, reason: 'same-note' };
+
+  // A tie can't reach across voices.
+  for (const g of group) {
+    const nextPartner = _sfTiedNote(found.part, measureIndex, g, 1), prevPartner = _sfTiedNote(found.part, measureIndex, g, -1);
+    if (nextPartner) { sfRemoveTieType(g, 'start'); sfRemoveTieType(nextPartner, 'stop'); }
+    if (prevPartner) { sfRemoveTieType(g, 'stop'); sfRemoveTieType(prevPartner, 'start'); }
+  }
+  if (split) _sfLeaveChord(entry, chord);
   const clones = group.map(g => Object.assign({}, g, { voice: nextVoice }));
-  if (durDivs > 0) {
+  if (split) {
+    measure.entries.splice(startIdx, 1);
+  } else if (durDivs > 0) {
     const gap = sfMakeEntry({
       kind: 'forward', partIndex, measureIndex, staff: st, voice: oldVoice,
       durationDivs: durDivs, durationQ: durDivs / div
@@ -6091,8 +6245,26 @@ function sfMoveEntryToVoice(model, entryId, targetVoice) {
     measure.entries.splice(startIdx, group.length);
   }
 
+  if (joins) {
+    // That voice already has a note on this beat: stack them, at the length it has.
+    const { durationDivs, durationQ, type, dots, timeModification } = joins;
+    const verse = l => String(l.number || '1'), taken = new Set(joinGroup.flatMap(g => (g.lyrics || []).map(verse)));
+    const words = clones.flatMap(c => c.lyrics || []).filter(l => !taken.has(verse(l)));
+    if (words.length) joins.lyrics = [...(joins.lyrics || []), ...words.map(l => ({ ...l }))];
+    for (const c of clones) {
+      Object.assign(c, { isChord: true, lyrics: [], durationDivs, durationQ, type, dots, timeModification: timeModification ? { ...timeModification } : null });
+      c.extraXml = sfStripRestIncompatibleXml(c.extraXml).replace(/<tuplet\b[^>]*\/>|<tuplet\b[^>]*>[\s\S]*?<\/tuplet>/g, '');
+    }
+    measure.entries.splice(measure.entries.indexOf(joinGroup[joinGroup.length - 1]) + 1, 0, ...clones);
+  }
+  if (joins || _sfPlaceInSilence(measure, clones, onsetDivs, durDivs)) {
+    sfReindexModelParts(model);
+    sfRecalcMeasureOnsets(measure);
+    return { ok: true, changed: true, entry: clones[0] };
+  }
+
   // Insert a backup to the target onset (or append a new stream for targetVoice) and place the moved group at the exact beat.
-  const barIdx = measure.entries.findIndex(e => e.tag === 'barline');
+  const barIdx = measure.entries.findIndex(e => e.tag === 'barline' && !_sfClassifyBarline(e.rawXml).isLeft);
   const insertAt = barIdx >= 0 ? barIdx : measure.entries.length;
   const inserted = [];
   inserted.push(sfMakeEntry({
@@ -8536,8 +8708,13 @@ function sfAutoFixTuplets(model) {
       // Group anchors (non-chord notes/rests) per (staff, voice), keeping
       // each anchor's chord notes attached.
       const voiceGroups = {};
+      const gapQ = {};
       for (const e of m.entries || []) {
         if (e.isGrace) continue;
+        if (e.kind === 'forward' && e.durationDivs > 0) {
+          const key = `${e.staff || 1}:${e.voice || '1'}`;
+          gapQ[key] = (gapQ[key] || 0) + e.durationDivs / (m.divisions || 1);
+        }
         if (e.kind !== 'note' && e.kind !== 'rest') continue;
         const st = e.staff || 1;
         const v = e.voice || '1';
@@ -8560,6 +8737,7 @@ function sfAutoFixTuplets(model) {
             (anchors[0].anchor.kind === 'rest' && anchors[0].anchor.type === 'whole'))) continue;
         const sumQ = anchors.reduce((acc, x) => acc + (x.anchor.durationQ || 0), 0);
         if (Math.abs(sumQ - expectedQ) < 0.001) continue;
+        if (gapQ[gk] && Math.abs(sumQ + gapQ[gk] - expectedQ) < 0.001) continue;   // short because of a gap, not a misread tuplet
 
         // Segments: consecutive anchors sharing one time-modification and
         // one written value (type+dots). Each segment may be relabelled as

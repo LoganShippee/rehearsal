@@ -1553,6 +1553,24 @@ class OMRServiceTestSuite(unittest.TestCase):
             [("begin", "Hal"), ("middle", "le"), ("middle", "lu"), ("end", "jah")],
         )
 
+    def test_08h_copyright_just_under_a_piano_staff_is_not_lyrics(self) -> None:
+        from homr_vision import lyric_lines
+
+        def line(y, text):
+            return {"text": text, "tokens": [{"text": w, "box": [100 + 60 * i, y, 40, 12]} for i, w in enumerate(text.split())]}
+
+        # A piano's two staves are one tall staff (y is its middle), so the notice is close to it for its height.
+        staffs = [{"x": 500, "y": 600, "height": 24}, {"x": 500, "y": 840, "height": 74}]
+        lines = [
+            line(640, "Oh hush thee my dove"), line(895, "Copyright by Boosey Hawkes Inc"),
+            line(912, "Copyright for all countries All rights reserved"),
+            line(930, "IMPORTANT NOTICE The unauthorized copying of the whole or any part"),
+        ]
+        self.assertEqual([kept["text"] for kept in lyric_lines(lines, staffs)], ["Oh hush thee my dove"])
+        # A lone © among the words under the last staff is a misread letter, not a footer.
+        words = [line(240, "al © met"), line(262, "sec ond verse")]
+        self.assertEqual(lyric_lines(words, [{"x": 500, "y": 200, "height": 40}]), words)
+
     def test_08f_ignore_next_staff_noise_and_stray_copyright_glyph(self) -> None:
         from homr_vision import rematch_lyrics
 

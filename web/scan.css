@@ -3930,6 +3930,11 @@
   cursor: pointer;
   z-index: 3;
 }
+.sf-gap-marker.is-tag {
+  border-width: 1px;
+  border-radius: 4px;
+  font-size: 9px;
+}
 .sf-gap-marker span {
   overflow: hidden;
   text-overflow: ellipsis;

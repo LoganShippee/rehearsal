@@ -5684,6 +5684,117 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('sfMoveEntryToVoice moves note to target voice and preserves beat position (onsetQ === 2)',
     moveRes.ok && moveRes.changed && moveRes.entry.voice === '2' && approx(moveRes.entry.onsetQ, 2));
 
+  // Take one note out of a chord into Voice 2, then give it its own length.
+  const tone = (step, octave, chord) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>`;
+  const chordModel = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${tone('A', 4) + tone('A', 4) + tone('B', 3) + tone('E', 4, true) + tone('G', 4, true) + tone('E', 4) + tone('B', 3) + tone('F', 4, true) + tone('E', 4)}</measure></part></score-partwise>`);
+  const chordBar = () => chordModel.parts[0].measures[0].entries;
+  const voiceText = v => chordBar().filter(e => e.kind === 'note' && String(e.voice) === v)
+    .map(e => `${e.isChord ? '+' : ''}${e.step}@${e.onsetQ}:${e.type}`).join(' ');
+  for (const onset of [1, 2]) {
+    const low = chordBar().find(e => e.kind === 'note' && e.step === 'B' && String(e.voice) === '1' && approx(e.onsetQ, onset));
+    const moved = sfMoveEntryToVoice(chordModel, low.id, '2', true);
+    sfEditDuration(chordModel, moved.entry.id, 'quarter', false);
+  }
+  check('sfMoveEntryToVoice(onlyNote) leaves the rest of the chord in place',
+    voiceText('1') === 'A@0:eighth A@0.5:eighth E@1:eighth +G@1:eighth E@1.5:eighth F@2:eighth E@2.5:eighth', voiceText('1'));
+  check('a note taken out of a chord can have its own length', voiceText('2') === 'B@1:quarter B@2:quarter', voiceText('2'));
+
+  // Voice 2 already has a half rest there: the note takes its place and the rest around it stays.
+  const restModel = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${tone('A', 4) + tone('A', 4) + tone('B', 3) + tone('E', 4, true) + tone('E', 4) + tone('E', 4) + tone('E', 4)}<backup><duration>6</duration></backup><note><rest/><duration>4</duration><voice>2</voice><type>half</type></note><note><rest/><duration>2</duration><voice>2</voice><type>quarter</type></note></measure></part></score-partwise>`);
+  const restBar = () => restModel.parts[0].measures[0].entries;
+  sfMoveEntryToVoice(restModel, restBar().find(e => e.step === 'B').id, '2', true);
+  const secondVoice = restBar().filter(e => String(e.voice) === '2').map(e => `${e.kind === 'rest' ? 'r' : e.step}@${e.onsetQ}:${e.durationQ}`).join(' ');
+  check('a note moved onto a rest takes its place', secondVoice === 'r@0:1 B@1:0.5 r@1.5:0.5 r@2:1', secondVoice);
+
+  // What stays with the chord, and what the note does when Voice 2 has something there already.
+  const barOf = (inner, divisions = 2) => sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>${divisions}</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>${inner}</measure></part></score-partwise>`);
+  const quarter = (step, octave, opts = {}) => `<note>${opts.chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>2</duration>${opts.tie ? `<tie type="${opts.tie}"/>` : ''}<voice>1</voice><type>quarter</type><notations>${opts.tie ? `<tied type="${opts.tie}"/>` : ''}${opts.marks || ''}</notations>${opts.word ? `<lyric number="1"><syllabic>single</syllabic><text>${opts.word}</text></lyric>` : ''}</note>`;
+  const notesOf = m => m.parts[0].measures[0].entries.filter(e => e.kind === 'note');
+  const pull = (m, step, n = 0) => sfMoveEntryToVoice(m, notesOf(m).filter(e => e.step === step)[n].id, '2', true);
+
+  const tied = barOf(quarter('B', 3, { tie: 'start' }) + quarter('E', 4, { chord: true, tie: 'start' }) + quarter('B', 3, { tie: 'stop' }) + quarter('E', 4, { chord: true, tie: 'stop' }));
+  pull(tied, 'B');
+  check('a note taken out of a chord leaves no half tie behind', notesOf(tied).map(e => e.step + (e.ties || []).join('')).sort().join(' ') === 'B B Estart Estop',
+    notesOf(tied).map(e => e.step + (e.ties || []).join('')).join(' '));
+
+  const marked = barOf(quarter('B', 3, { marks: '<slur type="start" number="1"/><articulations><staccato/></articulations>' }) + quarter('E', 4, { chord: true, word: 'la' }) + quarter('G', 4, { chord: true, word: 'oh' }) + quarter('A', 4, { marks: '<slur type="stop" number="1"/>' }));
+  pull(marked, 'B');
+  const kept = notesOf(marked).find(e => e.step === 'E'), left = notesOf(marked).find(e => e.step === 'B');
+  check('slurs, staccatos and words stay with the chord', /<slur/.test(kept.extraXml) && /<staccato/.test(kept.extraXml) && !/<slur|<staccato/.test(left.extraXml) && kept.lyrics.length === 1 && !kept.isChord);
+  const upperWord = barOf(quarter('B', 3) + quarter('E', 4, { chord: true, word: 'la' }) + quarter('A', 4));
+  pull(upperWord, 'E');
+  check('a word on an upper chord note stays with the chord', notesOf(upperWord).find(e => e.step === 'B').lyrics.length === 1);
+
+  const stacked = barOf(quarter('B', 3) + quarter('D', 4, { chord: true }) + quarter('G', 4, { chord: true }) + quarter('A', 4));
+  sfEditDuration(stacked, pull(stacked, 'B').entry.id, 'eighth', false);
+  const joined = pull(stacked, 'D').entry;
+  const stackedLow = notesOf(stacked).filter(e => String(e.voice) === '2');
+  check('a second note from the same chord joins the first', joined.isChord && stackedLow.length === 2 && stackedLow.every(e => e.type === 'eighth' && approx(e.onsetQ, 0)));
+
+  const both = barOf(quarter('B', 3) + quarter('E', 4, { chord: true, word: 'la' }) + quarter('A', 4));
+  pull(both, 'B');
+  sfMoveEntryToVoice(both, notesOf(both).find(e => e.step === 'E').id, '2');
+  const pair = notesOf(both).filter(e => String(e.voice) === '2');
+  check('moving a whole note stacks onto the note already on that beat', pair.length === 2 && pair[1].isChord && pair[0].lyrics.length === 1 && pair.every(e => approx(e.onsetQ, 0)));
+  sfEditDuration(both, pair[0].id, 'half', false);
+  const blocked = sfMoveEntryToVoice(both, notesOf(both).find(e => e.step === 'A').id, '2');
+  check('a note can\'t move under a longer one', !blocked.ok && blocked.reason === 'overlap' && notesOf(both).find(e => e.step === 'A').voice === '1');
+
+  // A start repeat at the front of the bar, rests written one by one, and ties under another voice.
+  const barline = '<barline location="left"><repeat direction="forward"/></barline>';
+  const repeated = barOf(barline + quarter('C', 4) + quarter('E', 4, { chord: true }) + quarter('D', 4));
+  pull(repeated, 'C');
+  const at = m => notesOf(m).map(e => `${e.step}${e.voice}@${e.onsetQ}`).sort().join(' ');
+  check('a bar that opens with a repeat keeps its beats', at(repeated) === 'C2@0 D1@1 E1@0', at(repeated));
+
+  const halfNote = (step, chord) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>`;
+  const lowerRest = '<note><rest/><duration>2</duration><voice>2</voice><type>quarter</type></note>';
+  const rested = barOf(halfNote('C') + halfNote('E', true) + '<backup><duration>4</duration></backup>' + lowerRest + lowerRest);
+  pull(rested, 'C');
+  const second = rested.parts[0].measures[0].entries.filter(e => String(e.voice) === '2');
+  check('a note moved onto several rests replaces them', second.length === 1 && second[0].kind === 'note');
+
+  const tieBar = (n, body) => `<measure number="${n}">${n === 1 ? '<attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>' : ''}${body}</measure>`;
+  const under = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${
+    tieBar(1, quarter('A', 4) + quarter('C', 4, { tie: 'start' }) + quarter('E', 4, { chord: true }) + '<backup><duration>4</duration></backup>' + quarter('G', 3).replace('<voice>1', '<voice>2'))}${
+    tieBar(2, quarter('C', 4, { tie: 'stop' }) + quarter('A', 4))}</part></score-partwise>`);
+  pull(under, 'C');
+  check('moving a tied note clears both ends even with another voice below', under.parts[0].measures.every(m => m.entries.every(e => !(e.ties || []).length)));
+
+  // Emptying several bars on one staff leaves the others, and lets go of ties across the edge.
+  const bars = id => `<part id="${id}">${tieBar(1, quarter('A', 4) + quarter('C', 4, { tie: 'start' }))}${tieBar(2, quarter('C', 4, { tie: 'stop', word: 'la' }) + quarter('A', 4))}${tieBar(3, quarter('D', 4) + quarter('E', 4))}${tieBar(4, quarter('F', 4) + quarter('G', 4))}</part>`;
+  const many = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>A</part-name></score-part><score-part id="P2"><part-name>B</part-name></score-part></part-list>${bars('P1')}${bars('P2')}</score-partwise>`);
+  const emptied = sfClearBars(many, [{ partIndex: 0, staff: 1 }], 1, 2);
+  const counts = many.parts.map(p => p.measures.map(m => m.entries.filter(e => e.kind === 'note').length).join(''));
+  check('sfClearBars empties only the chosen bars and staff', emptied.cleared === 2 && counts.join(' ') === '2002 2222', counts.join(' '));
+  check('sfClearBars leaves no half tie before the emptied bars', many.parts[0].measures[0].entries.every(e => !(e.ties || []).length) && many.parts[1].measures[0].entries.some(e => (e.ties || []).length));
+
+  const late = barOf(tone('B', 3) + tone('E', 4, true) + tone('B', 3) + tone('E', 4, true) + tone('B', 3) + tone('E', 4, true) + tone('E', 4));
+  pull(late, 'B', 2);
+  pull(late, 'B');
+  pull(late, 'B');
+  const lateNotes = notesOf(late).filter(e => e.step === 'B').map(e => `${e.voice}@${e.onsetQ}`).sort().join(' ');
+  check('moving notes out of order keeps every beat', lateNotes === '2@0 2@0.5 2@1', lateNotes);
+
+  // The beat can be one this bar's own counting can't express yet.
+  for (const [at, want] of [[0.5, 0.5], [0.333, 1 / 3], [1.5, 1.5]]) {
+    const coarse = barOf('<note><rest/><duration>2</duration><voice>1</voice><type>half</type></note>', 1);
+    const put = sfPlaceNoteAt(coarse, { targetEntryId: coarse.parts[0].measures[0].entries.find(e => e.kind === 'rest').id, atQ: at, type: '16th', step: 'C', octave: 5, editMode: 'repair' });
+    check(`a note lands on beat ${at} of a rest counted in quarters`, put.ok && approx(put.entry.onsetQ, want), String(put.entry?.onsetQ));
+  }
+
+  // Typing words never leaps to a page where the part comes back in.
+  const sung = '<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>';
+  const silent = '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>';
+  const sparse = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Voice 2</part-name></score-part></part-list><part id="P1">${[sung, sung, silent, sung, silent, sung].map((n, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'}${n}</measure>`).join('')}</part></score-partwise>`);
+  const pages = [1, 2, 2, 2, 3, 3];
+  const barAfter = (from, dir) => {
+    const id = sfGetNearbyLyricNoteId(sparse, sparse.parts[0].measures[from].entries.find(e => e.kind === 'note').id, dir, mi => pages[mi]);
+    return id ? sfFindEntry(sparse, id).measureIndex : null;
+  };
+  check('typing words goes on to the next bar, or over rests on the same page', barAfter(0, 1) === 1 && barAfter(1, 1) === 3 && barAfter(3, -1) === 1);
+  check('typing words stops where the part goes quiet until another page', barAfter(3, 1) === null && barAfter(5, -1) === null);
+
   // Fill gap with rest, Remove gap, and Place note in gap (entry vs repair)
   const fillModel = sfCloneModel(gapModel);
   const fillRes = sfFillGapWithRests(fillModel, gaps[0].id);
@@ -5703,6 +5814,23 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     step: 'F', octave: 4, alter: 0, type: 'eighth', dots: 0
   });
   const remGapsAfterHalf = sfGetMeasureGaps(placeGapModel, 0);
+  // Lower voice: half rest, then a one-beat gap. A quarter on beat 2 must leave beat 1 resting.
+  const twoVoices = sfParseMusicXml(`<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${'<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>'.repeat(6)}<backup><duration>6</duration></backup><note><rest/><duration>4</duration><voice>2</voice><type>half</type></note><forward><duration>2</duration><voice>2</voice><staff>1</staff></forward></measure></part></score-partwise>`);
+  const lower = model => model.parts[0].measures[0].entries.filter(e => String(e.voice) === '2' && e.kind !== 'backup')
+    .map(e => `${e.kind}@${e.onsetQ}+${e.durationDivs / model.parts[0].measures[0].divisions}`).join(' ');
+  for (const editMode of ['entry', 'repair']) {
+    const at = { partIndex: 0, measureIndex: 0, staff: 1, voice: '2', editMode, step: 'D', octave: 4, alter: 0, type: 'quarter' };
+    const inRest = sfCloneModel(twoVoices);
+    const restId = inRest.parts[0].measures[0].entries.find(e => e.kind === 'rest').id;
+    const r1 = sfPlaceNoteAt(inRest, { ...at, targetEntryId: restId, atQ: 1 });
+    check(`sfPlaceNoteAt starts a note on beat 2 of a half rest (${editMode})`,
+      r1.ok && lower(inRest) === 'rest@0+1 note@1+1 forward@2+1', lower(inRest));
+    const inGap = sfCloneModel(twoVoices);
+    const gapId = sfGetMeasureGaps(inGap, 0)[0].id;
+    const r2 = sfPlaceNoteAt(inGap, { ...at, type: 'eighth', targetEntryId: gapId, atQ: 2.5 });
+    check(`sfPlaceNoteAt starts a note partway through a gap (${editMode})`,
+      r2.ok && lower(inGap) === 'rest@0+2 forward@2+0.5 note@2.5+0.5', lower(inGap));
+  }
   check('sfPlaceNoteAt inside a Freeform Repair gap keeps the leftover time as a smaller gap',
     placeGapRes.ok && placeGapRes.entry.step === 'F' &&
     remGapsAfterHalf.length === 1 && approx(remGapsAfterHalf[0].durationBeats, 0.5));

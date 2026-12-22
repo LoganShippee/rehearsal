@@ -18,6 +18,39 @@ const lateWords = xml => {
   return before + line + rest;
 };
 
+// The alto sings in bar 1 and not again until page 2: accepting a suggestion must not go there.
+async function assertTabStaysPut(page, scan) {
+  const rest = '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>';
+  const [soprano, alto] = scan.xml.split('<part id="P2">');
+  const quiet = `${soprano}<part id="P2">${alto.replace(/(<measure number="(\d+)">)([\s\S]*?)(<\/measure>)/g,
+    (all, open, number, body, close) => (+number > 1 && +number < 12 ? open + (body.match(/<print[^>]*>/) || [''])[0] + rest + close : all))}`;
+  // The matched copy has a word on the alto's last note in bar 1.
+  const [before, after] = quiet.split('<part id="P2">');
+  let n = 0;
+  const matched = `${before}<part id="P2">${after.replace(/<\/note>/g, end => (++n === 4 ? `<lyric number="1"><syllabic>single</syllabic><text>dove</text></lyric>${end}` : end))}`;
+  await page.evaluate(({ quiet, matched }) => {
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: quiet });
+    SCAN_CLIENT.matchLyrics = async () => ({ ok: true, musicxml: matched });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'made-up-2' }, () => { });
+  }, { quiet, matched });
+  await page.locator('#sf-osmd [data-sf-note="p1_m0_e4"], #sf-osmd [data-sf-note^="p1_m0_"]').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.waitForTimeout(900);
+  const last = await page.evaluate(() => {
+    const r = [...document.querySelectorAll('#sf-osmd [data-sf-note^="p1_m0_"]')].at(-1).querySelector('.vf-notehead').getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  await page.mouse.click(...last);
+  await page.keyboard.press('Meta+l');
+  await page.waitForTimeout(900);
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(900);
+  const seen = await page.evaluate(() => [document.body.innerText.match(/Page \d+ of/)[0], document.querySelector('.sf-m-bar.is-current')?.dataset.sfBar,
+    [...document.querySelectorAll('#sf-osmd [data-sf-lyric]')].some(e => e.textContent.trim() === 'dove')]);
+  assert.deepEqual(seen, ['Page 1 of', '0', true], 'Tab should fill the word in and stay in that bar');
+}
+
 export async function runFlow15ScanLyricShift(browser, baseUrl) {
   console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -79,6 +112,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
   await page.locator('#sf-undo').click();
   await lineBecomes(['we', ...PRINTED], 'one Undo takes the whole shift back');
 
+  await assertTabStaysPut(page, scan);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 15');

@@ -1782,24 +1782,6 @@
           for (const fl of applied.flaggedItems) {
             state.saveGate.flagForReview(fl.measureIndex, fl.reason);
           }
-          if (state.saveGate.getMeasureState(state.activeMeasure)?.status === 'confirmed') {
-            const nextUnres = state.saveGate.getUnresolvedMeasures()?.[0];
-            if (Number.isInteger(nextUnres)) {
-              state.activeMeasure = nextUnres;
-              state.spotlightMeasure = nextUnres;
-              state.copyRange = {
-                partIndex: 0,
-                staff: 1,
-                anchor: nextUnres,
-                anchorPartIndex: 0,
-                anchorStaff: 1,
-                start: nextUnres,
-                end: nextUnres
-              };
-              state.pdfPage = state.pdfMeasureBoxes[nextUnres]?.page || state.pdfPage;
-              state.saveGate.visitMeasure(nextUnres);
-            }
-          }
         }
 
         // Preserve mid-scan fixes on the Undo stack so Cmd+Z reverts cleanly back to the raw scan
@@ -3994,18 +3976,16 @@
       state.cacheBanner = cacheBanner || '';
       state.scanWarning = scanWarning || '';
       analyzeAndSyncGate(undefined);
-      const firstUnresolved = state.saveGate?.getUnresolvedMeasures()?.[0];
-      const startMeasure = Number.isInteger(firstUnresolved) ? firstUnresolved : 0;
-      state.activeMeasure = startMeasure;
-      state.copyRange = { partIndex: 0, staff: 1, anchor: startMeasure, anchorPartIndex: 0, anchorStaff: 1, start: startMeasure, end: startMeasure };
-      if (state.saveGate) state.saveGate.visitMeasure(startMeasure);
+      // Opens at the start of the music; the teacher goes to the first flag when ready.
+      state.flagsStarted = false;
+      if (state.saveGate) state.saveGate.visitMeasure(0);
       saveCurrentHistoryUiSnapshot();
       if (typeof spPianoReady === 'function' && state.playbackScore?.events?.length) {
         spPianoReady(state.playbackScore.events.map(e => e.midi)).catch(() => {});
       }
       renderReviewShell();
-      state.spotlightMeasure = startMeasure;
-      state.pdfPage = state.pdfMeasureBoxes[startMeasure]?.page || state.pdfPage;
+      state.spotlightMeasure = 0;
+      state.pdfPage = state.pdfMeasureBoxes[0]?.page || 1;
       renderOriginalPane();
       renderOsmdScore(false);
       if (autoToastMsg) showToast(autoToastMsg, 3500);
@@ -4145,6 +4125,8 @@
         host.querySelector('#sf-score-scroll').addEventListener(type, () => { state.pendingScrollMeasure = null; }, { passive: true });
       }
       pageFit.bind();
+      host.__zoomBy = pageFit.zoomBy;           // the Mac app's trackpad pinch (app.js → __pinch)
+      host.__zoomToggle = pageFit.zoomToggle;
       updateTopBarState();
       renderEditBar();
       renderFlagStrip();
@@ -4402,9 +4384,11 @@
         const otherVoice = activeVoiceNow === '1'
           ? (voices.find(v => v !== '1') || '2')
           : (voices.find(v => v !== activeVoiceNow) || '1');
+        const inChord = hasNote && noteFound?.entry.kind === 'note' && sfCollectChordGroup(noteFound.measure, noteFound.entryIndex).length > 1;
         const voiceEditActs = (hasNote || voices.length >= 2)
           ? `<div class="sf-voice-gap-acts">
-              ${hasNote ? `<button type="button" class="sf-ebtn" id="sf-voice-move-btn" data-target-voice="${hEsc(otherVoice)}" title="Move selected note and its lyric to Voice ${hEsc(otherVoice)}">Move → V${hEsc(otherVoice)}</button>` : ''}
+              ${inChord ? `<button type="button" class="sf-ebtn" data-voice-move="note" data-target-voice="${hEsc(otherVoice)}" title="Take only this note out of the chord, into Voice ${hEsc(otherVoice)}. Then it can have its own length.">Move note → V${hEsc(otherVoice)}</button>` : ''}
+              ${hasNote ? `<button type="button" class="sf-ebtn" data-voice-move="all" data-target-voice="${hEsc(otherVoice)}" title="Move ${inChord ? 'the whole chord' : 'selected note'} and its lyric to Voice ${hEsc(otherVoice)}">Move ${inChord ? 'chord ' : ''}→ V${hEsc(otherVoice)}</button>` : ''}
               ${voices.length >= 2 ? `<button type="button" class="sf-ebtn" id="sf-voice-swap-btn" title="Swap Voice ${hEsc(voices[0])} and Voice ${hEsc(voices[1])} in this bar">Swap V${hEsc(voices[0])}↔V${hEsc(voices[1])}</button>` : ''}
             </div>`
           : '';
@@ -4434,9 +4418,11 @@
         ? (isAllStaves ? 'Click to narrow to 1 staff (or Cmd/Ctrl+click staves to toggle)' : 'Click to select all staves (or Cmd/Ctrl+click staves to toggle)')
         : 'Single-staff score';
 
+      const clearRange = state.copyRange && !state.selectedNoteId && state.copyRange.end > state.copyRange.start ? state.copyRange : null;
+      const clearWhere = clearRange ? `mm. ${clearRange.start + 1}–${clearRange.end + 1}` : `m. ${(state.activeMeasure || 0) + 1}`;
       const clearTitle = isMulti
-        ? `Clear ${selStaves.length} selected staves in m. ${(state.activeMeasure || 0) + 1}`
-        : `Clear only ${staffLabelOf(selStaves[0].partIndex, selStaves[0].staff)} in m. ${(state.activeMeasure || 0) + 1}`;
+        ? `Clear ${selStaves.length} selected staves in ${clearWhere}`
+        : `Clear only ${staffLabelOf(selStaves[0].partIndex, selStaves[0].staff)} in ${clearWhere}`;
 
       const noteRange = (state.noteRangeIds || []).filter(id => sfFindEntry(state.model, id));
       const hasNoteRange = noteRange.length > 1;
@@ -4511,12 +4497,13 @@
       const canDeleteBars = state.model.parts.some(part => part.measures.length > deleteCount);
       const spoken = `<button type="button" class="sf-ebtn ${spokenOn ? 'on' : ''}" data-sf-ed="spoken" ${!spokenEnabled ? 'disabled' : ''} title="${hEsc(`${spokenLabel} · ${spokenTitle}`)}">Spoken</button>`;
       const canRemove = !!(hasNote || hasNoteRange || selGap || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
-      const deleteTitle = selGap
+      const clearsBars = barSelection && !hasNoteRange && state.barsPicked;
+      const deleteTitle = clearsBars ? hEsc(clearTitle) : selGap
         ? 'Remove hidden gap'
         : hasNote
           ? (state.editMode === 'entry' ? 'Replace note with a rest' : 'Remove item and leave its time open')
           : 'Remove selected item';
-      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="del" ${canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange && !selGap) ? '' : 'disabled'} title="${deleteTitle} (Delete / Backspace)">Delete</button>`;
+      const remove = `<button type="button" class="sf-ebtn danger" data-sf-ed="${clearsBars ? 'clear-bar' : 'del'}" ${clearsBars || canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange && !selGap) ? '' : 'disabled'} title="${deleteTitle} (Delete / Backspace)">Delete</button>`;
       const erase = `<button type="button" class="sf-ebtn ${state.mode === 'erase' ? 'on' : ''}" data-sf-mode="${state.mode === 'erase' ? 'select' : 'erase'}" title="Toggle one-click erase (E)" aria-pressed="${state.mode === 'erase'}">${state.mode === 'erase' ? 'Done' : 'Erase'}</button>`;
       const addNoteBtn = `<button type="button" class="sf-ebtn sf-input-btn ${state.mode === 'input' ? 'on' : ''}" data-sf-mode="${state.mode === 'input' ? 'select' : 'input'}" title="Hover on staff to preview and click to place notes (N)" aria-pressed="${state.mode === 'input'}">${musicGlyph(0xe1d5)}<span>Add</span></button>`;
       const clear = `<button type="button" class="sf-ebtn danger" data-sf-ed="clear-bar" title="${hEsc(clearTitle)}">Clear</button>`;
@@ -4804,16 +4791,18 @@
             replacement?.focus({ preventScroll: true });
           };
         });
-        voicePanel.querySelector('#sf-voice-move-btn')?.addEventListener('click', (ev) => {
+        voicePanel.querySelectorAll('[data-voice-move]').forEach(btn => btn.addEventListener('click', (ev) => {
           const targetV = ev.currentTarget.dataset.targetVoice;
           if (!state.selectedNoteId || !targetV || typeof sfMoveEntryToVoice !== 'function') return;
           const working = sfCloneModel(state.model);
-          const res = sfMoveEntryToVoice(working, state.selectedNoteId, targetV);
+          const res = sfMoveEntryToVoice(working, state.selectedNoteId, targetV, btn.dataset.voiceMove === 'note');
+          if (res?.reason === 'overlap') showToast(`Voice ${targetV} already has a note sounding here. Shorten that note first.`);
+          else if (res?.reason === 'same-note') showToast(`Voice ${targetV} already has this note.`);
           if (res?.ok && res.changed) {
             state.activeVoice = targetV;
             commitModelChange(`Move to Voice ${targetV}`, working, inspMeasureIndex, res.entry?.id || null, false);
           }
-        });
+        }));
         voicePanel.querySelector('#sf-voice-swap-btn')?.addEventListener('click', () => {
           if (inspVoices.length < 2 || typeof sfSwapMeasureVoices !== 'function') return;
           const working = sfCloneModel(state.model);
@@ -5783,6 +5772,11 @@
           if (ws) ws.dataset.layout = state.layout;
           host.querySelectorAll('[data-sf-layout]').forEach(b => b.classList.toggle('on', b.dataset.sfLayout === state.layout));
           state.paneResizeWatcher?.syncNow();
+          const open = state.saveGate?.getUnresolvedMeasures() || [];
+          if (nextLayout === 'focus' && !state.flagsStarted && open.length && !open.includes(state.activeMeasure)) {
+            state.flagsStarted = true;
+            focusMeasure(open[0]);
+          }
           renderFlagStrip();
           renderOriginalPane();
           setTimeout(() => {
@@ -5962,6 +5956,10 @@
         window.addEventListener('pointerup', onDragEnd);
         window.addEventListener('pointercancel', onDragEnd);
       });
+      // Shift-click picks a range of bars or notes, not the page's text.
+      scrollEl.addEventListener('mousedown', (e) => {
+        if (e.shiftKey && !e.target.closest('input, textarea')) e.preventDefault();
+      });
       scrollEl.addEventListener('click', (e) => {
         if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); e.stopPropagation(); return; }
         if (e.target.closest('.sf-m-bar') || e.target.closest('.sf-inline-pill')) return;
@@ -6092,9 +6090,11 @@
         }
         if (k === 'x') { if (state.selectedNoteId || (state.copyRange && state.model)) { e.preventDefault(); applyToolbarEdit('spoken'); } return; }
         if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();   // with nothing selected, some browsers go back a page and lose the edits
           if (state.selectedNoteId || state.selectedGapId || state.selectedDirId || state.selectedTieId || state.selectedLyricNoteId || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef) {
-            e.preventDefault();
             applyToolbarEdit('del');
+          } else if (hasBarSel && state.barsPicked) {
+            applyToolbarEdit('clear-bar');
           }
           return;
         }
@@ -6758,6 +6758,47 @@
       return null;
     }
 
+    // Where a bar's beats sit on screen, read from every part's notes: they line up down the page.
+    function barBeatPoints(mi, sb) {
+      const ov = host.querySelector('#sf-ov').getBoundingClientRect();
+      const measure = state.model.parts?.[sb.partIndex]?.measures?.[mi], time = measure?.time;
+      let barQ = ((time && time.beats) || 4) * 4 / ((time && time.beatType) || 4);
+      if (measure?.implicit) {   // a pickup bar is only as long as its music
+        const end = Math.max(...state.model.parts.flatMap(p => p.measures[mi]?.entries || []).filter(e => e.kind !== 'backup').map(e => (Number(e.onsetQ) || 0) + (Number(e.durationQ) || 0)));
+        if (end > 0) barQ = Math.min(barQ, end);
+      }
+      const columns = [];
+      for (const rec of state.tapMap?.entries || []) {
+        if (rec.measureIndex !== mi || rec.entry.kind !== 'note' || rec.entry.isGrace) continue;
+        const el = rec.svgEl || noteElement(rec.noteId);
+        const r = (el?.querySelector?.('.vf-notehead') || el)?.getBoundingClientRect();
+        if (r?.width) columns.push({ q: Number(rec.onsetQ) || 0, x: r.left + r.width / 2 - ov.left });
+      }
+      return window.SF_LAYOUT.beatPoints(columns, sb.noteStartX + (sb.lineSpacingPx || 10), sb.noteEndX, barQ);
+    }
+
+    // The rest or gap in this voice under px, and the beat clicked inside it. null: not over a silence.
+    function silenceAt(sb, px, voice, staffEntries, staffGaps, staffVoices) {
+      const points = barBeatPoints(sb.measureIndex, sb);
+      const barQ = points[points.length - 1].q;
+      const time = state.model.parts[sb.partIndex].measures[sb.measureIndex].time;
+      const q = window.SF_LAYOUT.beatAtX(points, px, Math.min(4 / ((time && time.beatType) || 4), SF_TYPE_TO_Q[state.inputDuration] || 1));
+      const inside = s => q >= (Number(s.onsetQ) || 0) - 0.01 && q < (Number(s.onsetQ) || 0) + s.durationQ - 0.01;
+      const gap = staffGaps.find(g => (staffVoices.length < 2 || String(g.voice || '1') === voice) && inside(g));
+      const rest = gap ? null : staffEntries.find(e => e.kind === 'rest' && !e.timeModification && String(e.voice || '1') === voice && inside(e));
+      const hit = gap || rest;
+      if (!hit) return null;
+      const from = Number(hit.onsetQ) || 0;
+      // Alone on its staff, an empty bar starts on beat 1 wherever it is clicked.
+      const wholeBar = hit.durationQ >= barQ - 0.01;
+      const alone = wholeBar && !staffEntries.some(e => e.kind === 'note');
+      const at = alone ? from : q;
+      const x = window.SF_LAYOUT.xAtBeat(points, at);
+      // Between a rest's own beat and the next note, a click still inserts, as it does between notes.
+      if (rest && at <= from + 0.01 && !wholeBar && Math.abs(px - x) > 14 * Math.min(1, pageFit.scale())) return null;
+      return { targetKind: gap ? 'gap' : 'rest', targetEntryId: hit.id, atQ: at, x };
+    }
+
     function computeHoverNoteTarget(clientX, clientY, shiftKey, altKey, targetEl) {
       if (findClefAtPoint(clientX, clientY, targetEl)) return null;
       const stage = host.querySelector('#sf-score-stage');
@@ -6829,8 +6870,12 @@
           const gr = gEl.getBoundingClientRect();
           const gx = gr.left - or.left;
           matchingGaps.push({ g, gx, gw: gr.width });
-          if (px >= gx - 4 && px <= gx + gr.width + 4) {
-            return { ...base, targetKind: 'gap', targetEntryId: g.id, x: gx + gr.width / 2 };
+        }
+        const silence = silenceAt(sb, px, voice, staffEntries, staffGaps, staffVoices);
+        if (silence) return { ...base, ...silence };
+        for (const { g, gx, gw } of matchingGaps) {
+          if (px >= gx - 4 && px <= gx + gw + 4) {
+            return { ...base, targetKind: 'gap', targetEntryId: g.id, x: gx + gw / 2 };
           }
         }
         // If this voice has no notes/rests yet in the bar and has a single gap, clicking
@@ -6994,6 +7039,7 @@
           staff: target.staff,
           voice: target.voice,
           targetEntryId: target.targetEntryId || undefined,
+          atQ: target.atQ,
           addChord: target.targetKind === 'chord',
           editMode: state.editMode,
           step: target.pitch.step,
@@ -7004,6 +7050,7 @@
           dots
         });
       }
+      if (!res?.ok) showToast('A note can\u2019t start there. Try the beat before or after.');
       if (!res?.ok || !res.changed || !res.entry) return;
       if (state.editMode === 'entry' && target.targetKind !== 'chord' && before && !sfFitScoreEntry(working, res.entry, before, true)) {
         showToast('This note does not fit in the voice. Choose a shorter duration or switch to Freeform Repair.');
@@ -7048,6 +7095,32 @@
       state.selectedGapId = null;
       state.activeMeasure = gap.measureIndex;
       commitModelChange('Remove hidden gap', working, gap.measureIndex, null, false);
+    }
+
+    // A gap sits over its own beats. If another voice has notes there, it becomes a small tag
+    // under them (or above, if there are words underneath), so it never hides or blocks the music.
+    function gapMarkerBox(gap, sb, small) {
+      const points = barBeatPoints(gap.measureIndex, sb);
+      const sp = sb.lineSpacingPx || 10, endQ = gap.onsetQ + gap.durationQ;
+      const from = window.SF_LAYOUT.xAtBeat(points, gap.onsetQ) - sp;
+      const to = endQ >= points[points.length - 1].q - 0.01 ? sb.noteEndX - 2 : window.SF_LAYOUT.xAtBeat(points, endQ) - sp * 1.2;
+      const gw = Math.max(28 * small, to - from);
+      const gx = Math.min(from, sb.x + sb.w - gw);
+      const ov = host.querySelector('#sf-ov').getBoundingClientRect();
+      const across = r => r.right - ov.left > gx && r.left - ov.left < gx + gw;
+      const notes = (state.tapMap?.entries || [])
+        .filter(r => r.partIndex === gap.partIndex && r.measureIndex === gap.measureIndex && (r.entry.staff || 1) === gap.staff)
+        .map(r => (r.svgEl || noteElement(r.noteId))?.getBoundingClientRect())
+        .filter(r => r && across(r));
+      if (!notes.length) return { gx, gw, gy: sb.staffTopY - 2, gh: Math.max(30 * small, sp * 4 + 4), isTag: false };
+      const gh = Math.max(11, sp * 1.4);
+      const below = Math.max(sb.staffTopY + 4 * sp, ...notes.map(r => r.bottom - ov.top)) + 3;
+      const words = [...host.querySelectorAll('#sf-osmd [data-sf-lyric]')].some(el => {
+        const r = el.getBoundingClientRect();
+        return across(r) && r.top - ov.top < below + gh && r.bottom - ov.top > below;
+      });
+      const above = Math.min(sb.staffTopY, ...notes.map(r => r.top - ov.top)) - gh - 3;
+      return { gx, gw, gy: words ? above : below, gh, isTag: true };
     }
 
     function updateMeasureOverlays() {
@@ -7286,35 +7359,7 @@
         for (const gap of gaps) {
           const sb = state.staffMeasureBoxes[`${gap.partIndex}:${gap.staff}:${mi}`];
           if (!sb) continue;
-          const nStart = sb.noteStartX ?? sb.x;
-          const nEnd = sb.noteEndX ?? (sb.x + sb.w);
-          const spanW = Math.max(36 * small, nEnd - nStart);
-          const frac0 = gap.expectedQ > 0 ? Math.max(0, Math.min(0.92, gap.onsetQ / gap.expectedQ)) : 0;
-          const frac1 = gap.expectedQ > 0 ? Math.max(frac0 + 0.14, Math.min(1, (gap.onsetQ + gap.durationQ) / gap.expectedQ)) : 0.25;
-          let gx = nStart + frac0 * spanW;
-          let gw = Math.max(28 * small, (frac1 - frac0) * spanW);
-          if (state.tapMap) {
-            const voiceNotes = (state.tapMap.entries || [])
-              .filter(r => r.partIndex === gap.partIndex && r.measureIndex === mi && (r.entry.staff || 1) === gap.staff && String(r.voice || '1') === gap.voice)
-              .map(r => {
-                const el = r.svgEl || osmdHost.querySelector(`[data-sf-note="${CSS.escape(r.noteId)}"]`);
-                if (!el) return null;
-                const b = el.getBoundingClientRect();
-                return { onsetQ: Number(r.onsetQ) || 0, endQ: (Number(r.onsetQ) || 0) + (Number(r.entry.durationQ) || 0), l: b.left - or.left, r: b.right - or.left };
-              })
-              .filter(Boolean);
-            const prev = voiceNotes.filter(n => n.endQ <= gap.onsetQ + 0.02).sort((a, b) => b.endQ - a.endQ)[0];
-            const next = voiceNotes.filter(n => n.onsetQ >= gap.onsetQ + gap.durationQ - 0.02).sort((a, b) => a.onsetQ - b.onsetQ)[0];
-            const leftEdge = prev ? prev.r + 3 : nStart + 2;
-            const rightEdge = next ? next.l - 3 : nEnd - 2;
-            if (rightEdge - leftEdge >= 22 * small) {
-              gx = leftEdge;
-              gw = rightEdge - leftEdge;
-            }
-          }
-          const sp = sb.lineSpacingPx || U;
-          const gy = (sb.staffTopY ?? sb.y) - 2;
-          const gh = Math.max(30 * small, sp * 4 + 4);
+          const { gx, gw, gy, gh, isTag } = gapMarkerBox(gap, { partIndex: gap.partIndex, ...sb }, small);
           const isSel = state.selectedGapId === gap.id;
           const gLbl = gw >= 78
             ? `Gap · ${gap.durationBeats} beat${gap.durationBeats === 1 ? '' : 's'}`
@@ -7322,7 +7367,7 @@
           const gTitle = state.mode === 'erase'
             ? `Click to remove hidden ${gap.durationBeats}-beat gap`
             : `Hidden gap in Voice ${gap.voice} at beat ${gap.beatNumber} (${gap.durationBeats} beat${gap.durationBeats === 1 ? '' : 's'}). Click to select, Fill rest, or Remove.`;
-          html += `<button type="button" class="sf-gap-marker ${isSel ? 'selected' : ''}" data-sf-gap="${hEsc(gap.id)}" style="left:${gx.toFixed(1)}px;top:${gy.toFixed(1)}px;width:${gw.toFixed(1)}px;height:${gh.toFixed(1)}px" title="${hEsc(gTitle)}" aria-label="${hEsc(gTitle)}"><span>${hEsc(gLbl)}</span></button>`;
+          html += `<button type="button" class="sf-gap-marker ${isTag ? 'is-tag' : ''} ${isSel ? 'selected' : ''}" data-sf-gap="${hEsc(gap.id)}" style="left:${gx.toFixed(1)}px;top:${gy.toFixed(1)}px;width:${gw.toFixed(1)}px;height:${gh.toFixed(1)}px" title="${hEsc(gTitle)}" aria-label="${hEsc(gTitle)}"><span>${hEsc(gLbl)}</span></button>`;
         }
       });
 
@@ -7419,6 +7464,8 @@
       });
     }
 
+    const pageOfBar = mi => state.pdfMeasureBoxes?.[mi]?.page;
+
     function syncOriginalToMeasure(measureIndex, renderPage = true) {
       if (state.fileKind !== 'pdf' || !state.pdfDoc) return;
       const box = state.pdfMeasureBoxes?.[measureIndex];
@@ -7464,6 +7511,10 @@
       updateCopyRange(state.selectedPartIndex || 0, state.selectedStaff || 1, mi, extendRange);
       closeInlineEditor();
       clearSelection();
+      if (extendRange) {
+        state.barsPicked = true;
+        renderEditBar();
+      }
       if (selectAllParts && (state.model?.parts?.length || 1) > 1) {
         state.selectedParts = Array.from({ length: state.model.parts.length }, (_, i) => i);
       }
@@ -7548,6 +7599,7 @@
     }
 
     function stepAllFlags(dir) {
+      state.flagsStarted = true;
       const log = state.saveGate?.exportLog() || [];
       const list = log.map(x => x.measureIndex).sort((a, b) => a - b);
       if (!list.length) {
@@ -8212,13 +8264,17 @@
       const priority = mi => findings(mi).some(f => sfFlagReviewPriority(f) === 0) ? 0 : 1;
       list.sort((a, b) => priority(a) - priority(b) || a - b);
       const current = list.indexOf(state.activeMeasure);
-      const target = list[(current + 1) % list.length];
+      // The first press goes to the earliest flag, unless one is already open.
+      const first = !state.flagsStarted && !(state.flagPanelOpen && current >= 0);
+      const target = first ? Math.min(...list) : list[(current + 1) % list.length];
+      state.flagsStarted = true;
       focusMeasure(target);
       openFlagPanel(target, true);
     }
 
     // ---------- Selection, 1-click Eraser, & Direct Editing
     function clearSelection() {
+      state.barsPicked = false;
       state.selectedNoteId = null;
       state.noteRangeIds = [];
       state.noteRangeAnchorId = null;
@@ -8525,8 +8581,9 @@
     function stepSelection(dir) {
       if (!state.model?.parts?.length) return;
       let targetId = null;
-      if (state.selectedNoteId && typeof sfGetAdjacentEntryId === 'function') {
-        targetId = sfGetAdjacentEntryId(state.model, state.selectedNoteId, dir);
+      const fromId = state.selectedNoteId || state.selectedGapId;
+      if (fromId && typeof sfGetAdjacentEntryId === 'function') {
+        targetId = sfGetAdjacentEntryId(state.model, fromId, dir);
       } else {
         const m = state.model.parts[state.selectedPartIndex]?.measures?.[state.activeMeasure];
         const first = m?.entries?.find(e => e.kind === 'note' || e.kind === 'rest');
@@ -8742,6 +8799,8 @@
           updateCopyRange(hitStaff.partIndex, hitStaff.staff, hitStaff.measureIndex, e.shiftKey);
           closeInlineEditor();
           clearSelection();
+          state.barsPicked = true;   // Delete may empty these: they were chosen, not just passed through
+          renderEditBar();
           updateMeasureOverlays();
           syncOriginalToMeasure(hitStaff.measureIndex);
           if (!e.shiftKey && !cmdKey) {
@@ -8759,6 +8818,7 @@
 
     function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview) {
       state._cancelDragPitch?.();
+      state.barsPicked = false;
       state.history.push(label, working);
       state.model = state.history.current();
       state.dirty = true;
@@ -9101,30 +9161,27 @@
       }
 
       if (act === 'clear-bar') {
-        if (typeof sfClearPartMeasure !== 'function') return;
         const working = sfCloneModel(state.model);
         const targets = state.selectedStaves && state.selectedStaves.length
           ? state.selectedStaves
           : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
-        let anyChanged = false;
-        let firstEntryId = null;
-        for (const s of targets) {
-          const isGrand = (working.parts?.[s.partIndex]?.staves || 1) > 1;
-          const res = sfClearPartMeasure(working, s.partIndex, state.activeMeasure || 0, isGrand ? s.staff : null);
-          if (res.ok && res.changed) {
-            anyChanged = true;
-            if (!firstEntryId && res.entry?.id) firstEntryId = res.entry.id;
-          }
-        }
-        if (!anyChanged) return;
-        state.selectedDirId = null;
+        const bars = state.copyRange && !state.selectedNoteId && state.copyRange.end > state.copyRange.start
+          ? state.copyRange
+          : { start: state.activeMeasure || 0, end: state.activeMeasure || 0 };
+        const count = bars.end - bars.start + 1;
+        const { cleared, firstId } = sfClearBars(working, targets, bars.start, bars.end);
+        if (!cleared) return;
+        const picked = state.barsPicked;
+        clearSelection();
+        // Bars chosen on the staff stay chosen, so it is clear what was emptied.
         commitModelChange(
-          targets.length > 1 ? `Clear ${targets.length} staves` : 'Clear measure',
+          count > 1 ? `Clear ${count} bars` : targets.length > 1 ? `Clear ${targets.length} staves` : 'Clear measure',
           working,
           state.activeMeasure || 0,
-          firstEntryId,
+          picked || count > 1 ? null : firstId,
           false
         );
+        if (count > 1) showToast(`Emptied ${count} bars. Undo brings them back.`);
         return;
       }
 
@@ -9518,18 +9575,16 @@
     }
 
     // What to select after a delete: the next note, or whatever is left on screen, so the view stays still.
-    // A deleted note that became a rest (or a hidden gap, which can't be picked here) keeps its id.
+    // Never a note somewhere else: that would turn the page. A deleted note that became a rest keeps its id.
     function selectionAfterDelete(working, deletedIds, nextId, prevId) {
-      const there = [nextId, ...deletedIds, prevId].filter(id => id && ['note', 'rest'].includes(sfFindEntry(working, id)?.entry.kind));
-      return there.find(noteOnScreen) || there[0] || null;
+      return [nextId, ...deletedIds, prevId].find(id =>
+        ['note', 'rest'].includes(sfFindEntry(working, id)?.entry.kind) && noteOnScreen(id)) || null;
     }
 
-    // With nothing left on screen to select, the view has to follow, or the next Delete would
-    // remove a note the teacher can't see.
+    // With no note to select, selects the hidden gap the delete left (it keeps the note's id too).
     function commitDelete(label, working, measureIdx, deletedIds, selectAfter) {
-      const follow = selectAfter && deletedIds.some(noteOnScreen) && !noteOnScreen(selectAfter);
-      const drawn = commitModelChange(label, working, measureIdx, selectAfter, false);
-      if (follow) drawn.then(() => scrollNoteIntoView(selectAfter));
+      if (!selectAfter) state.selectedGapId = deletedIds.find(id => findGapById(working, id)) || null;
+      commitModelChange(label, working, measureIdx, selectAfter, false);
     }
 
     function getLyricInfoSafe(entry, verse) {
@@ -9785,8 +9840,8 @@
           let nextId = ed.targetId;
           if (o.nextId !== undefined) {
             nextId = o.nextId || ed.targetId;
-          } else if (o.advanceDir && typeof sfGetAdjacentLyricNoteId === 'function') {
-            nextId = sfGetAdjacentLyricNoteId(state.model, ed.targetId, o.advanceDir) || (o.closeIfEnd ? null : ed.targetId);
+          } else if (o.advanceDir) {
+            nextId = sfGetNearbyLyricNoteId(state.model, ed.targetId, o.advanceDir, pageOfBar) || (o.closeIfEnd ? null : ed.targetId);
           }
 
           if (!o.melisma && isLyricUnchanged(parsed)) {
@@ -9974,7 +10029,8 @@
           const working = sfCloneModel(state.model);
           const res = sfPasteLyricsFromNote(working, ed.targetId, pasted, ed.verse);
           if (!res || !res.ok || !res.changed) return;
-          const destId = res.nextEntryId || res.lastEntryId || ed.targetId;
+          const lastId = res.lastEntryId || ed.targetId;
+          const destId = (res.nextEntryId && sfGetNearbyLyricNoteId(working, lastId, 1, pageOfBar)) || lastId;
           const pasteLabel = `Paste ${res.count} lyric syllable${res.count === 1 ? '' : 's'}`;
           let propagated = null;
           const filledMap = new Map();

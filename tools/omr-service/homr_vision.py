@@ -32,6 +32,7 @@ WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*([.,!?;:]?)")
 MARKINGS = {"P", "J", "mf", "mt", "mp", "cresc", "S", "T", "B", "ALTO", "TENOR", "BASS", "SOPRANO"}
 RIGHTS_NOTICE = re.compile(
     r"[©℗]\W*\d{4}|\bcopyright\b\W*\d{4}|\ball rights reserved\b|"
+    r"\bunauthori[sz]ed (?:copying|reproduction|duplication|use)\b|\bimportant notice\b|"
     r"\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b",
     re.IGNORECASE,
 )
@@ -176,7 +177,10 @@ def locate_notes(page, parts, offsets, staffs, excluded_parts, part_map=None, pa
 
 def lyric_lines(lines, staffs):
     last_staff = max(staffs, key=lambda staff: staff["y"])
-    footer_region = last_staff["y"] + 1.2 * last_staff["height"]
+    # A piano's two staves count as one tall staff, so measure from its bottom line, not by its height.
+    footer_region = last_staff["y"] + 0.5 * last_staff["height"]
+    # A lone © can be a misread letter in the words under the staff, so it has to sit lower.
+    stray_region = footer_region + 0.7 * min(staff["height"] for staff in staffs)
     candidates = []
     footer_start = float("inf")
     for line in lines:
@@ -186,7 +190,11 @@ def lyric_lines(lines, staffs):
         baseline = median(token["box"][1] + token["box"][3] / 2 for token in tokens)
         notice = RIGHTS_NOTICE.search(line["text"])
         below_music = baseline > footer_region
-        if notice or (below_music and re.search(r"[©℗]|\bcopyright\b", line["text"], re.IGNORECASE)):
+        if (
+            notice
+            or (below_music and re.search(r"\bcopyright\b", line["text"], re.IGNORECASE))
+            or (baseline > stray_region and re.search(r"[©℗]", line["text"]))
+        ):
             if below_music:
                 footer_start = min(footer_start, baseline)
             continue

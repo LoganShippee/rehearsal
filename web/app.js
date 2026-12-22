@@ -2082,8 +2082,10 @@ function applyStageZoom() {
   const b = $('#stage-tabs .zoom-badge'); if (b) { b.textContent = Math.round((st.zoom || 1) * 100) + '%'; b.hidden = (st.zoom || 1) === 1; }
 }
 window.__pinch = (x, y, mag, phase) => {
-  if (VIEW !== 'present') return;
   const hit = document.elementsFromPoint(x, y).find(el => el !== inkCanvas && el !== inkPrev && el.id !== 'ink' && !el.classList?.contains('ink-cursor'));
+  const scan = hit?.closest('.sf-host');                 // Scan & fix also opens outside the Present screen
+  if (scan?.__zoomBy && (phase === 'toggle' ? scan.__zoomToggle(x, y) : scan.__zoomBy(1 + mag, x, y))) return;   // false: no matching pages showing
+  if (VIEW !== 'present') return;
   const spRoot = hit?.closest('.sp-root');                // score practice zooms its own music (redrawn sharp)
   if (spRoot?.__zoomBy) { if (phase === 'toggle') spRoot.__zoomToggle?.(); else spRoot.__zoomBy(1 + mag, x, y); return; }
   const srHost = hit?.closest('.sr-host') || hit?.closest('.sr')?.parentElement;
