@@ -56,6 +56,22 @@ class SpeckleTest(unittest.TestCase):
         for x, y in hollow:
             self.assertEqual(int(out[y, x]), 255)
 
+    def test_specks_run_together_are_filled_and_rough_half_notes_stay_open(self):
+        gray, solid, hollow = page(True)
+        for x, y in solid[::2]:   # join a row of specks and their neighbors into one jagged, thin hole
+            gray[y, x - 8:x + 9] = 255
+            gray[y - 3:y + 4, x - 4] = 255
+            gray[y - 3:y + 4, x + 4] = 255
+        for x, y in hollow:   # nick the edge of the hole, as a rough copy does
+            for dx, dy in ((-7, -4), (-2, -5), (3, -6), (7, 3), (2, 5), (-4, 6)):
+                gray[min(y, y + dy):max(y, y + dy) + 1, x + dx] = 255
+        out, count = fill_specks(gray)
+        self.assertGreater(count, 400)
+        for x, y in solid:
+            self.assertEqual(int(out[y - 5:y + 6, x - 6:x + 7].max()), 0)
+        for x, y in hollow:
+            self.assertEqual(int(out[y, x]), 255)
+
     def test_clean_page_is_left_exactly_as_it_is(self):
         gray, _, _ = page(False)
         out, count = fill_specks(gray)
