@@ -9,6 +9,7 @@ window.SETTINGS_UI = (() => {
     ['reading', 'Music reading'],
     ['account', 'Account & sync'],
     ['backups', 'Backups'],
+    ['files', 'Files'],
     ['advanced', 'Help & advanced'],
   ];
   let sec = (() => {
@@ -138,13 +139,14 @@ window.SETTINGS_UI = (() => {
       row('Export &amp; import backup', `Save a copy of your classes, schedules and settings, or move them to another computer. Library files stay on this ${escSafe(dev)}.`,
         `<button type="button" class="btn small" data-action="export">Export backup…</button><button type="button" class="btn small" data-action="import">Import backup…</button>`,
         { kw: 'export import backup json file move computer' }),
-      row('Library files', 'Every file in your library. Edited scores export as the version you fixed in Scan & Fix.',
-        `<div class="backup-list st-full" id="files-export-list">${typeof filesExportHTML === 'function' ? filesExportHTML() : ''}</div>`,
-        { col: true, kw: 'library files export pdf mxl score save copy' }),
       hasServer ? row('Automatic backups', 'Dated copies kept on this computer (newest 30). Restoring saves what you have now first.',
         `<button type="button" class="btn small" data-action="backup-now">Back up now</button><div id="backup-list" class="backup-list st-full"><div class="small muted">Loading…</div></div>`,
         { col: true, local: true, kw: 'automatic backups restore dated copy' }) : '',
     ].join('');
+
+    const filesRows = row('Your files', 'Every file in your library: PDFs, scores and recordings. Export saves one file. Edited scores export as the version you fixed in Scan & Fix.',
+      `<div class="backup-list st-full" id="files-export-list">${typeof filesExportHTML === 'function' ? filesExportHTML() : ''}</div>`,
+      { col: true, kw: 'files library export save pdf mxl score recording copy' });
 
     const advancedRows = [
       blockRow(c.updates, 'updates version check reload restart install'),
@@ -161,6 +163,7 @@ window.SETTINGS_UI = (() => {
       reading: readingRows,
       account: accountRows,
       backups: backupsRows,
+      files: filesRows,
       advanced: advancedRows,
     };
 
