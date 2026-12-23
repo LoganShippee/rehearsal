@@ -1565,6 +1565,18 @@ function spListenGrade(ctl, tempo, opts) {
 }
 
 // ---------- UI
+// The renderer closes a start repeat that has no end by drawing an end repeat on the last bar it was
+// given. That sign isn't in the score, so it can't be played or deleted (and one page of a longer score
+// often starts a repeat that ends on the next page). Call between load() and render().
+function spDropInventedRepeat(osmd, xml) {
+  const written = String(xml).split('</part>').some(part =>
+    /<repeat\b[^>]*direction=["']backward["']/.test(part.split(/<measure[\s>]/).pop()));
+  const last = osmd.Sheet?.SourceMeasures?.at(-1);
+  if (written || !last) return;
+  const END = window.opensheetmusicdisplay.RepetitionInstructionEnum.BackJumpLine;
+  const marks = last.LastRepetitionInstructions;       // read-only list: edit it in place
+  marks.splice(0, marks.length, ...marks.filter(r => r.type !== END));
+}
 function spApplyAll() { Object.values(SP_CACHE).forEach(c => c.root?.isConnected && c.applyCtl?.()); }
 // Score practice bar: the same movable bar and standard order as sight reading
 // (what's on the page → playing it → what's written on the music → tools)
