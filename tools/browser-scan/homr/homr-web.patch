@@ -1,0 +1,104 @@
+diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
+index ec095b6..92f66f4 100644
+--- a/src/homr/processImage.ts
++++ b/src/homr/processImage.ts
+@@ -15,10 +15,13 @@ import { processConcat } from './relieur.ts';
+ import { resizeImage } from './resize.ts';
+ import { extract } from './segmentation/inferenceSegnet.ts';
+ import { detectSingleStaffs, NoStaffDetectedError } from './singleStaffs.ts';
++import { fillSpecks } from './speckle.ts';
+ import { makeLinesStronger } from './staffDetection.ts';
++import { extendShortStaffs } from './staffExtend.ts';
+ import { parseStaffs } from './staffParsing.ts';
+ import { groupStaffs, joinPiecesWithModel, pageInputs } from './staffRelations.ts';
+ import { repairSystems } from './systemRepair.ts';
++import { splitVoicePairs } from './voicePairs.ts';
+ import type { Element } from './xml.ts';
+ 
+ export { NoStaffDetectedError };
+@@ -85,13 +88,19 @@ export async function readPage(
+ ): Promise<{ xml: Element; info: Omit<PageInfo, 'quarters'> }> {
+   const stages: Partial<Record<Stage, number>> = {};
+   const time = timer(stages);
+-  const [predictions, toInputImage] = await predictionsOf(image, models, time);
++  const [predictions, toInputImage] = await predictionsOf(fillSpecks(image), models, time);
+   let { staffs } = detectSingleStaffs(predictions);
+   staffs = await joinPiecesWithModel(predictions, staffs, models.staffPieces);
+   const [pairs, crops] = pageInputs(predictions, staffs);
+-  const multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
++  let multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
++  extendShortStaffs(multiStaffs, predictions.preprocessed);
+   time('staffs');
+-  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
++  let voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
++  const apart = splitVoicePairs(multiStaffs, voices);
++  if (apart) {
++    multiStaffs = apart;
++    voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
++  }
+   time('parsing');
+   // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
+   const [x0] = toInputImage([0, 0]);
+@@ -128,6 +137,17 @@ export interface RunOptions {
+   onPage?: (page: number, seconds: number, info: PageInfo) => void;
+ }
+ 
++/**
++ * Rehearsal reads a scan one page at a time, each with a runHomr of its own, and starts a new worker for every scan.
++ * Kept here, a time signature carries over to the pages that don't print it again.
++ */
++let lastTimes: (TimeSignature | null)[] | null = null;
++/** Parts that first come in on a later page use the last part's time signature. */
++function timesForMoreParts(times: (TimeSignature | null)[] | null) {
++  const last = times?.findLast((time) => time !== null);
++  return times && last ? [...times, ...Array(Math.max(0, 8 - times.length)).fill(last)] : times;
++}
++
+ /** Reads pages in order into one piece, taking one page at a time; pages without a staff are skipped. */
+ export async function runHomr(
+   images: Iterable<Image> | AsyncIterable<Image>,
+@@ -136,7 +156,7 @@ export async function runHomr(
+ ): Promise<Element> {
+   const pages: Element[] = [];
+   // Each page continues in the time signature the previous page ends in.
+-  let times: (TimeSignature | null)[] | null = null;
++  let times = timesForMoreParts(lastTimes);
+   let index = 0;
+   /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
+   let measures = 0;
+@@ -155,7 +175,8 @@ export async function runHomr(
+         quarters,
+       };
+       measures += countMeasures(page.xml);
+-      times = lastTimeSignatures(page.xml);
++      lastTimes = lastTimeSignatures(page.xml);
++      times = timesForMoreParts(lastTimes);
+     } catch (error) {
+       if (!(error instanceof NoStaffDetectedError)) throw error;
+     }
+diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
+index a97c69a..f493ce4 100644
+--- a/src/homr/staffParsing.ts
++++ b/src/homr/staffParsing.ts
+@@ -151,7 +151,11 @@ export function prepareStaffImage(
+   return { image, staff: moved, toPage };
+ }
+ 
+-/** The staffs of the layout which a system's staffs are; null if that isn't unique. */
++/**
++ * The staffs of the layout which a system's staffs are; null if none fit. homr also gives up when several fit, and then
++ * strings every staff of the page into one part. Taking the first puts the upper voices at the top, as
++ * resolve_slots_in_layout in tools/omr-service/homr_merge.py does.
++ */
+ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+   const matches: number[][] = [];
+   const choose = (start: number, picked: number[]) => {
+@@ -162,7 +166,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+     for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
+   };
+   choose(0, []);
+-  return matches.length === 1 ? matches[0] : null;
++  return matches[0] ?? null;
+ }
+ 
+ /** For every system, the parts its staffs belong to: the staffs of the largest system. */
