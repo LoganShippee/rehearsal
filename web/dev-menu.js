@@ -38,7 +38,7 @@
     { id: 'hw-guide', title: 'Homework Setup Guide', note: 'Set up a class for Online Homework, step by step.', run: () => A['hw-guide'] ? A['hw-guide']() : toast('The Homework Setup Guide isn’t loaded.') },
     { id: 'hw-start', title: 'Homework “Getting started” checklist', note: 'Shows it again if it was hidden.', run: showHwChecklist },
     { id: 'student', title: 'Student view (test student)', note: 'Opens the selected Homework class as its test student.', run: openTestStudent },
-    { id: 'gr-live', title: 'Live progress, sound wave and pitch line (on / off)', note: 'While Grade listens in Sight Reading, finished measures turn gray and a wave shows what the mic hears. No grade until the end. On by default in this app.', run: () => toast(window.grLiveToggle?.() ? 'Live progress is on.' : 'Live progress is off.') },
+    { id: 'gr-live', title: 'Live progress, sound wave and pitch line (on / off)', note: 'While Grade listens in Sight Reading, finished measures turn gray and a wave shows what the mic hears. No grade until the end. Same switch as Settings → Music reading.', run: () => toast(window.grLiveToggle?.() ? 'Live progress is on.' : 'Live progress is off.') },
     { id: 'gr-hold', title: 'Hold long notes in Tap grading (on / off)', note: 'Half notes, dotted quarters and longer must be held down until about 0.2 s before they end. Off by default.', run: () => toast(window.grHoldToggle?.() ? 'Hold long notes is on.' : 'Hold long notes is off.') },
     { id: 'reset-seen', title: 'Reset all “seen it” flags', note: 'Every first-time popup shows again next time it would.', run: resetSeen },
   ];
