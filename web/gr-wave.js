@@ -1,5 +1,5 @@
-// The sound the grader heard, drawn as a soft wave under each line of music (experiment, Rehearsal
-// Test app only). gr-live.js draws it as the take is recorded; on the result it is drawn again from
+// The sound the grader heard, drawn as a soft wave under each line of music (shares gr-live.js's
+// on/off setting). gr-live.js draws it as the take is recorded; on the result it is drawn again from
 // the cleaned-up readings the grade used (metronome clicks taken out), lined up with the singer's
 // steady delay removed, so a bump with no note above it is the extra sound and a note with no bump
 // under it was not heard. "Hide marks" hides it with the other marks.
@@ -42,7 +42,7 @@ function grWavePeak(frames, from, to) {
 
 if (typeof document !== 'undefined' && typeof location !== 'undefined') (function () {
   const NS = 'http://www.w3.org/2000/svg';
-  const on = () => window.HW_AUTO_SIGNIN || new URLSearchParams(location.search).get('dev') === '1';
+  const on = () => !!window.grLiveOn?.();
 
   // Where the wave goes on each line of music: under the lowest note, the staff, and any counts or
   // syllables printed below it, and above the next line. Returns a Map from a row's top (m.y0) to

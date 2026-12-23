@@ -1,4 +1,4 @@
-// Live feedback (experiment, Rehearsal Test app only): while a Sight Reading take is being graded,
+// Live feedback (on unless turned off in Settings, per device): while a Sight Reading take is being graded,
 // completed measures turn gray at each barline (never individual notes inside the active bar, so
 // notes do not give away the rhythm), a soft wave of what the mic hears draws under each line of
 // music (gr-wave.js), and singers see a line of the pitch they are singing on the staff. Nothing
@@ -49,8 +49,7 @@ function grLiveBarCut(measures, q, T0, now) {
 }
 
 if (typeof document !== 'undefined' && typeof location !== 'undefined') (function () {
-  const on = () => (window.HW_AUTO_SIGNIN || new URLSearchParams(location.search).get('dev') === '1')
-    && localStorage.getItem('rehearsal-gr-live') !== 'off';
+  const on = window.grLiveOn = () => localStorage.getItem('rehearsal-gr-live') !== 'off';
   if (typeof loadOnce === 'function') loadOnce('gr-live.css');
   const NS = 'http://www.w3.org/2000/svg';
   // the take being shown: { host, raf, at, gap, paintAt, waveAt, st (grLiveStep's state), pl (pitch line),
@@ -230,8 +229,7 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
   };
   window.grStop = function (...args) { stop(); return origStop.apply(this, args); };
   window.grLiveToggle = () => {
-    const off = localStorage.getItem('rehearsal-gr-live') === 'off';
-    localStorage.setItem('rehearsal-gr-live', off ? 'on' : 'off');
-    return off;
+    localStorage.setItem('rehearsal-gr-live', on() ? 'off' : 'on');
+    return on();
   };
 })();

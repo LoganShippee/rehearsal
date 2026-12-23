@@ -3459,6 +3459,7 @@ const CHANGE = {
   },
   'note-class': el => { NOTE_CLASS = el.value; renderEditor(); },
   'note-date': el => { if (el.value) { NOTE_DATE = el.value; renderEditor(); } },
+  'grlive-toggle': el => { if (el.checked !== grLiveOn()) grLiveToggle(); },
   'grlog-toggle': el => {
     S.settings.saveGradeRecordings = el.checked; save();
     if (!el.checked && HAS_SERVER) fetch('/api/purge-grlogs?keep=0', { method: 'POST', headers: { 'X-Token': TOKEN } }).catch(() => { });
