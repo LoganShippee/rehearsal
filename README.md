@@ -137,7 +137,7 @@ Everything is saved in `~/Library/Application Support/Rehearsal/` on Mac or `%LO
 
 ## Local setup for Scan & Fix (Audiveris 5.x OMR service)
 
-When you edit a lyric, Scan & Fix can fill empty vocal parts with the same rhythm or correct a syllable they shared. Different words stay as written. One Undo reverses the copy and keeps your edit. If the words look a note early or late, use the suggested shift to move them in the current part. After each bar you type, the lyric box stops at any other voice that still needs words there, suggests the first voice's words (Tab accepts), then goes back. Turn this off in Words → **Every voice, bar by bar**.
+When you edit a lyric, Scan & Fix can fill empty vocal parts with the same rhythm or correct a syllable they shared. Different words stay as written. One Undo reverses the copy and keeps your edit. If the words look a note early or late, use the suggested shift to move them in the current part.
 
 1. **Option A — Local Audiveris 5.x:** Install **Audiveris 5.x** (`audiveris` in `PATH` or `/Applications/Audiveris.app/Contents/MacOS/Audiveris`; see `tools/omr-service/README.md`) and start the local scanner:
    ```bash
