@@ -46,7 +46,7 @@ def parse_scan_hints(raw=None):
     if raw_vc is not None and str(raw_vc).strip() not in ("", "auto", "0", "none", "null"):
         try:
             vc = int(raw_vc)
-            if 1 <= vc <= 4:
+            if 1 <= vc <= 8:
                 voice_count = vc
         except (ValueError, TypeError):
             voice_count = None
@@ -372,7 +372,48 @@ def _make_clef_el(number, sign, line, octave_change):
     return el
 
 
+def _has_notes(part):
+    return any(m.find("note/pitch") is not None or m.find("note/unpitched") is not None for m in part["measures"])
+
+
+def _drop_quiet(parts, keep):
+    """Too many lines for the slots: give up resting ones first, from the bottom."""
+    quiet = [p["index"] for p in reversed(parts) if not _has_notes(p)][:max(0, len(parts) - keep)]
+    return [p for p in parts if p["index"] not in quiet]
+
+
+def _sung_singles(parts, expects_piano):
+    """Single-staff lines with notes, not counting a piano whose brace was missed."""
+    singles = [p for p in parts if not p["is_grand"]]
+    if expects_piano and len(singles) == len(parts) and _looks_like_brace_missed_pair(parts):
+        singles = singles[:-2]
+    return [p for p in singles if _has_notes(p)]
+
+
 def _determine_master_layout(pages, hints):
+    """The hinted layout, grown so that no line with notes is left without a part."""
+    base = _hinted_layout(pages, hints)
+    expects_piano = True in base
+    singles = max((len(_sung_singles(parts, expects_piano)) for _, parts in pages), default=0)
+    grands = max((sum(p["is_grand"] and _has_notes(p) for p in parts) for _, parts in pages), default=0)
+    more_singles = max(0, singles - base.count(False))
+    more_grands = max(0, grands - base.count(True))
+    if not more_singles and not more_grands:
+        return base
+    layout = list(base)
+    at = layout.index(True) if expects_piano else len(layout)
+    if hints["setup"] == "piano-solo":
+        sides = {p["index"] > g["index"] for _, parts in pages for g in parts if g["is_grand"]
+                 for p in parts if not p["is_grand"] and _has_notes(p)}
+        if sides == {True}:
+            at = len(layout)
+    layout[at:at] = [False] * more_singles
+    end = max((i + 1 for i, g in enumerate(layout) if g), default=len(layout))
+    layout[end:end] = [True] * more_grands
+    return layout
+
+
+def _hinted_layout(pages, hints):
     """Choose the canonical slot layout: list of bools (True = grand staff)."""
     setup = hints["setup"]
     vc = hints["voiceCount"]
@@ -393,7 +434,7 @@ def _determine_master_layout(pages, hints):
         max_grand = max(1, min(1, max_grand or 1))
 
     if max_grand == 0:
-        max_singles = max((len(parts) for _, parts in pages), default=1)
+        max_singles = max((sum(not p["is_grand"] for p in parts) for _, parts in pages), default=1)
         return [False] * max(1, max_singles)
 
     # Ignore pages without a grand staff when they look like a brace-missed page
@@ -422,6 +463,7 @@ def _align_singles(single_parts, single_slots, slot_clefs):
     if not single_parts or not single_slots:
         return {}
     if len(single_parts) >= len(single_slots):
+        single_parts = _drop_quiet(single_parts, len(single_slots))
         return {p["index"]: s for p, s in zip(single_parts, single_slots)}
 
     # Check if clefs give a cleaner match than raw top-down (e.g. Yo Vivo p1 has [G, F]
@@ -850,7 +892,7 @@ def _plan_line_roles(paths, pages, page_words, hints):
     if wanted == "none" or hints["setup"] in ("single-part", "piano-solo") or not page_words:
         return None
     # The merge joins a bottom treble + bass pair into a piano exactly when it expects a piano.
-    expects_piano = True in _determine_master_layout(pages, hints)
+    expects_piano = True in _hinted_layout(pages, hints)
     plan = []
     for path, (_, parts), words in zip(paths, pages, page_words):
         ocr = (words or {}).get("ocr") or {}
@@ -1028,6 +1070,10 @@ def _order_instruments(plan):
     return {key: parts[key] for key in order}
 
 
+def _in_system(part, system):
+    return dict(part, measures=part["measures"][system["start"]:system["end"]])
+
+
 def _layout_with_instruments(plan, pages, hints):
     """The merged parts once instrument lines have their own.
 
@@ -1044,7 +1090,8 @@ def _layout_with_instruments(plan, pages, hints):
         studied = {l["part"] for s in systems for l in s["lines"]}
         for system in systems:
             voices = {l["part"] for l in system["lines"] if l["role"] == "voice"}
-            sung_pages.append((root, [p for p in parts if p["index"] in voices or p["index"] not in studied]))
+            sung_pages.append((root, [_in_system(p, system) for p in parts
+                                       if p["index"] in voices or p["index"] not in studied]))
             for line in system["lines"]:
                 if line["role"] == "instrument":
                     instrument_clefs.setdefault(line["instrument"], parts[line["part"]]["clefs"])
@@ -1070,7 +1117,8 @@ def _bar_slots(systems, by_index, page_map, voice_slots, slot_clefs, instrument_
     for system in systems:
         slots = dict(grands)
         slots.update(_align_singles(
-            [by_index[l["part"]] for l in system["lines"] if l["role"] == "voice"], voice_slots, slot_clefs))
+            [_in_system(by_index[l["part"]], system) for l in system["lines"] if l["role"] == "voice"],
+            voice_slots, slot_clefs))
         for line in system["lines"]:
             if line["role"] == "instrument":
                 slots[line["part"]] = slot_of[line["instrument"]]
@@ -1257,13 +1305,36 @@ def _build_part_list(layout, instruments=None):
     return part_list
 
 
-def merge_pages_with_maps(xml_paths, hints=None, page_words=None, line_info=None):
+def _line_check(pages, hints, plan, page_nums):
+    """Say when the pages don't have the number of voice lines the teacher asked for."""
+    asked = hints["voiceCount"]
+    if not asked:
+        return None
+    expects_piano = True in _hinted_layout(pages, hints)
+    found = []
+    for index, (_, parts) in enumerate(pages):
+        count = len(_sung_singles(parts, expects_piano))
+        if plan and plan[index]:
+            count = max((sum(
+                line["role"] == "voice" and _has_notes(_in_system(parts[line["part"]], system))
+                for line in system["lines"]) for system in plan[index]), default=0)
+        found.append({"page": page_nums[index], "found": count})
+    most = max(page["found"] for page in found)
+    if most == asked:
+        return None
+    # Staffs are often hidden while resting, so a short page only matters if every page is short.
+    wrong = [page for page in found if page["found"] > asked or most < asked]
+    return {"asked": asked, "found": most, "pages": wrong}
+
+
+def merge_pages_with_maps(xml_paths, hints=None, page_words=None, line_info=None, page_nums=None):
     """Merge per-page HOMR MusicXML files without losing parts across layout changes.
 
     page_words, one per page, is {"ocr", "staffs", "page"}: the printed words and staff boxes
     that show which lines are instruments. When any are, the dict passed as line_info gets
     barMaps (per page, per bar: page part -> merged part), instrumentParts, pianoParts and
-    lineQuestions. If the lines can't all be placed, the pages merge as if there were no words.
+    lineQuestions. It also gets lineCheck when the voice count doesn't match; page_nums names
+    the pages in it. If the lines can't all be placed, the pages merge as if there were no words.
 
     Returns (root, page_count, total_measures, page_part_maps, page_measure_counts).
     """
@@ -1273,19 +1344,25 @@ def merge_pages_with_maps(xml_paths, hints=None, page_words=None, line_info=None
     page_words = [page_words[i] or {} for i in present] if page_words and len(page_words) == len(xml_paths) else None
     if not sorted_paths:
         return None, 0, 0, [], []
+    page_nums = [page_nums[i] if page_nums and len(page_nums) == len(xml_paths) else i + 1 for i in present]
 
     pages = [_extract_page_info(p) for p in sorted_paths]
+    merged, plan, found = None, None, {}
     try:
         plan = _plan_line_roles(sorted_paths, pages, page_words, norm_hints)
         if plan:
-            found = {}
             merged = _merge_pages(pages, norm_hints, plan, page_words, found)
-            if line_info is not None:
-                line_info.update(found)
-            return merged
     except Exception as error:  # noqa: BLE001 - any slip in sorting lines must cost the names, never the music
         print(f"Kept the plain merge; instrument lines could not be sorted out: {error!r}", file=sys.stderr)
-    return _merge_pages(pages, norm_hints)
+    if merged is None:
+        plan, found = None, {}
+        merged = _merge_pages(pages, norm_hints)
+    check = _line_check(pages, norm_hints, plan, page_nums)
+    if check:
+        found["lineCheck"] = check
+    if line_info is not None:
+        line_info.update(found)
+    return merged
 
 
 def _merge_pages(pages, norm_hints, plan=None, page_words=None, line_info=None):
@@ -1298,6 +1375,8 @@ def _merge_pages(pages, norm_hints, plan=None, page_words=None, line_info=None):
         layout, slot_clefs_full, instrument_slots = _layout_with_instruments(plan, pages, norm_hints)
     slot_primary_clef = {i: c[0][1] for i, c in enumerate(slot_clefs_full)}
 
+    hinted = _hinted_layout(pages, norm_hints)
+    expects_piano = True in hinted
     grand_slots = [i for i, g in enumerate(layout) if g]
     single_slots = [i for i, g in enumerate(layout) if not g and i not in instrument_slots]
 
@@ -1324,10 +1403,9 @@ def _merge_pages(pages, norm_hints, plan=None, page_words=None, line_info=None):
         parts = list(raw_parts)
         brace_merged = False
         if (
-            grand_slots
+            expects_piano
             and not any(p["is_grand"] for p in parts)
             and _looks_like_brace_missed_pair(parts)
-            and len(parts) - 2 <= len(single_slots) + len(instrument_slots)
         ):
             upper_p, lower_p = parts[-2], parts[-1]
             grand_p = _merge_two_single_parts_to_grand(upper_p, lower_p)
@@ -1341,7 +1419,11 @@ def _merge_pages(pages, norm_hints, plan=None, page_words=None, line_info=None):
         orig_to_slot = {}
 
         # Match grand-staff parts strictly to grand-staff slots
-        for p, s in zip(g_parts, grand_slots):
+        g_parts = _drop_quiet(g_parts, len(grand_slots))
+        slots = grand_slots
+        if len(grand_slots) > hinted.count(True) and g_parts:
+            slots = grand_slots[-len(g_parts):]  # an added staff sits above the usual piano
+        for p, s in zip(g_parts, slots):
             slot_to_part[s] = p
             orig_to_slot[p["index"]] = s
             if brace_merged:

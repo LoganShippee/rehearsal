@@ -3436,8 +3436,9 @@ class OMRServiceTestSuite(unittest.TestCase):
         # Without a piano in the setup, the bottom treble and bass lines are singers and must stay.
         first = self._line_role_pages([(lines, 2)], name="one")
         second = self._line_role_pages([(lines + [("B", True, None, "F")], 2)], name="two", piano=None)
-        letters = self._assert_plain_merge(first, second, hints={"setup": "choir-acappella"})
-        self.assertTrue(any("B" in line for line in letters.values()), letters)
+        # The page that does have a piano staff keeps it, whatever the setup says.
+        letters, _, _ = self._merged_lines(first, second, hints={"setup": "choir-acappella"})
+        self.assertEqual(letters, {"Flute": "FFFF", "Voice 1": "AAAA", "Voice 2": "--BB", "Piano": "EE--"})
 
     def test_20j_any_unplaced_line_or_planning_slip_keeps_the_plain_merge(self) -> None:
         from unittest import mock
@@ -4033,6 +4034,139 @@ class OMRServiceTestSuite(unittest.TestCase):
         st_j1, _hj1, job1 = http_json(base, "GET", f"/api/scan/jobs/{job1_id}")
         self.assertEqual(st_j1, 200)
         self.assertEqual(job1["status"], "cancelled")
+
+    # Voice lines as (note letter, has words, label, clef); the letters show where each line lands.
+    _THREE = [("A", True, None), ("B", True, None), ("F", True, None, "F")]
+    _FOUR = [("A", True, None), ("B", True, None), ("C", True, None), ("F", True, None, "F")]
+    _FIVE = [("A", True, None), ("B", True, None), ("C", True, None), ("D", True, None), ("F", True, None, "F")]
+
+    def _page(self, lines, name, piano="read"):
+        return self._line_role_pages([(lines, 2)], name=name, piano=piano)
+
+    def test_25_a_low_voice_count_never_drops_a_line(self) -> None:
+        for setup, piano in (("choir-piano", "read"), ("choir-acappella", None)):
+            hints = {"setup": setup, "voiceCount": 3}
+            four, five = self._page(self._FOUR, "four", piano), self._page(self._FIVE, "five", piano)
+            letters, info, _ = self._merged_lines(four, five, hints=hints)
+            self.assertEqual([letters[f"Voice {i}"] for i in range(1, 6)],
+                             ["AAAA", "BBBB", "CCCC", "--DD", "FFFF"], setup)
+            self.assertEqual(info["lineCheck"], {"asked": 3, "found": 5, "pages": [
+                {"page": 1, "found": 4}, {"page": 2, "found": 5}]})
+            _, info, _ = self._merged_lines(self._page(self._THREE, "three", piano), five, hints=hints)
+            self.assertEqual(info["lineCheck"]["pages"], [{"page": 2, "found": 5}])
+        letters, info, _ = self._merged_lines(
+            self._page(self._FOUR, "four"), hints={"setup": "choir-piano", "voiceCount": 3})
+        self.assertEqual(len(letters), 5)
+        self.assertEqual(info["lineCheck"], {"asked": 3, "found": 4, "pages": [{"page": 1, "found": 4}]})
+
+    def test_25b_correct_and_short_voice_counts(self) -> None:
+        import xml.etree.ElementTree as ET
+        import homr_merge
+
+        pages = [self._page(self._THREE, "a")[0], self._page(self._THREE[:1] + self._THREE[2:], "b")[0]]
+        hints = {"setup": "choir-piano", "voiceCount": 3}
+        info: Dict[str, Any] = {}
+        root = homr_merge.merge_pages_with_maps(pages, hints=hints, line_info=info)[0]
+        with patch.object(homr_merge, "_determine_master_layout", homr_merge._hinted_layout):
+            before = homr_merge.merge_pages_with_maps(pages, hints=hints)[0]
+        self.assertEqual(ET.tostring(root), ET.tostring(before))
+        self.assertEqual(info, {})
+        homr_merge.merge_pages_with_maps(pages, hints=dict(hints, voiceCount=8), line_info=info)
+        self.assertEqual(info["lineCheck"], {"asked": 8, "found": 3, "pages": [
+            {"page": 1, "found": 3}, {"page": 2, "found": 2}]})
+
+    def test_25c_piano_single_part_and_acappella_keep_extra_staves(self) -> None:
+        line = [("A", True, None)]
+        letters, _, _ = self._merged_lines(self._page(line, "solo"), hints={"setup": "piano-solo"})
+        self.assertEqual(letters, {"Voice": "AA", "Piano": "EE"})
+        for setup in ({"setup": "single-part"}, {"setup": "choir-acappella", "voiceCount": 1}):
+            letters, _, _ = self._merged_lines(self._page(line, "solo"), hints=setup)
+            self.assertEqual(letters, {"Voice": "AA", "Piano": "EE"}, setup)
+
+    def _finished_scan(self):
+        """A completed job saved the way scans were before lineCheck existed: four lines, three asked."""
+        import xml.etree.ElementTree as ET
+        import homr_merge
+
+        srv, base = self._start_omr_server(engine_cmd=[sys.executable, self.fake_cli_path])
+        body, ctype = build_multipart(
+            {"hints": json.dumps({"setup": "choir-piano", "voiceCount": 3})},
+            ("file", "choir.png", "image/png", b"\x89PNG\r\n\x1a\nRELINES"),
+        )
+        _, _, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        job = self._poll_job(base, created["jobId"])
+        self.assertIsNone(job["lineCheck"])
+        jdir = srv.service._job_dir(job["jobId"])
+        _, words, xml = self._page(self._FOUR, "scan")
+        os.makedirs(os.path.join(jdir, "partials"), exist_ok=True)
+        with open(os.path.join(jdir, "partials", "page_1.musicxml"), "w", encoding="utf-8") as f:
+            f.write(xml)
+        with open(os.path.join(jdir, "lyrics-ocr.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "sourcePages": [{"xml": xml, "staffs": words["staffs"], "page": 1}],
+                "pages": [dict(words["ocr"], page=1)],
+                "measureCounts": [2], "partMaps": [{"0": 0}], "partIds": ["P1"],
+            }, f)
+        return srv, base, job, jdir
+
+    @staticmethod
+    def _files(folder):
+        found = {}
+        for root, _, names in os.walk(folder):
+            for name in names:
+                with open(os.path.join(root, name), "rb") as f:
+                    found[os.path.relpath(os.path.join(root, name), folder)] = f.read()
+        return found
+
+    def test_26_relines_resorts_saved_pages_and_leaves_corrections_alone(self) -> None:
+        srv, base, job, jdir = self._finished_scan()
+        url = f"/api/scan/jobs/{job['jobId']}"
+        status, _, _ = http_json(base, "POST", url + "/confirm", {
+            "correctedXml": job["rawMusicxml"], "flaggedLog": []})
+        self.assertEqual(status, 200)
+        before = self._files(jdir)
+        srv.service._update_job(job["jobId"], selected_pages_json="[4]")
+
+        status, _, after = http_json(base, "POST", url + "/relines", {"hints": {"voiceCount": 3}})
+        self.assertEqual(status, 200, after)
+        self.assertEqual(after["lineCheck"], {"asked": 3, "found": 4, "pages": [{"page": 4, "found": 4}]})
+        self.assertEqual(after["hints"]["setup"], "choir-piano")
+        self.assertEqual(after["rawMusicxml"].count("<part id="), 5)
+        self.assertIn("<lyric", after["rawMusicxml"])
+        self.assertEqual(after["correctedMusicxml"], job["rawMusicxml"])
+        self.assertTrue(after["verified"])
+        files = self._files(jdir)
+        for name in ("corrected.musicxml", "corrected.mxl", "flagged-log.json"):
+            self.assertEqual(files[name], before[name])
+        self.assertEqual(len(json.loads(files["lyrics-ocr.json"])["partIds"]), 5)
+
+        status, _, again = http_json(base, "POST", url + "/relines", {"hints": {"voiceCount": 4}})
+        self.assertEqual(status, 200, again)
+        self.assertIsNone(again["lineCheck"])
+        self.assertEqual(again["hints"]["voiceCount"], 4)
+
+    def test_26b_relines_refusals_keep_the_old_scan(self) -> None:
+        import homr_vision
+
+        srv, base, job, jdir = self._finished_scan()
+        url = f"/api/scan/jobs/{job['jobId']}"
+        before = self._files(jdir)
+
+        def relines():
+            status, _, data = http_json(base, "POST", url + "/relines", {"hints": {"voiceCount": 4}})
+            _, _, now = http_json(base, "GET", url)
+            self.assertEqual((now["rawMusicxml"], now["hints"]), (job["rawMusicxml"], job["hints"]))
+            return status, data
+
+        with patch.object(homr_vision, "merge_pages_with_maps", side_effect=KeyError(1)):
+            self.assertEqual(relines()[0], 422)
+        self.assertEqual(self._files(jdir), before)
+        srv.service._update_job(job["jobId"], status="processing")
+        self.assertEqual(relines()[0], 409)
+        srv.service._update_job(job["jobId"], status="completed")
+        os.remove(os.path.join(jdir, "partials", "page_1.musicxml"))
+        status, data = relines()
+        self.assertEqual((status, data["errorCode"]), (410, "PAGES_GONE"))
 
 
 def main() -> int:
