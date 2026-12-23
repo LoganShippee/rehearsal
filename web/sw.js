@@ -4,7 +4,7 @@
 // (browser storage / IndexedDB) and are never touched here.
 const CACHE_VER = 'dev';
 const CACHE = 'rehearsal-app-' + CACHE_VER;
-const FILES = ['./', 'index.html', 'styles.css', 'companion.css','board.css', 'board.js', 'classtools.css', 'classtools.js', 'notation-ui.css', 'warmups.css', 'setup-ui.css', 'web-polish.css', 'hw-teacher.css', 'hw-activity.css', 'band-scales.css', 'vocab-games.css', 'first-run.css', 'setup-paste.css', 'class-setup.css', 'setup-screens.js', 'setup-times.js', 'scan.css', 'load.js', 'icons.js', 'sight.js', 'music.js', 'gr-hold.js', 'gr-onset.js', 'grade.js', 'gr-why.js', 'gr-live.js', 'gr-wave.js', 'gr-live.css', 'app.js', 'dock.js', 'widgets.js', 'quick-edit.js', 'editor.js', 'setup-class.js', 'setup-paste.js','looks.js', 'settings.js', 'files-export.js', 'first-run.js', 'score.js', 'score-verses.js', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js', 'warmups.js', 'tools.js', 'band-audio.js', 'band-woodwind-art.js', 'band-fingerings.js', 'band-scales.js', 'band-strip-print.js', 'band-scales.html', 'vocab-games.js', 'vocab-games.html', 'notation-fs.js',
+const FILES = ['./', 'index.html', 'styles.css', 'companion.css','board.css', 'board.js', 'classtools.css', 'classtools.js', 'notation-ui.css', 'warmups.css', 'setup-ui.css', 'web-polish.css', 'hw-teacher.css', 'hw-activity.css', 'band-scales.css', 'vocab-games.css', 'first-run.css', 'setup-paste.css', 'class-setup.css', 'setup-screens.js', 'setup-times.js', 'scan.css', 'load.js', 'icons.js', 'sight.js', 'music.js', 'gr-hold.js', 'gr-onset.js', 'grade.js', 'gr-why.js', 'gr-live.js', 'gr-wave.js', 'gr-live.css', 'app.js', 'dock.js', 'widgets.js', 'quick-edit.js', 'editor.js', 'setup-class.js', 'setup-paste.js','looks.js', 'settings.js', 'files-export.js', 'first-run.js', 'score.js', 'score-verses.js', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-local-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js', 'warmups.js', 'tools.js', 'band-audio.js', 'band-woodwind-art.js', 'band-fingerings.js', 'band-scales.js', 'band-strip-print.js', 'band-scales.html', 'vocab-games.js', 'vocab-games.html', 'notation-fs.js',
   'hw-insights.js', 'hw-insights.css',
   'hw-insights-progress.js', 'hw-insights-practice.js',
   'hw-insights-view.js', 'hw-insights-music.js',
@@ -31,6 +31,8 @@ self.addEventListener('activate', e => e.waitUntil(
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // The on-device reader caches its model chunks as it needs them.
+  if (url.pathname.includes('/scan-runtime/models/')) return;
   if (url.pathname.endsWith('/version.json')) return;   // never answer the update check from cache: offline it must fail, not say "Up to date"
   e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }

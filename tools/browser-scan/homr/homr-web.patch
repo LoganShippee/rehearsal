@@ -1,8 +1,16 @@
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..92f66f4 100644
+index ec095b6..62c393b 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
-@@ -15,10 +15,13 @@ import { processConcat } from './relieur.ts';
+@@ -5,6 +5,7 @@ import { autocropWithOffset } from './autocrop.ts';
+ import { applyClahe } from './colorAdjust.ts';
+ import type { Image } from './image.ts';
+ import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf } from './layout.ts';
++import { type LiveEvent, type StaffBox, staffBoxesOf, watchStaffs } from './liveReport.ts';
+ import { InputPredictions } from './model.ts';
+ import type { Models } from './models.ts';
+ import { generateXml, lastTimeSignatures, type TimeSignature } from './musicXmlGenerator.ts';
+@@ -15,10 +16,13 @@ import { processConcat } from './relieur.ts';
  import { resizeImage } from './resize.ts';
  import { extract } from './segmentation/inferenceSegnet.ts';
  import { detectSingleStaffs, NoStaffDetectedError } from './singleStaffs.ts';
@@ -16,7 +24,20 @@ index ec095b6..92f66f4 100644
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
-@@ -85,13 +88,19 @@ export async function readPage(
+@@ -73,6 +77,8 @@ export interface PageInfo {
+   stages: Partial<Record<Stage, number>>;
+   /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
+   lines: LineLayout[];
++  /** Every staff on the page, line by line. */
++  staffBoxes?: StaffBox[];
+   /** How long the music of this page and the pages before is, in quarter notes. */
+   quarters: number;
+ }
+@@ -82,16 +88,27 @@ export async function readPage(
+   image: Image,
+   models: Models,
+   inheritedTimes: (TimeSignature | null)[] | null = null,
++  report: (event: LiveEvent) => void = () => {},
  ): Promise<{ xml: Element; info: Omit<PageInfo, 'quarters'> }> {
    const stages: Partial<Record<Stage, number>> = {};
    const time = timer(stages);
@@ -30,19 +51,37 @@ index ec095b6..92f66f4 100644
 +  extendShortStaffs(multiStaffs, predictions.preprocessed);
    time('staffs');
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
-+  let voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
++  const readStaffs = () => {
++    report({ kind: 'staffs', staffBoxes: staffBoxesOf(multiStaffs, image, toInputImage) });
++    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image));
++  };
++  let voices = await readStaffs();
 +  const apart = splitVoicePairs(multiStaffs, voices);
 +  if (apart) {
 +    multiStaffs = apart;
-+    voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
++    voices = await readStaffs();
 +  }
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -128,6 +137,17 @@ export interface RunOptions {
-   onPage?: (page: number, seconds: number, info: PageInfo) => void;
+@@ -111,7 +128,8 @@ export async function readPage(
+     };
+   });
+   const lines = linesOf(bounds, lineStarts(xml), 0);
+-  return { xml, info: { staves: staffs.length, staffSpace, stages, lines } };
++  const staffBoxes = staffBoxesOf(multiStaffs, image, toInputImage);
++  return { xml, info: { staves: staffs.length, staffSpace, stages, lines, staffBoxes } };
  }
  
+ /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
+@@ -126,17 +144,30 @@ export async function processImage(
+ export interface RunOptions {
+   /** Called after each page, with its index, the seconds it took and what was found on it. */
+   onPage?: (page: number, seconds: number, info: PageInfo) => void;
++  /** Called while a page is read. */
++  onLive?: (event: LiveEvent) => void;
++}
++
 +/**
 + * Rehearsal reads a scan one page at a time, each with a runHomr of its own, and starts a new worker for every scan.
 + * Kept here, a time signature carries over to the pages that don't print it again.
@@ -52,12 +91,14 @@ index ec095b6..92f66f4 100644
 +function timesForMoreParts(times: (TimeSignature | null)[] | null) {
 +  const last = times?.findLast((time) => time !== null);
 +  return times && last ? [...times, ...Array(Math.max(0, 8 - times.length)).fill(last)] : times;
-+}
-+
+ }
+ 
  /** Reads pages in order into one piece, taking one page at a time; pages without a staff are skipped. */
  export async function runHomr(
    images: Iterable<Image> | AsyncIterable<Image>,
-@@ -136,7 +156,7 @@ export async function runHomr(
+   models: Models,
+-  { onPage }: RunOptions = {},
++  { onPage, onLive }: RunOptions = {},
  ): Promise<Element> {
    const pages: Element[] = [];
    // Each page continues in the time signature the previous page ends in.
@@ -66,7 +107,16 @@ index ec095b6..92f66f4 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -155,7 +175,8 @@ export async function runHomr(
+@@ -146,7 +177,7 @@ export async function runHomr(
+     const started = performance.now();
+     let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
+     try {
+-      const page = await readPage(image, models, times);
++      const page = await readPage(image, models, times, onLive);
+       pages.push(page.xml);
+       quarters += countQuarters(page.xml, times);
+       info = {
+@@ -155,7 +186,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);
@@ -77,10 +127,18 @@ index ec095b6..92f66f4 100644
        if (!(error instanceof NoStaffDetectedError)) throw error;
      }
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..f493ce4 100644
+index a97c69a..f6b41b7 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
-@@ -151,7 +151,11 @@ export function prepareStaffImage(
+@@ -5,6 +5,7 @@ import * as constants from './constants.ts';
+ import { cv, mat, matVector, withMats } from './cv.ts';
+ import type { Image } from './image.ts';
+ import { cropImageAndReturnNewTop } from './imageUtils.ts';
++import type { StaffWatcher } from './liveReport.ts';
+ import type { MultiStaff, Staff } from './model.ts';
+ import { type NumberReader, readNumbers } from './numberRecognition.ts';
+ import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
+@@ -151,7 +152,11 @@ export function prepareStaffImage(
    return { image, staff: moved, toPage };
  }
  
@@ -93,7 +151,7 @@ index a97c69a..f493ce4 100644
  function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
    const matches: number[][] = [];
    const choose = (start: number, picked: number[]) => {
-@@ -162,7 +166,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+@@ -162,7 +167,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
      for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
    };
    choose(0, []);
@@ -102,3 +160,108 @@ index a97c69a..f493ce4 100644
  }
  
  /** For every system, the parts its staffs belong to: the staffs of the largest system. */
+@@ -318,14 +323,17 @@ export async function parseStaffs(
+   page: Image,
+   models: ParsingModels,
+   pageToInputImage: PointMapping = (p) => p,
++  watcher?: StaffWatcher,
+ ): Promise<EncodedSymbol[][]> {
+   const { staffs, parts, order } = readingOrder(input);
+   const voices = Math.max(...staffs.map((s) => s.staffs.length));
+   const layout = layoutOf(staffs.find((row) => row.staffs.length === voices)!);
+   const regions = new StaffRegions(staffs);
+   const results = new Map<string, EncodedSymbol[]>();
+-  for (const { staffIndex, voice, staff } of order) {
++  for (const [index, { staffIndex, voice, staff }] of order.entries()) {
++    watcher?.start(index, order.length);
+     const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
++    watcher?.done(index, order.length, result);
+     if (result.length) results.set(`${staffIndex},${voice}`, result);
+   }
+   return assembleVoices(results, parts, layout, voices);
+diff --git a/src/protocol.ts b/src/protocol.ts
+index 70d97ea..248129e 100644
+--- a/src/protocol.ts
++++ b/src/protocol.ts
+@@ -1,5 +1,6 @@
+ import type { ReadErrorKind } from './errors.ts';
+ import type { LineLayout, Strip, TextItem } from './homr/layout.ts';
++import type { LiveEvent, StaffBox } from './homr/liveReport.ts';
+ import type { ModelName } from './homr/models.ts';
+ import type { Stage } from './homr/processImage.ts';
+ 
+@@ -32,6 +33,8 @@ export interface PageLayout {
+   page: number;
+   /** Each line of music, from top to bottom, with the measure that starts it, counted through the piece. */
+   lines: LineLayout[];
++  /** Every staff on the page, line by line. */
++  staffBoxes?: StaffBox[];
+   /** The words of a PDF page; empty for pictures and scans. */
+   text: TextItem[];
+   /** For pages without words: the parts of the page where a title or a heading may be, for text recognition. */
+@@ -82,5 +85,6 @@ export type FromWorker =
+   | { type: 'pages'; pages: DrawnPageMessage[] }
+   | { type: 'loaded'; name: ModelName }
+   | { type: 'progress'; id: number; step: 'pages'; done: number; total: number; quarters: number }
++  | { type: 'live'; id: number; event: LiveEvent }
+   | { type: 'result'; id: number; result: ReadResult }
+   | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };
+diff --git a/src/reader.ts b/src/reader.ts
+index b71d8cc..74ce74f 100644
+--- a/src/reader.ts
++++ b/src/reader.ts
+@@ -3,6 +3,7 @@
+  * turns its answers into progress, results and ReadErrors. Nothing here reads music, so the page never waits on it.
+  */
+ import { ReadError, type ReadErrorKind } from './errors.ts';
++import type { LiveEvent } from './homr/liveReport.ts';
+ import { MODELS, type Model } from './manifest.ts';
+ import type { FromWorker, Providers, ReadResult, ToWorker } from './protocol.ts';
+ 
+@@ -18,6 +19,8 @@ export interface ReaderOptions {
+   /** The model's bytes, from wherever the page keeps them: the library never downloads anything. */
+   loadModel(model: Model): Promise<ArrayBuffer | Uint8Array>;
+   onProgress?(progress: Progress): void;
++  /** The staves of the page being read, then the notes of each. */
++  onLive?(event: LiveEvent): void;
+   /** 'auto' uses WebGPU for segmentation and the encoder where there is a graphics card; 'wasm' never does. */
+   providers?: Providers;
+   /** Where the PDF.js assets of homr-web (dist/pdfjs) are served, ending in a slash. */
+@@ -109,7 +112,7 @@ export async function createReader(
+   options: ReaderOptions,
+   startWorker: () => WorkerLike = defaultWorker,
+ ): Promise<Reader> {
+-  const { loadModel, onProgress, providers = 'auto', timings = false } = options;
++  const { loadModel, onProgress, onLive, providers = 'auto', timings = false } = options;
+   // Kept apart from new URL(): bundlers would take a folder there for a file to bundle.
+   const here = import.meta.url;
+   const assets = String(options.assets ?? new URL('./pdfjs/', here));
+@@ -171,6 +174,7 @@ export async function createReader(
+             (data, done, fail) => {
+               if (data.type === 'progress' && data.id === id)
+                 onProgress?.({ step: 'pages', done: data.done, total: data.total, quarters: data.quarters });
++              else if (data.type === 'live' && data.id === id) onLive?.(data.event);
+               else if (data.type === 'result' && data.id === id) done(data.result);
+               else if (data.type === 'error' && (data.id === id || data.id === null)) fail(asError(data));
+             },
+diff --git a/src/reading.ts b/src/reading.ts
+index abb1a5f..901d96c 100644
+--- a/src/reading.ts
++++ b/src/reading.ts
+@@ -79,13 +79,14 @@ export function createReading(host: Host) {
+     let xml: Awaited<ReturnType<typeof runHomr>>;
+     try {
+       xml = await runHomr(images(), models, {
+-        onPage: (index, seconds, { staves, staffSpace, stages, lines, quarters }) => {
++        onLive: (event) => host.post({ type: 'live', id, event }),
++        onPage: (index, seconds, { staves, staffSpace, stages, lines, staffBoxes, quarters }) => {
+           const { file, page, text } = drawn[index];
+           pages.push({ file, page, staves, seconds, ...(host.timings() ? { stages } : {}) });
+           // Pictures and scans have no words: the strips where headings may be are read by the page instead.
+           const strips = staves > 0 && !text.length && current ? stripsOf(current, lines) : undefined;
+           current = undefined;
+-          if (staves > 0) layout.push({ file, page, lines, text, ...(strips && { strips }) });
++          if (staves > 0) layout.push({ file, page, lines, staffBoxes, text, ...(strips && { strips }) });
+           if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
+           else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
+           host.post({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });

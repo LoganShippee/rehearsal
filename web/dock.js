@@ -2,7 +2,11 @@
 // ============================================================ toolbar (dock): customizable + movable
 // Moved out of app.js unchanged (loaded right after it). Everything here runs at click/render time,
 // after boot, so app.js can call these functions; tick() in app.js reads DOCKDRAG.
-const SHOW_SCAN_FIX = false;   // hidden from users; flip to true to re-enable Scan & fix UI
+const SCAN_FIX_ENABLED = false;
+const BROWSER_SCAN_ENABLED = false;
+const SHOW_SCAN_FIX = SCAN_FIX_ENABLED || (IS_NATIVE && !!window.REHEARSAL_DEV_TOOLS) || (!IS_NATIVE && (BROWSER_SCAN_ENABLED ||
+  /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) &&
+  new URLSearchParams(location.search).get('scanTest') === '1'));
 const DOCK_ITEMS = {
   timer: { icon: 'ico:timer', label: 'Timer', act: 'tool', tool: 'timer' },
   points: { icon: 'ico:points', label: 'Points', act: 'wm-points', on: () => winList().some(w => w.kind === 'points') },

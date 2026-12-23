@@ -184,7 +184,7 @@
     host.__sfMounted = true;
 
     const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED;
-    const client = browserScan ? null : window.SCAN_CLIENT;
+    const client = browserScan ? window.SCAN_LOCAL_CLIENT : window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'
       layout: 'split',
@@ -635,7 +635,7 @@
             <div class="sf-card-head">
               <div>
                 <h2>Scan &amp; fix sheet music</h2>
-                <p class="sf-sub">${browserScan ? 'Read notes and English lyrics from a photo or PDF. Your score stays on this device. Check the lyrics against the original before saving.' : 'Upload a photo or PDF of a band or choir score. Rehearsal turns it into editable music, flags suspicious measures, and lets you hear every bar before saving.'}</p>
+                <p class="sf-sub">Upload a photo or PDF of a band or choir score. Rehearsal turns it into editable music, flags suspicious measures, and lets you hear every bar before saving.${browserScan ? ' Your score stays on this device.' : ''}</p>
               </div>
               ${browserScan ? '' : healthBadgeHTML()}
             </div>
@@ -643,7 +643,7 @@
             <div class="sf-drop" id="sf-drop" tabindex="0" role="button" aria-label="Choose a PDF or photo to scan">
               <div class="sf-drop-ico">${iconHtml('scan', '📷')}</div>
               <div class="sf-drop-title">Drop a PDF or photo here, or click to choose</div>
-              <div class="sf-drop-hint">${browserScan ? 'PDF, PNG, JPG or WebP. The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
+              <div class="sf-drop-hint">${browserScan ? 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP). The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
               <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
             </div>
 
@@ -869,78 +869,8 @@
       }
     }
 
-    async function startBrowserScan(file, opts) {
-      if (state.pollAbort) return;
-      const controller = new AbortController();
-      const { signal } = controller;
-      state.pollAbort = controller;
-      state.jobId = '';
-      winState.jobId = null;
-      state.uploadHash = '';
-      state.screen = 'scanning';
-      host.innerHTML = `<div class="sf-root"><div class="sf-center"><div class="sf-card">
-        <div class="sf-card-head"><h2>Reading sheet music</h2></div>
-        <p class="sf-sub" id="sf-device-progress" role="status">Loading the music reader…</p>
-        <button type="button" class="sf-btn" id="sf-device-cancel">Cancel</button>
-      </div></div></div>`;
-      const progress = host.querySelector('#sf-device-progress');
-      host.querySelector('#sf-device-cancel').addEventListener('click', () => stopActiveScan(true));
-
-      try {
-        if (state.file !== file || !state.fileObjectUrl) await loadOriginalFilePreview(file);
-        if (signal.aborted) return;
-        if (state.fileKind === 'pdf' && !state.pdfDoc) throw new Error('This PDF could not be opened.');
-        if (state.fileKind === 'image' && !/\.(png|jpe?g|webp)$/i.test(file.name) && !/^image\/(png|jpeg|webp)$/.test(file.type)) {
-          throw new Error('Choose a PDF, PNG, JPEG or WebP file.');
-        }
-        const pages = state.pdfDoc
-          ? (opts?.selectedPages?.length ? opts.selectedPages : Array.from({ length: state.pdfDoc.numPages }, (_, i) => i + 1))
-          : [1];
-        if (pages.length > 12) throw new Error('Choose up to 12 pages at a time.');
-        const assets = new URL('scan-runtime/', document.baseURI);
-        const { readPages } = await import(new URL('reader.js', assets).href);
-        if (signal.aborted) return;
-        let model = null;
-        const pdfMeasureBoxes = [];
-        const { skipped, lyricCount, lyricProblems } = await readPages(file, {
-          assets, signal, pdf: state.pdfDoc, pages,
-          onProgress(message) { if (!signal.aborted) progress.textContent = message; },
-          onPage(page, xml) {
-            const hints = model && opts?.hints ? { ...opts.hints, pickupMode: 'auto' } : opts?.hints;
-            const parsed = sfParseMusicXml(xml, hints ? { hints } : undefined);
-            if (!parsed.parts.some(part => part.measures.some(bar =>
-              bar.entries.some(entry => entry.kind === 'note' && !entry.isRest)))) return false;
-            const start = model ? countBars(model) : 0;
-            if (model) sfAppendPageToModel(model, parsed, hints);
-            else model = parsed;
-            const boxes = sfExtractMeasureBoxes(xml);
-            const count = countBars(model) - start;
-            for (let i = 0; i < count; i++) {
-              pdfMeasureBoxes.push({ ...(boxes[i] || { x: 0, y: 0, w: 1, h: 1 }), page, index: start + i });
-            }
-            return true;
-          }
-        });
-        if (signal.aborted) return;
-        if (!model) throw new Error('No notes were found. Try a clearer score.');
-        state.title ||= file.name.replace(/\.[^.]+$/, '');
-        state.selectedPages = pages;
-        state.isSlicedPreview = pages.length !== state.pdfTotalPages;
-        const warnings = [];
-        if (skipped.length) warnings.push(`No notes found on page ${skipped.join(', ')}.`);
-        if (lyricProblems.length) warnings.push(`Could not read lyrics on page ${lyricProblems.join(', ')}. You can still edit the notes.`);
-        const lyricNote = lyricCount ? `Read ${lyricCount} lyric syllables. Check them against the original.` : '';
-        enterReview(model, lyricNote, warnings.join(' '), null, { pdfMeasureBoxes });
-      } catch (error) {
-        if (!signal.aborted) showErrorScreen('Could not read the score', error.message);
-      } finally {
-        if (state.pollAbort === controller) state.pollAbort = null;
-      }
-    }
-
     async function startScanUpload(file, opts) {
       disposePreflight();
-      if (browserScan) return startBrowserScan(file, opts);
       if (!client) {
         showErrorScreen('Scan client unavailable', 'Reload the page and try again.');
         return;
@@ -4081,7 +4011,7 @@
       state.pageBoxesExact = state.pdfMeasureBoxes.length === countBars(model);
       // A saved, corrected score forgets its pages and claims every measure is on page 1.
       const scanPages = new Set(state.pdfMeasureBoxes.map(b => b?.page).filter(Boolean));
-      state.pageMapOk = state.pdfTotalPages <= 1 || scanPages.size > 1 || (browserScan && state.pageBoxesExact)
+      state.pageMapOk = state.pdfTotalPages <= 1 || scanPages.size > 1
         || (scanPages.size === 1 && pageBoxes.length > 0 && state.pageBoxesExact);
       state.spotlightMeasure = null;
       state.aiChecks = {};
@@ -5970,11 +5900,9 @@
         if (b) b.remove();
       });
       host.querySelector('#sf-rescan-btn')?.addEventListener('click', () => {
-        if (!state.file || (!client && !browserScan)) return;
-        client?.clearLocalCache();
-        startScanUpload(state.file, browserScan
-          ? { selectedPages: state.selectedPages, hints: state.scanHints }
-          : { skipCache: true });
+        if (!state.file || !client) return;
+        client.clearLocalCache();
+        startScanUpload(state.file, { skipCache: true });
       });
       host.querySelector('#sf-signin-btn')?.addEventListener('click', () => {
         if (typeof window.HWSYNC?.openSignIn === 'function') window.HWSYNC.openSignIn();

@@ -367,7 +367,7 @@
       if (opts.signal && opts.signal.aborted) {
         return { ok: false, aborted: true, error: 'Scan cancelled.', errorCode: 'CANCELLED' };
       }
-      const job = await getJob(jobId, opts.signal);
+      const job = await (opts.getJob || getJob)(jobId, opts.signal);
       if (!job.ok) {
         if (!job.aborted && (job.timedOut || job.unreachable) && consecutiveErrors < 5) {
           consecutiveErrors += 1;
