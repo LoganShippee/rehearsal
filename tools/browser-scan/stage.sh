@@ -20,7 +20,7 @@ scratch=$(mktemp -d)
 trap 'find "$scratch" -depth -delete' EXIT
 homr="$scratch/homr-web"
 "$recipe/build-homr.sh" "$vendor" "$homr"
-cp "$recipe/reader.js" "$recipe/lyrics.js" "$scratch/"
+cp "$recipe/reader.js" "$recipe/lyrics.js" "$recipe/lyric-place.js" "$scratch/"
 cat > "$scratch/vite.config.mjs" <<'CONFIG'
 import { resolve } from 'node:path';
 
@@ -58,7 +58,7 @@ cp "$packages/@tesseract.js-data/eng/package.json" "$ocr/language-data-package.j
 cp -R "$homr/dist/pdfjs" "$runtime/"
 # HOMR's license asks for the source of what is served, with our changes in it.
 mkdir "$runtime/source"
-cp "$vendor/LICENSE" "$vendor/LICENSE_EXCEPTION.md" "$vendor/LICENSE_WEIGHTS.md" "$recipe/reader.js" "$recipe/lyrics.js" "$recipe/stage.sh" "$recipe/build-homr.sh" "$recipe/package.json" "$recipe/package-lock.json" "$runtime/source/"
+cp "$vendor/LICENSE" "$vendor/LICENSE_EXCEPTION.md" "$vendor/LICENSE_WEIGHTS.md" "$recipe/reader.js" "$recipe/lyrics.js" "$recipe/lyric-place.js" "$recipe/stage.sh" "$recipe/build-homr.sh" "$recipe/package.json" "$recipe/package-lock.json" "$runtime/source/"
 tar -czf "$runtime/source/homr-web.tar.gz" -C "$scratch" --exclude homr-web/dist --exclude homr-web/node_modules homr-web
 
 node --input-type=module - "$homr/dist/manifest.js" "$experiment/models" "$runtime/models" <<'JS'

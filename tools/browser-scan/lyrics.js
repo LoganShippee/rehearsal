@@ -1,87 +1,39 @@
-// All coordinates are in pixels of the same image sent to the music reader.
-function median(values) {
-  const sorted = values.slice().sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
+// Gets a page's words (from the PDF's own text, or by reading the picture) and puts them on the notes that
+// lyric-place.js picks. All coordinates are in pixels of the same image sent to the music reader.
+import { attachLyrics, collectRows, findStaffs, median, pageStaffs, VerseNumbers } from './lyric-place.js';
 
-// Printed between the staves but never sung (as MARKINGS and RIGHTS_NOTICE in homr_vision.py; numbers and © are
-// already gone from these words).
-const MARKINGS = new Set(['P', 'J', 'mf', 'mt', 'mp', 'cresc', 'S', 'T', 'B', 'ALTO', 'TENOR', 'BASS', 'SOPRANO']);
-const RIGHTS_NOTICE = /\bcopyright\b|\ball rights reserved\b|\bunauthori[sz]ed (?:copying|reproduction|duplication|use)\b|\bimportant notice\b|\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b/i;
+const WORD = /[’']?[\p{L}\p{M}]+(?:[’'][\p{L}\p{M}]+)*[.,!?;:]?/gu;
 
-// The last part, when it is a piano under singers' lines: nothing under it is sung. Two staves alone can be a
-// choir's paired staves, so the left hand must also play chords in at least 3 bars. (As accompaniment_parts in
-// homr_vision.py.)
-function pianoPart(parts) {
-  const last = parts.at(-1);
-  if (parts.length < 2 || parts.slice(0, -1).every(part => part.querySelector('staves'))) return null;
-  const chordBars = [...last.children].filter(measure =>
-    [...measure.querySelectorAll(':scope > note')].some(note =>
-      note.querySelector('chord') && note.querySelector('staff')?.textContent === '2'));
-  return chordBars.length >= 3 ? last : null;
-}
-
-function lyricBands(doc, lines, width, height) {
-  const bands = [];
-  const parts = [...doc.documentElement.children].filter(el => el.localName === 'part');
-  const piano = pianoPart(parts);
-  for (const [index, line] of lines.entries()) {
-    const staffHeight = (line.bottom - line.top) * height;
-    if (staffHeight < 8) continue;
-    const nextLine = lines[index + 1];
-    const groups = [];
-    for (const part of parts) {
-      const byStaff = new Map();
-      for (const measure of [...part.children].slice(line.measure, nextLine?.measure)) {
-        for (const note of measure.querySelectorAll(':scope > note')) {
-          if (!note.querySelector('pitch') || note.querySelector('grace, cue')) continue;
-          const position = [...note.childNodes].find(node => node.nodeType === 8 && /imgpos:/.test(node.data));
-          const match = position?.data.match(/imgpos:\s*(\d+),\s*(\d+)/);
-          if (!match) continue;
-          const staff = note.querySelector('staff')?.textContent || '1';
-          if (!byStaff.has(staff)) byStaff.set(staff, []);
-          byStaff.get(staff).push({
-            note, x: Number(match[1]), y: Number(match[2]),
-            voice: note.querySelector('voice')?.textContent || '1',
-            chord: !!note.querySelector('chord')
-          });
-        }
-      }
-      for (const notes of byStaff.values()) {
-        const voice = notes.find(note => !note.chord)?.voice;
-        const anchors = notes.filter(note => !note.chord && note.voice === voice).sort((a, b) => a.x - b.x);
-        if (anchors.length) groups.push({ anchors, center: median(notes.map(note => note.y)), sung: part !== piano });
-      }
-    }
-    groups.sort((a, b) => a.center - b.center);
-    for (const [staffIndex, group] of groups.entries()) {
-      const { anchors, center, sung } = group;
-      if (!sung) continue;
-      const next = groups[staffIndex + 1];
-      const staffBottom = staffIndex === 0 ? line.bottom * height : center + staffHeight * 0.52;
-      const top = Math.max(0, Math.floor(staffBottom + staffHeight * 0.12));
-      const bottom = Math.min(height, Math.ceil(Math.min(
-        next ? next.center - staffHeight * 0.65 : (nextLine?.top ?? 1) * height - staffHeight * 0.3,
-        staffBottom + staffHeight * 2.65
-      )));
-      const left = Math.max(0, Math.floor(anchors[0].x - staffHeight * 1.6));
-      const right = Math.min(width, Math.ceil(anchors.at(-1).x + staffHeight * 1.8));
-      if (bottom - top >= staffHeight * 0.32 && right > left) {
-        bands.push({ top, bottom, left, right, anchors, staffHeight });
-      }
-    }
+// One piece of printed text as words and verse numbers. A hyphen after a word, attached or standing alone, means
+// the word carries on.
+function addText({ words, marks }, text, left, right, top, bottom, confidence) {
+  const at = index => left + (right - left) * index / text.length;
+  const y = (top + bottom) / 2;
+  const number = text.match(/^\s*(\d{1,2})[.)]/);
+  if (number) marks.push({ x: at(number[0].length / 2), y, number: Number(number[1]) });
+  if (/^\s*[-‐–—_]+\s*$/.test(text)) {
+    words.hyphens.push({ x: (left + right) / 2, y });
+    return;
   }
-  return bands;
+  for (const match of text.matchAll(WORD)) {
+    words.push({
+      text: match[0], raw: match[0], x: at(match.index + match[0].length / 2), y, height: bottom - top,
+      width: at(match.index + match[0].length) - at(match.index), confidence,
+      hyphen: /^\s*[-‐]/.test(text.slice(match.index + match[0].length))
+    });
+  }
 }
 
-function splitWords(text, left, right, top, bottom, confidence) {
-  return [...text.matchAll(/[’']?[\p{L}\p{M}]+(?:[’'][\p{L}\p{M}]+)*[.,!?;:]?(?:[-‐])?/gu)].map(match => ({
-    text: match[0].replace(/‐$/, '-'),
-    x: left + (right - left) * (match.index + match[0].length / 2) / text.length,
-    y: (top + bottom) / 2,
-    height: bottom - top,
-    confidence
-  }));
+const emptyText = () => ({ words: Object.assign([], { hyphens: [] }), marks: [] });
+
+function markHyphens({ words }) {
+  for (const hyphen of words.hyphens) {
+    let before = null;
+    for (const word of words) {
+      if (word.x < hyphen.x && Math.abs(word.y - hyphen.y) < word.height * 0.6 && (!before || word.x > before.x)) before = word;
+    }
+    if (before) before.hyphen = true;
+  }
 }
 
 export async function pdfLyricWords(page, viewport) {
@@ -90,108 +42,165 @@ export async function pdfLyricWords(page, viewport) {
     if (!item.str?.trim() || !item.transform || !item.width) return [];
     const [left, baseline] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
     const height = Math.hypot(item.transform[2], item.transform[3]) * viewport.scale;
-    return splitWords(item.str, left, left + item.width * viewport.scale, baseline - height, baseline, 100);
+    return [{ text: item.str, x: left, y: baseline - height / 2, width: item.width * viewport.scale, height }];
   });
 }
 
-async function recognizeBand(worker, image, band) {
-  const { left, top, right, bottom } = band;
-  const { data } = await worker.recognize(image, {
-    rectangle: { left, top, width: right - left, height: bottom - top }
-  }, { blocks: true, text: false });
-  return (data.blocks || []).flatMap(block =>
-    block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line =>
-      line.words.flatMap(word => {
-        const { x0, x1, y0, y1 } = word.bbox;
-        return splitWords(word.text, x0, x1, y0, y1, word.confidence);
-      })
-    ))
-  ).filter(word => word.confidence >= 55);
+// The PDF's text arrives as whole pieces (reader.js may have rescaled them to the image).
+function pdfText(items) {
+  const found = emptyText();
+  for (const { text, x, y, width, height } of items) {
+    addText(found, text, x, x + width, y - height / 2, y + height / 2, 100);
+  }
+  markHyphens(found);
+  return { words: splitGlued(found.words), marks: found.marks };
 }
 
-function attachRows(doc, band, words) {
-  const rows = [];
-  for (const word of words.sort((a, b) => a.y - b.y)) {
-    const row = rows.at(-1);
-    if (row && word.y - row[0].y < band.staffHeight * 0.29) row.push(word);
-    else rows.push([word]);
+// Where words can be printed, on the levelled page: the space under each singers' staff, and over the first staff
+// of two voices. Only as wide as the notes, so brackets and margins aren't read.
+function wordBands(staffs, width, height) {
+  const bands = [];
+  const xs = staffs.flatMap(staff => [...staff.notes, ...staff.lower].map(note => note.x));
+  const first = Math.min(...xs);
+  const last = Math.max(...xs);
+  for (const [i, staff] of staffs.entries()) {
+    const next = staffs[i + 1];
+    const add = (top, bottom) => {
+      top = Math.max(0, Math.floor(top));
+      bottom = Math.min(height, Math.ceil(bottom));
+      const left = Math.max(0, Math.floor(first - staff.height * 1.6));
+      const right = Math.min(width, Math.ceil(last + staff.height * 1.8));
+      if (bottom - top >= staff.height * 0.32 && right > left) {
+        bands.push({ top, bottom, left, right, staffHeight: staff.height });
+      }
+    };
+    if (i === 0 && staff.lower.length) add(staff.y - staff.height * 2.6, staff.y - staff.height * 0.62);
+    if (!staff.sung) continue;
+    add(staff.y + staff.height * 0.62, Math.min(
+      next ? next.y - next.height * 0.65 : height, staff.y + staff.height * (next ? 6 : 3.6)));
   }
-  let added = 0;
-  let verse = 0;
-  for (const row of rows) {
-    const matches = new Map();
-    row.sort((a, b) => a.x - b.x);
-    // Everything from a copyright notice down is small print.
-    if (RIGHTS_NOTICE.test(row.map(word => word.text).join(' '))) break;
-    for (const word of row) {
-      if (MARKINGS.has(word.text.replace(/[.,:;]$/, ''))) continue;
-      let best = null;
-      let distance = band.staffHeight * 0.8;
-      for (const anchor of band.anchors) {
-        const dx = Math.abs(word.x - anchor.x);
-        if (dx < distance) {
-          best = anchor;
-          distance = dx;
+  return bands;
+}
+
+// A crooked page turned level, so a line of words stays inside its band. slope is how far a staff drops per pixel.
+function levelled(bitmap, slope) {
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(-Math.atan(slope));
+  context.drawImage(bitmap, -canvas.width / 2, -canvas.height / 2);
+  return canvas;
+}
+
+// Tightly set words are often read as one ("verraindrops"). Take one apart when its pieces were each read on
+// their own more often than the whole was.
+function splitGlued(words) {
+  const plain = text => text.toLowerCase().replace(/[.,!?;:]+$/, '');
+  const counts = new Map();
+  for (const word of words) counts.set(plain(word.text), (counts.get(plain(word.text)) || 0) + 1);
+  const pieces = (text, whole, left) => {
+    if ((counts.get(plain(text)) || 0) > whole && plain(text).length >= 3 && left < 3) return [text];
+    if (left < 2) return null;
+    for (let cut = text.length - 3; cut >= 3; cut--) {
+      const head = text.slice(0, cut);
+      if ((counts.get(plain(head)) || 0) <= whole || /[.,!?;:]$/.test(head)) continue;
+      const rest = pieces(text.slice(cut), whole, left - 1);
+      if (rest) return [head, ...rest];
+    }
+    return null;
+  };
+  return words.flatMap(word => {
+    const parts = plain(word.text).length >= 6 && pieces(word.text, counts.get(plain(word.text)), 3);
+    if (!parts || parts.length < 2) return [word];
+    let from = word.x - word.width / 2;
+    return parts.map((text, i) => {
+      const width = word.width * text.length / word.text.length;
+      from += width;
+      return {
+        ...word, text, raw: text, x: from - width / 2, width, confidence: 0, // a guess: the editor should show it
+        hyphen: i === parts.length - 1 && word.hyphen
+      };
+    });
+  });
+}
+
+async function recognizeBands(worker, image, staffs, signal) {
+  const { width, height } = image;
+  const slope = median(staffs.map(staff => staff.slope));
+  const page = levelled(image, slope);
+  const found = emptyText();
+  // A word's place on the page as it was scanned.
+  const add = (text, x0, x1, y0, y1, confidence) => {
+    const drop = slope * ((x0 + x1) / 2 - width / 2);
+    const shift = -slope * ((y0 + y1) / 2 - height / 2);
+    addText(found, text, x0 + shift, x1 + shift, y0 + drop, y1 + drop, confidence);
+  };
+  for (const { left, top, right, bottom, staffHeight } of wordBands(staffs, width, height)) {
+    signal.throwIfAborted();
+    const { data } = await worker.recognize(page, {
+      rectangle: { left, top, width: right - left, height: bottom - top }
+    }, { blocks: true, text: false });
+    for (const block of data.blocks || []) {
+      for (const paragraph of block.paragraphs) {
+        for (const line of paragraph.lines) {
+          for (const { text, confidence, bbox: { x0, x1, y0, y1 } } of line.words) {
+            const tall = y1 - y0;
+            if (/^\s*[-‐–—_]+\s*$/.test(text) || (confidence >= 55 && tall >= staffHeight * 0.13 && tall < staffHeight * 0.75)) {
+              add(text, x0, x1, y0, y1, confidence);
+            }
+          }
         }
       }
-      if (!best) continue;
-      const previous = matches.get(best);
-      if (!previous || distance < previous.distance) matches.set(best, { word, distance });
-    }
-    // A stray tempo marking, page number, or isolated OCR fragment is not a lyric line.
-    if (matches.size < Math.min(3, band.anchors.length)) continue;
-    verse++;
-    let continuing = false;
-    let previousIndex = -2;
-    for (const [index, anchor] of band.anchors.entries()) {
-      const match = matches.get(anchor);
-      if (!match || anchor.note.querySelector(`lyric[number="${verse}"]`)) continue;
-      const { word, distance } = match;
-      const hyphen = word.text.endsWith('-');
-      const follows = continuing && previousIndex === index - 1;
-      const lyric = doc.createElement('lyric');
-      lyric.setAttribute('number', String(verse));
-      if (word.confidence < 85 || distance > band.staffHeight * 0.45) lyric.setAttribute('data-uncertain', '1');
-      const syllabic = doc.createElement('syllabic');
-      syllabic.textContent = follows ? (hyphen ? 'middle' : 'end') : (hyphen ? 'begin' : 'single');
-      const text = doc.createElement('text');
-      text.textContent = hyphen ? word.text.slice(0, -1) : word.text;
-      lyric.append(syllabic, text);
-      anchor.note.append(lyric);
-      continuing = hyphen;
-      previousIndex = index;
-      added++;
     }
   }
-  return added;
+  signal.throwIfAborted();
+  markHyphens(found);
+  page.width = page.height = 0;
+  return { words: splitGlued(found.words), marks: found.marks };
 }
+
+function pagePixels(bitmap) {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, bitmap.width, bitmap.height);
+  context.drawImage(bitmap, 0, 0);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+// Verses carry over from page to page of one scan; each scan brings its own getWorker.
+const scans = new WeakMap();
 
 export async function readPageLyrics(xml, { layout, image, width, height, pdfWords, getWorker, signal }) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  const bands = lyricBands(doc, layout?.lines || [], width, height);
-  let added = 0;
+  const lines = layout?.lines || [];
+  if (!lines.length) return { added: 0, incomplete: false, xml };
+  if (!scans.has(getWorker)) scans.set(getWorker, new VerseNumbers());
+  const verses = scans.get(getWorker);
+  const bitmap = await createImageBitmap(image);
+  const staffs = pageStaffs(doc, lines, findStaffs(pagePixels(bitmap)), width, height);
+  const place = ({ words, marks }) => {
+    for (const staff of staffs) staff.hits = [], staff.aboveHits = [], staff.marks = [];
+    collectRows(words, marks, staffs, width, height);
+    return attachLyrics(doc, staffs, width, verses);
+  };
+  let added = pdfWords.length ? place(pdfText(pdfWords)) : 0;
   let incomplete = false;
-  for (const band of bands) {
-    const inside = pdfWords.filter(word =>
-      word.x >= band.left && word.x <= band.right && word.y >= band.top && word.y <= band.bottom);
-    added += attachRows(doc, band, inside);
-  }
   // A PDF may have selectable headings but rasterized music and lyrics.
-  if (!added && bands.length) {
+  if (!added && staffs.length) {
     try {
       const worker = await getWorker();
-      for (const band of bands) {
-        signal.throwIfAborted();
-        const words = await recognizeBand(worker, image, band);
-        signal.throwIfAborted();
-        added += attachRows(doc, band, words.filter(word =>
-          word.height >= band.staffHeight * 0.13 && word.height < band.staffHeight * 0.75));
-      }
+      added = place(await recognizeBands(worker, bitmap, staffs, signal));
     } catch {
       signal.throwIfAborted();
       incomplete = true;
     }
   }
+  bitmap.close();
   return { added, incomplete, xml: added ? new XMLSerializer().serializeToString(doc) : xml };
 }
 
@@ -203,6 +212,7 @@ export async function createLyricWorker(assets) {
     langPath: new URL('ocr/', assets).href,
     workerBlobURL: false
   });
-  await worker.setParameters({ tessedit_pageseg_mode: '6', user_defined_dpi: '300' });
+  // 11 is "sparse text": syllables are scattered under their notes, not set in paragraphs.
+  await worker.setParameters({ tessedit_pageseg_mode: '11', user_defined_dpi: '300' });
   return worker;
 }
