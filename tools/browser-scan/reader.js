@@ -31,9 +31,9 @@ async function pdfPageImage(pdf, number, signal) {
 export async function readPages(file, { assets, signal, pdf, pages, onProgress, onPage }) {
   let cache;
   try { cache = await caches.open('rehearsal-browser-scan-models-v1'); } catch { /* Optional storage. */ }
-  const reader = await createReader({
+  const startReader = providers => createReader({
     assets: new URL('pdfjs/', assets),
-    providers: 'wasm',
+    providers,
     onProgress({ step, done, total }) {
       if (step === 'models') onProgress(`Loading the music reader (${done} of ${total})…`);
     },
@@ -58,6 +58,22 @@ export async function readPages(file, { assets, signal, pdf, pages, onProgress, 
       return bytes.buffer;
     }
   });
+  // The graphics chip reads a page several times faster, but some computers have one that fails partway.
+  // Then start again without it, once, rather than lose the scan.
+  let usesGraphics = Boolean(navigator.gpu);
+  let reader;
+  const readMusic = async image => {
+    try {
+      reader ||= await startReader(usesGraphics ? 'auto' : 'wasm');
+      return await reader.read(image, { signal });
+    } catch (error) {
+      if (signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
+      usesGraphics = false;
+      reader?.close();
+      reader = null;
+      return readMusic(image);
+    }
+  };
   const skipped = [];
   const lyricProblems = [];
   let lyricCount = 0;
@@ -83,7 +99,7 @@ export async function readPages(file, { assets, signal, pdf, pages, onProgress, 
       const input = pdf ? await pdfPageImage(pdf, page, signal) : { image: file, pdfWords: [] };
       let result;
       try {
-        result = await reader.read(input.image, { signal });
+        result = await readMusic(input.image);
       } catch (error) {
         if (error.kind !== 'no-music') throw error;
       }
@@ -144,6 +160,6 @@ export async function readPages(file, { assets, signal, pdf, pages, onProgress, 
   } finally {
     signal.removeEventListener('abort', stopWorker);
     stopWorker();
-    reader.close();
+    reader?.close();
   }
 }

@@ -4,9 +4,27 @@ function median(values) {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
+// Printed between the staves but never sung (as MARKINGS and RIGHTS_NOTICE in homr_vision.py; numbers and © are
+// already gone from these words).
+const MARKINGS = new Set(['P', 'J', 'mf', 'mt', 'mp', 'cresc', 'S', 'T', 'B', 'ALTO', 'TENOR', 'BASS', 'SOPRANO']);
+const RIGHTS_NOTICE = /\bcopyright\b|\ball rights reserved\b|\bunauthori[sz]ed (?:copying|reproduction|duplication|use)\b|\bimportant notice\b|\b(?:reprinted|used) by permission\b|\blicen[cs]ed (?:to|for)\b/i;
+
+// The last part, when it is a piano under singers' lines: nothing under it is sung. Two staves alone can be a
+// choir's paired staves, so the left hand must also play chords in at least 3 bars. (As accompaniment_parts in
+// homr_vision.py.)
+function pianoPart(parts) {
+  const last = parts.at(-1);
+  if (parts.length < 2 || parts.slice(0, -1).every(part => part.querySelector('staves'))) return null;
+  const chordBars = [...last.children].filter(measure =>
+    [...measure.querySelectorAll(':scope > note')].some(note =>
+      note.querySelector('chord') && note.querySelector('staff')?.textContent === '2'));
+  return chordBars.length >= 3 ? last : null;
+}
+
 function lyricBands(doc, lines, width, height) {
   const bands = [];
   const parts = [...doc.documentElement.children].filter(el => el.localName === 'part');
+  const piano = pianoPart(parts);
   for (const [index, line] of lines.entries()) {
     const staffHeight = (line.bottom - line.top) * height;
     if (staffHeight < 8) continue;
@@ -32,12 +50,13 @@ function lyricBands(doc, lines, width, height) {
       for (const notes of byStaff.values()) {
         const voice = notes.find(note => !note.chord)?.voice;
         const anchors = notes.filter(note => !note.chord && note.voice === voice).sort((a, b) => a.x - b.x);
-        if (anchors.length) groups.push({ anchors, center: median(notes.map(note => note.y)) });
+        if (anchors.length) groups.push({ anchors, center: median(notes.map(note => note.y)), sung: part !== piano });
       }
     }
     groups.sort((a, b) => a.center - b.center);
     for (const [staffIndex, group] of groups.entries()) {
-      const { anchors, center } = group;
+      const { anchors, center, sung } = group;
+      if (!sung) continue;
       const next = groups[staffIndex + 1];
       const staffBottom = staffIndex === 0 ? line.bottom * height : center + staffHeight * 0.52;
       const top = Math.max(0, Math.floor(staffBottom + staffHeight * 0.12));
@@ -101,7 +120,11 @@ function attachRows(doc, band, words) {
   let verse = 0;
   for (const row of rows) {
     const matches = new Map();
-    for (const word of row.sort((a, b) => a.x - b.x)) {
+    row.sort((a, b) => a.x - b.x);
+    // Everything from a copyright notice down is small print.
+    if (RIGHTS_NOTICE.test(row.map(word => word.text).join(' '))) break;
+    for (const word of row) {
+      if (MARKINGS.has(word.text.replace(/[.,:;]$/, ''))) continue;
       let best = null;
       let distance = band.staffHeight * 0.8;
       for (const anchor of band.anchors) {

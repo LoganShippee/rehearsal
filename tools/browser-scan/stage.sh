@@ -10,11 +10,7 @@ experiment=$(cd "$1" && pwd)
 web=$(cd "$2" && pwd)
 recipe=$(cd "$(dirname "$0")" && pwd)
 vendor="$experiment/vendor/homr-web"
-revision=ff4ab9e3b1d415a702f7ec1aa6c81ac9ef2805ea
-[[ $(git -C "$vendor" rev-parse HEAD) == "$revision" ]]
-git -C "$vendor" diff --quiet HEAD
 test -x "$vendor/node_modules/.bin/vite"
-test -f "$vendor/dist/manifest.js"
 test -d "$experiment/models"
 
 mkdir "$3"
@@ -22,6 +18,8 @@ output=$(cd "$3" && pwd)
 cp -R "$web/." "$output/"
 scratch=$(mktemp -d)
 trap 'find "$scratch" -depth -delete' EXIT
+homr="$scratch/homr-web"
+"$recipe/build-homr.sh" "$vendor" "$homr"
 cp "$recipe/reader.js" "$recipe/lyrics.js" "$scratch/"
 cat > "$scratch/vite.config.mjs" <<'CONFIG'
 import { resolve } from 'node:path';
@@ -43,7 +41,7 @@ export default {
 };
 CONFIG
 runtime="$output/scan-runtime"
-SCAN_VENDOR="$vendor" SCAN_RUNTIME="$runtime" "$vendor/node_modules/.bin/vite" build --config "$scratch/vite.config.mjs"
+SCAN_VENDOR="$homr" SCAN_RUNTIME="$runtime" "$vendor/node_modules/.bin/vite" build --config "$scratch/vite.config.mjs"
 # Install the pinned OCR packages into scratch and serve the runtime entirely from this build.
 cp "$recipe/package.json" "$recipe/package-lock.json" "$scratch/"
 npm --prefix "$scratch" ci --omit=dev --ignore-scripts
@@ -57,12 +55,13 @@ cp "$packages/tesseract.js/LICENSE.md" "$ocr/LICENSE-tesseract.txt"
 cp "$packages/tesseract.js-core/LICENSE" "$ocr/LICENSE-tesseract-core.txt"
 cp "$packages/@tesseract.js-data/eng/README.md" "$ocr/README-language-data.md"
 cp "$packages/@tesseract.js-data/eng/package.json" "$ocr/language-data-package.json"
-cp -R "$vendor/dist/pdfjs" "$runtime/"
+cp -R "$homr/dist/pdfjs" "$runtime/"
+# HOMR's license asks for the source of what is served, with our changes in it.
 mkdir "$runtime/source"
-cp "$vendor/LICENSE" "$vendor/LICENSE_EXCEPTION.md" "$vendor/LICENSE_WEIGHTS.md" "$recipe/reader.js" "$recipe/lyrics.js" "$recipe/stage.sh" "$recipe/package.json" "$recipe/package-lock.json" "$runtime/source/"
-git -C "$vendor" archive --format=tar.gz --prefix=homr-web/ "$revision" > "$runtime/source/homr-web.tar.gz"
+cp "$vendor/LICENSE" "$vendor/LICENSE_EXCEPTION.md" "$vendor/LICENSE_WEIGHTS.md" "$recipe/reader.js" "$recipe/lyrics.js" "$recipe/stage.sh" "$recipe/build-homr.sh" "$recipe/package.json" "$recipe/package-lock.json" "$runtime/source/"
+tar -czf "$runtime/source/homr-web.tar.gz" -C "$scratch" --exclude homr-web/dist --exclude homr-web/node_modules homr-web
 
-node --input-type=module - "$vendor/dist/manifest.js" "$experiment/models" "$runtime/models" <<'JS'
+node --input-type=module - "$homr/dist/manifest.js" "$experiment/models" "$runtime/models" <<'JS'
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
