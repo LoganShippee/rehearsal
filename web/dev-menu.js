@@ -1,4 +1,6 @@
 /* Developer menu: Rehearsal Test app only (it sets window.HW_AUTO_SIGNIN), or a browser with ?dev=1.
+   This Mac's purple app built with ./build.sh --dev-tools sets window.REHEARSAL_DEV_TOOLS instead:
+   it gets only the Scan & Fix server controls (start / restart / stop / connect), nothing else.
    Real teachers never see it. A small button sits next to the full-screen button on the Present screen
    and next to Help & Tutorials in Class setup / Homework. The panel has two parts:
      Try an experience  start any first-time popup, tour or guide again, or begin as a brand-new teacher
@@ -6,7 +8,8 @@
      Recent changes     dev-changes.json, written by tools/dev-changes.py during ./build.sh --test:
                         what isn't released yet, uncommitted edits, then the last few releases. */
 (function () {
-  if (!window.HW_AUTO_SIGNIN && new URLSearchParams(location.search).get('dev') !== '1') return;
+  if (!window.HW_AUTO_SIGNIN && !window.REHEARSAL_DEV_TOOLS && new URLSearchParams(location.search).get('dev') !== '1') return;
+  const localPurple = !!window.REHEARSAL_DEV_TOOLS && !window.HW_AUTO_SIGNIN;   // purple build on this Mac: Scan & Fix server controls only
   const SET_ASIDE = 'rehearsal-dev-setaside';
   const SEEN_LS_PREFIXES = ['rehearsal.hw.start-hidden:', 'rehearsal-hw-glink-skip-'];
   let changes = null;   // the loaded list, or 'none' when this copy has no list
@@ -23,7 +26,7 @@
     const edit = document.querySelector('.setup-top-actions');
     if (edit && !edit.querySelector('.dev-btn')) edit.insertAdjacentHTML('afterbegin', buttonHTML('dev-btn dev-btn-edit'));
   }
-  const buttonHTML = cls => `<button type="button" class="${cls}" data-dev="toggle" title="Developer menu (Test app only)" aria-label="Developer menu">${IC('ico:sliders')}<span>Dev</span></button>`;
+  const buttonHTML = cls => `<button type="button" class="${cls}" data-dev="toggle" title="Developer menu (${localPurple ? 'this Mac only' : 'Test app only'})" aria-label="Developer menu">${IC('ico:sliders')}<span>Dev</span></button>`;
   new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
   mount();
 
@@ -183,9 +186,9 @@
         method: 'POST',
         headers: { 'X-Token': TOKEN }
       });
-      scanSrv = r.ok ? await r.json() : { ok: false, available: false, online: false, error: 'Could not reach the Test app server.' };
+      scanSrv = r.ok ? await r.json() : { ok: false, available: false, online: false, error: 'Could not reach this app’s own server.' };
     } catch {
-      scanSrv = { ok: false, available: false, online: false, error: 'Could not reach the Test app server.' };
+      scanSrv = { ok: false, available: false, online: false, error: 'Could not reach this app’s own server.' };
     }
     scanSrvBusy = '';
     if (scanSrv.online && (action === 'start' || action === 'restart')) {
@@ -264,16 +267,16 @@
   // ---------------------------------------------------------------- panel
   function panelHTML() {
     const setAside = !!localStorage.getItem(SET_ASIDE);
-    return `<div class="dev-head"><b>Developer menu</b><span class="dev-sub">Test app only</span><span class="grow"></span>
+    return `<div class="dev-head"><b>Developer menu</b><span class="dev-sub">${localPurple ? 'This Mac only' : 'Test app only'}</span><span class="grow"></span>
         <button type="button" class="bug-x" data-dev="close" aria-label="Close">${IC('ico:close')}</button></div>
       <div class="dev-body">
         <section id="dev-scan-srv">${scanServerHTML()}</section>
-        <section>
+        ${localPurple ? '' : `<section>
           <h4>Try an experience</h4>
           ${setAside ? `<div class="dev-aside">Your test data is set aside. <button type="button" class="btn small" data-dev="restore">Bring my test data back</button></div>` : ''}
           <div class="dev-exps">${EXPERIENCES.map(x => `<button type="button" class="dev-exp" data-dev-exp="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.note)}</span></button>`).join('')}</div>
         </section>
-        <section id="dev-changes">${changesHTML()}</section>
+        <section id="dev-changes">${changesHTML()}</section>`}
       </div>`;
   }
   function openPanel() {
@@ -281,7 +284,7 @@
     if (!p) { p = document.createElement('div'); p.id = 'dev-panel'; p.className = 'dev-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Developer menu'); document.body.appendChild(p); }
     p.innerHTML = panelHTML();
     loadScanServer();
-    loadChanges().then(() => { const s = $('#dev-changes'); if (s) s.innerHTML = changesHTML(); });
+    if (!localPurple) loadChanges().then(() => { const s = $('#dev-changes'); if (s) s.innerHTML = changesHTML(); });
   }
   function closePanel() { $('#dev-panel')?.remove(); }
 

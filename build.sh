@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "Rehearsal.app" into ./build. Usage: ./build.sh [--install | --test [--scan-prototype]]
+# Builds "Rehearsal.app" into ./build. Usage: ./build.sh [--install | --test [--scan-prototype]] [--dev-tools]
 # ./build.sh --test builds and installs "Rehearsal Test.app" instead: an orange copy made from the files
 # on this Mac right now, for trying changes before a release. It runs next to the real app with its own
 # data folder, its own port, no auto-updates (they would swap in the live version) and the staging
@@ -8,8 +8,13 @@ set -e
 cd "$(dirname "$0")"
 TEST=""; [[ " $* " == *" --test "* ]] && TEST=1
 SCAN_PROTOTYPE=""; [[ " $* " == *" --scan-prototype "* ]] && SCAN_PROTOTYPE=1
+DEV_TOOLS=""; [[ " $* " == *" --dev-tools "* ]] && DEV_TOOLS=1
 if [[ -n "$SCAN_PROTOTYPE" && -z "$TEST" ]]; then
   echo "--scan-prototype requires --test." >&2
+  exit 1
+fi
+if [[ -n "$DEV_TOOLS" && -n "$TEST" ]]; then
+  echo "--dev-tools is for the purple app; the Test app already has the Dev menu." >&2
   exit 1
 fi
 NAME="Rehearsal"; BUNDLE_ID="local.rehearsal.app"; ICON="icon/AppIcon.icns"; EXTRA=""
@@ -22,6 +27,9 @@ if [[ -n "$TEST" ]]; then
   <key>RehearsalSiteBase</key><string>https://rehearsal-staging.pages.dev/</string>
   <key>NSHumanReadableCopyright</key><string>Test build of $COMMIT, $(date '+%b %-d %-I:%M %p')</string>"
 fi
+# This Mac only: --dev-tools turns on the Dev menu's Scan & Fix server controls in the purple app (see native/main.swift).
+# release.sh builds without it, so teachers never get the key, the menu, or the 8789 default below.
+[[ -n "$DEV_TOOLS" ]] && EXTRA="<key>RehearsalDevTools</key><true/>"
 APP="build/$NAME.app"
 # version and update settings (release.sh raises the version; release/config names the GitHub repo)
 VERSION=$(cat release/VERSION)
@@ -59,7 +67,7 @@ def stamp(name, old, new):
         raise SystemExit(f"Can't set the Scan & Fix prototype in {name}")
     path.write_text(source.replace(old, new, 1))
 
-stamp("dock.js", "const SHOW_SCAN_FIX = false;", "const SHOW_SCAN_FIX = true;")
+stamp("dock.js", "const SCAN_FIX_ENABLED = false;", "const SCAN_FIX_ENABLED = true;")
 client = web / "scan-client.js"
 client.write_text(re.sub(r'function getBaseUrl\(\) \{.*?\n  \}', "function getBaseUrl() { return 'http://127.0.0.1:8789'; }", client.read_text(), count=1, flags=re.S))
 stamp("scan-client.js", "    const auth = getMemberAuth();\n", "")
@@ -68,7 +76,6 @@ stamp("scan-client.js", "    const member = getMemberAuth();\n", "")
 stamp("scan-client.js", "    if (member && member.token) reqHeaders.Authorization = 'Bearer ' + member.token;\n", "")
 stamp("scan-client.js", "rehearsal-scan-cache-v1", "rehearsal-scan-prototype-cache-v1")
 stamp("scan-ui.js", "const ALLOW_FULL_SCAN_MODE = true;", "const ALLOW_FULL_SCAN_MODE = false;")
-stamp("scan-ui.js", "winState.scanMode || 'notes-only'", "winState.scanMode === 'notes-lyrics' ? 'notes-lyrics' : 'notes-only'")
 path = web / "scan-ui.js"
 source = re.sub(r'<button [^\n]*data-sf-scanmode="full"[^\n]*>.*?</button>', '', path.read_text(), count=1, flags=re.S)
 source = re.sub(r'<details class="sf-srv-details">.*?</details>', '', source, count=1, flags=re.S)
@@ -81,6 +88,20 @@ stamp("sw.js", f"CACHE_VER = '{sys.argv[2]}'", f"CACHE_VER = '{sys.argv[2]}-scan
 PY
 fi
 [[ -f "$ICON" ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
+if [[ -n "$DEV_TOOLS" ]]; then
+  # Point this Mac's purple Scan & Fix at the running prototype server (8789, started via the Dev menu);
+  # the source default stays 8788 for released apps.
+  /usr/bin/python3 - "$APP/Contents/Resources/web/scan-client.js" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+source = path.read_text()
+old = "const DEFAULT_BASE = 'http://127.0.0.1:8788';"
+if source.count(old) != 1:
+    raise SystemExit("Can't set the --dev-tools Scan & Fix server in scan-client.js")
+path.write_text(source.replace(old, "const DEFAULT_BASE = 'http://127.0.0.1:8789';", 1))
+PY
+fi
 # the Test app's dev menu lists recent changes (web/dev-menu.js); the real app never gets this file
 [[ -n "$TEST" ]] && { /usr/bin/python3 tools/dev-changes.py "$APP/Contents/Resources/web/dev-changes.json" || echo "Could not write the dev menu's change list"; }
 
@@ -126,7 +147,7 @@ if [[ -n "$MAC_SIGN_ID" && "$MAC_SIGN_ID" != "-" ]]; then
 fi
 echo "Built: $APP"
 
-if [[ "$1" == "--install" || -n "$TEST" ]]; then
+if [[ " $* " == *" --install "* || -n "$TEST" ]]; then
   [[ -n "$TEST" ]] && osascript -e 'quit app "Rehearsal Test"' >/dev/null 2>&1 || true
   rm -rf "/Applications/$NAME.app"
   cp -R "$APP" /Applications/

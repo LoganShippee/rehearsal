@@ -89,6 +89,9 @@ final class LocalServer {
     private static let maxHeaderBytes = 64 * 1024
     private static let maxBodyBytes = 256 * 1024 * 1024
     private static let isTestApp = Bundle.main.bundleIdentifier == "local.rehearsal.test"
+    // ./build.sh --dev-tools adds RehearsalDevTools to this Mac's purple app only; released apps never have the key.
+    static let devToolsEnabled = Bundle.main.infoDictionary?["RehearsalDevTools"] as? Bool ?? false
+    private static var canUseDevScanServer: Bool { isTestApp || devToolsEnabled }
 
     private func receive(_ conn: Conn) {
         conn.c.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, done, err in
@@ -470,7 +473,7 @@ final class LocalServer {
             for t in takes.dropFirst(keep) { for sfx in ["w", "j"] { try? fm.removeItem(at: filesDir.appendingPathComponent(t + sfx)) } }
             return send(c, 204, "text/plain", Data())
         case ("GET", "/api/dev/scan-server"):
-            guard Self.isTestApp else { return send(c, 404, "text/plain", Data("not found".utf8)) }
+            guard Self.canUseDevScanServer else { return send(c, 404, "text/plain", Data("not found".utf8)) }
             DispatchQueue.global(qos: .userInitiated).async {
                 let plist = self.scanPrototypePlistURL()
                 guard FileManager.default.fileExists(atPath: plist.path) else {
@@ -494,7 +497,7 @@ final class LocalServer {
             }
             return
         case ("POST", "/api/dev/scan-server"):
-            guard Self.isTestApp else { return send(c, 404, "text/plain", Data("not found".utf8)) }
+            guard Self.canUseDevScanServer else { return send(c, 404, "text/plain", Data("not found".utf8)) }
             let action = (req.query["action"] ?? "start").lowercased()
             guard ["start", "restart", "stop"].contains(action) else {
                 return send(c, 400, "text/plain", Data("invalid action".utf8))
@@ -720,6 +723,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         guard let d = try? JSONSerialization.data(withJSONObject: vals), let json = String(data: d, encoding: .utf8) else { return nil }
         return "Object.assign(window, \(json));"
     }()
+    // ./build.sh --dev-tools only (this Mac's purple app): lets web/dev-menu.js show its Scan & Fix server controls there.
+    static let devToolsScript: String? = LocalServer.devToolsEnabled ? "window.REHEARSAL_DEV_TOOLS = true;" : nil
 
     @discardableResult
     func openWindow(view: String, title: String) -> NSWindow {
@@ -727,6 +732,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let ucc = WKUserContentController()
         ucc.add(WeakHandler(self), name: "native")
         if let js = Self.homeworkServerScript {
+            ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        if let js = Self.devToolsScript {
             ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         cfg.userContentController = ucc

@@ -39,12 +39,18 @@ check(!api.addToClass('beta', 'class-1') && S.classes[0].resources.length === 2 
 check(api.trash('alpha', false), 'moves a file to Trash');
 check(!S.files.alpha && S.fileTrash.alpha.file.name === 'A page.pdf', 'Trash hides active metadata and retains file details');
 check(!S.classes[0].resources.some(r => r.fileId === 'alpha' || r.score?.fileId === 'alpha') && !S.classes[0].theme.image, 'Trash hides the saved class uses');
-api.restore('alpha').then(() => {
+api.restore('alpha').then(async () => {
   check(!!S.files.alpha && !S.fileTrash.alpha, 'Restore returns metadata and removes the Trash entry');
   check(S.classes[0].resources[0].fileId === 'alpha' && S.classes[0].theme.image === 'file:alpha', 'Restore brings back class uses');
   confirmResult = false;
   check(!api.addToClass('alpha', 'class-2') && S.classes[1].resources.length === 0, 'cancelling confirmation does not add a class tab');
   check(lastConfirm.includes('A page.pdf') && lastConfirm.includes('Choir'), 'confirmation names the file and chosen class');
+  confirmResult = true;
+  S.files.gamma = { name: 'g.pdf', mime: 'application/pdf', size: 1 };
+  S.classes[1].resources = ['alpha', 'beta', 'gamma'].map(id => ({ id: 'tab-' + id, fileId: id }));
+  await api.trashMany(['alpha', 'beta']);
+  await api.restoreMany(['alpha', 'beta']);
+  check(S.classes[1].resources.map(r => r.fileId).join(',') === 'alpha,beta,gamma', 'Undo after trashing several files keeps the class tabs in order');
   print(`${passed} passed, ${failed} failed`);
   if (failed) throw new Error(`${failed} file manager test(s) failed`);
 });

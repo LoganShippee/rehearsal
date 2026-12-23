@@ -1,5 +1,10 @@
 # Instagram Reels (drafts)
 
+Start new narrated reels with the [production template](reels-template.md) and [reel design guide](reels-design.md).
+The [Sight Reading with grading storyboard](reels-sight-reading-storyboard.md) is the next recording brief.
+The [worksheet reel review](reels-worksheet-review.md) records Logan’s feedback
+and the revision plan. The formats below describe their individual drafts.
+
 Eight vertical Reels (1080×1920, about 15–29 seconds each), recorded from the real app in Local Preview (`?demo=1`), so every name, class and score on screen is made-up sample data. Nothing has been posted.
 
 The videos are in `marketing/reels/` (gitignored, never commit them):
