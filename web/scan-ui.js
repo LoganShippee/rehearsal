@@ -209,6 +209,7 @@
       pageBoxesExact: false,    // does every measure line up with its own box on the scan?
       pageNoteScale: {},        // by page: keeps note size steady between edits
       pdfStaffBoxes: {},        // by page: where the scanner found each staff
+      hiddenStaves: new Set(),  // "bar:staff" left out of the page view, as on the scan (they only rest there)
       origZoomToBar: true,
       origRenderSeq: 0,
       origRenderTask: null,
@@ -546,7 +547,6 @@
         state.liveResizeObs = null;
       }
       state.liveContentDims = null;
-      state.liveDraftAnim = null;
       state.liveOsmd = null;
       state.liveOsmdKey = '';
       state.liveOsmdAnimatedPages = new Set();
@@ -2914,100 +2914,6 @@
       return `${majors[idx]} major`;
     }
 
-    function buildLiveDraftSvg(lp, aspectH, viewPage) {
-      const staffBoxes = Array.isArray(lp?.staffBoxes) ? lp.staffBoxes : [];
-      if (!staffBoxes.length) return '';
-      const staffIdx = Number(lp.staffIndex) || 0;
-      const staffDone = Number(lp.staffDone) || 0;
-      const noteDots = Array.isArray(lp.noteDots) ? lp.noteDots : [];
-      const barlines = Array.isArray(lp.barlines) ? lp.barlines : [];
-
-      const prev = (state.liveDraftAnim && state.liveDraftAnim.page === viewPage)
-        ? state.liveDraftAnim
-        : { page: viewPage, staffCount: 0, noteCount: 0, barCount: 0 };
-      const animateStaves = prev.staffCount === 0 && staffBoxes.length > 0;
-      const prevNoteCount = prev.noteCount;
-      const prevBarCount = prev.barCount;
-      state.liveDraftAnim = {
-        page: viewPage,
-        staffCount: staffBoxes.length,
-        noteCount: noteDots.length,
-        barCount: barlines.length
-      };
-
-      const els = [];
-      // 1. Draw 5-line staves for every detected staff on the page (staggered entrance on first appearance)
-      for (let i = 0; i < staffBoxes.length; i++) {
-        const sb = staffBoxes[i];
-        if (!sb) continue;
-        const x0 = (Number(sb.x) || 0) * 100;
-        const y0 = (Number(sb.y) || 0) * aspectH;
-        const w = (Number(sb.w) || 0) * 100;
-        const h = (Number(sb.h) || 0) * aspectH;
-        if (w <= 0 || h <= 0) continue;
-        const x1 = x0 + w;
-        const isDone = i < staffDone;
-        const isActive = !isDone && staffIdx > 0 && i === staffIdx - 1;
-        const stCls = isDone ? 'done' : (isActive ? 'active' : 'queued');
-
-        const staffParts = [];
-        if (isActive) {
-          staffParts.push(`<rect class="sf-lb-active-bg" x="${(x0 - 0.8).toFixed(2)}" y="${(y0 - h * 0.25).toFixed(2)}" width="${(w + 1.6).toFixed(2)}" height="${(h * 1.5).toFixed(2)}" rx="0.8"/>`);
-        }
-        for (let line = 0; line < 5; line++) {
-          const ly = y0 + (h * line) / 4;
-          staffParts.push(`<line class="sf-lb-line ${stCls}" x1="${x0.toFixed(2)}" y1="${ly.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${ly.toFixed(2)}"/>`);
-        }
-        staffParts.push(`<line class="sf-lb-bar ${stCls}" x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x0.toFixed(2)}" y2="${(y0 + h).toFixed(2)}"/>`);
-        staffParts.push(`<line class="sf-lb-bar ${stCls}" x1="${x1.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${(y0 + h).toFixed(2)}"/>`);
-        if (animateStaves) {
-          els.push(`<g class="sf-lb-staff-enter" style="animation-delay:${Math.min(500, i * 60)}ms">${staffParts.join('')}</g>`);
-        } else {
-          els.push(staffParts.join(''));
-        }
-      }
-
-      // 2. Draw detected barlines inside completed staves
-      for (let bi = 0; bi < barlines.length; bi++) {
-        const bl = barlines[bi];
-        if (!bl) continue;
-        const sIdx = Number(bl.s);
-        const sb = staffBoxes[sIdx];
-        if (!sb) continue;
-        const bx = (Number(bl.x) || 0) * 100;
-        const y0 = (Number(sb.y) || 0) * aspectH;
-        const h = (Number(sb.h) || 0) * aspectH;
-        const freshCls = bi >= prevBarCount ? ' fresh' : '';
-        const delayAttr = bi >= prevBarCount ? ` style="animation-delay:${Math.min(300, (bi - prevBarCount) * 28)}ms"` : '';
-        els.push(`<line class="sf-lb-bar done${freshCls}"${delayAttr} x1="${bx.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${bx.toFixed(2)}" y2="${(y0 + h).toFixed(2)}"/>`);
-      }
-
-      // 3. Draw detected notes (angled noteheads + stems) cascading in as each staff finishes
-      for (let ni = 0; ni < noteDots.length; ni++) {
-        const nd = noteDots[ni];
-        if (!nd) continue;
-        const cx = (Number(nd.x) || 0) * 100;
-        const cy = (Number(nd.y) || 0) * aspectH;
-        const sIdx = typeof nd.s === 'number' ? nd.s : -1;
-        const sb = sIdx >= 0 ? staffBoxes[sIdx] : null;
-        const staffH = sb ? (Number(sb.h) || 0.03) * aspectH : 3.2;
-        const rx = Math.max(0.45, Math.min(0.85, staffH * 0.16));
-        const ry = rx * 0.72;
-        const midY = sb ? ((Number(sb.y) || 0) + (Number(sb.h) || 0) / 2) * aspectH : cy;
-        const stemUp = cy >= midY;
-        const stemLen = Math.max(1.8, Math.min(3.6, staffH * 0.85));
-        const sx = stemUp ? cx + rx * 0.82 : cx - rx * 0.82;
-        const sy2 = stemUp ? cy - stemLen : cy + stemLen;
-        const headCls = nd.h ? 'sf-lb-head hollow' : 'sf-lb-head solid';
-        const isFresh = ni >= prevNoteCount;
-        const noteCls = isFresh ? 'sf-lb-note fresh' : 'sf-lb-note';
-        const delayAttr = isFresh ? ` style="animation-delay:${Math.min(480, (ni - prevNoteCount) * 22)}ms"` : '';
-        els.push(`<g class="${noteCls}"${delayAttr}><ellipse class="${headCls}" cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" rx="${rx.toFixed(2)}" ry="${ry.toFixed(2)}" transform="rotate(-18 ${cx.toFixed(2)} ${cy.toFixed(2)})"/><line class="sf-lb-stem" x1="${sx.toFixed(2)}" y1="${cy.toFixed(2)}" x2="${sx.toFixed(2)}" y2="${sy2.toFixed(2)}"/></g>`);
-      }
-
-      return `<svg class="sf-live-build-svg" viewBox="0 0 100 ${aspectH.toFixed(2)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${els.join('')}</svg>`;
-    }
-
     function renderLiveOsmdOverlays(viewPage) {
       const osmdHost = host.querySelector('#sf-live-osmd');
       const ov = host.querySelector('#sf-live-osmd-ov');
@@ -3108,43 +3014,30 @@
       </div>`;
     }
 
-    function animateLiveOsmdReveal(svg, animKey, hadLiveDraft) {
+    // A finished page draws itself in: the staves first, then the notes staff by staff.
+    function animateLiveOsmdReveal(svg, animKey) {
       if (!svg) return;
       if (!state.liveOsmdAnimatedPages) state.liveOsmdAnimatedPages = new Set();
       if (state.liveOsmdAnimatedPages.has(animKey)) return;
       state.liveOsmdAnimatedPages.add(animKey);
-      // If the user already watched staves + notes build live on this page,
-      // just do a calm cross-fade into the finished engraved score.
-      if (hadLiveDraft) {
-        svg.classList.add('sf-osmd-crossfade');
-        return;
-      }
-      // Fallback (e.g. very fast single-staff page): calm staves-first, then
-      // staff-by-staff notes reveal so it's easy to follow.
       try {
-        const staves = Array.from(svg.querySelectorAll('.vf-stave'));
-        staves.forEach((el, idx) => {
-          el.classList.add('sf-osmd-stave-in');
-          el.style.animationDelay = `${Math.min(300, idx * 45)}ms`;
-        });
-        const notes = Array.from(svg.querySelectorAll('.vf-stavenote, .vf-beam'));
-        if (!notes.length) return;
-        const rows = [];
-        for (const el of notes) {
-          let y = 0;
-          try { y = el.getBBox().y; } catch { }
-          let row = rows.find(r => Math.abs(r.y - y) < 55);
-          if (!row) { row = { y, els: [] }; rows.push(row); }
-          row.els.push(el);
-        }
-        rows.sort((a, b) => a.y - b.y);
-        rows.forEach((row, rIdx) => {
-          const delay = 260 + Math.min(700, rIdx * 140);
-          for (const el of row.els) {
-            el.classList.add('sf-osmd-note-in');
-            el.style.animationDelay = `${delay}ms`;
+        const show = (el, cls, delay) => {
+          el.classList.add(cls);
+          el.style.animationDelay = `${Math.round(delay)}ms`;
+        };
+        const staves = Array.from(svg.querySelectorAll('.staffline'));
+        const width = svg.viewBox.baseVal?.width || svg.getBBox().width || 1;
+        const step = Math.min(150, 1000 / Math.max(1, staves.length));   // a full page still finishes in about 2 seconds
+        const notesFrom = 380 + Math.min(300, staves.length * 45);
+        staves.forEach((staff, i) => {
+          show(staff, 'sf-osmd-stave-in', Math.min(300, i * 45));
+          for (const el of staff.querySelectorAll('.vf-measure > :is(.vf-stavenote, .vf-beam, .vf-stem, .vf-ledgers), :scope > path')) {
+            show(el, 'sf-osmd-note-in', notesFrom + i * step + 350 * Math.max(0, Math.min(1, el.getBBox().x / width)));
           }
         });
+        // Words and braces are drawn beside the staves, not inside them.
+        for (const el of svg.querySelectorAll(':scope > .vf-text')) show(el, 'sf-osmd-note-in', notesFrom + 300);
+        for (const el of svg.querySelectorAll(':scope > .vf-brace')) show(el, 'sf-osmd-stave-in', 0);
       } catch { }
     }
 
@@ -3189,8 +3082,7 @@
         state.liveOsmd.zoom = 0.62;
         state.liveOsmd.render();
         state.liveOsmdKey = key;
-        const hadLiveDraft = !!(state.liveDraftAnim && state.liveDraftAnim.page === viewPage && state.liveDraftAnim.noteCount > 0);
-        animateLiveOsmdReveal(liveContainer.querySelector('svg'), key, hadLiveDraft);
+        animateLiveOsmdReveal(liveContainer.querySelector('svg'), key);
         renderLiveOsmdOverlays(viewPage);
       } catch {
         // Keep fallback silently if OSMD fails on a partial page
@@ -3206,7 +3098,6 @@
       const pagesRead = ls?.loadedPages?.size || 0;
       const pm = ls?.pageModels?.get(viewPage) || null;
       const meta = ls?.pageMetas?.get(viewPage) || null;
-      const lp = (ls?.livePreview && Number(ls.livePreview.page) === viewPage) ? ls.livePreview : null;
 
       let partNames = [];
       let keyLabel = '';
@@ -3283,19 +3174,13 @@
           flagsHtml = `<div class="sf-live-flags" role="list" aria-label="Flagged bars on page ${displayPage}">${pageFlagItems.join('')}</div>`;
         }
         stageHtml = `<div class="sf-live-build-paper osmd" id="sf-live-osmd-wrap"><div class="sf-live-osmd" id="sf-live-osmd"></div><div class="sf-live-osmd-ov" id="sf-live-osmd-ov"></div></div>`;
-      } else if (lp && Array.isArray(lp.staffBoxes) && lp.staffBoxes.length) {
-        const sTot = lp.staffBoxes.length;
-        const sCur = Math.min(sTot, Math.max(0, Number(lp.staffIndex) || 0));
-        const nCount = Array.isArray(lp.noteDots) ? lp.noteDots.length : 0;
-        statusLine = sCur > 0
-          ? `Building page ${displayPage} · staff ${sCur} of ${sTot}${nCount > 0 ? ` · ${nCount} notes` : ''}`
-          : `Building page ${displayPage} · ${sTot} staves detected`;
-        stageHtml = `<div class="sf-live-build-paper draft">${buildLiveDraftSvg(lp, getLiveAspectH(), viewPage)}</div>`;
       } else {
-        statusLine = isComplete
-          ? 'All pages scanned — open the full editor whenever you\u2019re ready.'
-          : `Finding staves on ${pagePos}\u2026`;
-        stageHtml = `<div class="sf-live-build-paper empty"><div class="sf-live-build-empty">${hEsc(statusLine)}</div></div>`;
+        // Nothing is drawn until the page is fully read, so teachers never see half-read music.
+        statusLine = isComplete ? 'All pages scanned' : `Digital score · Page ${displayPage}`;
+        const wait = isComplete
+          ? 'Open the full editor whenever you\u2019re ready.'
+          : `The music appears here once ${pagePos} is read.`;
+        stageHtml = `<div class="sf-live-build-paper empty"><div class="sf-live-build-empty">${hEsc(wait)}</div></div>`;
       }
 
       const bgNext = (!isComplete && pm && ls?.currentPage && Number(ls.currentPage) > viewPage)
@@ -3329,14 +3214,10 @@
       const totalPages = getLiveScanTotal();
       const viewPage = Math.max(1, Math.min(totalPages, Number(state.liveViewPage) || 1));
       const hasPm = !!ls?.pageModels?.get(viewPage);
-      const lp = (ls?.livePreview && Number(ls.livePreview.page) === viewPage) ? ls.livePreview : null;
-      const draftSig = (!item && !hasPm && lp)
-        ? `:draft:${lp.staffBoxes?.length || 0}:${lp.staffIndex || 0}:${lp.staffDone || 0}:${lp.noteDots?.length || 0}:${lp.barlines?.length || 0}`
-        : `:pm:${hasPm ? 1 : 0}`;
 
       const stateKey = item
         ? `item:${item.id}:${state.quickCheckTweakRev[item.id] || 0}`
-        : `empty:${isComplete ? 'done' : (ls?.active ? 'scan' : 'idle')}:${viewPage}:${ls?.loadedPages?.size || 0}:${answeredCount}${draftSig}`;
+        : `empty:${isComplete ? 'done' : (ls?.active ? 'scan' : 'idle')}:${viewPage}:${ls?.loadedPages?.size || 0}:${answeredCount}:pm:${hasPm ? 1 : 0}`;
       if (!forceRebuild && body.dataset.sfQcKey === stateKey) {
         updateQuickCheckLiveCounters();
         return;
@@ -6501,6 +6382,7 @@
       try {
         const plan = sfScanPagePlan(state.model, measures, boxes, state.pdfStaffBoxes[page], state.pageAspect);
         state.pageNoteScale[page] = sfDrawScanPage(state.osmd, osmdHost, plan, state.pageNoteScale[page]).k;
+        plan.hide.forEach((staves, i) => staves.forEach(s => plan.lines[i].forEach(mi => state.hiddenStaves.add(`${mi}:${s}`))));
       } catch (err) {
         console.warn('Scan & Fix: could not match the page layout', err);
         if (state.osmd.Sheet) state.osmd.Sheet.MeasureWidthFactor = 1;
@@ -6620,6 +6502,7 @@
           osmdHost.style.marginTop = '';
         }
         unlockSize();   // the renderer draws to this width, so a leftover one would resize the music
+        state.hiddenStaves = new Set();
         if (pdfPage != null) drawMatchingPage(osmdHost, pdfPage, measures);
         else state.osmd.render();
         state.renderedPdfPage = pdfPage;
@@ -6710,6 +6593,12 @@
         }
         for (const tie of state.tapMap.ties || []) {
           tie.measureIndex = measures[tie.measureIndex];
+        }
+        if (state.hiddenStaves.size) {   // their rests lie behind another staff, so they must not take its clicks
+          const first = [];
+          state.model.parts.reduce((n, p, i) => { first[i] = n; return n + Math.max(1, p.staves || 1); }, 0);
+          state.tapMap.entries = (state.tapMap.entries || []).filter(rec =>
+            !state.hiddenStaves.has(`${rec.measureIndex}:${first[rec.partIndex] + (rec.entry.staff || 1) - 1}`));
         }
         osmdHost?.querySelectorAll('[data-sf-measure]').forEach((el) => {
           el.setAttribute('data-sf-measure', String(measures[Number(el.dataset.sfMeasure)]));
@@ -7320,8 +7209,9 @@
           const mModel = part.measures?.[mi];
           let px0 = 1e9, py0 = 1e9, px1 = -1e9, py1 = -1e9;
           for (let s = 1; s <= numStaves; s++) {
+            const hidden = state.hiddenStaves.has(`${mi}:${staffIdxInMeasure}`);
             const gm = staffs?.[staffIdxInMeasure++];
-            const ps = gm?.PositionAndShape;
+            const ps = hidden ? null : gm?.PositionAndShape;
             if (!ps) continue;
             const ax = ps.AbsolutePosition.x, ay = ps.AbsolutePosition.y;
             const bl = ps.BorderLeft ?? 0, br = ps.BorderRight ?? ps.Size.width;
@@ -7383,9 +7273,9 @@
             };
           }
         }
-        for (const gm of staffs || []) {
+        for (const [i, gm] of (staffs || []).entries()) {
           const ps = gm?.PositionAndShape;
-          if (!ps) continue;
+          if (!ps || state.hiddenStaves.has(`${mi}:${i}`)) continue;
           const ax = ps.AbsolutePosition.x, ay = ps.AbsolutePosition.y;
           const bl = ps.BorderLeft ?? 0, br = ps.BorderRight ?? ps.Size.width;
           const bt = ps.BorderTop ?? 0, bb = ps.BorderBottom ?? ps.Size.height;

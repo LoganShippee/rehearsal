@@ -6,7 +6,7 @@ const WORD = /[’']?[\p{L}\p{M}]+(?:[’'][\p{L}\p{M}]+)*[.,!?;:]?/gu;
 
 // One piece of printed text as words and verse numbers. A hyphen after a word, attached or standing alone, means
 // the word carries on.
-function addText({ words, marks }, text, left, right, top, bottom, confidence) {
+function addText({ words, marks }, text, left, right, top, bottom, confidence, height = bottom - top) {
   const at = index => left + (right - left) * index / text.length;
   const y = (top + bottom) / 2;
   const number = text.match(/^\s*(\d{1,2})[.)]/);
@@ -17,7 +17,7 @@ function addText({ words, marks }, text, left, right, top, bottom, confidence) {
   }
   for (const match of text.matchAll(WORD)) {
     words.push({
-      text: match[0], raw: match[0], x: at(match.index + match[0].length / 2), y, height: bottom - top,
+      text: match[0], raw: match[0], x: at(match.index + match[0].length / 2), y, height,
       width: at(match.index + match[0].length) - at(match.index), confidence,
       hyphen: /^\s*[-‐]/.test(text.slice(match.index + match[0].length))
     });
@@ -165,8 +165,10 @@ async function recognizeBands(worker, image, staffs, staffBoxes, signal) {
     return (data.blocks || []).flatMap(block => block.paragraphs).flatMap(paragraph => paragraph.lines).map(line =>
       line.words.flatMap(({ text, confidence, bbox: { x0, x1, y0, y1 } }) => {
         const tall = y1 - y0;
+        // The line printed after a held syllable ("vo__") makes the reader less sure of the word itself.
+        const sure = /\p{L}{2}.*_$/u.test(text) ? 40 : 55;
         if (!/^\s*[-‐–—_]+\s*$/.test(text) &&
-          !(confidence >= 55 && tall >= staffHeight * 0.13 && tall < staffHeight * 0.75)) return [];
+          !(confidence >= sure && tall >= staffHeight * 0.13 && tall < staffHeight * 0.75)) return [];
         // The word's place on the page as it was scanned.
         const drop = slope * ((x0 + x1) / 2 - width / 2);
         const shift = -slope * ((y0 + y1) / 2 - height / 2);
@@ -182,7 +184,10 @@ async function recognizeBands(worker, image, staffs, staffBoxes, signal) {
   signal.throwIfAborted();
   page.width = page.height = 0;
   const found = emptyText();
-  for (const { text, x0, x1, y0, y1, confidence } of sung.flat()) addText(found, text, x0, x1, y0, y1, confidence);
+  for (const { text, x0, x1, y0, y1, confidence } of sung.flat()) {
+    // A word with no tall or hanging letters ("can") measures short, but is not small print.
+    addText(found, text, x0, x1, y0, y1, confidence, (y1 - y0) / (/^[acemnorsuvwxz]+[.,!?;:]?$/.test(text) ? 0.68 : 1));
+  }
   markHyphens(found);
   return { words: splitGlued(found.words), marks: found.marks, lines: printedLines(names, sung) };
 }

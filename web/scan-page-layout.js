@@ -98,22 +98,64 @@ function sfStaffSpaceFrac(lines, staffBoxes, parts) {
   return hs[Math.floor(hs.length / 4)] || null;  // a tilted scan only ever makes boxes taller
 }
 
+// Choir scores leave out the staves that rest for a whole line, so lines can have different numbers of staves.
+// Works out which staves each line shows, or null when every line shows them all (or it can't be sure).
+//   boxes: the scan's staves on that line   shown: part indices printed there   hide: staves to leave out,
+//   counted down through all the parts
+function sfPrintedStaves(lines, boxes, staffBoxes, parts) {
+  const s = (staffBoxes || []).slice().sort((a, b) => a.y - b.y), all = parts || [];
+  if (!lines || !s.length || s.length === lines.length * all.length) return null;
+  const mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const spans = lines.map(l => {
+    const b = l.map(mi => (boxes || [])[mi]).filter(b => b && Number.isFinite(b.y));
+    return b.length ? { top: mid(b.map(q => q.y)), bottom: mid(b.map(q => q.y + q.h)) } : null;
+  });
+  if (spans.includes(null)) return null;
+  const rows = lines.map(() => ({ boxes: [], shown: [], hide: new Set() }));
+  let last = 0;
+  for (const b of s) {
+    const y = b.y + b.h / 2;
+    const away = spans.map(p => Math.max(0, p.top - y, y - p.bottom) + Math.abs(y - (p.top + p.bottom) / 2) / 1000);
+    const i = away.indexOf(Math.min(...away));
+    if (i < last) return null;
+    rows[last = i].boxes.push(b);
+  }
+  if (rows.some(r => !r.boxes.length || r.boxes.length > all.length)) return null;
+  rows.forEach((row, i) => {
+    const sings = all.map(p => lines[i].some(mi => (p.measures?.[mi]?.entries || []).some(e => e.kind === 'note' && !e.isRest)));
+    const resting = sings.filter(x => !x).length, missing = all.length - row.boxes.length;
+    // More resting staves than missing ones: no telling which were printed, so show them all.
+    const leaveOut = resting <= missing && resting < all.length;
+    let staff = 0;
+    all.forEach((p, pi) => {
+      const hidden = leaveOut && !sings[pi];
+      if (!hidden) row.shown.push(pi);
+      for (let n = Math.max(1, p.staves || 1); n > 0; n--, staff++) if (hidden) row.hide.add(staff);
+    });
+  });
+  return rows;
+}
+
 // Left and right edges of the printed staves, 0..1 of the page width.
 function sfPageSides(lines, staffBoxes) {
   const s = (staffBoxes || []).filter(b => b.w > 0.4);
   if (!lines || !s.length) return null;
   const mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
   const left = mid(s.map(b => b.x)), right = mid(s.map(b => b.x + b.w));
-  return left < 0.2 && right > 0.8 ? { left, right: 1 - right } : null;
+  return { left, right: 1 - right };   // a photocopy can have a wide blank strip down one side
 }
 
 // Everything the drawing needs to know about one scan page.
 function sfScanPagePlan(model, measures, boxes, staffBoxes, aspect) {
   const g = sfGroupPageLines(measures, boxes, sfLineStartsFromModel(model, measures));
-  const space = sfStaffSpaceFrac(g.lines, staffBoxes, model.parts);
+  const rows = sfPrintedStaves(g.lines, boxes, staffBoxes, model.parts);
+  const full = rows?.find(r => r.shown.length === r.boxes.length);
+  const space = full ? sfStaffSpaceFrac([0], full.boxes, full.shown.map(pi => model.parts[pi])) : sfStaffSpaceFrac(g.lines, staffBoxes, model.parts);
   const width = Math.max(95, Math.min(210, space ? aspect / space : 140));
-  const b = g.lines ? sfLineBands(g.lines, boxes, staffBoxes) : { source: 'none', bands: null };
+  const b = rows ? { source: 'printed', bands: rows.map(r => ({ top: r.boxes[0].y, bottom: Math.max(...r.boxes.map(q => q.y + q.h)) })) }
+    : g.lines ? sfLineBands(g.lines, boxes, staffBoxes) : { source: 'none', bands: null };
   return { lines: g.lines, why: g.reason || g.source, margins: sfPageSides(g.lines, staffBoxes), bands: b.bands, bandSource: b.source, width, aspect,
+    hide: rows ? rows.map(r => r.hide) : [],
     starts: new Set((g.lines || []).map(l => measures.indexOf(l[0]))) };
 }
 
@@ -138,12 +180,23 @@ function sfDrawScanPage(osmd, hostEl, plan, scale) {
       const want = plan.bands ? plan.bands.map(b => b.centre != null ? { centre: b.centre * H } : { top: b.top * H, bottom: b.bottom * H }) : null;
       B.optimizeDistanceBetweenStaffLines = function (sys) {
         spread.call(this, sys);
-        const t = want && want[this.musicSystems.indexOf(sys)], L = sys.StaffLines, n = L.length;
-        if (!t || t.top == null || n < 2) return;
-        const y = L.map(s => s.PositionAndShape.RelativePosition.y), extra = (t.bottom - t.top) - (y[n - 1] - y[0] + 4);
-        if (extra <= 0) return;
-        for (let i = 1; i < n; i++) this.updateStaffLinesRelativePosition(sys, i, y[i] + extra * i / (n - 1));
-        const a = L[0].PositionAndShape, z = L[n - 1].PositionAndShape;
+        const line = this.musicSystems.indexOf(sys), t = want && want[line], L = sys.StaffLines, n = L.length;
+        const hide = (forced && plan.hide[line]) || new Set();
+        if (n < 2 || (!hide.size && (!t || t.top == null))) return;
+        const y = L.map(s => s.PositionAndShape.RelativePosition.y), seen = L.map((_, i) => i).filter(i => !hide.has(i));
+        // Close up the room of the staves left out.
+        const at = [y[0]];
+        for (let j = 1; j < seen.length; j++) at.push(at[j - 1] + Math.max(y[seen[j - 1] + 1] - y[seen[j - 1]], y[seen[j]] - y[seen[j] - 1]));
+        const extra = t && t.top != null ? (t.bottom - t.top) - (at[at.length - 1] - at[0] + 4) : 0;
+        if (extra <= 0 && !hide.size) return;
+        if (extra > 0) at.forEach((v, j) => { if (j) at[j] = v + extra * j / (at.length - 1); });
+        // A staff left out sits behind the next one shown, so the lines joining the staves still meet.
+        for (let i = 0, j = 0; i < n; i++) {
+          this.updateStaffLinesRelativePosition(sys, i, at[Math.min(j, at.length - 1)]);
+          if (i === seen[j]) j++;
+          else sys.labels.remove(L[i].ParentStaff.ParentInstrument);
+        }
+        const a = L[seen[0]].PositionAndShape, z = L[seen[seen.length - 1]].PositionAndShape;
         sys.PositionAndShape.BorderTop = a.RelativePosition.y + a.BorderTop;
         sys.PositionAndShape.BorderBottom = z.RelativePosition.y + z.BorderBottom;
       };
@@ -170,7 +223,13 @@ function sfDrawScanPage(osmd, hostEl, plan, scale) {
       osmd.zoom = 1;                             // load() resets it anyway; the page is sized by CSS
       osmd.render();
       Object.assign(out, { k, W, H, pass });
-      if (pass >= 7 || (out.over < 0.5 && out.squeeze >= 0.8)) return out;
+      if (pass >= 7 || (out.over < 0.5 && out.squeeze >= 0.8)) {
+        hostEl.querySelectorAll('.staffline').forEach((el, i) => {
+          const n = g.MusicPages[0].MusicSystems[0].StaffLines.length;
+          el.classList.toggle('sf-staff-out', !!(forced && plan.hide[Math.floor(i / n)]?.has(i % n)));
+        });
+        return out;
+      }
       k *= Math.max(1.06, Math.min(1.35, Math.max((H + out.over) / H, 0.85 / out.squeeze)));
     }
   } finally { B.optimizeDistanceBetweenStaffLines = spread; delete g.reCalculate; }

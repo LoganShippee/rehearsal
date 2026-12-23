@@ -6536,6 +6536,20 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const choirAndPiano = [{ staves: 1 }, { staves: 2 }];
   const space = sfStaffSpaceFrac([[0], [1]], [{ y: .1, h: .02 }, { y: .16, h: .075 }, { y: .5, h: .02 }, { y: .56, h: .075 }], choirAndPiano);
   check('a piano box does not shrink the notes', approx(space, 0.005), String(space));
+
+  // Piano alone, then one singer and piano, then both singers and piano: resting singers are left off the page.
+  const bars = sung => [0, 1, 2].map(i => ({ entries: [{ kind: 'note', isRest: !sung.includes(i) }] }));
+  const choir = [{ staves: 1, measures: bars([1, 2]) }, { staves: 1, measures: bars([2]) }, { staves: 2, measures: bars([0, 1, 2]) }];
+  const onPage = [box(.3, .1, .6, .1), box(.3, .3, .6, .2), box(.3, .6, .6, .3)];
+  const staff = (y, h) => ({ x: .3, y, w: .6, h });
+  const printed = [staff(.11, .08), staff(.31, .02), staff(.4, .08), staff(.61, .02), staff(.7, .02), staff(.8, .08)];
+  const rows = (staffs, parts = choir) => sfPrintedStaves([[0], [1], [2]], onPage, staffs, parts);
+  same('staves left out on each line', rows(printed).map(r => [...r.hide]), [[0, 1], [1], []]);
+  same('staves shown on each line', rows(printed).map(r => r.shown), [[2], [0, 2], [0, 1, 2]]);
+  same('every staff printed on every line', rows([...printed, staff(.2, .01), staff(.22, .01), staff(.35, .02)]), null);
+  const quiet = [choir[0], { staves: 1, measures: bars([]) }, choir[2]];
+  same('a resting staff that may be printed is kept', rows([staff(.11, .08), staff(.15, .01), ...printed.slice(1)], quiet).map(r => [...r.hide])[0], []);
+  same('a wide blank strip beside the music is copied', sfPageSides([[0]], [staff(.1, .1)]).left, 0.3);
 }
 
 // Singers and instruments sorted apart by the scan stay apart, and moved bars keep their source, across a save.

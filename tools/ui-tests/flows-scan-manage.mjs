@@ -25,6 +25,8 @@ export async function runFlow22ScanInManage(browser, baseUrl) {
 
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
   // No scan service runs during the tests; without an answer the browser logs an error.
+  // (The offline cache would make the request itself, past this stand-in, so it stays off here.)
+  await page.addInitScript(() => { if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => new Promise(() => { }); });
   await page.route(/:8788\//, r => r.fulfill({ json: { ok: false }, headers: { 'access-control-allow-origin': '*' } }));
   await page.goto(`${baseUrl}/index.html?scanTest=1`, { waitUntil: 'networkidle' });
   await dismissModals(page);
