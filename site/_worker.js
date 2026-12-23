@@ -35,7 +35,7 @@ const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
 // Only the site's real pages are counted. Anything else isn't: scanner bots that pose as browsers
 // try thousands of made-up addresses (/wp-login.php, /.env…) and once made up most of the count.
 // Those now get 404.html with a 404 status, which isn't counted either.
-const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
+const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/terms', '/faq', '/schools', '/homework', '/devices',
   '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting',
   '/teacher-bundles', '/alto-sax-fingering-chart',
   '/bass-clarinet-fingering-chart', '/clarinet-fingering-chart', '/euphonium-fingering-chart',

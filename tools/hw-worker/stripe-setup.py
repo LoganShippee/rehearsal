@@ -63,6 +63,7 @@ def main():
 
     portal = [
         ("business_profile[privacy_policy_url]", "https://app.rehearsalmusic.com/privacy.html"),
+        ("business_profile[terms_of_service_url]", "https://rehearsalmusic.com/terms"),
         ("features[subscription_cancel][enabled]", "true"),
         ("features[subscription_cancel][mode]", "at_period_end"),
         ("features[subscription_cancel][proration_behavior]", "none"),

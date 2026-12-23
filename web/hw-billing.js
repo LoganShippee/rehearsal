@@ -13,7 +13,7 @@
       ? `<button type="button" class="btn ${paying ? 'primary' : ''}" data-hwt="billing-portal" ${off}>Manage billing</button>` : '';
     if (paying || plan.status === 'po_active') return manage ? `<div class="row">${manage}</div>` : '';
     if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE}</p>`;
-    return `<p class="desc">${PLAN_LINE}</p>
+    return `<p class="desc">${PLAN_LINE} Sales tax is added where it applies, and it renews until you cancel. <a style="color:var(--e-accent)" href="https://rehearsalmusic.com/terms" target="_blank" rel="noopener">Terms and refunds</a></p>
       <div class="row">
         <button type="button" class="btn primary" data-hwt="checkout-annual" ${off}>Subscribe · ${PRICE.annual}</button>
         <button type="button" class="btn" data-hwt="checkout-monthly" ${off}>Subscribe · ${PRICE.monthly}</button>
