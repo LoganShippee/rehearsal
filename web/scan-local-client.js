@@ -2,7 +2,7 @@
 /* Rehearsal Scan & Fix — reads scores on this computer instead of on the scan server.
    Answers the same calls as scan-client.js with the same job details as tools/omr-service/server.py, so the
    scanning screen and the editor are one and the same on both. The reader itself is scan-runtime/reader.js
-   (built by tools/browser-scan/stage.sh). */
+   (built by tools/browser-scan/build-runtime.sh). */
 
 (function () {
   const STORE = 'rehearsal-scan-jobs-v1';   // finished scans, so a reload can bring the last ones back
@@ -112,7 +112,9 @@
   // ---------- finished scans on this device
   const address = (jobId, name) => new URL(`scan-jobs/${jobId}/${name}`, document.baseURI).href;
 
+  // hw-teacher-api.js deletes these when a teacher signs out, and on a shared computer they are never kept.
   async function keep(job) {
+    if (window.HW_TEACHER_API?.isEphemeral()) return;
     try {
       const store = await caches.open(STORE);
       const { abort, original, pages, urls, ...rest } = job;

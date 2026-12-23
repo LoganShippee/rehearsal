@@ -414,6 +414,22 @@ check('Narrow window: side panel stacks above the stage',
   check('no script loaders outside web/load.js (use loadOnce / loadInOrder)', !extra.length, extra.join(', '));
 }
 
+// Browser Scan & Fix: the reader outlives app updates, signing out forgets kept scans, and a release never turns it
+// on without the reader files.
+{
+  const sw = read('web/sw.js') || '', reader = (sw.match(/READER = '([^']+)'/) || [])[1] || '';
+  check('app updates leave the scan reader saved', reader && !reader.startsWith('rehearsal-app'), reader);
+  const kept = ((read('web/scan-local-client.js') || '').match(/STORE = '([^']+)'/) || [])[1];
+  const api = read('web/hw-teacher-api.js') || '';
+  check('signing out deletes kept scans', kept && api.includes(`caches.delete('${kept}')`), kept);
+  check('all three ways out forget the teacher', (api.match(/forgetTeacher\(\);/g) || []).length === 3);
+  const release = read('release.sh') || '';
+  const switches = (read('web/dock.js') || '').match(/^const BROWSER_SCAN_ENABLED = (true|false);$/m);
+  check('the browser scan switch is written the way release.sh looks for it', switches
+    && release.includes("SCAN_ON='const BROWSER_SCAN_ENABLED = true;'") && release.includes('add-runtime.sh "$dir"')
+    && release.includes('add-runtime.sh --build'));
+}
+
 print(`invariants: ${passed} passed, ${failures} failed`);
 if (failures > 0) {
   throw new Error(`${failures} invariant check(s) failed`);

@@ -402,6 +402,13 @@
     try { localStorage.removeItem(CACHE_KEY); } catch { }
   }
 
+  // The teacher chose to sign out: the next person on this computer shouldn't find their scans (scan-local-client.js).
+  function forgetTeacher() {
+    clearSession();
+    clearCache();
+    try { caches.delete('rehearsal-scan-jobs-v1').catch(() => {}); } catch { }
+  }
+
   function getCacheInfo() {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -833,18 +840,14 @@
       if (isDemoMode()) return demo.logout();
       try { if (window.HW_AUTO_SIGNIN) sessionStorage.setItem('rehearsal-hw-auto-off', '1'); } catch { }
       const res = await liveFetch('/api/auth/teacher/logout', { method: 'POST', json: {} }).catch(() => ({ ok: true }));
-      clearSession();
-      clearCache();
+      forgetTeacher();
       return res.ok ? res : { ok: true };
     },
 
     async logoutAll() {
       if (isDemoMode()) return demo.logoutAll();
       const res = await liveFetch('/api/auth/teacher/logout-all', { method: 'POST', json: {} });
-      if (res.ok) {
-        clearSession();
-        clearCache();
-      }
+      if (res.ok) forgetTeacher();
       return res;
     },
 
@@ -852,10 +855,7 @@
     async deleteAccount(confirmWord) {
       if (isDemoMode()) return demo.logout();
       const res = await liveFetch('/api/teacher/account', { method: 'DELETE', json: { confirm: confirmWord } });
-      if (res.ok) {
-        clearSession();
-        clearCache();
-      }
+      if (res.ok) forgetTeacher();
       return res;
     },
 

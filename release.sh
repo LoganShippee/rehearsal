@@ -64,6 +64,9 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID 
   xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
     || die "notarytool can't sign in with profile \"$NOTARY_PROFILE\" (xcrun notarytool store-credentials $NOTARY_PROFILE)"
 fi
+if grep -qF 'const BROWSER_SCAN_ENABLED = true;' web/dock.js; then
+  tools/browser-scan/add-runtime.sh --build || die "the browser music reader could not be built (tools/browser-scan/add-runtime.sh --build)"
+fi
 
 # Send a Developer ID-signed build/Rehearsal.app to Apple to be checked, then staple the result
 # to the app so Macs open it without a warning even offline. An ad-hoc build is left alone
@@ -89,13 +92,23 @@ notarize_app() {
 
 # Publish a folder as the web version: GitHub Pages (branch gh-pages) and Cloudflare Pages
 # (app.rehearsalmusic.com). Then wait until the live site really reports that version.
+SCAN_ON='const BROWSER_SCAN_ENABLED = true;'; SCAN_OFF='const BROWSER_SCAN_ENABLED = false;'
 publish_web() {   # folder version
-  local dir=$1 ver=$2
+  local dir=$1 ver=$2 scan=""
   touch "$dir/.nojekyll"
+  # Scanning in the browser needs the music reader (220 MB) and Cloudflare's headers, so the GitHub Pages mirror
+  # goes without it, and so does the live site if the reader can't be added: better hidden than broken.
+  if grep -qF "$SCAN_ON" "$dir/dock.js"; then
+    scan=1; sed -i '' "s/$SCAN_ON/$SCAN_OFF/" "$dir/dock.js"
+  fi
   ( cd "$dir" && rm -rf .git && git init -q -b gh-pages && git add -A \
     && git -c user.name="$(git -C "$OLDPWD" config user.name)" -c user.email="$(git -C "$OLDPWD" config user.email)" commit -q -m "Rehearsal $ver (web)" \
     && git push -q -f "https://github.com/$REPO.git" gh-pages ) || WEB_PROBLEMS+=("GitHub Pages push failed")
   gh api "repos/$REPO/pages" >/dev/null 2>&1 || gh api -X POST "repos/$REPO/pages" -f "source[branch]=gh-pages" -f "source[path]=/" >/dev/null 2>&1 || true   # 409 = already on
+  if [[ -n "$scan" ]]; then
+    if tools/browser-scan/add-runtime.sh "$dir"; then sed -i '' "s/$SCAN_OFF/$SCAN_ON/" "$dir/dock.js"
+    else WEB_PROBLEMS+=("the browser music reader could not be added, so Scan & Fix is hidden on the website"); fi
+  fi
   local log=build/pages-deploy.log ok=""
   for try in 1 2; do
     node "$WRANGLER" pages deploy "$dir" --project-name=rehearsal-app --branch=main >"$log" 2>&1 && { ok=1; break; }

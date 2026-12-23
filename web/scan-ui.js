@@ -667,7 +667,7 @@
               <input type="file" id="sf-xml-in" accept=".mxl,.musicxml,.xml,application/xml,text/xml" hidden>
             </div>
 
-            ${browserScan ? `<p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>` : `<details class="sf-srv-details">
+            ${browserScan ? `<p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>` : `<details class="sf-srv-details">
               <summary>Scan server address</summary>
               <div class="sf-srv-box">
                 <div class="sf-srv-row">

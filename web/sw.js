@@ -28,11 +28,30 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => (k === 'rehearsal-app' || k.startsWith('rehearsal-app-')) && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())
 ));
+// The Scan & Fix reader is large and rarely changes, so it has its own saved copy that app updates leave alone.
+const READER = 'rehearsal-scan-reader-v1';
+async function readerFile(req, url) {
+  const store = await caches.open(READER).catch(() => null);
+  const saved = await store?.match(url.href);
+  // A file in assets/ gets a new name whenever it changes, so a saved one is always right.
+  if (saved && url.pathname.includes('/assets/')) return saved;
+  let res;
+  try { res = await fetch(req, { cache: 'no-cache' }); }
+  catch (error) { if (saved) return saved; throw error; }
+  // The host answers a missing file with a web page; never keep that as part of the reader.
+  if (!store || !res.ok || /text\/html/.test(res.headers.get('content-type') || '')) return res;
+  const copy = res.clone();
+  const newReader = url.pathname.endsWith('/reader.js') && saved && await saved.text() !== await res.clone().text();
+  if (newReader) for (const old of await store.keys()) if (old.url.includes('/assets/')) await store.delete(old);
+  store.put(url.href, copy).catch(() => { });
+  return res;
+}
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   // The on-device reader caches its model chunks as it needs them.
   if (url.pathname.includes('/scan-runtime/models/')) return;
+  if (url.pathname.includes('/scan-runtime/')) { e.respondWith(readerFile(req, url)); return; }
   if (url.pathname.endsWith('/version.json')) return;   // never answer the update check from cache: offline it must fail, not say "Up to date"
   e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
