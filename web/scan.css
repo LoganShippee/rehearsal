@@ -2833,22 +2833,27 @@
   pointer-events: none;
 }
 
+/* As tall as the page and moved with transform, so the line stays smooth while the browser is busy scanning. */
 .sf-live-sweep {
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--sf-accent), transparent);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--sf-accent) 45%, transparent);
+  inset: 0;
   pointer-events: none;
   animation: sf-live-scanline 2.4s ease-in-out infinite;
 }
 
+.sf-live-sweep::before {
+  content: '';
+  display: block;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--sf-accent), transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sf-accent) 45%, transparent);
+}
+
 @keyframes sf-live-scanline {
-  0% { top: 6%; opacity: 0.2; }
+  0% { transform: translateY(6%); opacity: 0.2; }
   12% { opacity: 0.9; }
   88% { opacity: 0.9; }
-  100% { top: 92%; opacity: 0.2; }
+  100% { transform: translateY(92%); opacity: 0.2; }
 }
 
 .sf-live-caption-row {

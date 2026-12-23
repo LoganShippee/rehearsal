@@ -2004,10 +2004,10 @@
 
     function renderLiveOverlaySVG(pageMeta, activeBox, isCropped, viewPage, isReadingThisPage) {
       const overlay = host.querySelector('#sf-live-overlay');
-      if (!overlay) return { hasLiveStaff: false };
+      if (!overlay) return;
       if (isCropped) {
         overlay.innerHTML = '';
-        return { hasLiveStaff: false };
+        return;
       }
       const aspectH = getLiveAspectH();
       overlay.setAttribute('viewBox', `0 0 100 ${aspectH.toFixed(2)}`);
@@ -2015,7 +2015,6 @@
       const ls = state.liveScan;
       const showDetails = state.liveShowDetails !== false;
       const parts = [];
-      let hasLiveStaff = false;
 
       if (isReadingThisPage && ls?.livePreview && Number(ls.livePreview.page) === Number(viewPage)) {
         const lp = ls.livePreview;
@@ -2023,7 +2022,6 @@
         const staffIdx = Number(lp.staffIndex) || 0;
         const staffDone = Number(lp.staffDone) || 0;
         if (staffBoxes.length > 0) {
-          hasLiveStaff = true;
           for (let i = 0; i < staffBoxes.length; i++) {
             const sb = staffBoxes[i];
             if (!sb) continue;
@@ -2129,7 +2127,6 @@
         parts.push(`<rect class="sf-live-box" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="0.8"/>`);
       }
       overlay.innerHTML = parts.join('');
-      return { hasLiveStaff };
     }
 
     async function renderLivePreviewPage() {
@@ -2185,8 +2182,8 @@
       }
 
       const isReadingThisPage = !!(ls && ls.active && Number(ls.currentPage) === viewPage && !ls.loadedPages.has(viewPage));
-      const overlayInfo = renderLiveOverlaySVG(pageMeta, activeBox, useZoom, viewPage, isReadingThisPage);
-      if (sweep) sweep.hidden = !isReadingThisPage || useZoom || overlayInfo.hasLiveStaff;
+      renderLiveOverlaySVG(pageMeta, activeBox, useZoom, viewPage, isReadingThisPage);
+      if (sweep) sweep.hidden = !isReadingThisPage || useZoom;
       if (state.liveContentDims && !useZoom) {
         syncLiveSheetBounds(state.liveContentDims.w, state.liveContentDims.h);
       }
