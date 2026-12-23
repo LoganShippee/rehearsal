@@ -3,17 +3,20 @@
    Card details are only ever typed on Stripe's site. */
 (function () {
   const PRICE = { monthly: '$9/month', annual: '$79/year' };   // also in site/ and tools/hw-worker/DEPLOY.md
-  const PLAN_LINE = `One plan covers Online Homework and unlimited scans: ${PRICE.monthly} or ${PRICE.annual}.`;
+  const PLAN_LINE = `Online Homework and Scan & Fix: ${PRICE.monthly} with 10 scans a month, or ${PRICE.annual} with unlimited scans.`;
   const api = () => window.HW_TEACHER_API;
 
-  function actionsHTML({ teacher, plan, ready, offline }) {
+  function actionsHTML({ teacher, plan, scan, ready, offline }) {
     const off = offline ? 'disabled' : '';
     const paying = plan.status === 'active' || plan.status === 'past_due';
     const manage = teacher.hasSubscription || paying
       ? `<button type="button" class="btn ${paying ? 'primary' : ''}" data-hwt="billing-portal" ${off}>Manage billing</button>` : '';
-    if (paying || plan.status === 'po_active') return manage ? `<div class="row">${manage}</div>` : '';
-    if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE}</p>`;
-    return `<p class="desc">${PLAN_LINE} Sales tax is added where it applies, and it renews until you cancel. <a style="color:var(--e-accent)" href="https://rehearsalmusic.com/terms" target="_blank" rel="noopener">Terms and refunds</a></p>
+    if (paying || plan.status === 'po_active') {
+      const toYearly = scan?.period ? `<p class="desc">Want unlimited scans? Switch to yearly (${PRICE.annual}) in Manage billing.</p>` : '';
+      return manage ? `${toYearly}<div class="row">${manage}</div>` : '';
+    }
+    if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE.replace('&', '&amp;')}</p>`;
+    return `<p class="desc">${PLAN_LINE.replace('&', '&amp;')} Sales tax is added where it applies, and it renews until you cancel. <a style="color:var(--e-accent)" href="https://rehearsalmusic.com/terms" target="_blank" rel="noopener">Terms and refunds</a></p>
       <div class="row">
         <button type="button" class="btn primary" data-hwt="checkout-annual" ${off}>Subscribe · ${PRICE.annual}</button>
         <button type="button" class="btn" data-hwt="checkout-monthly" ${off}>Subscribe · ${PRICE.monthly}</button>

@@ -214,13 +214,13 @@
         <tbody>
           <tr>
             <td><strong>Teacher Account</strong></td>
-            <td>Name, school email address, optional Google subject ID, subscription/license state, Stripe customer number (only if the teacher opens the payment page)</td>
+            <td>Name, school email address, optional Google subject ID, subscription/license state (including monthly or yearly and when the paid period began), Stripe customer number (only if the teacher opens the payment page)</td>
             <td>Sign-in (Google, or a 6-digit email code), class ownership, trial/billing status.</td>
           </tr>
           <tr>
             <td><strong>Scan &amp; Fix Count</strong></td>
-            <td>For a teacher without a plan: the date of each successful scan and a scrambled fingerprint (one-way hash) of the file</td>
-            <td>Counts the 2 included scans and lets the same file be scanned again without counting twice. The file, its name and the music are not sent for this, and can't be worked out from the fingerprint. Deleted with the teacher account.</td>
+            <td>For teachers without a school license or beta code: the date of each successful scan and a scrambled fingerprint (one-way hash) of the file</td>
+            <td>Counts the scans included with the trial or the monthly plan, shows whether a yearly payment can be refunded, and lets the same file be scanned again without counting twice. The file, its name and the music are not sent for this, and can't be worked out from the fingerprint. Deleted with the teacher account.</td>
           </tr>
           <tr>
             <td><strong>Student Roster</strong></td>

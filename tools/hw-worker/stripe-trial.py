@@ -104,8 +104,14 @@ def scans(t):
     t.check("third file is stopped", not may(2)["allowed"], str(may(2)))
     t.check("an already scanned file still works", may(0)["allowed"], str(may(0)))
     t.subscribe("rehearsal_monthly")
-    t.until("paying turns on unlimited scans", lambda m: status(m) == "active" and m["scan"].get("unlimited"))
+    t.until("monthly plan has 10 scans", lambda m: status(m) == "active" and m["scan"].get("period") == "month" and m["scan"]["left"] == 10)
     t.check("third file now allowed", may(2)["allowed"])
+    used(2)
+    t.check("and is counted", may(3)["left"] == 9, str(may(3)))
+    item = stripe("GET", "subscriptions/" + t.sub)["items"]["data"][0]["id"]
+    year = stripe("GET", "prices", ("lookup_keys[]", "rehearsal_annual"))["data"][0]["id"]
+    stripe("POST", "subscriptions/" + t.sub, ("items[0][id]", item), ("items[0][price]", year))
+    t.until("switching to yearly removes the limit", lambda m: m["scan"].get("unlimited"))
 
 
 def cancel(t):

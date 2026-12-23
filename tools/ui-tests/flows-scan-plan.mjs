@@ -11,9 +11,10 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
   const server = { plan: 'trialing', used: new Set(), down: false, billing: true, posts: [] };
   const scan = file => {
-    if (server.plan === 'active' || !server.billing) return { allowed: true, unlimited: true };
+    if (server.monthly) return { allowed: server.monthly.left > 0, unlimited: false, counted: true, included: 10, left: server.monthly.left, known: false, period: 'month' };
+    if (server.plan === 'active' || !server.billing) return { allowed: true, unlimited: true, counted: server.billing };
     const left = Math.max(0, 2 - server.used.size), known = server.used.has(file);
-    return { allowed: left > 0 || known, unlimited: false, included: 2, left, known };
+    return { allowed: left > 0 || known, unlimited: false, counted: true, included: 2, left, known };
   };
   await ctx.route(`${API}/**`, async route => {
     const req = route.request(), url = new URL(req.url()), body = req.postDataJSON?.() || {};
@@ -86,7 +87,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   const warmed = await page.evaluate(() => window.__warmed);
   await choose('two');
   await page.locator('#sf-plan-go').waitFor();
-  assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 included scans[\s\S]*\$9\/month or \$79\/year[\s\S]*still open, edit and export/);
+  assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 included scans[\s\S]*\$9\/month with 10 scans a month, or \$79\/year with unlimited scans[\s\S]*still open, edit and export/);
   assert.equal(await page.evaluate(() => window.__warmed), warmed, 'the reader should not download');
   await shot('stop');
   await page.locator('#sf-plan-back').click();
@@ -127,6 +128,24 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).allowed, true);
   await page.evaluate(() => localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, at: Date.now() - 8 * 864e5 })));
   assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).reason, 'offline', 'after a week it asks to connect');
+
+  // The monthly plan: 10 a month, still scans without internet while some are left, and points to yearly when they're gone.
+  server.down = false; server.monthly = { left: 7 };
+  const say = () => page.evaluate(async () => { const s = await SCAN_PLAN.check('e'.repeat(64)); return [s.allowed, SCAN_PLAN.noteText(s), s.allowed ? '' : SCAN_PLAN.stopScreen(s).title]; });
+  assert.deepEqual(await say(), [true, '7 of 10 scans left this month.', '']);
+  server.down = true;
+  assert.equal((await say())[0], true, 'scans left and checked this week');
+  server.down = false; server.monthly.left = 0;
+  assert.deepEqual(await say(), [false, '0 of 10 scans left this month.', 'You’ve used your 10 scans this month']);
+  await page.evaluate(() => window.__openScan());
+  await choose('four');
+  await page.locator('#sf-plan-go').waitFor();
+  await shot('month-stop');
+  await page.locator('#sf-plan-go').click();
+  await card.getByText('Scans left this month').waitFor();
+  assert.match(await card.innerText(), /0 of 10[\s\S]*Switch to yearly/);
+  await shot('month-card');
+  server.monthly = null; server.down = true;
 
   // Never checked before and no internet: it may scan, and is counted once connected.
   await page.evaluate(() => localStorage.removeItem('rehearsal-scan-plan'));

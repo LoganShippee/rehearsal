@@ -452,10 +452,14 @@ CREATE TABLE IF NOT EXISTS grade_marks (
 CREATE INDEX IF NOT EXISTS idx_grade_marks_class ON grade_marks(class_id);
 CREATE INDEX IF NOT EXISTS idx_grade_marks_item ON grade_marks(item_id);
 
--- 0021: Scan & Fix: included scans used by a teacher without a plan (same as migrations/0021_scan_usage.sql)
+-- 0021: Scan & Fix: files read by each teacher, except on a school license or beta code (same as migrations/0021_scan_usage.sql)
 CREATE TABLE IF NOT EXISTS scan_usage (
   teacher_id TEXT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
   file_key TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (teacher_id, file_key)
 );
+
+-- 0022: how often a teacher pays ('month' or 'year') and when the paid period began (same as migrations/0022_plan_interval.sql)
+ALTER TABLE teachers ADD COLUMN plan_interval TEXT;
+ALTER TABLE teachers ADD COLUMN plan_period_start INTEGER;

@@ -43,6 +43,13 @@ export function periodEndMs(sub) {
   return ends.length ? Math.max(...ends) * 1000 : null;
 }
 
+// How often they pay ('month' or 'year') and when the period they paid for began.
+export function billingPeriod(sub) {
+  const items = sub?.items?.data || [];
+  const start = Math.max(0, ...[sub?.current_period_start, ...items.map(i => i?.current_period_start)].map(Number).filter(n => n > 0));
+  return { interval: items[0]?.price?.recurring?.interval || null, start: start ? start * 1000 : null };
+}
+
 // The teacher's best subscription: a working one before one with a payment problem, then the one that runs longest.
 export function currentSubscription(subs, teacher) {
   const rank = s => (['active', 'trialing'].includes(s.status) ? 2 : LIVE.includes(s.status) ? 1 : 0);
@@ -65,16 +72,17 @@ export async function syncPlanFromStripe(env, teacher, customerId = teacher.stri
     const ok = ['active', 'trialing'].includes(sub.status);
     // The 7 days start at the first failed payment and aren't restarted by the next one.
     const grace = ok ? null : (teacher.plan_status === 'past_due' && teacher.grace_ends_at) || now + GRACE_DAYS * DAY_MS;
+    const period = billingPeriod(sub);
     await env.DB.prepare(
       `UPDATE teachers
-       SET stripe_customer_id = ?, stripe_subscription_id = ?,
+       SET stripe_customer_id = ?, stripe_subscription_id = ?, plan_interval = ?, plan_period_start = ?,
            plan_status = CASE WHEN ? THEN plan_status ELSE ? END,
            plan_ends_at = CASE WHEN ? THEN plan_ends_at ELSE ? END,
            grace_ends_at = CASE WHEN ? THEN grace_ends_at ELSE ? END,
            updated_at = ?
        WHERE id = ?`
     ).bind(
-      customerId, sub.id, licensed ? 1 : 0, ok ? 'active' : 'past_due', licensed ? 1 : 0, periodEndMs(sub),
+      customerId, sub.id, period.interval, period.start, licensed ? 1 : 0, ok ? 'active' : 'past_due', licensed ? 1 : 0, periodEndMs(sub),
       licensed ? 1 : 0, grace, now, teacher.id
     ).run();
   } else if (['active', 'past_due'].includes(teacher.plan_status)) {

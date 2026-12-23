@@ -40,8 +40,9 @@ def main():
 
     found = {p["lookup_key"]: p for p in call("GET", "prices", [("active", "true")] + [("lookup_keys[]", k) for k in PRICES])["data"]}
     product = next((p["product"] for p in found.values()), None) or call("POST", "products", [
-        ("name", "Rehearsal plan"), ("description", "Online Homework and unlimited Scan & Fix for one teacher")])["id"]
-    call("POST", "products/" + product, [("tax_code", TAX_CODE)])
+        ("name", "Rehearsal plan")])["id"]
+    call("POST", "products/" + product, [("tax_code", TAX_CODE), ("description",
+        "Online Homework and Scan & Fix for one teacher. Paid monthly: 10 scans a month. Paid yearly: unlimited scans.")])
     for look, (interval, amount) in PRICES.items():
         if look not in found:
             found[look] = call("POST", "prices", [("product", product), ("currency", "usd"), ("unit_amount", amount),
