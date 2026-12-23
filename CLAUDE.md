@@ -114,6 +114,10 @@ Syntax-check a JS file (there is no linter):
 
 Try the web version locally (browser mode: no token, so data goes to localStorage/IndexedDB): `python3 -m http.server 8765 -d web` (also in `.claude/launch.json` as `web`).
 
+### Scan & Fix score collection
+
+For local OMR work, start with `~/Rehearsal-Backups/scan-practice/CATALOG.md`. This collection is shared across checkouts on this Mac and lives outside Git. On another machine, extract `scan-practice.zip` under `~/Rehearsal-Backups/` first. Treat the originals and reference scores as read-only. Run experiments on copies and keep related arrangements in the same evaluation split. See each source index for licensing and reference coverage.
+
 ## Architecture
 
 ### Web side (`web/`)

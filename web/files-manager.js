@@ -181,6 +181,9 @@
     return true;
   }
 
+  // Undo for several files: last one trashed comes back first, so each tab returns to the place it was taken from.
+  async function restoreMany(ids) { for (const id of ids.slice().reverse()) await restore(id); }
+
   async function duplicate(id) {
     const meta = byId(id);
     if (!meta) return false;
@@ -399,7 +402,7 @@
         else if (b.dataset.fmEmpty !== undefined) await emptyTrash();
         else if (b.dataset.fmDirection !== undefined) state.dir *= -1;
         else if (b.dataset.fmBulkDuplicate !== undefined) { for (const selectedId of [...state.selected]) await duplicate(selectedId); state.selected.clear(); }
-        else if (b.dataset.fmBulkTrash !== undefined) { const ids = [...state.selected]; if (await trashMany(ids) && typeof undoToast === 'function') undoToast('Moved files to Trash.', () => ids.forEach(restore)); }
+        else if (b.dataset.fmBulkTrash !== undefined) { const ids = [...state.selected]; if (await trashMany(ids) && typeof undoToast === 'function') undoToast('Moved files to Trash.', () => restoreMany(ids)); }
         else if (b.dataset.fmClearSelection !== undefined) state.selected.clear();
         render(host);
       });
@@ -423,7 +426,7 @@
     render(host);
   }
 
-  const api = { html, mount, render, openPreview, addToClass, trash, restore, duplicate, trashMany, emptyTrash, sortItems, copyName, describeUses, createFolder, renameFolder, removeFolder };
+  const api = { html, mount, render, openPreview, addToClass, trash, restore, restoreMany, duplicate, trashMany, emptyTrash, sortItems, copyName, describeUses, createFolder, renameFolder, removeFolder };
   if (typeof window !== 'undefined') window.FILES_MANAGER = api;
   if (typeof globalThis !== 'undefined') globalThis.FILES_MANAGER = api;
 })();
