@@ -647,6 +647,7 @@
               <div class="sf-drop-ico">${iconHtml('scan', '📷')}</div>
               <div class="sf-drop-title">Drop a PDF or photo here, or click to choose</div>
               <div class="sf-drop-hint">${browserScan ? 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP). The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
+              <div class="sf-drop-hint" id="sf-plan-note" hidden></div>
               <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
             </div>
 
@@ -686,6 +687,11 @@
         const url = 'https://github.com/Audiveris/audiveris/releases';
         if (typeof native === 'function' && native('openExternal', { url })) return;
         window.open(url, '_blank');
+      });
+      const planNote = host.querySelector('#sf-plan-note');
+      window.SCAN_PLAN.check().then(scan => {
+        planNote.textContent = window.SCAN_PLAN.noteText(scan);
+        planNote.hidden = !planNote.textContent;
       });
       const drop = host.querySelector('#sf-drop');
       const fileIn = host.querySelector('#sf-file-in');
@@ -742,9 +748,13 @@
 
     async function openPreflight(file) {
       disposePreflight();
-      client?.warm?.();
-      await loadOriginalFilePreview(file);
+      const [scan] = await Promise.all([
+        client.hashBytes(file).then(window.SCAN_PLAN.check),
+        loadOriginalFilePreview(file)
+      ]);
       if (state.destroyed) return;
+      if (!scan.allowed) { showPlanStop(file, scan); return; }
+      client.warm?.();   // downloads the reader, so only for someone who can scan
       const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
       state.selectedPages = isMultiPdf
         ? Array.from({ length: state.pdfTotalPages }, (_, i) => i + 1)
@@ -1062,6 +1072,7 @@
         return;
       }
 
+      window.SCAN_PLAN.used(state.uploadHash);
       handlePartialPagesProgress(job, created.jobId, null, job.hints || effectiveHints, job.scanMode || state.scanMode || 'full');
       const lsBefore = state.liveScan;
       await Promise.allSettled(Array.from(lsBefore?.inFlightPromises || []));
@@ -3701,6 +3712,41 @@
     }
 
     // ---------- Error screen
+    // A new scan can't start: out of included scans, signed out, or no internet to check.
+    function showPlanStop(file, scan) {
+      const { title, text, label, retry } = window.SCAN_PLAN.stopScreen(scan);
+      state.screen = 'plan';
+      host.innerHTML = `<div class="sf-root">
+        <div class="sf-center">
+          <div class="sf-card">
+            <div class="sf-card-head">
+              <div>
+                <h2>${hEsc(title)}</h2>
+                <p class="sf-sub">${hEsc(text)}</p>
+              </div>
+            </div>
+            <div class="sf-or-row" style="border-top:none;padding-top:4px">
+              <button type="button" class="sf-btn primary" id="sf-plan-go">${hEsc(label)}</button>
+              <button type="button" class="sf-btn" id="sf-plan-back">Back</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+      const back = () => {
+        cleanupMedia();
+        state.file = null;
+        state.title = '';
+        state.screen = 'upload';
+        renderUpload();
+      };
+      host.querySelector('#sf-plan-back').addEventListener('click', back);
+      host.querySelector('#sf-plan-go').addEventListener('click', () => {
+        if (retry) { openPreflight(file); return; }
+        back();
+        window.HW_TEACHER?.openHomeworkTab('account');   // shows the sign-in form to someone signed out
+      });
+    }
+
     function showErrorScreen(title, msg) {
       state.screen = 'error';
       state.errorTitle = title;

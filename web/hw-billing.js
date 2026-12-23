@@ -1,0 +1,58 @@
+'use strict';
+/* Paying for Rehearsal: the price, the buttons on the Plan & Usage card, and coming back from Stripe's own pages.
+   Card details are only ever typed on Stripe's site. */
+(function () {
+  const PRICE = { monthly: '$9/month', annual: '$79/year' };   // also in site/ and tools/hw-worker/DEPLOY.md
+  const PLAN_LINE = `One plan covers Online Homework and unlimited scans: ${PRICE.monthly} or ${PRICE.annual}.`;
+  const api = () => window.HW_TEACHER_API;
+
+  function actionsHTML({ teacher, plan, ready, offline }) {
+    const off = offline ? 'disabled' : '';
+    const paying = plan.status === 'active' || plan.status === 'past_due';
+    const manage = teacher.hasSubscription || paying
+      ? `<button type="button" class="btn ${paying ? 'primary' : ''}" data-hwt="billing-portal" ${off}>Manage billing</button>` : '';
+    if (paying || plan.status === 'po_active') return manage ? `<div class="row">${manage}</div>` : '';
+    if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE}</p>`;
+    return `<p class="desc">${PLAN_LINE}</p>
+      <div class="row">
+        <button type="button" class="btn primary" data-hwt="checkout-annual" ${off}>Subscribe · ${PRICE.annual}</button>
+        <button type="button" class="btn" data-hwt="checkout-monthly" ${off}>Subscribe · ${PRICE.monthly}</button>
+        ${manage}
+      </div>`;
+  }
+
+  // kind: 'monthly', 'annual' or 'portal'. onBack runs once, when the teacher looks at Rehearsal again.
+  async function open(kind, onBack) {
+    // The tab has to open during the click itself or browsers block it; the address is filled in when it arrives.
+    const tab = IS_NATIVE ? null : window.open('', '_blank');
+    const res = await (kind === 'portal' ? api().billingPortal() : api().billingCheckout(kind));
+    if (!res?.ok || !res.url) {
+      tab?.close();
+      toast(res?.error || 'Could not open the payment page. Please try again.', 5000);
+      if (res?.code === 'ALREADY_SUBSCRIBED') onBack?.();
+      return;
+    }
+    if (tab) { tab.opener = null; tab.location.replace(res.url); }
+    else if (!(IS_NATIVE && native('openExternal', { url: res.url }))) location.href = res.url;
+    window.addEventListener('focus', async () => {
+      await api().billingRefresh();
+      onBack?.();
+    }, { once: true });
+  }
+
+  // Stripe sends the teacher back to ?billing=success or ?billing=canceled.
+  async function welcomeBack() {
+    const url = new URL(location.href), result = url.searchParams.get('billing');
+    if (!result) return;
+    url.searchParams.delete('billing');
+    history.replaceState(null, '', url);
+    if (result !== 'success') { toast('Nothing was charged. You can subscribe any time.', 5000); return; }
+    const res = api().getToken() ? await api().billingRefresh() : null;
+    toast(res?.plan?.status === 'active' ? 'Your plan is on. Thank you!'
+      : 'Thank you! Your plan will show as active in Rehearsal in a minute.', 6000);
+    if (res?.plan?.status === 'active') window.HW_TEACHER?.openHomeworkTab('account');
+  }
+
+  window.HW_BILLING = { PRICE, PLAN_LINE, actionsHTML, open };
+  window.addEventListener('load', welcomeBack);
+})();

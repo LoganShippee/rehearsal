@@ -1,0 +1,156 @@
+// Included scans and paying: the count on the first screen, the stop screen, no internet, the Plan & Usage card and
+// coming back from Stripe. The homework server is a stand-in here (tests/hw-billing-test.mjs tests the real one).
+import assert from 'node:assert/strict';
+import { newPage, dismissModals } from './helpers.mjs';
+import { makeScan } from './scan-fixture.mjs';
+
+const API = 'https://api.rehearsalmusic.com';
+
+export async function runFlow24ScanPlan(browser, baseUrl) {
+  console.log('Flow 24: included scans are counted and explained, and the plan can be bought…');
+  const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
+  const server = { plan: 'trialing', used: new Set(), down: false, billing: true, posts: [] };
+  const scan = file => {
+    if (server.plan === 'active' || !server.billing) return { allowed: true, unlimited: true };
+    const left = Math.max(0, 2 - server.used.size), known = server.used.has(file);
+    return { allowed: left > 0 || known, unlimited: false, included: 2, left, known };
+  };
+  await ctx.route(`${API}/**`, async route => {
+    const req = route.request(), url = new URL(req.url()), body = req.postDataJSON?.() || {};
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (server.down) return route.abort();
+    const plan = server.plan === 'active' ? { status: 'active', canWrite: true, planEndsAt: Date.now() + 3e10 }
+      : { status: 'trialing', canWrite: true, daysLeft: 9, trialEndsAt: Date.now() + 8e8 };
+    if (req.method() === 'POST') server.posts.push([url.pathname, body]);
+    if (url.pathname === '/api/scan/used') server.used.add(body.file);
+    const answers = {
+      '/api/health': { billingEnabled: server.billing },
+      '/api/auth/teacher/me': { teacher: { id: 't', email: 'pat@school.test', name: 'Pat', plan, hasSubscription: server.plan === 'active' }, activeStudentCount: 0, scan: scan('') },
+      '/api/scan/access': { scan: scan(url.searchParams.get('file')) },
+      '/api/scan/used': { scan: scan(body.file) },
+      '/api/classes': { classes: [] },
+      '/api/billing/refresh': { plan },
+      '/api/billing/checkout': { url: `${baseUrl}/version.json?pretend-stripe` }
+    };
+    return route.fulfill({ json: { ok: true, ...answers[url.pathname] }, headers });
+  });
+  page.setDefaultTimeout(8000);
+  page.on('dialog', d => d.accept());   // 'this scan isn't saved yet'
+  await page.addInitScript(() => {
+    localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test');
+    if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => new Promise(() => { });
+  });
+  await page.goto(`${baseUrl}/index.html`, { waitUntil: 'networkidle' });
+  await dismissModals(page);
+  const shot = name => process.env.SCAN_SHOT ? page.screenshot({ path: `${process.env.SCAN_SHOT}-${name}.png` }) : null;
+
+  const made = makeScan();
+  await page.evaluate(async ({ xml, pdf, partialPages }) => {
+    await loadInOrder(SCAN_FIX_FILES);
+    const job = { ok: true, status: 'completed', jobId: 'j', rawMusicxml: xml, mimeType: 'application/pdf', partialPages, selectedPages: [] };
+    window.__warmed = 0; window.__fail = false;
+    Object.assign(window.SCAN_CLIENT, {
+      checkHealth: async () => ({ ok: true, engineAvailable: true }), isMemberSignInRequired: () => false, getLocalCache: () => null,
+      warm: () => { window.__warmed++; }, cool: () => { }, cancelJob: async () => ({ ok: true }), createJob: async () => ({ ok: true, jobId: 'j', status: 'queued' }), getJob: async () => job,
+      pollJob: async () => window.__fail ? { ok: false, status: 'failed', error: 'No notes were found.' } : job,
+      originalUrl: () => '', partialPageImageUrl: () => '', matchLyrics: async () => ({ ok: false }),
+      fetchPartialPageXml: async () => ({ ok: true, xml }), fetchOriginal: async () => new Response(new TextEncoder().encode(pdf))
+    });
+    window.__openScan = () => { RESOURCES.openTab('scan'); TAB = 'resources'; VIEW === 'edit' ? renderEditor() : go('edit'); };
+    window.__openScan();
+  }, made);
+  const note = page.locator('#sf-plan-note');
+  const choose = name => page.locator('#sf-file-in').setInputFiles({ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(`${made.pdf}\n%${name}`) });
+  const start = async () => { await page.locator('#sf-pf-start').click(); };
+
+  await note.waitFor();
+  assert.equal(await note.innerText(), '2 of 2 included scans left.');
+  await shot('note');
+
+  // A failed scan isn't counted; one that is read is.
+  await page.evaluate(() => { window.__fail = true; });
+  await choose('one'); await start();
+  await page.locator('#sf-err-back').click();
+  assert.equal(server.used.size, 0, 'a failed scan should not count');
+  await page.evaluate(() => { window.__fail = false; });
+  await choose('one'); await start();
+  for (let i = 0; i < 50 && !server.used.size; i++) await page.waitForTimeout(100);
+  assert.equal(server.used.size, 1);
+  assert.match(server.posts.find(p => p[0] === '/api/scan/used')[1].file, /^[0-9a-f]{64}$/);
+
+  // Out of included scans: nothing downloads, the reason is plain, and the same file still opens.
+  server.used.add('another');
+  await page.evaluate(() => { RESOURCES.openScan({}); });
+  await page.waitForFunction(() => /used your 2 included scans/.test(document.querySelector('#sf-plan-note')?.textContent || ''));
+  const warmed = await page.evaluate(() => window.__warmed);
+  await choose('two');
+  await page.locator('#sf-plan-go').waitFor();
+  assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 included scans[\s\S]*\$9\/month or \$79\/year[\s\S]*still open, edit and export/);
+  assert.equal(await page.evaluate(() => window.__warmed), warmed, 'the reader should not download');
+  await shot('stop');
+  await page.locator('#sf-plan-back').click();
+  await choose('one');
+  await page.waitForFunction(n => window.__warmed > n, warmed);
+  await page.evaluate(() => RESOURCES.openScan({}));
+
+  // No internet: someone without a plan is asked to connect; Try again carries on where it left off.
+  server.down = true;
+  await choose('three');
+  await page.locator('#sf-plan-go', { hasText: 'Try again' }).waitFor({ timeout: 10000 });
+  server.down = false;
+  await page.locator('#sf-plan-go').click();
+  await page.locator('#sf-plan-go', { hasText: 'See the plan' }).waitFor();
+
+  // See the plan → buy → back in Rehearsal with the plan on.
+  await page.locator('#sf-plan-go').click();
+  const card = page.locator('.card', { hasText: 'Plan & Usage' }).first();
+  await card.locator('[data-hwt="checkout-annual"]').waitFor();
+  assert.match(await card.innerText(), /Included scans left\s*0 of 2/i);
+  await shot('plan');
+  const [stripe] = await Promise.all([ctx.waitForEvent('page'), card.locator('[data-hwt="checkout-annual"]').click()]);
+  await stripe.waitForURL(/pretend-stripe/);
+  const checkout = server.posts.find(p => p[0] === '/api/billing/checkout')[1];
+  assert.equal(checkout.interval, 'annual');
+  assert.match(checkout.successUrl, /index\.html\?billing=success$/);
+  await stripe.close();
+  server.plan = 'active';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await card.locator('[data-hwt="billing-portal"]').waitFor();
+  assert.equal(await card.locator('[data-hwt^="checkout"]').count(), 0, 'a second plan should not be offered');
+  await shot('paid');
+
+  // With a plan checked this week, scanning works without internet, and nothing is counted.
+  await page.evaluate(() => window.__openScan());
+  await page.evaluate(() => window.SCAN_PLAN.check());
+  server.down = true;
+  assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).allowed, true);
+  await page.evaluate(() => localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, at: Date.now() - 8 * 864e5 })));
+  assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).reason, 'offline', 'after a week it asks to connect');
+
+  // Never checked before and no internet: it may scan, and is counted once connected.
+  await page.evaluate(() => localStorage.removeItem('rehearsal-scan-plan'));
+  server.plan = 'trialing'; server.used.clear();
+  await page.evaluate(async () => { await window.SCAN_PLAN.check('a'.repeat(64)); await window.SCAN_PLAN.used('a'.repeat(64)); });
+  server.down = false;
+  assert.equal((await page.evaluate(() => window.SCAN_PLAN.check())).left, 1, 'the scan is counted late');
+
+  // Signing out forgets the saved answer, so the next teacher on this computer starts clean.
+  await page.evaluate(() => HW_TEACHER_API.clearSession?.() ?? HW_TEACHER_API.logout());
+  assert.equal(await page.evaluate(() => localStorage.getItem('rehearsal-scan-plan')), null);
+
+  // Billing off on the server: no limits and no mention of them.
+  server.billing = false;
+  assert.deepEqual(await page.evaluate(async () => { localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test'); const s = await window.SCAN_PLAN.check(); return [s.unlimited, window.SCAN_PLAN.noteText(s)]; }), [true, '']);
+
+  // Coming back from Stripe in a new tab.
+  server.billing = true; server.plan = 'active';
+  await page.goto(`${baseUrl}/index.html?billing=success`, { waitUntil: 'networkidle' });
+  await page.locator('.card', { hasText: 'Plan & Usage' }).first().waitFor();
+  assert.doesNotMatch(page.url(), /billing=/, 'a reload should not say thank you again');
+
+  const real = errors.filter(e => !/Failed to load resource|api\.rehearsalmusic\.com/.test(e));   // the internet was off on purpose
+  assert.deepEqual(real, [], `Unexpected browser errors in Flow 24: ${real.join(' | ')}`);
+  await ctx.close();
+  console.log('  PASS Flow 24');
+}

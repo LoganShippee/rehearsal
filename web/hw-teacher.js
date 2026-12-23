@@ -305,7 +305,7 @@
     if (plan.beta) return { cls: 'ok', label: 'Beta access' };
     switch (plan.status) {
       case 'trialing': return { cls: 'info', label: `Trial · ${plan.daysLeft ?? 0}d left` };
-      case 'active': return { cls: 'ok', label: 'Active Pro' };
+      case 'active': return { cls: 'ok', label: 'Active' };
       case 'po_active': return { cls: 'ok', label: plan.poReference ? `School PO (${plan.poReference})` : 'School License' };
       case 'past_due': return { cls: 'warn', label: `Past-Due · ${plan.graceDaysLeft ?? 0}d grace` };
       case 'canceled': return { cls: 'danger', label: 'Canceled (Read-Only)' };
@@ -919,7 +919,7 @@
         </label>
         <button type="button" class="btn ${googleSection ? '' : 'primary'} hwt-auth-wide" data-hwt="auth-send-code" ${busyOff}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
       </div>
-      <div class="hwt-auth-trial">Free for 30 days, no card needed. Then $5/month or $49/year.</div>
+      <div class="hwt-auth-trial">Try it for 30 days, no card needed. Then ${window.HW_BILLING.PRICE.monthly} or ${window.HW_BILLING.PRICE.annual}.</div>
     `;
 
     const step2 = `
@@ -1136,9 +1136,9 @@
       // Signed in for backup only: homework stays locked until the teacher presses the button (or enters a beta code).
       out.push(`
         <div class="hwt-banner info">
-          <div><b>Online Homework is ready when you are.</b> Start your free 30-day trial (no card needed) to create assignments and let students turn in work.
+          <div><b>Online Homework is ready when you are.</b> Start your 30-day trial (no card needed) to create assignments and let students turn in work.
             ${renderBetaCodeHTML(plan)}<div class="small hwt-trial-err" role="alert"></div></div>
-          <button type="button" class="btn small primary" data-hwt="start-trial">Start my free 30-day trial</button>
+          <button type="button" class="btn small primary" data-hwt="start-trial">Start my 30-day trial</button>
         </div>
       `);
     } else if (plan.readOnly) {
@@ -1925,7 +1925,7 @@
     const offline = isOffline();
     const count = Number(S_STATE.me.activeStudentCount || 0);
     const billingReady = isDemo || !!S_STATE.capabilities?.billingEnabled || !!plan.billingEnabled;
-    const isPaidActive = plan.status === 'active' || plan.status === 'po_active';
+    const scan = S_STATE.me.scan;
 
     return `
       <div class="card">
@@ -1937,26 +1937,14 @@
           <div class="hwt-metric"><span>Teacher</span><strong style="font-size:14px">${escHtml(teacher.name || teacher.email)}</strong></div>
           <div class="hwt-metric"><span>Active students</span><strong>${count}</strong></div>
           <div class="hwt-metric"><span>Status</span><strong style="font-size:14px">${escHtml(badge.label)}</strong></div>
+          ${scan && !scan.unlimited ? `<div class="hwt-metric"><span>Included scans left</span><strong>${scan.left} of ${scan.included}</strong></div>` : ''}
           ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
           ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
         </div>
 
-        ${renderBetaCodeHTML(plan)}
+        ${window.HW_BILLING.actionsHTML({ teacher, plan, ready: billingReady, offline })}
 
-        ${billingReady ? `
-          <div class="row">
-            <button type="button" class="btn ${isPaidActive ? '' : 'primary'}" data-hwt="checkout-monthly" ${offline ? 'disabled' : ''}>Upgrade Monthly ($5/mo)</button>
-            <button type="button" class="btn" data-hwt="checkout-annual" ${offline ? 'disabled' : ''}>Upgrade Annual ($49/yr)</button>
-            <button type="button" class="btn" data-hwt="billing-portal" ${offline ? 'disabled' : ''}>Manage billing</button>
-          </div>
-        ` : `
-          <div class="hwt-banner info" style="margin-bottom:10px">
-            <div><strong>30-day free trial active</strong> — Online card checkout (\$5/mo or \$49/yr) is opening soon. Every homework feature is unlocked for your trial today, and school/district purchase orders are available anytime.</div>
-          </div>
-          <div class="row">
-            <button type="button" class="btn" disabled>Online Billing Opening Soon ($5/mo · $49/yr)</button>
-          </div>
-        `}
+        ${['active', 'past_due'].includes(plan.status) ? '' : renderBetaCodeHTML(plan)}
 
         <div class="hwt-privacy-note" style="margin-top:12px">
           <b>School Purchase Orders (POs):</b> Need a school or district invoice for multiple teachers? Request a <strong>School purchase order</strong> license grant — no credit card required.
@@ -2726,11 +2714,11 @@
     card.innerHTML = `
       <div class="card-head">
         <h2>Online Homework</h2>
-        ${badge ? `<span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>` : '<span class="hwt-pill ok">30-Day Free Trial</span>'}
+        ${badge ? `<span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>` : '<span class="hwt-pill ok">30-day trial</span>'}
       </div>
-      <p class="desc">${hasTok ? escHtml(statusLine) + '. ' : 'Start a free 30-day trial (no credit card) to '}manage classes, print student sign-in codes, assign Sight Reading or Score Practice, and review recordings.</p>
+      <p class="desc">${hasTok ? escHtml(statusLine) + '. ' : 'Start a 30-day trial (no credit card) to '}manage classes, print student sign-in codes, assign Sight Reading or Score Practice, and review recordings.</p>
       <div class="row">
-        <button type="button" class="btn primary" data-hwt="settings-open-hw">${hasTok ? 'Open Online Homework' : 'Start Free 30-Day Trial / Sign In'}</button>
+        <button type="button" class="btn primary" data-hwt="settings-open-hw">${hasTok ? 'Open Online Homework' : 'Start 30-day trial or sign in'}</button>
         ${hasTok ? `<button type="button" class="btn" data-hwt="settings-logout">Sign out</button>` : ''}
       </div>
     `;
@@ -3932,13 +3920,13 @@
 
       // ----- Account & Plan actions
       case 'checkout-monthly':
-        await doBillingCheckout('monthly');
+        await window.HW_BILLING.open('monthly', () => loadSessionAndWorkspace(true));
         break;
       case 'checkout-annual':
-        await doBillingCheckout('annual');
+        await window.HW_BILLING.open('annual', () => loadSessionAndWorkspace(true));
         break;
       case 'billing-portal':
-        await doBillingPortal();
+        await window.HW_BILLING.open('portal', () => loadSessionAndWorkspace(true));
         break;
       case 'demo-plan':
         api.setDemoPlan?.(btn.dataset.plan || 'trialing');
@@ -4532,32 +4520,6 @@
     await loadClassesAndActiveData();
     renderAll();
     showToast(`Reassigned to ${sm.studentName}.`);
-  }
-
-  async function doBillingCheckout(interval) {
-    const res = await API().billingCheckout(interval);
-    if (!res || !res.ok) {
-      showToast(res?.error || 'Could not start checkout.');
-      return;
-    }
-    if (res.url) {
-      openExternalUrl(res.url);
-    } else {
-      showToast(res.message || 'Checkout is only available when connected to a live Worker.');
-    }
-  }
-
-  async function doBillingPortal() {
-    const res = await API().billingPortal();
-    if (!res || !res.ok) {
-      showToast(res?.error || 'Could not open billing portal.');
-      return;
-    }
-    if (res.url) {
-      openExternalUrl(res.url);
-    } else {
-      showToast(res.message || 'Billing portal is only available when connected to a live Worker.');
-    }
   }
 
   // ---------- Public API (window.HW_TEACHER)
