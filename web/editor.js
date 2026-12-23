@@ -480,7 +480,7 @@ function libraryTab() {
   const usedBy = id => S.classes.filter(c => c.resources.some(r => r.fileId === id || r.score?.fileId === id) || c.theme.image === 'file:' + id || c.automations.some(a => a.fileId === id || a.sound === 'file:' + id)).map(c => c.name).concat((S.savedLooks || []).filter(l => l.theme.image === 'file:' + id).map(l => 'Look: ' + l.name));
   const filters = [['all', 'All'], ['audio', 'Audio'], ['pdf', 'PDF'], ['scores', 'Scores'], ['images', 'Images'], ['video', 'Video']];
   return `<div class="sc-lib-back"><button class="btn small" data-action="tab" data-tab="classes">← Back${cls ? ' to ' + esc(cls.name) : ''}</button></div>
-    <div class="card"><div class="card-head"><h2>Library</h2>${all.length ? `<span class="setup-badge">${all.length} ${all.length === 1 ? 'file' : 'files'} · ${totalMB} MB</span>` : ''}<span class="grow"></span><button class="btn small primary" data-action="lib-add">+ Add files…</button></div>
+    <div class="card"><div class="card-head"><h2>Library</h2>${all.length ? `<span class="setup-badge">${all.length} ${all.length === 1 ? 'file' : 'files'} · ${totalMB} MB</span>` : ''}<span class="grow"></span><button class="btn small" data-action="res-files">Manage files</button><button class="btn small primary" data-action="lib-add">+ Add files…</button></div>
     <p class="desc">Music for transitions, sound effects, scores, PDFs and pictures, stored on this ${DEVICE}. Pick “Add as a tab” to put a file on ${cls ? esc(cls.name) : 'your class'}, or use audio files in Automatic actions.</p>
     ${all.length ? `<div class="setup-lib-tools">
       <input class="setup-search" data-lib-search placeholder="Search files by name…" value="${esc(LIB_SEARCH)}">
@@ -490,7 +490,7 @@ function libraryTab() {
       const info = libKind(f);
       return `<tr data-lib-name="${esc((f.name || '').toLowerCase())}"><td style="width:30px">${IC(info.ico)}</td>
       <td>${esc(f.name)}</td><td><span class="setup-type-badge kind-${info.k}">${info.label}</span></td><td class="muted">${(f.size / 1048576).toFixed(1)} MB</td><td class="muted small">${esc(usedBy(id).join(', ') || '—')}</td>
-      <td class="sc-lib-acts">${cls ? `<button class="btn small" data-action="lib-use" data-id="${id}">Add as a tab</button>` : ''}${info.k === 'audio' ? `<button class="iconbtn" data-action="test-sound" data-s="file:${id}">${IC('ico:play')}</button><button class="iconbtn" data-action="music-stop-ed">${IC('ico:stop')}</button>` : ''}<button class="iconbtn" data-action="lib-del" data-id="${id}">${IC('ico:trash')}</button></td></tr>`;
+      <td class="sc-lib-acts">${cls ? `<button class="btn small" data-action="lib-use" data-id="${id}">Add as a tab</button>` : ''}${info.k === 'audio' ? `<button class="iconbtn" data-action="test-sound" data-s="file:${id}" aria-label="Play ${esc(f.name)}">${IC('ico:play')}</button><button class="iconbtn" data-action="music-stop-ed" aria-label="Stop audio">${IC('ico:stop')}</button>` : ''}</td></tr>`;
     }).join('')}</table>` : `<div class="empty">${all.length ? 'No matching files found.' : 'Nothing here yet.'}</div>`}
   </div>`;
 }

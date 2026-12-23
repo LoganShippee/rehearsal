@@ -422,29 +422,19 @@ async function runFlow4HomeworkAndEmbeds(browser, baseUrl) {
 const { server, url } = await startServer();
 const browser = await webkit.launch();
 try {
-  await runFlow1CleanBoot(browser, url);
-  await runFlow2TextEditor(browser, url);
-  await runFlow3WindowIsolation(browser, url);
-  await runFlow4HomeworkAndEmbeds(browser, url);
-  await runFlow5OpenMenuSweep(browser, url);
-  await runFlow6Annotate(browser, url);
-  await runFlow7TeacherHomework(browser, url);
-  await runFlow8StandalonePages(browser, url);
-  await runFlow9GettingStarted(browser, url);
-  await runFlow10TurnedInAndLinks(browser, url);
-  await runFlow11Resources(browser, url);
-  await runFlow12ClassSetup(browser, url);
-  await runFlow13TurnInReminder(browser, url);
-  await runFlow14ScanReview(browser, url);
-  await runFlow15ScanLyricShift(browser, url);
-  await runFlow16ScanVoices(browser, url);
-  await runFlow17ScanLines(browser, url);
-  await runFlow18ScanSaved(browser, url);
-  await runFlow19ScoreVerses(browser, url);
-  await runFlow20ScanStaves(browser, url);
-  await runFlow21ScanRepairs(browser, url);
-  await runFlow22ScanInManage(browser, url);
-  console.log('All WebKit UI smoke tests passed!');
+  const flows = [
+    runFlow1CleanBoot, runFlow2TextEditor, runFlow3WindowIsolation, runFlow4HomeworkAndEmbeds,
+    runFlow5OpenMenuSweep, runFlow6Annotate, runFlow7TeacherHomework, runFlow8StandalonePages,
+    runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow11Resources, runFlow12ClassSetup,
+    runFlow13TurnInReminder, runFlow14ScanReview, runFlow15ScanLyricShift, runFlow16ScanVoices,
+    runFlow17ScanLines, runFlow18ScanSaved, runFlow19ScoreVerses, runFlow20ScanStaves,
+    runFlow21ScanRepairs, runFlow22ScanInManage,
+  ];
+  // FLOWS=1,5,12 runs only those, so groups can run side by side. Leave it out to run them all.
+  const only = (process.env.FLOWS || '').split(',').filter(Boolean).map(Number);
+  if (only.some(n => !flows[n - 1])) throw new Error(`FLOWS takes numbers from 1 to ${flows.length}`);
+  for (const [i, flow] of flows.entries()) if (!only.length || only.includes(i + 1)) await flow(browser, url);
+  console.log(only.length ? `UI flows ${only.join(', ')} passed.` : 'All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();
   server.close();

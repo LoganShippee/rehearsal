@@ -152,6 +152,8 @@ function sampleData() {
     routines: [],
     events: [],
     files: {},
+    fileFolders: [],
+    fileTrash: {},
   };
 }
 function migrate(d) {
@@ -188,7 +190,8 @@ function migrate(d) {
     for (const list of Object.values(d.windows || {})) for (const w of list || []) { off(w.sight); off(w.score); off(w.sr); }
     d.settings.playheadOffDefault = true;
   }
-  for (const k of ['weekdays', 'overrides', 'files', 'windows', 'calDays']) if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+  for (const k of ['weekdays', 'overrides', 'files', 'fileTrash', 'windows', 'calDays']) if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+  if (!Array.isArray(d.fileFolders)) d.fileFolders = [];
   if (d.settings.lastPinned && !d.classes.some(c => c.id === d.settings.lastPinned)) d.settings.lastPinned = '';
   for (const c of d.classes) {
     c.theme ||= { ...THEMES[7] }; c.agenda ||= []; c.resources ||= []; c.roster ||= []; c.automations ||= [];
@@ -349,7 +352,7 @@ async function deleteFile(id) {
   else { delete memBlobs[id]; if (blobUrls[id]) URL.revokeObjectURL(blobUrls[id]); delete blobUrls[id]; idbDo('readwrite', st => st.delete(id)).catch(() => { }); }
   save();
 }
-const audioFiles = () => Object.entries(S.files).filter(([, f]) => f.mime.startsWith('audio/'));
+const audioFiles = () => Object.entries(S.files).filter(([, f]) => f && !f.trashedAt && f.mime?.startsWith('audio/'));
 function pickFile(accept, multiple = false) {
   return new Promise(res => {
     const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple;
@@ -2715,6 +2718,7 @@ function tickNoise() {
 // ============================================================ actions
 const A = {
   tab: el => { TAB = el.dataset.tab; window.RESOURCES?.pauseScan(); renderEditor(); },
+  'res-files': () => { window.RESOURCES?.openTab('files'); TAB = 'resources'; renderEditor(); },
   present: () => go('present'),
   edit: () => { exitFullscreen(); go('edit'); },
   fullscreen: () => {
@@ -3319,7 +3323,6 @@ const A = {
   },
   // library
   'lib-add': async () => { const fs = await pickFile('audio/*,application/pdf,image/*,video/*', true); for (const f of fs) await storeFile(f); renderEditor(); if (fs.length) toast(`Added ${fs.length} file${fs.length > 1 ? 's' : ''}.`); },
-  'lib-del': el => { if (deleteLibraryFile(el.dataset.id)) renderEditor(); },
   // settings
   export: () => { const text = JSON.stringify(S, null, 2), name = `rehearsal-backup-${dateKey(new Date())}.json`; if (!native('saveText', { name, text })) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); } },
   import: async () => { const [f] = await pickFile('.json,application/json'); if (!f) return; try { const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.classes) || !d.classes.every(c => c && typeof c === 'object' && typeof c.id === 'string' && typeof c.name === 'string')) throw 0; if (!confirm('Replace all current data with this backup?')) return; const undo = keepOldData(); S = migrate(d); save(); renderEditor(); undoToast('Replaced.', undo); } catch { alert('That file is not a Rehearsal backup.'); } },
@@ -3820,41 +3823,11 @@ function fbOpenFileFloating(id) {
     addWindow({ kind: 'file', fileId: id }, sz);
   }
 }
-function deleteLibraryFile(id) {
-  const f = S.files[id]; if (!f) return false;
-  const refs = [];
-  for (const c of S.classes) {
-    const hits = [];
-    if (c.resources.some(r => r.fileId === id || r.score?.fileId === id)) hits.push('tab');
-    if (c.theme?.image === 'file:' + id) hits.push('background');
-    if ((c.automations || []).some(a => a.fileId === id || a.sound === 'file:' + id)) hits.push('automation');
-    if (hits.length) refs.push(`${c.name} (${hits.join(', ')})`);
-  }
-  if ((S.recordings || []).some(r => r.fileId === id)) refs.push('Voice recordings');
-  const msg = refs.length
-    ? `Delete “${f.name}” from your library?\n\nCurrently used in: ${refs.join('; ')}. Deleting it will also remove those references.`
-    : `Delete “${f.name}” from your library? This cannot be undone.`;
-  if (!confirm(msg)) return false;
-  if (FB_AUDIO_ID === id) fbStopAudio();
-  for (const c of S.classes) {
-    c.resources = c.resources.filter(r => r.fileId !== id && r.score?.fileId !== id);
-    if (c.theme?.image === 'file:' + id) c.theme.image = '';
-    for (const a of c.automations || []) {
-      if (a.fileId === id) a.fileId = '';
-      if (a.sound === 'file:' + id) a.sound = 'chime';
-    }
-  }
-  if (S.recordings) S.recordings = S.recordings.filter(r => r.fileId !== id);
-  for (const k of Object.keys(S.windows || {})) {
-    S.windows[k] = S.windows[k].filter(w => w.fileId !== id && w.score?.fileId !== id);
-  }
-  deleteFile(id);
-  P.stageKey = ''; WIN.sig = '';
-  toast(`Deleted “${f.name}”`);
-  if (VIEW === 'present') tick();
-  return true;
+function fbDeleteFile(id) {
+  const moved = window.FILES_MANAGER.trash(id);
+  if (moved) undoToast('Moved to Trash.', () => window.FILES_MANAGER.restore(id));
+  return moved;
 }
-function fbDeleteFile(id) { return deleteLibraryFile(id); }
 function fbPinBrowserToClass() {
   const cls = currentClass();
   if (!cls) return toast('Pick a class first.');

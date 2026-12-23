@@ -155,7 +155,7 @@ Classic `<script>` files loaded in order by `index.html` (load → icons → vex
 
 `web/sw.js` is network-first. New static files the web version needs offline must be added to its `FILES` list.
 
-**Scan & Fix in the browser** is switched by `BROWSER_SCAN_ENABLED` in `web/dock.js` (off; only turn it on with the user's OK). When it is on, `release.sh` adds the music reader (`scan-runtime/`, about 220 MB) to app.rehearsalmusic.com only, never to the Mac/Windows downloads or the GitHub Pages mirror. `tools/browser-scan/add-runtime.sh` builds the reader once per version from `~/Rehearsal-Backups/browser-scan-test` (`vendor/`, `models/`) and keeps it in `~/Rehearsal-Backups/scan-runtime/`. For a trial copy with it on: `tools/browser-scan/stage.sh web NEW_FOLDER`.
+**Scan & Fix in the browser** is switched by `BROWSER_SCAN_ENABLED` in `web/dock.js` (on, with the user's OK given 2026-12-23; set it to `false` and release to take it away again). While it is on, `release.sh` adds the music reader (`scan-runtime/`, about 220 MB) to app.rehearsalmusic.com only, never to the Mac/Windows downloads or the GitHub Pages mirror. `tools/browser-scan/add-runtime.sh` builds the reader once per version from `~/Rehearsal-Backups/browser-scan-test` (`vendor/`, `models/`) and keeps it in `~/Rehearsal-Backups/scan-runtime/`. For a trial copy with it on: `tools/browser-scan/stage.sh web NEW_FOLDER`.
 
 ### Icon
 `icon/source-1024.png` is the artwork. `icon/fromimage.swift` renders the macOS rounded-square iconset from it (command in README). The web icons and favicon are the IconKitchen outputs in `web/`. `icon/makeicon.swift` holds older, unused designs.

@@ -1,6 +1,6 @@
 // The sound the grader heard, drawn as a soft wave under each line of music (shares gr-live.js's
-// on/off setting). gr-live.js draws it as the take is recorded; on the result it is drawn again from
-// the cleaned-up readings the grade used (metronome clicks taken out), lined up with the singer's
+// on/off setting). Only on the result, never while the take is recorded: it is drawn from the
+// cleaned-up readings the grade used (metronome clicks taken out), lined up with the singer's
 // steady delay removed, so a bump with no note above it is the extra sound and a note with no bump
 // under it was not heard. "Hide marks" hides it with the other marks.
 // grade.js only keeps the readings it graded (take.graded); the drawing is added here by wrapping
@@ -94,7 +94,6 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
     }
     g.querySelectorAll('path[data-row]').forEach(p => { if (!have.has(p.getAttribute('data-row'))) p.remove(); });
   }
-  window.grWaveDraw = draw;
 
   // On the result: after the marks are drawn, the wave goes in the same group (so Hide marks and
   // Clear marks take it away too).

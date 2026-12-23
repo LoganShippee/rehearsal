@@ -1,8 +1,8 @@
 // Live feedback (on unless turned off in Settings, per device): while a Sight Reading take is being graded,
 // completed measures turn gray at each barline (never individual notes inside the active bar, so
-// notes do not give away the rhythm), a soft wave of what the mic hears draws under each line of
-// music (gr-wave.js), and singers see a line of the pitch they are singing on the staff. Nothing
-// here grades: the only grade is grStop's full check at the end. Live colors used to be shown here,
+// notes do not give away the rhythm), and singers see a line of the pitch they are singing on the
+// staff. The sound wave is only on the result (gr-wave.js): during a take it was too much to look at.
+// Nothing here grades: the only grade is grStop's full check at the end. Live colors used to be shown here,
 // but they were worked out from less than the end check has and could disagree with it, which was
 // confusing.
 // grade.js is not changed: grStart / grStop are wrapped here, as hw-student.js does.
@@ -20,7 +20,7 @@ function grLiveDone(exp, q, T0, now, delay) {
 }
 
 // One step of the live check, run on the take so far only to find the singer's steady delay
-// (st.off), which lines up the pitch line and the wave. st carries over between steps: { k, taps, off }.
+// (st.off), which lines up the pitch line. st carries over between steps: { k, taps, off }.
 // Returns true when it ran.
 function grLiveStep(st, frames, exp, q, T0, now, gradePitch, lat, taps, opts, strictness = null) {
   const k = grLiveDone(exp, q, T0, now, st.off ?? lat), nTaps = taps ? taps.length : 0;
@@ -52,21 +52,20 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
   const on = window.grLiveOn = () => localStorage.getItem('rehearsal-gr-live') !== 'off';
   if (typeof loadOnce === 'function') loadOnce('gr-live.css');
   const NS = 'http://www.w3.org/2000/svg';
-  // the take being shown: { host, raf, at, gap, paintAt, waveAt, st (grLiveStep's state), pl (pitch line),
-  // mt (meter), floor (the room's loudness, from the count-in) }
+  // the take being shown: { host, raf, at, gap, paintAt, st (grLiveStep's state), pl (pitch line), mt (meter) }
   let L = null;
 
   function start(host) {
     stop();
     if (!on() || !GR.on || GR.host !== host) return;
-    L = { host, at: -1, gap: 0.4, paintAt: -1, barCut: -Infinity, waveAt: -1, st: { k: 0, taps: 0, off: null }, pl: null, mt: meter(host), floor: null };
+    L = { host, at: -1, gap: 0.4, paintAt: -1, barCut: -Infinity, st: { k: 0, taps: 0, off: null }, pl: null, mt: meter(host) };
     L.raf = requestAnimationFrame(loop);
   }
   function stop() {
     if (!L) return;
     cancelAnimationFrame(L.raf);
     paint(L.host, -Infinity);
-    L.host.querySelectorAll('.gr-live, .gr-live-w, .gr-live-meter').forEach(x => x.remove());
+    L.host.querySelectorAll('.gr-live, .gr-live-meter').forEach(x => x.remove());
     L = null;
   }
 
@@ -102,7 +101,6 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
       L.barCut = cut;
       L.paintAt = now;
     }
-    if (!tap && now - L.waveAt >= 0.1) { wave(tl, svg, now); L.waveAt = now; }
     if (GR.gradePitch && !tap) pitchLine(tl, svg, now);
   }
 
@@ -114,22 +112,6 @@ if (typeof document !== 'undefined' && typeof location !== 'undefined') (functio
       const passed = e.t < cut - 1e-6;
       for (const el of els) el.classList.toggle('gr-n-passed', passed);
     }
-  }
-
-  // What the mic hears, as a soft wave under each line of music, lined up with the singer's delay
-  // found so far. Quiet (the room's own noise, measured during the count-in) stays flat.
-  function wave(tl, svg, now) {
-    if (typeof window.grWaveDraw !== 'function' || now < GR.T0) return;
-    const fr = GR.frames;
-    if (L.floor == null) {
-      const pre = fr.filter(f => f.t < GR.T0).map(f => f.rms).sort((a, b) => a - b);
-      L.floor = Math.max(GR_MIN_RMS, pre.length ? pre[pre.length >> 1] : 0);
-    }
-    const floor = L.floor, peak = Math.max(floor + 0.03, grWavePeak(fr, GR.T0, now));
-    const off = L.st.off ?? Math.max(0, Math.min(0.45, GR.lat ?? 0.18));
-    let g = svg.querySelector('.gr-live-w');
-    if (!g) { g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'gr-live-w'); svg.appendChild(g); }
-    window.grWaveDraw(svg, g, tl.geo.measures, fr.filter(f => f.t >= GR.T0 && f.t <= now), t => (t - GR.T0 - off) / GR.q, v => grWaveLevel(v, floor, peak), 'gr-wave');
   }
 
   // A wide level meter along the bottom of the music, so a student sees at a glance that they are heard

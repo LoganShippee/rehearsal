@@ -26,6 +26,7 @@
   const DEMO_SERVER_KEY = 'rehearsal-hw-sync-demo-server';   // stands in for the server when no worker is reachable (?hwApi=demo)
   const MAX_BYTES = 1400000;
   const PUSH_DELAY = 4000;
+  const DEVICE_ONLY = ['files', 'fileTrash', 'fileFolders'];   // library files, their Trash and folders stay on this device
   const BLOB_KEY = /^(blob|blobs|filedata|dataurl|base64|audio|pdfdata)$/i;
 
   let state = 'checking';       // checking | signedout | ready   (optional mode: off | signedout (sign-in expired) | ready)
@@ -58,7 +59,7 @@
   function snapshot() {
     if (typeof S === 'undefined' || !S) return null;
     const copy = JSON.parse(JSON.stringify(S));
-    delete copy.files;                                  // library file info stays on this device
+    for (const k of DEVICE_ONLY) delete copy[k];
     return stripBlobs(copy);
   }
 
@@ -247,7 +248,8 @@
             if (cur) localStorage.setItem(PRE_RESTORE_KEY, cur);
           } catch { }   // so a restore can be undone
           const d = JSON.parse(JSON.stringify(serverData));
-          d.files = (typeof S !== 'undefined' && S && S.files) || {};
+          d.files = {};
+          for (const k of DEVICE_ONLY) if (typeof S !== 'undefined' && S?.[k]) d[k] = S[k];
           if (optional && typeof HAS_SERVER !== 'undefined' && HAS_SERVER) {
             // Mac/Windows app: the real copy lives in the app's own folder. Keep a dated backup, then replace it.
             try { await fetch('/api/backup-now', { method: 'POST', headers: { 'X-Token': TOKEN } }); } catch { }

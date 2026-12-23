@@ -7,7 +7,7 @@
    The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
    Exposes window.RESOURCES = { renderTab, mount, openTab, openScan, pauseScan } (editor.js, app.js and score.js call them). */
 (() => {
-  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix']].filter(([k]) => k !== 'scan' || SHOW_SCAN_FIX);
+  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix'], ['files', 'Files']].filter(([k]) => k !== 'scan' || SHOW_SCAN_FIX);
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
   // Each tab's printables and charts, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and
   // scales come first (bandHTML). [group title, names]; an empty title means no sub-heading.
@@ -86,6 +86,7 @@
   const PRINT_SUB = 'Full pages to print or save as PDF', CHART_SUB = 'Pictures to drag onto a slide or document, or click to copy, save or print';
   function listHTML() {
     const q = query.trim().toLowerCase();
+    if (ens === 'files') return '<div id="res-files-host"></div>';
     if (ens === 'scan' && !q) return '<div class="res-scan-host" id="res-scan-host"><div class="empty">Loading Scan &amp; Fix…</div></div>';
     if (ens === 'worksheets' && !q) return window.RES_WS?.ready() ? kind('Worksheets', WS_SUB, wsHTML(), WS_NEW) : '<div class="empty">Loading the worksheets…</div>';
     if (q) {
@@ -107,9 +108,10 @@
 
   function renderTab() {
     return `<div class="card res${ens === 'scan' && !query.trim() ? ' res-is-scan' : ''}" id="res-root">
-      <div class="card-head"><h2>Resources</h2><input type="search" class="res-search" data-res-search placeholder="Search resources" value="${h(query)}" aria-label="Search printables, charts and worksheets"></div>
-      <p class="desc">Printable pages, classroom charts and theory worksheets for band, choir and orchestra. They work offline.</p>
-      <div class="set-tabs" role="tablist">${ENS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${ens === k ? 'on' : ''}" aria-selected="${ens === k}" data-res-ens="${k}">${v}</button>`).join('')}</div>
+      <div class="res-top">
+        <div class="set-tabs" role="tablist">${ENS.map(([k, v]) => `<button type="button" role="tab" class="set-tab ${ens === k ? 'on' : ''}" aria-selected="${ens === k}" data-res-ens="${k}">${v}</button>`).join('')}</div>
+        <input type="search" class="res-search" data-res-search value="${h(query)}">
+      </div>
       <div class="res-list" id="res-list"><div class="empty">Loading…</div></div></div>`;
   }
 
@@ -154,7 +156,10 @@
     const list = root.querySelector('#res-list');
     if (ens !== 'scan' || query.trim()) pauseScan();
     if (list) { list.innerHTML = listHTML(); makePictures(list); }
-    root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && !query.trim(); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && (ens === 'files' || !query.trim()); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    const search = root.querySelector('[data-res-search]');
+    if (search) search.placeholder = search.ariaLabel = ens === 'files' ? 'Search files by name' : 'Search resources';
+    if (list && ens === 'files') { window.FILES_MANAGER.mount(list.querySelector('#res-files-host'), query); return; }
     if (list && ens === 'scan' && !query.trim()) {
       showScan(list.querySelector('#res-scan-host'));
       return;

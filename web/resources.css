@@ -1,5 +1,7 @@
 /* Setup → Resources (resources.js): printable pages and charts to drag, copy or save. */
-.res .res-search { margin-left: auto; width: 220px; }
+.res-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--e-line); margin-bottom: 12px; }
+.res-top .set-tabs { border-bottom: none; margin-bottom: 0; flex: 1 1 auto; min-width: 0; }  /* auto: search drops below the tabs when they don't both fit */
+.res .res-search { margin-left: auto; margin-bottom: 4px; width: 220px; }
 .res-kind { margin: 0 0 22px; }
 .res-kind-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--e-line); }
 .res-kind-head h3 { margin: 0; font-size: 15px; }
@@ -7,7 +9,7 @@
 .res-sec-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .res-sec-head h4 { margin: 0; font-size: 13px; color: var(--e-muted); font-weight: 600; }
 .res-inst { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--e-muted); }
-.res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .res-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; text-align: left; padding: 8px; border: 1px solid var(--e-line); border-radius: var(--radius); background: var(--e-panel); cursor: pointer; }
 .res-card:hover { border-color: var(--e-accent); }
 .res-card:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
@@ -19,7 +21,7 @@
 .res-name { font-weight: 600; font-size: 13px; }
 .res-meta { font-size: 12px; color: var(--e-muted); }
 /* A worksheet card shows its whole first page (res-worksheets.js thumb), scaled to the card's width (--res-ws-k). */
-.res-grid-ws { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.res-grid-ws { grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); }
 .res-ws { gap: 4px; }
 .res-ws-thumb { display: block; position: relative; aspect-ratio: 8.5 / 11; padding: 0; }
 .res-ws-page { position: absolute; left: 0; top: 0; width: 816px; transform: scale(var(--res-ws-k, .22)); transform-origin: 0 0; pointer-events: none; }
@@ -55,13 +57,17 @@
 .res-fig { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; margin-top: 12pt; color: #000; }
 .res-fig svg { width: 100%; height: auto; max-height: 100%; }
 
-/* Scan & Fix sub-tab: full-width/full-height workspace with a compact tab strip. */
-.e-main:has(.res.res-is-scan) { display: flex; flex-direction: column; padding: 6px 10px 8px; overflow: hidden; }
-.e-wrap:has(.res.res-is-scan) { max-width: none; width: 100%; flex: 1; min-height: 0; gap: 0; }
-.card.res.res-is-scan { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 8px 8px; }
-.card.res.res-is-scan .card-head,
-.card.res.res-is-scan > .desc { display: none; }
-.card.res.res-is-scan .set-tabs { margin-bottom: 6px; flex: 0 0 auto; }
+/* All Resources sub-tabs use full screen width and the same top tab strip. */
+.e-main:has(.res) { padding: 8px 12px 14px; }
+.e-wrap:has(.res) { max-width: none; width: 100%; }
+.card.res { padding: 8px 12px 12px; }
+
+/* Scan & Fix sub-tab: full-height workspace with the same top tab strip. */
+.e-main:has(.res.res-is-scan) { display: flex; flex-direction: column; padding: 8px 12px 10px; overflow: hidden; }
+.e-wrap:has(.res.res-is-scan) { flex: 1; min-height: 0; gap: 0; }
+.card.res.res-is-scan { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px 10px; }
+.card.res.res-is-scan .res-top { margin-bottom: 6px; flex: 0 0 auto; }
+.card.res.res-is-scan .res-search { display: none; }
 .card.res.res-is-scan .res-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .card.res.res-is-scan .res-scan-host { flex: 1; min-height: 0; height: auto; }
 @media (max-width: 900px) {

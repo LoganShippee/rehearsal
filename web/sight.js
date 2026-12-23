@@ -1041,8 +1041,9 @@ function srVoice(c, dest, time, midi, dur, ins = 'soft', cue = false) {
       g.gain.setTargetAtTime(amp * I.sus, time + atk, 0.08);
       g.gain.setValueAtTime(amp * I.sus, hold); g.gain.exponentialRampToValueAtTime(0.0001, end);
     } else {
-      // upper partials die away faster; low notes ring longer
-      const tc = (I.tc || 0.35) * (cue ? 0.7 : 1) * Math.min(1.6, Math.max(0.6, 300 / f)) / Math.sqrt(mul);
+      // upper partials die away faster; low notes ring longer; long piano notes sustain past beat 4
+      const tcBase = (ins === 'piano' && !cue) ? Math.max(I.tc || 0.6, safeDur * 0.55) : (I.tc || 0.35);
+      const tc = tcBase * (cue ? 0.7 : 1) * Math.min(1.6, Math.max(0.6, 300 / f)) / Math.sqrt(mul);
       g.gain.setTargetAtTime(0.0001, time + atk, tc);
       g.gain.setTargetAtTime(0.0001, hold, rel / 3 + 0.005);
     }

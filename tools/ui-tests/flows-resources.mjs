@@ -131,6 +131,85 @@ export async function runFlow11Resources(browser, baseUrl) {
   await page.waitForTimeout(200);
   assert.equal(await page.locator('.bs-print-overlay, #res-bs-host').count(), 0, 'closing should remove the print window and its helper');
 
+  // Files opens a large Quick View before any file action is chosen.
+  await page.locator('[data-res-ens="files"]').click();
+  const fileId = await page.evaluate(async () => {
+    S.classes = [{ id: 'quick-view-class', name: 'Quick View class', resources: [], theme: {}, automations: [] }];
+    const id = await storeFile(new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#3b6cf6"/></svg>'],
+      'Quick View check.svg', { type: 'image/svg+xml' }));
+    FILES_MANAGER.render(document.querySelector('#res-files-host'));
+    return id;
+  });
+  const previewButton = page.locator(`[data-fm-preview="${fileId}"]`);
+  await previewButton.waitFor();
+  await previewButton.click();
+  const quickView = page.locator('.fm-preview-modal[role="dialog"]');
+  await quickView.waitFor();
+  const viewSize = await quickView.evaluate(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }));
+  assert.ok(viewSize.width >= 1000 && viewSize.height >= 650, `Quick View should use most of the screen, got ${viewSize.width}×${viewSize.height}`);
+  const image = page.locator('.fm-preview-browser .fb-img');
+  await image.waitFor();
+  await page.waitForFunction(() => document.querySelector('.fm-preview-browser .fb-img')?.naturalWidth > 0);
+  assert.equal(await page.locator('.fm-preview-browser .fb-vbar [data-fb="pin-out"], .fm-preview-browser .fb-vbar [data-fb="unpin"], .fm-preview-browser .fb-vbar [data-fb="popout"], .fm-preview-browser .fb-vbar [data-fb="del"]').count(), 0, 'Quick View should not show context-free file actions');
+  const addClass = page.locator('.fm-preview-add-to-class select');
+  assert.equal(await addClass.count(), 1, 'Quick View should offer Add to class');
+  page.once('dialog', async dialog => { assert.match(dialog.message(), /new tab.*another tab/i); await dialog.dismiss(); });
+  await addClass.selectOption('quick-view-class');
+  assert.equal(await page.evaluate(() => S.classes[0].resources.length), 0, 'cancelling confirmation should not add a class tab');
+  page.once('dialog', async dialog => { assert.match(dialog.message(), /Quick View check\.svg.*Quick View class/); await dialog.accept(); });
+  await addClass.selectOption('quick-view-class');
+  assert.equal(await page.evaluate(() => S.classes[0].resources.length), 1, 'confirming should add one class tab');
+  let duplicatePrompted = false;
+  const dismissUnexpectedPrompt = async dialog => { duplicatePrompted = true; await dialog.dismiss(); };
+  page.on('dialog', dismissUnexpectedPrompt);
+  await addClass.selectOption('quick-view-class');
+  page.off('dialog', dismissUnexpectedPrompt);
+  assert.equal(duplicatePrompted, false, 'an already-added file should not prompt to create another tab');
+  assert.equal(await page.evaluate(() => S.classes[0].resources.length), 1, 'an already-added file should not create a duplicate class tab');
+  await page.keyboard.press('Escape');
+  await quickView.waitFor({ state: 'detached' });
+
+  // The buttons themselves: add, rename, folders, Trash with Undo, and a restore after a reload.
+  const names = () => page.locator('.fm-row .fm-open').allInnerTexts();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.fm-head [data-fm-add]').click()]);
+  await chooser.setFiles({ name: 'Warm-up plan.txt', mimeType: 'text/plain', buffer: Buffer.from('sing') });
+  await page.locator('.fm-row', { hasText: 'Warm-up plan.txt' }).waitFor();
+  const choose = async (row, action) => {
+    await page.locator('.fm-row', { hasText: row }).locator('summary').click();
+    await page.locator('.fm-row', { hasText: row }).locator(action).click();
+  };
+  page.once('dialog', d => d.accept('Warm-up A'));
+  await choose('Warm-up plan.txt', '[data-fm-rename]');
+  await page.locator('.fm-row', { hasText: 'Warm-up A.txt' }).waitFor();
+  page.once('dialog', d => d.accept('Spring'));
+  await page.locator('[data-fm-folder-new]').click();
+  assert.equal(await page.locator('.fm-row').count(), 0, 'a new folder opens empty');
+  await page.locator('[data-fm-folder]').selectOption('*');
+  page.once('dialog', d => d.accept());
+  await choose('Quick View check.svg', '[data-fm-trash]');
+  assert.deepEqual(await names(), ['Warm-up A.txt'], 'Trash takes the file off the list');
+  assert.equal(await page.evaluate(() => S.classes[0].resources.length), 0, 'Trash hides the class tab');
+  await page.locator('.toast button:has-text("Undo")').click();
+  await page.locator('.fm-row', { hasText: 'Quick View check.svg' }).waitFor({ timeout: 3000 });
+  assert.equal(await page.evaluate(() => S.classes[0].resources.length), 1, 'Undo brings the class tab back');
+  page.once('dialog', d => d.accept());
+  await choose('Quick View check.svg', '[data-fm-trash]');
+  await page.waitForTimeout(1200);   // let it save
+  await page.reload({ waitUntil: 'load' });
+  await dismissModals(page);
+  await page.evaluate(() => { go('edit'); A['res-files'](); });
+  await page.locator('.fm-tools [data-fm-view="trash"]').click();
+  await choose('Quick View check.svg', '[data-fm-restore]');
+  await page.locator('[data-fm-view="files"]').click();
+  await page.locator(`[data-fm-preview="${fileId}"]`).click();
+  await page.locator('.fm-preview-modal').waitFor();
+  // Playwright's private WebKit can't keep files over a reload (the app says so), so the picture is only checked where it can.
+  const kept = await page.evaluate(id => idbDo('readonly', st => st.get(id)).then(b => !!b, () => false), fileId);
+  if (kept) await page.waitForFunction(() => document.querySelector('.fm-preview-browser .fb-img')?.naturalWidth > 0);
+  else console.log('    (this browser keeps no files over a reload: picture not checked)');
+  await page.keyboard.press('Escape');
+
   assert.deepEqual(errors, [],`Unexpected browser errors in Flow 11: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 11');

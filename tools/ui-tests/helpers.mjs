@@ -3,9 +3,12 @@
 
 // A fresh page in its own context (so localStorage starts empty) that records page errors
 // and console errors, including missing files (a 404 shows up as a console error).
-export async function newPage(browser, viewport = { width: 1280, height: 800 }) {
+// The scan tests fake SCAN_CLIENT; Scan & Fix uses that fake in place of the browser's own music
+// reader too, unless the test asks for realReader.
+export async function newPage(browser, viewport = { width: 1280, height: 800 }, { realReader = false } = {}) {
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
+  if (!realReader) await page.addInitScript(() => Object.defineProperty(window, 'SCAN_LOCAL_CLIENT', { get: () => window.SCAN_CLIENT, set() { } }));
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });

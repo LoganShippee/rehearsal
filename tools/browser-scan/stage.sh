@@ -14,10 +14,11 @@ import sys
 
 dock = pathlib.Path(sys.argv[1])
 source = dock.read_text()
-switch = 'const BROWSER_SCAN_ENABLED = false;'
-if source.count(switch) != 1:
+off = 'const BROWSER_SCAN_ENABLED = false;'
+on = 'const BROWSER_SCAN_ENABLED = true;'
+if source.count(off) + source.count(on) != 1:
     raise SystemExit('Browser Scan & Fix switch missing from dock.js')
-dock.write_text(source.replace(switch, 'const BROWSER_SCAN_ENABLED = true;'))
+dock.write_text(source.replace(off, on))
 PY
 "$(dirname "$0")/add-runtime.sh" "$output"
 printf 'Trial copy with browser scanning on: %s\n' "$output"
