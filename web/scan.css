@@ -942,14 +942,6 @@
 .sf-score-editor .sf-score-scroll { min-width: 0; }
 
 
-.sf-voice-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 6px 0;
-}
-
-
 .sf-flag-strip {
   display: flex;
   align-items: center;
@@ -1440,35 +1432,53 @@
   padding-inline: 6px;
 }
 
-.sf-edit-menu { flex: 0 0 auto; }
-
-.sf-edit-menu > summary {
-  list-style: none;
-  cursor: pointer;
+/* Tabs by topic, with the open tab's tools under them (web/scan-tabs.js). */
+.sf-tab-row, .sf-tab-tools, .sf-tab-voices {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+}
+.sf-tab-row, .sf-tab-tools { width: 100%; }
+.sf-tab-row {
+  padding-bottom: 4px; border-bottom: 1px solid var(--sf-line);
+}
+.sf-tabs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+}
+.sf-tabs .sf-tab {
+  min-height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--sf-muted);
+  font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.sf-tabs .sf-tab:hover:not(.on) {
+  background: var(--sf-btn-bg); color: var(--sf-text);
+}
+.sf-tabs .sf-tab.on {
+  background: var(--sf-accent); color: var(--sf-accent-ink); font-weight: 700;
+}
+.sf-tab:focus-visible {
+  outline: 2px solid var(--sf-accent); outline-offset: 1px;
+}
+.sf-tab-sel {
+  flex: 1 1 80px; min-width: 0; text-align: right;
+  font-size: 12px; color: var(--sf-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sf-tab-tools { min-height: 26px; }
+.sf-tab-tools .sf-scope-pill { min-height: 26px; font-size: 11.5px; }
+.sf-tab-note, .sf-tab-voices small {
+  font-size: 12px; color: var(--sf-muted);
+}
+.sf-tab-tools input[type="text"], .sf-tab-tools select {
+  min-height: 26px; padding: 0 6px; border-radius: 7px;
+  border: 1px solid var(--sf-btn-line); background: var(--sf-bg);
+  color: var(--sf-text); font-size: 12px;
+}
+.sf-tab-tools input[type="text"] {
+  width: 112px;
+}
+@media (pointer: coarse) {
+  .sf-tabs .sf-tab { min-height: 40px; }
 }
 
-.sf-edit-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.sf-edit-pop {
-  position: absolute;
-  inset-block-start: calc(100% + 3px);
-  inset-inline: auto 6px;
-  width: max-content;
-  max-width: min(360px, calc(100% - 12px));
-  max-height: min(52vh, 420px);
-  overflow: auto;
-  padding: 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--sf-line);
-  border-radius: 10px;
-  background: var(--sf-bg);
-  box-shadow: 0 8px 24px #0003;
-  z-index: 25;
-}
-
-.sf-edit-pop[role="group"],
 .sf-eb-grp {
   display: flex;
   flex-wrap: wrap;
@@ -1479,25 +1489,6 @@
 .sf-ebtn.is-icon {
   min-width: 26px;
   padding: 0 5px;
-}
-
-.sf-eb-grp + .sf-eb-grp {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--sf-line);
-}
-
-.sf-eb-label,
-.sf-edit-selection {
-  flex-basis: 100%;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--sf-muted);
-}
-
-.sf-edit-selection {
-  margin-top: 8px;
-  overflow-wrap: anywhere;
 }
 
 
@@ -3949,9 +3940,6 @@
   height: 100%;
 }
 
-.sf-insp-voice strong { display: block; margin-bottom: 6px; font-size: 12px; }
-.sf-voice-controls .sf-ebtn { min-width: 34px; min-height: 30px; border-radius: 8px; }
-.sf-insp-voice small { color: var(--sf-muted); font-size: 11px; line-height: 1.4; display: block; }
 .sf-flag-tip {
   margin-top: 4px;
   font-size: 11.5px;
@@ -3971,12 +3959,6 @@
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
   pointer-events: none;
-}
-.sf-voice-gap-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
 }
 .sf-gap-marker {
   position: absolute;
@@ -4066,10 +4048,17 @@
 }
 
 /* The scan's question about a line, beside the "Digital score" title (web/scan-lines.js). */
-/* One row at any width, so the two pages stay level: the question shortens before the buttons do. */
+/* One row, so the two pages stay level: the question shortens before the buttons do. In a narrow window
+   it would vanish, so it goes above its buttons and both titles grow by the same amount. */
 .sf-pane-head > span:has(+ .sf-line-ask) { white-space: nowrap; }
 .sf-line-ask { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; margin-block: -4px; }
 .sf-line-ask-text { color: var(--sf-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-line-ask .sf-ebtn { min-height: 22px; flex: none; }
 .sf-line-ask .sf-qc-batch-acts { flex: none; flex-wrap: nowrap; }
 @media (pointer: coarse) { .sf-line-ask .sf-ebtn { min-height: 34px; } }
+@container sfroot (max-width: 1180px) {
+  .sf-review:has(.sf-line-ask:not([hidden])) .sf-pane-head { min-height: 58px; }
+  .sf-pane-head > span:has(+ .sf-line-ask:not([hidden])) { display: none; }
+  .sf-line-ask { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; margin-block: 0; }
+  .sf-line-ask-text { flex: 1 0 100%; }
+}

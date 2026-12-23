@@ -120,25 +120,6 @@
     return { top: Math.round(top), left: Math.round(left) };
   }
 
-  function sfPositionMenuPopover(menuEl, barEl) {
-    if (!menuEl || !menuEl.open) return;
-    const pop = menuEl.querySelector(':scope > .sf-edit-pop');
-    const summary = menuEl.querySelector(':scope > summary');
-    const container = barEl || menuEl.closest('.sf-bar');
-    if (!pop || !summary || !container) return;
-    pop.style.left = '';
-    pop.style.right = 'auto';
-    const barRect = container.getBoundingClientRect();
-    const sumRect = summary.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    const pad = 6;
-    const rawLeft = sumRect.left - barRect.left;
-    const maxLeft = Math.max(pad, barRect.width - (popRect.width || 0) - pad);
-    const left = Math.max(pad, Math.min(maxLeft, rawLeft));
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.right = 'auto';
-  }
-
   function sfShouldRedrawForWidth(prevWidth, nextWidth, threshold = 4) {
     const prev = Math.round(Number(prevWidth) || 0);
     const next = Math.round(Number(nextWidth) || 0);
@@ -269,7 +250,6 @@
     formatAutoFixLabels: sfFormatAutoFixLabels,
     formatFlagCountLabel: sfFormatFlagCountLabel,
     clampPopoverPosition: sfClampPopoverPosition,
-    positionMenuPopover: sfPositionMenuPopover,
     shouldRedrawForWidth: sfShouldRedrawForWidth,
     createPaneResizeWatcher: sfCreatePaneResizeWatcher
   };

@@ -105,9 +105,10 @@ async function scanQuestions(browser, baseUrl) {
   assert.match(await ask.textContent(), /Bars 2–3/);
   assert.deepEqual(await view(), before, 'Undo keeps the view too');
 
-  // By hand, from the Bar menu.
+  // By hand, from Bars, More.
   await ask.getByRole('button', { name: 'Show me' }).click();
-  await page.locator('[data-sf-pop="bar"]').first().click();
+  await page.locator('#sf-tab-bars').click();
+  await page.locator('[data-sf-pop="bar"]').click();
   await shot(page, 'lines-menu');
   await page.locator('.sf-bar-pop [data-sf-line-role="instrument"]').click();
   await settle();
