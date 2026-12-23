@@ -75,6 +75,14 @@ const walk = (m, startId, steps, pageOf = onePage, route = everyBarTyped(m, sfSt
   check('and forward follows it again', walk(m, id, 3, onePage, route), ['1.1.2', '2.1.1', '2.1.2']);
 }
 
+// A scan that calls both lines "Voice", and one part on two staves.
+{
+  const place = xml => { const m = sfParseMusicXml(xml), n = sung(m, 1, 0)[0]; const p = sfRoutePlace(m, sfStartLyricRoute(m, sung(m, 0, 0)[0].id, 1), n.id); return [p.voice, p.home]; };
+  const xml = sfExportMusicXml(score({ Soprano: ['_'], Alto: ['_'] }));
+  check('different names are used', place(xml), ['Alto', 'Soprano']);
+  check('lines with the same name go by place', place(xml.replace(/>(Soprano|Alto)</g, '>Voice<')), ['the second line', 'the top line']);
+}
+
 // Voices that already have their words are never visited.
 {
   const m = score({ Soprano: ['la la la la', '_ _ _ _'], Alto: ['la la la la', '_ _ _ _'], Tenor: ['Glo- _ _ ri', '_ _ _ _'], Bass: ['love= _ _ _', '_ _ _ _'] });

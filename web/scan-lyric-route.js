@@ -214,9 +214,13 @@ function sfRouteSuggestion(model, route, noteId, verse) {
 function sfRoutePlace(model, route, noteId) {
   const found = route && sfFindEntry(model, noteId);
   if (!found || _sfSameLine(_sfLineOf(found), route.home)) return null;
+  // Scans often call every line "Voice", so lines that share a name go by their place on the page.
+  const partName = partIndex => String(model.parts[partIndex].name || '').trim() || `Part ${partIndex + 1}`;
   const name = ({ partIndex, staff }) => {
-    const part = model.parts[partIndex];
-    return `${String(part.name || '').trim() || `Part ${partIndex + 1}`}${(part.staves || 1) > 1 ? ` (staff ${staff})` : ''}`;
+    const own = partName(partIndex);
+    if (sfSungStaves(model).filter(s => partName(s.partIndex) === own).length < 2) return own;
+    const place = sfStaffBase(model.parts, partIndex) + staff - 1;
+    return SF_LINE_ORDINALS[place] ? `the ${SF_LINE_ORDINALS[place]} line` : `staff ${place + 1}`;
   };
   return { voice: name(_sfLineOf(found)), home: name(route.home), bar: sfRepairBarNumber(model, found.measureIndex) };
 }
@@ -232,7 +236,8 @@ function _sfEveryVoiceSeen(set) {
 function sfShowRouteTip(pill, place, onTurnOff) {
   let tip = pill.querySelector('.sf-route-tip');
   if (!place) { tip?.remove(); return; }
-  const at = `${place.voice}, bar ${place.bar}`;
+  const capital = text => text[0].toUpperCase() + text.slice(1);
+  const at = `${capital(place.voice.replace(/^the /, ''))}, bar ${place.bar}`;
   if (tip?.dataset.at !== at) {
     tip?.remove();
     const seen = _sfEveryVoiceSeen(), explain = seen < SF_EVERY_VOICE_EXPLAINS;
@@ -241,7 +246,7 @@ function sfShowRouteTip(pill, place, onTurnOff) {
     tip.className = 'sf-route-tip';
     tip.dataset.at = at;
     tip.innerHTML = `<span class="sf-route-now" role="status">${esc(at)}</span>${explain ? `
-      <p>${esc(place.voice)} still needs words in this bar. When it’s done, you’ll go back to ${esc(place.home)}.</p>
+      <p>${esc(capital(place.voice))} still needs words in this bar. When it’s done, you’ll go back to ${esc(place.home)}.</p>
       <p>To change this later: Words tab, “Every voice, bar by bar”.</p>
       <div class="sf-route-acts"><button type="button" class="sf-ebtn" data-route="ok">Got it</button>
         <button type="button" class="sf-ebtn" data-route="off">Turn off</button></div>` : ''}`;
