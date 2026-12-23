@@ -3,7 +3,7 @@
 // Moved out of app.js unchanged (loaded right after it). Everything here runs at click/render time,
 // after boot, so app.js can call these functions; tick() in app.js reads DOCKDRAG.
 const SCAN_FIX_ENABLED = false;
-const BROWSER_SCAN_ENABLED = false;
+const BROWSER_SCAN_ENABLED = true;
 const SHOW_SCAN_FIX = SCAN_FIX_ENABLED || (IS_NATIVE && !!window.REHEARSAL_DEV_TOOLS) || (!IS_NATIVE && (BROWSER_SCAN_ENABLED ||
   /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) &&
   new URLSearchParams(location.search).get('scanTest') === '1'));

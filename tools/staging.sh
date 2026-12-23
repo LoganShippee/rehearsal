@@ -62,6 +62,8 @@ open(os.path.join(build, 'sw.js'), 'w').write(
   "self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()));\n")
 open(os.path.join(build, 'version.json'), 'w').write(json.dumps({"version": "staging-" + sha}))
 PY
+  # as release.sh does for the live site
+  if grep -qF 'const BROWSER_SCAN_ENABLED = true;' "$BUILD/dock.js"; then tools/browser-scan/add-runtime.sh "$BUILD"; fi
   (cd tools/hw-worker && npx wrangler pages project create "$PROJECT" --production-branch main >/dev/null 2>&1) || true
   (cd tools/hw-worker && npx wrangler pages deploy "$BUILD" --project-name "$PROJECT" --branch main --commit-dirty=true 2>&1 | grep -E "https://|rror|Success" || true)
 }
