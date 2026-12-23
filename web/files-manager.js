@@ -268,13 +268,16 @@
     const opts = includeAll ? `<option value="*" ${current === '*' ? 'selected' : ''}>All files</option>` : '';
     return `<select ${action} aria-label="${includeAll ? 'Filter by folder' : 'Move to folder'}">${opts}<option value="" ${current === '' ? 'selected' : ''}>Main list</option>${folders().map(f => `<option value="${escapeHtml(f.id)}" ${current === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select>`;
   }
+  // MuseScore files need the Mac app to convert them first.
+  const canEditScore = meta => typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX &&
+    (HAS_SERVER ? /\.(mxl|musicxml|xml|mscz|mscx)$/i : /\.(mxl|musicxml|xml)$/i).test(meta.name || '');
   function rowHTML(id, meta, inTrash) {
     const selected = state.selected.has(id);
     const folderName = folders().find(f => f.id === meta.folderId)?.name || '';
     const moveControl = inTrash ? '' : `<label class="fm-move">Move to ${folderSelect(meta.folderId || '', `data-fm-move="${escapeHtml(id)}"`, false)}</label>`;
     const menu = inTrash
       ? `<button type="button" data-fm-restore="${escapeHtml(id)}">Restore</button>`
-      : `<button type="button" data-fm-rename="${escapeHtml(id)}">Rename</button>${moveControl}<button type="button" data-fm-duplicate="${escapeHtml(id)}">Duplicate</button><button type="button" data-fm-trash="${escapeHtml(id)}">Move to Trash</button>`;
+      : `${canEditScore(meta) ? `<button type="button" data-fm-edit="${escapeHtml(id)}">Edit score</button>` : ''}<button type="button" data-fm-rename="${escapeHtml(id)}">Rename</button>${moveControl}<button type="button" data-fm-duplicate="${escapeHtml(id)}">Duplicate</button><button type="button" data-fm-trash="${escapeHtml(id)}">Move to Trash</button>`;
     const nameControl = inTrash
       ? `<span class="fm-open fm-open-static">${escapeHtml(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${escapeHtml(folderName)}</span>` : ''}</span>`
       : `<button type="button" class="fm-open" data-fm-preview="${escapeHtml(id)}" title="Preview ${escapeHtml(meta.name || 'File')}">${escapeHtml(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${escapeHtml(folderName)}</span>` : ''}</button>`;
@@ -378,10 +381,14 @@
     if (!host._fmBound) {
       host._fmBound = true;
       host.addEventListener('click', async e => {
-        const b = e.target.closest('[data-fm-preview], [data-fm-rename], [data-fm-duplicate], [data-fm-trash], [data-fm-restore], [data-fm-add], [data-fm-folder-new], [data-fm-folder-rename], [data-fm-folder-delete], [data-fm-view], [data-fm-empty], [data-fm-direction], [data-fm-bulk-duplicate], [data-fm-bulk-trash], [data-fm-clear-selection]');
+        const b = e.target.closest('[data-fm-preview], [data-fm-edit], [data-fm-rename], [data-fm-duplicate], [data-fm-trash], [data-fm-restore], [data-fm-add], [data-fm-folder-new], [data-fm-folder-rename], [data-fm-folder-delete], [data-fm-view], [data-fm-empty], [data-fm-direction], [data-fm-bulk-duplicate], [data-fm-bulk-trash], [data-fm-clear-selection]');
         if (!b) return;
         const id = b.dataset.fmPreview || b.dataset.fmRename || b.dataset.fmDuplicate || b.dataset.fmTrash || b.dataset.fmRestore;
         if (b.dataset.fmPreview) { openPreview(id); return; }
+        if (b.dataset.fmEdit) {
+          window.RESOURCES?.openScan({ sourceFileId: b.dataset.fmEdit, title: nameParts(byId(b.dataset.fmEdit)?.name || 'Score')[0] });
+          return;
+        }
         else if (b.dataset.fmRename) {
           const meta = byId(id); if (!meta) return;
           const [base, ext] = nameParts(meta.name || 'File');
@@ -423,7 +430,7 @@
     render(host);
   }
 
-  const api = { html, mount, render, openPreview, addToClass, trash, restore, duplicate, trashMany, emptyTrash, sortItems, copyName, describeUses, createFolder, renameFolder, removeFolder };
+  const api = { html, mount, render, openPreview, closePreview: () => activePreviewClose?.(), addToClass, trash, restore, duplicate, trashMany, emptyTrash, sortItems, copyName, describeUses, createFolder, renameFolder, removeFolder };
   if (typeof window !== 'undefined') window.FILES_MANAGER = api;
   if (typeof globalThis !== 'undefined') globalThis.FILES_MANAGER = api;
 })();

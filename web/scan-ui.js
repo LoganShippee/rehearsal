@@ -3993,6 +3993,7 @@
       host.innerHTML = `<div class="sf-root sf-review ${state.mode === 'erase' ? 'is-eraser' : ''} ${state.mode === 'input' ? 'is-note-input' : ''}">
         <div class="sf-bar sf-review-bar sf-review-row1" aria-label="Piece and view controls">
           <div class="sf-review-group">
+            ${winState.fromScore && winState.sourceFileId ? `<button type="button" class="sf-btn" id="sf-back-score" title="Return to the score on the Present screen">Back to score</button>` : ''}
             <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
             <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title" aria-label="Piece title">
             <select class="sf-inst-sel" id="sf-rev-inst" aria-label="Instrument for range checking">${instOpts}</select>
@@ -5816,6 +5817,7 @@
         client.clearLocalCache();
         startScanUpload(state.file, { skipCache: true });
       });
+      host.querySelector('#sf-back-score')?.addEventListener('click', () => window.RESOURCES?.backToScore());
       host.querySelector('#sf-signin-btn')?.addEventListener('click', () => {
         if (typeof window.HWSYNC?.openSignIn === 'function') window.HWSYNC.openSignIn();
         else if (typeof toast === 'function') toast('Sign in from Settings or the top-right account button.');
@@ -5823,6 +5825,7 @@
       host.querySelector('#sf-open-practice')?.addEventListener('click', () => {
         if (!state.savedFileId || typeof addWindow !== 'function') return;
         stopPlayback();
+        if (winState.fromScore && state.savedFileId === winState.sourceFileId) { window.RESOURCES?.backToScore(); return; }
         addWindow({ kind: 'score', score: { fileId: state.savedFileId, name: state.savedName || 'Scanned Score.mxl' } }, { w: 0.72, h: 0.84 });
         go('present');
       });
@@ -10779,7 +10782,14 @@
         }
         const model = await sfParseScoreInput(input, { finished: true });
         if (!state.title) state.title = model.workTitle || (fMeta.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
+        const openAt = Math.min(Number(winState.openAt) || 0, model.parts[0].measures.length - 1);
+        delete winState.openAt;   // once: a reload starts at the top as usual
         enterReview(model, '', '', null, { clean: true });
+        if (openAt > 0) {
+          focusMeasure(openAt, false, false, false);
+          await renderOsmdScore(false, openAt);
+          if (!state.destroyed) scrollScoreToMeasure(openAt, 'auto');
+        }
       } catch (err) {
         showErrorScreen('Could not open score from Library', err?.message || 'Unable to parse this score.');
       }
