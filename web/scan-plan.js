@@ -19,7 +19,7 @@
   async function sendUnsent() {
     for (const hash of load().unsent || []) {
       const res = await timed(api().scanUsed(hash));
-      if (!res.ok && res.status !== 400) return;
+      if (!res.ok && ![400, 404].includes(res.status)) return;
       store({ unsent: (load().unsent || []).filter(h => h !== hash) });
     }
   }
@@ -52,7 +52,7 @@
 
   // A file was read. Reading the same one again doesn't count twice (the server checks).
   async function used(hash) {
-    if (!hash || !api() || !last?.counted || last.known) return;
+    if (!hash || !api()?.getToken() || api().isDemoMode() || (last && (!last.counted || last.known))) return;
     store({ unsent: [...new Set([...(load().unsent || []), hash])] });
     if (api().isEphemeral()) await timed(api().scanUsed(hash));
     else await sendUnsent();

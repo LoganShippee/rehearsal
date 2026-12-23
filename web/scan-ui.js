@@ -884,6 +884,15 @@
       }
     }
 
+    // Counts a scan once it has been read, also when Rehearsal was closed or reloaded before it finished.
+    function countScan(jobId) {
+      const { id, hash } = winState.countJob || {};
+      if (!id || id !== jobId) return;
+      winState.countJob = null;
+      if (typeof onChange === 'function') onChange();
+      window.SCAN_PLAN.used(hash);
+    }
+
     async function startScanUpload(file, opts) {
       disposePreflight();
       if (!client) {
@@ -991,6 +1000,7 @@
       state.liveScan.jobId = created.jobId;
       state.liveScan.active = true;
       winState.jobId = created.jobId;
+      winState.countJob = created.cacheHit ? null : { id: created.jobId, hash: state.uploadHash };
       winState.songAnswers = null;
       winState.title = state.title;
       winState.instrument = state.instrument;
@@ -1072,7 +1082,7 @@
         return;
       }
 
-      window.SCAN_PLAN.used(state.uploadHash);
+      countScan(created.jobId);
       handlePartialPagesProgress(job, created.jobId, null, job.hints || effectiveHints, job.scanMode || state.scanMode || 'full');
       const lsBefore = state.liveScan;
       await Promise.allSettled(Array.from(lsBefore?.inFlightPromises || []));
@@ -10734,6 +10744,7 @@
           showErrorScreen('Could not read sheet music from this scan', done.error || 'Please try again.');
           return;
         }
+        countScan(jobId);
         handlePartialPagesProgress(done, jobId, null, done.hints || state.lastJobHints, done.scanMode || state.scanMode || 'full');
         await enterReviewWithLiveDecisions(done, done.hints || state.lastJobHints);
         return;
@@ -10757,6 +10768,7 @@
         return;
       }
 
+      countScan(jobId);
       await finishRestoredJob(job);
     }
 

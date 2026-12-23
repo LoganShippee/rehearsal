@@ -154,6 +154,16 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   server.down = false;
   assert.equal((await page.evaluate(() => window.SCAN_PLAN.check())).left, 1, 'the scan is counted late');
 
+  // Rehearsal closed mid-scan: the scan is counted when it is reopened, once, and an older scan just opens.
+  const reopen = win => page.evaluate(w => { const el = document.createElement('div'); document.body.append(el); mountScanFix(el, w); window.__win = w; }, win);
+  await reopen({ jobId: 'j' });
+  await page.waitForTimeout(800);
+  assert.equal(server.used.size, 1, 'reopening an older scan is not a new scan');
+  await reopen({ jobId: 'j', countJob: { id: 'j', hash: 'c'.repeat(64) } });
+  for (let i = 0; i < 50 && server.used.size < 2; i++) await page.waitForTimeout(100);
+  assert.equal(server.used.size, 2, 'a scan that finished after closing is counted');
+  assert.equal(await page.evaluate(() => window.__win.countJob), null, 'and only once');
+
   // Signing out forgets the saved answer, so the next teacher on this computer starts clean.
   await page.evaluate(() => HW_TEACHER_API.clearSession?.() ?? HW_TEACHER_API.logout());
   assert.equal(await page.evaluate(() => localStorage.getItem('rehearsal-scan-plan')), null);
