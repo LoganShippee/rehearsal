@@ -3053,6 +3053,38 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     mixed.slice(2).every(n => n.timeModification && n.timeModification.actualNotes === 2 &&
       n.timeModification.normalNotes === 3 && approx(n.durationQ, 0.75, 1e-9)));
 
+  // The scanner keeps marking triplets after the real one ends. "t" = marked as a triplet, "e" = plain
+  // eighth, "h" = half, "(" and ")" = its bracket, a number = a gap in sixths of a beat.
+  const trimBar = (time, spec, before) => {
+    const [beats, type] = time.split('/');
+    const body = spec.split(' ').map(s => {
+      if (/^\d+$/.test(s)) return `<forward><duration>${s}</duration></forward>`;
+      if (s === 'h') return '<note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type></note>';
+      if (s === 'e') return tupNote('D', 4, 3);
+      const marks = (s.includes('(') ? '<tuplet type="start"/>' : '') + (s.includes(')') ? '<tuplet type="stop"/>' : '');
+      return tupNote('D', 4, 2, tm32 + (marks ? `<notations>${marks}</notations>` : ''));
+    }).join('');
+    const model = sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">
+      <measure number="1"><attributes><divisions>6</divisions><time><beats>${beats}</beats><beat-type>${type}</beat-type></time></attributes>${body}</measure>
+      <measure number="2">${body}</measure></part></score-partwise>`);
+    const bar = model.parts[0].measures[1];
+    return bar.entries.filter(e => e.kind === 'note').map(e => e.timeModification ? 't' : (e.type === 'half' ? 'h' : 'e')).join('') +
+      (bar.entries.some(e => e.kind === 'forward') ? ' gap' : '') + ' ' + Math.round(sum(bar) * 100) / 100;
+  };
+  const sum = bar => bar.entries.filter(e => e.kind === 'note').reduce((q, e) => q + e.durationQ, 0);
+  const trims = [
+    ['a fourth note marked as a triplet is plain', '7/8', 't( t t) t() e e e e', 'ttteeeee 3.5'],
+    ['the same, when the scanner left a sliver of a gap after it', '7/8', 't( t t) t() 1 e e e e', 'ttteeeee 3.5'],
+    ['a later stray triplet goes, not the real first one', '7/8', 't( t t) t() 1 e t( t 2 t)', 'ttteeeee 3.5'],
+    ['a missing triplet note is not explained away', '4/4', 't( t t) t( t t) t( t t) t( t', 'ttttttttttt 3.67'],
+    ['a gap as long as whole triplet notes stays, for the teacher to check', '4/4', 't( t t) t( 4 t t t) t( t t)', 'tttttttttt gap 3.33'],
+    ['a real run of triplets is left alone', '4/4', 't( t t) t( t t) h', 'tttttth 4'],
+  ];
+  for (const [name, time, spec, want] of trims) {
+    const got = trimBar(time, spec);
+    check(`triplet trim: ${name}`, got === want, got);
+  }
+
   check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
     sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
 

@@ -8727,6 +8727,35 @@ function sfCollectStreamAnchors(measure, filterStaff, filterVoice) {
   return groups;
 }
 
+// The scanner often keeps marking triplets after the real one ends (four notes marked, not
+// three). Counting in threes from the start of the run, each three may stay a triplet or be
+// plain, and the one or two left over are plain. tms: the run's time modifications.
+function sfTripletTrims(tms) {
+  const n = tms.length;
+  if (n === 3 || n > 12 || !tms.every(t => t && t.actualNotes === 3 && t.normalNotes === 2)) return [];
+  if (n < 3) return [{ groups: [], assign: tms.map(() => null) }];
+  const threes = Math.floor(n / 3);
+  const out = [];
+  for (let keep = 1; keep < 1 << threes; keep++) {
+    const groups = [];
+    for (let t = 0; t < threes; t++) if ((keep >> t) & 1) groups.push([t * 3, t * 3 + 2]);
+    out.push({ groups, assign: tms.map((_, i) => groups.some(g => i >= g[0] && i <= g[1]) ? { actualNotes: 3, normalNotes: 2 } : null) });
+  }
+  return out;
+}
+
+// The gaps the scanner left after notes of one voice.
+function sfVoiceGaps(measure, staff, voice) {
+  const gaps = [];
+  let mine = false;
+  for (const e of measure.entries || []) {
+    if (e.kind === 'backup') mine = false;
+    else if (e.kind === 'forward') { if (mine && e.durationDivs > 0) gaps.push(e); }
+    else if ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace) mine = (e.staff || 1) === staff && (e.voice || '1') === voice;
+  }
+  return gaps;
+}
+
 function sfAutoFixTuplets(model) {
   if (!model || !Array.isArray(model.parts)) return 0;
   model.autoRepairs = model.autoRepairs || [];
@@ -8774,7 +8803,21 @@ function sfAutoFixTuplets(model) {
             (anchors[0].anchor.kind === 'rest' && anchors[0].anchor.type === 'whole'))) continue;
         const sumQ = anchors.reduce((acc, x) => acc + (x.anchor.durationQ || 0), 0);
         if (Math.abs(sumQ - expectedQ) < 0.001) continue;
-        if (gapQ[gk] && Math.abs(sumQ + gapQ[gk] - expectedQ) < 0.001) continue;   // short because of a gap, not a misread tuplet
+        // Short because of a gap, not a misread tuplet, unless the gap is just the time an
+        // extra "triplet" note lost. A gap of whole triplet notes means notes the scanner
+        // missed. Only a sliver, not a whole number of them, shows that plain notes were
+        // marked as triplets. Then only trimming is tried, and the gaps go.
+        const isTriplet = x => { const t = x.anchor.timeModification; return !!t && t.actualNotes === 3 && t.normalNotes === 2; };
+        const firstTriplet = anchors.find(isTriplet);
+        const from = anchors.indexOf(firstTriplet);
+        const span = sfFindMarkedTupletSpan(anchors, from);
+        const longRun = !!span && span[0] === from && span[1] === from + 2 && anchors.slice(from, from + 4).filter(isTriplet).length === 4;
+        const gaps = longRun ? sfVoiceGaps(m, g.staff, g.voice) : [];
+        const sliver = gaps.some(e => {
+          const k = e.durationDivs / firstTriplet.anchor.durationDivs;
+          return Math.abs(k - Math.round(k)) > 0.01;
+        });
+        if (!sliver && gapQ[gk] && Math.abs(sumQ + gapQ[gk] - expectedQ) < 0.001) continue;
 
         // Segments: consecutive anchors sharing one time-modification and
         // one written value (type+dots). Each segment may be relabelled as
@@ -8807,7 +8850,12 @@ function sfAutoFixTuplets(model) {
             opts.push({ assign, groups });
           };
           addOpt(cur, []);
-          if (seg.items.every(x => x.plainQ != null)) {
+          if (sliver) {
+            if (seg.items.every(x => isTriplet(x) && x.plainQ != null)) {
+              for (const o of sfTripletTrims(cur)) if (o.assign[0] || n < 3) addOpt(o.assign, o.groups);
+              if (n === 3 && seg.items[0] !== firstTriplet) addOpt(cur.map(() => null), []);
+            }
+          } else if (seg.items.every(x => x.plainQ != null)) {
             addOpt(seg.items.map(() => null), []);
             if (dupletFits && n % 2 === 0) {
               const groups = [];
@@ -8819,6 +8867,10 @@ function sfAutoFixTuplets(model) {
               for (let i = 0; i < n; i += 3) groups.push([i, i + 2]);
               addOpt(seg.items.map(() => ({ ...TRIPLET })), groups);
             }
+            // Time missing in whole triplet notes may be notes the scanner lost, so that bar
+            // is left short and flagged.
+            const lost = (expectedQ - sumQ) / (seg.items[0].plainQ * 2 / 3);
+            if (Math.abs(lost - Math.round(lost)) > 0.01) for (const o of sfTripletTrims(cur)) addOpt(o.assign, o.groups);
             // Mixed tilings (plain segments only): cover the segment with
             // plain singles, duplet pairs and triplet triples in any
             // combination (a printed bar often mixes plain pairs with one
@@ -8908,7 +8960,14 @@ function sfAutoFixTuplets(model) {
               }
             });
             if (!changedSegs || invalid || Math.abs(total - expectedQ) >= 0.001) return;
-            const rank = [changedSegs, changedNotes, offBeat, -beamHit];
+            // Taking the triplet off one run and leaving or putting one on a later run adds up
+            // too, but the scanner's mistakes come after the real triplet, not before it.
+            const first = segments.findIndex(seg => seg.items.length >= 3 && seg.current.every(t => t && t.actualNotes === 3));
+            if (beatQ !== 1.5 && first >= 0 && !segments[first].options[choice[first]].assign[0] &&
+              segments.some((seg, si) => si !== first && seg.options[choice[si]].assign.some(Boolean))) return;
+            const beamsOffBeat = beatQ === 1.5
+              ? beamGroups.filter(bg => Math.abs(onsets[bg[0]] / beatQ - Math.round(onsets[bg[0]] / beatQ)) > 0.001).length : 0;
+            const rank = [beamsOffBeat, changedSegs, changedNotes, offBeat, -beamHit];
             const better = !best || rank.some((v, i) => v !== best.rank[i] && rank.slice(0, i).every((u, j) => u === best.rank[j]) && v < best.rank[i]);
             if (better) best = { rank, choice: choice.slice(), changedSegs };
             return;
@@ -8963,6 +9022,7 @@ function sfAutoFixTuplets(model) {
           });
           convertedAnchors.add(t.x.anchor);
         }
+        if (sliver) m.entries = m.entries.filter(e => !gaps.includes(e));
         measureFixed += best.changedSegs;
         totalFixed += best.changedSegs;
       }
