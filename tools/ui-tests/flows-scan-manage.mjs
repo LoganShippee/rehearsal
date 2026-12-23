@@ -24,6 +24,8 @@ export async function runFlow22ScanInManage(browser, baseUrl) {
   await off.ctx.close();
 
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
+  // No scan service runs during the tests; without an answer the browser logs an error.
+  await page.route(/:8788\//, r => r.fulfill({ json: { ok: false }, headers: { 'access-control-allow-origin': '*' } }));
   await page.goto(`${baseUrl}/index.html?scanTest=1`, { waitUntil: 'networkidle' });
   await dismissModals(page);
 
