@@ -48,6 +48,7 @@ echo "== scan-line-check-test"; "$J" tests/scan-line-check-test.js || exit 1
 echo "== scan-staves-test"; "$J" tests/scan-staves-test.js || exit 1
 echo "== scan-clef-test"; "$J" tests/scan-clef-test.js || exit 1
 echo "== scan-song-asks-test"; "$J" tests/scan-song-asks-test.js || exit 1
+echo "== scan-repair-asks-test"; "$J" tests/scan-repair-asks-test.js || exit 1
 echo "== omr-service-test"; /usr/bin/python3 tests/omr-service-test.py || exit 1
 SCAN_PY="$HOME/Library/Application Support/Rehearsal Test/Scan Prototype/runtime/bin/python"
 [[ -x "$SCAN_PY" ]] || SCAN_PY=/usr/bin/python3

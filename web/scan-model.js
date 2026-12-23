@@ -1147,8 +1147,32 @@ function sfRepairScan(model, hints, linesSorted) {
   sfStripRedundantTimeAttrs(model);
   sfAutoDropStrayLayerRests(model);
   sfAutoFixOverfullMeasureRests(model);
+  _sfPlaceAutoRepairs(model);
   if (hints && hints.pickupMode === 'pickup') sfApplyPickupFix(model, hints.pickupQ || null);
   else if (hints && hints.pickupMode === 'full') sfSetPickupBar(model, false);
+}
+
+// Notes which bar each automatic fix is in, by position: printed numbers change with a pickup or an added bar.
+function _sfPlaceAutoRepairs(model) {
+  for (const r of model.autoRepairs || []) {
+    if (Number.isInteger(r.measureIndex)) continue;
+    const part = model.parts.find(p => p.name === r.partName) || model.parts[0];
+    const at = (part?.measures || []).findIndex(m => String(m.number) === String(r.measureNumber));
+    if (at >= 0) r.measureIndex = at;
+  }
+}
+
+// Keeps the automatic fixes on their own bars when a bar is added (by 1) or taken out (by -1) at `at`.
+// A taken-out bar's fixes go with it, or to the bar it was merged into.
+function _sfShiftAutoRepairs(model, at, by, mergedInto) {
+  if (!Array.isArray(model.autoRepairs)) return;
+  model.autoRepairs = model.autoRepairs.flatMap(r => {
+    if (!Number.isInteger(r.measureIndex) || r.measureIndex < at) return [r];
+    const gone = by < 0 && r.measureIndex === at;
+    if (gone && mergedInto === undefined) return [];
+    const measureIndex = gone ? mergedInto : r.measureIndex + by;
+    return [{ ...r, measureIndex, measureNumber: model.parts[0].measures[measureIndex]?.number || String(measureIndex + 1) }];
+  });
 }
 
 // ---------- Async .mxl & Auto-Detect Input Loaders
@@ -10337,6 +10361,7 @@ function sfInsertMeasure(model, afterMeasureIndex) {
     _sfRenumberMeasures(part);
   }
 
+  _sfShiftAutoRepairs(model, insertIdx, 1);
   sfReindexModelParts(model);
   return { ok: true, measureIndex: insertIdx };
 }
@@ -10409,6 +10434,7 @@ function sfDeleteMeasure(model, measureIndex) {
     _sfRenumberMeasures(part);
   }
 
+  _sfShiftAutoRepairs(model, measureIndex, -1);
   sfReindexModelParts(model);
   let newLen = 0;
   for (const p of model.parts) {
@@ -10689,6 +10715,7 @@ function sfMergeMeasures(model, firstMeasureIndex) {
     _sfRenumberMeasures(part);
   }
 
+  _sfShiftAutoRepairs(model, firstMeasureIndex + 1, -1, firstMeasureIndex);
   sfReindexModelParts(model);
   return { ok: true, mergedIndex: firstMeasureIndex };
 }

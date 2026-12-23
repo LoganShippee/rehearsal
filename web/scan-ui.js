@@ -3972,7 +3972,7 @@
       const inst = (state.instrument === 'auto' || state.instrument === 'choir')
         ? sfDetectInstrument(state.model.parts?.[0]?.name || '')
         : state.instrument;
-      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [], songAnswers: winState.songAnswers });
+      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [], songAnswers: winState.songAnswers, scanHints: state.lastJobHints || state.scanHints });
       if (!state.saveGate) {
         state.saveGate = new SfSaveGate(state.flagReport);
       } else {
@@ -7974,7 +7974,7 @@
       const autoRepairs = Array.isArray(state.model?.autoRepairs) ? state.model.autoRepairs : [];
       const autoFixesHtml = autoRepairs.map((r) => {
         const loc = [r?.measureNumber ? `m. ${r.measureNumber}` : '', r?.partName || ''].filter(Boolean).join(' · ');
-        const desc = r?.detail || r?.kind || 'Auto repair';
+        const desc = sfRepairDetail(r);
         const label = loc ? `${loc} — ${desc}` : desc;
         return `<div class="sf-drawer-row">
           <span>${hEsc(label)}</span>
@@ -8577,8 +8577,8 @@
         model: state.model, questions: state.lineQuestions,
         onAnswer: answerLineQuestion, onShow: bars => focusMeasure(bars.start)
       });
-      sfRenderEditorAsk(host.querySelector('#sf-line-ask'), {
-        model: state.model, answers: winState.songAnswers,
+      const songAsk = {
+        model: state.model, answers: winState.songAnswers, hints: state.lastJobHints || state.scanHints,
         shown: () => state.activeMeasure, onShow: mi => focusMeasure(mi),
         onAnswer: (kind, answer) => {
           setSongAnswer(kind, answer);
@@ -8587,7 +8587,9 @@
           renderFlagStrip();
           updateMeasureOverlays();
         }
-      });
+      };
+      sfRenderEditorAsk(host.querySelector('#sf-line-ask'), songAsk);
+      sfRepairRenderAsk(host.querySelector('#sf-line-ask'), songAsk);
       sfRenderVerseAsk(host.querySelector('#sf-line-ask'), {
         model: state.model, answers: winState.songAnswers, boxes: state.pdfMeasureBoxes,
         onShow: mi => focusMeasure(mi), onAdd: openInlineLyricEditor,
