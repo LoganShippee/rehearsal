@@ -58,8 +58,8 @@ function sfAnswerLineIssue(hints, issue, role) {
 
 function sfLineIssueText({ asked, found, page }) {
   const extra = found - asked;
-  return `You set ${asked} choir ${asked === 1 ? 'staff' : 'staves'}, but page ${page} has ${found}. ` +
-    (extra === 1 ? 'What is the extra one?' : `What are the ${extra} extra ones?`);
+  return `You set ${asked} ${asked === 1 ? 'staff' : 'staves'}, page ${page} has ${found}. ` +
+    (extra === 1 ? 'The extra is:' : `The ${extra} extra are:`);
 }
 
 // Fills a row with the question. Returns false, leaving the row alone, when there is nothing to ask.

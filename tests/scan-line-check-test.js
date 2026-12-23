@@ -45,7 +45,7 @@ check('the extra staff sings', answer('voice'), [4, 'auto']);
 check('the extra staff is percussion', answer('percussion'), [3, 'percussion']);
 check('percussion as well as an instrument', answer('percussion', { otherLines: 'instrument' }), [3, 'both']);
 check('keeps "both"', answer('instrument', { otherLines: 'both' }), [3, 'both']);
-check('question', sfLineIssueText(issue), 'You set 3 choir staves, but page 1 has 4. What is the extra one?');
+check('question', sfLineIssueText(issue), 'You set 3 staves, page 1 has 4. The extra is:');
 
 print(`scan-line-check-test: ${passed} passed, ${failed} failed`);
 if (failed) throw new Error('scan-line-check-test failed');
