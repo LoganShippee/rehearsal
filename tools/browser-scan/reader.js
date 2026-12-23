@@ -1,6 +1,6 @@
 // Reads a score on this computer. web/scan-local-client.js runs it and answers the scanning screen, as
 // tools/omr-service/server.py does for the Mac app; the events are the ones homr_vision.py sends that server.
-import { createReader } from '@claudiamatosa/homr-web';
+import { createReader, MODELS } from '@claudiamatosa/homr-web';
 import { createLyricWorker, pdfLyricWords, readPageLyrics } from './lyrics.js';
 import { pageFacts, pdfTextFacts } from './page-facts.js';
 
@@ -91,8 +91,28 @@ const staffText = boxes => boxes.map(({ x, y, w, h, grand }) =>
   [grand ? 1 : 0, x + w / 2, y + h / 2, w, h].join(' ')).join('\n');
 
 /** Reads music, on the graphics chip where there is one. */
-function musicReader({ assets, signal, onModels, onLive }) {
+function musicReader({ assets, signal, onModels, onReady, onLive }) {
   let cache;
+  // The first scan downloads about 175 MB, minutes on a slow connection, so its progress is counted in bytes.
+  const all = MODELS.reduce((sum, model) => sum + model.bytes, 0);
+  let have = 0, fromNetwork = false, shownMb = -1;
+  const showLoaded = () => {
+    const mb = Math.floor(have / 1e6);
+    if (mb === shownMb && have < all) return;
+    shownMb = mb;
+    onModels({ have, all, fromNetwork });
+  };
+  async function readChunk(response) {
+    const parts = [];
+    for (const stream = response.body.getReader(); ;) {
+      const { done, value } = await stream.read();
+      if (done) break;
+      parts.push(value);
+      have += value.length;
+      showLoaded();
+    }
+    return new Blob(parts).arrayBuffer();
+  }
   const loadModel = async model => {
     try { cache ||= await caches.open('rehearsal-browser-scan-models-v1'); } catch { /* Optional storage. */ }
     const bytes = new Uint8Array(model.bytes);
@@ -102,7 +122,8 @@ function musicReader({ assets, signal, onModels, onLive }) {
       const cached = await cache?.match(url);
       const response = cached || await fetch(url, { signal });
       if (!response.ok) throw new Error('Could not download the music reader. Check your connection and try again.');
-      const chunk = await (cached ? response : response.clone()).arrayBuffer();
+      if (!cached) fromNetwork = true;
+      const chunk = await readChunk(cached ? response : response.clone());
       if (chunk.byteLength !== Math.min(chunkSize, bytes.length - offset)) {
         await cache?.delete(url);
         throw new Error('A reader file was incomplete. Try the scan again.');
@@ -121,10 +142,14 @@ function musicReader({ assets, signal, onModels, onLive }) {
   return {
     async read(image) {
       try {
-        reader ||= await createReader({
-          assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel, onLive,
-          onProgress({ step, done, total }) { if (step === 'models') onModels(done, total); }
-        });
+        if (!reader) {
+          have = 0;
+          shownMb = -1;
+          reader = await createReader({
+            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel, onLive
+          });
+          onReady();
+        }
         return await reader.read(image, { signal });
       } catch (error) {
         if (signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
@@ -197,9 +222,13 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
   };
   const music = musicReader({
     assets, signal, onLive,
-    onModels: (done, all) => onEvent({
-      progress: { pct: 5 + Math.round(6 * done / all), stage: 'preparing', detail: `Loading the music reader (${done} of ${all})…`, page: 1, totalPages: total }
-    })
+    onReady: () => progress(percent(0.02), 'Finding staves…'),
+    onModels({ have, all, fromNetwork }) {
+      const mb = bytes => Math.round(bytes / 1e6);
+      const detail = have >= all ? 'Starting the music reader…'
+        : fromNetwork ? `Downloading the music reader, first time only (${mb(have)} of ${mb(all)} MB)…` : 'Loading the music reader…';
+      onEvent({ progress: { pct: 5 + Math.round(6 * have / all), stage: 'preparing', detail, page: 1, totalPages: total } });
+    }
   });
   const words = wordReader({ assets, signal });
   const found = [], images = [], wordJobs = [], texts = [];

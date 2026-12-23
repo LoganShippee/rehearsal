@@ -928,8 +928,8 @@
 
       resetLiveScanState();
       state.screen = 'scanning';
-      state.scanStage = 'Uploading…';
-      state.scanDetail = 'Sending your file to the scan server…';
+      state.scanStage = browserScan ? 'Preparing…' : 'Uploading…';
+      state.scanDetail = browserScan ? 'Opening your file…' : 'Sending your file to the scan server…';
       state.scanProgress = 5;
       state.scanElapsedMs = 0;
       state.scanCurrentPage = null;
