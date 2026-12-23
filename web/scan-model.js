@@ -10840,10 +10840,11 @@ function sfLineStartsFromModel(model, measures) {
   return new Set([...votes].filter(([, n]) => n > need).map(([mi]) => mi));
 }
 
-// Hymnals often end a line partway through a bar and finish the bar on the next line. Returns
-// how long each half should be (bar index -> quarter notes), going by how much is on the next
-// line, which the staves must agree on.
-function sfLineEndLengths(model) {
+// Bars printed in two halves, and how long each half should be (bar index -> quarter notes).
+// Hymnals often end a line partway through a bar and finish the bar on the next line: the length
+// comes from how much is on the next line, which the staves must agree on. A song that opens
+// with a pickup often shortens its last bar to match.
+function sfSplitBarLengths(model) {
   const out = new Map();
   const same = (a, b) => Math.abs(a - b) < 0.02;
   // How far each staff's notes reach. A whole-bar rest says nothing about length.
@@ -10855,6 +10856,22 @@ function sfLineEndLengths(model) {
     }
     return Object.values(byStaff);
   });
+  // One long note on each side, both read at half length, adds up by accident.
+  const halfNote = (mi, fullQ) => model.parts.some(p => [1, 2, 3, 4].some(st => {
+    const own = ((p.measures[mi] || {}).entries || []).filter(e =>
+      (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.staff || 1) === st);
+    return own.length === 1 && !own[0].measureRest && same(own[0].durationQ, fullQ / 2);
+  }));
+
+  const final = model.parts[0].measures.length - 1;
+  const endTime = final > 1 && model.parts.every(p => p.measures.length === final + 1) && model.parts[0].measures[final].time;
+  if (endTime) {
+    const fullQ = endTime.beats * 4 / endTime.beatType;
+    const pickup = reaches(0), ends = reaches(final);
+    if (pickup.length && ends.length && pickup[0] > 0.02 && pickup[0] < fullQ - 0.02 && pickup.every(q => same(q, pickup[0])) &&
+      ends.every(q => same(q, fullQ - pickup[0])) && !(halfNote(0, fullQ) && halfNote(final, fullQ))) out.set(final, fullQ - pickup[0]);
+  }
+
   for (const next of sfLineStartsFromModel(model)) {
     const last = next - 1;
     const a = model.parts[0].measures[last], b = model.parts[0].measures[next];
@@ -10868,13 +10885,9 @@ function sfLineEndLengths(model) {
     // A full bar, then a repeat or double bar, then a short bar: that one is a new pickup.
     if (!ends.some(q => same(q, leftQ)) && model.parts.some(p => ((p.measures[last] || {}).entries || []).some(e =>
       e.tag === 'barline' && /<repeat\b|heavy|light-light/.test(e.rawXml || '') && !/location="left"/.test(e.rawXml)))) continue;
-    // One long note on each side, both read at half length, adds up by accident.
-    const single = mi => model.parts.some(p => [1, 2, 3, 4].some(st => {
-      const own = ((p.measures[mi] || {}).entries || []).filter(e =>
-        (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.staff || 1) === st);
-      return own.length === 1 && !own[0].measureRest && same(own[0].durationQ, fullQ / 2);
-    }));
-    if (same(leftQ, starts[0]) && single(last) && single(next)) continue;
+    // A short final bar alone on its line belongs to the pickup, not to the full bar before it.
+    if (out.has(next) && !ends.some(q => same(q, leftQ))) continue;
+    if (same(leftQ, starts[0]) && halfNote(last, fullQ) && halfNote(next, fullQ)) continue;
     out.set(last, leftQ);
     // With no staff to confirm the split, the next bar may be the one that's wrong.
     if (ends.some(q => same(q, leftQ))) out.set(next, starts[0]);
@@ -10884,7 +10897,7 @@ function sfLineEndLengths(model) {
 
 function sfDetectSplitMeasures(model) {
   if (!model || !Array.isArray(model.parts) || !model.parts.length) return [];
-  const lineEnds = sfLineEndLengths(model);
+  const splitBars = sfSplitBarLengths(model);
   let maxMeasures = 0;
   for (const p of model.parts) {
     if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
@@ -10921,7 +10934,7 @@ function sfDetectSplitMeasures(model) {
     const refA = model.parts[0].measures && model.parts[0].measures[mi];
     const refB = model.parts[0].measures && model.parts[0].measures[mi + 1];
     if (!refA || !refB || !refA.time || !refB.time || refA.implicit) { mi++; continue; }
-    if (lineEnds.has(mi) && lineEnds.has(mi + 1)) { mi += 2; continue; }
+    if (splitBars.has(mi) && splitBars.has(mi + 1)) { mi += 2; continue; }
     const beats = refA.time.beats;
     const beatType = refA.time.beatType;
     if (!beats || !beatType || refB.time.beats !== beats || refB.time.beatType !== beatType) {

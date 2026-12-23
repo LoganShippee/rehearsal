@@ -3141,6 +3141,27 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     check(`line end mid-bar: ${name}`, got === want, got);
   }
 
+  // A song that opens with a pickup often shortens its last bar to match.
+  const lastBar = (first, last, mark = '') => {
+    const notes = qs => qs.map(q => `<note><pitch><step>C</step><octave>5</octave></pitch><duration>${q}</duration><voice>1</voice></note>`).join('');
+    const part = (id, i) => `<part id="${id}"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${notes(first[i])}</measure>
+      <measure number="2">${notes([2, 2])}</measure><measure number="3">${notes([1, 3])}</measure><measure number="4">${mark}${notes(last[i])}</measure></part>`;
+    const model = sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part><score-part id="P2"><part-name>Voice</part-name></score-part></part-list>${part('P1', 0)}${part('P2', 1)}</score-partwise>`);
+    return sfAnalyzeFlags(model).measures.filter(m => m.findings.some(f => f.rule === 'duration_mismatch' && !f.advisory)).map(m => m.measureNumber).join();
+  };
+  const lastBars = [
+    ['a last bar that completes the pickup is fine', [[1], [1]], [[3], [1, 2]], '', ''],
+    ['also alone on the last line, and the full bar before it stays fine', [[1], [1]], [[3], [1, 2]], '<print new-system="yes"/>', ''],
+    ['one that does not match the pickup is flagged', [[1], [1]], [[2], [2]], '', '4'],
+    ['one that is short in one staff only is flagged', [[1], [1]], [[3], [2]], '', '4'],
+    ['a short last bar without a pickup is flagged', [[4], [2, 2]], [[3], [3]], '', '4'],
+    ['long notes read at half length stay flagged', [[2], [2]], [[2], [2]], '', '4'],
+  ];
+  for (const [name, first, last, mark, want] of lastBars) {
+    const got = lastBar(first, last, mark);
+    check(`last bar after a pickup: ${name}`, got === want, got);
+  }
+
   check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
     sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
 
