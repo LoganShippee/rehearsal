@@ -90,8 +90,13 @@ async function wordImage({ image, width, height, resized }) {
 const staffText = boxes => boxes.map(({ x, y, w, h, grand }) =>
   [grand ? 1 : 0, x + w / 2, y + h / 2, w, h].join(' ')).join('\n');
 
-/** Reads music, on the graphics chip where there is one. */
-function musicReader({ assets, signal, onModels, onReady, onLive }) {
+/**
+ * Reads music, on the graphics chip where there is one. It can start before a scan does; the scan then puts its own
+ * callbacks in `listeners` to follow along.
+ */
+function musicReader(assets) {
+  const stopped = new AbortController();
+  const listeners = {};
   let cache;
   // The first scan downloads about 175 MB, minutes on a slow connection, so its progress is counted in bytes.
   const all = MODELS.reduce((sum, model) => sum + model.bytes, 0);
@@ -100,7 +105,7 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
     const mb = Math.floor(have / 1e6);
     if (mb === shownMb && have < all) return;
     shownMb = mb;
-    onModels({ have, all, fromNetwork });
+    listeners.onModels?.({ have, all, fromNetwork });
   };
   async function readChunk(response) {
     const parts = [];
@@ -117,10 +122,10 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
     try { cache ||= await caches.open('rehearsal-browser-scan-models-v1'); } catch { /* Optional storage. */ }
     const bytes = new Uint8Array(model.bytes);
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      signal.throwIfAborted();
+      stopped.signal.throwIfAborted();
       const url = new URL(`models/${model.sha256}.${offset / chunkSize}`, assets);
       const cached = await cache?.match(url);
-      const response = cached || await fetch(url, { signal });
+      const response = cached || await fetch(url, { signal: stopped.signal });
       if (!response.ok) throw new Error('Could not download the music reader. Check your connection and try again.');
       if (!cached) fromNetwork = true;
       const chunk = await readChunk(cached ? response : response.clone());
@@ -138,29 +143,76 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
   // The graphics chip reads a page several times faster, but some computers have one that fails partway.
   // Then start again without it, once, rather than lose the scan.
   let usesGraphics = Boolean(navigator.gpu);
-  let reader;
+  let reader, starting;
+  const start = () => starting ||= (async () => {
+    have = 0;
+    shownMb = -1;
+    const made = await createReader({
+      assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel,
+      onLive: event => listeners.onLive?.(event)
+    });
+    if (stopped.signal.aborted) {
+      made.close();
+      stopped.signal.throwIfAborted();
+    }
+    return reader = made;
+  })().catch(error => {
+    starting = null;   // the next try starts afresh
+    throw error;
+  });
   return {
-    async read(image) {
+    listeners,
+    start,
+    async read(image, signal) {
       try {
         if (!reader) {
-          have = 0;
-          shownMb = -1;
-          reader = await createReader({
-            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel, onLive
-          });
-          onReady();
+          if (starting) listeners.onModels?.({ have, all, fromNetwork });
+          await start();
+          listeners.onReady?.();
         }
         return await reader.read(image, { signal });
       } catch (error) {
-        if (signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
+        if (signal.aborted || stopped.signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
         usesGraphics = false;
         reader?.close();
-        reader = null;
-        return this.read(image);
+        reader = starting = null;
+        return this.read(image, signal);
       }
     },
-    close() { reader?.close(); }
+    close() {
+      stopped.abort();
+      reader?.close();
+    }
   };
+}
+
+// One music reader, shared by scans in a row. It takes about 1.5 GB, so it goes away when nobody uses it for a while,
+// and right after each scan unless the browser says the computer has plenty of memory (iPads and Safari don't say).
+const idleTime = 3 * 60 * 1000;
+const roomy = (navigator.deviceMemory || 0) >= 8;
+let music, busy = false, idle;
+
+function dropMusic() {
+  clearTimeout(idle);
+  music?.close();
+  music = null;
+}
+function restMusic() {
+  clearTimeout(idle);
+  idle = setTimeout(dropMusic, idleTime);
+}
+
+/** Start loading the music reader while the teacher is still choosing pages. */
+export function warmReader({ assets }) {
+  if (busy) return;
+  music ||= musicReader(assets);
+  music.start().catch(() => {});   // the scan tries again and says what went wrong
+  restMusic();
+}
+
+/** Let go of a reader that was started early but isn't needed. A running scan keeps its own. */
+export function coolReader() {
+  if (!busy) dropMusic();
 }
 
 /** Reads words while the next page's notes are read. A page whose words can't be read keeps its notes. */
@@ -220,8 +272,20 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
     progress(percent((kind === 'staff' ? n - 0.5 : n) / live.staffTotal),
       total > 1 ? `Reading page ${of} (staff ${n} of ${live.staffTotal})…` : `Reading staff ${n} of ${live.staffTotal}…`, live);
   };
-  const music = musicReader({
-    assets, signal, onLive,
+  clearTimeout(idle);
+  busy = true;
+  music ||= musicReader(assets);
+  const stop = () => dropMusic();   // stops a download too
+  signal.addEventListener('abort', stop, { once: true });
+  const doneReading = keepIt => {
+    if (!busy) return;
+    busy = false;
+    signal.removeEventListener('abort', stop);
+    if (music) music.listeners.onLive = music.listeners.onReady = music.listeners.onModels = null;
+    if (keepIt) restMusic(); else dropMusic();
+  };
+  Object.assign(music.listeners, {
+    onLive,
     onReady: () => progress(percent(0.02), 'Finding staves…'),
     onModels({ have, all, fromNetwork }) {
       const mb = bytes => Math.round(bytes / 1e6);
@@ -247,7 +311,7 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
       images.push(input.image);
       let result;
       try {
-        result = await music.read(input.image);
+        result = await music.read(input.image, signal);
       } catch (error) {
         if (error.kind !== 'no-music') throw error;
       }
@@ -271,7 +335,7 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
       }
       progress(percent(0.98), total > 1 ? `Finished page ${current} of ${total}` : 'Finished reading page');
     }
-    music.close();   // Its models take a lot of memory; the words don't need them.
+    doneReading(roomy);   // the words don't need its memory
     let ready = 0;
     for (const job of wordJobs) job.then(() => { ready++; });
     for (const [done, job] of wordJobs.entries()) {
@@ -285,7 +349,7 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
     signal.throwIfAborted();
     return { pages: found, images, pdfText: pdfTextFacts(texts.join('\n')) };
   } finally {
-    music.close();
+    doneReading(false);   // only when the scan failed or was stopped
     words.stop();
   }
 }

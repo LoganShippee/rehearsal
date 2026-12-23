@@ -742,6 +742,7 @@
 
     async function openPreflight(file) {
       disposePreflight();
+      client?.warm?.();
       await loadOriginalFilePreview(file);
       if (state.destroyed) return;
       const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
@@ -776,6 +777,7 @@
         iconHtml,
         hEsc,
         onCancel: () => {
+          client?.cool?.();
           disposePreflight();
           cleanupMedia();
           state.file = null;

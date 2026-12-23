@@ -172,6 +172,10 @@
     isMemberSignInRequired: () => false,
     checkHealth: async () => ({ ok: true, engine: 'homr', engineAvailable: true, ocrAvailable: true, authMode: 'optional' }),
 
+    // The reader starts while the teacher picks pages, so the scan itself starts sooner.
+    warm: () => { loadReader().then(reader => reader.warmReader({ assets: assets() })).catch(() => { }); },
+    cool: () => { runtime?.then(reader => reader.coolReader()).catch(() => { }); },
+
     async createJob(file, opts = {}) {
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
       if (!isPdf && !/\.(png|jpe?g|webp)$/i.test(file.name || '') && !/^image\/(png|jpeg|webp)$/.test(file.type)) {
