@@ -123,12 +123,9 @@ async function walk(page, mode) {
   for (const low of lows) {
     await page.mouse.click(low.x, low.y);
     await settle(page);
-    const move = page.locator('[data-voice-move="note"]');
-    const menu = page.locator('.sf-edit-menu summary', { hasText: 'Note tools' });
-    await menu.click();
-    await move.click();
+    await page.locator('#sf-tab-voices').click();
+    await page.locator('[data-voice-move="note"]').click();
     await settle(page);
-    await menu.click();   // it covers the next note
     await page.keyboard.press('5');
     await settle(page);
   }

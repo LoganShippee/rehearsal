@@ -40,6 +40,17 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
 
   const ask = page.locator('#sf-line-ask');
   assert.match(await ask.innerText(), /page 1 has 6/, 'the editor should say how many staves the page has');
+  // The whole question must be readable in a narrow window too, with the two pages still level.
+  for (const width of [820, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.waitForTimeout(700);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/ask-${width}.png` });
+    const fit = await page.evaluate(() => {
+      const t = document.querySelector('.sf-line-ask-text'), heads = [...document.querySelectorAll('.sf-pane-head')];
+      return { cut: t.scrollWidth - t.clientWidth, heights: new Set(heads.map(h => h.offsetHeight)).size };
+    });
+    assert.deepEqual(fit, { cut: 0, heights: 1 }, `the question should fit at ${width}`);
+  }
   await page.locator('[data-sf-extra="percussion"]').click();
   await page.waitForTimeout(1500);
   assert.equal((await page.evaluate(() => window.asked))[0]?.otherLines, 'percussion', 'the answer should reach the scanner');
@@ -65,22 +76,58 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   await press('Meta+z');
   assert.equal(await notes(), before, 'undo should bring the note back');
 
-  // Whole staves: add one below the first, name it, then take it away again.
-  const names = () => page.evaluate(() => [...document.querySelectorAll('[data-sf-staff-name]')].map(i => i.value));
-  const openStaves = async () => { await page.locator('#sf-staves-btn').click(); return names(); };
-  assert.equal((await openStaves()).length, 2, 'the panel should list both staves');
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/staves-panel.png` });
-  await page.locator('[data-sf-staff-clef]').selectOption('bass');
-  await page.locator('[data-sf-staff-act="add-below"]').click();
+  // The same two deletes with the Delete button: it must not move away from the second click.
+  await page.mouse.click(spot.x, spot.y);
+  await page.waitForTimeout(300);
+  const del = await page.locator('[data-sf-ed="del"]').boundingBox();
+  for (let i = 0; i < 2; i++) { await page.mouse.click(del.x + del.width / 2, del.y + del.height / 2); await page.waitForTimeout(700); }
+  assert.equal(await notes(), before - 1);
+  assert.equal(await page.locator('.sf-gap-marker').count(), 0, 'clicking Delete twice should close the gap too');
+  await press('Meta+z');
+  await press('Meta+z');
+
+  // Every tab opens its own tools, by mouse and by arrow key, without moving the music or shutting the flag panel.
+  const top = () => page.evaluate(() => Math.round(document.querySelector('#sf-score-scroll').getBoundingClientRect().top));
+  const openTabs = () => page.evaluate(() => [...document.querySelectorAll('.sf-tab.on')].map(t => t.textContent).join());
+  await page.locator('#sf-flag-pill').click();
+  const tops = [];
+  for (const id of ['bars', 'staves', 'time', 'words', 'voices', 'notes']) {
+    await page.locator(`#sf-tab-${id}`).click();
+    tops.push(await top());
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/tab-${id}.png` });
+  }
+  assert.equal(new Set(tops).size, 1, `the music should stay put between tabs: ${tops}`);
+  assert.ok(await page.locator('#sf-flag-panel').isVisible(), 'the flag panel should stay open while tabs change');
+  await page.locator('#sf-flag-pill').click();
+  await page.locator('#sf-tab-notes').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await openTabs(), 'Bars');
+  await page.keyboard.press('End');
+  assert.equal(await openTabs(), 'Voices');
+  await page.locator('#sf-tab-bars').click();
+  await page.locator('[data-sf-pop="bar"]').click();
+  assert.equal(await page.locator('.sf-bar-pop').count(), 1);
+  await page.locator('#sf-tab-time').click();
+  assert.equal(await page.locator('.sf-bar-pop').count(), 0, 'changing tabs should shut an open panel');
+
+  // Whole staves, from the tab and its All staves panel: add one below the first, name it, take it away again.
+  await page.locator('#sf-tab-staves').click();
+  const panel = page.locator('.sf-staves-pop');
+  const names = () => page.evaluate(() => [...document.querySelectorAll('.sf-staves-pop [data-sf-staff-name]')].map(i => i.value));
+  const openStaves = async () => { if (!await panel.count()) await page.locator('[data-sf-pop="staves"]').click(); return names(); };
+  const tools = page.locator('#sf-tab-tools');
+  await tools.locator('[data-sf-staff-clef]').selectOption('bass');
+  await tools.locator('[data-sf-staff-act="add-below"]').click();
   await page.waitForTimeout(900);
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/staves-added.png` });
   assert.equal((await openStaves()).length, 3, 'a staff should be added');
-  await page.locator('[data-sf-staff-name="1"]').fill('Tenor <1>');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/staves-panel.png` });
+  await page.keyboard.press('Escape');
+  await tools.locator('[data-sf-staff-name="1"]').fill('Tenor <1>');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
-  await page.keyboard.press('Escape');
-  assert.equal((await openStaves())[1], 'Tenor <1>', 'the new name should stick');
-  await page.locator('[data-sf-staff-act="delete"][data-i="1"]').click();
+  assert.equal(await tools.locator('[data-sf-staff-name="1"]').inputValue(), 'Tenor <1>', 'the new name should stick');
+  assert.equal((await openStaves())[1], 'Tenor <1>');
+  await panel.locator('[data-sf-staff-act="delete"][data-i="1"]').click();
   await page.waitForTimeout(700);
   assert.equal((await openStaves()).length, 2, 'the staff should be gone');
   assert.equal(await notes(), before, 'the other staves keep their notes');

@@ -3684,7 +3684,7 @@ class OMRServiceTestSuite(unittest.TestCase):
                 [swiftc, "-O", "-module-cache-path", swift_cache, prep_src, "-o", prep_bin],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=180.0,   # an empty module cache alone takes about 60 s to fill
+                timeout=240.0,  # an empty module cache alone takes over a minute
                 check=False,
             )
             self.assertEqual(

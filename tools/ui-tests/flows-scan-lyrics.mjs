@@ -126,7 +126,7 @@ async function assertVersesCanBeFixed(page, scan) {
     .filter(el => /^(one|two)(1|4)$/.test(el.textContent.trim())).map(el => el.textContent.trim() + el.dataset.sfLyricVerse).filter((t, i, all) => all.indexOf(t) === i).sort().join(' '));
   assert.equal(await verses(), 'one11 one41 two12 two42');
   await page.locator('#sf-osmd [data-sf-lyric][data-sf-lyric-verse="1"]').first().click();
-  await page.locator('summary', { hasText: 'Lyrics & text' }).click();
+  await page.locator('#sf-tab-words').click();
   if (process.env.VERSE_SHOT) await page.screenshot({ path: process.env.VERSE_SHOT.replace('.png', '-move.png') });
   await page.getByRole('button', { name: 'Swap with verse 2' }).click();
   await page.waitForTimeout(900);

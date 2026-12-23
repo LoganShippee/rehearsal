@@ -158,7 +158,7 @@ function sfVerseMoveBars(model, { partIndex, staff, measureIndex, picked, boxes 
   return { partIndex, staff, start, end: next - 1 };
 }
 
-// The "Lyrics & text" menu's section, or nothing when these bars have no words. It starts from
+// The Words tab's section, or nothing when these bars have no words. It starts from
 // the verse being edited if it has words here, or else the first one that does.
 function sfVerseMoveHtml(model, at, verse) {
   const bars = sfVerseMoveBars(model, at), notes = sfSungNotes(model, bars);
