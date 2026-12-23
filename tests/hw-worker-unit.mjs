@@ -2734,6 +2734,29 @@ async function main() {
     assertEq([hw.published, 'inClass' in hw.config], [true, false], 'Ordinary homework is unchanged');
     const same = (await edit(hw.id, { config: { inClass: { points: 5 } }, published: true })).assignment;
     assertEq([same.published, 'inClass' in same.config], [true, false], 'Homework never turns into an in-class grade');
+
+    // Each student gets their own results in a separate list, never the teacher's note or who else it was for.
+    const { studentInClass } = await import('../tools/hw-worker/src/in-class.js');
+    const ic = (id, config) => ({ id, title: id, due_at: 9000, config_json: JSON.stringify(config) });
+    const rows = [ic('test', { inClass: { points: 20 }, targetStudents: ['s1', 's9'] }), ic('blank', { inClass: { points: 5 } }), ic('draft', { note: '"inClass":{' })];
+    const marksOf = { s1: [{ item_id: 'test', mark: 'score', score_pct: 90, note: 'private' }, { item_id: 'draft', mark: 'excused' }], s2: [{ item_id: 'test', mark: 'absent', score_pct: null }], s3: [] };
+    let broken = false;
+    const kidEnv = { __now: () => 5000, DB: { prepare(sql) {
+      let p = [];
+      const st = { bind(...a) { p = a; return st; }, async all() {
+        if (sql.includes('FROM grade_marks')) return { results: marksOf[p[0]] };
+        if (sql.includes('published = 0')) { if (broken) throw new Error('down'); return { results: rows }; }
+        return { results: [] };
+      } };
+      return st;
+    } } };
+    const home = async id => JSON.parse(await (await am.handleStudentListAssignments(new Request('https://hw.example.com/x'), kidEnv, { student: { student_id: id, class_id: 'c1' } })).text());
+    const mine = await home('s1');
+    assertEq([mine.assignments, mine.inClassGrades], [[], [{ id: 'test', title: 'test', date: 9000, points: 20, mark: 'score', markScorePct: 90 }]], 'A student gets their own in-class score, apart from homework; blanks and drafts stay out');
+    assertEq((await home('s2')).inClassGrades.map(g => [g.mark, g.markScorePct]), [['absent', null]], 'Another student gets only theirs');
+    assertEq([(await home('s3')).inClassGrades, await studentInClass(kidEnv, 'c1', new Map())], [[], []], 'Nothing graded, nothing listed');
+    broken = true;
+    assertEq([(await home('s1')).ok, (await home('s1')).inClassGrades], [true, []], 'Trouble reading them never blocks the homework list');
   }
 
   // ---------- Unsubmit & Reassign (worksheets + regular assignments)

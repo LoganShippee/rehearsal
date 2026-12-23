@@ -176,3 +176,5 @@ Deploy order matters: student sign-in reads `c.game_hours`, so a worker deployed
 ## 13. In-class grades (no migration)
 
 An in-class grade is an `audio` assignment with `config.inClass = { points }` that the worker never publishes (`src/in-class.js`), so every student query already leaves it out, on older workers too. Scores are ordinary `grade_marks` percents, saved with `entries` on `PUT /api/classes/:id/marks`. Deploy order: the worker first, then the web UI, which checks `capabilities.inClass`. An app from before this shows the column as a draft recording with its scores.
+
+`GET /api/student/assignments` also returns `inClassGrades`: the signed-in student's own result on each one they have a mark on (name, date, points, percent, Excused or Absent), never the teacher's note. An older student page ignores it; on an older worker the page just shows none.
