@@ -772,7 +772,6 @@ function renderWinMenu() {
     <div class="wm-grid wm-music">
       ${tile('wm-sight', 'ico:sight', 'Sight reading')}
       ${tile('wm-score', 'ico:score', 'Score practice', 'title="MusicXML / MuseScore"')}
-      ${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? tile('wm-scan', 'ico:scan', 'Scan & fix', 'title="Scan a PDF or photo into MusicXML and fix mistakes"') : ''}
       ${tile('wm-piano', 'ico:piano', 'Piano')}
       ${tile('wm-solboard', 'ico:ladder', 'Solfege board')}
       ${tile('wm-bandscales', 'ico:bandscales', 'Scales')}

@@ -987,7 +987,7 @@ function onClassSwitched() {
 function go(view) {
   if (VIEW === 'present' && view !== 'present') { saveInk(); undockStageApp(false); stopAllPresentAudio({ keepReview: true }); }
   VIEW = view; P.dockNear = Date.now(); P.winMenu = false; P.gamesMenu = false; $('#games-menu')?.remove(); P.webModeMenu = null; $('#web-mode-menu')?.remove(); P.clipOpen = false; $('#clip-panel')?.remove(); P.iconsOpen = false; $('#icons-panel')?.remove(); P.sideCfgOpen = false; $('#side-cfg-panel')?.remove();
-  if (view === 'present') { P.layoutKey = P.sideKey = P.stageKey = ''; } else { document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff'); }
+  if (view === 'present') { window.RESOURCES?.pauseScan(); P.layoutKey = P.sideKey = P.stageKey = ''; } else { document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff'); }
   render();
 }
 
@@ -1447,30 +1447,14 @@ const topZ = list => list.reduce((m, w) => Math.max(m, w.z || 0), 0);
 function winRes(w) { if (w.kind !== 'res') return null; for (const c of S.classes) { const r = c.resources.find(x => x.id === w.resId); if (r) return r; } return null; }
 function winURL(w) { if (w.kind === 'web') return w.url || ''; const r = winRes(w); return r?.url || ''; }
 function findRes(id) { if (P.tourSampleCls) { const r = (P.tourSampleCls.resources || []).find(x => x.id === id); if (r) return r; } for (const c of S.classes) { const r = c.resources.find(x => x.id === id); if (r) return r; } return null; }
-// Scan & fix loads the first time a Scan window is on screen (see loadOnce), and never while it's
-// turned off (SHOW_SCAN_FIX), so its files aren't downloaded at all until it's re-enabled.
+// Scan & fix is preparation, so it opens only in Manage → Resources (resources.js), which loads these the first time.
 // PDF.js comes first: Scan & fix previews PDFs and expects it to be there already.
 const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-local-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
-function mountScanHosts(root) {
-  if (!SHOW_SCAN_FIX) return;
-  const hosts = [...root.querySelectorAll('[data-scan-win]')];
-  if (!hosts.length) return;
-  const mount = () => {
-    for (const h of hosts) {
-      if (!h.isConnected) continue;   // the window closed while Scan & fix was loading
-      const w = findWin(h.dataset.scanWin);
-      if (w) mountScanFix(h, (w.scan ||= {}), () => save());   // mountScanFix skips hosts it already set up
-    }
-  };
-  if (typeof mountScanFix === 'function') return mount();
-  loadInOrder(SCAN_FIX_FILES).then(mount).catch(() => toast('Couldn’t load Scan & fix. Check your connection and try again.'));
-}
 function mountSightHosts(root = document) {
   if (typeof mountScore === 'function') {
     for (const h of root.querySelectorAll('[data-score-win]')) { const w = findWin(h.dataset.scoreWin); if (w?.score) mountScore(h, w.score, () => save(), 'w' + w.id); }
     for (const h of root.querySelectorAll('[data-score-res]')) { const r = findRes(h.dataset.scoreRes); if (r?.score) mountScore(h, r.score, () => save(), 'r' + r.id + (h.closest('#stage-content') ? 's' : 'w')); }
   }
-  mountScanHosts(root);
   if (typeof mountSight !== 'function') return;
   for (const h of root.querySelectorAll('[data-sr-win]')) { const w = findWin(h.dataset.srWin); if (w) { w.sr ||= srDefaults(); mountSight(h, w.sr, () => save()); } }
   for (const h of root.querySelectorAll('[data-sr-res]')) { const r = findRes(h.dataset.srRes); if (r?.sight) mountSight(h, r.sight, () => save()); }
@@ -1500,7 +1484,6 @@ function winTitle(w) {
   if (w.kind === 'rocket') return 'Solfege Rocket';
   if (w.kind === 'theory') return 'Theory practice';
   if (w.kind === 'score') return (w.score?.name || S.files[w.score?.fileId]?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
-  if (w.kind === 'scan') return 'Scan & fix';
   if (w.kind === 'tuner') return 'Tuner & drone';
   if (w.kind === 'metro') return 'Metronome';
   if (w.kind === 'cal') return 'Calendar';
@@ -1529,7 +1512,6 @@ function winIcon0(w) {
   if (w.kind === 'rocket') return 'ico:rocket';
   if (w.kind === 'theory') return 'ico:book';
   if (w.kind === 'score') return 'ico:score';
-  if (w.kind === 'scan') return 'ico:scan';
   if (w.kind === 'tuner') return 'ico:tuner';
   if (w.kind === 'metro') return 'ico:metro';
   if (WIDGETS[w.kind]) return WIDGETS[w.kind].icon;
@@ -1551,7 +1533,6 @@ function setSpaceTargetForWin(w) {
   else if (k === 'score') window.__spaceTarget = 'sp';
   else if (k === 'rec') window.__spaceTarget = 'rec';
   else if (k === 'metro') window.__spaceTarget = 'met';
-  else if (k === 'scan') window.__spaceTarget = 'sf';
   else if (k === 'rush' || k === 'dash') window.__spaceTarget = 'rush';
   else if (k === 'aud') {
     window.__spaceTarget = 'aud';
@@ -1626,7 +1607,6 @@ function winBodyHTML(w) {
   if (w.kind === 'rocket') return `<iframe class="rocket-frame" src="gate-singer.html" style="width:100%;height:100%;border:0;display:block;background:#0b1020" allow="microphone; autoplay"></iframe>`;
   if (w.kind === 'theory') return `<iframe src="worksheet.html" style="width:100%;height:100%;border:0;display:block;background:#f7f8fb"></iframe>`;
   if (w.kind === 'score') return `<div class="score-host" data-score-win="${w.id}"></div>`;
-  if (w.kind === 'scan') return `<div class="sf-host" data-scan-win="${w.id}"></div>`;
   if (w.kind === 'res' && winRes(w)?.score) return `<div class="score-host" data-score-res="${w.resId}"></div>`;
   if (w.kind === 'tuner' || w.kind === 'metro') return `<div class="mu-host" data-mu-win="${w.id}"></div>`;
   if (WIDGETS[w.kind]) return widgetHost(w.kind, '', `data-wg-win="${w.id}"`);
@@ -1718,7 +1698,7 @@ function renderWins(ctx, force = false, reloadId = '') {
   const host = $('#p-wins'); if (!host) return;
   const key = winKeyOf(ctx), baseList = winList(key);
   const rawList = P.tourWin ? [...baseList, TOUR_SAMPLE_WIN] : baseList;
-  const list = SHOW_SCAN_FIX ? rawList : rawList.filter(w => w.kind !== 'scan');
+  const list = rawList.filter(w => w.kind !== 'scan');   // saved before Scan & fix moved to Manage
   // re-render only when the set of windows or their content changes (keeps iframes alive)
   const sig = key + '|' + !!P.tourWin + '|' + JSON.stringify(S.bookmarks || []).length + '|' + JSON.stringify(list.map(w => [w.id, w.kind, winIsNative(w), winIsNative(w) ? '' : winURL(w), w.fileId, w.resId, (winRes(w) || w).mode, winTitle(w)]));
   if (!force && sig === WIN.sig && key === WIN.key) return;
@@ -2734,7 +2714,7 @@ function tickNoise() {
 
 // ============================================================ actions
 const A = {
-  tab: el => { TAB = el.dataset.tab; renderEditor(); },
+  tab: el => { TAB = el.dataset.tab; window.RESOURCES?.pauseScan(); renderEditor(); },
   present: () => go('present'),
   edit: () => { exitFullscreen(); go('edit'); },
   fullscreen: () => {
@@ -2966,13 +2946,6 @@ const A = {
     const pick = lib.find(x => x.id === S.settings.lastScore) || lib[0];
     if (pick) { const saved = S.scoreSettings?.[pick.id]; addWindow({ kind: 'score', score: saved ? JSON.parse(JSON.stringify(saved)) : { fileId: pick.id, name: S.files[pick.id]?.name } }); return; }
     addWindow({ kind: 'score', score: { name: 'Score Practice' } }, { w: 0.68, h: 0.8 }); },
-  'wm-scan': () => {
-    if (!SHOW_SCAN_FIX) return;
-    P.winMenu = false; renderWinMenu(); renderDock();
-    const ex = winList().find(w => w.kind === 'scan');
-    if (ex) { bringToFront(ex); return; }
-    addWindow({ kind: 'scan', scan: {} }, { w: 0.82, h: 0.86 });
-  },
   'wm-apps': () => { P.appPick = 'loading'; renderWinMenu(); native('listAppWindows'); },
   'wm-app': el => {
     const a = P.appPick?.windows?.[+el.dataset.i]; if (!a) return;
@@ -3066,18 +3039,8 @@ const A = {
       if (REC.state === 'rec' || REC.state === 'countin') { recStop(); return toast('Recording stopped. Save or delete it, then close the window.'); }
       if (REC.state === 'review') return toast('Save or delete the recording first.');
     }
-    const finishClose = () => {
-      if (closing) stopAllPresentAudio({ closing });
-      const k = curWinKey(); S.windows[k] = winList(k).filter(w => w.id !== el.dataset.id); save(); renderWins(context(now()), true);
-    };
-    if (closing?.kind === 'scan') {
-      const sfHost = document.querySelector(`.win[data-win="${closing.id}"] [data-scan-win]`);
-      if (typeof sfHost?.__sfRequestClose === 'function') {
-        sfHost.__sfRequestClose(finishClose);
-        return;
-      }
-    }
-    finishClose();
+    if (closing) stopAllPresentAudio({ closing });
+    const k = curWinKey(); S.windows[k] = winList(k).filter(w => w.id !== el.dataset.id); save(); renderWins(context(now()), true);
   },
   'win-zoom-reset': el => { const w = findWin(el.dataset.id); if (w) { w.zoom = 1; applyZoom(w); save(); } },
   'bm-open': el => {
@@ -3635,7 +3598,7 @@ const TOUR_STEPS = [
   { sel: '.sr-top', fallback: '#p-stage', setup: () => tourSelectStage('sight'), delay: 120, title: '4. Sight Reading & Live Grading', body: 'Generate rhythm or solfège examples at any level, play them with a count-in, print a worksheet, or click Grade to score singing (microphone) or tapping (Space / touch) note by note.' },
   { sel: '.sp-top', fallback: '#p-stage', setup: () => tourSelectStage('score'), delay: 120, title: '5. Score Practice', get body() { return IS_NATIVE ? 'Open MusicXML or MuseScore files to play parts on piano, loop measures, focus or solo voices, give starting pitches, and grade any part.' : 'Open MusicXML (.mxl) files to play parts on piano, loop measures, focus or solo voices, give starting pitches, and grade any part.'; } },
   { sel: '[data-dock-id="tuner"]', fallback: '#p-dock', setup: () => tourSelectStage('warmup'), delay: 60, title: '6. Built-in Classroom & Music Tools', body: 'Launch a Timer, Annotate (draw right over slides or music), Whiteboard, Tuner & Drone, Metronome, Voice Recorder, or Piano right from the top bar.' },
-  { sel: '[data-dock-id="window"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '7. Open Windows (＋ Open)', get body() { return `Click ＋ Open to launch floating windows for Files, ${SHOW_SCAN_FIX ? 'Scan & fix, ' : ''}YouTube, Calendar, Progress tracker, Solfège board, extra Text boxes${IS_NATIVE ? ', web pages, or live windows from another app.' : ', Rhythm Rush, and Solfege Rocket.'}`; } },
+  { sel: '[data-dock-id="window"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '7. Open Windows (＋ Open)', get body() { return `Click ＋ Open to launch floating windows for Files, YouTube, Calendar, Progress tracker, Solfège board, extra Text boxes${IS_NATIVE ? ', web pages, or live windows from another app.' : ', Rhythm Rush, and Solfege Rocket.'}`; } },
   { sel: '.win[data-win="__tour_win"]', fallback: '.win[data-win="__tour_win"] .win-bar', sampleWin: true, setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '8. Pin & Arrange Windows', body: 'Every floating window can be dragged and resized. Use Pin in its title bar to save it as a permanent class tab, or Tile and Maximize to arrange your screen.' },
   { sel: '#p-side .side-edit-btn', fallback: '#p-side', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '9. Edit Class & Customize Toolbar', body: 'Click Edit on the Agenda card to change the class name, agenda, announcements, and colors right on screen, or ＋ to add a step. Use ⋯ → Customize toolbar to show, hide, or reorder any button.' },
   { sel: '[data-dock-id="edit"]', fallback: '#p-dock', setup: () => typeof tourClosePopovers === 'function' && tourClosePopovers(), title: '10. Manage, Online Homework & Help', body: 'Open Manage for your classes, bell schedules, Library files, Online Homework & Theory Worksheets, and backups — or click ? Help & Tutorials inside Manage anytime for step-by-step guides.' },
@@ -4048,7 +4011,7 @@ function mountFilesBrowser(host) {
         st.openId = null;
         render();
       }
-      else if (SHOW_SCAN_FIX && act === 'editscore' && id) { const f = S.files[id]; const title = (f?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, ''); addWindow({ kind: 'scan', scan: { sourceFileId: id, title } }, { w: 0.86, h: 0.86 }); }
+      else if (SHOW_SCAN_FIX && act === 'editscore' && id) { const f = S.files[id]; const title = (f?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, ''); window.RESOURCES?.openScan({ sourceFileId: id, title }); }
       else if (act === 'popout') fbOpenFileFloating(id);
       else if (act === 'del') {
         if (st.openId === id && host.querySelector('.score-host')) stopMusicHosts();

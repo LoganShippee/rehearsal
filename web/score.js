@@ -2853,9 +2853,9 @@ function mountScore(host, st, onChange0, key) {
       if (k === 'assign') { if (typeof window.HW_TEACHER?.openAssignFromScore === 'function') window.HW_TEACHER.openAssignFromScore(ctl); return; }
       if (k === 'editscore') {
         if (typeof SHOW_SCAN_FIX === 'undefined' || !SHOW_SCAN_FIX) return;
-        if (st.fileId && typeof addWindow === 'function') {
+        if (st.fileId) {
           const title = (st.name || S.files[st.fileId]?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
-          addWindow({ kind: 'scan', scan: { sourceFileId: st.fileId, title } }, { w: 0.86, h: 0.86 });
+          window.RESOURCES?.openScan({ sourceFileId: st.fileId, title });
         } else {
           toast('Open a MusicXML score first to edit it.');
         }

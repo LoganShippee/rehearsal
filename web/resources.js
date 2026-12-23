@@ -5,9 +5,9 @@
      Charts: pictures (PNG) to drag onto a slide or document, copy, or save (res-image.js); they can be printed too.
      Worksheets: the Worksheet Builder's starter worksheets, printed with an answer key (res-worksheets.js).
    The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
-   Exposes window.RESOURCES = { renderTab, mount } (editor.js calls both). */
+   Exposes window.RESOURCES = { renderTab, mount, openTab, openScan, pauseScan } (editor.js, app.js and score.js call them). */
 (() => {
-  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix']];
+  const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix']].filter(([k]) => k !== 'scan' || SHOW_SCAN_FIX);
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
   // Each tab's printables and charts, by WS.DIAGRAMS or WS.SHEETS (res-sheets.js) name. Band's fingering charts and
   // scales come first (bandHTML). [group title, names]; an empty title means no sub-heading.
@@ -113,28 +113,50 @@
       <div class="res-list" id="res-list"><div class="empty">Loading…</div></div></div>`;
   }
 
+  // ---------- Scan & Fix: its only home, so students never see a score being fixed. The screen is kept while another tab
+  // is showing, so a scan carries on and unsaved fixes are still there on the way back.
+  let scanHost = null;
+  const pauseScan = () => scanHost?.__sfPause?.();
+  function showScan(place) {
+    if (scanHost) { place.replaceWith(scanHost); return; }
+    const host = scanHost = place;
+    loadInOrder(SCAN_FIX_FILES).then(() => {
+      if (scanHost !== host) return;
+      host.innerHTML = '';
+      mountScanFix(host, (S.resScan ||= {}), () => save());
+    }).catch(() => {
+      if (scanHost === host) scanHost = null;   // coming back to the tab tries again
+      host.innerHTML = '<div class="empty">Scan &amp; Fix could not load. Reload the page and try again.</div>';
+    });
+  }
+  // Opens a saved score to fix. Unsaved work on another score is asked about first.
+  function openScan({ sourceFileId, title }) {
+    const showTab = () => { openTab('scan'); TAB = 'resources'; VIEW === 'edit' ? renderEditor() : go('edit'); };
+    const replace = () => {
+      scanHost?.__sfCleanup?.();
+      scanHost = null;
+      S.resScan = { sourceFileId, title };
+      save();
+      showTab();
+    };
+    if (!scanHost?.__sfRequestClose) { replace(); return; }
+    showTab();
+    scanHost.__sfRequestClose(replace);
+  }
+
+  function openTab(next) {
+    if (!ENS.some(([key]) => key === next)) return;
+    ens = next; query = ''; lsSet(LS_TAB, ens);
+  }
+
   function fillList(root) {
     root.classList.toggle('res-is-scan', ens === 'scan' && !query.trim());
     const list = root.querySelector('#res-list');
-    const oldScan = list?.querySelector('#res-scan-host');
-    if (oldScan && typeof oldScan.__sfCleanup === 'function') {
-      try { oldScan.__sfCleanup(); } catch { }
-    }
+    if (ens !== 'scan' || query.trim()) pauseScan();
     if (list) { list.innerHTML = listHTML(); makePictures(list); }
     root.querySelectorAll('[data-res-ens]').forEach(b => { const on = b.dataset.resEns === ens && !query.trim(); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     if (list && ens === 'scan' && !query.trim()) {
-      const hostEl = list.querySelector('#res-scan-host');
-      if (hostEl) {
-        const files = typeof SCAN_FIX_FILES !== 'undefined' ? SCAN_FIX_FILES
-          : ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-local-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
-        loadInOrder(files).then(() => {
-          if (!hostEl.isConnected || typeof mountScanFix !== 'function') return;
-          hostEl.innerHTML = '';
-          mountScanFix(hostEl, (window.S ? (S.resScan ||= {}) : {}), () => typeof save === 'function' && save());
-        }, () => {
-          if (hostEl.isConnected) hostEl.innerHTML = '<div class="empty">Scan &amp; Fix could not load. Reload the page and try again.</div>';
-        });
-      }
+      showScan(list.querySelector('#res-scan-host'));
       return;
     }
     // The worksheets' question sets load only once the Worksheets tab or a search needs them, then the list redraws.
@@ -320,5 +342,5 @@
     ov.querySelector('[data-rp="copy"]').focus();
   }
 
-  window.RESOURCES = { renderTab, mount };
+  window.RESOURCES = { renderTab, mount, openTab, openScan, pauseScan };
 })();

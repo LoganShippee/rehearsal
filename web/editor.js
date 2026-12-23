@@ -957,36 +957,33 @@ const FEATURE_GUIDES = [
   {
     id: 'games',
     cat: 'Music',
-    get icon() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'ico:scan' : 'ico:sight'; },
-    get title() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'Scan & Fix and Games' : 'Classroom Games'; },
-    // Scan & fix is controlled by SHOW_SCAN_FIX; the Mac/Windows apps leave the two games to the web version.
-    get summary() {
-      const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
-      if (!scanOn) return 'Rhythm Rush and Solfege Rocket are reading games for students.';
-      return 'Scan & fix turns a PDF or photo of sheet music into a score you can play.' + (IS_NATIVE ? ' The reading games Rhythm Rush and Solfege Rocket are in the web version.' : ' Rhythm Rush and Solfege Rocket are reading games for students.');
-    },
-    get tips() {
-      const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
-      if (!scanOn) return ['Open ＋ Open and pick Rhythm Rush or Solfege Rocket. Each opens in its own window.'];
-      return [
-        IS_NATIVE ? 'Open ＋ Open and pick Scan & fix. For Rhythm Rush and Solfege Rocket, use the web version of Rehearsal.' : 'Open ＋ Open and pick Scan & fix, Rhythm Rush or Solfege Rocket.',
-        'Scan & fix marks measures that look wrong, so you can check and fix them before saving the score.',
-      ];
-    },
+    webOnly: true,   // the Mac/Windows apps leave the two games to the web version
+    icon: 'ico:sight',
+    title: 'Classroom Games',
+    summary: 'Rhythm Rush and Solfege Rocket are reading games for students.',
+    tips: ['Open ＋ Open and pick Rhythm Rush or Solfege Rocket. Each opens in its own window.'],
     steps: [
       {
         setup: () => { tourClosePopovers(); P.winMenu = true; renderWinMenu(); renderDock(); },
         delay: 140,
-        get sel() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? '[data-action="wm-scan"]' : '[data-action="wm-rush"]'; },
+        sel: '[data-action="wm-rush"]',
         fallback: '.win-menu',
-        get title() { return typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? 'Scan & Fix and Games' : 'Classroom Games'; },
-        get body() {
-          const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
-          if (!scanOn) return 'Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.';
-          return IS_NATIVE ? 'Scan & fix is in the ＋ Open menu and opens in its own window.' : 'Scan & fix, Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.';
-        },
+        title: 'Classroom Games',
+        body: 'Rhythm Rush and Solfege Rocket are in the ＋ Open menu. Each opens in its own window.',
       },
     ],
+  },
+  {
+    id: 'scan',
+    cat: 'Music',
+    icon: 'ico:scan',
+    title: 'Scan & Fix',
+    summary: 'Scan & Fix turns a PDF or photo of sheet music into a score you can play.',
+    tips: [
+      'In Manage, open Resources → Scan & Fix. It stays off the Present screen, so students never see a score being fixed.',
+      'Scan & Fix marks measures that look wrong, so you can check and fix them before saving the score.',
+    ],
+    steps: [],
   },
   {
     id: 'homework',
@@ -1031,7 +1028,7 @@ function helpTutorialsCard() {
   const scanOn = typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX;
   // Not released yet: the setup guides show only in the Rehearsal Test app (it sets HW_AUTO_SIGNIN) or with ?guides=1.
   const guidesOn = !!window.HW_AUTO_SIGNIN || QS.get('guides') === '1';
-  const list = FEATURE_GUIDES.filter(g => !(g.nativeOnly && !IS_NATIVE) && !(g.webOnly && IS_NATIVE) && !(g.id === 'games' && IS_NATIVE && !scanOn)).filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
+  const list = FEATURE_GUIDES.filter(g => !(g.nativeOnly && !IS_NATIVE) && !(g.webOnly && IS_NATIVE) && !(g.id === 'scan' && !scanOn)).filter(g => !q || (g.title + ' ' + g.summary + ' ' + g.cat + ' ' + g.tips.join(' ')).toLowerCase().includes(q));
   return `<div class="card help-card" id="settings-help">
     <div class="card-head">
       <h2>Tutorials</h2>

@@ -5910,7 +5910,9 @@
       });
       host.querySelector('#sf-open-practice')?.addEventListener('click', () => {
         if (!state.savedFileId || typeof addWindow !== 'function') return;
+        stopPlayback();
         addWindow({ kind: 'score', score: { fileId: state.savedFileId, name: state.savedName || 'Scanned Score.mxl' } }, { w: 0.72, h: 0.84 });
+        go('present');
       });
 
       const scrollEl = host.querySelector('#sf-score-scroll');
@@ -10919,6 +10921,7 @@
     }
 
     host.__sfRequestClose = requestClose;
+    host.__sfPause = stopPlayback;
 
     if (winState.sourceFileId && typeof S !== 'undefined' && S.files?.[winState.sourceFileId]) {
       loadFromLibraryFileId(winState.sourceFileId);
