@@ -442,6 +442,34 @@ for (const fn of [
     notesIn(satb, 2, 0).every(n => !sfGetNoteLyricInfo(n, 1).text) &&
     notesIn(satb, 4, 0).every(n => !sfGetNoteLyricInfo(n, 1).text));
 
+  const edited = sfParseMusicXml(SATB_XML);
+  const source = notesIn(edited, 0, 0);
+  const alto = notesIn(edited, 1, 0);
+  const bass = notesIn(edited, 3, 0);
+  const editWord = (index, text, opts = {}) => {
+    const noteId = source[index].id;
+    const previous = sfGetNoteLyricInfo(source[index], 1);
+    sfSetNoteLyric(edited, noteId, text, { verse: 1 });
+    return sfPropagateMeasureLyricsToMatchingParts(edited, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId, previous }, ...opts
+    });
+  };
+  sfSetNoteLyric(edited, bass[0].id, 'Dawn', { verse: 1 });
+  sfSetNoteLyric(edited, alto[0].id, 'Morning', { verse: 2 });
+  check('A single word fills an empty matching part before the bar is complete',
+    editWord(0, 'Nite').filledParts.map(p => p.name).join(',') === 'Alto' &&
+    sfGetNoteLyric(alto[0], 1) === 'Nite' && sfGetNoteLyric(bass[0], 1) === 'Dawn' &&
+    sfGetNoteLyric(alto[0], 2) === 'Morning');
+  check('A correction replaces a shared old word even when OCR still suggests the old text',
+    editWord(0, 'Night', { lookupVision: () => ({ text: 'Nite' }) }).changed &&
+    sfGetNoteLyric(alto[0], 1) === 'Night' && sfGetNoteLyric(bass[0], 1) === 'Dawn');
+  check('New syllables continue filling a shared line without touching a different line',
+    editWord(1, 'falls').filledParts.map(p => p.name).join(',') === 'Alto' &&
+    sfGetNoteLyric(alto[1], 1) === 'falls' && !sfGetNoteLyric(bass[1], 1) &&
+    !sfGetNoteLyric(alto[2], 1));
+  check('Erasing a word stays local',
+    !editWord(0, '').changed && sfGetNoteLyric(alto[0], 1) === 'Night');
+
   // 9b. Existing target lyrics are NEVER overwritten
   const satbNoOverwrite = sfParseMusicXml(SATB_XML);
   const s1b = notesIn(satbNoOverwrite, 0, 0);

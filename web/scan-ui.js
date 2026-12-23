@@ -9918,9 +9918,7 @@
     }
 
     // After a correction, offer to slide the rest of the phrase if it now looks a note early or late.
-    function offerLyricShift(pill, noteId, verse, oldLyric) {
-      const plan = sfPlanLyricShift(state.model, noteId, oldLyric?.text || '', verse);
-      if (!plan) return;
+    function offerLyricShift(pill, noteId, verse, oldLyric, plan) {
       sfShowLyricShiftOffer(pill, plan.count, () => {
         const ed = state.inlineEditor;
         const found = sfFindEntry(state.model, noteId);
@@ -10095,37 +10093,35 @@
 
           const destId = o.close ? ed.targetId : (nextId || ed.targetId);
           const editLabel = o.melisma ? 'Set melisma' : 'Edit lyric';
+          const shiftPlan = o.melisma ? null : sfPlanLyricShift(working, ed.targetId, oldLyric?.text || '', ed.verse);
           let propRes = null;
           let propagated = null;
-          if (typeof sfPropagateMeasureLyricsToMatchingParts === 'function') {
-            const srcFound = sfFindEntry(working, ed.targetId);
-            const srcStaff = srcFound?.entry?.staff || 1;
-            const srcVoice = srcFound?.entry?.voice || '1';
-            const srcMeasure = working.parts?.[ed.partIndex]?.measures?.[ed.measureIndex];
-            const srcSung = (srcMeasure && typeof sfMeasureSungNotes === 'function')
-              ? sfMeasureSungNotes(srcMeasure, srcStaff, srcVoice)
-              : [];
-            const isLastSung = !!(srcSung.length && srcSung[srcSung.length - 1].id === ed.targetId && o.advanceDir === 1);
-            const nextFound = (!o.close && nextId && nextId !== ed.targetId) ? sfFindEntry(working, nextId) : null;
-            const leavingBar = !!(o.close || nextVerse !== ed.verse || (nextFound && nextFound.measureIndex !== ed.measureIndex) || isLastSung);
-            if (leavingBar) {
-              propagated = sfCloneModel(working);
-              propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, ed.partIndex, ed.measureIndex, {
-                staff: srcStaff,
-                voice: srcVoice,
-                verse: ed.verse,
-                lookupVision: lookupVisionLyric,
-                requireComplete: true
-              });
-            }
+          const { entry, measure } = sfFindEntry(working, ed.targetId);
+          const staff = entry.staff || 1;
+          const voice = entry.voice || '1';
+          const fillAfterMelisma = o.melisma && (
+            sfMeasureSungNotes(measure, staff, voice).at(-1)?.id === ed.targetId ||
+            (nextId !== ed.targetId && sfFindEntry(working, nextId)?.measureIndex !== ed.measureIndex)
+          );
+          if (fillAfterMelisma || (!o.melisma && !shiftPlan && parsed.text)) {
+            propagated = sfCloneModel(working);
+            propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, ed.partIndex, ed.measureIndex, {
+              staff,
+              voice,
+              verse: ed.verse,
+              lookupVision: lookupVisionLyric,
+              requireComplete: o.melisma === true,
+              edit: o.melisma ? null : { noteId: ed.targetId, previous: ed.initialInfo }
+            });
           }
           let renderPromise;
           if (propRes?.changed) {
             state.history.push(editLabel, working);
             state.model = state.history.current();
             saveCurrentHistoryUiSnapshot();
-            renderPromise = commitModelChange(`Fill matching parts · m. ${ed.measureIndex + 1}`, propagated, ed.measureIndex, destId, false);
-            showToast(formatPropToast(`m. ${ed.measureIndex + 1}`, propRes.filledParts, propRes.skippedConflict));
+            renderPromise = commitModelChange('Update matching parts', propagated, ed.measureIndex, destId, false);
+            const names = propRes.filledParts.map(p => p.name).join(', ');
+            showToast(`Updated lyrics in ${names}. Undo reverses the copy.`);
           } else {
             renderPromise = commitModelChange(editLabel, working, ed.measureIndex, destId, false);
             if (propRes?.skippedConflict?.length) {
@@ -10141,7 +10137,7 @@
             return;
           }
           syncLyricPillInPlace(destId, nextVerse, o.caretMode || 'select');
-          if (!o.melisma && nextVerse === ed.verse) offerLyricShift(pill, ed.targetId, ed.verse, oldLyric);
+          if (shiftPlan && nextVerse === ed.verse) offerLyricShift(pill, ed.targetId, ed.verse, oldLyric, shiftPlan);
           if (renderPromise && typeof renderPromise.then === 'function') {
             renderPromise.then(() => {
               if (state.inlineEditor?.kind === 'lyric') {

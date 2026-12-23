@@ -3893,6 +3893,10 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
   const srcNotes = sfMeasureSungNotes(srcMeasure, staff, voice);
   if (!srcNotes.length) return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   const srcInfos = srcNotes.map(n => sfGetNoteLyricInfo(n, verse));
+  const editIndex = o.edit ? srcNotes.findIndex(n => n.id === o.edit.noteId) : -1;
+  if (o.edit && !srcInfos[editIndex]?.text.trim()) {
+    return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+  }
   if (!srcInfos.some(info => info.text && info.text.trim())) {
     return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   }
@@ -3912,13 +3916,27 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
       const dstNotes = sfMeasureSungNotes(dstMeasure, targetStaff, dstVoice);
       if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
 
-      const hasExisting = dstNotes.some(n => {
-        const info = sfGetNoteLyricInfo(n, verse);
-        return !!((info.text && info.text.trim()) || info.extend);
-      });
-      if (hasExisting) continue;
+      const dstInfos = dstNotes.map(n => sfGetNoteLyricInfo(n, verse));
+      const hasLyric = info => !!(info.text.trim() || info.extend);
+      const hasExisting = dstInfos.some(hasLyric);
+      let indices = srcInfos.map((_, i) => i);
+      let correction = false;
+      if (hasExisting) {
+        if (!o.edit) continue;
+        const previous = o.edit.previous;
+        const target = dstInfos[editIndex];
+        correction = !!previous.text && target.text === previous.text &&
+          target.hasHyphen === previous.hasHyphen && target.extend === previous.extend;
+        // Continue filling a partial line only while its existing syllables agree.
+        const sharedGap = !previous.text && !previous.extend && !hasLyric(target) &&
+          dstInfos.every((info, i) => !hasLyric(info) ||
+            (info.text === srcInfos[i].text && info.hasHyphen === srcInfos[i].hasHyphen &&
+              info.extend === srcInfos[i].extend));
+        if (!correction && !sharedGap) continue;
+        indices = [editIndex];
+      }
 
-      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, {
+      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, correction ? null : lookupVision, {
         part,
         measure: dstMeasure
       });
@@ -3930,18 +3948,19 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
       }
 
       let count = 0;
-      for (let i = 0; i < srcInfos.length; i++) {
+      for (const i of indices) {
         const info = srcInfos[i];
         if (!info.text || !info.text.trim()) continue;
-        sfSetNoteLyric(model, dstNotes[i].id, info.text, {
+        const result = sfSetNoteLyric(model, dstNotes[i].id, info.text, {
           verse,
           hyphen: info.hasHyphen,
           extend: info.extend,
           literal: true,
           skipNormalize: true
         });
-        count++;
+        if (result.changed) count++;
       }
+      if (!count) continue;
       sfNormalizeVerseSyllabics(model, pi, targetStaff, dstVoice, verse);
       filledParts.push({ partIndex: pi, staff: targetStaff, name, visionStatus: check.status, count });
     }

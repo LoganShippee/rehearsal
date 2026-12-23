@@ -136,6 +136,31 @@ async function assertVersesCanBeFixed(page, scan) {
   assert.equal(await verses(), 'one11 one41 two12 two42', 'one Undo puts the line back');
 }
 
+async function assertEditFillsMatchingPart(page) {
+  const [soprano, alto] = makeScan().xml.split('<part id="P2">');
+  const xml = soprano + '<part id="P2">' + alto.replace(/<lyric[\s\S]*?<\/lyric>/g, '');
+  await page.evaluate(xml => {
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+    SCAN_CLIENT.matchLyrics = async () => ({ ok: false });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'fill-lyrics' }, () => { });
+  }, xml);
+  const sopranoWord = page.locator('#sf-osmd [data-sf-lyric^="p0_m0_"]').first();
+  const altoWord = page.locator('#sf-osmd [data-sf-lyric^="p1_m0_"]').first();
+  await sopranoWord.dblclick();
+  const input = page.locator('#sf-inline-in');
+  await input.fill('night');
+  await input.press('Space');
+  await altoWord.waitFor({ state: 'attached' });
+  assert.equal((await altoWord.textContent()).trim(), 'night', 'the first edit fills Alto before leaving the bar');
+  await input.press('Tab');
+  await input.press('Escape');
+  await page.locator('#sf-undo').click();
+  await altoWord.waitFor({ state: 'detached' });
+  assert.equal((await sopranoWord.textContent()).trim(), 'night', 'one Undo keeps the teacher’s edit');
+}
+
 export async function runFlow15ScanLyricShift(browser, baseUrl) {
   console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -187,6 +212,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
   if (process.env.SCAN_SHOT) await page.screenshot({ path: process.env.SCAN_SHOT });
   assert.match(await offer.innerText(), /^Shift the next 6 words to match\?$/);
   assert.equal(await input.evaluate(el => el === document.activeElement), true, 'the offer should not take the cursor');
+  await lineBecomes(['we', ...PRINTED], 'showing the offer does not shift any words');
   await offer.click();
   await page.waitForTimeout(600);
   assert.equal(await input.inputValue(), 'know', 'the lyric box should show the shifted word');
@@ -200,6 +226,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
   await assertTabStaysPut(page, scan);
   await assertVersesAreExplained(page, scan);
   await assertVersesCanBeFixed(page, scan);
+  await assertEditFillsMatchingPart(page);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 15');
