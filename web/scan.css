@@ -1921,6 +1921,7 @@
 .sf-tempo-pop,
 .sf-key-pop,
 .sf-clef-pop,
+.sf-staves-pop,
 .sf-save-pop,
 .sf-fill-song-pop {
   position: absolute;
@@ -1944,6 +1945,27 @@
 .sf-clef-pop,
 .sf-save-pop {
   width: 266px;
+}
+
+.sf-staves-pop {
+  width: 340px;
+}
+
+.sf-staves-pop input,
+.sf-staves-pop select {
+  flex: 1 1 110px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--sf-btn-line);
+  background: var(--sf-bg-soft);
+  color: var(--sf-text);
+  font-size: 12px;
+}
+
+.sf-staves-pop .sf-ebtn {
+  flex: none;
+  font-size: 12px;
 }
 
 .sf-clef-grid {
@@ -4049,4 +4071,5 @@
 .sf-line-ask { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; margin-block: -4px; }
 .sf-line-ask-text { color: var(--sf-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-line-ask .sf-ebtn { min-height: 22px; flex: none; }
+.sf-line-ask .sf-qc-batch-acts { flex: none; flex-wrap: nowrap; }
 @media (pointer: coarse) { .sf-line-ask .sf-ebtn { min-height: 34px; } }
