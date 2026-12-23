@@ -52,7 +52,11 @@ function sfShowVerseTip(pill, verse, count, rowPx) {
   tip.querySelector('[data-key="ArrowUp"]').disabled = verse <= 1;
   tip.querySelector('.sf-verse-how').hidden = sfVerseTipLearned();
   tip.style.setProperty('--sf-verses-below', `${Math.max(0, count - verse) * rowPx}px`);
-  // Near the edge of the music, slide it over so none of it is cut off.
+  sfKeepTipInMusic(pill, tip);
+}
+
+// Near the edge of the music, slide a note under the lyric box over so none of it is cut off.
+function sfKeepTipInMusic(pill, tip) {
   tip.style.marginLeft = '';
   const music = pill.closest('.sf-score-scroll')?.getBoundingClientRect(), box = tip.getBoundingClientRect();
   if (music) tip.style.marginLeft = `${Math.max(0, music.left + 8 - box.left) - Math.max(0, box.right + 8 - music.right)}px`;

@@ -418,6 +418,13 @@ function _sfTabWords(view, h) {
       title: 'Automatically suggest lyrics as you type',
       html: `Suggest: ${esc(w.suggestLabel)}`
     }, esc) +
+    (w.showEveryVoice ? _sfTabBtn({
+      on: w.everyVoiceOn,
+      ariaPressed: w.everyVoiceOn,
+      attrs: { 'data-sf-ed': 'toggle-every-voice' },
+      title: 'After each bar, type the words in any other voice that still needs them, then come back',
+      html: 'Every voice, bar by bar'
+    }, esc) : '') +
     (w.showFillBar ? _sfTabBtn({
       attrs: { 'data-sf-ed': 'accept-lyric-bar' },
       title: 'Fill remaining empty syllables in this bar using scan/context suggestions',
