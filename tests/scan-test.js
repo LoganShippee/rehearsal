@@ -3085,6 +3085,21 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     check(`triplet trim: ${name}`, got === want, got);
   }
 
+  // A short bar is flagged when the staff's main voice is the short one, even if another voice is full.
+  const shortFlags = (first, second) => {
+    const line = (voice, notes) => notes.map(q => q < 0
+      ? `<forward><duration>${-q}</duration></forward>`
+      : `<note><pitch><step>${voice === 1 ? 'C' : 'E'}</step><octave>${voice === 1 ? 5 : 4}</octave></pitch><duration>${q}</duration><voice>${voice}</voice><type>${q === 2 ? 'half' : 'quarter'}</type></note>`).join('');
+    const bar = (a, b) => `${line(1, a)}<backup><duration>${a.reduce((t, q) => t + Math.abs(q), 0)}</duration></backup>${line(2, b)}`;
+    const model = sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Choir</part-name></score-part></part-list><part id="P1">
+      <measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${bar([1, 1, 1, 1], [1, 1, 1, 1])}</measure>
+      <measure number="2">${bar(first, second)}</measure></part></score-partwise>`);
+    return sfAnalyzeFlags(model).measures[1].findings.filter(f => f.rule === 'duration_mismatch' && !f.advisory).map(f => f.voice).join();
+  };
+  check('a hole in the main voice is flagged though the second voice fills the bar', shortFlags([1, -1, 1, 1], [1, 1, 1, 1]) === '1');
+  check('a main voice that stops early is flagged though the second voice fills the bar', shortFlags([1, 1, 1], [1, 1, 1, 1]) === '1');
+  check('a second voice printed without its rests is not flagged', shortFlags([1, 1, 1, 1], [1, -1, 1, 1]) === '' && shortFlags([2, 2], [-2, 1, 1]) === '');
+
   check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
     sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
 

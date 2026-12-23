@@ -983,9 +983,13 @@ function sfAnalyzeFlags(model, opts) {
 
         const overfill = v.maxEndQ > expectedQ + 0.01;
         const hasExplicitGap = v.forwards.some(f => f.isExplicitGap);
-        const shortOrGap = (!isPickup || hasExplicitGap) && !staffComplete.has(v.staff || 1) &&
-          (v.sumQ < expectedQ - 0.01 || v.maxEndQ < expectedQ - 0.01);
         const vStaff = v.staff || 1;
+        // Printed music often leaves out a second voice's rests, so a short second voice is fine
+        // when another voice fills the bar. The staff's main voice is written out in full.
+        const isMainVoice = v.items.length > 1 &&
+          !Object.keys(voices).some(o => voices[o].items.length && (voices[o].staff || 1) === vStaff && Number(o) < Number(vid));
+        const shortOrGap = (!isPickup || hasExplicitGap) && (isMainVoice || !staffComplete.has(vStaff)) &&
+          (v.sumQ < expectedQ - 0.01 || v.maxEndQ < expectedQ - 0.01);
         if (!overfill && shortOrGap && staffCoveredByLayers.has(vStaff) && !staffOverfills.has(vStaff)) {
           if (isRuleEnabled('duration_mismatch') && !layerNoteDone.has(vStaff)) {
             layerNoteDone.add(vStaff);
