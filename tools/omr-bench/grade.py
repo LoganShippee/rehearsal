@@ -77,9 +77,16 @@ def load_musicxml(path: str) -> str:
                 if not cands:
                     raise ValueError(f"No MusicXML found inside {path}")
                 rootfile = sorted(cands)[0]
-            return zf.read(rootfile).decode("utf-8", errors="replace")
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read()
+            return _decode_xml(zf.read(rootfile))
+    with open(path, "rb") as f:
+        return _decode_xml(f.read())
+
+
+def _decode_xml(data: bytes) -> str:
+    """Some notation programs save UTF-16, which starts with a byte-order mark."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return re.sub(r"^\s*<\?xml.*?\?>", "", data.decode("utf-16"), count=1, flags=re.S)
+    return data.decode("utf-8-sig", errors="replace")
 
 
 def _child_text(elem: ET.Element, tag: str) -> str:
@@ -126,10 +133,18 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
             dynamics: List[str] = []
             words: List[str] = []
             spoken_cues: List[str] = []
+            now = 0.0        # where the next note starts, in quarter notes
+            chord_start = 0.0
 
             for ch in m_el:
                 ctag = _strip_ns(ch.tag)
-                if ctag == "attributes":
+                if ctag in ("backup", "forward"):
+                    try:
+                        moved = float(_child_text(ch, "duration") or 0) / divisions
+                    except ValueError:
+                        moved = 0.0
+                    now = max(0.0, now - moved) if ctag == "backup" else now + moved
+                elif ctag == "attributes":
                     divs_txt = _child_text(ch, "divisions")
                     if divs_txt:
                         try:
@@ -173,6 +188,9 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                         dur_divs = divisions
                     dur_q = round(dur_divs / divisions, 4)
                     dots = sum(1 for sub in ch if _strip_ns(sub.tag) == "dot")
+                    if not is_chord:
+                        chord_start = now
+                        now += dur_q
 
                     step = ""
                     octave = 0
@@ -222,6 +240,10 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                             "alter": alter,
                             "accidental": accidental,
                             "duration_q": dur_q,
+                            "written_q": _written_length(ch, dots),
+                            "onset_q": round(chord_start, 3),
+                            "staff": _child_text(ch, "staff") or "1",
+                            "voice": _child_text(ch, "voice"),
                             "dots": dots,
                             "ties": sorted(ties),
                             "lyrics": lyrics,
@@ -229,6 +251,7 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                         }
                     )
 
+            _fix_chord_lengths(notes)
             measures.append(
                 {
                     "index": m_idx,
@@ -242,6 +265,161 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
         parts.append({"id": pid, "name": pname, "measures": measures})
 
     return {"parts": parts}
+
+
+NOTE_LENGTHS = {
+    "breve": 8.0, "whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5,
+    "16th": 0.25, "32nd": 0.125, "64th": 0.0625,
+}
+
+
+def _written_length(note_el: ET.Element, dots: int) -> Optional[float]:
+    """The length the printed note shows (its shape, dots and tuplet), or None if it isn't given."""
+    base = NOTE_LENGTHS.get(_child_text(note_el, "type"))
+    if base is None:
+        return None
+    length = base * (2.0 - 0.5 ** dots)
+    tm = _find_child(note_el, "time-modification")
+    if tm is not None:
+        try:
+            length *= float(_child_text(tm, "normal-notes")) / float(_child_text(tm, "actual-notes"))
+        except (ValueError, ZeroDivisionError):
+            return None
+    return round(length, 4)
+
+
+def _fix_chord_lengths(notes: List[Dict[str, Any]]) -> None:
+    """Some hymn editions print a dot on every note of a chord but store the undotted length for all but the
+    first. When a chord note is printed as long as the first note, it gets the first note's length."""
+    head: Optional[Dict[str, Any]] = None
+    for n in notes:
+        if not n["is_chord"]:
+            head = n
+        elif head and n["duration_q"] != head["duration_q"] and n["written_q"] == head["duration_q"]:
+            n["duration_q"] = head["duration_q"]
+
+
+def _sound_orders(notes: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """The same notes in three orders: as stored, by when they sound, and voice by voice from the top.
+    Programs store voices and chord notes in different orders, which is not a mistake."""
+    def height(n: Dict[str, Any]) -> float:
+        return n["octave"] * 12 + {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}.get(n["step"], 0) + n["alter"]
+
+    voices: Dict[Tuple[str, str], List[float]] = {}
+    voice_of: Dict[int, Tuple[str, str]] = {}
+    voice = ""
+    for n in notes:
+        voice = n["voice"] or (voice if n["is_chord"] else "1")
+        voice_of[id(n)] = (n["staff"], voice)
+        if not n["is_rest"]:
+            voices.setdefault((n["staff"], voice), []).append(height(n))
+    top = {v: -sum(h) / len(h) for v, h in voices.items()}
+    by_time = sorted(notes, key=lambda n: (n["staff"], n["onset_q"], -height(n), n["duration_q"]))
+    by_voice = sorted(notes, key=lambda n: (n["staff"], top.get(voice_of[id(n)], 0.0), voice_of[id(n)], n["onset_q"], -height(n)))
+    return [notes, by_time, by_voice]
+
+
+def _silences(notes: List[Dict[str, Any]]) -> List[Tuple[str, float, float]]:
+    """Rests during which nothing else on the staff sounds, joined up: (staff, start, length). Two quarter
+    rests equal a half rest, and a silent staff equals a blank one."""
+    out: List[Tuple[str, float, float]] = []
+    for staff in sorted({n["staff"] for n in notes}):
+        here = [n for n in notes if n["staff"] == staff]
+        sounding = [(n["onset_q"], n["onset_q"] + n["duration_q"]) for n in here if not n["is_rest"]]
+        if not sounding:
+            continue
+        rests = [(n["onset_q"], n["onset_q"] + n["duration_q"]) for n in here if n["is_rest"]]
+        edges = sorted({t for span in sounding + rests for t in span})
+        for a, b in zip(edges, edges[1:]):
+            mid = (a + b) / 2
+            if any(s < mid < e for s, e in sounding) or not any(s < mid < e for s, e in rests):
+                continue
+            if out and out[-1][0] == staff and abs(out[-1][1] + out[-1][2] - a) < 0.01:
+                out[-1] = (staff, out[-1][1], round(b - out[-1][1], 3))
+            else:
+                out.append((staff, a, round(b - a, 3)))
+    return out
+
+
+def _pitch(n: Dict[str, Any]) -> Tuple[str, int, int]:
+    return (n["step"], n["octave"], n["alter"])
+
+
+def _pitched(notes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [n for n in notes if not n["is_rest"] and n["step"]]
+
+
+def _lengths(ordered: List[Dict[str, Any]], notes: List[Dict[str, Any]]) -> List[Tuple[bool, float]]:
+    """Note lengths in order, then the silences."""
+    return [(False, round(n["duration_q"], 2)) for n in ordered if not n["is_rest"]] + [
+        (True, round(length, 2)) for _staff, _start, length in _silences(notes)
+    ]
+
+
+def _best_order(gold: List[Dict[str, Any]], cand: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Both bars' notes in whichever order matches best, so only real differences are left."""
+    def score(pair: Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]) -> float:
+        g, c = pair
+        pitch = difflib.SequenceMatcher(None, [_pitch(n) for n in _pitched(g)], [_pitch(n) for n in _pitched(c)]).ratio()
+        return pitch + 0.5 * difflib.SequenceMatcher(None, _lengths(g, gold), _lengths(c, cand)).ratio()
+
+    return max(zip(_sound_orders(gold), _sound_orders(cand)), key=score)
+
+
+def _mistimed(gold: List[Dict[str, Any]], cand: List[Dict[str, Any]]) -> int:
+    """How many notes sound at the wrong moment."""
+    spots = [(n["staff"], round(n["onset_q"], 2), _pitch(n)) for n in _pitched(gold)]
+    for n in _pitched(cand):
+        spot = (n["staff"], round(n["onset_q"], 2), _pitch(n))
+        if spot in spots:
+            spots.remove(spot)
+    return len(spots)
+
+
+def _tie_items(m_num: str, notes: List[Dict[str, Any]]) -> List[Tuple[str, str, int, int, str]]:
+    """Ties by note, not by place in the file: (bar, step, octave, which one of that pitch, start or stop)."""
+    seen: Dict[Tuple[str, int], int] = {}
+    out = []
+    for n in sorted(_pitched(notes), key=lambda n: (n["staff"], n["onset_q"])):
+        key = (n["step"], n["octave"])
+        seen[key] = seen.get(key, 0) + 1
+        out.extend((m_num, *key, seen[key], t) for t in n["ties"])
+    return out
+
+
+def _match_measures(g_parts: List[Dict[str, Any]], c_parts: List[Dict[str, Any]]) -> List[Tuple[Optional[int], Optional[int]]]:
+    """Pairs each gold bar with a scanned bar; None means one side has no such bar. A lost or extra bar
+    then costs that bar, not every bar after it."""
+    n_parts = min(len(g_parts), len(c_parts))
+    g_n = max([len(p["measures"]) for p in g_parts[:n_parts]] or [0])
+    c_n = max([len(p["measures"]) for p in c_parts[:n_parts]] or [0])
+    if g_n == c_n:
+        return [(i, i) for i in range(g_n)]
+
+    def content(parts: List[Dict[str, Any]], mi: int) -> List[Any]:
+        return [(pi, _pitch(n)) for pi in range(n_parts) if mi < len(parts[pi]["measures"]) for n in _pitched(parts[pi]["measures"][mi]["notes"])]
+
+    g_bars = [content(g_parts, i) for i in range(g_n)]
+    c_bars = [content(c_parts, i) for i in range(c_n)]
+    best = [[0.0] * (c_n + 1) for _ in range(g_n + 1)]
+    for i in range(g_n - 1, -1, -1):
+        for j in range(c_n - 1, -1, -1):
+            same = _f1_multiset(c_bars[j], g_bars[i]) / 100.0
+            best[i][j] = max(best[i + 1][j + 1] + same + 0.01, best[i + 1][j], best[i][j + 1])
+    pairs: List[Tuple[Optional[int], Optional[int]]] = []
+    i = j = 0
+    while i < g_n and j < c_n:
+        same = _f1_multiset(c_bars[j], g_bars[i]) / 100.0
+        if best[i][j] == best[i + 1][j + 1] + same + 0.01:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif best[i][j] == best[i + 1][j]:
+            pairs.append((i, None))
+            i += 1
+        else:
+            pairs.append((None, j))
+            j += 1
+    return pairs + [(k, None) for k in range(i, g_n)] + [(None, k) for k in range(j, c_n)]
 
 
 def _verse_label(number: str) -> str:
@@ -354,8 +532,11 @@ def grade_score(
     pitch_ratios: List[float] = []
     rhythm_ratios: List[float] = []
 
-    gold_ties_list: List[Tuple[str, int, str]] = []
-    cand_ties_list: List[Tuple[str, int, str]] = []
+    pairs = _match_measures(g_parts, c_parts)
+    gold_number: Dict[str, str] = {}   # the scan's bar number -> the gold bar it was matched with
+
+    gold_ties_list: List[Tuple[str, str, int, int, str]] = []
+    cand_ties_list: List[Tuple[str, str, int, int, str]] = []
     gold_acc_list: List[Tuple[str, str, int, int]] = []
     cand_acc_list: List[Tuple[str, str, int, int]] = []
     gold_lyric_tokens: List[str] = []
@@ -387,26 +568,24 @@ def grade_score(
                 min(len(gm_list), len(cm_list)) / float(max(len(gm_list), len(cm_list)))
             )
 
-        if len(cm_list) < len(gm_list):
-            for gm in gm_list[len(cm_list) :]:
-                add_issue("missing_measure", pname, gm["number"], f"m.{gm['number']}", "missing")
-
-        for mi in range(min(len(gm_list), len(cm_list))):
-            gm = gm_list[mi]
-            cm = cm_list[mi]
-            m_num = gm["number"]
+        near = gm_list[0]["number"] if gm_list else "1"
+        for mi, ci in pairs:
+            gm = gm_list[mi] if mi is not None and mi < len(gm_list) else None
+            cm = cm_list[ci] if ci is not None and ci < len(cm_list) else None
+            if gm is None:
+                if cm is not None:
+                    add_issue("extra_measure", pname, near, "none", f"scan m.{cm['number']}")
+                continue
+            m_num = near = gm["number"]
+            if cm is None:
+                add_issue("missing_measure", pname, m_num, f"m.{m_num}", "missing")
+                continue
+            gold_number.setdefault(cm["number"], m_num)
+            g_notes, c_notes = _best_order(gm["notes"], cm["notes"])
 
             # Pitch comparison (pitched notes only)
-            g_pitches = [
-                (n["step"], n["octave"], n["alter"])
-                for n in gm["notes"]
-                if not n["is_rest"] and n["step"]
-            ]
-            c_pitches = [
-                (n["step"], n["octave"], n["alter"])
-                for n in cm["notes"]
-                if not n["is_rest"] and n["step"]
-            ]
+            g_pitches = [_pitch(n) for n in _pitched(g_notes)]
+            c_pitches = [_pitch(n) for n in _pitched(c_notes)]
             if g_pitches or c_pitches:
                 sm_p = difflib.SequenceMatcher(None, g_pitches, c_pitches)
                 pitch_ratios.append(sm_p.ratio())
@@ -444,12 +623,18 @@ def grade_score(
                             c_n = c_pitches[k]
                             add_issue("extra_note", pname, m_num, "none", f"{c_n[0]}{c_n[1]}")
 
-            # Rhythm comparison (all notes/rests)
-            g_rhy = [(n["is_rest"], n["duration_q"]) for n in gm["notes"]]
-            c_rhy = [(n["is_rest"], n["duration_q"]) for n in cm["notes"]]
+            # Rhythm comparison (note lengths and silences)
+            g_rhy = _lengths(g_notes, gm["notes"])
+            c_rhy = _lengths(c_notes, cm["notes"])
             if g_rhy or c_rhy:
                 sm_r = difflib.SequenceMatcher(None, g_rhy, c_rhy)
-                rhythm_ratios.append(sm_r.ratio())
+                ratio = sm_r.ratio()
+                late = _mistimed(g_notes, c_notes) if g_rhy == c_rhy and g_pitches == c_pitches else 0
+                if late:   # right notes and lengths, but not when they should sound
+                    ratio = 1.0 - late / float(len(g_pitches))
+                    rhythm_errors += late
+                    add_issue("wrong_timing", pname, m_num, f"{len(g_pitches)} notes on time", f"{late} at another moment")
+                rhythm_ratios.append(ratio)
                 for tag, i1, i2, j1, j2 in sm_r.get_opcodes():
                     if tag == "replace":
                         n_rep = min(i2 - i1, j2 - j1)
@@ -471,20 +656,12 @@ def grade_score(
                         rhythm_errors += j2 - j1
 
             # Ties
-            g_tie_set: Set[Tuple[str, int, str]] = set()
-            c_tie_set: Set[Tuple[str, int, str]] = set()
-            for ni, n in enumerate(gm["notes"]):
-                for t in n["ties"]:
-                    item = (m_num, ni, t)
-                    gold_ties_list.append(item)
-                    g_tie_set.add(item)
-            for ni, n in enumerate(cm["notes"]):
-                for t in n["ties"]:
-                    item = (m_num, ni, t)
-                    cand_ties_list.append(item)
-                    c_tie_set.add(item)
-            for missing_t in sorted(g_tie_set - c_tie_set):
-                add_issue("missed_tie", pname, m_num, f"tie {missing_t[2]}", "none")
+            g_ties = _tie_items(m_num, gm["notes"])
+            c_ties = _tie_items(m_num, cm["notes"])
+            gold_ties_list.extend(g_ties)
+            cand_ties_list.extend(c_ties)
+            for missing_t in sorted(set(g_ties) - set(c_ties)):
+                add_issue("missed_tie", pname, m_num, f"tie {missing_t[4]}", "none")
 
             # Accidentals / altered pitches
             g_acc_set: Set[Tuple[str, str, int, int]] = set()
@@ -579,7 +756,8 @@ def grade_score(
             raw_flagged = [m for m in flag_report["measures"] if m.get("flagged")]
         for f in raw_flagged:
             try:
-                flagged_nums.add(int(f.get("measureNumber", f.get("measureIndex", 0) + 1)))
+                num = str(f.get("measureNumber", f.get("measureIndex", 0) + 1))
+                flagged_nums.add(int(gold_number.get(num, num)))
             except (TypeError, ValueError):
                 pass
         if not erroneous_measures and not flagged_nums:

@@ -272,6 +272,87 @@ class OMRBenchTestSuite(unittest.TestCase):
         self.assertLess(swapped["verse"], 50)
         self.assertEqual(swapped["lyric"], 100.0)
 
+    @staticmethod
+    def _note(pitch, length, voice="1", chord=False, extra=""):
+        """pitch like "C4", or None for a rest; length in quarter notes (4 divisions each)."""
+        what = f"<pitch><step>{pitch[0]}</step><octave>{pitch[1]}</octave></pitch>" if pitch else "<rest/>"
+        return (f"<note>{'<chord/>' if chord else ''}{what}<duration>{int(length * 4)}</duration>"
+                f"<voice>{voice}</voice>{extra}</note>")
+
+    @staticmethod
+    def _score(*bars):
+        return (
+            '<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list><part id="P1">'
+            + "".join(f'<measure number="{i}">{"<attributes><divisions>4</divisions></attributes>" if i == 1 else ""}{bar}</measure>'
+                      for i, bar in enumerate(bars, 1)) + "</part></score-partwise>"
+        )
+
+    def _grade(self, cand, gold):
+        res = omr_bench.grade_score(self._score(*cand), self._score(*gold))
+        return res["dimensions"], [i["category"] for i in res["issues"]]
+
+    def test_03c_same_music_stored_differently_is_not_an_error(self) -> None:
+        n, back = self._note, "<backup><duration>16</duration></backup>"
+        high, low = n("E5", 2) + n("D5", 2), n("C4", 4, "2")
+        dot = "<type>half</type><dot/>"
+        quarter = n("G4", 1)
+        cases = {
+            "voices in the other order": ([high + back + low], [low + back + high]),
+            "chord notes in the other order": ([n("C4", 4) + n("E4", 4, chord=True)], [n("E4", 4) + n("C4", 4, chord=True)]),
+            "chord note printed with a dot but stored without it": (
+                [n("C4", 3, extra=dot) + n("E4", 3, chord=True, extra=dot) + quarter],
+                [n("C4", 3, extra=dot) + n("E4", 2, chord=True, extra=dot) + quarter]),
+            "two quarter rests for a half rest": ([n("C4", 2) + n(None, 1) + n(None, 1)], [n("C4", 2) + n(None, 2)]),
+            "blank bar for a whole rest": ([high, ""], [high, n(None, 4)]),
+        }
+        for name, (cand, gold) in cases.items():
+            with self.subTest(name):
+                dims, issues = self._grade(cand, gold)
+                self.assertEqual(issues, [])
+                self.assertEqual((dims["pitch"], dims["rhythm"]), (100.0, 100.0))
+
+    def test_03d_real_mistakes_still_count(self) -> None:
+        n, back = self._note, "<backup><duration>16</duration></backup>"
+        gold = [n("C4", 2) + n("E4", 2)]
+        tie = lambda t: f'<tie type="{t}"/>'
+        low = n("C4", 4, "2")
+        dot = "<type>half</type><dot/>"
+        cases = {
+            "wrong_pitch": ([n("C4", 2) + n("F4", 2)], gold),
+            "wrong_duration": ([n("C4", 2) + n("E4", 1)], gold),
+            "missing_note": ([n("C4", 2)], gold),
+            "extra_note": ([n("C4", 2) + n("E4", 2) + n("G4", 2, chord=True)], gold),
+            "missed_tie": ([n("C4", 4), n("C4", 4)], [n("C4", 4, extra=tie("start")), n("C4", 4, extra=tie("stop"))]),
+            # The same notes and lengths, but the lower voice comes in a beat late.
+            "wrong_timing": (
+                [n("E5", 1) + n("D5", 1) + back.replace("16", "8") + "<forward><duration>4</duration></forward>" + low],
+                [n("E5", 1) + n("D5", 1) + back.replace("16", "8") + low]),
+            "extra_dot": ([n("C4", 3, extra=dot) + n("E4", 3, chord=True, extra=dot)],
+                          [n("C4", 2, extra="<type>half</type>") + n("E4", 2, chord=True, extra="<type>half</type>")]),
+        }
+        for category, (cand, want) in cases.items():
+            with self.subTest(category):
+                dims, issues = self._grade(cand, want)
+                self.assertIn(category, issues)
+                self.assertLess(min(dims["pitch"], dims["rhythm"], dims["ties"]), 100.0)
+
+    def test_03e_a_lost_bar_costs_only_that_bar(self) -> None:
+        bars = [self._note(p, 4) for p in ("C4", "D4", "E4", "F4", "G4")]
+        dims, issues = self._grade(bars[:2] + bars[3:], bars)
+        self.assertEqual(issues, ["missing_measure"])
+        self.assertEqual(dims["pitch"], 100.0)
+        self.assertLess(dims["structure"], 100.0)
+        _dims, issues = self._grade(bars[:2] + [self._note("B5", 4)] + bars[2:], bars)
+        self.assertEqual(issues, ["extra_measure"])
+
+    def test_03f_utf16_scores_load(self) -> None:
+        xml = '<?xml version="1.0" encoding="UTF-16"?>' + self._score(self._note("C4", 4))
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "score.musicxml")
+            Path(path).write_bytes(xml.encode("utf-16"))
+            parts = omr_bench.parse_score_for_grading(omr_bench.load_musicxml(path))["parts"]
+        self.assertEqual(len(parts[0]["measures"][0]["notes"]), 1)
+
     def test_04_baseline_gate_passes_and_catches_regression(self) -> None:
         code, results = omr_bench.run_benchmark(
             bench_dir=omr_bench.DEFAULT_BENCH_DIR,
