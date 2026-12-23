@@ -8744,6 +8744,44 @@ function sfTripletTrims(tms) {
   return out;
 }
 
+// Gaps often name no voice. One belongs to the note before it, or the note after it when it
+// opens a voice.
+function sfGapNeighbor(entries, i) {
+  for (const step of [-1, 1]) {
+    for (let j = i + step; entries[j] && entries[j].kind !== 'backup'; j += step) {
+      if (entries[j].kind === 'note' || entries[j].kind === 'rest') return entries[j];
+    }
+  }
+  return null;
+}
+
+// The scanner lines a second voice's entrance up with a note in the first voice. When a tuplet
+// repair moves that note, the entrance goes with it. group: the repaired voice, whose onsets
+// are still the old ones.
+function sfMoveOpeningGaps(m, group, expectedQ) {
+  const moved = [];
+  let now = 0;
+  for (const { anchor } of group.anchors) {
+    if (Math.abs(anchor.onsetQ - now) > 0.001) moved.push({ was: anchor.onsetQ, now });
+    now += anchor.durationQ || 0;
+  }
+  m.entries.forEach((gap, i) => {
+    if (gap.kind !== 'forward' || gap.voice || !m.entries[i - 1] || m.entries[i - 1].kind !== 'backup' || m.entries[i - 1].targetDivs) return;
+    const next = sfGapNeighbor(m.entries, i);
+    if (!next || (next.staff || 1) !== group.staff || (next.voice || '1') === group.voice) return;
+    const gapQ = gap.durationDivs / m.divisions;
+    const hit = moved.find(x => Math.abs(x.was - gapQ) < 0.001);
+    let restQ = 0;
+    for (let j = i + 1; m.entries[j] && m.entries[j].kind !== 'backup'; j++) {
+      const e = m.entries[j];
+      if (!e.isChord && !e.isGrace && e.durationDivs > 0) restQ += e.durationDivs / m.divisions;
+    }
+    if (!hit || Math.abs(gapQ + restQ - expectedQ) < 0.001 || hit.now + restQ > expectedQ + 0.001) return;
+    const divs = hit.now * m.divisions;
+    if (Math.abs(divs - Math.round(divs)) < 1e-6) gap.durationDivs = Math.round(divs);
+  });
+}
+
 // The gaps the scanner left after notes of one voice.
 function sfVoiceGaps(measure, staff, voice) {
   const gaps = [];
@@ -8775,10 +8813,11 @@ function sfAutoFixTuplets(model) {
       // each anchor's chord notes attached.
       const voiceGroups = {};
       const gapQ = {};
-      for (const e of m.entries || []) {
+      for (const [i, e] of (m.entries || []).entries()) {
         if (e.isGrace) continue;
         if (e.kind === 'forward' && e.durationDivs > 0) {
-          const key = `${e.staff || 1}:${e.voice || '1'}`;
+          const near = e.voice ? e : sfGapNeighbor(m.entries, i) || e;
+          const key = `${near.staff || 1}:${near.voice || '1'}`;
           gapQ[key] = (gapQ[key] || 0) + e.durationDivs / (m.divisions || 1);
         }
         if (e.kind !== 'note' && e.kind !== 'rest') continue;
@@ -8817,7 +8856,12 @@ function sfAutoFixTuplets(model) {
           const k = e.durationDivs / firstTriplet.anchor.durationDivs;
           return Math.abs(k - Math.round(k)) > 0.01;
         });
-        if (!sliver && gapQ[gk] && Math.abs(sumQ + gapQ[gk] - expectedQ) < 0.001) continue;
+        // One lone "triplet" note can't be a triplet, so a gap of just the time it lost is its own.
+        const lone = anchors.filter((x, i) => isTriplet(x) && x.plainQ != null &&
+          !(anchors[i - 1] && isTriplet(anchors[i - 1])) && !(anchors[i + 1] && isTriplet(anchors[i + 1])));
+        const loneLostQ = lone.reduce((q, x) => q + x.plainQ - (x.anchor.durationQ || 0), 0);
+        const loneGap = lone.length > 0 && Math.abs(loneLostQ - gapQ[gk]) < 0.001;
+        if (!sliver && !loneGap && gapQ[gk] && Math.abs(sumQ + gapQ[gk] - expectedQ) < 0.001) continue;
 
         // Segments: consecutive anchors sharing one time-modification and
         // one written value (type+dots). Each segment may be relabelled as
@@ -9023,6 +9067,7 @@ function sfAutoFixTuplets(model) {
           convertedAnchors.add(t.x.anchor);
         }
         if (sliver) m.entries = m.entries.filter(e => !gaps.includes(e));
+        sfMoveOpeningGaps(m, g, expectedQ);
         measureFixed += best.changedSegs;
         totalFixed += best.changedSegs;
       }
@@ -10780,8 +10825,66 @@ function sfMergeMeasures(model, firstMeasureIndex) {
   return { ok: true, mergedIndex: firstMeasureIndex };
 }
 
+// Which bars the scan marked as starting a line. Parts vote, because one part
+// can lose or gain a mark. Pass one page's bars: a part that isn't on that page
+// has no marks there, so the count needed is worked out page by page.
+function sfLineStartsFromModel(model, measures) {
+  const only = measures ? new Set(measures) : null;
+  const votes = new Map(), parts = (model && model.parts) || [];
+  for (const p of parts) (p.measures || []).forEach((m, mi) => {
+    if ((!only || only.has(mi)) && (m.entries || []).some(e => e && e.tag === 'print' && /\bnew-(system|page)\s*=\s*["']yes["']/i.test(e.rawXml || ''))) {
+      votes.set(mi, (votes.get(mi) || 0) + 1);
+    }
+  });
+  const need = votes.size ? Math.max(...votes.values()) / 2 : 0;
+  return new Set([...votes].filter(([, n]) => n > need).map(([mi]) => mi));
+}
+
+// Hymnals often end a line partway through a bar and finish the bar on the next line. Returns
+// how long each half should be (bar index -> quarter notes), going by how much is on the next
+// line, which the staves must agree on.
+function sfLineEndLengths(model) {
+  const out = new Map();
+  const same = (a, b) => Math.abs(a - b) < 0.02;
+  // How far each staff's notes reach. A whole-bar rest says nothing about length.
+  const reaches = mi => model.parts.flatMap(p => {
+    const byStaff = {};
+    for (const e of (p.measures[mi] || {}).entries || []) {
+      if ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord || e.measureRest || (e.kind === 'rest' && e.type === 'whole')) continue;
+      byStaff[e.staff || 1] = Math.max(byStaff[e.staff || 1] || 0, (e.onsetQ || 0) + (e.durationQ || 0));
+    }
+    return Object.values(byStaff);
+  });
+  for (const next of sfLineStartsFromModel(model)) {
+    const last = next - 1;
+    const a = model.parts[0].measures[last], b = model.parts[0].measures[next];
+    if (last < 1 || !a || !b || a.implicit || b.implicit || !a.time || !b.time ||
+      a.time.beats !== b.time.beats || a.time.beatType !== b.time.beatType) continue;
+    const fullQ = a.time.beats * 4 / a.time.beatType;
+    const ends = reaches(last), starts = reaches(next);
+    if (!ends.length || !starts.length || starts[0] >= fullQ - 0.02 || !starts.every(q => same(q, starts[0]))) continue;
+    const leftQ = fullQ - starts[0];
+    if (!ends.some(q => q > leftQ - 0.02)) continue;
+    // A full bar, then a repeat or double bar, then a short bar: that one is a new pickup.
+    if (!ends.some(q => same(q, leftQ)) && model.parts.some(p => ((p.measures[last] || {}).entries || []).some(e =>
+      e.tag === 'barline' && /<repeat\b|heavy|light-light/.test(e.rawXml || '') && !/location="left"/.test(e.rawXml)))) continue;
+    // One long note on each side, both read at half length, adds up by accident.
+    const single = mi => model.parts.some(p => [1, 2, 3, 4].some(st => {
+      const own = ((p.measures[mi] || {}).entries || []).filter(e =>
+        (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.staff || 1) === st);
+      return own.length === 1 && !own[0].measureRest && same(own[0].durationQ, fullQ / 2);
+    }));
+    if (same(leftQ, starts[0]) && single(last) && single(next)) continue;
+    out.set(last, leftQ);
+    // With no staff to confirm the split, the next bar may be the one that's wrong.
+    if (ends.some(q => same(q, leftQ))) out.set(next, starts[0]);
+  }
+  return out;
+}
+
 function sfDetectSplitMeasures(model) {
   if (!model || !Array.isArray(model.parts) || !model.parts.length) return [];
+  const lineEnds = sfLineEndLengths(model);
   let maxMeasures = 0;
   for (const p of model.parts) {
     if (p.measures && p.measures.length > maxMeasures) maxMeasures = p.measures.length;
@@ -10818,6 +10921,7 @@ function sfDetectSplitMeasures(model) {
     const refA = model.parts[0].measures && model.parts[0].measures[mi];
     const refB = model.parts[0].measures && model.parts[0].measures[mi + 1];
     if (!refA || !refB || !refA.time || !refB.time || refA.implicit) { mi++; continue; }
+    if (lineEnds.has(mi) && lineEnds.has(mi + 1)) { mi += 2; continue; }
     const beats = refA.time.beats;
     const beatType = refA.time.beatType;
     if (!beats || !beatType || refB.time.beats !== beats || refB.time.beatType !== beatType) {

@@ -59,21 +59,6 @@ function sfGroupPageLines(measures, boxes, starts) {
   return { lines, measures: order, source: marked ? (addedByBox ? 'marks+boxes' : 'marks') : 'boxes', sure, reason: '' };
 }
 
-// Which bars the scan marked as starting a line. Parts vote, because one part
-// can lose or gain a mark. Pass one page's bars: a part that isn't on that page
-// has no marks there, so the count needed is worked out page by page.
-function sfLineStartsFromModel(model, measures) {
-  const only = measures ? new Set(measures) : null;
-  const votes = new Map(), parts = (model && model.parts) || [];
-  for (const p of parts) (p.measures || []).forEach((m, mi) => {
-    if ((!only || only.has(mi)) && (m.entries || []).some(e => e && e.tag === 'print' && /\bnew-(system|page)\s*=\s*["']yes["']/i.test(e.rawXml || ''))) {
-      votes.set(mi, (votes.get(mi) || 0) + 1);
-    }
-  });
-  const need = votes.size ? Math.max(...votes.values()) / 2 : 0;
-  return new Set([...votes].filter(([, n]) => n > need).map(([mi]) => mi));
-}
-
 // Vertical place of each line, 0..1 of the page. Staff boxes are exact; bar
 // boxes can reach into the neighbouring line, so they are only second choice.
 function sfLineBands(lines, boxes, staffBoxes) {

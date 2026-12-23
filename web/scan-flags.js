@@ -786,10 +786,11 @@ function sfAnalyzeFlags(model, opts) {
     return true;
   };
 
+  const lineEnds = parts.length ? sfLineEndLengths(model) : new Map();
   for (let pi = 0; pi < parts.length; pi++) {
     const part = parts[pi];
     const measures = part.measures || [];
-    const instKey = (options.instrument && options.instrument !== 'auto' && SF_INSTRUMENT_RANGES[options.instrument])
+    const instKey =(options.instrument && options.instrument !== 'auto' && SF_INSTRUMENT_RANGES[options.instrument])
       ? options.instrument
       : sfDetectInstrument(part.name);
     const choirKey = (!options.instrument || options.instrument === 'auto')
@@ -857,9 +858,10 @@ function sfAnalyzeFlags(model, opts) {
     for (let mi = 0; mi < measures.length; mi++) {
       const m = measures[mi];
       const entries = m.entries || [];
-      const beats = (m.time && m.time.beats) || 4;
       const bt = (m.time && m.time.beatType) || 4;
-      const expectedQ = beats * 4 / bt;
+      const splitQ = lineEnds.get(mi);
+      const expectedQ = splitQ || ((m.time && m.time.beats) || 4) * 4 / bt;
+      const beats = sfFormatBeats(expectedQ * bt / 4);
       const isPickup = !m.explicitFullBar && (mi === 0 || m.implicit || m.number === '0');
       const fifths = (m.key && m.key.fifths) || 0;
 
@@ -1047,6 +1049,7 @@ function sfAnalyzeFlags(model, opts) {
             } else {
               message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfBeatsWord(actualBeats)} instead of ${beats}.`;
             }
+            if (splitQ) message += ' The printed bar is split across two lines.';
             addFinding(mi, {
               rule: 'duration_mismatch',
               severity: 'high',
