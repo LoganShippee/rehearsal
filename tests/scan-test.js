@@ -6550,6 +6550,15 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const quiet = [choir[0], { staves: 1, measures: bars([]) }, choir[2]];
   same('a resting staff that may be printed is kept', rows([staff(.11, .08), staff(.15, .01), ...printed.slice(1)], quiet).map(r => [...r.hide])[0], []);
   same('a wide blank strip beside the music is copied', sfPageSides([[0]], [staff(.1, .1)]).left, 0.3);
+  same('a staff only partly found does not move the page', sfPageSides([[0]], [{ x: .5, y: .1, w: .45, h: .1 }]), null);
+  const gone = [staff(.11, .08), staff(.31, .02), staff(.5, .08), ...printed.slice(3)];
+  same('room for a staff the scanner missed: nothing is left out', rows(gone).map(r => [...r.hide])[1], []);
+  const model = { parts: choir.map((p, i) => ({ ...p, id: `P${i}`, measures: p.measures.map((m, mi) => ({ ...m, sourceMeasureIndex: mi })) })) };
+  const atOpen = sfRestingBars(model);
+  model.parts[1].measures[2] = { sourceMeasureIndex: 2, entries: [] };
+  same('a staff emptied by hand stays', sfPrintedStaves([[0], [1], [2]], onPage, printed, model.parts, atOpen).map(r => [...r.hide]), [[0, 1], [1], []]);
+  const short = [staff(.11, .08), staff(.31, .02), staff(.4, .08), staff(.61, .02), staff(.67, .08)];
+  same('a line that does not add up is placed by its bars', sfScanPagePlan(model, [0, 1, 2], onPage, short, 0.77, atOpen).bandSource === 'printed', false);
 }
 
 // Singers and instruments sorted apart by the scan stay apart, and moved bars keep their source, across a save.

@@ -183,7 +183,8 @@
     }
     host.__sfMounted = true;
 
-    const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED;
+    // The Mac app keeps its own scanner.
+    const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED && !IS_NATIVE;
     const client = browserScan ? window.SCAN_LOCAL_CLIENT : window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'
@@ -210,6 +211,8 @@
       pageNoteScale: {},        // by page: keeps note size steady between edits
       pdfStaffBoxes: {},        // by page: where the scanner found each staff
       hiddenStaves: new Set(),  // "bar:staff" left out of the page view, as on the scan (they only rest there)
+      restingBars: null,        // which bars had no notes when the scan opened
+      showResting: false,       // the teacher asked to see every staff
       origZoomToBar: true,
       origRenderSeq: 0,
       origRenderTask: null,
@@ -3886,6 +3889,8 @@
         if (p && Array.isArray(p.staffBoxes)) state.pdfStaffBoxes[getLivePdfPageNumber(Number(p.page) || 1)] = p.staffBoxes;
       }
       state.pageNoteScale = {};
+      state.restingBars = sfRestingBars(model);
+      state.showResting = false;
       state.pageBoxesExact = state.pdfMeasureBoxes.length === countBars(model);
       // A saved, corrected score forgets its pages and claims every measure is on page 1.
       const scanPages = new Set(state.pdfMeasureBoxes.map(b => b?.page).filter(Boolean));
@@ -4034,7 +4039,7 @@
             </section>
 
             <section class="sf-pane sf-score-pane" aria-label="Interactive score to fix">
-              <div class="sf-pane-head"><span>Digital score</span><div class="sf-line-ask" id="sf-line-ask" hidden></div>${state.fileKind === 'pdf' && state.pdfDoc && !state.pageMapOk ? '<span class="sf-pane-note">Whole score shown. This saved scan can\'t be matched page by page.</span>' : ''}</div>
+              <div class="sf-pane-head"><span>Digital score</span><div class="sf-line-ask" id="sf-line-ask" hidden></div><div class="sf-pane-note sf-resting-note" id="sf-resting-note" hidden></div>${state.fileKind === 'pdf' && state.pdfDoc && !state.pageMapOk ? '<span class="sf-pane-note">Whole score shown. This saved scan can\'t be matched page by page.</span>' : ''}</div>
               <div class="sf-score-editor">
                 <div class="sf-score-scroll" id="sf-score-scroll">
                   <div class="sf-score-stage" id="sf-score-stage">
@@ -6373,11 +6378,27 @@
       (nav && !nav.disabled ? nav : other)?.focus({ preventScroll: true });
     }
 
+    // Says when resting staves are left off the page, so one the scanner missed is never lost without a word.
+    function renderRestingNote() {
+      const note = host.querySelector('#sf-resting-note');
+      if (!note) return;
+      note.hidden = !state.restingChoice;
+      note.innerHTML = state.restingChoice
+        ? `<span>${state.showResting ? 'Showing every staff' : 'Resting staves left out'}</span><button type="button" class="sf-ebtn">${state.showResting ? 'Match the scan' : 'Show all'}</button>` : '';
+      const btn = note.querySelector('button');
+      if (btn) btn.onclick = () => {
+        state.showResting = !state.showResting;
+        state.pageNoteScale = {};
+        renderOsmdScore(false, state.activeMeasure);
+      };
+    }
+
     // Draws the digital page to match the scan page. If that fails, the renderer lays it out its own way.
     function drawMatchingPage(osmdHost, page, measures) {
       const boxes = state.pageBoxesExact ? state.pdfMeasureBoxes : [];
       try {
-        const plan = sfScanPagePlan(state.model, measures, boxes, state.pdfStaffBoxes[page], state.pageAspect);
+        const plan = sfScanPagePlan(state.model, measures, boxes, state.pdfStaffBoxes[page], state.pageAspect, state.restingBars, state.showResting);
+        state.restingChoice = plan.canHide;
         state.pageNoteScale[page] = sfDrawScanPage(state.osmd, osmdHost, plan, state.pageNoteScale[page]).k;
         plan.hide.forEach((staves, i) => staves.forEach(s => plan.lines[i].forEach(mi => state.hiddenStaves.add(`${mi}:${s}`))));
       } catch (err) {
@@ -6500,8 +6521,11 @@
         }
         unlockSize();   // the renderer draws to this width, so a leftover one would resize the music
         state.hiddenStaves = new Set();
+        state.restingChoice = false;
         if (pdfPage != null) drawMatchingPage(osmdHost, pdfPage, measures);
         else state.osmd.render();
+        renderRestingNote();
+        state.scoreDrawnSeq = renderSeq;
         state.renderedPdfPage = pdfPage;
         state.renderedMeasures = measures;
       } catch (err) {
@@ -10763,6 +10787,12 @@
 
     function requestClose(onProceedClose) {
       if (typeof onProceedClose !== 'function') return;
+      if (state.screen === 'scanning' && state.jobId) {
+        if (!confirm('This scan isn\'t saved yet. Stop it and open the other score?')) return;
+        stopActiveScan();
+        onProceedClose();
+        return;
+      }
       if (!state.dirty || state.screen !== 'review' || !state.model) {
         onProceedClose();
         return;
@@ -10838,6 +10868,10 @@
 
     host.__sfRequestClose = requestClose;
     host.__sfPause = stopPlayback;
+    // Back on screen: a score that was still being drawn when the teacher left was dropped, so draw it now.
+    host.__sfResume = () => {
+      if (state.screen === 'review' && state.model && state.scoreDrawnSeq !== state.scoreRenderSeq) renderOsmdScore(false, state.activeMeasure);
+    };
 
     if (winState.sourceFileId && typeof S !== 'undefined' && S.files?.[winState.sourceFileId]) {
       loadFromLibraryFileId(winState.sourceFileId);

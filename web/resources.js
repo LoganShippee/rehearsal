@@ -118,7 +118,7 @@
   let scanHost = null;
   const pauseScan = () => scanHost?.__sfPause?.();
   function showScan(place) {
-    if (scanHost) { place.replaceWith(scanHost); return; }
+    if (scanHost) { place.replaceWith(scanHost); scanHost.__sfResume?.(); return; }
     const host = scanHost = place;
     loadInOrder(SCAN_FIX_FILES).then(() => {
       if (scanHost !== host) return;

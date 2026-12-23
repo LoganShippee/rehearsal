@@ -101,8 +101,12 @@ function sfStaffSpaceFrac(lines, staffBoxes, parts) {
 // Choir scores leave out the staves that rest for a whole line, so lines can have different numbers of staves.
 // Works out which staves each line shows, or null when every line shows them all (or it can't be sure).
 //   boxes: the scan's staves on that line   shown: part indices printed there   hide: staves to leave out,
-//   counted down through all the parts
-function sfPrintedStaves(lines, boxes, staffBoxes, parts) {
+//   counted down through all the parts   printed: does the count of staves shown match the scan?
+//   resting: sfRestingBars from when the scan opened. A staff emptied by hand since then stays on the page.
+const sfHasNotes = m => (m?.entries || []).some(e => e.kind === 'note' && !e.isRest);
+const sfRestingBars = model => new Set((model?.parts || []).flatMap(p =>
+  (p.measures || []).filter(m => m.sourceMeasureIndex != null && !sfHasNotes(m)).map(m => `${p.id}:${m.sourceMeasureIndex}`)));
+function sfPrintedStaves(lines, boxes, staffBoxes, parts, resting) {
   const s = (staffBoxes || []).slice().sort((a, b) => a.y - b.y), all = parts || [];
   if (!lines || !s.length || s.length === lines.length * all.length) return null;
   const mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
@@ -121,17 +125,26 @@ function sfPrintedStaves(lines, boxes, staffBoxes, parts) {
     rows[last = i].boxes.push(b);
   }
   if (rows.some(r => !r.boxes.length || r.boxes.length > all.length)) return null;
+  // Room for a whole staff between two others: the scanner probably missed one there, so that line leaves nothing out.
+  const usual = mid(rows.flatMap(r => r.boxes.slice(1).map((b, i) => b.y - r.boxes[i].y - r.boxes[i].h))) ?? 0;
+  const tall = Math.min(...s.map(b => b.h));
+  const roomBetween = (a, b) => b.y - a.y - a.h > 1.7 * Math.max(usual, tall) + tall;
   rows.forEach((row, i) => {
-    const sings = all.map(p => lines[i].some(mi => (p.measures?.[mi]?.entries || []).some(e => e.kind === 'note' && !e.isRest)));
-    const resting = sings.filter(x => !x).length, missing = all.length - row.boxes.length;
+    const missed = row.boxes.some((b, j) => j && roomBetween(row.boxes[j - 1], b));
+    const sings = all.map(p => lines[i].some(mi => {
+      const m = p.measures?.[mi];
+      return sfHasNotes(m) || (resting && m?.sourceMeasureIndex != null && !resting.has(`${p.id}:${m.sourceMeasureIndex}`));
+    }));
+    const quiet = sings.filter(x => !x).length, missing = all.length - row.boxes.length;
     // More resting staves than missing ones: no telling which were printed, so show them all.
-    const leaveOut = resting <= missing && resting < all.length;
+    const leaveOut = !missed && quiet <= missing && quiet < all.length;
     let staff = 0;
     all.forEach((p, pi) => {
       const hidden = leaveOut && !sings[pi];
       if (!hidden) row.shown.push(pi);
       for (let n = Math.max(1, p.staves || 1); n > 0; n--, staff++) if (hidden) row.hide.add(staff);
     });
+    row.printed = row.shown.length === row.boxes.length;
   });
   return rows;
 }
@@ -142,20 +155,24 @@ function sfPageSides(lines, staffBoxes) {
   if (!lines || !s.length) return null;
   const mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
   const left = mid(s.map(b => b.x)), right = mid(s.map(b => b.x + b.w));
-  return { left, right: 1 - right };   // a photocopy can have a wide blank strip down one side
+  // A photocopy can have a wide blank strip down one side. Past this, it is a staff only partly found.
+  return left < 0.4 && right > 0.6 && right - left > 0.5 ? { left, right: 1 - right } : null;
 }
 
 // Everything the drawing needs to know about one scan page.
-function sfScanPagePlan(model, measures, boxes, staffBoxes, aspect) {
+//   resting: see sfPrintedStaves   showAll: the teacher asked to see the resting staves too
+function sfScanPagePlan(model, measures, boxes, staffBoxes, aspect, resting, showAll) {
   const g = sfGroupPageLines(measures, boxes, sfLineStartsFromModel(model, measures));
-  const rows = sfPrintedStaves(g.lines, boxes, staffBoxes, model.parts);
-  const full = rows?.find(r => r.shown.length === r.boxes.length);
+  const found = sfPrintedStaves(g.lines, boxes, staffBoxes, model.parts, resting);
+  // One line that doesn't add up means the staves can't be placed exactly, so the bars' own boxes are used instead.
+  const rows = !showAll && found?.every(r => r.printed) ? found : null;
+  const full = rows?.[0];
   const space = full ? sfStaffSpaceFrac([0], full.boxes, full.shown.map(pi => model.parts[pi])) : sfStaffSpaceFrac(g.lines, staffBoxes, model.parts);
   const width = Math.max(95, Math.min(210, space ? aspect / space : 140));
   const b = rows ? { source: 'printed', bands: rows.map(r => ({ top: r.boxes[0].y, bottom: Math.max(...r.boxes.map(q => q.y + q.h)) })) }
     : g.lines ? sfLineBands(g.lines, boxes, staffBoxes) : { source: 'none', bands: null };
   return { lines: g.lines, why: g.reason || g.source, margins: sfPageSides(g.lines, staffBoxes), bands: b.bands, bandSource: b.source, width, aspect,
-    hide: rows ? rows.map(r => r.hide) : [],
+    hide: found && !showAll ? found.map(r => r.hide) : [], canHide: !!found?.some(r => r.hide.size),
     starts: new Set((g.lines || []).map(l => measures.indexOf(l[0]))) };
 }
 

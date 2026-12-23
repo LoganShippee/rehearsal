@@ -1746,6 +1746,16 @@
   font-weight: 400;
 }
 
+.sf-resting-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: -4px;
+  white-space: nowrap;
+}
+
+.sf-resting-note .sf-ebtn { min-height: 22px; }
+
 /* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
 @container sfroot (max-width: 899px) {
   .sf-review-body {
