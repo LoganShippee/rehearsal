@@ -1,5 +1,5 @@
 // Scan & Fix: who may start a new scan. The yearly plan, school licenses and beta codes have no limit; the monthly plan
-// has 10 in each month paid for; everyone else, trial included, has 2 in all. Scans run on the teacher's own computer, so this
+// has 10 in each month paid for; everyone else signed in, trial included, has 2 each calendar month. Scans run on the teacher's own computer, so this
 // server only answers "may I?" and is told "one was read". Nothing is limited or counted until billing is switched on.
 
 import { errResponse, jsonResponse, nowMs, readJsonBody } from './util.js';
@@ -22,19 +22,20 @@ export async function scanAccess(env, teacher, key = null) {
   if (!getServerCapabilities(env).billingEnabled) return { allowed: true, unlimited: true, covered, counted: false };
   const paying = covered && plan.status !== 'po_active';
   const monthly = paying && teacher.plan_interval === 'month';
+  const name = monthly ? 'monthly' : paying ? 'yearly' : !covered ? 'none' : teacher.beta_code ? 'beta' : 'school';
   // Yearly scans are counted too, only for the refund rule (site/terms.html).
-  if (covered && !monthly) return { allowed: true, unlimited: true, covered, counted: paying };
+  if (covered && !monthly) return { allowed: true, unlimited: true, covered, counted: paying, plan: name };
 
   // The month they paid for. If Stripe's renewal message is late, the new month has begun anyway.
-  const ends = Number(teacher.plan_ends_at || 0);
-  const since = !monthly ? 0 : ends && ends < nowMs(env) ? ends : Number(teacher.plan_period_start || 0);
+  const now = new Date(nowMs(env)), ends = Number(teacher.plan_ends_at || 0);
+  const since = !monthly ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) : ends && ends < nowMs(env) ? ends : Number(teacher.plan_period_start || 0);
   const row = await env.DB.prepare(
     'SELECT SUM(created_at >= ?) AS used, MAX(file_key = ?) AS known FROM scan_usage WHERE teacher_id = ?'
   ).bind(since, key || '', teacher.id).first();
   const included = monthly ? MONTHLY_SCANS : INCLUDED_SCANS;
   const left = Math.max(0, included - Number(row?.used || 0));
   const known = !!Number(row?.known || 0);
-  return { allowed: left > 0 || known, unlimited: false, covered, counted: true, included, left, known, ...(monthly && { period: 'month' }) };
+  return { allowed: left > 0 || known, unlimited: false, covered, counted: true, plan: name, included, left, known };
 }
 
 // GET /api/scan/access?file=<sha-256>

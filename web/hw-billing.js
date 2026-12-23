@@ -4,6 +4,8 @@
 (function () {
   const PRICE = { monthly: '$9/month', annual: '$79/year' };   // also in site/ and tools/hw-worker/DEPLOY.md
   const PLAN_LINE = `Online Homework and Scan & Fix: ${PRICE.monthly} with 10 scans a month, or ${PRICE.annual} with unlimited scans.`;
+  // By the plan name the server sends with the scan count (tools/hw-worker/src/scan-usage.js).
+  const PLAN_NAMES = { none: 'No paid plan', monthly: 'Monthly plan', yearly: 'Yearly plan', school: 'School license', beta: 'Beta access' };
   const api = () => window.HW_TEACHER_API;
 
   function actionsHTML({ teacher, plan, scan, ready, offline }) {
@@ -12,7 +14,7 @@
     const manage = teacher.hasSubscription || paying
       ? `<button type="button" class="btn ${paying ? 'primary' : ''}" data-hwt="billing-portal" ${off}>Manage billing</button>` : '';
     if (paying || plan.status === 'po_active') {
-      const toYearly = scan?.period ? `<p class="desc">Want unlimited scans? Switch to yearly (${PRICE.annual}) in Manage billing.</p>` : '';
+      const toYearly = scan?.plan === 'monthly' ? `<p class="desc">Want unlimited scans? Switch to yearly (${PRICE.annual}) in Manage billing.</p>` : '';
       return manage ? `${toYearly}<div class="row">${manage}</div>` : '';
     }
     if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE.replace('&', '&amp;')}</p>`;
@@ -56,6 +58,6 @@
     if (res?.plan?.status === 'active') window.HW_TEACHER?.openHomeworkTab('account');
   }
 
-  window.HW_BILLING = { PRICE, PLAN_LINE, actionsHTML, open };
+  window.HW_BILLING = { PRICE, PLAN_LINE, PLAN_NAMES, actionsHTML, open };
   window.addEventListener('load', welcomeBack);
 })();

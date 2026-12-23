@@ -638,16 +638,25 @@
             <div class="sf-card-head">
               <div>
                 <h2>Scan &amp; fix sheet music</h2>
-                <p class="sf-sub">Upload a photo or PDF of a band or choir score. Rehearsal turns it into editable music, flags suspicious measures, and lets you hear every bar before saving.${browserScan ? ' Your score stays on this device.' : ''}</p>
+                <p class="sf-sub">Turn a PDF or photo of band or choir music into a score you can play and edit.${browserScan ? ' Your score stays on this device.' : ''}</p>
               </div>
               ${browserScan ? '' : healthBadgeHTML()}
+            </div>
+
+            <div class="sf-usage" id="sf-usage" hidden></div>
+            <div class="sf-honest">
+              <dl>
+                <div><dt>Usually good</dt><dd>Notes and rhythms, on clear printed music</dd></div>
+                <div><dt>Needs your help</dt><dd>Lyrics. Rehearsal suggests words, and you check and place them</dd></div>
+                <div><dt>Often left out</dt><dd>Markings, such as crescendos and tempo words</dd></div>
+              </dl>
+              <p>Check every scan before you use it. Bars that look wrong are flagged, but not every mistake is caught.</p>
             </div>
 
             <div class="sf-drop" id="sf-drop" tabindex="0" role="button" aria-label="Choose a PDF or photo to scan">
               <div class="sf-drop-ico">${iconHtml('scan', '📷')}</div>
               <div class="sf-drop-title">Drop a PDF or photo here, or click to choose</div>
               <div class="sf-drop-hint">${browserScan ? 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP). The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
-              <div class="sf-drop-hint" id="sf-plan-note" hidden></div>
               <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
             </div>
 
@@ -688,11 +697,7 @@
         if (typeof native === 'function' && native('openExternal', { url })) return;
         window.open(url, '_blank');
       });
-      const planNote = host.querySelector('#sf-plan-note');
-      window.SCAN_PLAN.check().then(scan => {
-        planNote.textContent = window.SCAN_PLAN.noteText(scan);
-        planNote.hidden = !planNote.textContent;
-      });
+      showUsage();
       const drop = host.querySelector('#sf-drop');
       const fileIn = host.querySelector('#sf-file-in');
       const xmlIn = host.querySelector('#sf-xml-in');
@@ -737,6 +742,18 @@
         refreshHealth();
       });
     }
+
+    // How many scans are left and on which plan, on the first screen.
+    async function showUsage() {
+      const usage = window.SCAN_PLAN.counter(await window.SCAN_PLAN.check());
+      const box = host.querySelector('#sf-usage');
+      if (!box) return;
+      box.hidden = !usage;
+      if (!usage) return;
+      box.innerHTML = `<span><strong>${hEsc(usage.left)}</strong> · ${hEsc(usage.plan)}</span>${usage.label ? `<button type="button" class="sf-btn" id="sf-usage-go">${hEsc(usage.label)}</button>` : ''}`;
+      box.querySelector('#sf-usage-go')?.addEventListener('click', openPlanCard);
+    }
+    const openPlanCard = () => window.HW_TEACHER?.openHomeworkTab('account');   // shows the sign-in form to someone signed out
 
     async function handlePickedInput(file) {
       if (/\.(mxl|musicxml|xml)$/i.test(file.name || '')) {
@@ -3753,7 +3770,7 @@
       host.querySelector('#sf-plan-go').addEventListener('click', () => {
         if (retry) { openPreflight(file); return; }
         back();
-        window.HW_TEACHER?.openHomeworkTab('account');   // shows the sign-in form to someone signed out
+        openPlanCard();
       });
     }
 
@@ -10940,6 +10957,7 @@
     host.__sfPause = stopPlayback;
     // Back on screen: a score that was still being drawn when the teacher left was dropped, so draw it now.
     host.__sfResume = () => {
+      if (state.screen === 'upload') showUsage();   // they may have just signed in or bought a plan
       if (state.screen === 'review' && state.model && state.scoreDrawnSeq !== state.scoreRenderSeq) renderOsmdScore(false, state.activeMeasure);
     };
 

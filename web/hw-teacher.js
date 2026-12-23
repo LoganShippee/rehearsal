@@ -1936,8 +1936,8 @@
         <div class="hwt-metrics" style="margin-bottom:12px">
           <div class="hwt-metric"><span>Teacher</span><strong style="font-size:14px">${escHtml(teacher.name || teacher.email)}</strong></div>
           <div class="hwt-metric"><span>Active students</span><strong>${count}</strong></div>
-          <div class="hwt-metric"><span>Status</span><strong style="font-size:14px">${escHtml(badge.label)}</strong></div>
-          ${scan && !scan.unlimited ? `<div class="hwt-metric"><span>${scan.period ? 'Scans left this month' : 'Included scans left'}</span><strong>${scan.left} of ${scan.included}</strong></div>` : ''}
+          <div class="hwt-metric"><span>Plan</span><strong style="font-size:14px">${escHtml(window.HW_BILLING.PLAN_NAMES[scan?.plan] || badge.label)}</strong></div>
+          ${scan && !scan.unlimited ? `<div class="hwt-metric"><span>Scans left this month</span><strong>${scan.left} of ${scan.included}</strong></div>` : ''}
           ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
           ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
         </div>

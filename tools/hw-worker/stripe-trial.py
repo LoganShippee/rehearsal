@@ -104,7 +104,7 @@ def scans(t):
     t.check("third file is stopped", not may(2)["allowed"], str(may(2)))
     t.check("an already scanned file still works", may(0)["allowed"], str(may(0)))
     t.subscribe("rehearsal_monthly")
-    t.until("monthly plan has 10 scans", lambda m: status(m) == "active" and m["scan"].get("period") == "month" and m["scan"]["left"] == 10)
+    t.until("monthly plan has 10 scans", lambda m: status(m) == "active" and m["scan"].get("plan") == "monthly" and m["scan"]["left"] == 10)
     t.check("third file now allowed", may(2)["allowed"])
     used(2)
     t.check("and is counted", may(3)["left"] == 9, str(may(3)))

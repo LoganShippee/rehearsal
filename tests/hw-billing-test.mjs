@@ -75,14 +75,16 @@ let tests = 0;
 const test = async (name, fn) => { subs = []; calls = []; stripeDown = false; try { await fn(); tests++; } catch (err) { console.error(`FAIL: ${name}`); throw err; } };
 
 // ---------- scans
-await test('2 scans are included; the same file never counts twice', async () => {
+await test('2 scans are included each month; the same file never counts twice', async () => {
   await addTeacher('trial');
-  assert.deepEqual((await access('trial')).scan, { allowed: true, unlimited: false, covered: false, counted: true, included: 2, left: 2, known: false });
+  assert.deepEqual((await access('trial')).scan, { allowed: true, unlimited: false, covered: false, counted: true, plan: 'none', included: 2, left: 2, known: false });
   assert.equal((await used('trial', 1)).scan.left, 1);
   assert.equal((await used('trial', 1)).scan.left, 1);
   assert.equal((await used('trial', 2)).scan.left, 0);
   assert.equal((await access('trial', 3)).scan.allowed, false);
   assert.equal((await access('trial', 1)).scan.allowed, true, 'a file already read can be read again');
+  db.prepare("UPDATE scan_usage SET created_at = ? WHERE teacher_id = 'trial'").run(now - 32 * DAY);
+  assert.deepEqual([(await access('trial', 3)).scan.left, (await access('trial', 1)).scan.known], [2, true], 'a new month starts at 2, and old files still open');
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM scan_usage').all()).includes(file(1)), 'the file’s own fingerprint is not stored');
   assert.equal((await api('POST', '/api/scan/used', 'trial', { file: 'nope' })).status, 400);
 });
@@ -99,6 +101,7 @@ await test('yearly, license, beta and payment-grace teachers are unlimited; only
   for (const [id, f] of Object.entries(kinds)) {
     await addTeacher(id, f);
     for (const n of [1, 2, 3]) assert.equal((await used(id, n)).scan.unlimited, true, id);
+    assert.equal((await access(id)).scan.plan, { paid: 'yearly', grace: 'yearly', po: 'school', beta: 'beta' }[id]);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM scan_usage WHERE teacher_id = ?').get(id).n, ['po', 'beta'].includes(id) ? 0 : 3, id);
   }
   await addTeacher('lapsed', { plan_status: 'po_active', plan_ends_at: now - DAY });
@@ -111,7 +114,7 @@ await test('the monthly plan has 10 scans in each paid month, and going yearly r
   const plan = (interval, start, end) => [makeSub('sub_m', 'monthly', 'active', end, { items: { data: [{ current_period_start: sec(start), current_period_end: sec(end), price: { recurring: { interval } } }] } })];
   subs = plan('month', now - DAY, now + 29 * DAY);
   await hook('checkout.session.completed', { customer: 'cus_monthly' });
-  assert.deepEqual((await access('monthly')).scan, { allowed: true, unlimited: false, covered: true, counted: true, included: 10, left: 10, known: false, period: 'month' });
+  assert.deepEqual((await access('monthly')).scan, { allowed: true, unlimited: false, covered: true, counted: true, plan: 'monthly', included: 10, left: 10, known: false });
   for (let n = 1; n <= 10; n++) await used('monthly', n);
   await used('monthly', 10);
   assert.deepEqual([(await access('monthly', 11)).scan.allowed, (await access('monthly', 3)).scan.allowed, (await access('monthly', 90)).scan.allowed], [false, true, true]);
@@ -123,7 +126,7 @@ await test('the monthly plan has 10 scans in each paid month, and going yearly r
   assert.equal((await access('monthly', 11)).scan.unlimited, true);
   subs = [];
   await hook('customer.subscription.deleted', { customer: 'cus_monthly' });
-  assert.equal((await access('monthly', 11)).scan.left, 0, 'after the plan, scans already used still count toward the included 2');
+  assert.deepEqual([(await access('monthly', 11)).scan.plan, (await access('monthly', 11)).scan.included], ['none', 2], 'after the plan, back to the included 2');
 });
 await test('nothing is limited or counted while billing is off', async () => {
   const off = { ...env, STRIPE_SECRET_KEY: '' };

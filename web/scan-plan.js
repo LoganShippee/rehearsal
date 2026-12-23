@@ -2,7 +2,7 @@
 /* Scan & Fix: may this teacher start a new scan? The homework server keeps the count (tools/hw-worker/src/scan-usage.js);
    the scan itself runs on this computer. Only new scans are ever held back: opening, fixing and exporting always work. */
 (function () {
-  const KEY = 'rehearsal-scan-plan';   // {unlimited, counted, monthLeft, at, unsent}; hw-teacher-api.js deletes it at sign-out
+  const KEY = 'rehearsal-scan-plan';   // {unlimited, counted, plan, included, monthLeft, at, unsent}; hw-teacher-api.js deletes it at sign-out
   const TRUST_MS = 7 * 24 * 60 * 60 * 1000;   // a plan checked this recently still counts without internet
   const WAIT_MS = 6000;
   const api = () => window.HW_TEACHER_API;
@@ -24,7 +24,7 @@
     }
   }
 
-  // {allowed, unlimited, counted, left, included, period: 'month' on the monthly plan} or {allowed: false, reason: 'signin' | 'offline' | 'used'}
+  // {allowed, unlimited, counted, left, included, plan: 'none' | 'monthly' | 'yearly' | 'school' | 'beta'} or {allowed: false, reason: 'signin' | 'offline' | 'used'}
   async function check(hash = '') {
     last = await ask(hash);
     return last;
@@ -38,16 +38,16 @@
     await sendUnsent();
     const res = await timed(api().scanAccess(hash));
     if (res.ok) {
-      store({ unlimited: res.scan.unlimited, counted: res.scan.counted, monthLeft: res.scan.period ? res.scan.left : 0, at: Date.now() });
+      store({ unlimited: res.scan.unlimited, counted: res.scan.counted, plan: res.scan.plan, included: res.scan.included, monthLeft: res.scan.plan === 'monthly' ? res.scan.left : 0, at: Date.now() });
       return res.scan.allowed ? res.scan : { ...res.scan, reason: 'used' };
     }
     if (res.status === 404) return { allowed: true, unlimited: true };   // a server from before scans were counted
     if (res.status === 401) return { allowed: false, reason: 'signin' };
     // No answer. Someone never checked before gets the benefit of the doubt, and the scan is counted later.
-    const { unlimited, counted, monthLeft, at, unsent = [] } = load();
+    const { unlimited, counted, plan, included, monthLeft, at, unsent = [] } = load();
     if (at === undefined) return { allowed: true, counted: true };
     const paid = unlimited || monthLeft > unsent.length;
-    return paid && Date.now() - at < TRUST_MS ? { allowed: true, unlimited, counted } : { allowed: false, reason: 'offline' };
+    return paid && Date.now() - at < TRUST_MS ? { allowed: true, unlimited, counted, plan, included, left: monthLeft - unsent.length } : { allowed: false, reason: 'offline' };
   }
 
   // A file was read. Reading the same one again doesn't count twice (the server checks).
@@ -59,22 +59,29 @@
   }
 
   const KEPT = 'Scores you’ve scanned still open, edit and export.';
-  const plural = n => `${n} included scan${n === 1 ? '' : 's'}`;
-  // One line for the first screen; empty when there is no limit.
-  function noteText(scan) {
-    if (!scan || scan.unlimited || scan.left === undefined) return '';
-    if (scan.period) return `${scan.left} of ${scan.included} scans left this month.`;
-    return scan.left ? `${scan.left} of ${plural(scan.included)} left.`
-      : `You’ve used your ${plural(scan.included)}. ${KEPT}`;
+  const INCLUDED = 2;   // INCLUDED_SCANS in tools/hw-worker/src/scan-usage.js
+
+  // The counter on the first screen: {left, plan, label}. Null when there is nothing to count (billing is off) or to say.
+  function counter(scan) {
+    if (scan.reason === 'signin') return { left: 'Sign in to scan', plan: `${INCLUDED} scans a month included`, label: 'Sign in' };
+    const plan = window.HW_BILLING.PLAN_NAMES[scan.plan];
+    if (!plan) return null;
+    if (scan.unlimited) return { left: 'Unlimited scans', plan };
+    if (scan.left === undefined) return null;
+    return { left: `${scan.left} of ${scan.included} scans left this month`, plan, label: scan.plan === 'monthly' ? 'Get unlimited scans' : 'See plans' };
   }
 
   // What to show instead of starting a scan.
   function stopScreen(scan) {
-    if (scan.reason === 'signin') return { title: 'Sign in to scan', text: 'Your included scans are kept with your account.', label: 'Sign in' };
+    if (scan.reason === 'signin') return { title: 'Sign in to scan', text: `Your account includes ${INCLUDED} scans a month.`, label: 'Sign in' };
     if (scan.reason === 'offline') return { title: 'Connect to the internet to scan', text: `Rehearsal checks your plan before a new scan. ${KEPT}`, label: 'Try again', retry: true };
-    if (scan.period) return { title: `You’ve used your ${scan.included} scans this month`, text: `You get ${scan.included} more when your plan renews, or unlimited scans on the yearly plan. ${KEPT}`, label: 'See the plan' };
-    return { title: `You’ve used your ${plural(scan.included)}`, text: `${window.HW_BILLING.PLAN_LINE} ${KEPT}`, label: 'See the plan' };
+    return {
+      title: `You’ve used your ${scan.included} scans this month`,
+      text: scan.plan === 'monthly' ? `You get ${scan.included} more when your plan renews, or unlimited scans on the yearly plan. ${KEPT}`
+        : `You get ${scan.included} more on the 1st. For more now, one plan covers ${window.HW_BILLING.PLAN_LINE} ${KEPT}`,
+      label: 'See the plan'
+    };
   }
 
-  window.SCAN_PLAN = { check, used, noteText, stopScreen };
+  window.SCAN_PLAN = { check, used, counter, stopScreen };
 })();

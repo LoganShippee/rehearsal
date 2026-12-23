@@ -11,10 +11,10 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
   const server = { plan: 'trialing', used: new Set(), down: false, billing: true, posts: [] };
   const scan = file => {
-    if (server.monthly) return { allowed: server.monthly.left > 0, unlimited: false, counted: true, included: 10, left: server.monthly.left, known: false, period: 'month' };
-    if (server.plan === 'active' || !server.billing) return { allowed: true, unlimited: true, counted: server.billing };
+    if (server.monthly) return { allowed: server.monthly.left > 0, unlimited: false, counted: true, included: 10, left: server.monthly.left, known: false, plan: 'monthly' };
+    if (server.plan === 'active' || !server.billing) return { allowed: true, unlimited: true, counted: server.billing, ...(server.billing && { plan: 'yearly' }) };
     const left = Math.max(0, 2 - server.used.size), known = server.used.has(file);
-    return { allowed: left > 0 || known, unlimited: false, counted: true, included: 2, left, known };
+    return { allowed: left > 0 || known, unlimited: false, counted: true, plan: 'none', included: 2, left, known };
   };
   await ctx.route(`${API}/**`, async route => {
     const req = route.request(), url = new URL(req.url()), body = req.postDataJSON?.() || {};
@@ -61,12 +61,13 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
     window.__openScan = () => { RESOURCES.openTab('scan'); TAB = 'resources'; VIEW === 'edit' ? renderEditor() : go('edit'); };
     window.__openScan();
   }, made);
-  const note = page.locator('#sf-plan-note');
+  const note = page.locator('#sf-usage');
   const choose = name => page.locator('#sf-file-in').setInputFiles({ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(`${made.pdf}\n%${name}`) });
   const start = async () => { await page.locator('#sf-pf-start').click(); };
 
   await note.waitFor();
-  assert.equal(await note.innerText(), '2 of 2 included scans left.');
+  assert.match(await note.innerText(), /^2 of 2 scans left this month · No paid plan\s+See plans$/);
+  assert.match(await page.locator('.sf-honest').innerText(), /Notes and rhythms[\s\S]*Lyrics[\s\S]*Often left out/);
   await shot('note');
 
   // A failed scan isn't counted; one that is read is.
@@ -83,11 +84,11 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   // Out of included scans: nothing downloads, the reason is plain, and the same file still opens.
   server.used.add('another');
   await page.evaluate(() => { RESOURCES.openScan({}); });
-  await page.waitForFunction(() => /used your 2 included scans/.test(document.querySelector('#sf-plan-note')?.textContent || ''));
+  await page.waitForFunction(() => /^0 of 2 scans left/.test(document.querySelector('#sf-usage')?.textContent || ''));
   const warmed = await page.evaluate(() => window.__warmed);
   await choose('two');
   await page.locator('#sf-plan-go').waitFor();
-  assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 included scans[\s\S]*\$9\/month with 10 scans a month, or \$79\/year with unlimited scans[\s\S]*still open, edit and export/);
+  assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 scans this month[\s\S]*\$9\/month with 10 scans a month, or \$79\/year with unlimited scans[\s\S]*still open, edit and export/);
   assert.equal(await page.evaluate(() => window.__warmed), warmed, 'the reader should not download');
   await shot('stop');
   await page.locator('#sf-plan-back').click();
@@ -107,7 +108,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   await page.locator('#sf-plan-go').click();
   const card = page.locator('.card', { hasText: 'Plan & Usage' }).first();
   await card.locator('[data-hwt="checkout-annual"]').waitFor();
-  assert.match(await card.innerText(), /Included scans left\s*0 of 2/i);
+  assert.match(await card.innerText(), /No paid plan[\s\S]*Scans left this month\s*0 of 2/i);
   await shot('plan');
   const [stripe] = await Promise.all([ctx.waitForEvent('page'), card.locator('[data-hwt="checkout-annual"]').click()]);
   await stripe.waitForURL(/pretend-stripe/);
@@ -131,12 +132,12 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
 
   // The monthly plan: 10 a month, still scans without internet while some are left, and points to yearly when they're gone.
   server.down = false; server.monthly = { left: 7 };
-  const say = () => page.evaluate(async () => { const s = await SCAN_PLAN.check('e'.repeat(64)); return [s.allowed, SCAN_PLAN.noteText(s), s.allowed ? '' : SCAN_PLAN.stopScreen(s).title]; });
-  assert.deepEqual(await say(), [true, '7 of 10 scans left this month.', '']);
+  const say = () => page.evaluate(async () => { const s = await SCAN_PLAN.check('e'.repeat(64)); return [s.allowed, SCAN_PLAN.counter(s).left, s.allowed ? '' : SCAN_PLAN.stopScreen(s).title]; });
+  assert.deepEqual(await say(), [true, '7 of 10 scans left this month', '']);
   server.down = true;
-  assert.equal((await say())[0], true, 'scans left and checked this week');
+  assert.deepEqual(await say(), [true, '7 of 10 scans left this month', ''], 'scans left and checked this week');
   server.down = false; server.monthly.left = 0;
-  assert.deepEqual(await say(), [false, '0 of 10 scans left this month.', 'You’ve used your 10 scans this month']);
+  assert.deepEqual(await say(), [false, '0 of 10 scans left this month', 'You’ve used your 10 scans this month']);
   await page.evaluate(() => window.__openScan());
   await choose('four');
   await page.locator('#sf-plan-go').waitFor();
@@ -164,13 +165,21 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   assert.equal(server.used.size, 2, 'a scan that finished after closing is counted');
   assert.equal(await page.evaluate(() => window.__win.countJob), null, 'and only once');
 
+  // The counter keeps up with a plan bought in another tab, and says who has no limit.
+  server.plan = 'active';
+  await page.evaluate(() => { RESOURCES.openScan({}); });
+  await page.waitForFunction(() => document.querySelector('#sf-usage')?.textContent === 'Unlimited scans · Yearly plan');
+  await shot('unlimited');
+  server.plan = 'trialing';
+
   // Signing out forgets the saved answer, so the next teacher on this computer starts clean.
   await page.evaluate(() => HW_TEACHER_API.clearSession?.() ?? HW_TEACHER_API.logout());
   assert.equal(await page.evaluate(() => localStorage.getItem('rehearsal-scan-plan')), null);
+  assert.deepEqual(await page.evaluate(async () => SCAN_PLAN.counter(await SCAN_PLAN.check())), { left: 'Sign in to scan', plan: '2 scans a month included', label: 'Sign in' });
 
   // Billing off on the server: no limits and no mention of them.
   server.billing = false;
-  assert.deepEqual(await page.evaluate(async () => { localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test'); const s = await window.SCAN_PLAN.check(); return [s.unlimited, window.SCAN_PLAN.noteText(s)]; }), [true, '']);
+  assert.deepEqual(await page.evaluate(async () => { localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test'); const s = await window.SCAN_PLAN.check(); return [s.unlimited, window.SCAN_PLAN.counter(s)]; }), [true, null]);
 
   // Coming back from Stripe in a new tab.
   server.billing = true; server.plan = 'active';
