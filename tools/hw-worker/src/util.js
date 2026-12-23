@@ -44,7 +44,7 @@ export function makeId(prefix = '') {
   return prefix ? `${prefix}_${hex}` : hex;
 }
 
-function originAllowed(origin, list) {
+export function originAllowed(origin, list) {
   if (!origin) return false;
   for (const entry of list) {
     if (entry === origin) return true;

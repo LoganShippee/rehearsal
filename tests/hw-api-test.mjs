@@ -9,12 +9,10 @@
 //        npx wrangler dev --env dev --local
 //   2. Run suite:
 //        HW_API_URL=http://127.0.0.1:8787 \
-//        STRIPE_WEBHOOK_SECRET=whsec_test_secret \
 //        ADMIN_SECRET=test_admin_secret \
 //        node tests/hw-api-test.mjs
 
 const BASE_URL = (process.env.HW_API_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
-const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_test_secret';
 const ADMIN_SECRET = process.env.ADMIN_SECRET || 'test_admin_secret';
 
 let passed = 0;
@@ -52,32 +50,6 @@ async function req(method, path, { token = null, json = undefined, body = undefi
     data = await res.json().catch(() => null);
   }
   return { res, status: res.status, headers: res.headers, data };
-}
-
-async function hmacSha256Hex(secret, message) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
-  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function postStripeEvent(eventObj, secret = STRIPE_WEBHOOK_SECRET) {
-  const rawBody = JSON.stringify(eventObj);
-  const ts = Math.floor(Date.now() / 1000);
-  const sig = await hmacSha256Hex(secret, `${ts}.${rawBody}`);
-  return req('POST', '/api/billing/webhook', {
-    body: rawBody,
-    headers: {
-      'Content-Type': 'application/json',
-      'stripe-signature': `t=${ts},v1=${sig}`,
-    },
-  });
 }
 
 async function main() {
@@ -556,50 +528,29 @@ async function main() {
   assertEq(gbCleared.data.students.find(s => s.id === alex.studentId).averagePct, 88, 'clearing the mark restores the average');
 
   // ==========================================================================
-  // 10. Stripe Webhooks (past_due grace & canceled read-only 402) + PO Grant
+  // 10. Read-only 402 once a plan has ended + PO Grant (Stripe itself: tests/hw-billing-test.mjs)
   // ==========================================================================
-  const whCheckout = await postStripeEvent({
-    type: 'checkout.session.completed',
-    data: { object: { client_reference_id: teacherId, customer: `cus_${runId}`, subscription: `sub_${runId}` } },
+  const lapsed = await req('POST', '/api/admin/po-grant', {
+    token: ADMIN_SECRET, json: { email: teacherEmail, poReference: 'PO-ended', expiresAt: Date.now() - 1000 },
   });
-  if (whCheckout.status === 503 && whCheckout.data?.code === 'WEBHOOK_UNCONFIGURED') {
-    console.log('NOTE: Skipping Stripe webhook assertions (STRIPE_WEBHOOK_SECRET not set in wrangler .dev.vars)');
+  if (lapsed.status === 503) {
+    console.log('NOTE: Skipping read-only assertions (ADMIN_SECRET not set in wrangler .dev.vars)');
     skipped++;
   } else {
-    assertEq(whCheckout.status, 200, 'Stripe checkout.session.completed 200');
-
-    // past_due -> 7-day grace window (still writable!)
-    const whPastDue = await postStripeEvent({
-      type: 'invoice.payment_failed',
-      data: { object: { customer: `cus_${runId}` } },
-    });
-    assertEq(whPastDue.status, 200, 'Stripe invoice.payment_failed 200');
-    const meGrace = await req('GET', '/api/auth/teacher/me', { token: teacherToken });
-    assertEq(meGrace.data.teacher.plan.status, 'past_due', 'teacher plan is past_due');
-    assertEq(meGrace.data.teacher.plan.inGrace, true, 'teacher is in 7-day grace');
-    assertEq(meGrace.data.teacher.plan.canWrite, true, 'teacher can still write during grace');
-
-    // canceled -> Read-Only Mode (blocks writes with 402, allows reads/exports/deletes)
-    const whCancel = await postStripeEvent({
-      type: 'customer.subscription.deleted',
-      data: { object: { customer: `cus_${runId}` } },
-    });
-    assertEq(whCancel.status, 200, 'Stripe customer.subscription.deleted 200');
-
     const roCreateCls = await req('POST', '/api/classes', { token: teacherToken, json: { name: 'Blocked Class' } });
-    assertEq(roCreateCls.status, 402, 'canceled plan blocks POST /api/classes with 402');
+    assertEq(roCreateCls.status, 402, 'ended plan blocks POST /api/classes with 402');
 
     const roCreateAsgn = await req('POST', `/api/classes/${classId}/assignments`, {
       token: teacherToken,
       json: { title: 'Blocked Asgn', type: 'audio' },
     });
-    assertEq(roCreateAsgn.status, 402, 'canceled plan blocks POST assignment with 402');
+    assertEq(roCreateAsgn.status, 402, 'ended plan blocks POST assignment with 402');
 
     const roSub = await req('POST', `/api/student/assignments/${scoreAsgnId}/submissions`, {
       token: alexToken,
       json: { results: { notes: [{ status: 'ok' }] } },
     });
-    assertEq(roSub.status, 402, 'canceled plan blocks student submission with 402');
+    assertEq(roSub.status, 402, 'ended plan blocks student submission with 402');
 
     // Reads & exports still allowed in read-only mode
     const roGb = await req('GET', `/api/classes/${classId}/gradebook`, { token: teacherToken });

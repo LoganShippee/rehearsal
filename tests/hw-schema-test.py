@@ -41,6 +41,7 @@ EXPECTED_TABLES = {
     "class_points_ledger",
     "classroom_items",
     "grade_marks",
+    "scan_usage",
 }
 TABLE_COUNT = len(EXPECTED_TABLES)
 

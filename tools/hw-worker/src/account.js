@@ -80,7 +80,7 @@ export async function deleteR2KeysBatched(env, keys) {
 // A paid Stripe subscription must stop before the account goes, or billing would keep running.
 async function cancelStripeSubscription(env, teacher) {
   const subId = String(teacher?.stripe_subscription_id || '').trim();
-  if (!subId || !['active', 'past_due'].includes(teacher.plan_status)) return { ok: true };
+  if (!subId || teacher.plan_status === 'canceled') return { ok: true };
   const key = String(env?.STRIPE_SECRET_KEY || '').trim();
   if (!key) return { ok: false };
   try {

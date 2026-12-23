@@ -25,9 +25,11 @@ import {
   handleAdminPoGrant,
   handleBillingCheckout,
   handleBillingPortal,
+  handleBillingRefresh,
   handleStripeWebhook,
   handleRedeemBeta,
 } from './billing.js';
+import { handleScanAccess, handleScanUsed } from './scan-usage.js';
 import { handleVisit } from './visits.js';
 import { handleSetMark } from './marks.js';
 import { handleReorderStudents } from './student-order.js';
@@ -255,6 +257,11 @@ async function route(request, env) {
   if (method === 'POST' && path === '/api/billing/portal') {
     return withTeacher(request, env, auth => handleBillingPortal(request, env, auth.teacher));
   }
+  if (method === 'POST' && path === '/api/billing/refresh') {
+    return withTeacher(request, env, auth => handleBillingRefresh(request, env, auth.teacher));
+  }
+  if (method === 'GET' && path === '/api/scan/access') return withTeacher(request, env, auth => handleScanAccess(request, env, auth));
+  if (method === 'POST' && path === '/api/scan/used') return withTeacher(request, env, auth => handleScanUsed(request, env, auth));
   if (method === 'POST' && path === '/api/billing/webhook') {
     return handleStripeWebhook(request, env);
   }

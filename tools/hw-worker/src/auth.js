@@ -16,6 +16,7 @@ import {
   verifyGoogleIdToken, verifyStudentCode,
 } from './crypto.js';
 import { checkRateLimit, clearRateLimit, recordRateFailure } from './rate-limit.js';
+import { scanAccess } from './scan-usage.js';
 import { computePlanState, DEFAULT_STUDENT_SOFT_CAP, getServerCapabilities, TRIAL_DAYS } from './billing.js';
 import { publicGameHours } from './game-hours.js';
 import { listUnclaimedRoster } from './roster-join.js';
@@ -451,6 +452,7 @@ export async function handleTeacherMe(request, env, auth) {
     capabilities,
     teacher: formatTeacherPublic(auth.teacher, plan),
     activeStudentCount,
+    scan: await scanAccess(env, auth.teacher),
     overSoftCap: activeStudentCount > (plan.studentSoftCap || DEFAULT_STUDENT_SOFT_CAP),
     ephemeral: auth.ephemeral,
   }, 200, request, env);
@@ -476,6 +478,7 @@ export function formatTeacherPublic(teacher, plan) {
     name: teacher.name || '',
     hasGoogle: !!teacher.google_sub,
     plan,
+    hasSubscription: !!teacher.stripe_subscription_id,   // there is something to open in Manage billing
     createdAt: teacher.created_at,
   };
 }
