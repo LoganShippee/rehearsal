@@ -914,6 +914,7 @@ def _plan_line_roles(paths, pages, page_words, hints):
             count = _sung_word_count(row, rows, text_lines, label_tokens) if row else 0
             # An aside like "(or voices humming)" is a few words under many notes, not lyrics.
             line["sung"] = count >= 5 or 0 < 0.3 * line["notes"] <= count
+            line["wordy"] = count / max(1, line["notes"])
         plan.append(systems)
 
     systems = [system for page in plan if page for system in page]
@@ -925,17 +926,46 @@ def _plan_line_roles(paths, pages, page_words, hints):
         if wanted == "auto" or not any(l["sung"] for s in systems for l in s["lines"]):
             return None
         # The teacher says there is one, but nothing names it: expect it above the singers.
-        kind = "percussion" if wanted == "percussion" else "instrument"
-        sound, program = ("drum.group.set", 1) if kind == "percussion" else _INSTRUMENTS["instrument"]
-        known = {kind: {"name": kind.title(), "sound": sound, "program": program, "key": kind,
-                        "percussion": kind == "percussion", "clefs": set(), "sides": {"above"}}}
-    _assign_roles(plan, known)
+        part = _unnamed_instrument(wanted, {})
+        known = {part["key"]: part}
+    for system in systems:
+        _mark_uncounted(system["lines"], hints)
+    _assign_roles(plan, known, wanted)
     if not any(l["role"] == "instrument" for s in systems for l in s["lines"]):
         return None
     for system in systems:
         for line in system["lines"]:
             line["part_info"] = known.get(line["instrument"])
     return plan
+
+
+def _unnamed_instrument(wanted, known):
+    """A part for a line the teacher says is there but the page doesn't name."""
+    kind = "percussion" if wanted == "percussion" else "instrument"
+    sound, program = ("drum.group.set", 1) if kind == "percussion" else _INSTRUMENTS["instrument"]
+    key, number = kind, 1
+    while key in known:
+        number += 1
+        key = f"{kind} {number}"
+    return {"name": key.title(), "sound": sound, "program": program, "key": key,
+            "percussion": kind == "percussion", "clefs": set(), "sides": {"above"}}
+
+
+def _mark_uncounted(lines, hints):
+    """The teacher counted the singing lines and said others play. When a system has more lines
+    than singers, the ones with hardly any words are the others. If the words don't make it
+    plain, nothing is marked: the count itself may be wrong."""
+    asked = hints["voiceCount"]
+    playing = [line for line in lines if line["notes"]]
+    extra = len(playing) - (asked or 0)
+    if not asked or extra <= 0 or hints["otherLines"] not in ("instrument", "percussion", "both"):
+        return
+    ranked = sorted(playing, key=lambda line: line["wordy"])
+    if ranked[extra - 1]["wordy"] < 0.5 * ranked[extra]["wordy"]:
+        for line in playing:
+            line["counted"] = "voice"
+        for line in ranked[:extra]:
+            line["counted"] = "instrument"
 
 
 def _is_named_instrument(line):
@@ -976,7 +1006,26 @@ def _named_instruments(systems):
     return known
 
 
-def _assign_roles(plan, known):
+def _assign_counted(lines, before, known, wanted):
+    """Give each line that isn't one of the counted singers its own instrument part."""
+    used = {l["instrument"] for l in lines if l["instrument"]}
+    for position, line in enumerate(lines):
+        if line.get("counted") == "voice":
+            line.update(role="voice", instrument=None, sure=True)
+        elif line.get("counted") == "instrument" and not line["instrument"]:
+            fits = [k for k, part in known.items() if k not in used
+                    and (not part["clefs"] or line["clef"] in part["clefs"])]
+            if len(before) == len(lines) and before[position]["instrument"] in fits:
+                fits = [before[position]["instrument"]]
+            if not fits:
+                part = _unnamed_instrument(wanted, known)
+                known[part["key"]] = part
+                fits = [part["key"]]
+            line.update(role="instrument", instrument=fits[0], sure=True)
+            used.add(fits[0])
+
+
+def _assign_roles(plan, known, wanted="auto"):
     """Mark every line voice or instrument. A line with no name and no words is a voice unless
     something positive (its clef, its place) says it is one of the known instruments."""
     most = max([1] + [sum(map(_is_named_instrument, s["lines"])) for page in plan if page for s in page])
@@ -997,6 +1046,7 @@ def _assign_roles(plan, known):
                 elif line["sung"] or (line["label"] and line["label"]["role"] == "voice"):
                     line["role"] = "voice"
                     line["sure"] = not (line["label"] and line["label"]["role"] == "instrument")
+            _assign_counted(lines, before, known, wanted)
             used = {l["instrument"] for l in lines if l["instrument"]}
             same_shape = len(before) == len(lines) and all(
                 old["clef"] == line["clef"] and line["role"] in (None, old["role"])

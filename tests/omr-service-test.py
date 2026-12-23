@@ -3544,6 +3544,25 @@ class OMRServiceTestSuite(unittest.TestCase):
             self.assertEqual(letters[name][-4:], "--FF")
             self.assertEqual([(q["startBar"], q["guess"]) for q in info["lineQuestions"]], [(bars - 2, "instrument")])
 
+    def test_20r_lines_beyond_the_counted_singers_are_the_others(self) -> None:
+        # A second percussion line, some of it spoken, must not push the singers down a part.
+        choir = [("A", True, None), ("B", True, None)]
+        pages = self._line_role_pages([
+            ([("F", False, None)] + choir, 2),
+            ([("F", False, None), ("G", False, None)] + choir, 2),
+            ([("F", False, None)] + choir, 2)])
+        hints = {"setup": "choir-piano", "voiceCount": 2, "otherLines": "percussion"}
+        letters, info, _ = self._merged_lines(pages, hints=hints)
+        self.assertEqual(letters, {"Percussion": "FFFFFF", "Percussion 2": "--GG--",
+                                   "Voice 1": "AAAAAA", "Voice 2": "BBBBBB", "Piano": "EEEEEE"})
+        self.assertEqual(info["lineQuestions"], [])
+        self.assertNotIn("lineCheck", info)
+        # Every line is sung, so the count was wrong: none of them is called percussion.
+        sung = self._line_role_pages([([("C", True, None)] + choir, 2)])
+        letters, info, _ = self._merged_lines(sung, hints=hints)
+        self.assertEqual(letters, {"Voice 1": "CC", "Voice 2": "AA", "Voice 3": "BB", "Piano": "EE"})
+        self.assertEqual(info["lineCheck"]["found"], 3)
+
     def test_20p_sorted_scores_are_marked_for_the_editor(self) -> None:
         import xml.etree.ElementTree as ET
 
