@@ -742,6 +742,7 @@
 
     async function openPreflight(file) {
       disposePreflight();
+      client?.warm?.();
       await loadOriginalFilePreview(file);
       if (state.destroyed) return;
       const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
@@ -776,6 +777,7 @@
         iconHtml,
         hEsc,
         onCancel: () => {
+          client?.cool?.();
           disposePreflight();
           cleanupMedia();
           state.file = null;
@@ -4540,6 +4542,7 @@
           canRemove: !!(d || lyrFound || state.selectedHeaderText),
           showUseSuggestion: editingLyric, canUseSuggestion: !!curInlineSug,
           suggestOn: state.autoSuggestLyrics, suggestLabel: suggestBadge,
+          showEveryVoice: sfSungStaves(state.model).length > 1, everyVoiceOn: sfEveryVoiceOn(),
           showFillBar: editingLyric || (canLyric && state.autoSuggestLyrics && suggestCount > 0),
           showFillSong: !!state.jobId, canFillSong: !state.lyricPass,
           copyPartsLabel: canCopyParts ? `Copy to matching parts${fillablePartBars > 0 ? ` (${fillablePartBars})` : ''}` : '',
@@ -9355,6 +9358,11 @@
         return;
       }
 
+      if (act === 'toggle-every-voice') {
+        setEveryVoice(!sfEveryVoiceOn());
+        return;
+      }
+
       if (act === 'accept-lyric-bar') {
         const working = sfCloneModel(state.model);
         const selFound = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
@@ -9785,6 +9793,16 @@
       input.setSelectionRange(pos, pos);
     }
 
+    // Whichever voice is being typed becomes the one to come back to.
+    function setEveryVoice(on) {
+      sfSetEveryVoice(on);
+      const ed = state.inlineEditor;
+      if (ed?.kind === 'lyric') state.lyricRoute = sfStartLyricRoute(state.model, ed.targetId, ed.verse);
+      renderEditBar();
+      positionInlinePill();
+      showToast(on ? 'Typing words in every voice, bar by bar.' : 'Typing words in one voice at a time. To change this: Words tab, “Every voice, bar by bar”.');
+    }
+
     function openInlineLyricEditor(noteId, verse) {
       const found = sfFindEntry(state.model, noteId);
       if (!found || found.entry.isRest) return;
@@ -9795,6 +9813,7 @@
       state.selectedNoteId = head.id;
       state.activeMeasure = found.measureIndex;
       const info = getLyricInfoSafe(head, v);
+      state.lyricRoute = sfStartLyricRoute(state.model, head.id, v);
       state.inlineEditor = {
         kind: 'lyric',
         targetId: head.id,
@@ -9859,6 +9878,8 @@
       state.selectedLyricVerse = v;
       state.selectedNoteId = nextId;
       state.activeMeasure = found.measureIndex;
+      const staff = found.entry.staff || 1;
+      if (found.partIndex !== state.selectedPartIndex || staff !== state.selectedStaff) applyStaffSelection(found.partIndex, staff, false);
       if (state.saveGate) state.saveGate.visitMeasure(found.measureIndex);
 
       input.setAttribute('aria-label', `Lyric syllable (verse ${v})`);
@@ -9902,10 +9923,8 @@
         const found = sfFindEntry(state.model, ed.targetId);
         if (found && sfLyricSuggestionAnchor(found) === suggestion.anchor) return suggestion.lyric;
       }
-      if (typeof sfSuggestLyricFromScoreContext === 'function') {
-        return sfSuggestLyricFromScoreContext(state.model, ed.targetId, ed.verse);
-      }
-      return null;
+      return sfRouteSuggestion(state.model, state.lyricRoute, ed.targetId, ed.verse) ||
+        sfSuggestLyricFromScoreContext(state.model, ed.targetId, ed.verse);
     }
 
     function lookupVisionLyric(entry, verse, ctx) {
@@ -10017,8 +10036,16 @@
           } else if (o.advanceDir) {
             nextId = sfGetNearbyLyricNoteId(state.model, ed.targetId, o.advanceDir, pageOfBar) || (o.closeIfEnd ? null : ed.targetId);
           }
+          // Asked once this word is in the score, so voices it was copied to are already done.
+          const followRoute = (model, addedWord) => {
+            if (!state.lyricRoute) return;
+            if (addedWord) sfRouteWordAdded(state.lyricRoute, ed.measureIndex, ed.verse);
+            if (!o.advanceDir || !sfEveryVoiceOn()) return;
+            nextId = sfStepLyricRoute(model, state.lyricRoute, ed.targetId, o.advanceDir, ed.verse, pageOfBar) || (o.closeIfEnd ? null : ed.targetId);
+          };
 
           if (!o.melisma && isLyricUnchanged(parsed)) {
+            followRoute(state.model);
             if (o.close || !nextId) {
               closeInlineEditor();
               return;
@@ -10044,6 +10071,7 @@
           }
           const didChange = !!(res && res.changed);
           if (!didChange) {
+            followRoute(state.model);
             if (o.close || !nextId) {
               closeInlineEditor();
               return;
@@ -10054,7 +10082,6 @@
             return;
           }
 
-          const destId = o.close ? ed.targetId : (nextId || ed.targetId);
           const editLabel = o.melisma ? 'Set melisma' : 'Edit lyric';
           const shiftPlan = o.melisma ? null : sfPlanLyricShift(working, ed.targetId, oldLyric?.text || '', ed.verse);
           let propRes = null;
@@ -10077,6 +10104,9 @@
               edit: o.melisma ? null : { noteId: ed.targetId, previous: ed.initialInfo }
             });
           }
+          if (!shiftPlan) followRoute(propRes?.changed ? propagated : working, !ed.initialInfo.text && !!parsed?.text);
+          else if (o.advanceDir > 0) state.lyricRoute?.trail.push(ed.targetId);
+          const destId = o.close ? ed.targetId : (nextId || ed.targetId);
           let renderPromise;
           if (propRes?.changed) {
             state.history.push(editLabel, working);
@@ -10120,6 +10150,10 @@
             closeIfEnd: true
           });
         };
+        input.addEventListener('sf-back-to-first-voice', () => {
+          const backId = state.lyricRoute && sfRouteWayBack(state.model, state.lyricRoute);
+          if (backId) commitLyricMove({ nextId: backId, caretMode: 'select' });
+        });
         input.addEventListener('sf-accept-lyric', () => {
           const lyric = getInlineLyricSuggestion(input);
           if (lyric) acceptSuggestion(lyric);
@@ -10382,6 +10416,10 @@
           pill.style.left = `${Math.round(left)}px`;
           pill.style.top = `${Math.round(top)}px`;
           sfShowVerseTip(pill, verse, sfVerseCountNear(state.model, partIndex, measureIndex, staff), 16 * pageFit.scale());
+          sfShowRouteTip(pill, sfEveryVoiceOn() ? sfRoutePlace(state.model, state.lyricRoute, targetId) : null, () => {
+            pill.querySelector('#sf-inline-in').dispatchEvent(new Event('sf-back-to-first-voice'));
+            setEveryVoice(false);
+          });
           return;
         }
       } else {

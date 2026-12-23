@@ -18,7 +18,8 @@ const lateWords = xml => {
   return before + line + rest;
 };
 
-// The alto sings in bar 1 and not again until page 2: accepting a suggestion must not go there.
+// The alto sings in bar 1 and not again until page 2: accepting a suggestion must not go there. Typing
+// one voice at a time, that means staying put; with every voice on, the soprano would come next.
 async function assertTabStaysPut(page, scan) {
   const rest = '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>';
   const [soprano, alto] = scan.xml.split('<part id="P2">');
@@ -29,6 +30,7 @@ async function assertTabStaysPut(page, scan) {
   let n = 0;
   const matched = `${before}<part id="P2">${after.replace(/<\/note>/g, end => (++n === 4 ? `<lyric number="1"><syllabic>single</syllabic><text>dove</text></lyric>${end}` : end))}`;
   await page.evaluate(({ quiet, matched }) => {
+    sfSetEveryVoice(false);
     const old = SCAN_CLIENT.getJob;
     SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: quiet });
     SCAN_CLIENT.matchLyrics = async () => ({ ok: true, musicxml: matched });
@@ -49,6 +51,7 @@ async function assertTabStaysPut(page, scan) {
   const seen = await page.evaluate(() => [document.body.innerText.match(/Page \d+ of/)[0], document.querySelector('.sf-m-bar.is-current')?.dataset.sfBar,
     [...document.querySelectorAll('#sf-osmd [data-sf-lyric]')].some(e => e.textContent.trim() === 'dove')]);
   assert.deepEqual(seen, ['Page 1 of', '0', true], 'Tab should fill the word in and stay in that bar');
+  await page.evaluate(() => sfSetEveryVoice(true));
 }
 
 // With more than one verse, a note under the lyric box says which verse this is and how to switch.
@@ -161,6 +164,103 @@ async function assertEditFillsMatchingPart(page) {
   assert.equal((await sopranoWord.textContent()).trim(), 'night', 'one Undo keeps the teacher’s edit');
 }
 
+// "Double, double, toil": the alto answers two beats after the soprano. After the soprano's bar the box
+// moves to the alto, suggests the same words, and comes back.
+async function assertEveryVoiceBarByBar(page) {
+  const rest = '<note><rest/><duration>2</duration><voice>1</voice><type>half</type></note>';
+  const [soprano, alto] = makeScan().xml.replace(/<lyric[\s\S]*?<\/lyric>/g, '').split('<part id="P2">');
+  const half = (part, first) => part.replace(/(<measure number="[19]">)([\s\S]*?)(<\/measure>)/g, (all, open, body, close) => {
+    const notes = body.match(/<note>[\s\S]*?<\/note>/g).slice(0, 2).join('');
+    return open + body.replace(/<note>[\s\S]*<\/note>/, first ? notes + rest : rest + notes) + close;
+  });
+  const xml = `${half(soprano, true)}<part id="P2">${half(alto, false)}`;
+  await page.evaluate(xml => {
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+    SCAN_CLIENT.matchLyrics = async () => ({ ok: false });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'double' }, () => { });
+  }, xml);
+  const input = page.locator('#sf-inline-in'), tip = page.locator('.sf-route-tip');
+  const where = () => page.evaluate(() => document.activeElement?.id === 'sf-inline-in' &&
+    [document.querySelector('.sf-m-bar.is-current')?.dataset.sfBar, document.querySelector('.sf-route-now')?.textContent || '', document.activeElement.placeholder]);
+  const startAt = async (bar = 0) => {
+    const note = page.locator(`#sf-osmd [data-sf-note^="p0_m${bar}_"] .vf-notehead`).first();
+    await note.waitFor({ state: 'attached', timeout: 20000 });
+    await page.waitForTimeout(900);
+    const r = await note.boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    await page.keyboard.press('Meta+l');
+    await input.waitFor();
+  };
+  await startAt();
+  await input.pressSequentially('Dou-');
+  await page.waitForTimeout(400);
+  assert.equal(await tip.count(), 0, 'nothing to explain in the first voice');
+  await input.pressSequentially('ble, ');
+  await tip.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(700);
+  assert.deepEqual(await where(), ['0', 'Alto, bar 1', 'Dou-'], 'the alto comes next, with the soprano’s first word offered');
+  assert.match(await tip.innerText(), /you’ll go back to Soprano\.[\s\S]*Every voice, bar by bar[\s\S]*Turn off/);
+  if (process.env.ROUTE_SHOT) await page.screenshot({ path: process.env.ROUTE_SHOT });
+  await input.press('Tab');
+  await page.waitForTimeout(500);
+  assert.equal((await where())[2], 'ble,');
+  await tip.getByRole('button', { name: 'Got it' }).click();
+  assert.equal(await tip.innerText(), 'Alto, bar 1', 'only the short label stays');
+  if (process.env.ROUTE_SHOT) await page.screenshot({ path: process.env.ROUTE_SHOT.replace('.png', '-label.png') });
+  await input.press('Tab');
+  await page.waitForTimeout(700);
+  assert.deepEqual(await where(), ['1', '', ''], 'then back to the soprano, one bar on');
+  // Bar 2 has the same rhythm in both voices, so it fills in and the soprano carries on.
+  await input.pressSequentially('toil and trou- ');
+  await page.waitForTimeout(300);
+  await input.pressSequentially('ble ');
+  await page.waitForTimeout(700);
+  assert.deepEqual(await where(), ['2', '', ''], 'a bar that filled itself in is not visited');
+  await input.press('Escape');
+
+  // Turned off, it stays in one voice.
+  await page.locator('#sf-tab-words').click();
+  const toggle = page.locator('[data-sf-ed="toggle-every-voice"]');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'on to begin with');
+  if (process.env.ROUTE_SHOT) await page.screenshot({ path: process.env.ROUTE_SHOT.replace('.png', '-tab.png') });
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  const reopen = async (bar = 0) => {
+    await page.evaluate(() => {
+      localStorage.removeItem('sfLyricsEveryVoiceSeen');
+      document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+      mountScanFix(document.getElementById('scan-test-host'), { jobId: 'double-2' }, () => { });
+    });
+    await startAt(bar);
+    await input.pressSequentially('Dou-ble, ');
+    await page.waitForTimeout(700);
+  };
+  // Bar 9 is on the page's last line, where there is no room under the staff.
+  await reopen(8);
+  if (process.env.ROUTE_SHOT) await page.screenshot({ path: process.env.ROUTE_SHOT.replace('.png', '-low.png') });
+  assert.equal(await page.evaluate(() => {
+    const note = document.querySelector('.sf-route-tip').getBoundingClientRect(), box = document.activeElement.getBoundingClientRect();
+    const music = document.querySelector('#sf-score-scroll').getBoundingClientRect();
+    return note.bottom <= music.bottom && note.top >= music.top && (note.bottom <= box.top || note.top >= box.bottom);
+  }), true, 'the whole note shows, without covering the lyric box');
+  await input.press('Escape');
+
+  await reopen();
+  await tip.getByRole('button', { name: 'Turn off' }).click();
+  await page.waitForTimeout(700);
+  assert.deepEqual(await where(), ['1', '', ''], 'Turn off goes back to the soprano');
+  await input.press('Escape');
+  assert.equal(await page.evaluate(() => sfEveryVoiceOn()), false);
+  await reopen();
+  assert.deepEqual(await where(), ['1', '', ''], 'one voice at a time when it is off');
+  await input.press('Escape');
+  await page.evaluate(() => sfSetEveryVoice(true));
+}
+
 export async function runFlow15ScanLyricShift(browser, baseUrl) {
   console.log('Flow 15: Scan & Fix offers to shift the rest of a line that is one note off…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -227,6 +327,7 @@ export async function runFlow15ScanLyricShift(browser, baseUrl) {
   await assertVersesAreExplained(page, scan);
   await assertVersesCanBeFixed(page, scan);
   await assertEditFillsMatchingPart(page);
+  await assertEveryVoiceBarByBar(page);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 15: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 15');

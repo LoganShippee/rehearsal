@@ -1452,7 +1452,7 @@ function winURL(w) { if (w.kind === 'web') return w.url || ''; const r = winRes(
 function findRes(id) { if (P.tourSampleCls) { const r = (P.tourSampleCls.resources || []).find(x => x.id === id); if (r) return r; } for (const c of S.classes) { const r = c.resources.find(x => x.id === id); if (r) return r; } return null; }
 // Scan & fix is preparation, so it opens only in Manage → Resources (resources.js), which loads these the first time.
 // PDF.js comes first: Scan & fix previews PDFs and expects it to be there already.
-const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-local-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
+const SCAN_FIX_FILES = ['vendor/pdf.min.js', 'scan.css', 'scan-model.js', 'scan-clef.js', 'scan-song-asks.js', 'scan-repair-asks.js', 'scan-lyric-shift.js', 'scan-verses.js', 'scan-lyric-route.js', 'scan-lines.js', 'scan-line-check.js', 'scan-staves.js', 'scan-tabs.js', 'scan-wordlist.js', 'scan-consensus.js', 'scan-flags.js', 'scan-client.js', 'scan-local-client.js', 'scan-preflight.js', 'scan-layout.js', 'scan-page-layout.js', 'scan-page-fit.js', 'scan-ui.js'];
 function mountSightHosts(root = document) {
   if (typeof mountScore === 'function') {
     for (const h of root.querySelectorAll('[data-score-win]')) { const w = findWin(h.dataset.scoreWin); if (w?.score) mountScore(h, w.score, () => save(), 'w' + w.id); }

@@ -1697,8 +1697,55 @@
   font-weight: 600;
 }
 
+/* Which voice is being typed, when the box has moved to another one. Below the verse note if there is one. */
+.sf-inline-pill .sf-route-tip {
+  position: absolute;
+  top: calc(100% + 8px + var(--sf-verses-below, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 8px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  border-radius: 8px;
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  color: var(--e-text, var(--sf-text, #1d2330));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.sf-inline-pill .sf-verse-tip ~ .sf-route-tip {
+  top: calc(100% + 50px + var(--sf-verses-below, 0px));
+}
+
+.sf-inline-pill .sf-route-tip.is-above {
+  top: auto;
+  bottom: calc(100% + 34px);
+}
+
+.sf-inline-pill .sf-route-tip.is-explained {
+  box-sizing: border-box;
+  width: 270px;
+  padding: 10px 12px;
+  white-space: normal;
+}
+
+.sf-inline-pill .sf-route-now {
+  font-weight: 600;
+}
+
+.sf-inline-pill .sf-route-tip p {
+  margin: 4px 0 0;
+}
+
+.sf-inline-pill .sf-route-acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* One note at a time under the lyric box. */
-.sf-inline-pill:has(.sf-lyric-shift) .sf-verse-tip {
+.sf-inline-pill:has(.sf-lyric-shift) :is(.sf-verse-tip, .sf-route-tip) {
   display: none;
 }
 
