@@ -21,6 +21,15 @@ Zero-dependency Python 3.9+ grader and issue-identification harness for Scan & F
 /usr/bin/python3 tools/omr-bench/grade.py --update-baseline
 ```
 
+## What counts as an error
+
+Bars are compared by what they sound like, not by how the file stores them. The order of voices
+or chord notes, split rests, blank bars, and chord notes printed with a dot but stored without it
+are not errors. Right notes at the wrong moment are (`wrong_timing`). When bar counts differ, bars
+are matched by their notes, so a lost bar costs only that bar.
+
+Grades saved before 2026-12-22 used the older, stricter comparison. Regrade before comparing with them.
+
 ## Lyrics OCR comparison
 
 ```bash

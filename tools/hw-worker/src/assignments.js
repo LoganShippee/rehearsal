@@ -21,7 +21,7 @@ import {
 } from './util.js';
 import { assertTeacherWritable } from './billing.js';
 import { cleanRecipients, isRecipient, keepClassStudents, keepOldAppRecipients, publicConfig } from './recipients.js';
-import { cleanInClass, keepInClass } from './in-class.js';
+import { cleanInClass, keepInClass, studentInClass } from './in-class.js';
 import { studentMarks } from './marks.js';
 import { requireTeacherOrStudent } from './auth.js';
 import { PREVIEW_TOKEN_TTL_MS, signPreviewToken, verifyPreviewToken } from './crypto.js';
@@ -328,7 +328,7 @@ export async function handleCreateAssignment(request, env, auth, classId) {
     return errResponse('Grade policy must be best or last.', 400, 'INVALID_GRADE_POLICY', request, env);
   }
 
-  // An in-class grade is never published: that is what keeps it off every student page (in-class.js).
+  // An in-class grade is never published: that is what keeps it out of students' homework (in-class.js).
   const published = !to.config.inClass && (d.published === undefined || d.published) ? 1 : 0;
   const now = nowMs(env);
   const id = makeId('asgn');
@@ -892,7 +892,7 @@ export async function handleStudentListAssignments(request, env, auth) {
     mark: null, markScorePct: null, ...marks.get(row.id),
   }));
 
-  return jsonResponse({ ok: true, assignments }, 200, request, env);
+  return jsonResponse({ ok: true, assignments, inClassGrades: await studentInClass(env, classId, marks) }, 200, request, env);
 }
 
 export async function handleStudentGetAssignment(request, env, auth, assignmentId) {

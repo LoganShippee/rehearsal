@@ -108,8 +108,11 @@ fi
 if (( run_scan )); then
   ran_any=1; echo "== scan-test"; "$J" tests/scan-test.js || exit 1
   echo "== scan-lines-test"; "$J" tests/scan-lines-test.js || exit 1
+  echo "== scan-line-check-test"; "$J" tests/scan-line-check-test.js || exit 1
+  echo "== scan-staves-test"; "$J" tests/scan-staves-test.js || exit 1
   echo "== scan-clef-test"; "$J" tests/scan-clef-test.js || exit 1
   echo "== scan-song-asks-test"; "$J" tests/scan-song-asks-test.js || exit 1
+  echo "== scan-repair-asks-test"; "$J" tests/scan-repair-asks-test.js || exit 1
 fi
 if (( run_omr )); then
   ran_any=1

@@ -614,8 +614,53 @@ export async function runFlow10TurnedInAndLinks(browser, baseUrl) {
   console.log('  PASS Flow 10');
 }
 
+// A student's own in-class scores: listed after their homework, nothing to press, gone at sign-out. The local demo
+// has none, so the server's answer is stood in for.
+async function checkStudentInClass(page, grid) {
+  const heading = grid.locator('#hw-inclass-grades');
+  const row = name => grid.locator('.hw-due-row').filter({ hasText: name });
+  assert.equal(await heading.count(), 0, 'No heading when nothing was graded in class');
+  const refresh = homework => page.evaluate(async homework => {
+    window.__list ||= HW_API.listAssignments;
+    const g = (title, points, mark, markScorePct = null) => ({ id: title, title, points, mark, markScorePct, date: new Date(2026, 11, 22, 12).getTime() });
+    HW_API.listAssignments = async () => {
+      const res = await window.__list.call(HW_API);
+      return { ...res, assignments: homework ? res.assignments : [], inClassGrades: [
+        g('Scales <b>test</b>', 20, 'score', 90), g('Etude', 100, 'score', 0), g('Duet', 10, 'absent'), g('Solo', 10, 'excused')] };
+    };
+    await hwRefreshAssignments();
+    hwRenderAssignmentList();
+  }, homework);
+  await refresh(true);
+  assert.equal(await heading.innerText(), 'Graded in class');
+  assert.match(await row('Scales <b>test</b>').innerText(), /Dec 22[\s\S]*18 \/ 20 · 90%/);
+  assert.match(await row('Etude').innerText(), /(^|\s)0%/, 'A real zero shows; out of 100 is just the percent');
+  assert.match(await row('Duet').innerText(), /making it up[\s\S]*Absent/);
+  assert.match(await row('Solo').innerText(), /doesn’t count[\s\S]*Excused/);
+  assert.equal(await row('Scales').locator('button, a').count(), 0, 'Nothing to open');
+  assert.ok(await grid.locator('[data-open-asgn]').count(), 'Homework is still there');
+  await refresh(false);
+  assert.match(await grid.innerText(), /No homework right now[\s\S]*Graded in class/, 'Shown with no homework too');
+  // Signing out clears them, even when a slow reply lands afterwards and the next student's list fails to load.
+  const left = await page.evaluate(async () => {
+    const answer = HW_API.listAssignments, next = HW_STATE.session;
+    let send;
+    HW_API.listAssignments = () => new Promise(done => { send = async () => done(await answer()); });
+    const slow = hwRefreshAssignments();
+    await hwSignOut();
+    await send(); await slow;
+    const afterReply = HW_STATE.inClassGrades.length + HW_STATE.assignments.length;
+    HW_STATE.inClassGrades = [{ title: 'Left over' }];
+    HW_API.listAssignments = async () => ({ ok: false, status: 503 });
+    await hwEnterAuthenticated({ student: { ...next.student, id: 'someone-else' }, class: next.class });
+    return [afterReply, HW_STATE.inClassGrades.length, HW_STATE.assignments.length];
+  });
+  assert.deepEqual(left, [0, 0, 0], 'The next student on this computer never gets them');
+}
+
 // A take saved on the device but never turned in: marked on the list, back at the top when reopened,
 // and leaving the assignment asks first (Escape stays, "Leave" leaves, "Turn in" sends it).
+
 export async function runFlow13TurnInReminder(browser, baseUrl) {
   console.log('Flow 13: reminder to turn in a saved take…');
   const { ctx, page, errors } = await newPage(browser);
@@ -673,6 +718,7 @@ export async function runFlow13TurnInReminder(browser, baseUrl) {
   await page.locator('#hw-back-list').click();
   await page.locator('#hw-list-view:not([hidden])').waitFor({ timeout: 5000 });
   assert.equal(await dialog.count(), 0);
+  await checkStudentInClass(page, grid);
 
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 13: ${errors.join(' | ')}`);
   await ctx.close();

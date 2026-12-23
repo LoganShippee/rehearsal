@@ -995,6 +995,65 @@ def rematch_lyrics(musicxml, geometry, partial_dir, vision_bin, hints, source_ba
         return result, len(ET.fromstring(result).findall("part/measure/note/lyric")) - before
 
 
+class PageFilesGone(ValueError):
+    pass
+
+
+def reline_pages(geometry, partial_dir, hints):
+    """Merge a finished scan's pages again with new hints, without reading any notes again.
+
+    Returns (score text, geometry to save in place of the old one).
+    """
+    sources = geometry.get("sourcePages")
+    folder = Path(partial_dir)
+    if not sources or not all((folder / f"page_{s.get('page')}.musicxml").is_file() for s in sources):
+        raise PageFilesGone("The saved pages are gone.")
+    ocr_pages = {page["page"]: page for page in geometry.get("pages") or []}
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        paths, pages, words, nums = [], [], [], []
+        for index, source in enumerate(sources, 1):
+            image = work / f"page_{index}.png"
+            image.with_suffix(".txt").write_text(source["staffs"], encoding="utf-8")
+            paths.append(image.with_suffix(".musicxml"))
+            paths[-1].write_text(source["xml"], encoding="utf-8")
+            saved = folder / f"page_{source['page']}.ocr.json"
+            if index in ocr_pages:
+                image.with_suffix(".ocr.json").write_text(json.dumps(ocr_pages[index]), encoding="utf-8")
+            elif saved.is_file():
+                shutil.copyfile(saved, image.with_suffix(".ocr.json"))
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            pages.append((image, ET.fromstring(source["xml"], parser=parser)))
+            nums.append(source["page"])
+            words.append(_page_words(image.with_suffix(".ocr.json"), image.with_suffix(".txt"), source["page"]))
+
+        line_info = {}
+        root, _, _, part_maps, counts = merge_pages_with_maps(
+            paths, hints=hints, page_words=words, line_info=line_info, page_nums=nums)
+        score = work / "score.musicxml"
+        # As in the first scan, a lone page stays as read unless an instrument line was sorted out.
+        lone = len(paths) == 1 and not line_info.get("instrumentParts")
+        if lone:
+            shutil.copyfile(paths[0], score)
+        else:
+            ET.ElementTree(root).write(score, encoding="UTF-8", xml_declaration=True)
+        if ocr_pages:
+            add_lyrics(score, pages, page_part_maps=None if lone else part_maps,
+                       page_measure_counts=None if lone else counts, hints=hints,
+                       page_bar_maps=line_info.get("barMaps"),
+                       instrument_parts=line_info.get("instrumentParts", ()),
+                       piano_parts=line_info.get("pianoParts", ()), page_nums=nums)
+        score_parts = ET.parse(score).findall("part")
+        if lone:
+            part_maps = [{i: i for i, _ in enumerate(score_parts)}]
+            counts = [max((len(part.findall("measure")) for part in score_parts), default=0)]
+        old = ("barMaps", "instrumentParts", "pianoParts", "lineQuestions", "lineCheck")
+        saved_geometry = {key: value for key, value in geometry.items() if key not in old}
+        saved_geometry.update(line_info, measureCounts=counts, partMaps=part_maps,
+                              partIds=[part.get("id") for part in score_parts])
+        return score.read_text(encoding="utf-8"), saved_geometry
+
+
 def _parse_selected_pages_env():
     raw = (os.environ.get("OMR_SELECTED_PAGES") or "").strip()
     if not raw:
@@ -1405,7 +1464,8 @@ def main():
                 "totalPages": state["total_pages"],
             })
             root, page_count, total_measures, part_maps, measure_counts = merge_pages_with_maps(
-                xml_paths, hints=hints, page_words=words_for_merge(), line_info=line_info
+                xml_paths, hints=hints, page_words=words_for_merge(), line_info=line_info,
+                page_nums=located_nums,
             )
             state["page_part_maps"] = part_maps
             state["page_measure_counts"] = measure_counts
@@ -1428,7 +1488,8 @@ def main():
         if len(located_pages) == 1 and state["page_part_maps"] is None:
             # HOMR doesn't merge a single page, so its lines are only sorted out when one is an instrument.
             root, _, _, part_maps, measure_counts = merge_pages_with_maps(
-                [score], hints=hints, page_words=words_for_merge(), line_info=line_info
+                [score], hints=hints, page_words=words_for_merge(), line_info=line_info,
+                page_nums=located_nums,
             )
             if line_info.get("instrumentParts"):
                 ET.ElementTree(root).write(score, encoding="UTF-8", xml_declaration=True)

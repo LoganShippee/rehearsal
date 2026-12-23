@@ -183,7 +183,8 @@
     }
     host.__sfMounted = true;
 
-    const client = window.SCAN_CLIENT;
+    const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED;
+    const client = browserScan ? null : window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'
       layout: 'split',
@@ -634,16 +635,16 @@
             <div class="sf-card-head">
               <div>
                 <h2>Scan &amp; fix sheet music</h2>
-                <p class="sf-sub">Upload a photo or PDF of a band or choir score. Rehearsal turns it into editable music, flags suspicious measures, and lets you hear every bar before saving.</p>
+                <p class="sf-sub">${browserScan ? 'Read notes and English lyrics from a photo or PDF. Your score stays on this device. Check the lyrics against the original before saving.' : 'Upload a photo or PDF of a band or choir score. Rehearsal turns it into editable music, flags suspicious measures, and lets you hear every bar before saving.'}</p>
               </div>
-              ${healthBadgeHTML()}
+              ${browserScan ? '' : healthBadgeHTML()}
             </div>
 
             <div class="sf-drop" id="sf-drop" tabindex="0" role="button" aria-label="Choose a PDF or photo to scan">
               <div class="sf-drop-ico">${iconHtml('scan', '📷')}</div>
               <div class="sf-drop-title">Drop a PDF or photo here, or click to choose</div>
-              <div class="sf-drop-hint">Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)</div>
-              <input type="file" id="sf-file-in" accept="application/pdf,image/*" hidden>
+              <div class="sf-drop-hint">${browserScan ? 'PDF, PNG, JPG or WebP. The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
+              <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
             </div>
 
             <div class="sf-form-row">
@@ -663,7 +664,7 @@
               <input type="file" id="sf-xml-in" accept=".mxl,.musicxml,.xml,application/xml,text/xml" hidden>
             </div>
 
-            <details class="sf-srv-details">
+            ${browserScan ? `<p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>` : `<details class="sf-srv-details">
               <summary>Scan server address</summary>
               <div class="sf-srv-box">
                 <div class="sf-srv-row">
@@ -673,7 +674,7 @@
                 </div>
                 <div>Runs Audiveris 5.x locally as a separate CLI process. Set <span class="sf-code-hint">?omrApi=…</span> or save an address here.</div>
               </div>
-            </details>
+            </details>`}
           </div>
         </div>
       </div>`;
@@ -715,13 +716,13 @@
         if (f) openExistingMusicXmlFile(f);
       });
 
-      host.querySelector('#sf-srv-save').addEventListener('click', () => {
+      host.querySelector('#sf-srv-save')?.addEventListener('click', () => {
         if (!client) return;
         const val = host.querySelector('#sf-srv-url').value;
         client.setBaseUrl(val);
         refreshHealth();
       });
-      host.querySelector('#sf-srv-reset').addEventListener('click', () => {
+      host.querySelector('#sf-srv-reset')?.addEventListener('click', () => {
         if (!client) return;
         client.resetBaseUrl();
         refreshHealth();
@@ -868,8 +869,78 @@
       }
     }
 
+    async function startBrowserScan(file, opts) {
+      if (state.pollAbort) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      state.pollAbort = controller;
+      state.jobId = '';
+      winState.jobId = null;
+      state.uploadHash = '';
+      state.screen = 'scanning';
+      host.innerHTML = `<div class="sf-root"><div class="sf-center"><div class="sf-card">
+        <div class="sf-card-head"><h2>Reading sheet music</h2></div>
+        <p class="sf-sub" id="sf-device-progress" role="status">Loading the music reader…</p>
+        <button type="button" class="sf-btn" id="sf-device-cancel">Cancel</button>
+      </div></div></div>`;
+      const progress = host.querySelector('#sf-device-progress');
+      host.querySelector('#sf-device-cancel').addEventListener('click', () => stopActiveScan(true));
+
+      try {
+        if (state.file !== file || !state.fileObjectUrl) await loadOriginalFilePreview(file);
+        if (signal.aborted) return;
+        if (state.fileKind === 'pdf' && !state.pdfDoc) throw new Error('This PDF could not be opened.');
+        if (state.fileKind === 'image' && !/\.(png|jpe?g|webp)$/i.test(file.name) && !/^image\/(png|jpeg|webp)$/.test(file.type)) {
+          throw new Error('Choose a PDF, PNG, JPEG or WebP file.');
+        }
+        const pages = state.pdfDoc
+          ? (opts?.selectedPages?.length ? opts.selectedPages : Array.from({ length: state.pdfDoc.numPages }, (_, i) => i + 1))
+          : [1];
+        if (pages.length > 12) throw new Error('Choose up to 12 pages at a time.');
+        const assets = new URL('scan-runtime/', document.baseURI);
+        const { readPages } = await import(new URL('reader.js', assets).href);
+        if (signal.aborted) return;
+        let model = null;
+        const pdfMeasureBoxes = [];
+        const { skipped, lyricCount, lyricProblems } = await readPages(file, {
+          assets, signal, pdf: state.pdfDoc, pages,
+          onProgress(message) { if (!signal.aborted) progress.textContent = message; },
+          onPage(page, xml) {
+            const hints = model && opts?.hints ? { ...opts.hints, pickupMode: 'auto' } : opts?.hints;
+            const parsed = sfParseMusicXml(xml, hints ? { hints } : undefined);
+            if (!parsed.parts.some(part => part.measures.some(bar =>
+              bar.entries.some(entry => entry.kind === 'note' && !entry.isRest)))) return false;
+            const start = model ? countBars(model) : 0;
+            if (model) sfAppendPageToModel(model, parsed, hints);
+            else model = parsed;
+            const boxes = sfExtractMeasureBoxes(xml);
+            const count = countBars(model) - start;
+            for (let i = 0; i < count; i++) {
+              pdfMeasureBoxes.push({ ...(boxes[i] || { x: 0, y: 0, w: 1, h: 1 }), page, index: start + i });
+            }
+            return true;
+          }
+        });
+        if (signal.aborted) return;
+        if (!model) throw new Error('No notes were found. Try a clearer score.');
+        state.title ||= file.name.replace(/\.[^.]+$/, '');
+        state.selectedPages = pages;
+        state.isSlicedPreview = pages.length !== state.pdfTotalPages;
+        const warnings = [];
+        if (skipped.length) warnings.push(`No notes found on page ${skipped.join(', ')}.`);
+        if (lyricProblems.length) warnings.push(`Could not read lyrics on page ${lyricProblems.join(', ')}. You can still edit the notes.`);
+        const lyricNote = lyricCount ? `Read ${lyricCount} lyric syllables. Check them against the original.` : '';
+        enterReview(model, lyricNote, warnings.join(' '), null, { pdfMeasureBoxes });
+      } catch (error) {
+        if (!signal.aborted) showErrorScreen('Could not read the score', error.message);
+      } finally {
+        if (state.pollAbort === controller) state.pollAbort = null;
+      }
+    }
+
     async function startScanUpload(file, opts) {
       disposePreflight();
+      if (browserScan) return startBrowserScan(file, opts);
       if (!client) {
         showErrorScreen('Scan client unavailable', 'Reload the page and try again.');
         return;
@@ -1729,10 +1800,46 @@
       return model;
     }
 
+    // The scan's own page numbers. Once only the chosen pages are loaded, the viewer counts from 1 again.
+    function lineIssueFor(job, model) {
+      const issue = sfFinishedLineIssue(job, model);
+      const sliced = state.slicedPdfLoadedJobId === job.jobId;
+      if (!issue) return null;
+      const at = (state.selectedPages || []).indexOf(issue.page);
+      if (job.lineCheck) return sliced && at >= 0 ? { ...issue, page: at + 1 } : issue;
+      return { ...issue, page: getLivePdfPageNumber(issue.page) };
+    }
+
+    async function answerLineIssue(issue, role) {
+      const before = state.lastJobHints || state.scanHints;
+      const hints = sfAnswerLineIssue(before, issue, role);
+      if (state.relining || !client || !state.jobId) return;
+      if (state.history?.canUndo() && !confirm('Put the pages together again with every staff? This starts over from the scan, so the changes you made to this score are lost.')) return;
+      state.relining = true;
+      const jobId = state.jobId;
+      showToast('Putting the staves together again…');
+      const job = await client.relines(jobId, hints);
+      state.relining = false;
+      if (state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
+      if (!job?.ok) { showToast(job?.error || 'Could not put the staves back. Your score is unchanged.'); return; }
+      stopPlayback();
+      // Asking the same thing twice would not help: the teacher has said all there is to say.
+      if (JSON.stringify(sfNormalizeScanHints(before)) === JSON.stringify(hints)) setSongAnswer('lines', 'skip');
+      state.dirty = false;
+      await finishRestoredJob({ ...job, correctedMusicxml: null });
+    }
+
     async function enterReviewWithLiveDecisions(job, effectiveHints) {
       stopLivePreview();
       cancelLiveRenderTask();
       state.qcOsmd = null;
+      const lineHints = state.liveScan?.lineHints;
+      if (lineHints && !job.correctedMusicxml) {
+        const relined = await client.relines(job.jobId, lineHints);
+        if (state.destroyed || state.jobId !== job.jobId) return;
+        if (relined?.ok) job = relined;
+        else showToast('Your answer about the extra staff could not be used. You can answer again in the editor.');
+      }
 
       const xml = job.correctedMusicxml || job.rawMusicxml;
       if (!xml) {
@@ -1775,7 +1882,8 @@
           pdfMeasureBoxes: applied.boxes,
           partialPages: savedPartialPages,
           skippedPages: job.skippedPages,
-          lineQuestions: job.lineQuestions
+          lineQuestions: job.lineQuestions,
+          lineIssue: lineIssueFor(job, baseModel)
         });
 
         let confirmedCount = 0;
@@ -2393,6 +2501,7 @@
           if (state.qcOsmd.EngravingRules) state.qcOsmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
         }
         await state.qcOsmd.load(xml);
+        spDropInventedRepeat(state.qcOsmd, xml);
         if (qcSuperseded()) return;
         state.qcOsmd.zoom = 0.72;
         state.qcOsmd.render();
@@ -2628,6 +2737,18 @@
       if (!LIVE_SCAN_ASKS) {   // one question about the whole song, never about single bars
         const pages = [...(state.liveScan?.pageModels || [])].sort((a, b) => a[0] - b[0])
           .map(([page, model]) => ({ page: getLivePdfPageNumber(page), model }));
+        const ls = state.liveScan;
+        const issue = winState.songAnswers?.lines === 'skip' ? null
+          : sfLiveLineIssue(pages, ls?.lineHints || state.lastJobHints || state.scanHints);
+        const asking = sfRenderLineIssue(box, issue, {
+          btn: 'sf-btn sf-qc-batch-btn', text: 'sf-qc-batch-text',
+          onSkip: () => { setSongAnswer('lines', 'skip'); renderQuickCheckBatchBox(); },
+          onAnswer: (at, role) => {
+            ls.lineHints = sfAnswerLineIssue(ls.lineHints || state.lastJobHints || state.scanHints, at, role);
+            renderQuickCheckBatchBox();
+          }
+        });
+        if (asking) { delete box.dataset.sfBatchKey; return; }
         sfRenderScanAsk(box, sfFindSongThings(pages), winState.songAnswers, (kind, answer) => {
           setSongAnswer(kind, answer);
           renderQuickCheckBatchBox();
@@ -3133,6 +3254,7 @@
           if (state.liveOsmd.EngravingRules) state.liveOsmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
         }
         await state.liveOsmd.load(xml);
+        spDropInventedRepeat(state.liveOsmd, xml);
         if (superseded()) return;
         state.liveOsmd.zoom = 0.62;
         state.liveOsmd.render();
@@ -3778,7 +3900,7 @@
             <ul class="sf-err-tips">
               <li>Flatten the page and avoid shadows or skewed angles.</li>
               <li>Scan one clear part or page at a time (at least 200–300 DPI for PDFs).</li>
-              <li>Make sure the local scan server (<span class="sf-code-hint">tools/omr-service/run.sh</span>) is running.</li>
+              ${browserScan ? '' : '<li>Make sure the local scan server (<span class="sf-code-hint">tools/omr-service/run.sh</span>) is running.</li>'}
             </ul>
             <div class="sf-or-row" style="border-top:none;padding-top:4px">
               <button type="button" class="sf-btn primary" id="sf-err-back">Try another file</button>
@@ -3850,7 +3972,7 @@
       const inst = (state.instrument === 'auto' || state.instrument === 'choir')
         ? sfDetectInstrument(state.model.parts?.[0]?.name || '')
         : state.instrument;
-      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [], songAnswers: winState.songAnswers });
+      state.flagReport = sfAnalyzeFlags(state.model, { instrument: inst, alternateModels: state.alternateModels || [], songAnswers: winState.songAnswers, scanHints: state.lastJobHints || state.scanHints });
       if (!state.saveGate) {
         state.saveGate = new SfSaveGate(state.flagReport);
       } else {
@@ -3935,6 +4057,7 @@
       resetLiveScanState();
       state.alternateModels = parseAlternateRunModels(opts?.alternateRuns);
       state.lineQuestions = opts?.lineQuestions || [];
+      state.lineIssue = opts?.lineIssue || null;
       const pageBoxes = buildGlobalMeasureBoxesFromPartialPages(opts?.partialPages);
       const xmlBoxes = opts?.rawXml && typeof sfExtractMeasureBoxes === 'function'
         ? sfExtractMeasureBoxes(opts.rawXml) : [];
@@ -3958,7 +4081,7 @@
       state.pageBoxesExact = state.pdfMeasureBoxes.length === countBars(model);
       // A saved, corrected score forgets its pages and claims every measure is on page 1.
       const scanPages = new Set(state.pdfMeasureBoxes.map(b => b?.page).filter(Boolean));
-      state.pageMapOk = state.pdfTotalPages <= 1 || scanPages.size > 1
+      state.pageMapOk = state.pdfTotalPages <= 1 || scanPages.size > 1 || (browserScan && state.pageBoxesExact)
         || (scanPages.size === 1 && pageBoxes.length > 0 && state.pageBoxesExact);
       state.spotlightMeasure = null;
       state.aiChecks = {};
@@ -4070,6 +4193,9 @@
             <button type="button" class="${state.layout === 'focus' ? 'on' : ''}" data-sf-layout="focus">Check errors</button>
             <button type="button" class="${state.layout === 'score' ? 'on' : ''}" data-sf-layout="score">Score</button>
             <button type="button" class="${state.layout === 'original' ? 'on' : ''}" data-sf-layout="original">Original</button>
+          </div>
+          <div class="sf-review-group">
+            <button type="button" class="sf-btn" id="sf-staves-btn" title="Add, delete, rename, move or combine staves">Staves ▾</button>
           </div>
           <div class="sf-spacer"></div>
           <div class="sf-review-group sf-review-save-grp">
@@ -4868,7 +4994,7 @@
       if (typeof rootEl?.__sfCloseBarPop === 'function') {
         rootEl.__sfCloseBarPop();
       }
-      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-clef-pop, .sf-save-pop, .sf-bar-pop, .sf-repeat-pop, .sf-fill-song-pop').forEach(el => el.remove());
+      rootEl?.querySelectorAll('.sf-meter-pop, .sf-tempo-pop, .sf-key-pop, .sf-clef-pop, .sf-staves-pop, .sf-save-pop, .sf-bar-pop, .sf-repeat-pop, .sf-fill-song-pop').forEach(el => el.remove());
     }
 
     function bindBarPopoverLifecycle(rootEl, pop, anchorBtn, onClose) {
@@ -5636,6 +5762,51 @@
       return sfClefPlace(state.model, { partIndex: state.selectedPartIndex || 0, measureIndex: state.activeMeasure || 0, staff: state.selectedStaff || 1 });
     }
 
+    // Whole staves, for lines the scan missed or split in two (web/scan-staves.js).
+    function toggleStavesPopover(anchor) {
+      if (!state.model) return;
+      const active = Math.min(state.selectedPartIndex || 0, state.model.parts.length - 1);
+      const change = (label, message, edit) => {
+        const working = sfCloneModel(state.model);
+        const res = edit(working);
+        if (!res.ok) { showToast(res.reason); return; }
+        if (!res.changed) return;
+        stopPlayback();
+        closeInlineEditor();
+        clearSelection();
+        state.selectedPartIndex = res.partIndex;
+        state.selectedStaff = 1;
+        state.selectedStaves = [{ partIndex: res.partIndex, staff: 1 }];
+        updateCopyRange(res.partIndex, 1, state.activeMeasure || 0, false);
+        commitModelChange(label, working, undefined, null, false);
+        showToast(`${message} Undo with ⌘Z.`);
+      };
+      openBarPopover(anchor, 'sf-staves-pop', 340, sfStavesPanelHtml(state.model, active, hEsc), (pop, closePop) => {
+        const nameOf = i => state.model.parts[i].name || 'staff';
+        const acts = {
+          up: i => change('Move staff', `Moved ${nameOf(i)} up.`, w => sfMoveStaff(w, i, -1)),
+          down: i => change('Move staff', `Moved ${nameOf(i)} down.`, w => sfMoveStaff(w, i, 1)),
+          delete: i => change('Delete staff', `Deleted ${nameOf(i)}.`, w => sfDeleteStaff(w, i)),
+          'add-above': (i, clef) => change('Add staff', 'Added an empty staff.', w => sfAddStaff(w, active, { clef })),
+          'add-below': (i, clef) => change('Add staff', 'Added an empty staff.', w => sfAddStaff(w, active + 1, { clef })),
+          combine: (i, clef, into) => change('Combine staves', `Combined ${nameOf(active)} with ${nameOf(into)}.`, w => sfCombineStaves(w, active, into))
+        };
+        pop.querySelectorAll('[data-sf-staff-act]').forEach(b => b.addEventListener('click', () => {
+          const clef = pop.querySelector('[data-sf-staff-clef]').value;
+          const into = Number(pop.querySelector('[data-sf-staff-into]')?.value);
+          closePop();
+          acts[b.dataset.sfStaffAct](Number(b.dataset.i), clef, into);
+        }));
+        pop.querySelectorAll('[data-sf-staff-name]').forEach(input => {
+          input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+          input.addEventListener('change', () => {
+            const i = Number(input.dataset.sfStaffName);
+            change('Rename staff', `Renamed ${nameOf(i)}.`, w => sfRenameStaff(w, i, input.value));
+          });
+        });
+      });
+    }
+
     function toggleClefPopover(anchor) {
       if (!state.model) return;
       const at = clefPlace();
@@ -5924,10 +6095,13 @@
         const b = host.querySelector('#sf-warn-banner');
         if (b) b.remove();
       });
+      host.querySelector('#sf-staves-btn').addEventListener('click', e => toggleStavesPopover(e.currentTarget));
       host.querySelector('#sf-rescan-btn')?.addEventListener('click', () => {
-        if (!state.file || !client) return;
-        client.clearLocalCache();
-        startScanUpload(state.file, { skipCache: true });
+        if (!state.file || (!client && !browserScan)) return;
+        client?.clearLocalCache();
+        startScanUpload(state.file, browserScan
+          ? { selectedPages: state.selectedPages, hints: state.scanHints }
+          : { skipCache: true });
       });
       host.querySelector('#sf-signin-btn')?.addEventListener('click', () => {
         if (typeof window.HWSYNC?.openSignIn === 'function') window.HWSYNC.openSignIn();
@@ -6606,6 +6780,7 @@
         // Joined-up rests would leave measures with nothing to click.
         state.osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = pdfPage == null;
         await state.osmd.load(xml);
+        spDropInventedRepeat(state.osmd, xml);
         if (superseded()) return;
         if (holdPlace) place = rememberPlace(anchorM);
         else {
@@ -7799,7 +7974,7 @@
       const autoRepairs = Array.isArray(state.model?.autoRepairs) ? state.model.autoRepairs : [];
       const autoFixesHtml = autoRepairs.map((r) => {
         const loc = [r?.measureNumber ? `m. ${r.measureNumber}` : '', r?.partName || ''].filter(Boolean).join(' · ');
-        const desc = r?.detail || r?.kind || 'Auto repair';
+        const desc = sfRepairDetail(r);
         const label = loc ? `${loc} — ${desc}` : desc;
         return `<div class="sf-drawer-row">
           <span>${hEsc(label)}</span>
@@ -8391,13 +8566,19 @@
       showToast(`Verse ${from} in ${sfBarsLabel(working, bars)} is now verse ${to}. Undo brings it back.`);
     }
 
-    function updateTopBarState() {
+    // One question at a time, missing staves first: the others are about music that may still move.
+    function renderEditorQuestions() {
+      const issue = winState.songAnswers?.lines === 'skip' ? null : state.lineIssue;
+      if (sfRenderLineIssue(host.querySelector('#sf-line-ask'), issue, {
+        onAnswer: answerLineIssue,
+        onSkip: () => { setSongAnswer('lines', 'skip'); renderEditorQuestions(); }
+      })) return;
       sfRenderLineQuestion(host.querySelector('#sf-line-ask'), {
         model: state.model, questions: state.lineQuestions,
         onAnswer: answerLineQuestion, onShow: bars => focusMeasure(bars.start)
       });
-      sfRenderEditorAsk(host.querySelector('#sf-line-ask'), {
-        model: state.model, answers: winState.songAnswers,
+      const songAsk = {
+        model: state.model, answers: winState.songAnswers, hints: state.lastJobHints || state.scanHints,
         shown: () => state.activeMeasure, onShow: mi => focusMeasure(mi),
         onAnswer: (kind, answer) => {
           setSongAnswer(kind, answer);
@@ -8406,7 +8587,9 @@
           renderFlagStrip();
           updateMeasureOverlays();
         }
-      });
+      };
+      sfRenderEditorAsk(host.querySelector('#sf-line-ask'), songAsk);
+      sfRepairRenderAsk(host.querySelector('#sf-line-ask'), songAsk);
       sfRenderVerseAsk(host.querySelector('#sf-line-ask'), {
         model: state.model, answers: winState.songAnswers, boxes: state.pdfMeasureBoxes,
         onShow: mi => focusMeasure(mi), onAdd: openInlineLyricEditor,
@@ -8415,6 +8598,10 @@
           updateTopBarState();
         }
       });
+    }
+
+    function updateTopBarState() {
+      renderEditorQuestions();
       const undoBtn = host.querySelector('#sf-undo');
       const redoBtn = host.querySelector('#sf-redo');
       const saveBtn = host.querySelector('#sf-save-btn');
@@ -9023,6 +9210,7 @@
     function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview, lyricsOnly = false) {
       state._cancelDragPitch?.();
       state.barsPicked = false;
+      state.freshGapIds = null;
       state.history.push(label, working);
       state.model = state.history.current();
       state.dirty = true;
@@ -9556,7 +9744,8 @@
 
       if (act === 'del') {
         if (state.selectedGapId) {
-          removeGapById(state.selectedGapId);
+          if (state.freshGapIds?.includes(state.selectedGapId)) removeFreshGaps();
+          else removeGapById(state.selectedGapId);
         } else if (state.selectedClef) {
           eraseClefTarget(state.selectedClef);
         } else if (state.selectedRoadmap) {
@@ -9794,10 +9983,38 @@
         ['note', 'rest'].includes(sfFindEntry(working, id)?.entry.kind) && noteOnScreen(id)) || null;
     }
 
-    // With no note to select, selects the hidden gap the delete left (it keeps the note's id too).
+    // Selects the hidden gap a delete left (it keeps the note's id), so Delete again closes it up.
     function commitDelete(label, working, measureIdx, deletedIds, selectAfter) {
-      if (!selectAfter) state.selectedGapId = deletedIds.find(id => findGapById(working, id)) || null;
-      commitModelChange(label, working, measureIdx, selectAfter, false);
+      const gaps = deletedIds.map(id => findGapById(working, id)).filter(Boolean);
+      const gap = gaps[0];
+      if (gap) {
+        state.selectedGapId = gap.id;
+        state.activeMeasure = measureIdx = gap.measureIndex;
+        state.selectedPartIndex = gap.partIndex;
+        state.selectedStaff = gap.staff;
+        state.activeVoice = gap.voice;
+        state.selectedStaves = [{ partIndex: gap.partIndex, staff: gap.staff }];
+        updateCopyRange(gap.partIndex, gap.staff, gap.measureIndex, false);
+      }
+      commitModelChange(label, working, measureIdx, gap ? null : selectAfter, false);
+      state.freshGapIds = gaps.map(g => g.id);
+    }
+
+    // The second Delete: closes every gap the first one left, without asking, and selects what comes next.
+    function removeFreshGaps() {
+      const working = sfCloneModel(state.model);
+      const gaps = state.freshGapIds.map(id => findGapById(working, id)).filter(Boolean)
+        .sort((a, b) => a.measureIndex - b.measureIndex || a.entryIndex - b.entryIndex);
+      if (!gaps.length) return;
+      const [{ partIndex, measureIndex, entryIndex, staff, voice }] = gaps;
+      const shifts = gaps.some(g => g.hasFollowingInVoice);
+      // Last first: taking one out renumbers the ones after it.
+      for (const g of gaps.reverse()) sfRemoveGap(working, g.id, { forceShift: true });
+      const next = working.parts[partIndex].measures[measureIndex].entries.slice(entryIndex).find(e =>
+        ['note', 'rest'].includes(e.kind) && (e.staff || 1) === staff && String(e.voice || '1') === String(voice));
+      state.selectedGapId = null;
+      commitModelChange('Remove hidden gap', working, measureIndex, next && noteOnScreen(next.id) ? next.id : null, false);
+      if (shifts) showToast('Later notes in this bar moved earlier. Undo with ⌘Z.');
     }
 
     function getLyricInfoSafe(entry, verse) {
@@ -10790,6 +11007,7 @@
           alternateRuns: job.alternateRuns,
           rawXml: xml,
           lineQuestions: job.correctedMusicxml ? [] : job.lineQuestions,
+          lineIssue: lineIssueFor(job, model),
           partialPages: job.correctedMusicxml && scannedBars !== countBars(model) ? [] : job.partialPages
         });
         pollAlternateRunsInBackground(job);

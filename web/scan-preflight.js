@@ -36,7 +36,7 @@ function sfNormalizeScanHints(raw) {
   let voiceCount = null;
   if (src.voiceCount !== null && src.voiceCount !== undefined && src.voiceCount !== '') {
     const n = Number(src.voiceCount);
-    if (Number.isInteger(n) && n >= 1 && n <= 4) voiceCount = n;
+    if (Number.isInteger(n) && n >= 1 && n <= 8) voiceCount = n;
   }
   let keyMode = SF_VALID_KEY_MODES.includes(src.keyMode) ? src.keyMode : 'auto';
   let keyFifths = null;
@@ -278,7 +278,9 @@ function sfRenderPreflightScreen(host, ctx) {
     ['1', '1'],
     ['2', '2'],
     ['3', '3'],
-    ['4', '4']
+    ['4', '4'],
+    ['5', '5'],
+    ['6', '6']
   ];
 
   const instOptsHtml = instrumentList.map(([k, label]) =>
@@ -369,6 +371,7 @@ function sfRenderPreflightScreen(host, ctx) {
                 const isOn = (val === '' && hints.voiceCount === null) || (val !== '' && String(hints.voiceCount) === val);
                 return `<button type="button" class="sf-hint-pill ${isOn ? 'on' : ''}" data-sf-hint-voices="${val}" aria-pressed="${isOn}">${hEsc(lbl)}</button>`;
               }).join('')}
+              <span class="sf-pf-quiet">Use the page with the most singing staves</span>
             </div>
           </div>
 

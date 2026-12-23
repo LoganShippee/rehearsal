@@ -164,7 +164,7 @@ def normalize_scan_hints(raw: Any) -> Dict[str, Any]:
                 vc = 0
         else:
             vc = 0
-        if 1 <= vc <= 4:
+        if 1 <= vc <= 8:
             voice_count = vc
 
     key_mode = str(data.get("keyMode") or "auto").strip().lower()
@@ -1474,6 +1474,7 @@ class OMRService:
 
         self._db_lock = threading.Lock()
         self._state_lock = threading.Lock()
+        self._reline_lock = threading.Lock()
         self._active_jobs = 0
         self._active_procs: Dict[str, Tuple[subprocess.Popen, threading.Event]] = {}
         self._live_preview: Dict[str, Dict[str, Any]] = {}
@@ -1575,6 +1576,7 @@ class OMRService:
                     ("spoken_cues_json", "TEXT NOT NULL DEFAULT '[]'"),
                     ("pdf_text_meta_json", "TEXT NOT NULL DEFAULT '{}'"),
                     ("line_questions_json", "TEXT NOT NULL DEFAULT '[]'"),
+                    ("line_check_json", "TEXT NOT NULL DEFAULT ''"),
                     ("warning", "TEXT NOT NULL DEFAULT ''"),
                     ("uploader_type", "TEXT NOT NULL DEFAULT ''"),
                     ("uploader_id", "TEXT NOT NULL DEFAULT ''"),
@@ -2001,6 +2003,10 @@ class OMRService:
                 line_questions = []
         except ValueError:
             line_questions = []
+        try:
+            line_check = json.loads(row.get("line_check_json") or "null")
+        except ValueError:
+            line_check = None
         hints = normalize_scan_hints(row.get("hints_json"))
         selected_pages = normalize_selected_pages(row.get("selected_pages_json"))
         raw_exists = bool(row.get("raw_path") and os.path.isfile(row["raw_path"]))
@@ -2050,6 +2056,7 @@ class OMRService:
             "partialPages": partial_pages,
             "detectedSpokenCues": spoken_cues,
             "lineQuestions": line_questions,
+            "lineCheck": line_check,
             "pdfTextMeta": pdf_text_meta or None,
             "rawMusicxml": row["raw_musicxml"] or None,
             "correctedMusicxml": row["corrected_musicxml"] or None,
@@ -2786,6 +2793,7 @@ class OMRService:
             stage_detail=stage_detail,
             spoken_cues_json=json.dumps(spoken_cues),
             line_questions_json=json.dumps((lyrics_ocr or {}).get("lineQuestions") or []),
+            line_check_json=self._line_check_json(job_id, lyrics_ocr),
             pdf_text_meta_json=json.dumps(pdf_meta),
             raw_path=raw_dest,
             raw_musicxml=raw_musicxml,
@@ -2794,6 +2802,76 @@ class OMRService:
             completed_at=utc_now_iso(),
             **extra_fields,
         )
+
+    def _line_check_json(self, job_id: str, geometry: Optional[Dict[str, Any]]) -> str:
+        """The voice-count warning, naming pages by their number in the teacher's file."""
+        check = (geometry or {}).get("lineCheck")
+        if not check:
+            return ""
+        row = self.get_job_row(job_id) or {}
+        chosen = normalize_selected_pages(row.get("selected_pages_json"))
+        pages = [
+            dict(p, page=chosen[p["page"] - 1] if p["page"] <= len(chosen) else p["page"])
+            for p in check["pages"]
+        ]
+        return json.dumps(dict(check, pages=pages))
+
+    def reline_job(self, job_id: str, changes: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Sort a finished scan's lines again with new answers. Saved corrections are never touched."""
+        def refuse(status: int, code: str, message: str) -> Tuple[int, Dict[str, Any]]:
+            return status, {"ok": False, "errorCode": code, "error": message}
+
+        gone = (410, "PAGES_GONE", "The saved pages for this scan are gone. Please scan the music again.")
+        with self._reline_lock:
+            row = self.get_job_row(job_id)
+            if not row:
+                return refuse(404, "JOB_NOT_FOUND", "Scan job not found.")
+            if row["status"] in ("queued", "processing"):
+                return refuse(409, "JOB_NOT_COMPLETE", "Wait for the scan to finish first.")
+            if row["status"] != "completed":
+                return refuse(*gone)
+            jdir = self._job_dir(job_id)
+            ocr_path = os.path.join(jdir, "lyrics-ocr.json")
+            hints = normalize_scan_hints({**normalize_scan_hints(row.get("hints_json")), **changes})
+            temps: List[str] = []
+            try:
+                from homr_vision import PageFilesGone, reline_pages
+
+                try:
+                    with open(ocr_path, encoding="utf-8") as f:
+                        geometry = json.load(f)
+                    xml_text, geometry = reline_pages(geometry, os.path.join(jdir, "partials"), hints)
+                except (FileNotFoundError, PageFilesGone):
+                    return refuse(*gone)
+                if not validate_musicxml(xml_text)[0]:
+                    raise ValueError("unusable score")
+                raw_path = row["raw_path"] or os.path.join(jdir, "raw.musicxml")
+                raw_bytes = (
+                    package_musicxml_to_mxl(xml_text) if raw_path.lower().endswith(".mxl")
+                    else xml_text.encode("utf-8")
+                )
+                for path, data in ((raw_path, raw_bytes), (ocr_path, json.dumps(geometry).encode("utf-8"))):
+                    temps.append(path + ".new")
+                    with open(temps[-1], "wb") as f:
+                        f.write(data)
+                for temp in temps:
+                    os.replace(temp, temp[: -len(".new")])
+                self._update_job(
+                    job_id,
+                    raw_path=raw_path,
+                    raw_musicxml=xml_text,
+                    hints_json=json.dumps(hints, sort_keys=True, separators=(",", ":")),
+                    line_questions_json=json.dumps(geometry.get("lineQuestions") or []),
+                    line_check_json=self._line_check_json(job_id, geometry),
+                )
+            except Exception as error:  # noqa: BLE001 - whatever goes wrong, the old scan stays
+                print(f"Re-sorting lines failed for {job_id}: {error!r}", file=sys.stderr)
+                return refuse(422, "RELINE_FAILED", "We couldn't re-sort the lines. Your scan has not changed.")
+            finally:
+                for temp in temps:
+                    if os.path.exists(temp):
+                        os.remove(temp)
+            return 200, self.format_job(self.get_job_row(job_id) or row)
 
     def _collect_alternate_runs(
         self,
@@ -4243,6 +4321,11 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             self._handle_match_lyrics(m_lyrics.group(1))
             return
 
+        m_relines = re.match(r"^/api/scan/jobs/([^/]+)/relines$", path)
+        if m_relines:
+            self._handle_relines(m_relines.group(1))
+            return
+
         m_confirm = re.match(r"^/api/scan/jobs/([^/]+)/confirm$", path)
         if m_confirm:
             job_id = m_confirm.group(1)
@@ -4397,6 +4480,23 @@ class OMRRequestHandler(BaseHTTPRequestHandler):
             self._send_error(503, "LYRIC_OCR_FAILED", "The scan service could not read lyrics from the source pages. Try again.")
             return
         self._send_json(200, {"ok": True, "musicxml": result, "added": added})
+
+    def _handle_relines(self, job_id: str) -> None:
+        ok, _identity = self.service.resolve_auth(self.headers.get("Authorization"))
+        if not ok:
+            self._send_error(401, "UNAUTHORIZED", "Sign in to Rehearsal to change the lines.")
+            return
+        if not JOB_ID_RE.match(job_id):
+            self._send_error(404, "JOB_NOT_FOUND", "Scan job not found.")
+            return
+        payload = self._read_json_object(64 * 1024)
+        if payload is None:
+            return
+        hints = payload.get("hints")
+        if not isinstance(hints, dict):
+            self._send_error(400, "INVALID_HINTS", "Choose how the music is set up and try again.")
+            return
+        self._send_json(*self.service.reline_job(job_id, hints))
 
     def _handle_verify_measures(self, job_id: str) -> None:
         ok, _identity = self.service.resolve_auth(self.headers.get("Authorization"))

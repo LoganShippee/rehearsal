@@ -430,6 +430,15 @@
     }, 'Could not match lyrics.', 'LYRIC_MATCH_FAILED');
   }
 
+  // Puts the pages together again with other settings. Nothing is read again.
+  function relines(jobId, hints) {
+    return apiRequest('/api/scan/jobs/' + encodeURIComponent(jobId) + '/relines', {
+      method: 'POST',
+      json: { hints },
+      timeoutMs: 180000
+    }, 'Could not put the staves back.', 'RELINES_FAILED');
+  }
+
   function originalUrl(jobId) {
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/original';
   }
@@ -500,6 +509,7 @@
     cancelJob,
     verifyMeasures,
     matchLyrics,
+    relines,
     originalUrl,
     fetchOriginal,
     rawUrl,

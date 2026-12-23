@@ -15,6 +15,8 @@ import { runFlow16ScanVoices } from './flows-scan-voices.mjs';
 import { runFlow17ScanLines } from './flows-scan-lines.mjs';
 import { runFlow18ScanSaved } from './flows-scan-saved.mjs';
 import { runFlow19ScoreVerses } from './flows-score-verses.mjs';
+import { runFlow20ScanStaves } from './flows-scan-staves.mjs';
+import { runFlow21ScanRepairs } from './flows-scan-repairs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
@@ -438,6 +440,8 @@ try {
   await runFlow17ScanLines(browser, url);
   await runFlow18ScanSaved(browser, url);
   await runFlow19ScoreVerses(browser, url);
+  await runFlow20ScanStaves(browser, url);
+  await runFlow21ScanRepairs(browser, url);
   console.log('All WebKit UI smoke tests passed!');
 } finally {
   await browser.close();

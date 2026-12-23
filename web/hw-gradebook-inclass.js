@@ -1,7 +1,7 @@
 /*
   hw-gradebook-inclass.js — in-class grades: a gradebook column for something heard or done in class (a playing
   test), with nothing to turn in. One window sets its name, date, points and who it's for, and takes the scores
-  down a list. The server keeps the column hidden from students (tools/hw-worker/src/in-class.js); the scores are
+  down a list. The server shows each student only their own result (tools/hw-worker/src/in-class.js); the scores are
   ordinary typed-in marks, saved as percents. Opened from hw-gradebook.js, which passes its context and the reload.
 */
 (function () {
@@ -86,7 +86,7 @@
           </div>
           <div data-ic-to></div>
           <div class="fld">
-            <span>Scores. Type EX for excused or AB for absent. Leave blank if not graded yet.</span>
+            <span>Scores. Type EX for excused or AB for absent. Leave blank if not graded yet. Each student sees only their own result.</span>
             <div data-ic-list></div>
           </div>
           <div class="small" data-b-note role="status"></div>

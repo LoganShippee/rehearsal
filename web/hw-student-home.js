@@ -134,6 +134,23 @@
   }
   function dateText(it) { return isFinite(it.due) ? 'Due ' + new Date(it.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; }
 
+  // Scores for things heard in class (a playing test). Nothing to open or turn in, so a row has no button.
+  function inClassHTML() {
+    const list = st().inClassGrades || [];
+    if (!list.length) return '';
+    return `<h3 class="hw-section-title hw-sub-title" id="hw-inclass-grades">Graded in class</h3>${list.map(g => {
+      const day = g.date ? new Date(g.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+      const score = g.mark === 'score', word = score ? '' : g.mark === 'absent' ? 'Absent' : 'Excused';
+      const note = g.mark === 'absent' ? 'Ask your teacher about making it up.' : score ? '' : 'This one doesn’t count.';
+      const points = g.points === 100 ? '' : `${Math.round(g.markScorePct * g.points / 100)} / ${g.points} · `;
+      return `<article class="hw-asgn-card hw-due-row is-done">
+        <span class="hw-due-ico" aria-hidden="true">${typeof IC === 'function' ? IC('ico:music') : ''}</span>
+        <div class="hw-due-main"><h3>${esc(g.title)}</h3><p class="hw-due-sum">${esc([day, note].filter(Boolean).join(' · '))}</p></div>
+        <div class="hw-due-side">${score ? `<span class="hw-pill score">${points}${Number(g.markScorePct)}%</span>` : `<span class="hw-due-date">${word}</span>`}</div>
+      </article>`;
+    }).join('')}`;
+  }
+
   function enhance(head, grid) {
     if (head) header(head);
     window.HW_BOARD?.mountStudent(grid);   // "Our class" card: leaderboard (hw-leaderboard.js)
@@ -142,6 +159,7 @@
     if (!list.length) {
       if (grid && !grid.querySelector('.hw-section-card-title')) {
         grid.insertAdjacentHTML('afterbegin', '<h2 class="hw-section-card-title">Assignments</h2>');
+        grid.insertAdjacentHTML('beforeend', inClassHTML());
       }
       return;
     }
@@ -198,6 +216,7 @@
     if (done.length) { frag.appendChild(mk('h3', 'hw-section-title hw-sub-title', 'Completed')).id = 'hw-finished-work'; done.forEach(it => frag.appendChild(rowize(it))); }
     grid.innerHTML = '';
     grid.appendChild(frag);
+    grid.insertAdjacentHTML('beforeend', inClassHTML());
     ensureSectionStructure(grid);
   }
 

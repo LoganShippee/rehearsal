@@ -59,6 +59,30 @@ async function assertOpensAtStart(page, scan) {
   assert.deepEqual(await now(), ['Page 2 of', '13'], 'then on to the next one');
 }
 
+// A repeat that starts on page 1 and ends on page 2: page 1 must not end with a repeat sign nobody wrote.
+async function assertNoInventedRepeat(page, scan) {
+  const xml = scan.xml
+    .replaceAll('<measure number="3">', '<measure number="3"><barline location="left"><repeat direction="forward"/></barline>')
+    .replace(/(<measure number="14">[\s\S]*?)<\/measure>/g, '$1<barline location="right"><repeat direction="backward"/></barline></measure>');
+  await page.evaluate(xml => {
+    const O = opensheetmusicdisplay.OpenSheetMusicDisplay.prototype, draw = O.render;
+    O.render = function () { window.drawn = this; return draw.call(this); };
+    const old = SCAN_CLIENT.getJob;
+    SCAN_CLIENT.getJob = async () => ({ ...await old(), rawMusicxml: xml });
+    document.body.innerHTML = '<div id="scan-test-host" style="position:fixed;inset:0"></div>';
+    mountScanFix(document.getElementById('scan-test-host'), { jobId: 'made-up-3' }, () => { });
+  }, xml);
+  await page.locator('#sf-osmd svg [data-sf-note]').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.waitForTimeout(900);
+  // Barline types 4 and 5 are the renderer's start and end repeat signs.
+  const signs = () => page.evaluate(() => drawn.GraphicSheet.MeasureList.flatMap((row, i) =>
+    row[0].stave.modifiers.filter(m => m.type === 4 || m.type === 5).map(m => `${m.type === 4 ? 'start' : 'end'} ${i + 1}`)));
+  assert.deepEqual(await signs(), ['start 3'], 'page 1 should only show the start repeat');
+  await page.locator('#sf-pdf-next').click();
+  await page.waitForTimeout(900);
+  assert.deepEqual(await signs(), ['end 5'], 'page 2 should still show the real end repeat');
+}
+
 export async function runFlow14ScanReview(browser, baseUrl) {
   console.log('Flow 14: Scan & Fix shows matching pages that fit, zoom and scroll together…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 });
@@ -172,6 +196,7 @@ export async function runFlow14ScanReview(browser, baseUrl) {
   await page.locator('#sf-pdf-next').click();
   await assertMatching(page, scan.lines[1], 'page 2');
 
+  await assertNoInventedRepeat(page, scan);
   await assertOpensAtStart(page, scan);
   assert.deepEqual(errors, [], `Unexpected browser errors in Flow 14: ${errors.join(' | ')}`);
   await ctx.close();

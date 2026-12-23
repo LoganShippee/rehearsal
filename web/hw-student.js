@@ -666,6 +666,7 @@ const HW_STATE = {
   previewClass: null,
   previewRevealed: false,
   assignments: [],
+  inClassGrades: [],    // this student's own scores for things graded in class
   practiceTracks: [],   // free practice files the teacher shared with this class
   practiceTrackId: null,
   activeAssignment: null,
@@ -1378,6 +1379,7 @@ async function hwEnterAuthenticated(sessionPayload) {
       ...(sessionPayload.class || {}),
     },
   };
+  HW_STATE.assignments = []; HW_STATE.inClassGrades = []; HW_STATE.worksheets = [];   // never the last student's, even if loading fails
   window.HW_PROGRESS?.syncAll(sessionPayload.student?.id); // game and practice progress: upload this device's, merge with the server's
   await hwRefreshTakes();
   await hwRefreshAssignments();
@@ -1502,6 +1504,7 @@ async function hwSignOut() {
   await HW_API.logout();
   HW_STATE.session = null;
   HW_STATE.assignments = [];
+  HW_STATE.inClassGrades = [];
   HW_STATE.activeAssignment = null;
   HW_STATE.activeAttemptStart = null;
   HW_STATE.latestTakeId = null;
@@ -1543,9 +1546,13 @@ async function hwRefreshAssignments(opts = {}) {
     } catch { }
     return;
   }
+  // A reply that lands after this student signed out is dropped, so the next one on a shared computer never sees it.
+  const asked = HW_STATE.session, moved = () => HW_STATE.session !== asked;
   const res = await HW_API.listAssignments();
+  if (moved()) return;
   if (res.ok && Array.isArray(res.assignments)) {
     HW_STATE.assignments = res.assignments;
+    HW_STATE.inClassGrades = res.inClassGrades || [];   // shown by hw-student-home.js; an older server sends none
   } else if (res.status === 401) {
     await hwSignOut();
     return;
@@ -1555,12 +1562,13 @@ async function hwRefreshAssignments(opts = {}) {
   // Practice tracks are optional: an older server (404) or a hiccup just leaves the list as it was.
   try {
     const pr = await HW_API.listPracticeTracks?.();
+    if (moved()) return;
     if (pr?.ok && Array.isArray(pr.tracks)) HW_STATE.practiceTracks = pr.tracks;
   } catch { }
   // Theory worksheets are optional too: an older server just means none are listed.
   try {
     const wr = await HW_API.listWorksheets?.();
-    if (wr?.ok && Array.isArray(wr.worksheets)) HW_STATE.worksheets = wr.worksheets;
+    if (!moved() && wr?.ok && Array.isArray(wr.worksheets)) HW_STATE.worksheets = wr.worksheets;
   } catch { }
 }
 

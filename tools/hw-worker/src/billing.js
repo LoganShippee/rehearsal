@@ -24,7 +24,7 @@ export function getServerCapabilities(env) {
     (String(env?.STRIPE_PRICE_ID_MONTHLY || '').trim() || String(env?.STRIPE_PRICE_ID_ANNUAL || '').trim())
   );
   // recipients: this server keeps work for chosen parts or students from everyone else, so the app may offer it.
-  // inClass: this server keeps in-class grades hidden from students and saves a list of scores (marks.js).
+  // inClass: this server keeps in-class grades out of students' homework and saves a list of scores (marks.js).
   return { googleSignInEnabled, billingEnabled, recipients: true, inClass: true };
 }
 
