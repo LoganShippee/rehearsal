@@ -67,14 +67,9 @@ npx wrangler secret put ADMIN_SECRET           # Shared secret for School PO lic
 2. Set `FROM_EMAIL = "Rehearsal <noreply@rehearsalapp.com>"` in [`wrangler.toml`](./wrangler.toml).
 
 ### Stripe Billing
-1. Create recurring Monthly (`$9/mo`) and Annual (`$79/yr`) Prices in Stripe (the app shows them from `PRICE` in `web/hw-billing.js`) and copy their `price_...` IDs into [`wrangler.toml`](./wrangler.toml) (`STRIPE_PRICE_ID_MONTHLY`, `STRIPE_PRICE_ID_ANNUAL`).
-2. Enable Stripe **Customer Portal** in the Stripe Dashboard (allow plan changes, payment method updates, cancellation at the end of the period), and turn on **Limit customers to one subscription** in Checkout settings.
-3. Add a Stripe Webhook endpoint pointing to `https://<your-worker>.workers.dev/api/billing/webhook` subscribed to:
-   - `checkout.session.completed`
-   - `invoice.paid`
-   - `invoice.payment_failed`
-   - `customer.subscription.updated`
-   - `customer.subscription.deleted`
+1. Run `tools/hw-worker/stripe-setup.py KEY_FILE SERVER_URL WEBHOOK_SECRET_OUT` (add `--live` only for the real go-live, with Logan's OK). It makes the $9/month and $79/year prices, the `EARLY49` code ($30 off the first year), the Manage billing page (cancel at the end of the period, switch month/year) and the webhook, and is safe to run again.
+2. Put the two `price_...` IDs it prints into the wrangler config (`STRIPE_PRICE_ID_MONTHLY`, `STRIPE_PRICE_ID_ANNUAL`), and set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with `wrangler secret put NAME < FILE`. The app shows the prices from `PRICE` in `web/hw-billing.js`.
+3. The Stripe account uses **Managed Payments** (Stripe is the seller, files sales tax and answers payment questions, for 3.5% extra). It needs the product's tax code, which the script sets. On staging, `tools/hw-worker/stripe-trial.py TEST_KEY_FILE` tries buying, cancelling, a failed card and deleting an account.
 4. The webhook is only a nudge: `src/stripe-sync.js` re-reads the customer's subscriptions from Stripe each time, so resending an old event from the Dashboard is always safe and fixes a plan that looks wrong.
 5. Billing (and the 2-scan limit in `src/scan-usage.js`) is on only while `STRIPE_SECRET_KEY` and a price ID are set. Removing the price IDs switches both off.
 

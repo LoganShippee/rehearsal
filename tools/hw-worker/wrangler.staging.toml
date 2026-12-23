@@ -12,8 +12,8 @@ workers_dev = true
 DEV_MODE = "true"
 APP_ORIGINS = "https://rehearsal-staging.pages.dev,http://localhost:*,http://127.0.0.1:*"
 FROM_EMAIL = "Rehearsal Staging <noreply@rehearsalmusic.com>"
-STRIPE_PRICE_ID_MONTHLY = ""
-STRIPE_PRICE_ID_ANNUAL = ""
+STRIPE_PRICE_ID_MONTHLY = "price_1UptPI7wOg0U3DLBxZCaku9Y"  # Stripe test mode: pretend money, made by stripe-setup.py
+STRIPE_PRICE_ID_ANNUAL = "price_1UptPI7wOg0U3DLBer9lARYP"
 PRIVACY_URL = "https://app.rehearsalmusic.com/privacy.html"
 
 [[d1_databases]]

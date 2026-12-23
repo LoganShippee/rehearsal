@@ -214,6 +214,13 @@ await test('deleting an account stops its plan, license or not, and removes the 
   subs = [makeSub('sub_b', 'both', 'active')];
   assert.equal((await api('DELETE', '/api/teacher/account', 'both', { confirm: 'DELETE' })).deleted, true);
   assert.ok(calls.some(c => c.method === 'DELETE' && c.path === '/v1/subscriptions/sub_b'));
+  await addTeacher('hasty', { stripe_customer_id: 'cus_hasty' });
+  subs = [makeSub('sub_h', 'hasty', 'active')];
+  stripeDown = true;
+  assert.equal((await api('DELETE', '/api/teacher/account', 'hasty', { confirm: 'DELETE' })).status, 409, 'not deleted while Stripe can’t be asked');
+  stripeDown = false;
+  assert.equal((await api('DELETE', '/api/teacher/account', 'hasty', { confirm: 'DELETE' })).deleted, true);
+  assert.ok(calls.some(c => c.method === 'DELETE' && c.path === '/v1/subscriptions/sub_h'), 'paid a moment ago, message not here yet');
   await api('DELETE', '/api/teacher/account', 'trial', { confirm: 'DELETE' });
   assert.equal(db.prepare("SELECT COUNT(*) n FROM scan_usage WHERE teacher_id = 'trial'").get().n, 0);
 });
