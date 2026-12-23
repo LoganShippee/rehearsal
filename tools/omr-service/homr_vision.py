@@ -1,7 +1,7 @@
 """Local Scan & Fix experiment using HOMR 1.0.0 and macOS Vision."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -1090,6 +1090,7 @@ def main():
         located_pages = []
         located_nums = []
         word_reader = ThreadPoolExecutor(max_workers=1)
+        word_jobs = []
         state = {
             "total_pages": 1,
             "page_idx": 0,
@@ -1190,6 +1191,8 @@ def main():
                 if picked:
                     imgs = picked
             state["total_pages"] = max(1, len(imgs))
+            if imgs:
+                state["first_image"] = imgs[0]  # HOMR names the finished score after this page
             emit_progress({
                 "pct": 12,
                 "stage": "running_omr",
@@ -1352,8 +1355,8 @@ def main():
                         if not lyrics and staff_txt.is_file() and staff_txt.stat().st_size:
                             # Read words while the next page's notes are scanned, so lyrics are
                             # ready when the editor opens. Leaving the program waits for the last page.
-                            word_reader.submit(_read_page_words, saved_page, staff_txt.read_text(),
-                                               os.environ.get("OMR_VISION_BIN"))
+                            word_jobs.append(word_reader.submit(
+                                _read_page_words, saved_page, staff_txt.read_text(), os.environ.get("OMR_VISION_BIN")))
                     staff_boxes = parse_staff_boxes_file(img_path.with_suffix(".txt"))
                     # Lyrics rewrite the partial MusicXML without HOMR's position comments.
                     measure_boxes = extract_page_measure_boxes(partial_xml_path, img_path, staff_boxes)
@@ -1438,8 +1441,24 @@ def main():
                     vision_bin=os.environ.get("OMR_VISION_BIN"),
                 )
 
+        def wait_for_words():
+            """Words take longer than notes, so say which page is left instead of sitting at 90%."""
+            for done, job in enumerate(word_jobs):
+                if not job.done():
+                    emit_progress({
+                        "pct": 90 + int(3 * done / len(word_jobs)),
+                        "stage": "merging",
+                        "detail": f"Notes are done. Reading the words: {done} of {len(word_jobs)} pages read…",
+                        "page": state["total_pages"],
+                        "totalPages": state["total_pages"],
+                    })
+                wait([job])
+
         def words_for_merge():
             """Every page's words, so the merge can see printed names like "C Instrument"."""
+            # Notes-only scans read words in the background. The program waits for that before it
+            # ends anyway, so waiting here instead costs no extra time.
+            wait_for_words()
             if hints["otherLines"] == "none":
                 return None
             if lyrics:
@@ -1448,9 +1467,6 @@ def main():
                         for num, (image, _) in zip(located_nums, located_pages)]
             if not partial_dir:
                 return None
-            # Notes-only scans read words in the background. The program waits for that before it
-            # ends anyway, so waiting here instead costs no extra time.
-            word_reader.shutdown(wait=True)
             saved = [Path(partial_dir) / f"page_{num}.png" for num in located_nums]
             return [_page_words(page.with_suffix(".ocr.json"), page.with_suffix(".txt"), num)
                     for num, page in zip(located_nums, saved)]
@@ -1484,7 +1500,7 @@ def main():
             sys.argv.insert(1, "--write-staff-positions")
         homr.main()
 
-        score = source.with_suffix(".musicxml")
+        score = Path(state.get("first_image") or source).with_suffix(".musicxml")
         if len(located_pages) == 1 and state["page_part_maps"] is None:
             # HOMR doesn't merge a single page, so its lines are only sorted out when one is an instrument.
             root, _, _, part_maps, measure_counts = merge_pages_with_maps(
