@@ -3100,6 +3100,47 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
   check('a main voice that stops early is flagged though the second voice fills the bar', shortFlags([1, 1, 1], [1, 1, 1, 1]) === '1');
   check('a second voice printed without its rests is not flagged', shortFlags([1, 1, 1, 1], [1, -1, 1, 1]) === '' && shortFlags([2, 2], [-2, 1, 1]) === '');
 
+  // A gap that names no voice belongs to the voice around it.
+  const sixEight = body => {
+    const model = sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Choir</part-name></score-part></part-list><part id="P1">
+      <measure number="1"><attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>${body}</measure>
+      <measure number="2">${body}</measure></part></score-partwise>`);
+    return model.parts[0].measures[1].entries.filter(e => e.kind === 'note')
+      .map(e => `${e.voice}@${Math.round(e.onsetQ * 100) / 100}:${Math.round(e.durationQ * 100) / 100}`).join(' ');
+  };
+  const quarterV2 = '<note><pitch><step>D</step><octave>4</octave></pitch><duration>6</duration><voice>2</voice><type>quarter</type></note>';
+  const sixTriplets = Array(6).fill(tupNote('D', 4, 2, tm32)).join('');
+  const gapBar = sixEight(`${sixTriplets}<backup><duration>12</duration></backup><forward><duration>6</duration></forward>${quarterV2}`);
+  check('six eighths read as triplets are fixed though the second voice opens with a gap, and its entrance moves along',
+    gapBar === '1@0:0.5 1@0.5:0.5 1@1:0.5 1@1.5:0.5 1@2:0.5 1@2.5:0.5 2@1.5:1', gapBar);
+  const loneBar = sixEight('<note><pitch><step>F</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/>' +
+    `${tm32}</note><forward><duration>3</duration></forward>${tupNote('D', 4, 3).repeat(3)}`);
+  check('one lone "triplet" note takes back the gap after it', loneBar === '1@0:1.5 1@1.5:0.5 1@2:0.5 1@2.5:0.5', loneBar);
+
+  // A line that ends partway through a bar: the rest of the bar is on the next line.
+  const lineEnd = (last, next, { bar = '', mark = '<print new-system="yes"/>', beats = 4, type = 4 } = {}) => {
+    const notes = qs => qs.map(q => `<note><pitch><step>C</step><octave>5</octave></pitch><duration>${q}</duration><voice>1</voice></note>`).join('');
+    const part = (id, i) => `<part id="${id}"><measure number="1"><attributes><divisions>1</divisions><time><beats>${beats}</beats><beat-type>${type}</beat-type></time></attributes>${notes([beats * 4 / type])}</measure>
+      <measure number="2">${notes(last[i])}${bar}</measure><measure number="3">${mark}${notes(next[i])}</measure><measure number="4">${notes([beats * 4 / type])}</measure></part>`;
+    const model = sfParseMusicXml(`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part><score-part id="P2"><part-name>Voice</part-name></score-part></part-list>${part('P1', 0)}${part('P2', 1)}</score-partwise>`);
+    return sfAnalyzeFlags(model).measures.filter(m => m.findings.some(f => (f.rule === 'duration_mismatch' || f.rule === 'split_measure') && !f.advisory)).map(m => m.measureNumber).join();
+  };
+  const double = { bar: '<barline location="right"><bar-style>light-light</bar-style></barline>' };
+  const lineEnds = [
+    ['halves that add up are fine', [[1, 1, 1], [1, 2]], [[1], [1]], {}, ''],
+    ['also when a double bar ends the line', [[1, 1, 1], [1, 2]], [[1], [1]], double, ''],
+    ['mid-line they are still flagged', [[1, 1, 1], [1, 2]], [[1], [1]], { mark: '' }, '2,3'],
+    ['one staff with extra notes is flagged, the next bar is not', [[1, 1, 1], [1, 2, 1]], [[1], [1]], {}, '2'],
+    ['extra notes in every staff flag both bars', [[1, 1, 1, 1], [1, 2, 1]], [[1], [1]], {}, '2,3'],
+    ['a full bar, a double bar, then a pickup flags only the short one', [[1, 1, 1, 1], [1, 2, 1]], [[1], [1]], double, '3'],
+    ['long notes read at half length stay flagged', [[4], [4]], [[4], [4]], { beats: 4, type: 2 }, '2,3'],
+    ['staves that disagree stay flagged', [[1, 1, 1], [1, 2]], [[1], [1, 1]], {}, '2,3'],
+  ];
+  for (const [name, last, next, opts, want] of lineEnds) {
+    const got = lineEnd(last, next, opts);
+    check(`line end mid-bar: ${name}`, got === want, got);
+  }
+
   check('sfAutoFixTuplets round-trips duplet time-modification to MusicXML',
     sfExportMusicXml(tupModel).includes('<actual-notes>2</actual-notes><normal-notes>3</normal-notes>'));
 
