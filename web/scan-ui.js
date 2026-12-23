@@ -4294,7 +4294,7 @@
 
     function renderEditBar() {
       const bar = host.querySelector('#sf-editbar');
-      if (!bar || !state.model) return;
+      if (!bar || !state.model || bar.querySelector('[data-naming]')) return;
 
       const noteFound = state.selectedNoteId ? sfFindEntry(state.model, state.selectedNoteId) : null;
       const dirFound = state.selectedDirId ? sfFindEntry(state.model, state.selectedDirId) : null;
@@ -5589,19 +5589,48 @@
         'add-below': (i, clef) => change('Add staff', 'Added an empty staff.', w => sfAddStaff(w, active + 1, { clef })),
         combine: (i, clef, into) => change('Combine staves', `Combined ${nameOf(active)} with ${nameOf(into)}.`, w => sfCombineStaves(w, active, into))
       };
+      const clefBox = pop.querySelector('[data-sf-staff-clef]');
+      if (!clefBox) return;   // another tab is open
+      clefBox.value = state.newStaffClef || 'treble';
+      clefBox.addEventListener('change', () => { state.newStaffClef = clefBox.value; });
       pop.querySelectorAll('[data-sf-staff-act]').forEach(b => b.addEventListener('click', () => {
-        const clef = pop.querySelector('[data-sf-staff-clef]').value;
+        const clef = clefBox.value;
         const into = Number(pop.querySelector('[data-sf-staff-into]')?.value);
         close();
         acts[b.dataset.sfStaffAct](Number(b.dataset.i), clef, into);
       }));
       pop.querySelectorAll('[data-sf-staff-name]').forEach(input => {
-        input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-        input.addEventListener('change', () => {
+        let saved = input.value;
+        const rename = () => {
+          if (input.value === saved) return;
+          saved = input.value;
           const i = Number(input.dataset.sfStaffName);
           change('Rename staff', `Renamed ${nameOf(i)}.`, w => sfRenameStaff(w, i, input.value));
-        });
+        };
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+        input.addEventListener('change', rename);
+        if (pop.id === 'sf-editbar') keepToolbarWhileNaming(pop, input, rename);
       });
+    }
+
+    // Redrawing the toolbar would take the name box away mid-word, so the next letters edited the music,
+    // and would take a button away between its press and its click. renderEditBar waits for data-naming to go.
+    function keepToolbarWhileNaming(bar, input, rename) {
+      let pressed = null;
+      input.addEventListener('focus', () => { pressed = null; input.dataset.naming = ''; });
+      input.addEventListener('blur', ev => {
+        delete input.dataset.naming;
+        // A menu being opened, or the next control reached with Tab, has to stay too.
+        if (!pressed && !bar.contains(ev.relatedTarget)) renderEditBar();
+      });
+      bar.onmousedown = ev => {
+        if (!('naming' in input.dataset)) return;
+        pressed = ev.target.closest('select');
+        if (!ev.target.closest('button')) return;
+        ev.preventDefault();
+        rename();
+        window.addEventListener('mouseup', () => setTimeout(() => input.blur()), { once: true, capture: true });
+      };
     }
 
     function toggleStavesPopover(anchor) {

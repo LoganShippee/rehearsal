@@ -363,8 +363,8 @@ function sfLineQuestionText(model, question) {
   return `${where}: is ${line ? `the ${line} line` : 'this line'} singers or ${sfOtherRole(question) === 'percussion' ? 'percussion' : 'the instrument'}?`;
 }
 
-// Shows the next question in a slot beside the "Digital score" title, off the music. The slot keeps its
-// height after the last answer, so the score never moves.
+// Shows the next question in a slot beside the "Digital score" title, off the music. The slot stays
+// after the last answer, and scan.css keeps the title's height with it, so the score never moves.
 function sfRenderLineQuestion(slot, opts) {
   if (!slot) return;
   const pending = sfPendingLineQuestions(opts.model, opts.questions);
@@ -386,7 +386,6 @@ function sfRenderLineQuestion(slot, opts) {
   const show = slot.querySelector('[data-sf-line-show]');
   if (show) show.onclick = () => opts.onShow(sfFindScannedBars(opts.model, question.partIndex, question.startBar, question.endBar));
   if (hadFocus) slot.querySelector('button').focus({ preventScroll: true });
-  slot.style.minHeight = `${Math.max(slot.offsetHeight, parseFloat(slot.style.minHeight) || 0)}px`;
 }
 
 // The Bar menu's section, or nothing when there is no second line these bars could belong to.

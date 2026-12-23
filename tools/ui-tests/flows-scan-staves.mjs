@@ -41,7 +41,7 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   const ask = page.locator('#sf-line-ask');
   assert.match(await ask.innerText(), /page 1 has 6/, 'the editor should say how many staves the page has');
   // The whole question must be readable in a narrow window too, with the two pages still level.
-  for (const width of [820, 1440]) {
+  for (const width of [820, 1300, 1440]) {
     await page.setViewportSize({ width, height: 860 });
     await page.waitForTimeout(700);
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/ask-${width}.png` });
@@ -131,6 +131,47 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   await page.waitForTimeout(700);
   assert.equal((await openStaves()).length, 2, 'the staff should be gone');
   assert.equal(await notes(), before, 'the other staves keep their notes');
+
+  // While a name is typed the toolbar must hold still: a redraw would send the next letters to the music.
+  // Lyric matching that ends in the background is what redraws it.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { SCAN_CLIENT.matchLyrics = () => new Promise(done => { window.endLyrics = () => done({ ok: false }); }); });
+  await page.locator('#sf-tab-words').click();
+  for (let i = 0; i < 2; i++) await page.locator('[data-sf-ed="toggle-auto-suggest"]').click();
+  await page.locator('#sf-tab-staves').click();
+  await tools.locator('[data-sf-staff-clef]').selectOption('bass');
+  const box = tools.locator('[data-sf-staff-name]');
+  await box.click();
+  await box.fill('Ten');
+  await page.evaluate(() => window.endLyrics());
+  await page.waitForTimeout(500);
+  await page.keyboard.type('or');
+  assert.equal(await box.inputValue(), 'Tenor');
+  // One click on another button saves the name and does its own job, with the clef still chosen.
+  const mouse = async sel => {
+    const r = await tools.locator(sel).boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    await page.waitForTimeout(900);
+  };
+  await mouse('[data-sf-staff-act="add-below"]');
+  assert.equal(await tools.locator('[data-sf-staff-clef]').inputValue(), 'bass', 'the clef choice should last');
+  assert.equal((await openStaves()).length, 3, 'the first click after naming should add the staff');
+  assert.ok((await names()).includes('Tenor'), 'and save the name');
+  await page.keyboard.press('Escape');
+  // Deleting the staff being named must not pass its name to the next one.
+  await box.click();
+  await box.fill('Gone');
+  await mouse('[data-sf-staff-act="delete"]');
+  const left = await openStaves();
+  assert.equal(left.length, 2);
+  assert.ok(!left.includes('Gone'), `no other staff should take the name: ${left}`);
+  await page.keyboard.press('Escape');
+  await box.click();
+  await box.fill('Lead');
+  await page.locator('#sf-tab-bars').click();
+  assert.equal(await openTabs(), 'Bars', 'a tab should open on the first click after naming');
+  await page.locator('#sf-tab-staves').click();
+  assert.ok((await openStaves()).includes('Lead'));
   assert.deepEqual(errors, [], `Unexpected browser errors: ${errors.join(' | ')}`);
   await ctx.close();
   console.log('  PASS Flow 20');

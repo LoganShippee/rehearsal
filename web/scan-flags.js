@@ -786,7 +786,7 @@ function sfAnalyzeFlags(model, opts) {
     return true;
   };
 
-  const lineEnds = parts.length ? sfLineEndLengths(model) : new Map();
+  const splitBars = parts.length ? sfSplitBarLengths(model) : new Map();
   for (let pi = 0; pi < parts.length; pi++) {
     const part = parts[pi];
     const measures = part.measures || [];
@@ -859,7 +859,7 @@ function sfAnalyzeFlags(model, opts) {
       const m = measures[mi];
       const entries = m.entries || [];
       const bt = (m.time && m.time.beatType) || 4;
-      const splitQ = lineEnds.get(mi);
+      const splitQ = splitBars.get(mi);
       const expectedQ = splitQ || ((m.time && m.time.beats) || 4) * 4 / bt;
       const beats = sfFormatBeats(expectedQ * bt / 4);
       const isPickup = !m.explicitFullBar && (mi === 0 || m.implicit || m.number === '0');
@@ -1049,7 +1049,10 @@ function sfAnalyzeFlags(model, opts) {
             } else {
               message = `${scope ? scope + ' ' : `Bar ${m.number} `}has ${sfBeatsWord(actualBeats)} instead of ${beats}.`;
             }
-            if (splitQ) message += ' The printed bar is split across two lines.';
+            if (splitQ) {
+              message += mi === measures.length - 1 && !splitBars.has(mi - 1)
+                ? ' The pickup at the start has the rest of this bar.' : ' The printed bar is split across two lines.';
+            }
             addFinding(mi, {
               rule: 'duration_mismatch',
               severity: 'high',
