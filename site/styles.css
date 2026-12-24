@@ -364,14 +364,6 @@ time {
   display: block;
 }
 
-.demo-switch-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  margin-bottom: 14px;
-}
 .demo-switch-label {
   font-size: 12.5px;
   font-weight: 700;
@@ -441,8 +433,7 @@ time {
   --frame-h: var(--h, 500px);
   height: var(--frame-h);
 }
-.demo-frame[hidden],
-.tab-panel[hidden] { display: none; }
+.demo-frame[hidden] { display: none; }
 .demo-frame iframe {
   display: block;
   width: calc(100% / var(--s));
@@ -543,66 +534,6 @@ time {
   margin-bottom: 5px;
 }
 
-/* Small label above each of the two homework demos (your side / students' side). */
-.demo-sub { margin: 0 0 8px; font-size: 17px; }
-
-/* "Try it" guide: a dark bar joined to the top of each live demo, so it stands
-   out from the light page and tells the visitor what to click first. */
-.try-it {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 22px;
-  padding: 11px 16px;
-  background: var(--bg-chrome-dark);
-  color: #e8edf6;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  font-size: 14.5px;
-}
-.try-it + .demo-frame,
-.try-it ~ .tab-panel { border-top-left-radius: 0; border-top-right-radius: 0; border-top: 0; }
-.try-tag {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #fbbf24;
-  color: #1f1a0b;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.try-it ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: try;
-}
-/* Block, not flex: flex would split "Open <b>Grade</b>, then" into pieces with gaps. */
-.try-it li { counter-increment: try; }
-.try-it li::before {
-  content: counter(try);
-  margin-right: 8px;
-  vertical-align: middle;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(251, 191, 36, 0.8);
-  color: #fbbf24;
-  font-size: 12.5px;
-  font-weight: 800;
-}
-.try-it b { color: #ffffff; }
-
-/* The game picker is the first thing to use in that section: bigger, and the chosen game in blue. */
-.seg-tabs.game-tabs { padding: 5px; }
-.game-tabs .seg-tab { min-height: 42px; padding: 9px 18px; font-size: 15.5px; }
-.game-tabs .seg-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .feature-embed-copy h3 {
   font-size: clamp(18px, 2vw, 22px);
   margin-bottom: 4px;
@@ -641,7 +572,6 @@ time {
 /* Phones: full size, so buttons stay big enough to tap. */
 @media (max-width: 700px) {
   .demo-frame { --s: 1; --frame-h: 600px; }
-  #panel-rush { --frame-h: 736px; }
 }
 
 /* ---------- Alternating Surface / Canvas Sections ---------- */
