@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Scales &amp; Fingerings — Rehearsal</title>
+  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="band-scales.css?v=2" />
+  <style>html[data-theme="light"]{color-scheme:light;--e-bg:#f5f6f8;--e-panel:#ffffff;--e-text:#182235;--e-muted:#5a6578;--e-line:#dce2ec;--e-soft:#eef2fe;}</style>
+  <script>try{if(new URLSearchParams(location.search).get('theme')==='light'){document.documentElement.dataset.theme='light';document.documentElement.style.colorScheme='light';}}catch{}</script>
+<script src="hw-presence.js"></script>
+</head>
+<body>
+  <div id="bs-standalone-root" style="width:100%;height:100%;"></div>
+  <script src="load.js"></script>
+  <script src="icons.js"></script>
+  <script src="vendor/vexflow.js"></script>
+  <script src="music.js"></script>
+  <script src="band-audio.js"></script>
+  <script src="band-woodwind-art.js"></script>
+  <script src="band-fingerings.js"></script>
+  <script src="band-scales.js"></script>
+  <script>
+    (function () {
+      var root = document.getElementById('bs-standalone-root');
+      if (window.BAND_SCALES && root) {
+        window.BAND_SCALES.mount(root, { standalone: true });
+        window.addEventListener('pagehide', function () {
+          window.BAND_SCALES.stopAll();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
