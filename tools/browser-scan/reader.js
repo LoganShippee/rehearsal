@@ -1,12 +1,16 @@
 // Reads a score on this computer. web/scan-local-client.js runs it and answers the scanning screen, as
 // tools/omr-service/server.py does for the Mac app; the events are the ones homr_vision.py sends that server.
-import { createReader, MODELS } from '@claudiamatosa/homr-web';
+import { createReader, MODELS, startModuleWorker } from '@claudiamatosa/homr-web';
+import workerUrl from '@claudiamatosa/homr-web/worker?worker&url';
+import plainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import webgpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { createLyricWorker, pdfLyricWords, readPageLyrics } from './lyrics.js';
 import { pageFacts, pdfTextFacts } from './page-facts.js';
 
 export { joinPages, placeWords } from './score.js';
 
 const chunkSize = 16 * 1024 * 1024;
+const here = url => new URL(url, import.meta.url).href;
 
 const toBlob = (canvas, type, quality) => new Promise((resolve, reject) =>
   canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('This browser could not open the page.')), type, quality));
@@ -114,6 +118,15 @@ async function wordImage({ image, width, height, resized }) {
 const staffText = boxes => boxes.map(({ x, y, w, h, grand }) =>
   [grand ? 1 : 0, x + w / 2, y + h / 2, w, h].join(' ')).join('\n');
 
+// How many extra workers read staves at the same time. Each needs its own memory, so an iPad (which closes pages that
+// use too much) and a computer with less than 8 GB get none. Safari and the Mac app don't tell how much there is.
+function helperCount() {
+  const isTablet = navigator.maxTouchPoints > 1 && /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const { hardwareConcurrency: cores = 2, deviceMemory: memory = 8 } = navigator;
+  if (isTablet || memory < 8 || cores < 4) return 0;
+  return cores >= 8 ? 2 : 1;
+}
+
 /** Reads music, on the graphics chip where there is one. */
 function musicReader({ assets, signal, onModels, onReady, onLive }) {
   let cache;
@@ -160,8 +173,9 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
     return bytes.buffer;
   };
   // The graphics chip reads a page several times faster, but some computers have one that fails partway.
-  // Then start again without it, once, rather than lose the scan.
+  // Then start again without it, and without helpers, once, rather than lose the scan.
   let usesGraphics = Boolean(navigator.gpu);
+  let helpers = helperCount();
   let reader;
   return {
     async read(image) {
@@ -170,14 +184,16 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
           have = 0;
           shownMb = -1;
           reader = await createReader({
-            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel, onLive
-          });
+            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', helpers, loadModel, onLive,
+            wasm: { plain: here(plainWasm), webgpu: here(webgpuWasm) }
+          }, () => startModuleWorker(here(workerUrl)));
           onReady();
         }
         return await reader.read(image, { signal });
       } catch (error) {
-        if (signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
+        if (signal.aborted || error.kind === 'no-music' || !(usesGraphics || helpers)) throw error;
         usesGraphics = false;
+        helpers = 0;
         reader?.close();
         reader = null;
         return this.read(image);

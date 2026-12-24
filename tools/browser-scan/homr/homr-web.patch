@@ -1,5 +1,51 @@
+diff --git a/src/homr/onnx.ts b/src/homr/onnx.ts
+index 5ac1531..8464328 100644
+--- a/src/homr/onnx.ts
++++ b/src/homr/onnx.ts
+@@ -42,6 +42,29 @@ export interface Session {
+   release(): Promise<void>;
+ }
+ 
++/** Models of one worker share one WebAssembly module, which can't start one run while another waits for the graphics card. */
++let lastRun: Promise<unknown> = Promise.resolve();
++/**
++ * On the processor a run ends without the worker ever looking at its messages, so helpers would wait for their next
++ * piece until all the work here is done. This lets the messages in between two runs.
++ */
++let pause: () => Promise<void> = async () => {};
++export function pauseBetweenRuns() {
++  const { port1, port2 } = new MessageChannel();
++  const waiting: (() => void)[] = [];
++  port1.onmessage = () => waiting.shift()?.();
++  pause = () =>
++    new Promise((resolve) => {
++      waiting.push(resolve);
++      port2.postMessage(0);
++    });
++}
++function inTurn<T>(run: () => Promise<T>): Promise<T> {
++  const turn = lastRun.then(run, run);
++  lastRun = turn.catch(() => {});
++  return turn;
++}
++
+ export async function createSession(bytes: Uint8Array, providers: Provider[] = ['wasm']): Promise<Session> {
+   const session = await runtime().InferenceSession.create(bytes, {
+     executionProviders: providers,
+@@ -55,7 +78,10 @@ export async function createSession(bytes: Uint8Array, providers: Provider[] = [
+       const tensors = Object.fromEntries(
+         Object.entries(feeds).map(([name, t]) => [name, new (runtime().Tensor)(t.type, t.data, t.dims)]),
+       );
+-      const results = await session.run(tensors);
++      const results = await inTurn(async () => {
++        await pause();
++        return session.run(tensors);
++      });
+       return Object.fromEntries(
+         Object.entries(results).map(([name, t]) => [
+           name,
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..778a970 100644
+index ec095b6..1e6354e 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
 @@ -5,20 +5,26 @@ import { autocropWithOffset } from './autocrop.ts';
@@ -29,7 +75,19 @@ index ec095b6..778a970 100644
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
-@@ -73,6 +79,8 @@ export interface PageInfo {
+@@ -45,7 +51,10 @@ async function predictionsOf(input: Image, models: Models, time: Timer): Promise
+   const image = resizeImage(cropped);
+   const preprocessed = applyClahe(image);
+   time('prepare');
+-  const result = await extract(preprocessed, models.segmentation, { stepSize: 320 });
++  const result = await extract(preprocessed, models.segmentation, {
++    stepSize: 320,
++    helpers: models.staff2score.encodesHere ? [] : models.staff2score.helpers,
++  });
+   time('segmentation');
+   // homr resizes the page and its CLAHE image to the masks, which have the CLAHE image's size already.
+   let predictions = new InputPredictions(
+@@ -73,6 +82,8 @@ export interface PageInfo {
    stages: Partial<Record<Stage, number>>;
    /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
    lines: LineLayout[];
@@ -38,7 +96,7 @@ index ec095b6..778a970 100644
    /** How long the music of this page and the pages before is, in quarter notes. */
    quarters: number;
  }
-@@ -82,16 +90,28 @@ export async function readPage(
+@@ -82,16 +93,28 @@ export async function readPage(
    image: Image,
    models: Models,
    inheritedTimes: (TimeSignature | null)[] | null = null,
@@ -70,7 +128,7 @@ index ec095b6..778a970 100644
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -111,7 +131,8 @@ export async function readPage(
+@@ -111,7 +134,8 @@ export async function readPage(
      };
    });
    const lines = linesOf(bounds, lineStarts(xml), 0);
@@ -80,7 +138,7 @@ index ec095b6..778a970 100644
  }
  
  /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-@@ -126,17 +147,30 @@ export async function processImage(
+@@ -126,17 +150,30 @@ export async function processImage(
  export interface RunOptions {
    /** Called after each page, with its index, the seconds it took and what was found on it. */
    onPage?: (page: number, seconds: number, info: PageInfo) => void;
@@ -113,7 +171,7 @@ index ec095b6..778a970 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -146,7 +180,7 @@ export async function runHomr(
+@@ -146,7 +183,7 @@ export async function runHomr(
      const started = performance.now();
      let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
      try {
@@ -122,7 +180,7 @@ index ec095b6..778a970 100644
        pages.push(page.xml);
        quarters += countQuarters(page.xml, times);
        info = {
-@@ -155,7 +189,8 @@ export async function runHomr(
+@@ -155,7 +192,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);
@@ -132,19 +190,94 @@ index ec095b6..778a970 100644
      } catch (error) {
        if (!(error instanceof NoStaffDetectedError)) throw error;
      }
+diff --git a/src/homr/segmentation/inferenceSegnet.ts b/src/homr/segmentation/inferenceSegnet.ts
+index 5fdb38a..2cc78fa 100644
+--- a/src/homr/segmentation/inferenceSegnet.ts
++++ b/src/homr/segmentation/inferenceSegnet.ts
+@@ -1,6 +1,7 @@
+ // Ported from homr (https://github.com/liebharc/homr), homr/segmentation/inference_segnet.py, AGPL-3.0 with homr's
+ // exception. Runs the segmentation model over the page in tiles and keeps, for each pixel, the class it found.
+ import { fromFloat16, toFloat16 } from '../float16.ts';
++import { type Helper, shareOut } from '../helpers.ts';
+ import type { Image } from '../image.ts';
+ import { free, type Session, type Tensor } from '../onnx.ts';
+ 
+@@ -89,11 +90,19 @@ const mask = (merged: Uint8Array, width: number, height: number, value: number):
+   data: merged.map((v) => (v === value ? 1 : 0)),
+ });
+ 
++/** The classes of one tile's pixels, for a helper. */
++export async function readTile(session: Session, input: Float32Array): Promise<Uint8Array> {
++  const { output } = await session.run({ input: { data: input, dims: [1, 3, WIN_SIZE, WIN_SIZE], type: 'float32' } });
++  const classes = argmax(output, 0, WIN_SIZE);
++  free(output);
++  return classes;
++}
++
+ /** homr's extract and inference: the five masks of a gray page. */
+ export async function extract(
+   image: Image,
+   session: Session,
+-  { stepSize = -1, fp16 = false }: { stepSize?: number; fp16?: boolean } = {},
++  { stepSize = -1, fp16 = false, helpers = [] }: { stepSize?: number; fp16?: boolean; helpers?: readonly Helper[] } = {},
+ ): Promise<ExtractResult> {
+   const size = WIN_SIZE;
+   const step = stepSize < 0 ? size >> 1 : stepSize;
+@@ -113,14 +122,35 @@ export async function extract(
+     batch = [];
+   };
+ 
++  const places: [number, number][] = [];
+   for (let yLoop = 0; yLoop < Math.max(h, size); yLoop += step) {
+     const y = Math.min(yLoop, h - size);
+-    for (let xLoop = 0; xLoop < Math.max(w, size); xLoop += step) {
+-      batch.push([y, Math.min(xLoop, w - size)]);
++    for (let xLoop = 0; xLoop < Math.max(w, size); xLoop += step) places.push([y, Math.min(xLoop, w - size)]);
++  }
++  if (helpers.length && !fp16) {
++    const tile = (index: number) => {
++      const input = new Float32Array(plane);
++      extractPatch(image, ...places[index], size, input, 0);
++      return input;
++    };
++    await shareOut(
++      places.length,
++      helpers,
++      async (index) => {
++        patches[index] = await readTile(session, tile(index));
++      },
++      async (index, helper) => {
++        patches[index] = await helper.tile(tile(index));
++      },
++      2,
++    );
++  } else {
++    for (const place of places) {
++      batch.push(place);
+       if (batch.length === BATCH_SIZE) await runBatch();
+     }
++    if (batch.length) await runBatch();
+   }
+-  if (batch.length) await runBatch();
+ 
+   const merged = mergePatches(patches, h, w, size, step);
+   return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..f6b41b7 100644
+index a97c69a..b5a1d71 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
-@@ -5,6 +5,7 @@ import * as constants from './constants.ts';
+@@ -3,8 +3,10 @@
+ import type { Point } from './boundingBoxes.ts';
+ import * as constants from './constants.ts';
  import { cv, mat, matVector, withMats } from './cv.ts';
++import { type Helper, shareOut } from './helpers.ts';
  import type { Image } from './image.ts';
  import { cropImageAndReturnNewTop } from './imageUtils.ts';
 +import type { StaffWatcher } from './liveReport.ts';
  import type { MultiStaff, Staff } from './model.ts';
  import { type NumberReader, readNumbers } from './numberRecognition.ts';
  import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
-@@ -151,7 +152,11 @@ export function prepareStaffImage(
+@@ -151,7 +153,11 @@ export function prepareStaffImage(
    return { image, staff: moved, toPage };
  }
  
@@ -157,7 +290,7 @@ index a97c69a..f6b41b7 100644
  function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
    const matches: number[][] = [];
    const choose = (start: number, picked: number[]) => {
-@@ -162,7 +167,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+@@ -162,7 +168,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
      for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
    };
    choose(0, []);
@@ -166,7 +299,19 @@ index a97c69a..f6b41b7 100644
  }
  
  /** For every system, the parts its staffs belong to: the staffs of the largest system. */
-@@ -318,14 +323,17 @@ export async function parseStaffs(
+@@ -227,9 +233,10 @@ export async function parseStaffImage(
+   regions: StaffRegions,
+   models: ParsingModels,
+   pageToInputImage: PointMapping = (p) => p,
++  helper?: Helper,
+ ): Promise<EncodedSymbol[]> {
+   const prepared = prepareStaffImage(staff, page, regions);
+-  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image);
++  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image, helper);
+   result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
+   for (const symbol of result) {
+     const center = symbolCenter(symbol);
+@@ -318,15 +325,27 @@ export async function parseStaffs(
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
@@ -178,25 +323,106 @@ index a97c69a..f6b41b7 100644
    const regions = new StaffRegions(staffs);
    const results = new Map<string, EncodedSymbol[]>();
 -  for (const { staffIndex, voice, staff } of order) {
-+  for (const [index, { staffIndex, voice, staff }] of order.entries()) {
-+    watcher?.start(index, order.length);
-     const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
-+    watcher?.done(index, order.length, result);
-     if (result.length) results.set(`${staffIndex},${voice}`, result);
-   }
+-    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
+-    if (result.length) results.set(`${staffIndex},${voice}`, result);
+-  }
++  // Staves can finish in any order. The page is still shown filling in from its first staff.
++  const finished: EncodedSymbol[][] = [];
++  let shown = 0;
++  if (order.length) watcher?.start(0, order.length);
++  const read = async (index: number, helper?: Helper) => {
++    const result = await parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper);
++    finished[index] = result;
++    while (finished[shown]) {
++      watcher?.done(shown, order.length, finished[shown]);
++      if (++shown < order.length) watcher?.start(shown, order.length);
++    }
++  };
++  await shareOut(order.length, models.staff2score.helpers ?? [], (index) => read(index), read);
++  for (const [index, { staffIndex, voice }] of order.entries())
++    if (finished[index].length) results.set(`${staffIndex},${voice}`, finished[index]);
    return assembleVoices(results, parts, layout, voices);
+ }
+diff --git a/src/homr/staffParsingTromr.ts b/src/homr/staffParsingTromr.ts
+index 9b83f92..cadf2c2 100644
+--- a/src/homr/staffParsingTromr.ts
++++ b/src/homr/staffParsingTromr.ts
+@@ -1,4 +1,5 @@
+ // Ported from homr (https://github.com/liebharc/homr), homr/staff_parsing_tromr.py, AGPL-3.0 with homr's exception.
++import type { Helper } from './helpers.ts';
+ import type { Image } from './image.ts';
+ import type { Staff } from './model.ts';
+ import type { Staff2Score } from './transformer/staff2score.ts';
+@@ -8,6 +9,11 @@ import { type EncodedSymbol, isUpperOrHasNoPosition } from './transformer/vocabu
+ export const predictBest = (symbols: EncodedSymbol[], staff: Staff) =>
+   staff.isGrandstaff ? symbols : symbols.filter((s) => isUpperOrHasNoPosition(s.position));
+ 
+-export async function parseStaffTromr(model: Staff2Score, staff: Staff, image: Image): Promise<EncodedSymbol[]> {
+-  return predictBest(await model.predict(image), staff);
++export async function parseStaffTromr(
++  model: Staff2Score,
++  staff: Staff,
++  image: Image,
++  helper?: Helper,
++): Promise<EncodedSymbol[]> {
++  return predictBest(await model.predict(image, helper), staff);
+ }
+diff --git a/src/homr/transformer/staff2score.ts b/src/homr/transformer/staff2score.ts
+index ce02786..8c6b140 100644
+--- a/src/homr/transformer/staff2score.ts
++++ b/src/homr/transformer/staff2score.ts
+@@ -1,7 +1,8 @@
+ // Ported from homr (https://github.com/liebharc/homr), homr/transformer/staff2score.py, AGPL-3.0 with homr's
+ // exception. Reads one staff image with the transformer.
++import type { Helper } from '../helpers.ts';
+ import type { Image } from '../image.ts';
+-import type { Session } from '../onnx.ts';
++import type { Session, Tensor } from '../onnx.ts';
+ import { BOS_TOKEN, NONOTE_TOKEN } from './configs.ts';
+ import { ScoreDecoder } from './decoderInference.ts';
+ import { Encoder } from './encoderInference.ts';
+@@ -24,8 +25,16 @@ export class Staff2Score {
+     this.decoder = new ScoreDecoder(decoder);
+   }
+ 
+-  async predict(image: Image): Promise<EncodedSymbol[]> {
+-    const context = await this.encoder.generate(transform(image), [1, 1, image.height, image.width]);
+-    return this.decoder.generate(BOS_TOKEN, NONOTE_TOKEN, context);
++  /** Workers that can read other staves meanwhile; encodesHere: the encoder is on the graphics card, only here. */
++  helpers: readonly Helper[] = [];
++  encodesHere = false;
++
++  encode = (image: Image) => this.encoder.generate(transform(image), [1, 1, image.height, image.width]);
++  decode = (context: Tensor) => this.decoder.generate(BOS_TOKEN, NONOTE_TOKEN, context);
++
++  async predict(image: Image, helper?: Helper): Promise<EncodedSymbol[]> {
++    if (helper && !this.encodesHere) return helper.staff(image);
++    const context = await this.encode(image);
++    return helper ? helper.decode(context) : this.decode(context);
+   }
+ }
+diff --git a/src/index.ts b/src/index.ts
+index 51d9242..43fea5c 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -7,3 +7,4 @@ export { createReader, type Progress, type Reader, type ReaderOptions } from './
+ 
+ /** Starts the library's worker; for its browser tests. */
+ export const startWorker = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
++export { startModuleWorker } from './homr/startWorker.ts';
 diff --git a/src/protocol.ts b/src/protocol.ts
-index 70d97ea..248129e 100644
+index 70d97ea..5ee6a74 100644
 --- a/src/protocol.ts
 +++ b/src/protocol.ts
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  import type { ReadErrorKind } from './errors.ts';
++import type { HelperTask } from './homr/helpers.ts';
  import type { LineLayout, Strip, TextItem } from './homr/layout.ts';
 +import type { LiveEvent, StaffBox } from './homr/liveReport.ts';
  import type { ModelName } from './homr/models.ts';
  import type { Stage } from './homr/processImage.ts';
  
-@@ -32,6 +33,8 @@ export interface PageLayout {
+@@ -32,6 +34,8 @@ export interface PageLayout {
    page: number;
    /** Each line of music, from top to bottom, with the measure that starts it, counted through the piece. */
    lines: LineLayout[];
@@ -205,7 +431,26 @@ index 70d97ea..248129e 100644
    /** The words of a PDF page; empty for pictures and scans. */
    text: TextItem[];
    /** For pages without words: the parts of the page where a title or a heading may be, for text recognition. */
-@@ -82,5 +85,6 @@ export type FromWorker =
+@@ -70,10 +74,17 @@ export interface DrawnPageMessage {
+   data: Uint8Array;
+ }
+ 
++/** Where onnxruntime-web's WebAssembly files are. Loaded from another site's address, it can't find them itself. */
++export interface WasmFiles {
++  plain: string;
++  webgpu: string;
++}
++
+ export type ToWorker =
+   | SmokeMessage
+   | PagesMessage
+-  | { type: 'init'; providers: Providers; assets: string; timings: boolean }
++  | { type: 'init'; providers: Providers; assets: string; timings: boolean; helpers: number; wasm?: WasmFiles }
++  | { type: 'help'; id: number; task: HelperTask }
+   | { type: 'model'; name: ModelName; sha256: string; bytes: ArrayBuffer }
+   | { type: 'read'; id: number; files: Blob[] };
+ 
+@@ -82,5 +93,6 @@ export type FromWorker =
    | { type: 'pages'; pages: DrawnPageMessage[] }
    | { type: 'loaded'; name: ModelName }
    | { type: 'progress'; id: number; step: 'pages'; done: number; total: number; quarters: number }
@@ -213,18 +458,21 @@ index 70d97ea..248129e 100644
    | { type: 'result'; id: number; result: ReadResult }
    | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };
 diff --git a/src/reader.ts b/src/reader.ts
-index b71d8cc..74ce74f 100644
+index b71d8cc..3656636 100644
 --- a/src/reader.ts
 +++ b/src/reader.ts
-@@ -3,6 +3,7 @@
+@@ -3,8 +3,9 @@
   * turns its answers into progress, results and ReadErrors. Nothing here reads music, so the page never waits on it.
   */
  import { ReadError, type ReadErrorKind } from './errors.ts';
 +import type { LiveEvent } from './homr/liveReport.ts';
  import { MODELS, type Model } from './manifest.ts';
- import type { FromWorker, Providers, ReadResult, ToWorker } from './protocol.ts';
+-import type { FromWorker, Providers, ReadResult, ToWorker } from './protocol.ts';
++import type { FromWorker, Providers, ReadResult, ToWorker, WasmFiles } from './protocol.ts';
  
-@@ -18,6 +19,8 @@ export interface ReaderOptions {
+ export interface Progress {
+   step: 'models' | 'pages';
+@@ -18,12 +19,17 @@ export interface ReaderOptions {
    /** The model's bytes, from wherever the page keeps them: the library never downloads anything. */
    loadModel(model: Model): Promise<ArrayBuffer | Uint8Array>;
    onProgress?(progress: Progress): void;
@@ -233,16 +481,34 @@ index b71d8cc..74ce74f 100644
    /** 'auto' uses WebGPU for segmentation and the encoder where there is a graphics card; 'wasm' never does. */
    providers?: Providers;
    /** Where the PDF.js assets of homr-web (dist/pdfjs) are served, ending in a slash. */
-@@ -109,7 +112,7 @@ export async function createReader(
+   assets?: string | URL;
+   /** Adds the seconds each stage of each page took to the results, for measuring. */
+   timings?: boolean;
++  /** How many more workers read staves at the same time. Each needs memory for its own copy of the models. */
++  helpers?: number;
++  wasm?: WasmFiles;
+ }
+ 
+ export interface Reader {
+@@ -109,7 +115,7 @@ export async function createReader(
    options: ReaderOptions,
    startWorker: () => WorkerLike = defaultWorker,
  ): Promise<Reader> {
 -  const { loadModel, onProgress, providers = 'auto', timings = false } = options;
-+  const { loadModel, onProgress, onLive, providers = 'auto', timings = false } = options;
++  const { loadModel, onProgress, onLive, providers = 'auto', timings = false, helpers = 0, wasm } = options;
    // Kept apart from new URL(): bundlers would take a folder there for a file to bundle.
    const here = import.meta.url;
    const assets = String(options.assets ?? new URL('./pdfjs/', here));
-@@ -171,6 +174,7 @@ export async function createReader(
+@@ -124,7 +130,7 @@ export async function createReader(
+     const stop = () => starting.fail(signal?.reason ?? new DOMException('The read was stopped', 'AbortError'));
+     signal?.addEventListener('abort', stop, { once: true });
+     try {
+-      starting.worker.postMessage({ type: 'init', providers, assets, timings });
++      starting.worker.postMessage({ type: 'init', providers, assets, timings, helpers, wasm });
+       for (const [index, model] of MODELS.entries()) {
+         const bytes = ownBuffer(await loadModel(model));
+         await starting.exchange<void>(
+@@ -171,6 +177,7 @@ export async function createReader(
              (data, done, fail) => {
                if (data.type === 'progress' && data.id === id)
                  onProgress?.({ step: 'pages', done: data.done, total: data.total, quarters: data.quarters });
@@ -251,10 +517,31 @@ index b71d8cc..74ce74f 100644
                else if (data.type === 'error' && (data.id === id || data.id === null)) fail(asError(data));
              },
 diff --git a/src/reading.ts b/src/reading.ts
-index abb1a5f..901d96c 100644
+index abb1a5f..5ab812a 100644
 --- a/src/reading.ts
 +++ b/src/reading.ts
-@@ -79,13 +79,14 @@ export function createReading(host: Host) {
+@@ -15,6 +15,8 @@ import type { FromWorker, PageLayout, PageResult, Warning } from './protocol.ts'
+ 
+ /** What differs between a browser and Node. */
+ export interface Host {
++  /** Tells the models about workers that can read staves too. */
++  useHelpers?(models: Models): void;
+   post(message: FromWorker, transfer?: ArrayBuffer[]): void;
+   /** A session for the model with this name, on whatever the host runs models on. */
+   createSession(name: ModelName, bytes: Uint8Array): Promise<Session>;
+@@ -49,7 +51,10 @@ export function createReading(host: Host) {
+       // The session has a copy of its own. Left to itself, WebKit keeps all the models' bytes, 175 MB, while it reads.
+       freeBuffer(bytes);
+     }
+-    if (MODEL_NAMES.every((n) => sessions[n])) models = modelsFromSessions(sessions as Record<ModelName, Session>);
++    if (MODEL_NAMES.every((n) => sessions[n])) {
++      models = modelsFromSessions(sessions as Record<ModelName, Session>);
++      host.useHelpers?.(models);
++    }
+   }
+ 
+   async function read(id: number, files: Blob[]) {
+@@ -79,13 +84,14 @@ export function createReading(host: Host) {
      let xml: Awaited<ReturnType<typeof runHomr>>;
      try {
        xml = await runHomr(images(), models, {
@@ -271,3 +558,104 @@ index abb1a5f..901d96c 100644
            if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
            else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
            host.post({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });
+diff --git a/src/worker.ts b/src/worker.ts
+index 9428217..26a0f6d 100644
+--- a/src/worker.ts
++++ b/src/worker.ts
+@@ -1,10 +1,14 @@
+ /** The library's module worker: OpenCV.js, the models and the reading all live here, off the page's thread. */
+ import { type Cv, loadCv, setCvLoader } from './homr/cv.ts';
++import { Helper, type HelperTask } from './homr/helpers.ts';
+ import type { ModelName } from './homr/models.ts';
+-import { createSession, type Provider, setOrt } from './homr/onnx.ts';
++import { createSession, pauseBetweenRuns, type Provider, type Session, setOrt } from './homr/onnx.ts';
++import { readTile } from './homr/segmentation/inferenceSegnet.ts';
++import { Staff2Score } from './homr/transformer/staff2score.ts';
+ import { countPages, drawPages } from './pages.ts';
+-import type { DrawnPageMessage, FromWorker, Providers, ToWorker } from './protocol.ts';
++import type { DrawnPageMessage, FromWorker, Providers, ToWorker, WasmFiles } from './protocol.ts';
+ import { createReading } from './reading.ts';
++import { startModuleWorker } from './homr/startWorker.ts';
+ 
+ interface Scope {
+   postMessage(message: FromWorker, transfer?: Transferable[]): void;
+@@ -23,6 +27,8 @@ setCvLoader(async () => {
+ let providers: Providers = 'auto';
+ let assets = '';
+ let timings = false;
++let helpers: Helper[] = [];
++let wasm: WasmFiles | undefined;
+ 
+ async function hasGraphicsCard() {
+   if (providers === 'wasm') return false;
+@@ -43,6 +49,7 @@ const startRuntime = () => {
+     ort.env.logLevel = 'error';
+     // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
+     ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
++    if (wasm) ort.env.wasm.wasmPaths = { wasm: usesGpu ? wasm.webgpu : wasm.plain };
+     setOrt(ort);
+     return usesGpu;
+   })();
+@@ -53,19 +60,60 @@ const startRuntime = () => {
+ const providersFor = async (name: ModelName): Promise<Provider[]> =>
+   (await startRuntime()) && (name === 'segmentation' || name === 'encoder') ? ['webgpu', 'wasm'] : ['wasm'];
+ 
++/** Creates a session here and, for a model that runs on the processor, one in every helper at the same time. */
++async function createSessions(name: ModelName, bytes: Uint8Array): Promise<Session> {
++  const usesGpu = await startRuntime();
++  const shared = name === 'decoder' || (!usesGpu && (name === 'segmentation' || name === 'encoder'));
++  // A helper that can't load it is left out; the page is then read with the others.
++  const loading = shared ? helpers.map((helper) => helper.load(name, bytes, wasm?.plain).catch(() => {})) : [];
++  const session = await createSession(bytes, await providersFor(name));
++  await Promise.all(loading);
++  helpers = helpers.filter((helper) => !helper.failed);
++  return session;
++}
++
++/** What this worker does when it is a helper of another one. */
++const own: Partial<Record<ModelName, Session>> = {};
++async function help(task: HelperTask) {
++  if (task.kind === 'model') {
++    providers = 'wasm';
++    if (task.wasm) wasm = { plain: task.wasm, webgpu: '' };
++    await startRuntime();
++    own[task.name] = await createSession(task.bytes, ['wasm']);
++    return undefined;
++  }
++  if (task.kind === 'tile') return readTile(own.segmentation!, task.input);
++  const reader = new Staff2Score(own.encoder!, own.decoder!);
++  return task.kind === 'staff' ? reader.predict(task.image) : reader.decode(task.context);
++}
++
+ const reading = createReading({
+   post: (message, transfer) => scope.postMessage(message, transfer),
+-  createSession: async (name, bytes) => createSession(bytes, await providersFor(name)),
++  createSession: createSessions,
++  useHelpers: ({ staff2score }) => {
++    staff2score.helpers = helpers;
++    if (helpers.length) pauseBetweenRuns();
++    startRuntime().then((usesGpu) => {
++      staff2score.encodesHere = usesGpu;
++    });
++  },
+   drawPages: (files) => drawPages(files, { assets }),
+   countPages: (files) => countPages(files, { assets }),
+   timings: () => timings,
+ });
+ 
+ scope.addEventListener('message', async ({ data }) => {
++  if (data.type === 'help') {
++    const { id, task } = data;
++    const answer = await help(task).then((value) => ({ id, value }), (error) => ({ id, error: String(error?.message ?? error) }));
++    (self as unknown as { postMessage(message: unknown): void }).postMessage(answer);
++    return;
++  }
+   const id = data.type === 'read' ? data.id : null;
+   try {
+     if (data.type === 'init') {
+-      ({ providers, assets, timings } = data);
++      ({ providers, assets, timings, wasm } = data);
++      for (let i = 0; i < data.helpers; i++) helpers.push(new Helper(startModuleWorker(import.meta.url)));
+     } else if (data.type === 'model') {
+       await reading.loadModel(data.name, data.sha256, data.bytes);
+       scope.postMessage({ type: 'loaded', name: data.name });

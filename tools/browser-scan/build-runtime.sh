@@ -26,7 +26,11 @@ import { resolve } from 'node:path';
 export default {
   root: import.meta.dirname,
   base: './',
-  resolve: { alias: { '@claudiamatosa/homr-web': resolve(process.env.SCAN_VENDOR, 'dist/index.js') } },
+  resolve: { alias: [
+    { find: /^@claudiamatosa\/homr-web\/worker(?=\?)/, replacement: resolve(process.env.SCAN_VENDOR, 'dist/worker.js') },
+    { find: /^onnxruntime-web\/(?=ort-wasm)/, replacement: resolve(process.env.SCAN_VENDOR, 'node_modules/onnxruntime-web/dist') + '/' },
+    { find: /^@claudiamatosa\/homr-web$/, replacement: resolve(process.env.SCAN_VENDOR, 'dist/index.js') }
+  ] },
   worker: { format: 'es' },
   build: {
     outDir: process.env.SCAN_RUNTIME,

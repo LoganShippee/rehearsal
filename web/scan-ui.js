@@ -183,8 +183,7 @@
     }
     host.__sfMounted = true;
 
-    // The Mac app keeps its own scanner.
-    const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED && !IS_NATIVE;
+    const browserScan = typeof SCANS_IN_PAGE !== 'undefined' && SCANS_IN_PAGE;
     const client = browserScan ? window.SCAN_LOCAL_CLIENT : window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'

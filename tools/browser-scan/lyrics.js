@@ -261,7 +261,8 @@ export async function createLyricWorker(assets) {
     workerPath: new URL('ocr/worker.min.js', assets).href,
     corePath: new URL('ocr/', assets).href,
     langPath: new URL('ocr/', assets).href,
-    workerBlobURL: false
+    // The Mac app loads the reader from the website, and a page can only start a worker of its own address.
+    workerBlobURL: new URL(assets).origin !== location.origin
   });
   // 11 is "sparse text": syllables are scattered under their notes, not set in paragraphs.
   await worker.setParameters({ tessedit_pageseg_mode: '11', user_defined_dpi: '300' });
