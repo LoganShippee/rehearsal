@@ -128,6 +128,17 @@ const buildSh = read('build.sh') || '';
   }
 }
 
+// 2a. Every built-in background has its picture, works offline, and none that classes already use has gone missing.
+{
+  const keys = [...((appJs.match(/const BACKGROUNDS = \[[\s\S]*?\n\];/) || [''])[0]).matchAll(/\['([a-z]+)', '/g)].map(m => m[1]);
+  for (const k of keys) {
+    check(`background ${k} has its picture`, (read(`web/backgrounds/${k}.svg`) || '').includes('<svg'), `web/backgrounds/${k}.svg is missing`);
+    check(`sw.js caches background ${k}`, swJs.includes(`'backgrounds/${k}.svg'`), 'add it to FILES in web/sw.js');
+  }
+  for (const k of ['risers', 'keys', 'staff', 'spotlight', 'waves', 'sunset', 'notes', (appJs.match(/image: 'bg:([a-z]+)'/) || [])[1]])
+    check(`background ${k} is still offered`, keys.includes(k), 'saved classes use this key, so it must stay in BACKGROUNDS');
+}
+
 // 2b. The grading card's wording lives in gr-why.js: every page that loads grade.js loads it right after.
 for (const page of ['index', 'hw', 'gate-singer', 'embed-classroom', 'embed-hw-student', 'embed-hw-teacher', 'embed-score', 'embed-sight']) {
   const html = read(`web/${page}.html`) || '';

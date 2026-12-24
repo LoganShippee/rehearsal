@@ -13,6 +13,7 @@ const FILES = ['./', 'index.html', 'styles.css', 'companion.css','board.css', 'b
   'privacy.html', 'privacy-sdpc.html', 'it-whitelisting.html',
   'pdfview.js', 'version.json', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-192-maskable.png', 'icon-512-maskable.png', 'favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png',
   'backgrounds/risers.svg', 'backgrounds/keys.svg', 'backgrounds/staff.svg', 'backgrounds/spotlight.svg', 'backgrounds/waves.svg', 'backgrounds/sunset.svg', 'backgrounds/notes.svg',
+  'backgrounds/pages.svg', 'backgrounds/rings.svg', 'backgrounds/soundwave.svg', 'backgrounds/voices.svg', 'backgrounds/strings.svg', 'backgrounds/piano.svg', 'backgrounds/seating.svg', 'backgrounds/downbeat.svg', 'backgrounds/melody.svg', 'backgrounds/clef.svg', 'backgrounds/tiles.svg',
   'vendor/vexflow.js', 'vendor/osmd.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/piano.js',
   'vendor/hands/do.png', 'vendor/hands/re.png', 'vendor/hands/mi.png', 'vendor/hands/fa.png', 'vendor/hands/sol.png', 'vendor/hands/la.png', 'vendor/hands/ti.png',
   'vendor/hands/di.png', 'vendor/hands/ri.png', 'vendor/hands/fi.png', 'vendor/hands/si.png', 'vendor/hands/li.png',
