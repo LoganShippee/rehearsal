@@ -317,6 +317,18 @@ function spacingOf(rows) {
   return Math.min(...rows.slice(1).map((row, i) => rowAt(row) - rowAt(rows[i])));
 }
 
+// Chord names over the piano ("Fsus", "Dm"). Alone, "E" and "Eb" can be syllables (E-wig-keit, Eb-en-e-zer).
+const CHORD_NAME = /^[A-G][#b♯♭]?(?:m|maj|min|sus|dim|aug|add)?$/;
+const SURE_CHORD = /^(?:[A-G][#b♯♭]?(?:maj|min|sus|dim|aug)|[BCDFG][#b♯♭]?m|[A-G][#b♯♭]m)$/;
+
+// A printed line with its chord names taken out; nothing is left of a line that is mostly chord names. The same
+// rule is without_chords in tools/omr-service/verse_rows.py.
+export function withoutChords(row) {
+  const texts = row.map(hit => hit.text.replace(/[^\p{L}\p{N}♯♭#]+$/u, ''));
+  if (2 * texts.filter(text => CHORD_NAME.test(text)).length > row.length) return [];
+  return row.filter((_, i) => !SURE_CHORD.test(texts[i]));
+}
+
 // Sort words into printed lines, outward from the staff.
 function groupRows(hits, { height: staffHeight, textHeight }, scale) {
   let rows = [];
@@ -326,7 +338,7 @@ function groupRows(hits, { height: staffHeight, textHeight }, scale) {
     else rows.push([hit]);
   }
   // Not words: a line of stray single letters (beams and stems misread), or one in small print.
-  rows = rows.filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
+  rows = rows.map(withoutChords).filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
     median(row.map(hit => hit.height)) >= textHeight * 0.85);
   // Past the usual reach, only keep lines that carry straight on from the verse above.
   for (let i = 1; i < rows.length; i++) {

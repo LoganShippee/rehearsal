@@ -82,6 +82,28 @@ async function spGetXml0(st, status) {
 
 // ---------- MusicXML -> timed notes (quarter-note units)
 const SP_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// How long a pickup is when some lines only rest in it: a scan can give those lines a full-bar rest, and
+// playback would wait it out after the pickup. Only lines with notes count. 0: not a pickup, or no notes.
+function spOpeningBarLen(partEls, nominal) {
+  let longest = 0;
+  for (const part of partEls) {
+    let div = 1, pos = 0; const ends = {}, noted = new Set();
+    const bar = [...part.children].find(m => m.tagName === 'measure');
+    for (const el of bar?.children || []) {
+      if (el.tagName === 'attributes') div = Number(el.querySelector('divisions')?.textContent) || div;
+      if (!['note', 'backup', 'forward'].includes(el.tagName) || el.querySelector('grace') || el.querySelector(':scope > chord')) continue;
+      const len = (Number(el.querySelector(':scope > duration')?.textContent) || 0) / div;
+      if (el.tagName === 'backup') { pos -= len; continue; }
+      pos += len;
+      const voice = el.querySelector(':scope > voice')?.textContent.trim() || '1';
+      ends[voice] = Math.max(ends[voice] || 0, pos);
+      if (el.tagName === 'note' && !el.querySelector(':scope > rest')) noted.add(voice);
+    }
+    for (const voice of noted) longest = Math.max(longest, ends[voice]);
+  }
+  return longest < nominal - 1e-3 ? longest : 0;
+}
+
 function spParse(xml) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('this file is not valid MusicXML');
@@ -173,8 +195,8 @@ function spParse(xml) {
       }
       if (pi === 0) {
         const nominal = beats * 4 / bt;
-        const maxQ = maxPos > 1e-6 ? maxPos : nominal;
-        const pickup = m.getAttribute('implicit') === 'yes' || (mi === 0 && maxPos > 1e-6 && maxPos < nominal - 1e-3);
+        const maxQ = (mi === 0 && spOpeningBarLen(partEls, nominal)) || (maxPos > 1e-6 ? maxPos : nominal);
+        const pickup = m.getAttribute('implicit') === 'yes' || (mi === 0 && maxPos > 1e-6 && maxQ < nominal - 1e-3);
         measures[mi] = { start: mStart, len: maxQ, nominal, pickup, num: m.getAttribute('number') || String(mi + 1), beats, bt, fifths, mode, modeGiven,
           repFwd: rp.fwd, repBack: rp.back, ending: rp.ending || ending };
         if (rp.endClose) ending = null;

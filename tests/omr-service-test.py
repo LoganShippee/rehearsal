@@ -2098,6 +2098,15 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(self._hymn_verses(verses)[1, 800, 0], {
             "1": "onef", "2": "twof", "3": "redf", "4": "fourf", "5": "fivef", "6": "sixf"})
 
+    def test_08jj_chord_names_over_the_piano_are_not_lyrics(self) -> None:
+        from verse_rows import without_chords
+
+        with open(os.path.join(ROOT, "tests", "chord-names.json"), encoding="utf-8") as file:
+            cases = json.load(file)
+        for case in cases:   # tests/lyric-chords-test.mjs checks the browser scanner with the same lines
+            row = [(0, 0, 0, word) for word in case["line"].split()]
+            self.assertEqual(" ".join(hit[3] for hit in without_chords(row)), case["sung"], case["line"])
+
     def test_08k_printed_verse_numbers_win_and_carry_to_the_next_line(self) -> None:
         lines = [(240, self._verse("red")), (264, self._verse("four")), (640, self._verse("ruby")), (664, self._verse("fort"))]
         words = self._hymn_verses(lines, marks=[(3, 270, 240), (4, 270, 264)], systems=2)

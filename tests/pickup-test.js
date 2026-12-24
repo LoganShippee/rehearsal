@@ -94,5 +94,31 @@ const beatsStr = plan => plan.clicks.map(c => c.beatNum).join(',');
   check(p0.clicks.length === 0 && p0.totalQ === 0, '0 bars returns empty plan');
 }
 
+// 8. A scan's empty lines hold a full-bar rest in the pickup bar: only lines with notes set its length
+{
+  const el = (tagName, kids = [], textContent = '') => ({
+    tagName, textContent, children: kids,
+    querySelector(sel) {
+      const name = sel.replace(':scope > ', '');
+      for (const k of kids) {
+        if (k.tagName === name) return k;
+        const deep = sel === name && k.querySelector(sel);
+        if (deep) return deep;
+      }
+      return null;
+    }
+  });
+  const item = (tag, dur, voice, kind) => el(tag, [el('duration', [], String(dur)), ...(voice ? [el('voice', [], voice)] : []), ...(kind ? [el(kind)] : [])]);
+  const note = (dur, voice = '1') => item('note', dur, voice, 'pitch');
+  const rest = (dur, voice = '1') => item('note', dur, voice, 'rest');
+  const part = (...items) => el('part', [el('measure', [el('attributes', [el('divisions', [], '2')]), ...items])]);
+  const piano = part(note(2), note(1), note(1), item('backup', 4), rest(4, '5'));
+  check(near(spOpeningBarLen([part(rest(8)), part(rest(8)), piano], 4), 2), 'resting voices do not stretch a 2-beat pickup');
+  check(near(spOpeningBarLen([part(rest(8)), part(note(4), item('backup', 4), rest(8, '5'))], 4), 2), 'a resting left hand does not either');
+  check(spOpeningBarLen([part(rest(8)), part(rest(4), note(4))], 4) === 0, 'rests before the notes make a full bar');
+  check(spOpeningBarLen([part(note(2)), part(note(8))], 4) === 0, 'one full line means it is no pickup');
+  check(spOpeningBarLen([part(rest(8))], 4) === 0, 'an empty bar is no pickup');
+}
+
 print(`pickup-test: ${passed} passed, ${failed} failed`);
 if (failed > 0) quit(1);

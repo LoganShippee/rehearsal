@@ -4,9 +4,22 @@ Choir music often prints verse 1 under the staff and the next verses below it. L
 words are worked out one staff at a time here; homr_vision.py then puts them on the notes.
 """
 
+import re
 from statistics import median
 
 USUAL_REACH = 3.6  # staff heights below a staff that can still hold its words
+# Chord names over the piano ("Fsus", "Dm"). Alone, "E" and "Eb" can be syllables (E-wig-keit, Eb-en-e-zer).
+CHORD_NAME = re.compile(r"[A-G][#b♯♭]?(?:m|maj|min|sus|dim|aug|add)?")
+SURE_CHORD = re.compile(r"[A-G][#b♯♭]?(?:maj|min|sus|dim|aug)|[BCDFG][#b♯♭]?m|[A-G][#b♯♭]m")
+
+
+def without_chords(row):
+    """A printed line with its chord names taken out; nothing is left of a line that is mostly chord names.
+    The same rule is withoutChords in tools/browser-scan/lyric-place.js."""
+    texts = [re.sub(r"\W+$", "", hit[3]) for hit in row]
+    if 2 * sum(bool(CHORD_NAME.fullmatch(text)) for text in texts) > len(row):
+        return []
+    return [hit for hit, text in zip(row, texts) if not SURE_CHORD.fullmatch(text)]
 
 
 def reach_below(staff, staffs):
@@ -26,7 +39,7 @@ def group_rows(hits, staff_height, scale):
             rows[-1].append(hit)
         else:
             rows.append([hit])
-    rows = [row for row in rows if len(row) > 1]
+    rows = [row for row in map(without_chords, rows) if len(row) > 1]
     # Past the usual reach, only keep lines that carry straight on from the verse above.
     for i in range(1, len(rows)):
         gap = _row_y(rows[i]) - _row_y(rows[i - 1])
