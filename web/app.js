@@ -1025,7 +1025,7 @@ function hexA(hex, a) {
 // Built-in backgrounds shipped with the app (web/backgrounds/*.svg). A class stores one as "bg:risers".
 // The keys are saved in teachers' classes, so never rename or remove one (letters a to z only).
 const BACKGROUNDS = [
-  ['Simple', [['pages', 'Stacked pages'], ['waves', 'Waves'], ['rings', 'Sound rings'], ['soundwave', 'Sound wave'], ['spotlight', 'Spotlight'], ['sunset', 'Sunset']]],
+  ['Simple', [['pages', 'Stacked pages'], ['pagesblue', 'Stacked pages, blue'], ['waves', 'Waves'], ['rings', 'Sound rings'], ['soundwave', 'Sound wave'], ['spotlight', 'Spotlight'], ['sunset', 'Sunset']]],
   ['Choir, band and orchestra', [['voices', 'Voices'], ['strings', 'Strings'], ['piano', 'Piano'], ['seating', 'Seating plan'], ['downbeat', 'Downbeat'], ['risers', 'Risers']]],
   ['Music notes', [['melody', 'Ode to Joy'], ['clef', 'Clefs'], ['tiles', 'Music tiles'], ['staff', 'Staff'], ['notes', 'Notes'], ['keys', 'Piano keys']]],
 ];

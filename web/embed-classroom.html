@@ -85,6 +85,7 @@
     const starter = window.sampleData;
     window.sampleData = function () {
       const d = starter();
+      d.classes.forEach(c => { c.theme.image = 'bg:pagesblue'; });   // the website's own blue
       d.classes[0].warmup = 'Double-click here to type your own text.\nAdd tools from the top bar. Try it out here.';
       return d;
     };
