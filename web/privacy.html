@@ -160,6 +160,13 @@
     padding: 1px 5px;
     border-radius: 5px;
   }
+  /* Phones: each table row becomes a small stacked block, so nothing runs off the side. */
+  @media screen and (max-width: 600px) {
+    table, tbody, tr, td { display: block; }
+    thead { display: none; }
+    tr { padding: 8px 0; border-bottom: 1px solid var(--line, var(--border)); }
+    td { padding: 2px 0; border: 0; overflow-wrap: anywhere; }
+  }
   @media print {
     .topbar { display: none; }
     body { background: #fff; color: #000; font-size: 11pt; }
