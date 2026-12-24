@@ -96,7 +96,7 @@ SCAN_ON='const BROWSER_SCAN_ENABLED = true;'; SCAN_OFF='const BROWSER_SCAN_ENABL
 publish_web() {   # folder version
   local dir=$1 ver=$2 scan=""
   touch "$dir/.nojekyll"
-  # Scanning in the browser needs the music reader (220 MB) and Cloudflare's headers, so the GitHub Pages mirror
+  # Scanning in the browser needs the music reader (220 MB), so the GitHub Pages mirror
   # goes without it, and so does the live site if the reader can't be added: better hidden than broken.
   if grep -qF "$SCAN_ON" "$dir/dock.js"; then
     scan=1; sed -i '' "s/$SCAN_ON/$SCAN_OFF/" "$dir/dock.js"

@@ -559,7 +559,7 @@ index abb1a5f..5ab812a 100644
            else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
            host.post({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });
 diff --git a/src/worker.ts b/src/worker.ts
-index 9428217..26a0f6d 100644
+index 9428217..5f4387d 100644
 --- a/src/worker.ts
 +++ b/src/worker.ts
 @@ -1,10 +1,14 @@
@@ -588,15 +588,36 @@ index 9428217..26a0f6d 100644
  
  async function hasGraphicsCard() {
    if (providers === 'wasm') return false;
-@@ -43,6 +49,7 @@ const startRuntime = () => {
+@@ -30,6 +36,19 @@ async function hasGraphicsCard() {
+   return Boolean(await gpu?.requestAdapter().catch(() => null));
+ }
+ 
++/**
++ * The WebGPU build is over the host's limit for one file, so it is served gzipped. Hosts disagree on what they then
++ * send (Cloudflare gzips it again), so it is unpacked here for as long as it is still gzip.
++ */
++async function unpacked(url: string): Promise<ArrayBuffer> {
++  const response = await fetch(url);
++  if (!response.ok) throw new Error(`Could not load ${url}`);
++  let bytes = await response.arrayBuffer();
++  for (let start = new Uint8Array(bytes, 0, 2); start[0] === 0x1f && start[1] === 0x8b; start = new Uint8Array(bytes, 0, 2))
++    bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
++  return bytes;
++}
++
+ /**
+  * Starts onnxruntime-web once, and says whether it uses the graphics card. The build with WebGPU takes about 200 MB
+  * more memory in WebKit, used or not, so it is only loaded where there is a graphics card to use.
+@@ -43,6 +62,8 @@ const startRuntime = () => {
      ort.env.logLevel = 'error';
      // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
      ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-+    if (wasm) ort.env.wasm.wasmPaths = { wasm: usesGpu ? wasm.webgpu : wasm.plain };
++    if (wasm && usesGpu) ort.env.wasm.wasmBinary = await unpacked(wasm.webgpu);
++    else if (wasm) ort.env.wasm.wasmPaths = { wasm: wasm.plain };
      setOrt(ort);
      return usesGpu;
    })();
-@@ -53,19 +60,60 @@ const startRuntime = () => {
+@@ -53,19 +74,60 @@ const startRuntime = () => {
  const providersFor = async (name: ModelName): Promise<Provider[]> =>
    (await startRuntime()) && (name === 'segmentation' || name === 'encoder') ? ['webgpu', 'wasm'] : ['wasm'];
  

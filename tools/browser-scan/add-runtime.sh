@@ -25,4 +25,3 @@ fi
 site=$(cd "$1" && pwd)
 [[ -f "$site/_headers" && ! -e "$site/scan-runtime" ]] || { echo "$site is not a fresh copy of the website" >&2; exit 1; }
 cp -R "$built/scan-runtime" "$site/"
-cat "$built/headers" >> "$site/_headers"

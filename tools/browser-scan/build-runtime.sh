@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the browser music reader (scan-runtime/, and the website headers it needs) from the pinned HOMR bundle and
+# Build the browser music reader (scan-runtime/) from the pinned HOMR bundle and
 # model files. add-runtime.sh runs this and puts the result into a copy of the website.
 set -euo pipefail
 if [[ $# != 2 ]]; then
@@ -93,20 +93,19 @@ import sys
 out = pathlib.Path(sys.argv[1])
 runtime = out / 'scan-runtime'
 
-# Cloudflare Pages accepts up to 25 MiB per static file.
+# Cloudflare Pages accepts up to 25 MiB per static file. The reader unpacks these itself (unpacked in homr-web's
+# worker.ts): Cloudflare ignores a Content-Encoding header for them and gzips them again.
 limit = 25 * 1024 * 1024
-with (out / 'headers').open('w') as headers:
-    for path in runtime.rglob('*.wasm'):
-        if path.stat().st_size <= limit:
-            continue
-        packed = path.with_suffix('.wasm.gz')
-        packed.write_bytes(gzip.compress(path.read_bytes(), mtime=0))
-        for js in runtime.rglob('*.js'):
-            code = js.read_text()
-            if path.name in code:
-                js.write_text(code.replace(path.name, packed.name))
-        path.unlink()
-        headers.write(f'\n/{packed.relative_to(out).as_posix()}\n  Content-Type: application/wasm\n  Content-Encoding: gzip\n')
+for path in list(runtime.rglob('*.wasm')):
+    if path.stat().st_size <= limit:
+        continue
+    packed = path.with_suffix('.wasm.gz')
+    packed.write_bytes(gzip.compress(path.read_bytes(), mtime=0))
+    for js in runtime.rglob('*.js'):
+        code = js.read_text()
+        if path.name in code:
+            js.write_text(code.replace(path.name, packed.name))
+    path.unlink()
 
 for path in out.rglob('*'):
     if path.is_file() and path.stat().st_size > limit:
