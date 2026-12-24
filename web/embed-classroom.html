@@ -79,6 +79,15 @@
   // Suppress Welcome modal & auto-tour in the sandboxed classroom embed so it opens directly to the live screen.
   window.showWhatsNew = function () {};
   window.startTour = function () {};
+  // The demo's own warm-up text tells visitors what to try, so the page around it doesn't need instructions.
+  (function () {
+    const starter = window.sampleData;
+    window.sampleData = function () {
+      const d = starter();
+      d.classes[0].warmup = 'Double-click here to type your own text.\nClick the tabs above to see more tools.';
+      return d;
+    };
+  })();
 </script>
 <script src="dock.js"></script>
 <script src="widgets.js"></script>
