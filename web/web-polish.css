@@ -148,3 +148,10 @@
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
+
+/* Phones: the class name and clock leave no room between them, which squeezed the toolbar to nothing.
+   Give it its own row; tools that don't fit go in its ⋯ menu as usual. */
+@media (max-width: 600px) {
+  .p-head { grid-template-columns: minmax(0, 1fr) max-content; }
+  .p-head .p-dock { grid-row: 2; grid-column: 1 / -1; }
+}
