@@ -55,4 +55,5 @@ echo "== omr-service-test"; /usr/bin/python3 tests/omr-service-test.py || exit 1
 SCAN_PY="$HOME/Library/Application Support/Rehearsal Test/Scan Prototype/runtime/bin/python"
 [[ -x "$SCAN_PY" ]] || SCAN_PY=/usr/bin/python3
 echo "== speckle-test"; "$SCAN_PY" tests/speckle-test.py || exit 1
+echo "== note-places-test"; "$SCAN_PY" tests/note-places-test.py || exit 1
 echo "== omr-bench-test";/usr/bin/python3 tests/omr-bench-test.py || exit 1

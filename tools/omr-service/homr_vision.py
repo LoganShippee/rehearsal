@@ -32,6 +32,7 @@ from homr_merge import (  # noqa: E402
     summarize_page_xml,
 )
 from body_percussion import find_clap_labels  # noqa: E402
+from note_places import settle_page_file  # noqa: E402
 from ocr_tiers import extract_pdf_page_ocr, run_tiered_page_ocr  # noqa: E402
 from speckle import fill_page_file  # noqa: E402
 from staff_extend import extend_short_staffs  # noqa: E402
@@ -46,6 +47,7 @@ from verse_rows import (  # noqa: E402
 )
 
 POSITION = re.compile(r"imgpos: (-?\d+), (-?\d+)")
+NEAR = 0.7  # how much of its tolerance a word may be away from its note
 WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*([.,!?;:]?)")
 MARKINGS = {"P", "J", "mf", "mt", "mp", "cresc", "S", "T", "B", "ALTO", "TENOR", "BASS", "SOPRANO"}
 ABOVE_MARKINGS = {"a", "tempo", "rit", "rall", "accel", "dim", "poco", "molto", "espr", "legato", "staccato", "dolce", "f", "ff", "fff", "pp", "ppp", "fp", "sfz"}
@@ -583,56 +585,11 @@ def _is_tied_stop(note):
     )
 
 
-def _fill_between_anchor_gaps(words, notes, anchors, gap_mult=2.2):
-    if len(anchors) < 2:
-        return anchors
-    filled = []
-    for idx in range(len(anchors) - 1):
-        wi, nj = anchors[idx]
-        filled.append((wi, nj))
-        nwi, nnj = anchors[idx + 1]
-        g_words = list(range(wi + 1, nwi))
-        g_notes = [k for k in range(nj + 1, nnj) if not _is_tied_stop(notes[k][1])]
-        gw, gn = len(g_words), len(g_notes)
-        if not (1 <= gw <= 4 and gw <= gn <= gw + 2):
-            continue
-        if gw == gn:
-            if all(
-                abs(words[w_i][1] - notes[n_j][0]) <= words[w_i][2] * gap_mult
-                for w_i, n_j in zip(g_words, g_notes)
-            ):
-                filled.extend(zip(g_words, g_notes))
-        else:
-            gs = [[0.0] * (gn + 1) for _ in range(gw + 1)]
-            gc = [bytearray(gn + 1) for _ in range(gw + 1)]
-            for a, w_i in enumerate(g_words, 1):
-                wx, wtol = words[w_i][1], words[w_i][2] * gap_mult
-                for b, n_j in enumerate(g_notes, 1):
-                    sw, sn = gs[a - 1][b], gs[a][b - 1]
-                    best, ch = (sw, 1) if sw >= sn else (sn, 2)
-                    dist = abs(wx - notes[n_j][0]) / wtol
-                    if dist < 1:
-                        score = gs[a - 1][b - 1] + 1 - dist ** 2
-                        if score > best:
-                            best, ch = score, 3
-                    gs[a][b], gc[a][b] = best, ch
-            sub = []
-            a, b = gw, gn
-            while a and b:
-                ch = gc[a][b]
-                if ch == 3:
-                    sub.append((g_words[a - 1], g_notes[b - 1]))
-                if ch != 2:
-                    a -= 1
-                if ch != 1:
-                    b -= 1
-            filled.extend(reversed(sub))
-    filled.append(anchors[-1])
-    return filled
-
-
 def match_lyric_row_with_confidence(row, notes):
-    """Choose one-to-one matches in reading order, marking gap-filled or uncertain OCR matches."""
+    """Choose one-to-one matches in reading order, marking uncertain OCR matches.
+
+    A word that isn't close to a note is left out: a blank is quicker to fix than a wrong word.
+    """
     notes = sorted(notes, key=lambda anchor: anchor[0])
     words = sorted(row, key=lambda token: token[1])
     if not words:
@@ -664,14 +621,11 @@ def match_lyric_row_with_confidence(row, notes):
         if choice != 1:
             j -= 1
     anchors.reverse()
-    anchor_set = set(anchors)
-    filled = _fill_between_anchor_gaps(words, notes, anchors)
     out = []
-    for wi, nj in filled:
+    for wi, nj in anchors:
         w = words[wi]
-        tok_uncertain = bool(w[5]) if len(w) > 5 else False
-        is_gap_fill = (wi, nj) not in anchor_set
-        out.append((notes[nj][1], w[3], w[4], tok_uncertain or is_gap_fill))
+        if abs(w[1] - notes[nj][0]) <= NEAR * w[2]:
+            out.append((notes[nj][1], w[3], w[4], bool(w[5]) if len(w) > 5 else False))
     return out
 
 
@@ -1338,6 +1292,11 @@ def main():
                 print(f"Speck filling skipped on page {p_cur}: {error}", file=sys.stderr)
             try:
                 path = orig_process_image(image, config, xml_generator_args, padded_times)
+                # Words, bar outlines and the dots on the scan all go by where the notes are.
+                try:
+                    settle_page_file(path, image)
+                except Exception as error:
+                    print(f"Kept HOMR's note places on page {p_cur}: {error}", file=sys.stderr)
             finally:
                 if untouched_page is not None:
                     Path(image).write_bytes(untouched_page)
