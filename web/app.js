@@ -96,11 +96,11 @@ const ACTION_TYPES = {
   warmup: 'Show the Text tab', agenda: 'Go to agenda step', signal: 'Show a signal', clearSignal: 'Clear signal',
 };
 
-// Every new class starts with the same look: the Sky colours, the Waves background, 85% panels and 20% dimming.
+// Every new class starts with the same look: the Sky colours, the Stacked pages background, 85% panels and 20% dimming.
 // (Pick any other colours or background in Look. Classes that already exist are never changed.)
 function newClass(name = 'New class') {
   return {
-    id: uid(), name, subtitle: '', theme: { ...THEMES.find(t => t.name === 'Sky'), image: 'bg:waves', panel: 0.85, dim: 0.2, titleText: '#ffffff', clockText: '#ffffff' },
+    id: uid(), name, subtitle: '', theme: { ...THEMES.find(t => t.name === 'Sky'), image: 'bg:pages', panel: 0.85, dim: 0.2, titleText: '#ffffff', clockText: '#ffffff' },
     agenda: [], warmup: '', resources: [], roster: [], automations: [], points: [{ name: 'Team 1', score: 0 }, { name: 'Team 2', score: 0 }], notes: {},
   };
 }
@@ -1023,7 +1023,16 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 // Built-in backgrounds shipped with the app (web/backgrounds/*.svg). A class stores one as "bg:risers".
-const BACKGROUNDS = [['risers', 'Risers'], ['keys', 'Piano keys'], ['staff', 'Staff'], ['spotlight', 'Spotlight'], ['waves', 'Waves'], ['sunset', 'Sunset'], ['notes', 'Notes']];
+// The keys are saved in teachers' classes, so never rename or remove one (letters a to z only).
+const BACKGROUNDS = [
+  ['Simple', [['pages', 'Stacked pages'], ['waves', 'Waves'], ['rings', 'Sound rings'], ['soundwave', 'Sound wave'], ['spotlight', 'Spotlight'], ['sunset', 'Sunset']]],
+  ['Choir, band and orchestra', [['voices', 'Voices'], ['strings', 'Strings'], ['piano', 'Piano'], ['seating', 'Seating plan'], ['downbeat', 'Downbeat'], ['risers', 'Risers']]],
+  ['Music notes', [['melody', 'Ode to Joy'], ['clef', 'Clefs'], ['tiles', 'Music tiles'], ['staff', 'Staff'], ['notes', 'Notes'], ['keys', 'Piano keys']]],
+];
+// The picker, shared by the Look panel and Setup. `action` is what a click runs.
+function backgroundsHTML(current, action) {
+  return `<span class="lp-lbl">Rehearsal backgrounds</span>${BACKGROUNDS.map(([group, list]) => `<span class="lp-lbl lp-grp">${group}</span>${list.map(([k, n]) => `<button type="button" class="lp-bg ${current === 'bg:' + k ? 'on' : ''}" data-action="${action}" data-bg="${k}" title="${n}" aria-label="${n}" style="background-image:url(backgrounds/${k}.svg)"></button>`).join('')}`).join('')}`;
+}
 function themeImgURL(img) {
   if (!img) return '';
   if (img.startsWith('file:')) return fileDirectURL(img.slice(5));
