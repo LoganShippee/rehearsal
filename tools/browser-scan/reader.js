@@ -28,8 +28,9 @@ async function pdfPageImage(pdf, number, signal) {
     const image = await toBlob(canvas, 'image/png');
     const text = await page.getTextContent().catch(() => ({ items: [] }));
     const pdfWords = await pdfLyricWords(page, viewport).catch(() => []);
+    const isGarbled = pdfWords.length > 0 && isMostlyNoise(text.items) && isPicturePage(await page.getOperatorList(), base);
     return {
-      image, width: canvas.width, height: canvas.height, pdfWords,
+      image, width: canvas.width, height: canvas.height, pdfWords, isGarbled,
       text: text.items.map(item => item.str || '').join(' '), lines: printedLines(text.items, viewport)
     };
   } finally {
@@ -37,6 +38,29 @@ async function pdfPageImage(pdf, number, signal) {
     canvas.width = canvas.height = 0;
     page.cleanup();
   }
+}
+
+// The next two are has_garbled_text in tools/omr-service/ocr_tiers.py, which says why; change both together.
+function isMostlyNoise(items) {
+  const words = items.map(item => item.str || '').join(' ').split(/\s+/).filter(word => !/^[-–—_]?$/.test(word));
+  return words.filter(word => /^[^aeiouy\d]$/iu.test(word)).length > 0.12 * words.length;
+}
+
+// Whether a PDF page is one big picture, such as a scan.
+function isPicturePage({ fnArray, argsArray }, { width, height }) {
+  const ops = globalThis.pdfjsLib?.OPS;
+  if (!ops) return false;
+  const pictures = new Set([ops.paintImageXObject, ops.paintInlineImageXObject, ops.paintImageMaskXObject]);
+  let area = 1;   // How much one square unit covers on the page. A picture is drawn one unit wide and high.
+  const saved = [];
+  const scale = matrix => { if (matrix) area *= Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]); };
+  return fnArray.some((fn, i) => {
+    if (fn === ops.save) saved.push(area);
+    else if (fn === ops.restore || fn === ops.paintFormXObjectEnd) area = saved.pop() ?? 1;
+    else if (fn === ops.transform) scale(argsArray[i]);
+    else if (fn === ops.paintFormXObjectBegin) { saved.push(area); scale(argsArray[i][0]); }
+    return pictures.has(fn) && area >= 0.5 * width * height;
+  });
 }
 
 // A PDF's words by printed line, each with its box, so the page joiner can see names like "C Instrument".

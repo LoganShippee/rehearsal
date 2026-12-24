@@ -13,6 +13,7 @@ import base64
 import email.parser
 import hashlib
 import io
+import importlib.util
 import json
 import os
 import socket
@@ -1575,6 +1576,84 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(printed.staffs[1].max_x, 1000)
         self.assertAlmostEqual(printed.staffs[1].grid[-1].y[0], 400)
         self.assertEqual(blank.staffs[1].max_x, 550)
+
+    def test_08b7_systems_without_a_joining_line_are_split(self) -> None:
+        import system_split
+
+        def system(*staffs):
+            row = type("System", (), {"__init__": lambda self, staffs, _: setattr(self, "staffs", staffs)})
+            return row(list(staffs), [])
+
+        original = system_split._longest_break
+        try:
+            # Staves are plain numbers here; the "break" between two is how far apart they are.
+            system_split._longest_break = lambda upper, lower, image: lower - upper
+            joined = [system(0, 1, 21, 22)]
+            self.assertEqual(system_split.split_joined_systems(joined, None), 1)
+            self.assertEqual([row.staffs for row in joined], [[0, 1], [21, 22]])
+            worn = [system(0, 1, 6), system(10, 11)]
+            self.assertEqual(system_split.split_joined_systems(worn, None), 0)
+            self.assertEqual([row.staffs for row in worn], [[0, 1, 6], [10, 11]])
+            # No line can be seen anywhere on this page, so nothing is known.
+            faint = [system(0, 20, 40)]
+            self.assertEqual(system_split.split_joined_systems(faint, None), 0)
+        finally:
+            system_split._longest_break = original
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "needs the music reader's Python")
+    def test_08b8_joining_line_and_paper_color_on_drawn_pages(self) -> None:
+        import numpy as np
+        from paper_color import whiten_paper
+        from system_split import _longest_break
+
+        def staff(top):
+            point = type("Point", (), {"x": 50.0, "y": [top + 10.0 * n for n in range(5)]})()
+            return type("Staff", (), {"grid": [point], "average_unit_size": 10.0})()
+
+        page = np.full((600, 400), 250, np.uint8)
+        page[100:300, 50:52] = 20   # the line stops at 300, long before the staff at 500
+        self.assertLessEqual(_longest_break(staff(100), staff(250), page), 2)
+        self.assertGreaterEqual(_longest_break(staff(250), staff(500), page), 15)
+        shifted = staff(250)
+        shifted.grid[0].x = 200.0   # its left end was missed, but the line above it is still there
+        self.assertLessEqual(_longest_break(staff(100), shifted, page), 2)
+
+        blue = np.full((400, 400, 3), (254, 243, 143), np.uint8)
+        blue[100:110] = 20
+        white = whiten_paper(blue)
+        self.assertGreater(white[0, 0].min(), 240)
+        self.assertLess(white[105, 0].max(), 40)
+        self.assertIsNone(whiten_paper(np.full((400, 400, 3), 250, np.uint8)))
+        cream = np.full((400, 400, 3), (215, 235, 245), np.uint8)
+        self.assertIsNone(whiten_paper(cream))
+        # White paper on a big blue desk: the desk is not the paper.
+        desk = np.full((400, 400, 3), 250, np.uint8)
+        desk[:, 170:] = (200, 90, 30)
+        self.assertIsNone(whiten_paper(desk))
+
+    def test_08b9_garbled_scans_are_read_from_the_picture_first(self) -> None:
+        import ocr_tiers
+        order = []
+        kept = ocr_tiers.has_garbled_text, ocr_tiers.extract_pdf_page_ocr
+        ocr_tiers.extract_pdf_page_ocr = lambda *args: order.append("hidden text") or True
+        missing = os.path.join(self.tmpdir.name, "no_such_page.png")
+        try:
+            ocr_tiers.has_garbled_text = lambda *args: True
+            real = ocr_tiers.run_tiered_page_ocr
+
+            def spy(img, pdf=None, *args):
+                order.append("picture")
+                return False
+            ocr_tiers.run_tiered_page_ocr = spy
+            self.assertTrue(real(missing, "scan.pdf"))
+            self.assertEqual(order, ["picture", "hidden text"])
+            order.clear()
+            ocr_tiers.has_garbled_text = lambda *args: False
+            self.assertTrue(real(missing, "typeset.pdf"))
+            self.assertEqual(order, ["hidden text"])
+        finally:
+            ocr_tiers.run_tiered_page_ocr = real
+            ocr_tiers.has_garbled_text, ocr_tiers.extract_pdf_page_ocr = kept
 
     def test_08c_second_lyrics_pass_after_deleted_bar(self) -> None:
         from homr_vision import rematch_lyrics

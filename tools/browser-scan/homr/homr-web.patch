@@ -1,8 +1,8 @@
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..62c393b 100644
+index ec095b6..778a970 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
-@@ -5,6 +5,7 @@ import { autocropWithOffset } from './autocrop.ts';
+@@ -5,20 +5,26 @@ import { autocropWithOffset } from './autocrop.ts';
  import { applyClahe } from './colorAdjust.ts';
  import type { Image } from './image.ts';
  import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf } from './layout.ts';
@@ -10,7 +10,11 @@ index ec095b6..62c393b 100644
  import { InputPredictions } from './model.ts';
  import type { Models } from './models.ts';
  import { generateXml, lastTimeSignatures, type TimeSignature } from './musicXmlGenerator.ts';
-@@ -15,10 +16,13 @@ import { processConcat } from './relieur.ts';
+ import { filterPredictions } from './noiseFiltering.ts';
++import { whitenPaper } from './paperColor.ts';
+ import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
+ import { median } from './python.ts';
+ import { processConcat } from './relieur.ts';
  import { resizeImage } from './resize.ts';
  import { extract } from './segmentation/inferenceSegnet.ts';
  import { detectSingleStaffs, NoStaffDetectedError } from './singleStaffs.ts';
@@ -20,11 +24,12 @@ index ec095b6..62c393b 100644
  import { parseStaffs } from './staffParsing.ts';
  import { groupStaffs, joinPiecesWithModel, pageInputs } from './staffRelations.ts';
  import { repairSystems } from './systemRepair.ts';
++import { splitJoinedSystems } from './systemSplit.ts';
 +import { splitVoicePairs } from './voicePairs.ts';
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
-@@ -73,6 +77,8 @@ export interface PageInfo {
+@@ -73,6 +79,8 @@ export interface PageInfo {
    stages: Partial<Record<Stage, number>>;
    /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
    lines: LineLayout[];
@@ -33,7 +38,7 @@ index ec095b6..62c393b 100644
    /** How long the music of this page and the pages before is, in quarter notes. */
    quarters: number;
  }
-@@ -82,16 +88,27 @@ export async function readPage(
+@@ -82,16 +90,28 @@ export async function readPage(
    image: Image,
    models: Models,
    inheritedTimes: (TimeSignature | null)[] | null = null,
@@ -42,12 +47,13 @@ index ec095b6..62c393b 100644
    const stages: Partial<Record<Stage, number>> = {};
    const time = timer(stages);
 -  const [predictions, toInputImage] = await predictionsOf(image, models, time);
-+  const [predictions, toInputImage] = await predictionsOf(fillSpecks(image), models, time);
++  const [predictions, toInputImage] = await predictionsOf(fillSpecks(whitenPaper(image)), models, time);
    let { staffs } = detectSingleStaffs(predictions);
    staffs = await joinPiecesWithModel(predictions, staffs, models.staffPieces);
    const [pairs, crops] = pageInputs(predictions, staffs);
 -  const multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
 +  let multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
++  multiStaffs = splitJoinedSystems(multiStaffs, predictions.preprocessed);
 +  extendShortStaffs(multiStaffs, predictions.preprocessed);
    time('staffs');
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
@@ -64,7 +70,7 @@ index ec095b6..62c393b 100644
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -111,7 +128,8 @@ export async function readPage(
+@@ -111,7 +131,8 @@ export async function readPage(
      };
    });
    const lines = linesOf(bounds, lineStarts(xml), 0);
@@ -74,7 +80,7 @@ index ec095b6..62c393b 100644
  }
  
  /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-@@ -126,17 +144,30 @@ export async function processImage(
+@@ -126,17 +147,30 @@ export async function processImage(
  export interface RunOptions {
    /** Called after each page, with its index, the seconds it took and what was found on it. */
    onPage?: (page: number, seconds: number, info: PageInfo) => void;
@@ -107,7 +113,7 @@ index ec095b6..62c393b 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -146,7 +177,7 @@ export async function runHomr(
+@@ -146,7 +180,7 @@ export async function runHomr(
      const started = performance.now();
      let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
      try {
@@ -116,7 +122,7 @@ index ec095b6..62c393b 100644
        pages.push(page.xml);
        quarters += countQuarters(page.xml, times);
        info = {
-@@ -155,7 +186,8 @@ export async function runHomr(
+@@ -155,7 +189,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);

@@ -34,8 +34,10 @@ from homr_merge import (  # noqa: E402
 from body_percussion import find_clap_labels  # noqa: E402
 from note_places import settle_page_file  # noqa: E402
 from ocr_tiers import extract_pdf_page_ocr, run_tiered_page_ocr  # noqa: E402
+from paper_color import keep_coloured_pages  # noqa: E402
 from speckle import fill_page_file  # noqa: E402
 from staff_extend import extend_short_staffs  # noqa: E402
+from system_split import split_joined_systems  # noqa: E402
 from verse_rows import (  # noqa: E402
     VerseNumbers,
     chorus_start,
@@ -1024,7 +1026,10 @@ def _parse_selected_pages_env():
 
 def main():
     import homr.main as homr
+    import homr.pdf_utils as homr_pdf
     import homr.staff_parsing as homr_sp
+
+    keep_coloured_pages(homr, homr_pdf)
 
     parser = argparse.ArgumentParser()
     # Match the service's existing OMR_ENGINE_CMD interface.
@@ -1157,6 +1162,9 @@ def main():
             return orig_run_homr(imgs, config, xml_generator_args)
 
         def wrap_parse_staffs(debug, staffs, image, *p_args, **p_kwargs):
+            split = split_joined_systems(staffs, image)
+            if split:
+                print(f"Took apart {split} wrongly joined systems", flush=True)
             stretched = extend_short_staffs(staffs, image)
             if stretched:
                 print(f"Stretched {stretched} partly detected staves", flush=True)

@@ -221,7 +221,7 @@ function pagePixels(bitmap) {
 // Verses carry over from page to page of one scan; each scan brings its own getWorker.
 const scans = new WeakMap();
 
-export async function readPageLyrics(xml, { layout, image, width, height, pdfWords, getWorker, signal }) {
+export async function readPageLyrics(xml, { layout, image, width, height, pdfWords, isGarbled, getWorker, signal }) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const lines = layout?.lines || [];
   if (!lines.length) return { added: 0, incomplete: false, xml };
@@ -234,7 +234,9 @@ export async function readPageLyrics(xml, { layout, image, width, height, pdfWor
     collectRows(words, marks, staffs, width, height);
     return attachLyrics(doc, staffs, width, verses);
   };
-  let added = pdfWords.length ? place(pdfText(pdfWords)) : 0;
+  // Garbled hidden text on a scan is only a fallback for when the picture itself can't be read.
+  const usePdfWords = () => pdfWords.length ? place(pdfText(pdfWords)) : 0;
+  let added = isGarbled ? 0 : usePdfWords();
   let incomplete = false, printed = [];
   // A PDF may have selectable headings but rasterized music and lyrics.
   if (!added && (staffs.length || layout.staffBoxes.length)) {
@@ -248,6 +250,7 @@ export async function readPageLyrics(xml, { layout, image, width, height, pdfWor
       incomplete = true;
     }
   }
+  if (!added && isGarbled) added = usePdfWords();
   bitmap.close();
   return { added, incomplete, lines: printed, xml: added ? new XMLSerializer().serializeToString(doc) : xml };
 }
