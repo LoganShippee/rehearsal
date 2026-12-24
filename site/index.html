@@ -4,18 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rehearsal — Classroom music tools, worksheets &amp; online homework</title>
-<meta name="description" content="Try Rehearsal’s free classroom music tools live in your browser: Sight-Reading Generator, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Practice Games, Band Scales, and interactive Online Homework.">
+<meta name="description" content="Free classroom music tools you can try in your browser: a classroom screen with agenda and timer, sight-reading, score playback, warm-ups, worksheets, games and fingering charts. Optional online homework and sheet music scanning.">
 <link rel="icon" href="img/favicon.ico" sizes="any">
 <link rel="canonical" href="https://rehearsalmusic.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rehearsal">
 <meta property="og:title" content="Rehearsal — Classroom music tools, worksheets &amp; online homework">
-<meta property="og:description" content="Try Sight Reading, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Practice Games, Band Scales, and interactive Teacher + Student Online Homework right in your browser.">
+<meta property="og:description" content="Agenda, timer, tuner, sight-reading and scores on one calm screen. Try it right in your browser.">
 <meta property="og:url" content="https://rehearsalmusic.com/">
 <meta property="og:image" content="https://rehearsalmusic.com/img/screens/layout.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rehearsal","applicationCategory":"EducationalApplication","operatingSystem":"Web, macOS, Windows","description":"Free classroom display and music rehearsal app for teachers: bell schedule, Sight-Reading Generator, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Band Scales, and optional Online Homework.","url":"https://rehearsalmusic.com/","image":"https://rehearsalmusic.com/img/icon-512.png","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="home.css?v=1">
+<script src="home.js?v=1"></script>
 </head>
 <body>
   <header class="site-header">
@@ -40,230 +42,120 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <h1>Your music classroom in one browser tab.</h1>
-        <p class="hero-sub">Free tools for band, choir and orchestra. <a href="free-tools.html">Browse all free tools</a> or try the demos below.</p>
+        <p class="hero-sub">Agenda, timer, tuner, sight-reading and scores on one calm screen.</p>
         <div class="hero-actions">
           <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
-          <a class="btn" href="resources.html">Printable charts &amp; worksheets</a>
+          <a class="btn" href="#try">See the tools</a>
         </div>
-        <p class="trust-line">Free · No student accounts · Chromebook, iPad, Mac &amp; Windows</p>
+        <p class="trust-line">Nothing to install · Chromebook, iPad, Mac &amp; Windows</p>
+        <div class="demo-frame"><iframe title="Classroom screen, live demo" src="https://app.rehearsalmusic.com/embed-classroom.html" data-local-web="embed-classroom.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+        <div class="phone-shot"><img src="img/home/classroom.webp" alt="The classroom screen, with the agenda above the warm-up instructions" width="1520" height="1120"><a class="btn" href="https://app.rehearsalmusic.com/embed-classroom.html">Open the demo</a></div>
       </div>
     </section>
 
-    <section class="section canvas" id="features">
-      <div class="wrap">
-        <div class="feature-embed-head" id="try">
-          <div class="feature-embed-copy">
-            <span class="kicker">Sight Reading</span>
-            <h2>New sight-reading every day, graded for you</h2>
-            <p>Pick a key and a counting system. Students sing or tap, and Rehearsal scores the rhythm and pitch.</p>
-          </div>
-          <a class="btn" href="sight-reading-exercises.html">Free sight-reading PDFs</a>
+    <section class="section surface" id="try">
+      <div class="wrap" id="features">
+        <h2>The tools you reach for in rehearsal</h2>
+        <p class="sec-lead">All free. Pick one and try it here.</p>
+        <div class="seg-tabs" role="tablist" aria-label="Tools" data-tab-group="home-tools">
+          <button type="button" class="seg-tab" role="tab" id="t-sight" aria-selected="true" aria-controls="panel-sight">Sight-reading</button>
+          <button type="button" class="seg-tab" role="tab" id="t-score" aria-selected="false" aria-controls="panel-score" tabindex="-1">Scores</button>
+          <button type="button" class="seg-tab" role="tab" id="t-piano" aria-selected="false" aria-controls="panel-piano" tabindex="-1">Warm-ups</button>
+          <button type="button" class="seg-tab" role="tab" id="t-worksheets" aria-selected="false" aria-controls="panel-worksheets" tabindex="-1">Worksheets</button>
+          <button type="button" class="seg-tab" role="tab" id="t-rush" aria-selected="false" aria-controls="panel-rush" tabindex="-1">Games</button>
+          <button type="button" class="seg-tab" role="tab" id="t-fingerings" aria-selected="false" aria-controls="panel-fingerings" tabindex="-1">Fingerings</button>
         </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press <b>Play</b> to hear it</li><li>Open <b>Grade</b>, then sing or tap</li><li>Press <b>New</b> for another line</li></ol></div>
-        <div class="demo-frame" style="--h:430px">
-          <iframe title="Sight-Reading Generator live demo" src="https://app.rehearsalmusic.com/embed-sight.html" data-local-web="embed-sight.html" allow="microphone" loading="eager"></iframe>
+        <div role="tabpanel" id="panel-sight" aria-labelledby="t-sight">
+          <div class="tab-copy"><h3>A new line every day, graded for you</h3><a href="sight-reading-exercises.html">Free sight-reading PDFs</a></div>
+          <div class="demo-frame"><iframe title="Sight-reading, live demo" src="https://app.rehearsalmusic.com/embed-sight.html" data-local-web="embed-sight.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/sight.webp" alt="A line of sight-reading with Play, Metronome and Grade" width="960" height="724" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/embed-sight.html">Open the demo</a></div>
         </div>
-      </div>
-    </section>
-
-    <section class="section surface" id="score-playback">
-      <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Score Playback</span>
-            <h2>Play any score with one part turned up</h2>
-            <p>Open a MusicXML score, bring one voice forward, and loop the hard measures.</p>
-          </div>
-          <a class="btn" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+        <div role="tabpanel" id="panel-score" aria-labelledby="t-score" hidden>
+          <div class="tab-copy"><h3>Play any score with one part turned up</h3><a href="band-transposition-chart.html">Print a transposition chart</a></div>
+          <div class="demo-frame"><iframe title="Scores, live demo" data-src="https://app.rehearsalmusic.com/embed-score.html" data-local-web="embed-score.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/score.webp" alt="Ode to Joy with measures 1 to 4 selected to loop" width="960" height="684" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/embed-score.html">Open the demo</a></div>
         </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press <b>Play</b></li><li>Press <b>Focus</b> on the Bass part</li><li>Press <b>Loop</b> to repeat measures 1–4</li></ol></div>
-        <div class="demo-frame">
-          <iframe title="Score Playback live demo" src="https://app.rehearsalmusic.com/embed-score.html" data-local-web="embed-score.html" allow="microphone; autoplay" loading="lazy"></iframe>
+        <div role="tabpanel" id="panel-piano" aria-labelledby="t-piano" hidden>
+          <div class="tab-copy"><h3>Warm-ups that move up by half steps for you</h3><a href="choir-warmups.html">More warm-ups</a></div>
+          <div class="demo-frame"><iframe title="Warm-ups, live demo" data-src="https://app.rehearsalmusic.com/embed-piano.html" data-local-web="embed-piano.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/piano.webp" alt="A five-note warm-up under an on-screen piano" width="1120" height="1124" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/embed-piano.html">Open the demo</a></div>
         </div>
-      </div>
-    </section>
-
-    <section class="section canvas" id="classroom-piano">
-      <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Warm-Ups</span>
-            <h2>Warm-ups that move up by half steps for you</h2>
-            <p>Pick a pattern and step away from the piano. The notes and solfège follow each new key.</p>
-          </div>
-          <a class="btn" href="choir-warmups.html">More warm-ups</a>
+        <div role="tabpanel" id="panel-worksheets" aria-labelledby="t-worksheets" hidden>
+          <div class="tab-copy"><h3>Build a theory worksheet in a minute</h3><a href="music-theory-worksheets.html">Free worksheet PDFs</a></div>
+          <div class="demo-frame"><iframe title="Worksheets, live demo" data-src="https://app.rehearsalmusic.com/worksheet-builder.html?theme=light&amp;start=treble-notes" data-local-web="worksheet-builder.html?theme=light&amp;start=treble-notes" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/worksheets.webp" alt="Two “Name this note” questions with answer buttons" width="960" height="1308" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/worksheet-builder.html?theme=light&amp;start=treble-notes">Open the demo</a></div>
         </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press <b>Start warm-up</b></li><li>Pick a different <b>Pattern</b></li><li>Play the keys, or type <b>A</b> to <b>;</b></li></ol></div>
-        <div class="demo-frame" style="--h:450px">
-          <iframe title="Auto-Modulating Classroom Piano live demo" src="https://app.rehearsalmusic.com/embed-piano.html" data-local-web="embed-piano.html" allow="autoplay" loading="lazy"></iframe>
+        <div role="tabpanel" id="panel-rush" aria-labelledby="t-rush" hidden>
+          <div class="tab-copy"><h3>Rhythm practice students ask to replay</h3><a href="free-tools.html">All the games</a></div>
+          <div class="demo-frame"><iframe title="Games, live demo" data-src="https://app.rehearsalmusic.com/rhythm-rush.html?theme=dark" data-local-web="rhythm-rush.html?theme=dark" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/game.webp" alt="The Rhythm Rush game with its rhythm written below" width="960" height="1152" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/rhythm-rush.html?theme=dark">Open the demo</a></div>
+        </div>
+        <div role="tabpanel" id="panel-fingerings" aria-labelledby="t-fingerings" hidden>
+          <div class="tab-copy"><h3>Fingering charts for 15 band instruments</h3><a href="fingering-charts.html">Free fingering chart PDFs</a></div>
+          <div class="demo-frame"><iframe title="Fingerings, live demo" data-src="https://app.rehearsalmusic.com/band-scales.html?tab=chart&amp;inst=clarinet&amp;theme=light&amp;v=2" data-local-web="band-scales.html?tab=chart&amp;inst=clarinet&amp;theme=light&amp;v=2" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/fingerings.webp" alt="The clarinet fingering for a low E" width="960" height="1316" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/band-scales.html?tab=chart&amp;inst=clarinet&amp;theme=light&amp;v=2">Open the demo</a></div>
         </div>
       </div>
     </section>
 
-    <section class="section surface" id="worksheets">
+    <section class="section canvas" id="homework">
       <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Worksheets</span>
-            <h2>Build a theory worksheet in a minute</h2>
-            <p>Choose a ready-made worksheet. Print it with an answer key, or assign it online.</p>
-          </div>
-          <a class="btn" href="music-theory-worksheets.html">Free worksheet PDFs</a>
+        <h2>Homework you can grade in five minutes</h2>
+        <p class="sec-lead">Share to Google Classroom. Students sign in with a class code: no accounts, no emails.</p>
+        <div class="seg-tabs" role="tablist" aria-label="Homework" data-tab-group="home-homework">
+          <button type="button" class="seg-tab" role="tab" id="t-teacher" aria-selected="true" aria-controls="panel-teacher">Your side</button>
+          <button type="button" class="seg-tab" role="tab" id="t-student" aria-selected="false" aria-controls="panel-student" tabindex="-1">Your students’ side</button>
         </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Open <b>Starter worksheets</b> and pick one</li><li>Or open a question set and add questions</li><li>Press <b>Print or assign</b></li></ol></div>
-        <div class="demo-frame" style="--h:540px">
-          <iframe title="Worksheet Builder live demo" src="https://app.rehearsalmusic.com/worksheet-builder.html?theme=light" data-local-web="worksheet-builder.html?theme=light" loading="lazy"></iframe>
+        <div role="tabpanel" id="panel-teacher" aria-labelledby="t-teacher">
+          <div class="tab-copy"><h3>See what needs you, then listen and grade</h3><a href="homework.html">How homework works</a></div>
+          <div class="demo-frame"><iframe title="Your side, live demo" src="https://app.rehearsalmusic.com/embed-hw-teacher.html" data-local-web="embed-hw-teacher.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/teacher.webp" alt="A teacher’s gradebook with one recording to listen to" width="960" height="894" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/embed-hw-teacher.html">Open the demo</a></div>
+        </div>
+        <div role="tabpanel" id="panel-student" aria-labelledby="t-student" hidden>
+          <div class="tab-copy"><h3>One clear next thing to do</h3><a href="homework.html">How homework works</a></div>
+          <div class="demo-frame"><iframe title="Your students’ side, live demo" data-src="https://app.rehearsalmusic.com/embed-hw-student.html" data-local-web="embed-hw-student.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+          <div class="phone-shot"><img src="img/home/student.webp" alt="A student’s homework page with the next assignment on top" width="960" height="1184" loading="lazy"><a class="btn" href="https://app.rehearsalmusic.com/embed-hw-student.html">Open the demo</a></div>
         </div>
       </div>
     </section>
 
-    <section class="section canvas" id="practice-games">
+    <section class="section surface" id="scan">
       <div class="wrap">
-        <div class="demo-switch-row">
-          <div>
-            <span class="kicker">Practice Games</span>
-            <h2 style="font-size:clamp(22px,2.5vw,28px);margin-bottom:5px">Games students actually want to practice</h2>
-            <p style="margin:0;font-size:14.5px">Play them on the board in class, or students play from homework.</p>
-          </div>
-          <div class="seg-tabs game-tabs" role="tablist" aria-label="Practice games" data-tab-group="home-games">
-            <button type="button" class="seg-tab" role="tab" id="g-rush" aria-selected="true" aria-controls="panel-rush">Rhythm Rush</button>
-            <button type="button" class="seg-tab" role="tab" id="g-rocket" aria-selected="false" aria-controls="panel-rocket" tabindex="-1">Solfege Rocket</button>
-            <button type="button" class="seg-tab" role="tab" id="g-vocab" aria-selected="false" aria-controls="panel-vocab" tabindex="-1">Vocab Games</button>
-          </div>
+        <h2>Scan your sheet music, then play it</h2>
+        <p class="sec-lead">Drop in a PDF or photo. Scan &amp; Fix turns it into a score you can hear, slow down and edit.</p>
+        <div class="scan-pair">
+          <figure><figcaption>Your page</figcaption><img src="img/home/scan-before.webp" alt="A printed page of choir music with piano" width="1081" height="650" loading="lazy"></figure>
+          <figure><figcaption>Your score in Rehearsal</figcaption><img src="img/home/scan-after.webp" alt="The same music in Rehearsal, with buttons to play it, loop it and choose voices" width="1696" height="860" loading="lazy"></figure>
         </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Pick a game above</li><li>Press <b>Start</b></li><li>Tap, sing or answer along with the music</li></ol></div>
-        <div class="demo-frame tab-panel" id="panel-rush" role="tabpanel" aria-labelledby="g-rush">
-          <iframe title="Rhythm Rush demo" src="https://app.rehearsalmusic.com/rhythm-rush.html?theme=dark" data-local-web="rhythm-rush.html?theme=dark" allow="autoplay" loading="lazy"></iframe>
-        </div>
-        <div class="demo-frame tab-panel" id="panel-rocket" role="tabpanel" aria-labelledby="g-rocket" hidden>
-          <iframe title="Solfege Rocket demo" data-src="https://app.rehearsalmusic.com/gate-singer.html" data-local-web="gate-singer.html" allow="microphone; autoplay" loading="lazy"></iframe>
-        </div>
-        <div class="demo-frame tab-panel" id="panel-vocab" role="tabpanel" aria-labelledby="g-vocab" hidden>
-          <iframe title="Vocab Games demo" data-src="https://app.rehearsalmusic.com/vocab-games.html?theme=light" data-local-web="vocab-games.html?theme=light" allow="autoplay" loading="lazy"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <section class="section surface" id="band-scales">
-      <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Band Scales</span>
-            <h2>Fingering charts for 15 band instruments</h2>
-            <p>See and hear every note, compare alternate fingerings, and print scale strips in all 12 keys.</p>
-          </div>
-          <a class="btn" href="fingering-charts.html">Free fingering chart PDFs</a>
-        </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Pick an instrument</li><li>Click any note to see its fingering</li><li>Press <b>Hear Note</b></li></ol></div>
-        <div class="demo-frame" style="--h:520px">
-          <iframe title="Band Scales and 15-Instrument Fingering Charts live demo" src="https://app.rehearsalmusic.com/band-scales.html?tab=chart&amp;inst=clarinet&amp;theme=light&amp;v=2" data-local-web="band-scales.html?tab=chart&amp;inst=clarinet&amp;theme=light&amp;v=2" allow="autoplay" loading="lazy"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <section class="section canvas" id="classroom-screen">
-      <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Classroom Screen</span>
-            <h2>The screen your class sees every day</h2>
-            <p>Your agenda, timer and tools on the projector. It changes with your bell schedule.</p>
-          </div>
-          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
-        </div>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press the <b>&gt;</b> arrow to start the next item</li><li>Open the <b>Metronome</b> from the top bar</li><li>Press <b>Annotate</b> and draw on the screen</li></ol></div>
-        <div class="demo-frame" style="--h:530px">
-          <iframe title="Rehearsal Classroom Screen live demo" src="https://app.rehearsalmusic.com/embed-classroom.html" data-local-web="embed-classroom.html" allow="microphone; autoplay" loading="lazy"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <section class="section surface" id="homework">
-      <div class="wrap">
-        <div class="feature-embed-head">
-          <div class="feature-embed-copy">
-            <span class="kicker">Online Homework</span>
-            <h2>Homework you can grade in five minutes</h2>
-            <p>Share to Google Classroom. Students sign in with a class code: no accounts, no emails.</p>
-          </div>
-          <a class="btn" href="homework.html">How homework works</a>
-        </div>
-
-        <h3 class="demo-sub">Your side</h3>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press <b>Start grading</b> to hear a student</li><li>Press <b>+ Assign</b> to make an assignment</li><li>Open the <b>Gradebook</b> tab</li></ol></div>
-        <div class="demo-frame" style="--h:530px;margin-bottom:30px">
-          <iframe title="Interactive Teacher Gradebook Demo" src="https://app.rehearsalmusic.com/embed-hw-teacher.html?v=2" data-local-web="embed-hw-teacher.html?v=2" allow="autoplay" loading="lazy"></iframe>
-        </div>
-
-        <h3 class="demo-sub">Your students' side</h3>
-        <div class="try-it"><span class="try-tag">Try it</span><ol><li>Press <b>Start</b> on the Next up card</li><li>Sing or tap, then turn it in</li><li>Scroll down for practice games</li></ol></div>
-        <div class="demo-frame" style="--h:510px">
-          <iframe title="Interactive Student Homework Portal Demo" src="https://app.rehearsalmusic.com/embed-hw-student.html?v=2" data-local-web="embed-hw-student.html?v=2" allow="microphone; autoplay" loading="lazy"></iframe>
-        </div>
-
-        <div class="homework-callout">
-          <div class="homework-callout-copy">
-            <span class="homework-callout-kicker">Pricing</span>
-            <h2>Classroom tools are free. Homework is one flat price per teacher.</h2>
-            <p>Never priced per student. Schools can pay by purchase order.</p>
-          </div>
-          <div class="homework-callout-actions">
-            <a class="btn primary" href="pricing.html">See pricing</a>
-            <a class="btn" href="schools.html#po-summary">For your school office</a>
-          </div>
+        <div class="scan-foot">
+          <a class="btn" href="https://app.rehearsalmusic.com/">Scan a page</a>
+          <p>Works in your browser. Best with clear printed music. Check each scan before you use it, and expect to help with the lyrics.</p>
         </div>
       </div>
     </section>
 
     <section class="section canvas">
-      <div class="wrap">
-        <div class="cta-band">
-          <h2>Ready for a calmer rehearsal tomorrow?</h2>
-          <p>Open Rehearsal in your browser. Free, nothing to install.</p>
-          <div class="hero-actions">
-            <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
-          </div>
+      <div class="wrap plan">
+        <div>
+          <h2>Classroom tools are free</h2>
+          <p>One optional plan adds online homework and Scan &amp; Fix, at one price per teacher and never per student. Schools can pay by purchase order.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
+          <a class="btn" href="pricing.html">See pricing</a>
         </div>
       </div>
     </section>
   </main>
-
   <footer class="site-footer">
-    <div class="wrap footer-row">
-      <span>© 2026 Rehearsal · rehearsalmusic.com</span>
-      <nav class="footer-links" aria-label="Footer navigation">
-        <a href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
-        <a href="#features">Features</a>
-        <a href="homework.html">Online Homework</a>
-        <a href="resources.html">Resources</a>
-        <a href="pricing.html">Pricing</a>
-        <a href="download.html">Download</a>
-        <a href="devices.html">Supported devices</a>
-        <a href="schools.html">Schools &amp; privacy</a>
-        <a href="faq.html">FAQ</a>
-        <a href="changelog.html">What’s new</a>
-        <a href="contact.html">Contact</a>
-      </nav>
+    <div class="wrap foot">
+      <span>© 2026 Rehearsal<br>rehearsalmusic.com</span>
+      <nav aria-label="Product"><b>Product</b><a href="https://app.rehearsalmusic.com/">Open Rehearsal</a><a href="homework.html">Online Homework</a><a href="pricing.html">Pricing</a><a href="download.html">Download</a></nav>
+      <nav aria-label="Resources"><b>Resources</b><a href="free-tools.html">Free tools</a><a href="resources.html">Printables</a><a href="changelog.html">What’s new</a></nav>
+      <nav aria-label="Schools and help"><b>Schools &amp; help</b><a href="schools.html">Schools &amp; privacy</a><a href="devices.html">Supported devices</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a></nav>
     </div>
   </footer>
 
-  <script>
-    (function () {
-      var fwd = function (action, e) {
-        var box = document.getElementById('panel-rush');
-        if (!box || box.hidden) return;
-        if (e.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName)) return;
-        if (e.code === 'Space' || e.key === ' ' || e.code === 'ArrowUp') {
-          e.preventDefault();
-          if (action === 'down' && e.repeat) return;
-          var f = box.querySelector('iframe');
-          if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'rd-key', action: action }, '*');
-        }
-      };
-      window.addEventListener('keydown', function (e) { fwd('down', e); }, true);
-      window.addEventListener('keyup', function (e) { fwd('up', e); }, true);
-    })();
-  </script>
   <script src="site.js?v=9"></script>
 </body>
 </html>
