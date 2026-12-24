@@ -96,11 +96,11 @@ const ACTION_TYPES = {
   warmup: 'Show the Text tab', agenda: 'Go to agenda step', signal: 'Show a signal', clearSignal: 'Clear signal',
 };
 
-// Every new class starts with the same look: the Sky colours, the Stacked pages background, 85% panels and 20% dimming.
+// Every new class starts with the same look: the Sky colours, the blue Stacked pages background, 85% panels and 20% dimming.
 // (Pick any other colours or background in Look. Classes that already exist are never changed.)
 function newClass(name = 'New class') {
   return {
-    id: uid(), name, subtitle: '', theme: { ...THEMES.find(t => t.name === 'Sky'), image: 'bg:pages', panel: 0.85, dim: 0.2, titleText: '#ffffff', clockText: '#ffffff' },
+    id: uid(), name, subtitle: '', theme: { ...THEMES.find(t => t.name === 'Sky'), image: 'bg:pagesblue', panel: 0.85, dim: 0.2, titleText: '#ffffff', clockText: '#ffffff' },
     agenda: [], warmup: '', resources: [], roster: [], automations: [], points: [{ name: 'Team 1', score: 0 }, { name: 'Team 2', score: 0 }], notes: {},
   };
 }
@@ -1025,7 +1025,7 @@ function hexA(hex, a) {
 // Built-in backgrounds shipped with the app (web/backgrounds/*.svg). A class stores one as "bg:risers".
 // The keys are saved in teachers' classes, so never rename or remove one (letters a to z only).
 const BACKGROUNDS = [
-  ['Simple', [['pages', 'Stacked pages'], ['pagesblue', 'Stacked pages, blue'], ['waves', 'Waves'], ['rings', 'Sound rings'], ['soundwave', 'Sound wave'], ['spotlight', 'Spotlight'], ['sunset', 'Sunset']]],
+  ['Simple', [['pagesblue', 'Stacked pages, blue'], ['pages', 'Stacked pages, purple'], ['waves', 'Waves'], ['rings', 'Sound rings'], ['soundwave', 'Sound wave'], ['spotlight', 'Spotlight'], ['sunset', 'Sunset']]],
   ['Choir, band and orchestra', [['voices', 'Voices'], ['strings', 'Strings'], ['piano', 'Piano'], ['seating', 'Seating plan'], ['downbeat', 'Downbeat'], ['risers', 'Risers']]],
   ['Music notes', [['melody', 'Ode to Joy'], ['clef', 'Clefs'], ['tiles', 'Music tiles'], ['staff', 'Staff'], ['notes', 'Notes'], ['keys', 'Piano keys']]],
 ];
