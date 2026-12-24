@@ -1,0 +1,30 @@
+# The website's contact form. Deploy (only with the owner's OK):
+#   cd tools/contact-worker && npx wrangler deploy
+# To change the inbox: verify it first (wrangler email routing addresses create NEW), then change both addresses below.
+name = "rehearsal-contact"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "rehearsalmusic.com/api/inquiry", zone_name = "rehearsalmusic.com" }
+]
+
+[vars]
+FROM = "noreply@rehearsalmusic.com"
+TO = "rehearsalapp@pm.me"
+
+[[send_email]]
+name = "MAIL"
+destination_address = "rehearsalapp@pm.me"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "4101"
+simple = { limit = 5, period = 60 }
+
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
