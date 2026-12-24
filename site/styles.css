@@ -47,7 +47,8 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+/* The sticky header is 64px tall: stop jump links from landing underneath it. */
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
 body {
   margin: 0;
   background: var(--bg-canvas);
@@ -640,6 +641,7 @@ time {
 /* Phones: full size, so buttons stay big enough to tap. */
 @media (max-width: 700px) {
   .demo-frame { --s: 1; --frame-h: 600px; }
+  #panel-rush { --frame-h: 736px; }
 }
 
 /* ---------- Alternating Surface / Canvas Sections ---------- */
