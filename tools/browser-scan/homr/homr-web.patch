@@ -45,10 +45,10 @@ index 5ac1531..8464328 100644
          Object.entries(results).map(([name, t]) => [
            name,
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..1e6354e 100644
+index ec095b6..01cc716 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
-@@ -5,20 +5,26 @@ import { autocropWithOffset } from './autocrop.ts';
+@@ -5,20 +5,27 @@ import { autocropWithOffset } from './autocrop.ts';
  import { applyClahe } from './colorAdjust.ts';
  import type { Image } from './image.ts';
  import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf } from './layout.ts';
@@ -72,10 +72,11 @@ index ec095b6..1e6354e 100644
  import { repairSystems } from './systemRepair.ts';
 +import { splitJoinedSystems } from './systemSplit.ts';
 +import { joinSharedStems, splitVoicePairs } from './voicePairs.ts';
++import type { EncodedSymbol } from './transformer/vocabulary.ts';
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
-@@ -45,7 +51,10 @@ async function predictionsOf(input: Image, models: Models, time: Timer): Promise
+@@ -45,7 +52,10 @@ async function predictionsOf(input: Image, models: Models, time: Timer): Promise
    const image = resizeImage(cropped);
    const preprocessed = applyClahe(image);
    time('prepare');
@@ -87,7 +88,7 @@ index ec095b6..1e6354e 100644
    time('segmentation');
    // homr resizes the page and its CLAHE image to the masks, which have the CLAHE image's size already.
    let predictions = new InputPredictions(
-@@ -73,6 +82,8 @@ export interface PageInfo {
+@@ -73,6 +83,8 @@ export interface PageInfo {
    stages: Partial<Record<Stage, number>>;
    /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
    lines: LineLayout[];
@@ -96,7 +97,7 @@ index ec095b6..1e6354e 100644
    /** How long the music of this page and the pages before is, in quarter notes. */
    quarters: number;
  }
-@@ -82,16 +93,29 @@ export async function readPage(
+@@ -82,16 +94,30 @@ export async function readPage(
    image: Image,
    models: Models,
    inheritedTimes: (TimeSignature | null)[] | null = null,
@@ -115,11 +116,12 @@ index ec095b6..1e6354e 100644
 +  extendShortStaffs(multiStaffs, predictions.preprocessed);
    time('staffs');
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
-+  const readStaffs = () => {
++  const readStaffs = (isSettled?: (read: EncodedSymbol[][]) => boolean) => {
 +    report({ kind: 'staffs', staffBoxes: staffBoxesOf(multiStaffs, image, toInputImage) });
-+    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image, toInputImage));
++    const watcher = watchStaffs(report, image, toInputImage);
++    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watcher, isSettled);
 +  };
-+  let voices = await readStaffs();
++  let voices = await readStaffs((read) => splitVoicePairs(multiStaffs, read) === null);
 +  const apart = splitVoicePairs(multiStaffs, voices);
 +  if (apart) {
 +    multiStaffs = apart;
@@ -129,7 +131,7 @@ index ec095b6..1e6354e 100644
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -111,7 +135,8 @@ export async function readPage(
+@@ -111,7 +137,8 @@ export async function readPage(
      };
    });
    const lines = linesOf(bounds, lineStarts(xml), 0);
@@ -139,7 +141,7 @@ index ec095b6..1e6354e 100644
  }
  
  /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-@@ -126,17 +151,30 @@ export async function processImage(
+@@ -126,17 +153,30 @@ export async function processImage(
  export interface RunOptions {
    /** Called after each page, with its index, the seconds it took and what was found on it. */
    onPage?: (page: number, seconds: number, info: PageInfo) => void;
@@ -172,7 +174,7 @@ index ec095b6..1e6354e 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -146,7 +184,7 @@ export async function runHomr(
+@@ -146,7 +186,7 @@ export async function runHomr(
      const started = performance.now();
      let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
      try {
@@ -181,7 +183,7 @@ index ec095b6..1e6354e 100644
        pages.push(page.xml);
        quarters += countQuarters(page.xml, times);
        info = {
-@@ -155,7 +193,8 @@ export async function runHomr(
+@@ -155,7 +195,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);
@@ -264,7 +266,7 @@ index 5fdb38a..2cc78fa 100644
    const merged = mergePatches(patches, h, w, size, step);
    return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..e6eab86 100644
+index a97c69a..6513a43 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
 @@ -3,12 +3,15 @@
@@ -358,20 +360,33 @@ index a97c69a..e6eab86 100644
    result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
    for (const symbol of result) {
      const center = symbolCenter(symbol);
-@@ -318,15 +329,41 @@ export async function parseStaffs(
+@@ -312,21 +323,60 @@ export function assembleVoices(
+   return result;
+ }
+ 
+-/** Straightens each staff and reads it; returns the symbols of each voice. */
++/**
++ * Straightens each staff and reads it; returns the symbols of each voice. isSettled says whether the staves are grouped
++ * right, from those symbols: a page that is about to be read in another grouping isn't given a second look first.
++ */
+ export async function parseStaffs(
+   input: MultiStaff[],
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
 +  watcher?: StaffWatcher,
++  isSettled: (voices: EncodedSymbol[][]) => boolean = () => true,
  ): Promise<EncodedSymbol[][]> {
    const { staffs, parts, order } = readingOrder(input);
    const voices = Math.max(...staffs.map((s) => s.staffs.length));
    const layout = layoutOf(staffs.find((row) => row.staffs.length === voices)!);
    const regions = new StaffRegions(staffs);
-   const results = new Map<string, EncodedSymbol[]>();
+-  const results = new Map<string, EncodedSymbol[]>();
 -  for (const { staffIndex, voice, staff } of order) {
 -    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
 -    if (result.length) results.set(`${staffIndex},${voice}`, result);
+-  }
+-  return assembleVoices(results, parts, layout, voices);
 +  // Staves can finish in any order. The page is still shown filling in from its first staff.
 +  const finished: EncodedSymbol[][] = [];
 +  let shown = 0;
@@ -387,21 +402,31 @@ index a97c69a..e6eab86 100644
 +    }
 +  };
 +  await shareOut(order.length, helpers, (index) => read(index), read);
-+  let best = finished;
-+  if (models.staff2score.looksAgain) {
-+    // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
-+    const isSlow = !helpers.length && !models.staff2score.encodesHere;
-+    best = await secondLook(
-+      { order, read: finished, tidy: cleanUpVoice },
-+      helpers,
-+      (index, treatment, helper) =>
-+        parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
-+      { staves: isSlow ? 1 : 3, time: (performance.now() - started) / 4 },
-+    );
-   }
-+  for (const [index, { staffIndex, voice }] of order.entries())
-+    if (best[index].length) results.set(`${staffIndex},${voice}`, best[index]);
-   return assembleVoices(results, parts, layout, voices);
++  const firstRead = performance.now() - started;
++  const assemble = (read: EncodedSymbol[][]) => {
++    const results = new Map<string, EncodedSymbol[]>();
++    for (const [index, { staffIndex, voice }] of order.entries())
++      if (read[index].length) results.set(`${staffIndex},${voice}`, read[index]);
++    return assembleVoices(results, parts, layout, voices);
++  };
++  const first = assemble(finished);
++  if (!models.staff2score.looksAgain || !isSettled(first)) return first;
++  const working = helpers.filter((helper) => !helper.failed);
++  // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
++  const isSlow = !working.length && !models.staff2score.encodesHere;
++  const best = await secondLook(
++    { order, read: finished, tidy: cleanUpVoice },
++    working,
++    (index, treatment, helper) =>
++      parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
++    {
++      staves: isSlow ? 1 : 3,
++      time: firstRead / (isSlow ? 3 : 2),
++      // Staves read at the same time slow each other down, but the few read again less so.
++      perRead: ((working.length ? 1.5 : 1) * firstRead) / order.length,
++    },
++  );
++  return assemble(best);
  }
 diff --git a/src/homr/staffParsingTromr.ts b/src/homr/staffParsingTromr.ts
 index 9b83f92..cadf2c2 100644
