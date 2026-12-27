@@ -264,7 +264,7 @@ index 5fdb38a..2cc78fa 100644
    const merged = mergePatches(patches, h, w, size, step);
    return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..1b0bdf4 100644
+index a97c69a..e6eab86 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
 @@ -3,12 +3,15 @@
@@ -358,7 +358,7 @@ index a97c69a..1b0bdf4 100644
    result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
    for (const symbol of result) {
      const center = symbolCenter(symbol);
-@@ -318,15 +329,38 @@ export async function parseStaffs(
+@@ -318,15 +329,41 @@ export async function parseStaffs(
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
@@ -372,7 +372,6 @@ index a97c69a..1b0bdf4 100644
 -  for (const { staffIndex, voice, staff } of order) {
 -    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
 -    if (result.length) results.set(`${staffIndex},${voice}`, result);
--  }
 +  // Staves can finish in any order. The page is still shown filling in from its first staff.
 +  const finished: EncodedSymbol[][] = [];
 +  let shown = 0;
@@ -388,15 +387,18 @@ index a97c69a..1b0bdf4 100644
 +    }
 +  };
 +  await shareOut(order.length, helpers, (index) => read(index), read);
-+  // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
-+  const isSlow = !helpers.length && !models.staff2score.encodesHere;
-+  const best = await secondLook(
-+    { order, read: finished, tidy: cleanUpVoice },
-+    helpers,
-+    (index, treatment, helper) =>
-+      parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
-+    { staves: isSlow ? 1 : 3, time: (performance.now() - started) / 4 },
-+  );
++  let best = finished;
++  if (models.staff2score.looksAgain) {
++    // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
++    const isSlow = !helpers.length && !models.staff2score.encodesHere;
++    best = await secondLook(
++      { order, read: finished, tidy: cleanUpVoice },
++      helpers,
++      (index, treatment, helper) =>
++        parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
++      { staves: isSlow ? 1 : 3, time: (performance.now() - started) / 4 },
++    );
+   }
 +  for (const [index, { staffIndex, voice }] of order.entries())
 +    if (best[index].length) results.set(`${staffIndex},${voice}`, best[index]);
    return assembleVoices(results, parts, layout, voices);
@@ -426,7 +428,7 @@ index 9b83f92..cadf2c2 100644
 +  return predictBest(await model.predict(image, helper), staff);
  }
 diff --git a/src/homr/transformer/staff2score.ts b/src/homr/transformer/staff2score.ts
-index ce02786..8c6b140 100644
+index ce02786..72750f6 100644
 --- a/src/homr/transformer/staff2score.ts
 +++ b/src/homr/transformer/staff2score.ts
 @@ -1,7 +1,8 @@
@@ -439,7 +441,7 @@ index ce02786..8c6b140 100644
  import { BOS_TOKEN, NONOTE_TOKEN } from './configs.ts';
  import { ScoreDecoder } from './decoderInference.ts';
  import { Encoder } from './encoderInference.ts';
-@@ -24,8 +25,16 @@ export class Staff2Score {
+@@ -24,8 +25,18 @@ export class Staff2Score {
      this.decoder = new ScoreDecoder(decoder);
    }
  
@@ -449,6 +451,8 @@ index ce02786..8c6b140 100644
 +  /** Workers that can read other staves meanwhile; encodesHere: the encoder is on the graphics card, only here. */
 +  helpers: readonly Helper[] = [];
 +  encodesHere = false;
++  /** Whether staves whose bars don't add up are read again (secondLook.ts). */
++  looksAgain = false;
 +
 +  encode = (image: Image) => this.encoder.generate(transform(image), [1, 1, image.height, image.width]);
 +  decode = (context: Tensor) => this.decoder.generate(BOS_TOKEN, NONOTE_TOKEN, context);
@@ -469,7 +473,7 @@ index 51d9242..43fea5c 100644
  export const startWorker = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 +export { startModuleWorker } from './homr/startWorker.ts';
 diff --git a/src/protocol.ts b/src/protocol.ts
-index 70d97ea..5ee6a74 100644
+index 70d97ea..43b7cce 100644
 --- a/src/protocol.ts
 +++ b/src/protocol.ts
 @@ -1,5 +1,7 @@
@@ -503,7 +507,7 @@ index 70d97ea..5ee6a74 100644
    | SmokeMessage
    | PagesMessage
 -  | { type: 'init'; providers: Providers; assets: string; timings: boolean }
-+  | { type: 'init'; providers: Providers; assets: string; timings: boolean; helpers: number; wasm?: WasmFiles }
++  | { type: 'init'; providers: Providers; assets: string; timings: boolean; helpers: number; wasm?: WasmFiles; secondLook?: boolean }
 +  | { type: 'help'; id: number; task: HelperTask }
    | { type: 'model'; name: ModelName; sha256: string; bytes: ArrayBuffer }
    | { type: 'read'; id: number; files: Blob[] };
@@ -516,7 +520,7 @@ index 70d97ea..5ee6a74 100644
    | { type: 'result'; id: number; result: ReadResult }
    | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };
 diff --git a/src/reader.ts b/src/reader.ts
-index b71d8cc..3656636 100644
+index b71d8cc..e780d0e 100644
 --- a/src/reader.ts
 +++ b/src/reader.ts
 @@ -3,8 +3,9 @@
@@ -530,7 +534,7 @@ index b71d8cc..3656636 100644
  
  export interface Progress {
    step: 'models' | 'pages';
-@@ -18,12 +19,17 @@ export interface ReaderOptions {
+@@ -18,12 +19,19 @@ export interface ReaderOptions {
    /** The model's bytes, from wherever the page keeps them: the library never downloads anything. */
    loadModel(model: Model): Promise<ArrayBuffer | Uint8Array>;
    onProgress?(progress: Progress): void;
@@ -545,28 +549,30 @@ index b71d8cc..3656636 100644
 +  /** How many more workers read staves at the same time. Each needs memory for its own copy of the models. */
 +  helpers?: number;
 +  wasm?: WasmFiles;
++  /** Reads staves whose bars don't add up again. Still being tried out, so only on when asked for. */
++  secondLook?: boolean;
  }
  
  export interface Reader {
-@@ -109,7 +115,7 @@ export async function createReader(
+@@ -109,7 +117,7 @@ export async function createReader(
    options: ReaderOptions,
    startWorker: () => WorkerLike = defaultWorker,
  ): Promise<Reader> {
 -  const { loadModel, onProgress, providers = 'auto', timings = false } = options;
-+  const { loadModel, onProgress, onLive, providers = 'auto', timings = false, helpers = 0, wasm } = options;
++  const { loadModel, onProgress, onLive, providers = 'auto', timings = false, helpers = 0, wasm, secondLook = false } = options;
    // Kept apart from new URL(): bundlers would take a folder there for a file to bundle.
    const here = import.meta.url;
    const assets = String(options.assets ?? new URL('./pdfjs/', here));
-@@ -124,7 +130,7 @@ export async function createReader(
+@@ -124,7 +132,7 @@ export async function createReader(
      const stop = () => starting.fail(signal?.reason ?? new DOMException('The read was stopped', 'AbortError'));
      signal?.addEventListener('abort', stop, { once: true });
      try {
 -      starting.worker.postMessage({ type: 'init', providers, assets, timings });
-+      starting.worker.postMessage({ type: 'init', providers, assets, timings, helpers, wasm });
++      starting.worker.postMessage({ type: 'init', providers, assets, timings, helpers, wasm, secondLook });
        for (const [index, model] of MODELS.entries()) {
          const bytes = ownBuffer(await loadModel(model));
          await starting.exchange<void>(
-@@ -171,6 +177,7 @@ export async function createReader(
+@@ -171,6 +179,7 @@ export async function createReader(
              (data, done, fail) => {
                if (data.type === 'progress' && data.id === id)
                  onProgress?.({ step: 'pages', done: data.done, total: data.total, quarters: data.quarters });
@@ -617,7 +623,7 @@ index abb1a5f..5ab812a 100644
            else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
            host.post({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });
 diff --git a/src/worker.ts b/src/worker.ts
-index 9428217..5f4387d 100644
+index 9428217..2f9acb0 100644
 --- a/src/worker.ts
 +++ b/src/worker.ts
 @@ -1,10 +1,14 @@
@@ -637,16 +643,17 @@ index 9428217..5f4387d 100644
  
  interface Scope {
    postMessage(message: FromWorker, transfer?: Transferable[]): void;
-@@ -23,6 +27,8 @@ setCvLoader(async () => {
+@@ -23,6 +27,9 @@ setCvLoader(async () => {
  let providers: Providers = 'auto';
  let assets = '';
  let timings = false;
 +let helpers: Helper[] = [];
 +let wasm: WasmFiles | undefined;
++let secondLook = false;
  
  async function hasGraphicsCard() {
    if (providers === 'wasm') return false;
-@@ -30,6 +36,19 @@ async function hasGraphicsCard() {
+@@ -30,6 +37,19 @@ async function hasGraphicsCard() {
    return Boolean(await gpu?.requestAdapter().catch(() => null));
  }
  
@@ -666,7 +673,7 @@ index 9428217..5f4387d 100644
  /**
   * Starts onnxruntime-web once, and says whether it uses the graphics card. The build with WebGPU takes about 200 MB
   * more memory in WebKit, used or not, so it is only loaded where there is a graphics card to use.
-@@ -43,6 +62,8 @@ const startRuntime = () => {
+@@ -43,6 +63,8 @@ const startRuntime = () => {
      ort.env.logLevel = 'error';
      // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
      ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
@@ -675,7 +682,7 @@ index 9428217..5f4387d 100644
      setOrt(ort);
      return usesGpu;
    })();
-@@ -53,19 +74,60 @@ const startRuntime = () => {
+@@ -53,19 +75,62 @@ const startRuntime = () => {
  const providersFor = async (name: ModelName): Promise<Provider[]> =>
    (await startRuntime()) && (name === 'segmentation' || name === 'encoder') ? ['webgpu', 'wasm'] : ['wasm'];
  
@@ -712,6 +719,7 @@ index 9428217..5f4387d 100644
 +  createSession: createSessions,
 +  useHelpers: ({ staff2score }) => {
 +    staff2score.helpers = helpers;
++    staff2score.looksAgain = secondLook;
 +    if (helpers.length) pauseBetweenRuns();
 +    startRuntime().then((usesGpu) => {
 +      staff2score.encodesHere = usesGpu;
@@ -734,6 +742,7 @@ index 9428217..5f4387d 100644
      if (data.type === 'init') {
 -      ({ providers, assets, timings } = data);
 +      ({ providers, assets, timings, wasm } = data);
++      secondLook = data.secondLook === true;
 +      for (let i = 0; i < data.helpers; i++) helpers.push(new Helper(startModuleWorker(import.meta.url)));
      } else if (data.type === 'model') {
        await reading.loadModel(data.name, data.sha256, data.bytes);
