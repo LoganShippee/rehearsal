@@ -358,33 +358,48 @@ function midi(note) {
 
 const tiedStop = note => [...note.querySelectorAll('tie, notations > tied')].some(t => t.getAttribute('type') === 'stop');
 
-// The notes a slur or tie starts on, whose syllable may be held over the notes after them. Only a hint: a slur can also
-// join notes that each have a syllable (always so when the verses differ), so the later notes stay open to words.
-// A slur that never ends, or that crosses a rest, says nothing.
+// The notes a slur or tie starts on, whose syllable may be held, each with the staff's notes that start while it lasts
+// (either voice's: one can move under the other's held note). Only a hint: a slur can also join notes that each have a
+// syllable (always so when the verses differ), so the later notes stay open to words. A slur that never ends, or that
+// crosses a rest, says nothing.
 export function leadingNotes(doc) {
-  const leads = new Set();
+  const leads = new Map();
   const curves = (note, name) => new Set([...note.querySelectorAll(name)].map(el => el.getAttribute('type')));
   for (const part of [...doc.documentElement.children].filter(el => el.localName === 'part')) {
-    const open = new Map(); // staff and voice -> the note an unfinished slur started on
-    for (const measure of part.children) {
-      let beat = null; // chord notes carry their marks for the whole chord
-      for (const note of measure.children) {
-        if (note.localName !== 'note' || child(note, 'grace') || child(note, 'cue')) continue;
-        const key = `${childText(note, 'staff') || '1'} ${childText(note, 'voice') || '1'}`;
-        if (!child(note, 'pitch')) {
-          open.delete(key);
-          continue;
+    const slurs = new Map(), ties = new Map(); // staff and voice -> the beat an unfinished one started on
+    const beats = [], spans = [];
+    let divisions = 1;
+    for (const [bar, measure] of [...part.children].entries()) {
+      let now = 0, beat = null; // chord notes carry their marks for the whole chord
+      for (const item of measure.children) {
+        if (item.localName === 'attributes') divisions = Number(childText(item, 'divisions')) || divisions;
+        const length = Number(childText(item, 'duration') || 0) / divisions;
+        if (item.localName === 'backup') now -= length;
+        else if (item.localName === 'forward') now += length;
+        if (item.localName !== 'note' || child(item, 'grace') || child(item, 'cue')) continue;
+        const staff = childText(item, 'staff') || '1', key = `${staff} ${childText(item, 'voice') || '1'}`;
+        const isPitched = child(item, 'pitch');
+        if (!child(item, 'chord')) {
+          beat = isPitched ? { note: item, staff, at: 1000 * bar + now } : null;
+          if (beat) beats.push(beat);
+          now += length;
         }
-        if (!child(note, 'chord')) beat = note;
+        if (!isPitched) slurs.delete(key), ties.delete(key);
         if (!beat) continue;
-        const slurs = curves(note, 'notations > slur');
-        if (slurs.has('stop') && open.has(key) && open.get(key) !== beat) {
-          leads.add(open.get(key));
-          open.delete(key);
+        for (const [open, name] of [[slurs, 'notations > slur'], [ties, 'tie, notations > tied']]) {
+          const types = curves(item, name);
+          if (types.has('stop') && open.has(key) && open.get(key) !== beat) {
+            spans.push([open.get(key), beat.at]);
+            open.delete(key);
+          }
+          if (types.has('start')) open.set(key, beat);
         }
-        if (slurs.has('start')) open.set(key, beat);
-        if (curves(note, 'tie, notations > tied').has('start')) leads.add(beat);
       }
+    }
+    for (const [first, until] of spans) {
+      const held = leads.get(first.note) || new Set();
+      for (const { note, staff, at } of beats) if (staff === first.staff && at > first.at && at <= until) held.add(note);
+      leads.set(first.note, held);
     }
   }
   return leads;
@@ -562,11 +577,12 @@ function sungWords(words, staffs) {
 }
 
 // Where the line printed after a held word ("earth____") ends, or null. It starts beside the word, near the foot of its
-// letters, and is thin; a staff line would already be there under the word.
-export function extenderEnd({ data, width, height }, word) {
+// letters, and is thin; a staff line would already be there under the word. A line that starts past nextLeft, where the
+// next word does, is that word's.
+export function extenderEnd({ data, width, height }, word, nextLeft = Infinity) {
   const size = word.height;
   const right = word.x + word.width / 2;
-  const from = Math.max(0, Math.round(right - 0.4 * size)), latest = right + 1.2 * size;
+  const from = Math.max(0, Math.round(right - 0.4 * size)), latest = Math.min(right + 1.2 * size, nextLeft);
   const isDark = (x, y) => data[(y * width + x) * 4 + 1] < 185;
   const thick = Math.max(2, Math.round(0.2 * size));
   let end = null;
@@ -597,7 +613,10 @@ export function extenderEnd({ data, width, height }, word) {
 export function collectRows(words, marks, staffs, width, height) {
   if (!staffs.length) return;
   const scale = width / 2500;
-  for (const word of sungWords(words, staffs)) {
+  const sung = sungWords(words, staffs);
+  const nextLeft = word => Math.min(...sung.filter(other => other.x > word.x && Math.abs(other.y - word.y) < 0.5 * word.height)
+    .map(other => other.x - other.width / 2));
+  for (const word of sung) {
     const { text, x, y } = word;
     if (word.height < 0.004 * height || word.height > 0.025 * height) continue;
     if (MARKINGS.has(text.replace(/[.,:;]$/, '')) || x <= 0.1 * width || x >= 0.966 * width) continue;
@@ -607,7 +626,7 @@ export function collectRows(words, marks, staffs, width, height) {
     const hit = staff => ({
       at: Math.abs(y - staffY(staff, x)), x, text, hyphen: word.hyphen, height: word.height, width: word.width,
       tolerance: Math.min(82 * scale, word.width * 0.32 + 38 * scale), uncertain: word.confidence < 85,
-      charXs: word.charXs, inkGaps: word.inkGaps, extendTo: staff.pixels ? extenderEnd(staff.pixels, word) : null
+      charXs: word.charXs, inkGaps: word.inkGaps, extendTo: staff.pixels ? extenderEnd(staff.pixels, word, nextLeft(word)) : null
     });
     let staff = null;
     for (const other of staffs) {
@@ -904,7 +923,7 @@ function trySplitWord(word, spanNotes, vocab = null, depth = 0) {
     const rX1 = wRight;
     const lW = lX1 - lX0, rW = rX1 - rX0;
     const leftPiece = {
-      ...word, text: leftText, x: (lX0 + lX1) / 2, width: lW, hyphen: false,
+      ...word, text: leftText, x: (lX0 + lX1) / 2, width: lW, hyphen: false, extendTo: null,
       tolerance: Math.min(word.tolerance, Math.max(32 * scale, lW * 0.35 + 34 * scale)),
       charXs: word.charXs.slice(0, k), inkGaps: hasInk ? word.inkGaps.slice(0, k - 1) : undefined
     };
@@ -981,22 +1000,38 @@ function splitGluedRow(words, notes, sure, vocab = null) {
   return changed ? expanded : null;
 }
 
+const CENTRED = 0.2; // how far, in tolerances, a word's middle can be from a note it is centred under
+
 // How well each word of a line fits each note. A syllable held over several notes is printed from the first one
-// rightward, so its middle can stand nearer the second; there its left edge counts too.
+// rightward, so its middle can stand nearer the second; there its left edge counts too. But a word centred under a note
+// is that note's, unless a slur holds it from the one before.
 function rowFit(words, notes, leads) {
-  const holds = words.map((word, i) => {
-    const next = words[i + 1];
-    const right = word.x + (word.width || 0) / 2;
-    return Boolean(word.extendTo) || Boolean(word.hyphen && next && next.x - (next.width || 0) / 2 - right > 2.5 * word.height);
+  const centred = words.map(word => {
+    const near = notes.reduce((best, note) => !best || Math.abs(note.x - word.x) < Math.abs(best.x - word.x) ? note : best, null);
+    return near && Math.abs(near.x - word.x) <= CENTRED * word.tolerance ? near : null;
   });
-  const underLine = note => words.some(word => word.extendTo && note.x > word.x && note.x <= word.extendTo + 0.3 * word.height);
+  const holds = words.map((word, i) => {
+    if (word.extendTo) return true;
+    // A wide gap after a hyphen can also just be one long note, so there has to be a note in it.
+    const next = words[i + 1];
+    if (!word.hyphen || !next) return false;
+    const from = word.x + (word.width || 0) / 2, to = next.x - (next.width || 0) / 2;
+    return to - from > 2.5 * word.height && notes.some(note => note.x > from && note.x < to);
+  });
+  const isHeld = note => notes.some(first => leads?.get(first.note)?.has(note.note));
+  const underLine = note => words.some((word, i) => word.extendTo && (note !== centred[i] || isHeld(note)) &&
+    note.x > word.x && note.x <= word.extendTo + 0.3 * word.height);
   const costs = notes.map(note => underLine(note) ? 0.5 : 0);
+  const startsAt = (w, note) => {
+    const held = leads?.get(note.note);
+    return centred[w] ? held?.has(centred[w].note) : held || holds[w];
+  };
   return {
     cost: n => costs[n],
     distance(w, n) {
       const word = words[w], note = notes[n];
       const middle = Math.abs(word.x - note.x);
-      if (!word.width || word.x <= note.x || !(holds[w] || leads?.has(note.note))) return middle / word.tolerance;
+      if (!word.width || word.x <= note.x || !startsAt(w, note)) return middle / word.tolerance;
       return Math.min(middle, Math.abs(word.x - word.width / 2 + 0.35 * word.height - note.x)) / word.tolerance;
     }
   };

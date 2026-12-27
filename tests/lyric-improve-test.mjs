@@ -322,11 +322,11 @@ function makePhraseMeasure(items, opts = {}) {
 
 // 7. A syllable held over several notes. Positions are those of real printed hymns (Amazing Grace, A Mighty Fortress).
 {
-  const pitched = (step, marks = [], { voice = '1', staff = '1', chord = false } = {}) => {
+  const pitched = (step, marks = [], { voice = '1', staff = '1', chord = false, beats = 1 } = {}) => {
     const note = makeEl('note'), pitch = makeEl('pitch');
     if (chord) note.append(makeEl('chord'));
     pitch.append(makeEl('step', {}, step), makeEl('octave', {}, '4'));
-    note.append(pitch, makeEl('voice', {}, voice), makeEl('staff', {}, staff));
+    note.append(pitch, makeEl('duration', {}, String(beats)), makeEl('voice', {}, voice), makeEl('staff', {}, staff));
     note.querySelectorAll = sel => marks.filter(mark => sel.includes(mark.name))
       .map(({ type }) => makeEl('mark', { type }));
     return note;
@@ -423,6 +423,62 @@ function makePhraseMeasure(items, opts = {}) {
   check('extender holds the word on its first note', placed(can({ extendTo: 430 }), moving) === 'can@300 go@480', placed(can({ extendTo: 430 }), moving));
   check('a verse without the line is unaffected', placed(can(), moving) === placed(can({ extendTo: null }), moving) &&
     placed([word('can', 278, 322), word('you', 338, 382), word('all', 398, 442), word('go', 462, 500)], moving) === 'can@300 you@360 all@420 go@480', placed(can(), moving));
+
+  // The note before the held word is free (the tail of an earlier run), near the word's left edge. The word is centred,
+  // give or take a few pixels, under its own note and must stay there.
+  const staysCentred = (label, held, next, before, tail = []) => {
+    const wrong = [];
+    for (let own = 388; own <= 412; own += 3) {
+      const notes = line([200, before, own, ...tail, 700], [[], [], [], [], []]);
+      const got = matchRow([word('la', 185, 215), held, next], notes.notes, null, notes.leads).find(m => m.text === held.text)?.x;
+      if (got !== own) wrong.push(`${own}->${got}`);
+    }
+    check(label, !wrong.length, wrong.join(' '));
+  };
+  const goOn = word('go', 680, 720), ing = word('ening', 670, 730);
+  for (const before of [330, 345, 360]) {
+    staysCentred(`line after a centred word, free note at ${before}`, word('strength', 330, 470, { extendTo: 620 }), goOn, before);
+    staysCentred(`wide hyphen gap after a centred word, free note at ${before}`, word('strength-', 330, 470, { hyphen: true }), ing, before);
+    staysCentred(`centred word held over a later note, free note at ${before}`, word('strength-', 330, 470, { hyphen: true }), ing, before, [540]);
+  }
+  staysCentred('short centred word, free note at 365', word('glo-', 360, 440, { hyphen: true }), ing, 365);
+  staysCentred('short centred word held over a later note, free note at 365', word('glo-', 360, 440, { hyphen: true }), ing, 365, [540]);
+  // A tie starts on that free note, but the centred note is not part of it.
+  const beforeTie = line([200, 345, 404, 700], [[], [tie('start')], [], []]);
+  const afterTie = [word('la', 185, 215), word('strength', 330, 470), goOn];
+  check('a tie on the note before does not pull a centred word back', placed(afterTie, beforeTie) === 'la@200 strength@404 go@700', placed(afterTie, beforeTie));
+
+  // One voice holds a tied note while the other moves under it (A Beautiful Life): there the word is the tied note's.
+  const long = pitched('C', [tie('start')], { beats: 2 }), over = pitched('C', [tie('stop')]);
+  const back = makeEl('backup');
+  back.append(makeEl('duration', {}, '3'));
+  const under = [0, 1, 2].map(() => pitched('E', [], { voice: '2' })), later = pitched('E', [], { voice: '2' });
+  const twoVoices = leadingNotes(docOf([long, over, back, ...under], [later]));
+  check('a tie covers the other voice only while it lasts', under.map(n => twoVoices.get(long)?.has(n)).join() === 'false,true,true' &&
+    !twoVoices.get(long).has(later), 'wrong notes');
+  const hand = matchRow([word('hand.', 2137, 2235, { extendTo: 2354 })],
+    [long, under[1], under[2]].map((note, i) => ({ note, x: [2148, 2196, 2243][i] })), null, twoVoices).map(m => m.x).join();
+  check('word on a tied note over a moving voice', hand === '2148', hand);
+
+  // Both a tie and a printed line say so here, even with the word centred on the moving note ("speak.").
+  const speak = matchRow([word('speak.', 2142, 2250, { extendTo: 2354 })],
+    [long, under[1], under[2]].map((note, i) => ({ note, x: [2148, 2197, 2243][i] })), null, twoVoices).map(m => m.x).join();
+  check('centred word under a tie and a line', speak === '2148', speak);
+
+  // The line after a glued word belongs to its last piece only.
+  const glued = {
+    ...word('moonhome', 452, 606, { extendTo: 760 }), height: 30, tolerance: 68, charXs: [460, 476, 492, 508, 550, 566, 582, 598]
+  };
+  const pieces = matchRow([glued], line([484, 574, 700], [[], [], []]).notes);
+  check('glued word before a line still splits', pieces.map(m => `${m.text}@${m.x}`).join(' ') === 'moon@484 home@574', pieces.map(m => `${m.text}@${m.x}`).join(' '));
+
+  // "sing O____": the line is O's, not sing's.
+  const singer = { ...sang, notes: [{ x: 110 }, { x: 214 }], hits: [] };
+  singer.pixels = page(ink => ink(232, 520, 114, 115));
+  collectRows([['sing', 100, 200], ['O', 206, 226]].map(([text, left, right]) =>
+    ({ ...word(text, left, right), y: 100, confidence: 95 })), [], [singer], W, 2000);
+  const ends = singer.hits.map(h => `${h.text}:${h.extendTo}`).join(' ');
+  check('a line belongs to the word it follows', ends === 'sing:null O:520', ends);
 
   // Through attachLyrics: verse 1 holds one syllable while verse 2 sings two.
   const notes = [pitched('C', [slur('start')]), pitched('D', [slur('stop')]), pitched('E', [tie('start')]), pitched('F')];
