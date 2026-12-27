@@ -29,12 +29,14 @@
     last = await ask(hash);
     return last;
   }
+  // Signing in is only asked for once billing is on.
+  async function askSignedOut() {
+    const caps = await timed(api().getCapabilities());
+    return caps.billingEnabled ? { allowed: false, reason: 'signin' } : { allowed: true, unlimited: true };
+  }
   async function ask(hash) {
     if (!api() || api().isDemoMode()) return { allowed: true, unlimited: true };
-    if (!api().getToken()) {
-      const caps = await timed(api().getCapabilities());
-      return caps.billingEnabled ? { allowed: false, reason: 'signin' } : { allowed: true, unlimited: true };
-    }
+    if (!api().getToken()) return askSignedOut();
     await sendUnsent();
     const res = await timed(api().scanAccess(hash));
     if (res.ok) {
@@ -42,10 +44,10 @@
       return res.scan.allowed ? res.scan : { ...res.scan, reason: 'used' };
     }
     if (res.status === 404) return { allowed: true, unlimited: true };   // a server from before scans were counted
-    if (res.status === 401) return { allowed: false, reason: 'signin' };
+    if (res.status === 401) return askSignedOut();   // the sign-in ran out
     // No answer. Someone never checked before gets the benefit of the doubt, and the scan is counted later.
     const { unlimited, counted, plan, included, monthLeft, at, unsent = [] } = load();
-    if (at === undefined) return { allowed: true, counted: true };
+    if (at === undefined || (unlimited && !counted && !plan)) return { allowed: true, counted: true };   // nor someone last seen before billing was on
     const paid = unlimited || monthLeft > unsent.length;
     return paid && Date.now() - at < TRUST_MS ? { allowed: true, unlimited, counted, plan, included, left: monthLeft - unsent.length } : { allowed: false, reason: 'offline' };
   }

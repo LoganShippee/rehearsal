@@ -23,6 +23,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
     if (server.down) return route.abort();
     const plan = server.plan === 'active' ? { status: 'active', canWrite: true, planEndsAt: Date.now() + 3e10 }
       : { status: 'trialing', canWrite: true, daysLeft: 9, trialEndsAt: Date.now() + 8e8 };
+    if (server.expired && url.pathname !== '/api/health') return route.fulfill({ status: 401, json: { ok: false, error: 'Session expired' }, headers });
     if (req.method() === 'POST') server.posts.push([url.pathname, body]);
     if (url.pathname === '/api/scan/used') server.used.add(body.file);
     const answers = {
@@ -112,6 +113,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   await stripe.waitForURL(/pretend-stripe/);
   const checkout = server.posts.find(p => p[0] === '/api/billing/checkout')[1];
   assert.equal(checkout.interval, 'annual');
+  assert.equal(checkout.price, '$79/year');
   assert.match(checkout.successUrl, /index\.html\?billing=success$/);
   await stripe.close();
   server.plan = 'active';
@@ -125,7 +127,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   await page.evaluate(() => window.SCAN_PLAN.check());
   server.down = true;
   assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).allowed, true);
-  await page.evaluate(() => localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, at: Date.now() - 8 * 864e5 })));
+  await page.evaluate(() => localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, counted: true, plan: 'yearly', at: Date.now() - 8 * 864e5 })));
   assert.equal((await page.evaluate(() => window.SCAN_PLAN.check('f'.repeat(64)))).reason, 'offline', 'after a week it asks to connect');
 
   // The monthly plan: 10 a month, still scans without internet while some are left, and points to yearly when they're gone.
@@ -178,6 +180,12 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   // Billing off on the server: no limits and no mention of them.
   server.billing = false;
   assert.deepEqual(await page.evaluate(async () => { localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test'); const s = await window.SCAN_PLAN.check(); return [s.unlimited, window.SCAN_PLAN.counter(s)]; }), [true, null]);
+  // ...also when the sign-in has run out, or the server hasn't answered for a week.
+  server.expired = true;
+  assert.equal((await page.evaluate(async () => { await HW_TEACHER_API.getCapabilities(true); return SCAN_PLAN.check(); })).allowed, true, 'signing in is not asked for');
+  server.expired = false; server.down = true;
+  assert.equal((await page.evaluate(() => { localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, counted: false, at: Date.now() - 8 * 864e5 })); return SCAN_PLAN.check(); })).allowed, true);
+  server.down = false;
 
   // Coming back from Stripe in a new tab.
   server.billing = true; server.plan = 'active';

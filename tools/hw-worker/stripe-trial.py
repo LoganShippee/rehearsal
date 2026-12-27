@@ -68,7 +68,8 @@ class Teacher:
             time.sleep(2)
 
     def checkout(self, interval="annual"):
-        return self.call("POST", "/api/billing/checkout", {"interval": interval})
+        return self.call("POST", "/api/billing/checkout", {
+            "interval": interval, "price": {"monthly": "$9/month", "annual": "$79/year"}[interval]})
 
     def customer(self):
         """The Stripe customer our server made, found through the checkout page it opened."""

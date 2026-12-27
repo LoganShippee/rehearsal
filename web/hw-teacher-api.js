@@ -872,6 +872,7 @@
         }
       } catch { }
       const body = { interval: interval === 'annual' ? 'annual' : 'monthly' };
+      body.price = window.HW_BILLING?.PRICE[body.interval];   // the server refuses if this isn't today's price
       if (returnBase) {
         body.successUrl = `${returnBase}?billing=success`;
         body.cancelUrl = `${returnBase}?billing=canceled`;

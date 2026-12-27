@@ -11,13 +11,16 @@
 import { DAY_MS, cleanText, errResponse, getBearerToken, jsonResponse, normalizeEmail, nowMs, originAllowed, readJsonBody } from './util.js';
 import { timingSafeEqual, verifyStripeSignature } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
-import { stripeRequest, syncPlanFromStripe, teacherForStripeObject } from './stripe-sync.js';
+import { closeOpenCheckouts, stripeRequest, syncPlanFromStripe, teacherForStripeObject } from './stripe-sync.js';
 
 export const TRIAL_DAYS = 30;
 export const DEFAULT_STUDENT_SOFT_CAP = 300;
 const APP_URL = 'https://app.rehearsalmusic.com/';
-// Stripe renews a plan at the moment it ends; this keeps a teacher working if its message arrives late.
+// Stripe renews a plan at the moment it ends; this keeps a teacher working if its message arrives late, and until the
+// daily cleanup looks at the paid plan behind a license that just ended.
 const RENEWAL_SLACK_MS = 3 * DAY_MS;
+// The app sends the price it showed. Apps from before v1.4.78 showed $5 and $49 and send none. Same as PRICE in web/hw-billing.js.
+const SHOWN_PRICE = { monthly: '$9/month', annual: '$79/year' };
 
 export function getServerCapabilities(env) {
   const googleSignInEnabled = Boolean(env?.GOOGLE_CLIENT_ID && String(env.GOOGLE_CLIENT_ID).trim());
@@ -79,7 +82,7 @@ export function computePlanState(teacher, now = Date.now()) {
 
   if (raw === 'active' || raw === 'po_active') {
     const endsAt = teacher.plan_ends_at ? Number(teacher.plan_ends_at) : null;
-    const slack = raw === 'active' && teacher.stripe_subscription_id ? RENEWAL_SLACK_MS : 0;
+    const slack = teacher.stripe_subscription_id ? RENEWAL_SLACK_MS : 0;
     if (!endsAt || endsAt + slack > now) {
       return {
         status: raw,
@@ -210,7 +213,15 @@ export async function handleBillingCheckout(request, env, teacher) {
   const priceId = String((interval === 'annual' ? env?.STRIPE_PRICE_ID_ANNUAL : env?.STRIPE_PRICE_ID_MONTHLY) || '').trim();
   if (!priceId) return errResponse('Billing plan price is not configured yet.', 503, 'BILLING_UNCONFIGURED', request, env);
 
-  // Never sell a second plan to someone who has one.
+  if (body.data.price !== SHOWN_PRICE[interval]) {
+    return errResponse('Please update or reload Rehearsal to see the current price, then subscribe.', 409, 'UPDATE_NEEDED', request, env);
+  }
+
+  // Never sell a second plan to someone who has one, or leave an older payment page open beside the new one.
+  if (teacher.stripe_customer_id) {
+    const closed = await closeOpenCheckouts(env, teacher.stripe_customer_id);
+    if (!closed.ok) return errResponse(closed.error, closed.status, 'STRIPE_ERROR', request, env);
+  }
   const synced = await syncPlanFromStripe(env, teacher);
   if (!synced.ok) return errResponse(synced.error, synced.status, 'STRIPE_ERROR', request, env);
   const plan = computePlanState(synced.teacher, nowMs(env));
@@ -236,6 +247,9 @@ export async function handleBillingCheckout(request, env, teacher) {
     'subscription_data[metadata][teacher_id]': teacher.id,
   });
   if (!out.ok) return errResponse(out.error, out.status, 'STRIPE_ERROR', request, env);
+  // Two clicks at once each make a page; only the newest stays open.
+  const closed = await closeOpenCheckouts(env, customer.id, { keepNewest: true });
+  if (!closed.ok) return errResponse(closed.error, closed.status, 'STRIPE_ERROR', request, env);
   return jsonResponse({ ok: true, url: out.data.url, sessionId: out.data.id }, 200, request, env);
 }
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 const root = new URL('../tools/hw-worker/', import.meta.url);
 const worker = (await import(new URL('src/index.js', root))).default;
+const { resumePlansAfterLicense } = await import(new URL('src/stripe-sync.js', root));
 const { hashSessionToken } = await import(new URL('src/crypto.js', root));
 
 const db = new DatabaseSync(':memory:');
@@ -32,7 +33,7 @@ const env = {
 };
 
 // ---------- pretend Stripe
-let subs = [], calls = [], stripeDown = false;
+let subs = [], pages = [], calls = [], stripeDown = false;
 globalThis.fetch = async (url, { method, body, headers }) => {
   const u = new URL(url);
   assert.equal(u.origin, 'https://api.stripe.com');
@@ -41,7 +42,15 @@ globalThis.fetch = async (url, { method, body, headers }) => {
   if (stripeDown) return Response.json({ error: { type: 'api_error' } }, { status: 500 });
   if (method === 'GET' && u.pathname === '/v1/subscriptions') return Response.json({ data: subs.filter(s => s.customer === u.searchParams.get('customer')) });
   if (u.pathname === '/v1/customers') return Response.json({ id: 'cus_' + new URLSearchParams(body).get('metadata[teacher_id]') });
-  if (method === 'DELETE') return Response.json({});
+  if (method === 'DELETE') { subs.find(s => u.pathname.endsWith(`/${s.id}`)).status = 'canceled'; return Response.json({}); }
+  if (method === 'GET' && u.pathname === '/v1/checkout/sessions') return Response.json({ data: pages.filter(p => p.status === 'open' && p.customer === u.searchParams.get('customer')) });
+  if (u.pathname.endsWith('/expire')) {
+    const page = pages.find(p => u.pathname.includes(`/${p.id}/`));
+    if (page.status !== 'open') return Response.json({ error: { type: 'invalid_request_error' } }, { status: 400 });
+    page.status = 'expired';
+    return Response.json(page);
+  }
+  if (u.pathname === '/v1/checkout/sessions') pages.push({ id: `sess_${pages.length + 1}`, customer: new URLSearchParams(body).get('customer'), status: 'open', created: pages.length });
   return Response.json({ id: 'sess_1', url: 'https://checkout.stripe.com/pay' });
 };
 const makeSub = (id, teacher, status, end = now + 30 * DAY, extra = {}) =>
@@ -72,7 +81,7 @@ const file = n => String(n).padStart(64, '0');
 const used = (t, n, e) => api('POST', '/api/scan/used', t, { file: file(n) }, e);
 const access = (t, n, e) => api('GET', '/api/scan/access' + (n ? `?file=${file(n)}` : ''), t, undefined, e);
 let tests = 0;
-const test = async (name, fn) => { subs = []; calls = []; stripeDown = false; try { await fn(); tests++; } catch (err) { console.error(`FAIL: ${name}`); throw err; } };
+const test = async (name, fn) => { subs = []; pages = []; calls = []; stripeDown = false; try { await fn(); tests++; } catch (err) { console.error(`FAIL: ${name}`); throw err; } };
 
 // ---------- scans
 await test('2 scans are included each month; the same file never counts twice', async () => {
@@ -142,16 +151,18 @@ await test('scan routes need a signed-in teacher', async () => {
 // ---------- buying
 await test('checkout: one customer, right price, only our return addresses', async () => {
   await addTeacher('buyer');
-  const r = await api('POST', '/api/billing/checkout', 'buyer', { interval: 'annual', successUrl: 'https://evil.test/x', cancelUrl: 'https://app.rehearsalmusic.com/?billing=canceled' });
+  const r = await api('POST', '/api/billing/checkout', 'buyer', { interval: 'annual', price: '$79/year', successUrl: 'https://evil.test/x', cancelUrl: 'https://app.rehearsalmusic.com/?billing=canceled' });
   assert.equal(r.url, 'https://checkout.stripe.com/pay');
-  const f = calls.at(-1).form;
+  const bought = () => calls.filter(c => c.method === 'POST' && c.path === '/v1/checkout/sessions').at(-1).form;
+  const f = bought();
   assert.equal(f.customer, 'cus_buyer');
   assert.equal(f['line_items[0][price]'], 'price_y');
   assert.equal(f.success_url, 'https://app.rehearsalmusic.com/?billing=success');
   assert.equal(f.cancel_url, 'https://app.rehearsalmusic.com/?billing=canceled');
-  await api('POST', '/api/billing/checkout', 'buyer', {});
+  await api('POST', '/api/billing/checkout', 'buyer', { price: '$9/month' });
   assert.equal(calls.filter(c => c.path === '/v1/customers').length, 1, 'a second visit reuses the customer');
-  assert.equal(calls.at(-1).form['line_items[0][price]'], 'price_m');
+  assert.equal(bought()['line_items[0][price]'], 'price_m');
+  assert.deepEqual(pages.map(p => p.status), ['expired', 'open'], 'the first payment page can no longer be paid');
   assert.equal(status('buyer'), 'trialing', 'opening checkout changes nothing yet');
 });
 await test('paying switches the plan on, and a second plan can’t be bought', async () => {
@@ -160,13 +171,13 @@ await test('paying switches the plan on, and a second plan can’t be bought', a
   assert.equal(status('buyer'), 'active');
   assert.equal(row('buyer').plan_ends_at, sec(now + 30 * DAY) * 1000, 'end date is read from the newer message format');
   assert.equal((await access('buyer')).scan.unlimited, true);
-  assert.equal((await api('POST', '/api/billing/checkout', 'buyer', {})).code, 'ALREADY_SUBSCRIBED');
-  assert.equal((await api('POST', '/api/billing/checkout', 'po', {})).code, 'ALREADY_COVERED');
+  assert.equal((await api('POST', '/api/billing/checkout', 'buyer', { price: '$9/month' })).code, 'ALREADY_SUBSCRIBED');
+  assert.equal((await api('POST', '/api/billing/checkout', 'po', { price: '$9/month' })).code, 'ALREADY_COVERED');
 });
 await test('a paid plan Stripe hasn’t told us about yet is found before selling another, and on return', async () => {
   await addTeacher('quick', { stripe_customer_id: 'cus_quick' });
   subs = [makeSub('sub_q', 'quick', 'active')];
-  assert.equal((await api('POST', '/api/billing/checkout', 'quick', {})).code, 'ALREADY_SUBSCRIBED');
+  assert.equal((await api('POST', '/api/billing/checkout', 'quick', { price: '$9/month' })).code, 'ALREADY_SUBSCRIBED');
   db.prepare("UPDATE teachers SET plan_status = 'trialing', stripe_subscription_id = NULL WHERE id = 'quick'").run();
   assert.equal((await api('POST', '/api/billing/refresh', 'quick')).plan.status, 'active');
 });
@@ -214,6 +225,25 @@ await test('a renewal message that arrives late doesn’t lock a payer out; a li
   db.prepare("UPDATE teachers SET plan_ends_at = ? WHERE id = 'renew'").run(now - 4 * DAY);
   assert.equal((await access('renew')).scan.unlimited, false);
 });
+await test('an app that showed an old price can’t open a payment page', async () => {
+  await addTeacher('oldapp');
+  assert.equal((await api('POST', '/api/billing/checkout', 'oldapp', { interval: 'annual' })).code, 'UPDATE_NEEDED');
+  assert.equal((await api('POST', '/api/billing/checkout', 'oldapp', { interval: 'annual', price: '$9/month' })).code, 'UPDATE_NEEDED');
+  assert.equal(calls.length, 0);
+});
+await test('two clicks at once leave one payment page', async () => {
+  await addTeacher('clicky', { stripe_customer_id: 'cus_clicky' });
+  await Promise.all([api('POST', '/api/billing/checkout', 'clicky', { price: '$9/month' }), api('POST', '/api/billing/checkout', 'clicky', { interval: 'annual', price: '$79/year' })]);
+  assert.equal(pages.filter(p => p.status === 'open').length, 1);
+});
+await test('a paid plan takes over when a license ends, without a gap', async () => {
+  const lapsed = { plan_status: 'po_active', plan_ends_at: now - 1000, stripe_customer_id: 'cus_sch', stripe_subscription_id: 'sub_s', beta_code: 'B' };
+  await addTeacher('sch', lapsed);
+  assert.equal((await access('sch')).scan.unlimited, true, 'still working before the daily cleanup');
+  subs = [makeSub('sub_s', 'sch', 'active', now + 200 * DAY)];
+  await resumePlansAfterLicense(env, now);
+  assert.deepEqual([status('sch'), row('sch').plan_ends_at], ['active', sec(now + 200 * DAY) * 1000]);
+});
 await test('a school license outlives a personal plan ending', async () => {
   await addTeacher('both', { plan_status: 'po_active', plan_ends_at: now + 200 * DAY, stripe_customer_id: 'cus_both' });
   subs = [makeSub('sub_b', 'both', 'active')];
@@ -228,7 +258,7 @@ await test('if Stripe can’t be reached nothing changes and it is told to try a
   const quiet = console.error; console.error = () => { };   // the server logs these on purpose
   assert.equal(await hook('customer.subscription.deleted', { customer: 'cus_late' }), 503);
   assert.equal(status('late'), 'active');
-  assert.equal((await api('POST', '/api/billing/checkout', 'trial', {})).status, 502);
+  assert.equal((await api('POST', '/api/billing/checkout', 'trial', { price: '$9/month' })).status, 502);
   console.error = quiet;
 });
 await test('forged messages are refused', async () => {
@@ -245,6 +275,11 @@ await test('deleting an account stops its plan, license or not, and removes the 
   stripeDown = false;
   assert.equal((await api('DELETE', '/api/teacher/account', 'hasty', { confirm: 'DELETE' })).deleted, true);
   assert.ok(calls.some(c => c.method === 'DELETE' && c.path === '/v1/subscriptions/sub_h'), 'paid a moment ago, message not here yet');
+  await addTeacher('twice', { stripe_customer_id: 'cus_twice', stripe_subscription_id: 'sub_t1', plan_status: 'active' });
+  subs = [makeSub('sub_t1', 'twice', 'active'), makeSub('sub_t2', 'twice', 'active'), makeSub('sub_else', 'twice', 'active', undefined, { metadata: {} })];
+  pages = [{ id: 'sess_o', customer: 'cus_twice', status: 'open', created: 1 }];
+  assert.equal((await api('DELETE', '/api/teacher/account', 'twice', { confirm: 'DELETE' })).deleted, true);
+  assert.deepEqual([...subs.map(x => x.status), pages[0].status], ['canceled', 'canceled', 'active', 'expired'], 'every plan stops, and nothing is left to pay');
   await api('DELETE', '/api/teacher/account', 'trial', { confirm: 'DELETE' });
   assert.equal(db.prepare("SELECT COUNT(*) n FROM scan_usage WHERE teacher_id = 'trial'").get().n, 0);
 });

@@ -12,7 +12,7 @@
 
 import { DAY_MS, errResponse, jsonResponse, nowMs, readJsonBody } from './util.js';
 import { computePlanState } from './billing.js';
-import { syncPlanFromStripe } from './stripe-sync.js';
+import { cancelAllPlans } from './stripe-sync.js';
 
 export const ACCOUNT_RETENTION_DAYS = 365;
 export const DELETE_CONFIRM_WORD = 'DELETE';
@@ -81,12 +81,8 @@ export async function deleteR2KeysBatched(env, keys) {
 // A paid Stripe subscription must stop before the account goes, or billing would keep running.
 async function cancelStripeSubscription(env, teacher) {
   const key = String(env?.STRIPE_SECRET_KEY || '').trim();
-  if (key && teacher.stripe_customer_id) {
-    // They may have paid a moment ago, before Stripe's message reached us.
-    const synced = await syncPlanFromStripe(env, teacher);
-    if (!synced.ok) return { ok: false };
-    teacher = synced.teacher;
-  }
+  // Asked of Stripe, not our own notes: they may have paid a moment ago, or more than once.
+  if (key && teacher.stripe_customer_id) return cancelAllPlans(env, teacher);
   const subId = String(teacher?.stripe_subscription_id || '').trim();
   if (!subId || teacher.plan_status === 'canceled') return { ok: true };
   if (!key) return { ok: false };

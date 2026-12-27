@@ -50,12 +50,52 @@ export function billingPeriod(sub) {
   return { interval: items[0]?.price?.recurring?.interval || null, start: start ? start * 1000 : null };
 }
 
+// The subscriptions to our plan (the same customer may have bought something else).
+const oursAmong = (subs, teacher) => subs.filter(s => s.metadata?.teacher_id === teacher.id || s.id === teacher.stripe_subscription_id);
+
 // The teacher's best subscription: a working one before one with a payment problem, then the one that runs longest.
 export function currentSubscription(subs, teacher) {
   const rank = s => (['active', 'trialing'].includes(s.status) ? 2 : LIVE.includes(s.status) ? 1 : 0);
-  return subs
-    .filter(s => LIVE.includes(s.status) && (s.metadata?.teacher_id === teacher.id || s.id === teacher.stripe_subscription_id))
+  return oursAmong(subs, teacher)
+    .filter(s => LIVE.includes(s.status))
     .sort((a, b) => rank(b) - rank(a) || (periodEndMs(b) || 0) - (periodEndMs(a) || 0))[0] || null;
+}
+
+// Closes payment pages the customer left open, except the newest when `keepNewest`, so they can't pay on two of them.
+// Stripe refuses to close a page that is being paid right now; that comes back as not ok.
+export async function closeOpenCheckouts(env, customerId, { keepNewest = false } = {}) {
+  const list = await stripeRequest(env, 'GET', '/checkout/sessions', { customer: customerId, status: 'open', limit: 100 });
+  if (!list.ok) return list;
+  const open = (list.data?.data || []).sort((a, b) => (b.created || 0) - (a.created || 0) || (a.id < b.id ? 1 : -1));
+  for (const page of open.slice(keepNewest ? 1 : 0)) {
+    const closed = await stripeRequest(env, 'POST', `/checkout/sessions/${encodeURIComponent(page.id)}/expire`);
+    if (!closed.ok) return closed;
+  }
+  return { ok: true };
+}
+
+// Ends every subscription to our plan now, also ones waiting for a first payment. For deleting an account.
+export async function cancelAllPlans(env, teacher) {
+  const closed = await closeOpenCheckouts(env, teacher.stripe_customer_id);
+  if (!closed.ok) return closed;
+  const list = await stripeRequest(env, 'GET', '/subscriptions', { customer: teacher.stripe_customer_id, status: 'all', limit: 100 });
+  if (!list.ok) return list;
+  for (const sub of oursAmong(list.data?.data || [], teacher)) {
+    if (['canceled', 'incomplete_expired'].includes(sub.status)) continue;
+    const ended = await stripeRequest(env, 'DELETE', `/subscriptions/${encodeURIComponent(sub.id)}`);
+    if (!ended.ok) return ended;
+  }
+  return { ok: true };
+}
+
+// A school license or beta code that ran out may have been covering for a paid plan: read that plan again.
+export async function resumePlansAfterLicense(env, now = nowMs(env)) {
+  if (!String(env?.STRIPE_SECRET_KEY || '').trim()) return;
+  const res = await env.DB.prepare(
+    `SELECT * FROM teachers WHERE plan_status = 'po_active' AND stripe_subscription_id IS NOT NULL
+       AND plan_ends_at <= ? AND plan_ends_at > ? LIMIT 50`
+  ).bind(now, now - 30 * DAY_MS).all();
+  for (const teacher of res?.results || []) await syncPlanFromStripe(env, teacher);
 }
 
 // Reads the customer's subscriptions from Stripe and saves the result. Returns {ok, teacher}.

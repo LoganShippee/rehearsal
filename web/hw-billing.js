@@ -2,7 +2,7 @@
 /* Paying for Rehearsal: the price, the buttons on the Plan & Usage card, and coming back from Stripe's own pages.
    Card details are only ever typed on Stripe's site. */
 (function () {
-  const PRICE = { monthly: '$9/month', annual: '$79/year' };   // also in site/ and tools/hw-worker/DEPLOY.md
+  const PRICE = { monthly: '$9/month', annual: '$79/year' };   // also in tools/hw-worker/src/billing.js, its DEPLOY.md and site/
   const PLAN_LINE = `Online Homework and Scan & Fix: ${PRICE.monthly} with 10 scans a month, or ${PRICE.annual} with unlimited scans.`;
   // By the plan name the server sends with the scan count (tools/hw-worker/src/scan-usage.js).
   const PLAN_NAMES = { none: 'No paid plan', monthly: 'Monthly plan', yearly: 'Yearly plan', school: 'School license', beta: 'Beta access' };
