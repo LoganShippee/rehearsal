@@ -46,6 +46,7 @@ echo "== scan-test"; "$J" tests/scan-test.js || exit 1
 echo "== scan-lyrics-test"; "$J" tests/scan-lyrics-test.js || exit 1
 echo "== lyric-chords-test"; "$J" -m tests/lyric-chords-test.mjs || exit 1
 echo "== lyric-improve-test"; "$J" -m tests/lyric-improve-test.mjs || exit 1
+echo "== scan-second-look-test"; "$J" -m tests/scan-second-look-test.mjs || exit 1
 echo "== voice-pairs-test"; node tests/voice-pairs-test.mjs || exit 1
 echo "== scan-measure-boxes-test"; "$J" -m tests/scan-measure-boxes-test.mjs || exit 1
 echo "== scan-lines-test"; "$J" tests/scan-lines-test.js || exit 1
