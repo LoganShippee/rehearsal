@@ -128,7 +128,7 @@ function helperCount() {
 }
 
 /** Reads music, on the graphics chip where there is one. */
-function musicReader({ assets, signal, secondLook, onModels, onReady, onLive }) {
+function musicReader({ assets, signal, onModels, onReady, onLive }) {
   let cache;
   // The first scan downloads about 175 MB, minutes on a slow connection, so its progress is counted in bytes.
   const all = MODELS.reduce((sum, model) => sum + model.bytes, 0);
@@ -184,7 +184,7 @@ function musicReader({ assets, signal, secondLook, onModels, onReady, onLive }) 
           have = 0;
           shownMb = -1;
           reader = await createReader({
-            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', helpers, loadModel, onLive, secondLook,
+            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', helpers, loadModel, onLive,
             wasm: { plain: here(plainWasm), webgpu: here(webgpuWasm) }
           }, () => startModuleWorker(here(workerUrl)));
           onReady();
@@ -245,10 +245,9 @@ function wordReader({ assets, signal }) {
 /**
  * pages are the page numbers to read. onEvent gets {progress} and {page} events; page numbers in them count the pages
  * being read, from 1. Resolves to the pages with music on them, and
- * the pictures of all of them. secondLook reads staves whose bars don't add up again; it is only for trying that out,
- * and nothing in the app turns it on.
+ * the pictures of all of them.
  */
-export async function readScan(file, { assets, signal, pdf, pages, onEvent, secondLook = false }) {
+export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
   const total = pages.length;
   let current = 1;
   const wordJobs = [];
@@ -286,7 +285,7 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent, seco
       total > 1 ? `Reading page ${of} (staff ${n} of ${live.staffTotal})…` : `Reading staff ${n} of ${live.staffTotal}…`, live);
   };
   const music = musicReader({
-    assets, signal, onLive, secondLook,
+    assets, signal, onLive,
     onReady: () => progress(percent(0.02), 'Finding staves…'),
     onModels({ have, all, fromNetwork }) {
       const mb = bytes => Math.round(bytes / 1e6);

@@ -45,10 +45,10 @@ index 5ac1531..8464328 100644
          Object.entries(results).map(([name, t]) => [
            name,
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..01cc716 100644
+index ec095b6..1e6354e 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
-@@ -5,20 +5,27 @@ import { autocropWithOffset } from './autocrop.ts';
+@@ -5,20 +5,26 @@ import { autocropWithOffset } from './autocrop.ts';
  import { applyClahe } from './colorAdjust.ts';
  import type { Image } from './image.ts';
  import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf } from './layout.ts';
@@ -72,11 +72,10 @@ index ec095b6..01cc716 100644
  import { repairSystems } from './systemRepair.ts';
 +import { splitJoinedSystems } from './systemSplit.ts';
 +import { joinSharedStems, splitVoicePairs } from './voicePairs.ts';
-+import type { EncodedSymbol } from './transformer/vocabulary.ts';
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
-@@ -45,7 +52,10 @@ async function predictionsOf(input: Image, models: Models, time: Timer): Promise
+@@ -45,7 +51,10 @@ async function predictionsOf(input: Image, models: Models, time: Timer): Promise
    const image = resizeImage(cropped);
    const preprocessed = applyClahe(image);
    time('prepare');
@@ -88,7 +87,7 @@ index ec095b6..01cc716 100644
    time('segmentation');
    // homr resizes the page and its CLAHE image to the masks, which have the CLAHE image's size already.
    let predictions = new InputPredictions(
-@@ -73,6 +83,8 @@ export interface PageInfo {
+@@ -73,6 +82,8 @@ export interface PageInfo {
    stages: Partial<Record<Stage, number>>;
    /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
    lines: LineLayout[];
@@ -97,7 +96,7 @@ index ec095b6..01cc716 100644
    /** How long the music of this page and the pages before is, in quarter notes. */
    quarters: number;
  }
-@@ -82,16 +94,30 @@ export async function readPage(
+@@ -82,16 +93,29 @@ export async function readPage(
    image: Image,
    models: Models,
    inheritedTimes: (TimeSignature | null)[] | null = null,
@@ -116,12 +115,11 @@ index ec095b6..01cc716 100644
 +  extendShortStaffs(multiStaffs, predictions.preprocessed);
    time('staffs');
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
-+  const readStaffs = (isSettled?: (read: EncodedSymbol[][]) => boolean) => {
++  const readStaffs = () => {
 +    report({ kind: 'staffs', staffBoxes: staffBoxesOf(multiStaffs, image, toInputImage) });
-+    const watcher = watchStaffs(report, image, toInputImage);
-+    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watcher, isSettled);
++    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image, toInputImage));
 +  };
-+  let voices = await readStaffs((read) => splitVoicePairs(multiStaffs, read) === null);
++  let voices = await readStaffs();
 +  const apart = splitVoicePairs(multiStaffs, voices);
 +  if (apart) {
 +    multiStaffs = apart;
@@ -131,7 +129,7 @@ index ec095b6..01cc716 100644
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -111,7 +137,8 @@ export async function readPage(
+@@ -111,7 +135,8 @@ export async function readPage(
      };
    });
    const lines = linesOf(bounds, lineStarts(xml), 0);
@@ -141,7 +139,7 @@ index ec095b6..01cc716 100644
  }
  
  /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-@@ -126,17 +153,30 @@ export async function processImage(
+@@ -126,17 +151,30 @@ export async function processImage(
  export interface RunOptions {
    /** Called after each page, with its index, the seconds it took and what was found on it. */
    onPage?: (page: number, seconds: number, info: PageInfo) => void;
@@ -174,7 +172,7 @@ index ec095b6..01cc716 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -146,7 +186,7 @@ export async function runHomr(
+@@ -146,7 +184,7 @@ export async function runHomr(
      const started = performance.now();
      let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
      try {
@@ -183,7 +181,7 @@ index ec095b6..01cc716 100644
        pages.push(page.xml);
        quarters += countQuarters(page.xml, times);
        info = {
-@@ -155,7 +195,8 @@ export async function runHomr(
+@@ -155,7 +193,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);
@@ -266,10 +264,10 @@ index 5fdb38a..2cc78fa 100644
    const merged = mergePatches(patches, h, w, size, step);
    return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..6513a43 100644
+index a97c69a..b5a1d71 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
-@@ -3,12 +3,15 @@
+@@ -3,8 +3,10 @@
  import type { Point } from './boundingBoxes.ts';
  import * as constants from './constants.ts';
  import { cv, mat, matVector, withMats } from './cv.ts';
@@ -280,51 +278,7 @@ index a97c69a..6513a43 100644
  import type { MultiStaff, Staff } from './model.ts';
  import { type NumberReader, readNumbers } from './numberRecognition.ts';
  import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
- import { mean, pyInt, pyRound } from './python.ts';
-+import { secondLook, thickenInk, type Treatment } from './secondLook.ts';
- import { dewarpStaffImage } from './staffDewarping.ts';
- import { parseStaffTromr } from './staffParsingTromr.ts';
- import { StaffRegions } from './staffRegions.ts';
-@@ -32,13 +35,13 @@ export function getTrOmrCanvasSize(height: number, width: number, marginTop = 0,
- const canvasYOffset = (resizedHeight: number, marginTop = 0, marginBottom = 0) =>
-   Math.floor((TR_OMR_MAX_HEIGHT - marginTop - marginBottom - resizedHeight) / 2) + marginTop;
- 
--/** cv2.resize with the default linear interpolation. */
--function resize(image: Image, width: number, height: number): Image {
-+/** cv2.resize with the default linear interpolation, or averaging. */
-+function resize(image: Image, width: number, height: number, averages = false): Image {
-   return withMats((keep) => {
-     const src = keep(mat(image.height, image.width, cv().CV_8UC1));
-     src.data.set(image.data);
-     const out = keep(mat());
--    cv().resize(src, out, new (cv().Size)(width, height), 0, 0, cv().INTER_LINEAR);
-+    cv().resize(src, out, new (cv().Size)(width, height), 0, 0, averages ? cv().INTER_AREA : cv().INTER_LINEAR);
-     return { width, height, channels: 1, data: (out.data as Uint8Array).slice() };
-   });
- }
-@@ -110,11 +113,12 @@ export function prepareStaffImage(
-   staff: Staff,
-   page: Image,
-   regions: StaffRegions,
-+  treatment?: Treatment,
- ): { image: Image; staff: Staff; toPage: PointMapping } {
-   const region = calculateRegion(staff, regions);
-   const dimensions = getTrOmrCanvasSize(region[3] - region[1], region[2] - region[0]);
-   const scaling = dimensions[1] / (region[3] - region[1]);
--  let image = resize(page, pyInt(page.width * scaling), pyInt(page.height * scaling));
-+  let image = resize(page, pyInt(page.width * scaling), pyInt(page.height * scaling), treatment !== undefined);
-   const undoScaling = undoResize([page.height, page.width], [image.height, image.width]);
-   const scaled = region.map((v) => pyRound(v * scaling));
-   const step1 = [scaled[0] - 10, scaled[1] - 50, scaled[2] + 10, scaled[3] + 50];
-@@ -132,6 +136,7 @@ export function prepareStaffImage(
-   image = removeBlackContoursAtEdgesOfImage(image, moved.averageUnitSize);
-   const before = [image.height, image.width];
-   image = centerImageOnCanvas(image, dimensions);
-+  if (treatment === 'thick') image = thickenInk(image);
-   const content = [dimensions[1], dimensions[0]];
-   const yOffset = canvasYOffset(content[0]);
-   const toPage = chain(
-@@ -151,7 +156,11 @@ export function prepareStaffImage(
+@@ -151,7 +153,11 @@ export function prepareStaffImage(
    return { image, staff: moved, toPage };
  }
  
@@ -337,7 +291,7 @@ index a97c69a..6513a43 100644
  function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
    const matches: number[][] = [];
    const choose = (start: number, picked: number[]) => {
-@@ -162,7 +171,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+@@ -162,7 +168,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
      for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
    };
    choose(0, []);
@@ -346,53 +300,37 @@ index a97c69a..6513a43 100644
  }
  
  /** For every system, the parts its staffs belong to: the staffs of the largest system. */
-@@ -227,9 +236,11 @@ export async function parseStaffImage(
+@@ -227,9 +233,10 @@ export async function parseStaffImage(
    regions: StaffRegions,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
 +  helper?: Helper,
-+  treatment?: Treatment,
  ): Promise<EncodedSymbol[]> {
--  const prepared = prepareStaffImage(staff, page, regions);
+   const prepared = prepareStaffImage(staff, page, regions);
 -  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image);
-+  const prepared = prepareStaffImage(staff, page, regions, treatment);
 +  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image, helper);
    result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
    for (const symbol of result) {
      const center = symbolCenter(symbol);
-@@ -312,21 +323,60 @@ export function assembleVoices(
-   return result;
- }
- 
--/** Straightens each staff and reads it; returns the symbols of each voice. */
-+/**
-+ * Straightens each staff and reads it; returns the symbols of each voice. isSettled says whether the staves are grouped
-+ * right, from those symbols: a page that is about to be read in another grouping isn't given a second look first.
-+ */
- export async function parseStaffs(
-   input: MultiStaff[],
+@@ -318,15 +325,27 @@ export async function parseStaffs(
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
 +  watcher?: StaffWatcher,
-+  isSettled: (voices: EncodedSymbol[][]) => boolean = () => true,
  ): Promise<EncodedSymbol[][]> {
    const { staffs, parts, order } = readingOrder(input);
    const voices = Math.max(...staffs.map((s) => s.staffs.length));
    const layout = layoutOf(staffs.find((row) => row.staffs.length === voices)!);
    const regions = new StaffRegions(staffs);
--  const results = new Map<string, EncodedSymbol[]>();
+   const results = new Map<string, EncodedSymbol[]>();
 -  for (const { staffIndex, voice, staff } of order) {
 -    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
 -    if (result.length) results.set(`${staffIndex},${voice}`, result);
 -  }
--  return assembleVoices(results, parts, layout, voices);
 +  // Staves can finish in any order. The page is still shown filling in from its first staff.
 +  const finished: EncodedSymbol[][] = [];
 +  let shown = 0;
 +  if (order.length) watcher?.start(0, order.length);
-+  const started = performance.now();
-+  const helpers = models.staff2score.helpers ?? [];
 +  const read = async (index: number, helper?: Helper) => {
 +    const result = await parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper);
 +    finished[index] = result;
@@ -401,32 +339,10 @@ index a97c69a..6513a43 100644
 +      if (++shown < order.length) watcher?.start(shown, order.length);
 +    }
 +  };
-+  await shareOut(order.length, helpers, (index) => read(index), read);
-+  const firstRead = performance.now() - started;
-+  const assemble = (read: EncodedSymbol[][]) => {
-+    const results = new Map<string, EncodedSymbol[]>();
-+    for (const [index, { staffIndex, voice }] of order.entries())
-+      if (read[index].length) results.set(`${staffIndex},${voice}`, read[index]);
-+    return assembleVoices(results, parts, layout, voices);
-+  };
-+  const first = assemble(finished);
-+  if (!models.staff2score.looksAgain || !isSettled(first)) return first;
-+  const working = helpers.filter((helper) => !helper.failed);
-+  // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
-+  const isSlow = !working.length && !models.staff2score.encodesHere;
-+  const best = await secondLook(
-+    { order, read: finished, tidy: cleanUpVoice },
-+    working,
-+    (index, treatment, helper) =>
-+      parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
-+    {
-+      staves: isSlow ? 1 : 3,
-+      time: firstRead / (isSlow ? 3 : 2),
-+      // Staves read at the same time slow each other down, but the few read again less so.
-+      perRead: ((working.length ? 1.5 : 1) * firstRead) / order.length,
-+    },
-+  );
-+  return assemble(best);
++  await shareOut(order.length, models.staff2score.helpers ?? [], (index) => read(index), read);
++  for (const [index, { staffIndex, voice }] of order.entries())
++    if (finished[index].length) results.set(`${staffIndex},${voice}`, finished[index]);
+   return assembleVoices(results, parts, layout, voices);
  }
 diff --git a/src/homr/staffParsingTromr.ts b/src/homr/staffParsingTromr.ts
 index 9b83f92..cadf2c2 100644
@@ -453,7 +369,7 @@ index 9b83f92..cadf2c2 100644
 +  return predictBest(await model.predict(image, helper), staff);
  }
 diff --git a/src/homr/transformer/staff2score.ts b/src/homr/transformer/staff2score.ts
-index ce02786..72750f6 100644
+index ce02786..8c6b140 100644
 --- a/src/homr/transformer/staff2score.ts
 +++ b/src/homr/transformer/staff2score.ts
 @@ -1,7 +1,8 @@
@@ -466,7 +382,7 @@ index ce02786..72750f6 100644
  import { BOS_TOKEN, NONOTE_TOKEN } from './configs.ts';
  import { ScoreDecoder } from './decoderInference.ts';
  import { Encoder } from './encoderInference.ts';
-@@ -24,8 +25,18 @@ export class Staff2Score {
+@@ -24,8 +25,16 @@ export class Staff2Score {
      this.decoder = new ScoreDecoder(decoder);
    }
  
@@ -476,8 +392,6 @@ index ce02786..72750f6 100644
 +  /** Workers that can read other staves meanwhile; encodesHere: the encoder is on the graphics card, only here. */
 +  helpers: readonly Helper[] = [];
 +  encodesHere = false;
-+  /** Whether staves whose bars don't add up are read again (secondLook.ts). */
-+  looksAgain = false;
 +
 +  encode = (image: Image) => this.encoder.generate(transform(image), [1, 1, image.height, image.width]);
 +  decode = (context: Tensor) => this.decoder.generate(BOS_TOKEN, NONOTE_TOKEN, context);
@@ -498,7 +412,7 @@ index 51d9242..43fea5c 100644
  export const startWorker = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 +export { startModuleWorker } from './homr/startWorker.ts';
 diff --git a/src/protocol.ts b/src/protocol.ts
-index 70d97ea..43b7cce 100644
+index 70d97ea..5ee6a74 100644
 --- a/src/protocol.ts
 +++ b/src/protocol.ts
 @@ -1,5 +1,7 @@
@@ -532,7 +446,7 @@ index 70d97ea..43b7cce 100644
    | SmokeMessage
    | PagesMessage
 -  | { type: 'init'; providers: Providers; assets: string; timings: boolean }
-+  | { type: 'init'; providers: Providers; assets: string; timings: boolean; helpers: number; wasm?: WasmFiles; secondLook?: boolean }
++  | { type: 'init'; providers: Providers; assets: string; timings: boolean; helpers: number; wasm?: WasmFiles }
 +  | { type: 'help'; id: number; task: HelperTask }
    | { type: 'model'; name: ModelName; sha256: string; bytes: ArrayBuffer }
    | { type: 'read'; id: number; files: Blob[] };
@@ -545,7 +459,7 @@ index 70d97ea..43b7cce 100644
    | { type: 'result'; id: number; result: ReadResult }
    | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };
 diff --git a/src/reader.ts b/src/reader.ts
-index b71d8cc..e780d0e 100644
+index b71d8cc..3656636 100644
 --- a/src/reader.ts
 +++ b/src/reader.ts
 @@ -3,8 +3,9 @@
@@ -559,7 +473,7 @@ index b71d8cc..e780d0e 100644
  
  export interface Progress {
    step: 'models' | 'pages';
-@@ -18,12 +19,19 @@ export interface ReaderOptions {
+@@ -18,12 +19,17 @@ export interface ReaderOptions {
    /** The model's bytes, from wherever the page keeps them: the library never downloads anything. */
    loadModel(model: Model): Promise<ArrayBuffer | Uint8Array>;
    onProgress?(progress: Progress): void;
@@ -574,30 +488,28 @@ index b71d8cc..e780d0e 100644
 +  /** How many more workers read staves at the same time. Each needs memory for its own copy of the models. */
 +  helpers?: number;
 +  wasm?: WasmFiles;
-+  /** Reads staves whose bars don't add up again. Still being tried out, so only on when asked for. */
-+  secondLook?: boolean;
  }
  
  export interface Reader {
-@@ -109,7 +117,7 @@ export async function createReader(
+@@ -109,7 +115,7 @@ export async function createReader(
    options: ReaderOptions,
    startWorker: () => WorkerLike = defaultWorker,
  ): Promise<Reader> {
 -  const { loadModel, onProgress, providers = 'auto', timings = false } = options;
-+  const { loadModel, onProgress, onLive, providers = 'auto', timings = false, helpers = 0, wasm, secondLook = false } = options;
++  const { loadModel, onProgress, onLive, providers = 'auto', timings = false, helpers = 0, wasm } = options;
    // Kept apart from new URL(): bundlers would take a folder there for a file to bundle.
    const here = import.meta.url;
    const assets = String(options.assets ?? new URL('./pdfjs/', here));
-@@ -124,7 +132,7 @@ export async function createReader(
+@@ -124,7 +130,7 @@ export async function createReader(
      const stop = () => starting.fail(signal?.reason ?? new DOMException('The read was stopped', 'AbortError'));
      signal?.addEventListener('abort', stop, { once: true });
      try {
 -      starting.worker.postMessage({ type: 'init', providers, assets, timings });
-+      starting.worker.postMessage({ type: 'init', providers, assets, timings, helpers, wasm, secondLook });
++      starting.worker.postMessage({ type: 'init', providers, assets, timings, helpers, wasm });
        for (const [index, model] of MODELS.entries()) {
          const bytes = ownBuffer(await loadModel(model));
          await starting.exchange<void>(
-@@ -171,6 +179,7 @@ export async function createReader(
+@@ -171,6 +177,7 @@ export async function createReader(
              (data, done, fail) => {
                if (data.type === 'progress' && data.id === id)
                  onProgress?.({ step: 'pages', done: data.done, total: data.total, quarters: data.quarters });
@@ -648,7 +560,7 @@ index abb1a5f..5ab812a 100644
            else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
            host.post({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });
 diff --git a/src/worker.ts b/src/worker.ts
-index 9428217..2f9acb0 100644
+index 9428217..5f4387d 100644
 --- a/src/worker.ts
 +++ b/src/worker.ts
 @@ -1,10 +1,14 @@
@@ -668,17 +580,16 @@ index 9428217..2f9acb0 100644
  
  interface Scope {
    postMessage(message: FromWorker, transfer?: Transferable[]): void;
-@@ -23,6 +27,9 @@ setCvLoader(async () => {
+@@ -23,6 +27,8 @@ setCvLoader(async () => {
  let providers: Providers = 'auto';
  let assets = '';
  let timings = false;
 +let helpers: Helper[] = [];
 +let wasm: WasmFiles | undefined;
-+let secondLook = false;
  
  async function hasGraphicsCard() {
    if (providers === 'wasm') return false;
-@@ -30,6 +37,19 @@ async function hasGraphicsCard() {
+@@ -30,6 +36,19 @@ async function hasGraphicsCard() {
    return Boolean(await gpu?.requestAdapter().catch(() => null));
  }
  
@@ -698,7 +609,7 @@ index 9428217..2f9acb0 100644
  /**
   * Starts onnxruntime-web once, and says whether it uses the graphics card. The build with WebGPU takes about 200 MB
   * more memory in WebKit, used or not, so it is only loaded where there is a graphics card to use.
-@@ -43,6 +63,8 @@ const startRuntime = () => {
+@@ -43,6 +62,8 @@ const startRuntime = () => {
      ort.env.logLevel = 'error';
      // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
      ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
@@ -707,7 +618,7 @@ index 9428217..2f9acb0 100644
      setOrt(ort);
      return usesGpu;
    })();
-@@ -53,19 +75,62 @@ const startRuntime = () => {
+@@ -53,19 +74,60 @@ const startRuntime = () => {
  const providersFor = async (name: ModelName): Promise<Provider[]> =>
    (await startRuntime()) && (name === 'segmentation' || name === 'encoder') ? ['webgpu', 'wasm'] : ['wasm'];
  
@@ -744,7 +655,6 @@ index 9428217..2f9acb0 100644
 +  createSession: createSessions,
 +  useHelpers: ({ staff2score }) => {
 +    staff2score.helpers = helpers;
-+    staff2score.looksAgain = secondLook;
 +    if (helpers.length) pauseBetweenRuns();
 +    startRuntime().then((usesGpu) => {
 +      staff2score.encodesHere = usesGpu;
@@ -767,7 +677,6 @@ index 9428217..2f9acb0 100644
      if (data.type === 'init') {
 -      ({ providers, assets, timings } = data);
 +      ({ providers, assets, timings, wasm } = data);
-+      secondLook = data.secondLook === true;
 +      for (let i = 0; i < data.helpers; i++) helpers.push(new Helper(startModuleWorker(import.meta.url)));
      } else if (data.type === 'model') {
        await reading.loadModel(data.name, data.sha256, data.bytes);
