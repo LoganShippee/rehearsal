@@ -9,6 +9,8 @@ J=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/j
 
 echo "== invariants-test"
 "$J" tests/invariants-test.js || exit 1
+echo "== architecture-test"
+/usr/bin/python3 tests/architecture-test.py || exit 1
 
 changed=("${(@f)$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u )}")
 

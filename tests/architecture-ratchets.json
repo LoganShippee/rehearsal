@@ -1,0 +1,141 @@
+{
+  "description": "Architecture and hygiene ratchets for Rehearsal (enforced by tests/architecture-test.py). Numbers may only move DOWN as files are refactored; never raise a cap to make room for new features — extract a modular file instead.",
+  "defaultMaxLines": 800,
+  "maxLines": {
+    "web/app.js": 4596,
+    "web/band-fingerings.js": 2110,
+    "web/band-scales.js": 1439,
+    "web/band-strip-print.js": 2086,
+    "web/editor.js": 1316,
+    "web/gate-singer.js": 2997,
+    "web/grade.js": 1723,
+    "web/hw-api.js": 1379,
+    "web/hw-student.js": 3679,
+    "web/hw-teacher-api.js": 1488,
+    "web/hw-teacher-demo.js": 2684,
+    "web/hw-teacher-drawer.js": 3018,
+    "web/hw-teacher.js": 4793,
+    "web/quick-edit.js": 894,
+    "web/rhythm-rush.js": 4937,
+    "web/scan-flags.js": 1860,
+    "web/scan-model.js": 11950,
+    "web/scan-preflight.js": 1260,
+    "web/scan-ui.js": 11842,
+    "web/score.js": 3315,
+    "web/sight.js": 2999,
+    "web/tools.js": 1866,
+    "web/vocab-games.js": 2471,
+    "web/ws-builder.js": 1273,
+    "web/band-scales.css": 1801,
+    "web/hw-teacher.css": 1911,
+    "web/hw.css": 1502,
+    "web/notation-ui.css": 1204,
+    "web/scan.css": 4518,
+    "web/styles.css": 3023,
+    "web/vocab-games.css": 1101,
+    "tools/hw-worker/src/assignments.js": 957,
+    "tools/hw-worker/src/auth.js": 884,
+    "tools/hw-worker/src/classes.js": 1067,
+    "tools/hw-worker/src/submissions.js": 1290,
+    "tools/omr-service/homr_merge.py": 1750,
+    "tools/omr-service/homr_vision.py": 1560,
+    "tools/omr-service/server.py": 4601
+  },
+  "maxCssImportant": {
+    "web/band-scales.css": 1,
+    "web/companion.css": 2,
+    "web/gr-live.css": 2,
+    "web/hw-teacher.css": 3,
+    "web/hw.css": 7,
+    "web/notation-ui.css": 32,
+    "web/scan.css": 11,
+    "web/styles.css": 270,
+    "web/warmups.css": 11
+  },
+  "allowedHelpers": {
+    "esc": [
+      "web/app.js",
+      "web/band-scales.js",
+      "web/hw-classroom.js",
+      "web/hw-leaderboard.js",
+      "web/hw-shim.js",
+      "web/hw-student-home.js",
+      "web/hw-sync.js",
+      "web/hw-teacher-devices.js",
+      "web/hw-teacher-drawer.js",
+      "web/ws-builder.js",
+      "web/ws-diagrams.js",
+      "web/ws-print.js",
+      "web/ws-saved.js"
+    ],
+    "escHtml": [
+      "web/hw-activity.js",
+      "web/hw-teacher.js",
+      "web/notation-fs.js",
+      "web/vocab-games.js"
+    ],
+    "escapeHtml": [
+      "web/files-manager.js"
+    ],
+    "showToast": [
+      "web/hw-teacher.js",
+      "web/scan-ui.js"
+    ],
+    "toast": [
+      "web/app.js",
+      "web/hw-shim.js"
+    ],
+    "clamp": [
+      "web/app.js",
+      "web/band-scales.js",
+      "web/band-strip-print.js",
+      "web/hw-shim.js"
+    ],
+    "uid": [
+      "web/app.js",
+      "web/hw-shim.js"
+    ],
+    "pad": [
+      "web/app.js",
+      "web/band-fingerings.js",
+      "web/hw-shim.js",
+      "web/hw-teacher-drawer.js"
+    ]
+  },
+  "maxRawInnerHtml": {
+    "web/app.js": 23,
+    "web/band-scales.js": 4,
+    "web/band-strip-print.js": 15,
+    "web/board.js": 4,
+    "web/cur-all-parts.js": 2,
+    "web/dock.js": 1,
+    "web/editor.js": 1,
+    "web/gr-live.js": 1,
+    "web/grade.js": 2,
+    "web/hw-gradebook-inclass.js": 3,
+    "web/hw-insights-view.js": 6,
+    "web/hw-student-home.js": 5,
+    "web/hw-student.js": 5,
+    "web/hw-sync.js": 4,
+    "web/hw-teacher-drawer.js": 5,
+    "web/hw-teacher.js": 2,
+    "web/hw-worksheets-results.js": 15,
+    "web/music.js": 8,
+    "web/quick-edit.js": 19,
+    "web/resources.js": 4,
+    "web/rhythm-rush.js": 3,
+    "web/scan-line-check.js": 3,
+    "web/scan-lines.js": 2,
+    "web/scan-preflight.js": 15,
+    "web/scan-repair-asks.js": 2,
+    "web/scan-song-asks.js": 2,
+    "web/scan-ui.js": 69,
+    "web/scan-verses.js": 3,
+    "web/score.js": 5,
+    "web/sight.js": 4,
+    "web/tools.js": 2,
+    "web/tour-guide.js": 3,
+    "web/vocab-games.js": 1,
+    "web/widgets.js": 3
+  }
+}
