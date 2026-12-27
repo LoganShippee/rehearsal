@@ -175,6 +175,7 @@ export async function runFlow14ScanReview(browser, baseUrl) {
   await press('Meta+z');
   await page.locator('#sf-page-zfit').click();
 
+  await page.locator('#sf-view-menu summary').click();
   await page.locator('[data-sf-view="h"]').click();
   await page.waitForTimeout(700);
   assert.equal(await page.locator('.sf-root.is-paged').count(), 0, 'Line by line should not use page sizing');
@@ -191,6 +192,7 @@ export async function runFlow14ScanReview(browser, baseUrl) {
   await press('Shift+ArrowUp');   // too high to make room for, so the staff may move here
   for (let i = 0; i < 3; i++) await press('Meta+z');
   assert.deepEqual(await staffAt(), [x, y], 'undoing the high notes should put the staff back');
+  await page.locator('#sf-view-menu summary').click();
   await page.locator('[data-sf-view="v"]').click();
   await assertMatching(page, scan.lines[0], 'back from Line by line');
   await page.locator('#sf-pdf-next').click();

@@ -38,22 +38,26 @@ export async function runFlow21ScanRepairs(browser, baseUrl) {
   assert.equal(await cut(), false, 'the whole question should be readable');
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/repair-ask.png` });
   const before = await flags();
+  assert.equal(before, 'Review (1 question)');
+  await page.locator('#sf-flag-pill').click();
+  await page.getByRole('button', { name: 'Go to question' }).click();
+  assert.equal(await ask.locator('button:focus').count(), 1, 'the review panel returns focus to the question');
   await page.locator('[data-sf-repair-show]').click();
   await page.waitForTimeout(500);
   assert.equal(await flags(), before, 'looking should not flag anything');
   await page.locator('[data-sf-repair-answer="no"]').click();
   await page.waitForTimeout(500);
-  assert.notEqual(await flags(), before, '"Flag it" should add a flag');
+  assert.equal(await flags(), 'Review (1 flag)', '"Flag it" should add a flag');
   assert.equal(await page.locator('[data-sf-repair-answer]').count(), 0, 'the question should go once answered');
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/repair-flagged.png` });
   assert.deepEqual(errors, [], `Unexpected browser errors: ${errors.join(' | ')}`);
   await ctx.close();
 
   const right = await openScan(browser, baseUrl, null);
-  const was = await right.flags();
   await right.page.locator('[data-sf-repair-answer="yes"]').click();
   await right.page.waitForTimeout(500);
-  assert.equal(await right.flags(), was, '"Yes" should not flag anything');
+  assert.equal(await right.flags(), 'Review', '"Yes" should clear the question without adding a flag');
+  assert.equal(await right.page.locator('#sf-flag-next').isDisabled(), true);
   assert.equal(await right.page.locator('[data-sf-repair-answer]').count(), 0, 'and the question should go');
   await right.ctx.close();
 
