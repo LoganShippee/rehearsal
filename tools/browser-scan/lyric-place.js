@@ -479,7 +479,7 @@ export function pageStaffs(doc, lines, found, width, height, pixels = null) {
       if (printed && pixels && group.sung) snapToHeads(group.bars, group.heads, printed, pixels);
       const staff = {
         ...(printed || { y: center, x: width / 2, height: usual, slope: 0 }),
-        sung: group.sung, notes: [], lower: [], hits: [], aboveHits: [], marks: [], pixels,
+        sung: group.sung, system: index, notes: [], lower: [], hits: [], aboveHits: [], marks: [], pixels,
         _key: key, _bars: group.bars
       };
       staffs.push(staff);
@@ -606,7 +606,8 @@ export function extenderEnd({ data, width, height }, word, nextLeft = Infinity) 
       x = Math.max(start, last);
     }
   }
-  return end;
+  // Printed close to the next word, it can seem to run on through its letters.
+  return end === null ? null : Math.min(end, nextLeft);
 }
 
 // words are {text, x (middle), y (middle), width, height, hyphen, confidence}; marks are printed verse numbers.
@@ -687,7 +688,11 @@ export function withoutChords(row) {
 
 // Sort words into printed lines, outward from the staff. On curved book scans, a single lyric line can drift
 // gently downward from left to right; merge non-overlapping left-to-right continuations before filtering short rows.
-export function groupRows(hits, { height: staffHeight, textHeight }, scale) {
+export function groupRows(hits, staff, scale) {
+  return withinReach(printedRows(hits, staff, scale), staff.height);
+}
+
+function printedRows(hits, { height: staffHeight, textHeight }, scale) {
   let rows = [];
   for (const hit of hits.slice().sort((a, b) => a.at - b.at)) {
     const row = rows.at(-1);
@@ -718,9 +723,12 @@ export function groupRows(hits, { height: staffHeight, textHeight }, scale) {
   }
   rows.sort((a, b) => rowAt(a) - rowAt(b));
   // Not words: a line of stray single letters (beams and stems misread), or one in small print.
-  rows = rows.map(withoutChords).filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
+  return rows.map(withoutChords).filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
     median(row.map(hit => hit.height)) >= textHeight * 0.72);
-  // Past the usual reach, only keep lines that carry straight on from the verse above.
+}
+
+// Past the usual reach, only keep lines that carry straight on from the verse above.
+function withinReach(rows, staffHeight) {
   for (let i = 1; i < rows.length; i++) {
     const usual = i > 1 ? spacingOf(rows.slice(0, i)) : 0.7 * staffHeight;
     if (rowAt(rows[i]) > USUAL_REACH * staffHeight && rowAt(rows[i]) - rowAt(rows[i - 1]) > 1.5 * usual) return rows.slice(0, i);
@@ -1002,36 +1010,35 @@ function splitGluedRow(words, notes, sure, vocab = null) {
 
 const CENTRED = 0.2; // how far, in tolerances, a word's middle can be from a note it is centred under
 
-// How well each word of a line fits each note. A syllable held over several notes is printed from the first one
-// rightward, so its middle can stand nearer the second; there its left edge counts too. But a word centred under a note
-// is that note's, unless a slur holds it from the one before.
+// How well each word of a line fits each note. A syllable held over slurred or tied notes, or over a run of close ones,
+// is printed from the first note rightward, so its middle can stand nearer the second; there its left edge counts too.
+// Otherwise a word stands under the note nearest its middle: a line or a wide hyphen gap after it says that it is held,
+// not from where.
 function rowFit(words, notes, leads) {
-  const centred = words.map(word => {
-    const near = notes.reduce((best, note) => !best || Math.abs(note.x - word.x) < Math.abs(best.x - word.x) ? note : best, null);
-    return near && Math.abs(near.x - word.x) <= CENTRED * word.tolerance ? near : null;
-  });
-  const holds = words.map((word, i) => {
-    if (word.extendTo) return true;
-    // A wide gap after a hyphen can also just be one long note, so there has to be a note in it.
-    const next = words[i + 1];
-    if (!word.hyphen || !next) return false;
-    const from = word.x + (word.width || 0) / 2, to = next.x - (next.width || 0) / 2;
-    return to - from > 2.5 * word.height && notes.some(note => note.x > from && note.x < to);
-  });
+  const nearest = words.map(word => notes.reduce((best, note) =>
+    !best || Math.abs(note.x - word.x) < Math.abs(best.x - word.x) ? note : best, null));
   const isHeld = note => notes.some(first => leads?.get(first.note)?.has(note.note));
-  const underLine = note => words.some((word, i) => word.extendTo && (note !== centred[i] || isHeld(note)) &&
+  const underLine = note => words.some((word, i) => word.extendTo && (note !== nearest[i] || isHeld(note)) &&
     note.x > word.x && note.x <= word.extendTo + 0.3 * word.height);
   const costs = notes.map(note => underLine(note) ? 0.5 : 0);
-  const startsAt = (w, note) => {
-    const held = leads?.get(note.note);
-    return centred[w] ? held?.has(centred[w].note) : held || holds[w];
+  // The first note of a run, too close together for a syllable each, before the next word.
+  const startsRun = (word, i, n) => {
+    const second = notes[n + 1], third = notes[n + 2], next = words[i + 1], close = 1.5 * word.height;
+    if (!third || second !== nearest[i] || Math.abs(second.x - word.x) <= CENTRED * word.tolerance) return false;
+    if (second.x - notes[n].x > close || third.x - second.x > close) return false;
+    const right = word.x + word.width / 2, gapEnd = next ? next.x - next.width / 2 : Infinity;
+    return third.x < gapEnd && Boolean(word.extendTo || word.hyphen && next && gapEnd - right > 2.5 * word.height);
+  };
+  const startsAt = (w, n) => {
+    const held = leads?.get(notes[n].note);
+    return held && (notes[n] === nearest[w] || held.has(nearest[w].note)) || startsRun(words[w], w, n);
   };
   return {
     cost: n => costs[n],
     distance(w, n) {
       const word = words[w], note = notes[n];
       const middle = Math.abs(word.x - note.x);
-      if (!word.width || word.x <= note.x || !startsAt(w, note)) return middle / word.tolerance;
+      if (!word.width || word.x <= note.x || !startsAt(w, n)) return middle / word.tolerance;
       return Math.min(middle, Math.abs(word.x - word.width / 2 + 0.35 * word.height - note.x)) / word.tolerance;
     }
   };
@@ -1146,6 +1153,52 @@ function linesAbove(staff, scale, vocab, leads) {
     : { lines: upper, voice: staff.notes, other: staff.lower };
 }
 
+// How well a line's words stand over or under these notes, from 0 to 1, and the share that have a note at all.
+function lineFit(row, notes) {
+  const away = row.map(hit => Math.min(...notes.map(note => Math.abs(note.x - hit.x) / hit.tolerance)));
+  const near = away.filter(d => d < 1);
+  return { fit: near.reduce((sum, d) => sum + 1 - d * d, 0) / row.length, share: near.length / row.length };
+}
+
+// Whether the upper staff sings something else while this line is sung: it has notes there, and most have no word under
+// them. Where its notes were only missed by the reader, the ones left still stand over the words. Notes that a slur or
+// tie holds a syllable over ("Glo-ria") say nothing.
+function singsElse(row, notes, leads) {
+  const xs = row.map(hit => hit.x), left = Math.min(...xs), right = Math.max(...xs);
+  const held = new Set([...leads.values()].flatMap(over => [...over]));
+  const during = notes.filter(note => note.x > left && note.x < right && !held.has(note.note));
+  const bare = during.filter(note => row.every(hit => Math.abs(note.x - hit.x) >= hit.tolerance));
+  return during.length >= 3 && bare.length >= 0.5 * during.length;
+}
+
+// Basses' or tenors' own words, printed between their staff and the one above ("Life's evening sun" while the sopranos
+// rest). Every line there is first taken for the upper staff's. The lowest one moves down only when it clearly fits the
+// notes under it better, and the lower staff has no other words there that it could push out.
+function moveLinesDown(staffs, scale, vocab, leads) {
+  const moved = new Map();
+  for (const staff of staffs) {
+    const below = staffs.filter(other => other.system === staff.system && other.y > staff.y + 0.5 * staff.height)
+      .sort((a, b) => a.y - b.y)[0];
+    if (!below?.sung || !(below.notes.length || below.lower.length)) continue;
+    const rows = printedRows(staff.hits, staff, scale), row = rows.pop(), upper = [...staff.notes, ...staff.lower];
+    if (!row || row.length < 4 || !singsElse(row, upper, leads)) continue;
+    const here = lineFit(row, upper);
+    const [voice, there] = [below.notes, below.lower].map(notes => [notes, lineFit(row, notes)])
+      .reduce((a, b) => b[1].fit > a[1].fit ? b : a);
+    const lead = there.fit - here.fit;
+    if (!(there.share >= 0.85 && lead >= 0.25) && !(there.share >= 0.75 && there.fit >= 0.7 && lead >= 0.5)) continue;
+    // Verses above it that fit as badly mean the upper notes were misread, not that these words are someone else's.
+    if (rows.some(verse => lineFit(verse, upper).fit - here.fit < 0.25)) continue;
+    const left = Math.min(...row.map(hit => hit.x - hit.tolerance)), right = Math.max(...row.map(hit => hit.x + hit.tolerance));
+    const lowerNotes = [...below.notes, ...below.lower];
+    const taken = [below.hits, below.aboveHits].flatMap(hits => matchLines(hits, lowerNotes, below, scale, vocab, leads));
+    if (taken.some(line => line.matches.some(match => match.x > left && match.x < right))) continue;
+    staff.hits = staff.hits.filter(hit => !row.includes(hit));
+    moved.set(below, { row, voice });
+  }
+  return moved;
+}
+
 export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false } = {}) {
   const scale = width / 2500;
   // Same-page standalone word set for language-agnostic note-guided splitting of zero-space collisions.
@@ -1158,8 +1211,11 @@ export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false
   }
   const leads = leadingNotes(doc);
   let added = 0;
+  const moved = moveLinesDown(staffs, scale, vocab, leads);
   for (const staff of staffs) {
     const { notes: upper, lower } = staff;
+    const ownLine = moved.get(staff);
+    if (ownLine) added += writeLine(doc, matchRow(ownLine.row, ownLine.voice, vocab, leads), 1, null, 'above');
     if (!lower.length) {
       added += writeVerses(doc, matchLines(staff.hits, upper, staff, scale, vocab, leads), staff, verseNumbers, { marks: staff.marks });
       continue;
