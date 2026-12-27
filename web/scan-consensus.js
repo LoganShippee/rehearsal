@@ -60,6 +60,82 @@ function sfConsensusNoteLyricText(entry) {
   return '';
 }
 
+// Where a bar's written content ends, in quarter notes, whichever voice gets there last.
+function sfConsensusBarEndQ(measure) {
+  let end = 0;
+  for (const e of measure.entries || []) {
+    if (e.isGrace || e.measureRest || !['note', 'rest', 'forward'].includes(e.kind)) continue;
+    end = Math.max(end, (e.onsetQ || 0) + (e.durationQ || 0));
+  }
+  return end;
+}
+
+const sfConsensusSameQ = (a, b) => Math.abs((a || 0) - (b || 0)) <= 0.02;
+
+function sfConsensusSameTiming(a, b) {
+  return a.length === b.length && a.every((e, i) =>
+    sfConsensusSameQ(e.onsetQ, b[i].onsetQ) && sfConsensusSameQ(e.durationQ, b[i].durationQ));
+}
+
+// True if another voice or staff of this bar already sings the given rhythm (divided parts).
+function sfConsensusOtherVoiceSings(measure, notes) {
+  const streams = {};
+  for (const e of measure.entries || []) {
+    if (e.kind !== 'note' || e.isRest || e.isGrace || e.isChord) continue;
+    const key = `${e.staff || 1}:${e.voice || '1'}`;
+    (streams[key] ||= []).push(e);
+  }
+  return Object.values(streams).some(stream => sfConsensusSameTiming(stream, notes));
+}
+
+// Finds one part singing the same note lengths as the others but on different beats: a rest may have
+// been read in the wrong place. Null when there is no clear majority, two parts move together, or the
+// bars have unequal lengths (pickups, miscounted bars) so their beats can't be lined up.
+function sfConsensusShiftedPart(sameLengths, vocalCount) {
+  const groups = [];
+  for (const v of sameLengths) {
+    const group = groups.find(g => sfConsensusSameTiming(g[0].notes, v.notes));
+    if (group) group.push(v); else groups.push([v]);
+  }
+  if (groups.length !== 2) return null;
+  const [lone, most] = groups.sort((a, b) => a.length - b.length);
+  if (lone.length !== 1 || most.length < 2 || most.length / vocalCount < 0.6) return null;
+  const v = lone[0];
+  const overlaps = v.notes.some((e, i) => i > 0 &&
+    e.onsetQ < v.notes[i - 1].onsetQ + v.notes[i - 1].durationQ - 0.02);
+  if (overlaps || v.notes.some(e => e.isCue)) return null;
+  const endQ = sfConsensusBarEndQ(v.measure);
+  if (!most.every(o => sfConsensusSameQ(sfConsensusBarEndQ(o.measure), endQ))) return null;
+  if (sfConsensusOtherVoiceSings(v.measure, most[0].notes)) return null;
+  return { ...v, others: most[0].notes };
+}
+
+// How far a shifted part sits from the others, or null if its notes aren't all moved equally.
+function sfConsensusShiftQ(shifted) {
+  const by = shifted.notes[0].onsetQ - shifted.others[0].onsetQ;
+  return shifted.notes.every((e, i) => sfConsensusSameQ(e.onsetQ - shifted.others[i].onsetQ, by)) ? by : null;
+}
+
+// Signs that the composer staggered this part on purpose, so it isn't worth a note.
+function sfConsensusStaggerIsWritten(shifted, neighbors) {
+  // An echo or answer: it only sings while the others rest.
+  const together = shifted.notes.some(a => shifted.others.some(b =>
+    Math.min(a.onsetQ + a.durationQ, b.onsetQ + b.durationQ) - Math.max(a.onsetQ, b.onsetQ) > 0.02));
+  if (!together) return true;
+  // Off-beat writing: every note falls between the beats while the others sing on them.
+  const beatQ = Math.min(1, 4 / ((shifted.measure.time && shifted.measure.time.beatType) || 4));
+  const onBeat = e => sfConsensusSameQ(e.onsetQ, Math.round(e.onsetQ / beatQ) * beatQ);
+  if (!shifted.notes.some(onBeat) && shifted.others.every(onBeat)) return true;
+  // A pattern: the bar before or after has the same part staggered in the same way.
+  const by = sfConsensusShiftQ(shifted);
+  return neighbors.some(n => {
+    if (!n || n.pi !== shifted.pi) return false;
+    const nearBy = sfConsensusShiftQ(n);
+    return (by !== null && nearBy !== null && sfConsensusSameQ(by, nearBy)) ||
+      (sfConsensusSameTiming(n.notes, shifted.notes) && sfConsensusSameTiming(n.others, shifted.others));
+  });
+}
+
 function sfAnalyzeCrossPartConsensus(model, opts) {
   const options = opts || {};
   const parts = (model && model.parts) || [];
@@ -109,6 +185,7 @@ function sfAnalyzeCrossPartConsensus(model, opts) {
   }
 
   // 2. Per-measure key/time signature & homophonic rhythm/lyric checks
+  const shiftedByBar = [];
   for (let mi = 0; mi < maxLen; mi++) {
     const present = [];
     for (const ap of activeParts) {
@@ -191,7 +268,7 @@ function sfAnalyzeCrossPartConsensus(model, opts) {
       const rawLyrics = v1Notes.map(e => sfConsensusNoteLyricText(e).toLowerCase().replace(/[^a-z0-9]/g, ''));
       const hasLyrics = rawLyrics.some(t => t.length > 0);
       const lyricKey = hasLyrics ? rawLyrics.join(' ') : null;
-      vocalActive.push({ pi: p.pi, part: p.part, measure: p.measure, firstNote: v1Notes[0], rhythmKey, lyricKey });
+      vocalActive.push({ pi: p.pi, part: p.part, measure: p.measure, notes: v1Notes, firstNote: v1Notes[0], rhythmKey, lyricKey });
     }
 
     if (vocalActive.length >= 3) {
@@ -217,6 +294,7 @@ function sfAnalyzeCrossPartConsensus(model, opts) {
             }
           }
         }
+        shiftedByBar[mi] = sfConsensusShiftedPart(vocalActive.filter(v => v.rhythmKey === majR), vocalActive.length);
       }
 
       const lyricVocal = vocalActive.filter(v => v.lyricKey !== null);
@@ -245,6 +323,21 @@ function sfAnalyzeCrossPartConsensus(model, opts) {
       }
     }
   }
+
+  // Judged once every bar is known, because a stagger that carries on into the next bar is deliberate.
+  shiftedByBar.forEach((shifted, mi) => {
+    if (!shifted || sfConsensusStaggerIsWritten(shifted, [shiftedByBar[mi - 1], shiftedByBar[mi + 1]])) return;
+    findings.push({
+      measureIndex: mi,
+      rule: 'cross_part_rhythm_mismatch',
+      severity: 'medium',
+      weight: sfConsensusWeight('cross_part_rhythm_mismatch', 0.25),
+      partIndex: shifted.pi,
+      voice: '1',
+      noteId: shifted.firstNote.id,
+      message: `${shifted.part.name || ('Part ' + (shifted.pi + 1))} sings on different beats from the other vocal parts in this measure.`
+    });
+  });
 
   return { findings };
 }
