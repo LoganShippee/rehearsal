@@ -1,6 +1,7 @@
 // Gets a page's words (from the PDF's own text, or by reading the picture with PP-OCRv5) and puts them on the notes
 // that lyric-place.js picks. All coordinates are in pixels of the same image sent to the music reader.
 import { attachLyrics, collectRows, findStaffs, median, pageStaffs, staffY, VerseNumbers } from './lyric-place.js';
+import { addMarks } from './marks.js';
 import { createPpocrWorker } from './ppocr.js';
 
 const WORD = /[’']?[\p{L}\p{M}]+(?:[’'][\p{L}\p{M}]+)*[’']?[.,!?;:]?/gu;
@@ -587,12 +588,14 @@ export async function readPageLyrics(xml, { layout, image, width, height, pdfWor
     const usePdfWords = () => pdfWords.length ? place(pdfText(pdfWords), false) : 0;
     let added = isGarbled ? 0 : usePdfWords();
     let incomplete = false, printed = [], usedOcr = false;
+    const read = isGarbled ? [] : pdfText(pdfWords).words;
     // A PDF may have selectable headings but rasterized music and lyrics.
     if (!added && (staffs.length || layout.staffBoxes.length)) {
       try {
         const worker = await getWorker();
         const text = await recognizeBands(worker, bitmap, staffs, layout.staffBoxes, signal);
         printed = text.lines;
+        read.push(...text.words);
         added = place(text, true);
         usedOcr = added > 0;
       } catch {
@@ -601,7 +604,13 @@ export async function readPageLyrics(xml, { layout, image, width, height, pdfWor
       }
     }
     if (!added && isGarbled) added = usePdfWords();
-    return { added, usedOcr, incomplete, lines: printed, xml: added ? new XMLSerializer().serializeToString(doc) : xml };
+    let marked = null;
+    try {
+      marked = addMarks(xml, doc, staffs, pixels, read);
+    } catch (error) {
+      console.warn('Hairpins and dynamics were left out of a page:', error); // The notes and words are still good.
+    }
+    return { added, usedOcr, incomplete, lines: printed, marked, xml: added ? new XMLSerializer().serializeToString(doc) : xml };
   } finally {
     bitmap.close();
   }

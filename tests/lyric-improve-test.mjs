@@ -560,6 +560,27 @@ function makePhraseMeasure(items, opts = {}) {
     const gap = place([shared(600), shared(960)], [...line(S, 730, 400), ...line(T, 850, 400)]);
     check('an unread verse does not move the next one down', gap[1].join() === '- - - - -,- - - - -' && gap[0][0].includes('red'), JSON.stringify(gap));
 
+    // The same with the last verse too far down to be the staff above's: without words of their own anywhere, it is left out.
+    const far = place([shared(600), shared(1050)], [...line(S, 740, 400), ...line(A, 790, 400), ...line(B, 890, 400)]);
+    check('an unread verse does not give the last one to the tenors', far[1].join() === '- - - - -,- - - - -', JSON.stringify(far));
+
+    // A larger title over the staff, or a Bible verse with more words than notes, proves nothing about the words under it.
+    const title = over => place([shared(600), shared(960)], [...over, ...line(S, 730, 400), ...line(T, 850, 400)])[1].join();
+    check('a title moves no verse', title(line('Come sing the old song', 490, 400).map(w => ({ ...w, height: 40 }))) === '- - - - -,- - - - -', '');
+    const verse = 'I will sing of the mercies of the LORD for ever Psa.'.split(' ').map((text, i) =>
+      ({ text, raw: text, x: 400 + 75 * i, y: 490, width: 50, height: 26, hyphen: false, confidence: 95 }));
+    check('a Bible verse moves no verse', title(verse) === '- - - - -,- - - - -', title(verse));
+
+    // Two verses for each voice: both of the tenors' move, and stay in order.
+    const V = 'ash bay cot den elf', two = (a, b) => a.split(' ').map((w, i) => `1${w}+2${b.split(' ')[i]}`).join(' ');
+    const strophic = place([shared(600), shared(1080)], [...line(S, 440, 400), ...line(T, 490, 400),
+      ...line(A, 740, 500), ...line(B, 790, 500), ...line(V, 920, 400), ...line(S, 970, 400), ...line(A, 1230, 500), ...line(B, 1280, 500)]);
+    check('two verses for each voice', strophic[1][0] === two(V, S) && strophic[1][1] === two(A, B), JSON.stringify(strophic));
+
+    // Section text between two lines of music.
+    const section = place([shared(600), shared(1200)], [...line(S, 730, 400), ...line('Slowly now with great feeling', 1090, 455)]);
+    check('text between systems is not sung', section[1].join() === '- - - - -,- - - - -', JSON.stringify(section));
+
     // Altos' words over the staff: where one staff can't tell, the song's other staffs decide.
     const both = shared(600), even = shared(1500);
     even.lower.forEach((n, i) => { n.x = even.notes[i].x; });

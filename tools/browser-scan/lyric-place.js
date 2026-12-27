@@ -517,6 +517,8 @@ export function pageStaffs(doc, lines, found, width, height, pixels = null) {
     if (staff.sung) {
       for (const notes of staff._bars.values()) if (notes.length) placeBar(staff, notes);
     }
+    staff.key = staff._key; // "part staff", for marks.js, with every note printed on the staff
+    staff.all = [...staff._bars.values()].flat().sort((a, b) => a.x - b.x);
     delete staff._key;
     delete staff._bars;
   }
@@ -1156,36 +1158,52 @@ function linesAbove(staff, scale, vocab, leads, songLean = null) {
     : { lines: upper, voice: staff.notes, other: staff.lower, lean };
 }
 
-// Between two staffs every line of words is first taken for the staff above it. Where each voice has its own words
-// (sopranos over the staff, altos under it), the lowest line there is the next staff's upper voice's: it stands apart
-// from the verses and close over that staff. Two staffs of evenly spaced verses, as in a hymn, are left alone.
-function giveLinesToStaffBelow(staffs, scale, vocab, leads) {
-  const pairs = staffs.slice(1).map((below, i) => ({ staff: staffs[i], below }))
-    .filter(({ below }) => below.notes.length && below.lower.length && !below.aboveHits.length);
-  const move = ({ staff, below }, row) => {
-    staff.hits = staff.hits.filter(hit => !row.includes(hit));
-    below.aboveHits = row.filter(hit => !ABOVE_MARKINGS.has(hit.text.toLowerCase().replace(/[.,:;]$/, '')))
-      .map(hit => ({ ...hit, at: Math.abs(hit.y - staffY(below, hit.x)) }));
-  };
-  const overBelow = ({ below }, row) => median(row.map(hit => staffY(below, hit.x) - hit.y)) / below.height;
-  // Lines too far down to be the staff above's were left out altogether.
-  for (const pair of pairs) {
-    const rows = printedRows(pair.staff.hits, pair.staff, scale), row = rows.at(-1);
-    if (row && !withinReach(rows, pair.staff.height).includes(row) && overBelow(pair, row) <= 2.2) move(pair, row);
+// The lines of words over a shared staff that one of its voices really sings, and that voice. A title there is printed
+// larger, and a Bible verse or tempo doesn't stand over the notes.
+function ownLines(staff, scale, vocab, leads, songLean) {
+  const none = { lines: [], voice: staff.notes, other: staff.lower, stretch: null, lean: 0 };
+  if (!staff.lower.length || !staff.aboveHits.length) return none;
+  const found = linesAbove(staff, scale, vocab, leads, songLean);
+  const size = median(staff.hits.length ? staff.hits.map(hit => hit.height) : [staff.textHeight]);
+  const lines = found.lines.filter(({ row }) => standsOver(row, found.voice) && Math.abs(median(row.map(hit => hit.height)) / size - 1) < 0.25);
+  const stretch = ownWordsStretch(found.voice, found.other, new Set(lines.flatMap(line => line.matches.map(m => m.note))));
+  return stretch ? { ...found, lines, stretch } : none;
+}
+
+// Whether nearly every word of a line stands at a note of its own, unlike a Bible verse or tempo printed there.
+function standsOver(row, notes) {
+  const used = new Set();
+  for (const hit of row) {
+    const away = note => Math.abs(note.x - hit.x);
+    const near = notes.reduce((best, note) => !best || away(note) < away(best) ? note : best, null);
+    if (near && away(near) < hit.tolerance) used.add(near);
   }
-  const ownLines = staff => {
-    if (!staff.lower.length || !staff.aboveHits.length) return false;
-    const { lines, voice, other } = linesAbove(staff, scale, vocab, leads);
-    return !!ownWordsStretch(voice, other, new Set(lines.flatMap(line => line.matches.map(m => m.note))));
-  };
-  if (!staffs.some(ownLines)) return;
-  for (const pair of pairs) {
-    const { staff, below } = pair;
-    const rows = printedRows(staff.hits, staff, scale), row = rows.at(-1);
-    if (rows.length < 2 || below.aboveHits.length) continue;
-    const usual = rows.length > 2 ? spacingOf(rows.slice(0, -1)) : 0.7 * staff.height;
-    const over = overBelow(pair, row);
-    if (rowAt(row) - rowAt(rows.at(-2)) >= 1.4 * usual && over <= 1.9 && over * below.height < rowAt(row)) move(pair, row);
+  return used.size >= 0.85 * row.length;
+}
+
+// Between two staffs every line of words is first taken for the staff above it. Where each voice has its own words
+// (sopranos over the staff, altos under it), the lowest lines there are the next staff's upper voice's: they stand
+// apart from the verses and close over that staff, as many as the sopranos have. Without all of that they stay, as in
+// a hymn, where a verse that couldn't be read leaves a gap too.
+function giveLinesToStaffBelow(staffs, scale, vocab, leads) {
+  const own = Math.max(0, ...staffs.map(staff => ownLines(staff, scale, vocab, leads).lines.length));
+  if (!own) return;
+  for (const [i, below] of staffs.entries()) {
+    const staff = staffs[i - 1];
+    if (!staff || !below.notes.length || !below.lower.length || below.aboveHits.length) continue;
+    const rows = printedRows(staff.hits, staff, scale), moved = rows.splice(-own);
+    if (!rows.length || moved.length < own) continue;
+    const kept = withinReach([...rows, ...moved], staff.height).includes(moved.at(-1));
+    const over = median(moved.at(-1).map(hit => staffY(below, hit.x) - hit.y));
+    if (over > (kept ? 1.9 : 2.2) * below.height || over >= rowAt(moved.at(-1))) continue;
+    const gap = rowAt(moved[0]) - rowAt(rows.at(-1));
+    const verses = [rows, moved].filter(group => group.length > 1).map(spacingOf);
+    const usual = verses.length ? Math.min(...verses) : 0.7 * staff.height;
+    if (gap < 1.4 * usual) continue;
+    if (!moved.every(row => standsOver(row, below.notes) || standsOver(row, below.lower))) continue;
+    staff.hits = staff.hits.filter(hit => !moved.some(row => row.includes(hit)));
+    below.aboveHits = moved.flat().filter(hit => !ABOVE_MARKINGS.has(hit.text.toLowerCase().replace(/[.,:;]$/, '')))
+      .map(hit => ({ ...hit, at: Math.abs(hit.y - staffY(below, hit.x)) }));
   }
 }
 
@@ -1201,9 +1219,7 @@ export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false
   }
   const leads = leadingNotes(doc);
   giveLinesToStaffBelow(staffs, scale, vocab, leads);
-  for (const staff of staffs) {
-    if (staff.lower.length && staff.aboveHits.length) verseNumbers.aboveLean += linesAbove(staff, scale, vocab, leads).lean;
-  }
+  for (const staff of staffs) verseNumbers.aboveLean += ownLines(staff, scale, vocab, leads).lean;
   let added = 0;
   for (const staff of staffs) {
     const { notes: upper, lower } = staff;
@@ -1212,10 +1228,11 @@ export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false
       continue;
     }
     // A voice with its own words above the staff leaves the words below to the other.
-    const { lines, voice, other } = linesAbove(staff, scale, vocab, leads, verseNumbers.aboveLean);
-    const own = ownWordsStretch(voice, other, new Set(lines.flatMap(line => line.matches.map(m => m.note))));
-    const above = own ? lines : [];
-    added += writeVerses(doc, above, staff, verseNumbers, { placement: 'above' });
+    const { lines: above, voice, other, stretch: own } = ownLines(staff, scale, vocab, leads, verseNumbers.aboveLean);
+    // Over a staff the first verse is the line farthest from it.
+    const far = Math.max(0, ...above.flatMap(line => line.row.map(hit => hit.at)));
+    const downwards = above.map(line => ({ ...line, row: line.row.map(hit => ({ ...hit, at: far - hit.at })) })).reverse();
+    added += writeVerses(doc, downwards, staff, verseNumbers, { placement: 'above' });
     // Both voices share the words below, except where one has its own. Two noteheads side by side are still one
     // beat, and one syllable.
     const shared = voice.filter(n => !(own && n.x >= own[0] && n.x <= own[1]));

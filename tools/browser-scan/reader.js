@@ -231,6 +231,7 @@ function wordReader({ assets, signal }) {
           readPageLyrics(page.xml, { ...input, image, layout, getWorker, signal }), aborted
         ]);
         page.lyricXml = lyrics.added ? lyrics.xml : null;
+        if (lyrics.marked) page.xml = lyrics.marked;
         page.usedOcr = Boolean(lyrics.usedOcr);
         page.words.ocr.lines.push(...lyrics.lines || []);
         page.wordsMissing = lyrics.incomplete;
