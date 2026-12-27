@@ -46,9 +46,11 @@
 
   function sfFormatAutoFixLabels(model, suggestions) {
     if (!Array.isArray(suggestions) || !suggestions.length) return [];
+    // Most first suggestions turn out not to match the page, so only a clear one is called likely.
+    const sureness = s => (s?.confidence === 'likely' ? 'Likely fix' : 'Possible fix');
     if (suggestions.length === 1) {
-      const lbl = String(suggestions[0]?.label || 'Apply fix').trim();
-      return [`Auto-fix: ${lbl}`];
+      const lbl = String(suggestions[0]?.label || 'Fix rhythm').trim();
+      return [`${sureness(suggestions[0])}: ${lbl}`];
     }
     const baseTargets = suggestions.map(s => sfAutoFixTargetLabel(model, s));
     const targetCounts = new Map();
@@ -67,7 +69,7 @@
         }
       }
       const action = sfNormalizeFixAction(s?.label || 'fix rhythm', true);
-      return `${target}: ${action}`;
+      return `${sureness(s)} for ${target}: ${action}`;
     });
   }
 

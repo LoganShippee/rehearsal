@@ -8083,16 +8083,15 @@
           ? sfDetectPickupCandidate(state.model)
           : null;
         const pickupBtnHtml = pickupCandidate
-          ? `<button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Auto-fix: ${hEsc(pickupCandidate.label)}</button>`
+          ? `<button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Possible fix: ${hEsc(pickupCandidate.label)}</button>`
           : '';
+        // Only the open bar's flags: every fix is tried on a copy, which is slow for a whole score.
         const suggestions = (hasDurMismatch && typeof sfSuggestRhythmFixes === 'function')
-          ? sfSuggestRhythmFixes(state.model, state.flagReport)
-              .filter(s => s.measureIndex === state.activeMeasure)
-              .slice(0, 4)
+          ? sfSuggestRhythmFixes(state.model, { measures: [activeFlag] }).slice(0, 4)
           : [];
         const fixLabels = window.SF_LAYOUT.formatAutoFixLabels(state.model, suggestions);
         const fixBtns = suggestions.map((s, idx) =>
-          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Apply 1-click rhythm fix (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
+          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Check this against the scan first (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
         ).join('');
         const tenorBtnHtml = tenorFinding
           ? `<button type="button" class="sf-btn" id="sf-fix-tenor-oct" title="Transpose all notes in this part down 12 semitones (undoable with ⌘Z)">Shift Tenor down an octave</button>`
@@ -8193,7 +8192,7 @@
             const working = sfCloneModel(state.model);
             const res = sfApplyRhythmFix(working, s);
             if (!res?.ok || !res?.changed) return;
-            commitModelChange('Auto-fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
+            commitModelChange('Fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
           });
         });
         strip.querySelectorAll('[data-sf-tpl]').forEach((btn) => {

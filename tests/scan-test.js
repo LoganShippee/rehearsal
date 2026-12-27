@@ -6462,14 +6462,19 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const singleFix = L.formatAutoFixLabels(choirModel, [
     { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
-  check('Single auto-fix keeps Auto-fix prefix', singleFix.length === 1 && singleFix[0] === 'Auto-fix: Add half rest to finish measure');
+  check('A rhythm fix is only a possible fix unless it says otherwise', singleFix.length === 1 && singleFix[0] === 'Possible fix: Add half rest to finish measure');
+  const mixedFixes = L.formatAutoFixLabels(choirModel, ['likely', 'possible', 'certain'].map((confidence, partIndex) =>
+    ({ partIndex, staff: 1, voice: '1', confidence, label: 'Add half rest to finish measure' })));
+  check('Each rhythm fix is called likely or possible on its own',
+    mixedFixes.join(' | ') === 'Likely fix for Soprano: add half rest | Possible fix for Alto: add half rest | Possible fix for Tenor: add half rest',
+    JSON.stringify(mixedFixes));
 
   const multiNamed = L.formatAutoFixLabels(choirModel, [
     { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' },
     { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
   check('Multiple auto-fixes name their parts distinctly',
-    multiNamed[0] === 'Alto: add half rest' && multiNamed[1] === 'Bass: add half rest',
+    multiNamed[0] === 'Possible fix for Alto: add half rest' && multiNamed[1] === 'Possible fix for Bass: add half rest',
     JSON.stringify(multiNamed));
 
   const unnamedModel = {
@@ -6485,7 +6490,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
   check('Unnamed/generic parts fall back to Staff N labels',
-    multiUnnamed[0] === 'Staff 2: add half rest' && multiUnnamed[1] === 'Staff 4: add half rest',
+    multiUnnamed[0] === 'Possible fix for Staff 2: add half rest' && multiUnnamed[1] === 'Possible fix for Staff 4: add half rest',
     JSON.stringify(multiUnnamed));
 
   const pianoModel = { parts: [{ name: 'Piano', staves: 2, measures: [] }] };
@@ -6494,7 +6499,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 0, staff: 2, voice: '5', label: 'Add quarter rest to finish measure' }
   ]);
   check('Grand-staff auto-fixes distinguish Treble and Bass staves',
-    multiPiano[0] === 'Piano (Treble): add quarter rest' && multiPiano[1] === 'Piano (Bass): add quarter rest',
+    multiPiano[0] === 'Possible fix for Piano (Treble): add quarter rest' && multiPiano[1] === 'Possible fix for Piano (Bass): add quarter rest',
     JSON.stringify(multiPiano));
 
   const sameStaffVoices = L.formatAutoFixLabels(choirModel, [
@@ -6502,7 +6507,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 0, staff: 1, voice: '2', label: 'Add quarter rest to finish measure' }
   ]);
   check('Same-staff different-voice auto-fixes append voice numbers',
-    sameStaffVoices[0] === 'Soprano V1: add quarter rest' && sameStaffVoices[1] === 'Soprano V2: add quarter rest',
+    sameStaffVoices[0] === 'Possible fix for Soprano V1: add quarter rest' && sameStaffVoices[1] === 'Possible fix for Soprano V2: add quarter rest',
     JSON.stringify(sameStaffVoices));
 
   // 2. Flag count labels
