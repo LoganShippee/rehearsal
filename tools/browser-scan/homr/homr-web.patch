@@ -117,7 +117,7 @@ index ec095b6..1e6354e 100644
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
 +  const readStaffs = () => {
 +    report({ kind: 'staffs', staffBoxes: staffBoxesOf(multiStaffs, image, toInputImage) });
-+    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image));
++    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image, toInputImage));
 +  };
 +  let voices = await readStaffs();
 +  const apart = splitVoicePairs(multiStaffs, voices);
@@ -334,7 +334,7 @@ index a97c69a..b5a1d71 100644
 +    const result = await parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper);
 +    finished[index] = result;
 +    while (finished[shown]) {
-+      watcher?.done(shown, order.length, finished[shown]);
++      watcher?.done(shown, order.length, finished[shown], order[shown].staff, order[shown].voice);
 +      if (++shown < order.length) watcher?.start(shown, order.length);
 +    }
 +  };

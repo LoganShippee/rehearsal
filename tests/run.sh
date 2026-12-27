@@ -45,6 +45,8 @@ echo "== hw-account-test"; /usr/bin/python3 tests/hw-account-test.py || exit 1
 echo "== scan-test"; "$J" tests/scan-test.js || exit 1
 echo "== scan-lyrics-test"; "$J" tests/scan-lyrics-test.js || exit 1
 echo "== lyric-chords-test"; "$J" -m tests/lyric-chords-test.mjs || exit 1
+echo "== lyric-improve-test"; "$J" -m tests/lyric-improve-test.mjs || exit 1
+echo "== scan-measure-boxes-test"; "$J" -m tests/scan-measure-boxes-test.mjs || exit 1
 echo "== scan-lines-test"; "$J" tests/scan-lines-test.js || exit 1
 echo "== scan-line-check-test"; "$J" tests/scan-line-check-test.js || exit 1
 echo "== scan-staves-test"; "$J" tests/scan-staves-test.js || exit 1

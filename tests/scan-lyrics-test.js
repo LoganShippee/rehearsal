@@ -467,8 +467,233 @@ for (const fn of [
     editWord(1, 'falls').filledParts.map(p => p.name).join(',') === 'Alto' &&
     sfGetNoteLyric(alto[1], 1) === 'falls' && !sfGetNoteLyric(bass[1], 1) &&
     !sfGetNoteLyric(alto[2], 1));
-  check('Erasing a word stays local',
-    !editWord(0, '').changed && sfGetNoteLyric(alto[0], 1) === 'Night');
+  check('Erasing a word clears the matching word in Alto without touching Bass or verse 2',
+    editWord(0, '').filledParts.map(p => p.name).join(',') === 'Alto' &&
+    sfGetNoteLyric(alto[0], 1) === '' && sfGetNoteLyric(bass[0], 1) === 'Dawn' &&
+    sfGetNoteLyric(alto[0], 2) === 'Morning');
+
+  // 9a2. Loose OCR cross-part sync: punctuation, case, hyphen, 1-typo/2-typo, uncertain, blank slot, clearing, and safety
+  {
+    const ocrModel = sfParseMusicXml(SATB_XML);
+    const os = notesIn(ocrModel, 0, 0);
+    const oa = notesIn(ocrModel, 1, 0);
+    const ob = notesIn(ocrModel, 3, 0);
+    // Soprano has rough OCR; Alto has slightly different rough OCR (case, punctuation, missing hyphen, OCR typos);
+    // Bass has genuinely different text.
+    sfSetNoteLyric(ocrModel, os[0].id, 'Hal', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, os[1].id, 'le', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, os[2].id, 'lu', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, os[3].id, 'jah,', { verse: 1 });
+    sfSetNoteLyric(ocrModel, oa[0].id, 'Ha1', { verse: 1, hyphen: false });
+    sfSetNoteLyric(ocrModel, oa[1].id, '1e', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, oa[2].id, 'lu', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, oa[3].id, 'IAH', { verse: 1 });
+    sfSetNoteLyric(ocrModel, ob[0].id, 'Glo', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, ob[1].id, 'ri', { verse: 1, hyphen: true });
+    sfSetNoteLyric(ocrModel, ob[2].id, 'a', { verse: 1 });
+    sfSetNoteLyric(ocrModel, ob[3].id, 'now', { verse: 1 });
+
+    const editOcr = (idx, text, opts = {}) => {
+      const noteId = os[idx].id;
+      const previous = sfGetNoteLyricInfo(os[idx], 1);
+      sfSetNoteLyric(ocrModel, noteId, text, { verse: 1, ...opts });
+      return sfPropagateMeasureLyricsToMatchingParts(ocrModel, 0, 0, {
+        verse: 1, requireComplete: false, edit: { noteId, previous }
+      });
+    };
+
+    const r0 = editOcr(0, 'Al', { hyphen: true });
+    check('1-typo + hyphen mismatch in Alto updates on Soprano edit while Bass is untouched',
+      r0.changed && r0.filledParts.map(p => p.name).join(',') === 'Alto' &&
+      sfGetNoteLyricInfo(oa[0], 1).text === 'Al' && sfGetNoteLyricInfo(oa[0], 1).hasHyphen === true &&
+      sfGetNoteLyricInfo(ob[0], 1).text === 'Glo',
+      JSON.stringify({ r0, alto: sfGetNoteLyricInfo(oa[0], 1), bass: sfGetNoteLyricInfo(ob[0], 1) }));
+
+    const r3 = editOcr(3, 'ia');
+    check('case + punctuation + 1-typo diff ("jah," vs "IAH") propagates cleanly',
+      r3.changed && sfGetNoteLyricInfo(oa[3], 1).text === 'ia' && sfGetNoteLyricInfo(ob[3], 1).text === 'now');
+
+    // Clear a lyric with rough OCR in target ("1e" when clearing "le")
+    const rClear = editOcr(1, '');
+    check('clearing a word propagates across rough OCR match ("le" vs "1e") and leaves Bass intact',
+      rClear.changed && sfGetNoteLyricInfo(oa[1], 1).text === '' && sfGetNoteLyricInfo(ob[1], 1).text === 'ri');
+
+    // Re-fill the blank slot in Alto while other syllables loosely agree
+    const rRefill = editOcr(1, 'le', { hyphen: true });
+    check('filling a blank slot in an OCR-populated matching bar updates Alto only',
+      rRefill.changed && rRefill.filledParts.map(p => p.name).join(',') === 'Alto' &&
+      sfGetNoteLyricInfo(oa[1], 1).text === 'le' && sfGetNoteLyricInfo(ob[1], 1).text === 'ri');
+
+    // Uncertain lyric close to edited word (even if Soprano had unrelated old text)
+    const uModel = sfParseMusicXml(SATB_XML);
+    const us = notesIn(uModel, 0, 0);
+    const ua = notesIn(uModel, 1, 0);
+    const ub = notesIn(uModel, 3, 0);
+    sfSetNoteLyric(uModel, us[0].id, 'xyz', { verse: 1 });
+    sfSetNoteLyric(uModel, ua[0].id, 'pr1se', { verse: 1 });
+    ua[0].lyrics[0].uncertain = true;
+    sfSetNoteLyric(uModel, ub[0].id, 'Amen', { verse: 1 });
+    ub[0].lyrics[0].uncertain = true;
+    const prevU = sfGetNoteLyricInfo(us[0], 1);
+    sfSetNoteLyric(uModel, us[0].id, 'praise', { verse: 1 });
+    const ru = sfPropagateMeasureLyricsToMatchingParts(uModel, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId: us[0].id, previous: prevU }
+    });
+    check('data-uncertain="1" target close to edited word updates and clears uncertain; unrelated uncertain word stays safe',
+      ru.changed && ru.filledParts.map(p => p.name).join(',') === 'Alto' &&
+      sfGetNoteLyricInfo(ua[0], 1).text === 'praise' && sfGetNoteLyricInfo(ua[0], 1).uncertain === false &&
+      sfGetNoteLyricInfo(ub[0], 1).text === 'Amen' && sfGetNoteLyricInfo(ub[0], 1).uncertain === true,
+      JSON.stringify({ ru, alto: sfGetNoteLyricInfo(ua[0], 1), bass: sfGetNoteLyricInfo(ub[0], 1) }));
+
+    // 2-typo diff for len >= 4 ("Night" vs "Mght") propagates; distinct short words ("to" vs "do") and
+    // coincidental 1-edit words in a genuinely different bar ("sing" vs "ring") NEVER overwrite!
+    const safeModel = sfParseMusicXml(SATB_XML);
+    const ss = notesIn(safeModel, 0, 0);
+    const sa = notesIn(safeModel, 1, 0);
+    const sb = notesIn(safeModel, 3, 0);
+    ['We', 'sing', 'to', 'Night'].forEach((w, i) => sfSetNoteLyric(safeModel, ss[i].id, w, { verse: 1 }));
+    ['We', 'sing', 'to', 'Mght'].forEach((w, i) => sfSetNoteLyric(safeModel, sa[i].id, w, { verse: 1 }));
+    ['They', 'ring', 'do', 'Dawn'].forEach((w, i) => sfSetNoteLyric(safeModel, sb[i].id, w, { verse: 1 }));
+    const prevN = sfGetNoteLyricInfo(ss[3], 1);
+    sfSetNoteLyric(safeModel, ss[3].id, 'Light', { verse: 1 });
+    const rLen4 = sfPropagateMeasureLyricsToMatchingParts(safeModel, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId: ss[3].id, previous: prevN }
+    });
+    check('len>=4 within edit distance 2 ("Night" vs "Mght") syncs to Alto, never Bass',
+      rLen4.changed && sfGetNoteLyricInfo(sa[3], 1).text === 'Light' && sfGetNoteLyricInfo(sb[3], 1).text === 'Dawn');
+
+    const prevSing = sfGetNoteLyricInfo(ss[1], 1);
+    sfSetNoteLyric(safeModel, ss[1].id, 'praise', { verse: 1 });
+    const rDiffPhrase = sfPropagateMeasureLyricsToMatchingParts(safeModel, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId: ss[1].id, previous: prevSing }
+    });
+    check('coincidental 1-edit word ("sing" vs "ring") inside a different phrase in Bass is NEVER overwritten',
+      rDiffPhrase.filledParts.map(p => p.name).join(',') === 'Alto' &&
+      sfGetNoteLyricInfo(sa[1], 1).text === 'praise' && sfGetNoteLyricInfo(sb[1], 1).text === 'ring');
+
+    // Even in a lone 1-filled-slot bar, distinct 2-letter words ("to" vs "do") do NOT match
+    const shortModel = sfParseMusicXml(SATB_XML);
+    const shs = notesIn(shortModel, 0, 0);
+    const sha = notesIn(shortModel, 1, 0);
+    sfSetNoteLyric(shortModel, shs[0].id, 'to', { verse: 1 });
+    sfSetNoteLyric(shortModel, sha[0].id, 'do', { verse: 1 });
+    const prevTo = sfGetNoteLyricInfo(shs[0], 1);
+    sfSetNoteLyric(shortModel, shs[0].id, 'so', { verse: 1 });
+    const rShort = sfPropagateMeasureLyricsToMatchingParts(shortModel, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId: shs[0].id, previous: prevTo }
+    });
+    check('distinct 2-letter words ("to" vs "do") never overwrite each other',
+      !rShort.filledParts.some(p => p.name === 'Alto') && sfGetNoteLyricInfo(sha[0], 1).text === 'do');
+  }
+
+  // Reliable variants survive both individual edits and bulk copying.
+  {
+    const model = sfParseMusicXml(SATB_XML);
+    const source = notesIn(model, 0, 0);
+    const target = notesIn(model, 1, 0);
+    sfSetNoteLyric(model, source[0].id, 'star', { verse: 1 });
+    sfSetNoteLyric(model, target[0].id, 'stay', { verse: 1 });
+    for (const text of ['shine', '']) {
+      sfSetNoteLyric(model, source[0].id, 'star', { verse: 1 });
+      const previous = sfGetNoteLyricInfo(source[0], 1);
+      sfSetNoteLyric(model, source[0].id, text, { verse: 1 });
+      sfPropagateMeasureLyricsToMatchingParts(model, 0, 0, {
+        verse: 1, requireComplete: false, edit: { noteId: source[0].id, previous }
+      });
+      check(`editing a lone similar word to "${text}" preserves the other part's word`,
+        sfGetNoteLyricInfo(target[0], 1).text === 'stay');
+    }
+    ['We', 'sing', 'for', 'freedom'].forEach((word, i) => sfSetNoteLyric(model, source[i].id, word, { verse: 1 }));
+    ['We', 'sing', 'with', 'joy'].forEach((word, i) => sfSetNoteLyric(model, target[i].id, word, { verse: 1 }));
+    sfPropagateMeasureLyricsToMatchingParts(model, 0, 0, { verse: 1 });
+    check('copying a partially shared phrase preserves the existing different phrase',
+      target.map(note => sfGetNoteLyricInfo(note, 1).text).join(' ') === 'We sing with joy');
+  }
+
+  // 9a3. Sync still works when a later note in the phrase is blank (sfPlanLyricShift returns a plan)
+  {
+    load('web/scan-lyric-shift.js');
+    const shiftModel = sfParseMusicXml(SATB_XML);
+    const smS = notesIn(shiftModel, 0, 0);
+    const smA = notesIn(shiftModel, 1, 0);
+    const smS2 = notesIn(shiftModel, 0, 1);
+    // Bar 1 has 3 words + 1 blank note at the end -> editing note 0 to a different word triggers sfPlanLyricShift!
+    ['will', 'share', 'your'].forEach((w, i) => {
+      sfSetNoteLyric(shiftModel, smS[i].id, w, { verse: 1 });
+      sfSetNoteLyric(shiftModel, smA[i].id, i === 0 ? 'wi11' : w, { verse: 1 });
+    });
+    sfSetNoteLyric(shiftModel, smS2[0].id, 'load', { verse: 1 });
+    const prev = sfGetNoteLyricInfo(smS[0], 1);
+    const oldLyr = { ...smS[0].lyrics[0] };
+    sfSetNoteLyric(shiftModel, smS[0].id, 'I', { verse: 1 });
+    const plan = sfPlanLyricShift(shiftModel, smS[0].id, oldLyr.text, 1);
+    const preProp = sfCloneModel(shiftModel);
+    const propShift = sfPropagateMeasureLyricsToMatchingParts(shiftModel, 0, 0, {
+      verse: 1, requireComplete: false, edit: { noteId: smS[0].id, previous: prev }
+    });
+    check('cross-part sync still fires when sfPlanLyricShift returns a shift plan',
+      plan !== null && propShift.changed && sfGetNoteLyricInfo(smA[0], 1).text === 'I',
+      JSON.stringify({ plan, propShift, alto0: sfGetNoteLyricInfo(smA[0], 1) }));
+    // And if the user DOES click Shift afterward, starting from preProp keeps Alto uncorrupted
+    const shifted = sfCloneModel(preProp);
+    const applied = sfApplyLyricShift(shifted, smS[0].id, plan, oldLyr, 1);
+    check('accepting shift from preProp shifts Soprano cleanly without half-corrupting Alto',
+      applied &&
+      notesIn(shifted, 0, 0).map(n => sfGetNoteLyricInfo(n, 1).text).join(' ') === 'I will share your' &&
+      notesIn(shifted, 1, 0).map(n => sfGetNoteLyricInfo(n, 1).text).join(' ') === 'wi11 share your ');
+  }
+
+  // 9a4. Manual sfPropagatePartLyricsToMatchingParts & sfCountMatchingPartFillBars on OCR-rough bars
+  {
+    const bulkModel = sfParseMusicXml(SATB_XML);
+    const bs1 = notesIn(bulkModel, 0, 0);
+    const bs2 = notesIn(bulkModel, 0, 1);
+    const ba1 = notesIn(bulkModel, 1, 0);
+    const ba2 = notesIn(bulkModel, 1, 1);
+    const bb1 = notesIn(bulkModel, 3, 0);
+    const bb2 = notesIn(bulkModel, 3, 1);
+    // Soprano bar 1 & bar 2: clean lyrics
+    sfSetNoteLyric(bulkModel, bs1[0].id, 'Hal', { verse: 1, hyphen: true });
+    sfSetNoteLyric(bulkModel, bs1[1].id, 'le', { verse: 1, hyphen: true });
+    sfSetNoteLyric(bulkModel, bs1[2].id, 'lu', { verse: 1, hyphen: true });
+    sfSetNoteLyric(bulkModel, bs1[3].id, 'jah', { verse: 1 });
+    sfSetNoteLyric(bulkModel, bs2[0].id, 'Sing', { verse: 1 });
+    sfSetNoteLyric(bulkModel, bs2[1].id, 'out', { verse: 1 });
+    sfSetNoteLyric(bulkModel, bs2[2].id, 'now', { verse: 1 });
+    // Alto bar 1: OCR-rough version; Alto bar 2: already identical (no change needed)
+    sfSetNoteLyric(bulkModel, ba1[0].id, 'Ha1', { verse: 1 });
+    sfSetNoteLyric(bulkModel, ba1[1].id, '1e', { verse: 1, hyphen: true });
+    sfSetNoteLyric(bulkModel, ba1[2].id, 'lu', { verse: 1, hyphen: true });
+    sfSetNoteLyric(bulkModel, ba1[3].id, 'iah.', { verse: 1 });
+    sfSetNoteLyric(bulkModel, ba2[0].id, 'Sing', { verse: 1 });
+    sfSetNoteLyric(bulkModel, ba2[1].id, 'out', { verse: 1 });
+    sfSetNoteLyric(bulkModel, ba2[2].id, 'now', { verse: 1 });
+    // Bass bar 1: genuinely different text (even with uncertain tags, must NOT be overwritten!);
+    // Bass bar 2: partial matching OCR with 1 uncertain garble
+    ['A', 'men', 'a', 'men'].forEach((w, i) => {
+      sfSetNoteLyric(bulkModel, bb1[i].id, w, { verse: 1 });
+      bb1[i].lyrics[0].uncertain = true;
+    });
+    sfSetNoteLyric(bulkModel, bb2[0].id, 'S1ng', { verse: 1 });
+    sfSetNoteLyric(bulkModel, bb2[1].id, 'xzz', { verse: 1 });
+    bb2[1].lyrics[0].uncertain = true;
+    sfSetNoteLyric(bulkModel, bb2[2].id, 'now', { verse: 1 });
+
+    check('sfCountMatchingPartFillBars counts OCR-rough matching bars (2) without counting identical/conflicting bars',
+      sfCountMatchingPartFillBars(bulkModel, 0, { verse: 1 }) === 2);
+
+    const bulkRes = sfPropagatePartLyricsToMatchingParts(bulkModel, 0, { verse: 1 });
+    check('sfPropagatePartLyricsToMatchingParts updates OCR-rough Alto bar 1 and Bass bar 2, skipping genuinely different Bass bar 1',
+      bulkRes.ok && bulkRes.changed && bulkRes.measuresFilled === 2 &&
+      ba1.map(n => sfGetNoteLyricInfo(n, 1).text).join('-') === 'Hal-le-lu-jah' &&
+      ba1.map(n => sfGetNoteLyricInfo(n, 1).syllabic).join(',') === 'begin,middle,middle,end' &&
+      bb1.map(n => sfGetNoteLyricInfo(n, 1).text).join(' ') === 'A men a men' &&
+      bb2.map(n => sfGetNoteLyricInfo(n, 1).text).join(' ') === 'Sing out now',
+      JSON.stringify({ bulkRes, alto1: ba1.map(n => sfGetNoteLyricInfo(n, 1).text), bass1: bb1.map(n => sfGetNoteLyricInfo(n, 1).text), bass2: bb2.map(n => sfGetNoteLyricInfo(n, 1).text) }));
+
+    check('sfCountMatchingPartFillBars drops to 0 once matching bars are synced',
+      sfCountMatchingPartFillBars(bulkModel, 0, { verse: 1 }) === 0);
+  }
 
   // 9b. Existing target lyrics are NEVER overwritten
   const satbNoOverwrite = sfParseMusicXml(SATB_XML);

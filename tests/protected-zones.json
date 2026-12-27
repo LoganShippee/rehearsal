@@ -228,6 +228,114 @@
           ]
         }
       ]
+    },
+    {
+      "id": "scan-lyric-sync",
+      "label": "Scan & Fix cross-part lyric syncing & inline commit/copy handlers",
+      "reason": "Keeps cross-part lyric propagation (word-by-word edits, paste, Fill bar, Copy to matching parts), conflict safety, and 2-step Undo intact.",
+      "requirePair": [["scan", "scan-model", "scan-ui", "lyric", "lyrics", "words"], ["sync", "copy", "propagate", "matching", "parts", "commit", "paste", "fill", "undo"]],
+      "rules": [
+        {
+          "file": "web/scan-model.js",
+          "startPattern": "^function _sfIsKeyboardLikePart\\(",
+          "endPattern": "^function sfEnrichSuggestionsAcrossParts\\(",
+          "padBefore": 0,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-ui.js",
+          "startPattern": "if \\(act === 'accept-lyric-bar'\\) \\{",
+          "endPattern": "if \\(act === 'accept-lyric'\\) \\{",
+          "padBefore": 0,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-ui.js",
+          "startPattern": "if \\(act === 'copy-lyrics-parts'\\) \\{",
+          "endPattern": "if \\(act === 'del'\\) \\{",
+          "padBefore": 0,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-ui.js",
+          "startPattern": "const commitLyricMove = \\(",
+          "endPattern": "const acceptSuggestion = \\(",
+          "padBefore": 0,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-ui.js",
+          "startPattern": "input\\.addEventListener\\('paste',",
+          "endPattern": "syncLyricPillInPlace\\(state\\.inlineEditor\\.targetId",
+          "padBefore": 0,
+          "padAfter": 0
+        }
+      ]
+    },
+    {
+      "id": "scan-layout-zoom",
+      "label": "Scan & Fix matching-page layout, zoom & locked scroll",
+      "reason": "Keeps digital pages matched to scanned systems/heights and keeps both panes sized, zoomed, and scrolled together without redrawing the score.",
+      "requirePair": [["scan", "scan-page-layout", "scan-page-fit", "paged", "matching"], ["layout", "page", "pages", "zoom", "pinch", "scroll", "fit", "lines"]],
+      "rules": [
+        {
+          "file": "web/scan-page-layout.js",
+          "wholeFile": true
+        },
+        {
+          "file": "web/scan-page-fit.js",
+          "wholeFile": true
+        }
+      ]
+    },
+    {
+      "id": "scan-model-roundtrip",
+      "label": "Scan & Fix MusicXML/.mxl parse/export, undo history & save gate",
+      "reason": "Preserves lossless MusicXML/.mxl round-trip, Undo/Redo history stack, and SfSaveGate unresolved-flag checks before saving.",
+      "requireAny": ["scan-model", "scan-flags", "musicxml", "mxl", "roundtrip", "round-trip", "export", "sfhistory", "sfsavegate", "save gate", "savegate"],
+      "rules": [
+        {
+          "file": "web/scan-model.js",
+          "startPattern": "^function sfParseMusicXml\\(",
+          "endPattern": "^// ---------- Playback Score Bridge",
+          "padBefore": 0,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-model.js",
+          "startPattern": "^class SfHistory \\{",
+          "endPattern": "^// ---------- OSMD Tap-to-Model Mapper",
+          "padBefore": 1,
+          "padAfter": 0
+        },
+        {
+          "file": "web/scan-flags.js",
+          "startPattern": "^class SfSaveGate \\{",
+          "endPattern": "^\\}$",
+          "padBefore": 0,
+          "padAfter": 0
+        }
+      ]
+    },
+    {
+      "id": "scan-lyric-ocr",
+      "label": "Scan & Fix on-device PP-OCRv5 lyric reading & per-note alignment",
+      "reason": "Protects PP-OCRv5 text extraction, non-lyric/chord filtering, verse grouping, and accurate left-to-right note alignment.",
+      "requireAny": ["ppocr", "ocr", "lyric-place", "lyrics.js", "browser-scan", "align", "alignment", "misalign", "misaligned", "chords"],
+      "rules": [
+        {
+          "file": "tools/browser-scan/ppocr.js",
+          "wholeFile": true
+        },
+        {
+          "file": "tools/browser-scan/lyrics.js",
+          "wholeFile": true
+        },
+        {
+          "file": "tools/browser-scan/lyric-place.js",
+          "wholeFile": true
+        }
+      ]
     }
   ]
 }

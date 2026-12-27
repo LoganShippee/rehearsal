@@ -168,6 +168,7 @@ Classic `<script>` files loaded in order by `index.html` (load → icons → vex
 - User-facing text is for teachers: plain language, short, no jargon. Comments explain *why*, in the same plain style as the existing code.
 - **Limit visual busyness & skip emojis:** keep new UI calm — one primary button per view, plain text instead of emojis, colored pills only for exceptions needing attention (see `docs/ui-conventions.md`).
 - See `docs/ui-conventions.md` for Rehearsal's UI, theming, layout, and component conventions.
+- See `docs/scan-fix-contract.md` before editing Scan & Fix (`web/scan-*.js`, `web/scan.css`, `tools/browser-scan/`) for working behaviors, protected zones, and tests that must never break.
 - The README's "What's in it" section doubles as the feature reference. Update it when adding or changing a feature (keep bullets concise and scannable — see Standing Rule 9).
 
 ## Working with Antigravity (`GEMINI.md`)

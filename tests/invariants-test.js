@@ -425,9 +425,32 @@ check('Narrow window: side panel stacks above the stage',
   check('no script loaders outside web/load.js (use loadOnce / loadInOrder)', !extra.length, extra.join(', '));
 }
 
-// Browser Scan & Fix: the reader outlives app updates, signing out forgets kept scans, and a release never turns it
-// on without the reader files.
+// Browser Scan & Fix: module parity (SCAN_FIX_FILES <-> disk <-> sw.js), the reader outlives app updates,
+// signing out forgets kept scans, and a release never turns it on without the reader files.
 {
+  const scanFixList = ((appJs.match(/^const SCAN_FIX_FILES = \[([^\]]*)\]/m) || [, ''])[1].match(/'[^']+'/g) || [])
+    .map(q => q.slice(1, -1));
+  const scanFixJs = scanFixList.filter(f => /^scan-[^/]+\.js$/.test(f));
+  check('SCAN_FIX_FILES lists Scan & Fix modules', scanFixJs.length > 0);
+  for (const f of scanFixJs) {
+    const src = read('web/' + f);
+    check(`Scan & Fix module exists: web/${f}`, src !== null);
+    if (src !== null) {
+      try {
+        new Function(src);
+        check(`Scan & Fix syntax ok: web/${f}`, true);
+      } catch (e) {
+        check(`Scan & Fix syntax ok: web/${f}`, false, String(e));
+      }
+    }
+    check(`sw.js caches Scan & Fix module ${f}`, swJs.includes(`'${f}'`) || swJs.includes(`"${f}"`),
+      `listed in SCAN_FIX_FILES in web/app.js but missing from FILES in web/sw.js`);
+  }
+  const swScanJs = [...new Set((swJs.match(/['"]scan-[^'"/]+\.js['"]/g) || []).map(q => q.slice(1, -1)))];
+  for (const f of swScanJs) {
+    check(`SCAN_FIX_FILES includes sw.js Scan & Fix module ${f}`, scanFixJs.includes(f),
+      `cached in web/sw.js but missing from SCAN_FIX_FILES in web/app.js`);
+  }
   const sw = read('web/sw.js') || '', reader = (sw.match(/READER = '([^']+)'/) || [])[1] || '';
   check('app updates leave the scan reader saved', reader && !reader.startsWith('rehearsal-app'), reader);
   const kept = ((read('web/scan-local-client.js') || '').match(/STORE = '([^']+)'/) || [])[1];

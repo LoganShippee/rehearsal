@@ -205,14 +205,20 @@ function musicReader({ assets, signal, onModels, onReady, onLive }) {
 
 /** Reads words while the next page's notes are read. A page whose words can't be read keeps its notes. */
 function wordReader({ assets, signal }) {
-  let worker, starting;
-  const stop = () => { worker?.terminate().catch(() => {}); };
+  let worker, starting, stopped = false;
+  const stop = () => {
+    stopped = true;
+    worker?.terminate().catch(() => {});
+  };
   const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => { stop(); reject(signal.reason); }, { once: true }));
   aborted.catch(() => {});
-  const getWorker = () => starting ||= createLyricWorker(assets).then(created => {
+  const getWorker = () => starting ||= createLyricWorker(assets, here(plainWasm), signal).then(created => {
+    if (stopped || signal.aborted) {
+      created.terminate().catch(() => {});
+      signal.throwIfAborted();
+      throw new Error('Lyric reader stopped');
+    }
     worker = created;
-    if (signal.aborted) stop();
-    signal.throwIfAborted();
     return worker;
   });
   let last = Promise.resolve();
@@ -225,6 +231,7 @@ function wordReader({ assets, signal }) {
           readPageLyrics(page.xml, { ...input, image, layout, getWorker, signal }), aborted
         ]);
         page.lyricXml = lyrics.added ? lyrics.xml : null;
+        page.usedOcr = Boolean(lyrics.usedOcr);
         page.words.ocr.lines.push(...lyrics.lines || []);
         page.wordsMissing = lyrics.incomplete;
       }).catch(() => { page.wordsMissing = true; });
@@ -243,19 +250,36 @@ function wordReader({ assets, signal }) {
 export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
   const total = pages.length;
   let current = 1;
+  const wordJobs = [];
+  let lyricsRead = 0;
+  const printedDots = new Map();
+  const shownDots = new Set();
   const percent = share => 12 + Math.round((current - 1 + share) / total * 76);
   const progress = (pct, detail, more) => onEvent({
-    progress: { pct, stage: 'running_omr', detail, page: current, totalPages: total, ...more }
+    progress: {
+      pct, stage: 'running_omr', page: current, totalPages: total, ...more,
+      detail: !more?.stage && lyricsRead < wordJobs.length ? `${detail.replace(/…$/, '')} · Reading lyrics…` : detail
+    }
   });
   const onLive = event => {
     const of = `${current} of ${total}`;
     if (event.kind === 'staffs') {
+      printedDots.clear(); // A re-read can change how the staves are grouped.
       const staffBoxes = event.staffBoxes.map(({ x, y, w, h }) => ({ x, y, w, h }));
       progress(percent(0.06), `Found ${staffBoxes.length} staves${total > 1 ? ` on page ${current}` : ''}…`,
         { staffBoxes, staffIndex: 0, staffTotal: staffBoxes.length });
       return;
     }
     const { kind, ...live } = event;
+    if (live.staffNotes) {
+      live.staffNotes = live.staffNotes.filter(({ x, y, p }) => {
+        const key = `${x},${y}`;
+        printedDots.set(key, { x, y, p });
+        if (shownDots.has(key)) return false;
+        shownDots.add(key);
+        return true;
+      });
+    }
     const n = live.staffIndex ?? live.staffDone;
     progress(percent((kind === 'staff' ? n - 0.5 : n) / live.staffTotal),
       total > 1 ? `Reading page ${of} (staff ${n} of ${live.staffTotal})…` : `Reading staff ${n} of ${live.staffTotal}…`, live);
@@ -271,11 +295,13 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
     }
   });
   const words = wordReader({ assets, signal });
-  const found = [], images = [], wordJobs = [], texts = [];
+  const found = [], images = [], texts = [];
   try {
     for (const [i, number] of pages.entries()) {
       signal.throwIfAborted();
       current = i + 1;
+      printedDots.clear();
+      shownDots.clear();
       progress(percent(0.02), total > 1 ? `Opening page ${current} of ${total}…` : 'Finding staves…');
       let input;
       if (pdf) input = await pdfPageImage(pdf, number, signal);
@@ -302,23 +328,27 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
             ocr: { width: input.width, height: input.height, lines: input.lines }
           }
         };
-        page.facts = { page: current, totalPages: total, ...pageFacts(page.xml, { ...input, staffBoxes: layout.staffBoxes }) };
+        page.facts = { page: current, totalPages: total, ...pageFacts(page.xml, {
+          width: input.width, height: input.height, staffBoxes: layout.staffBoxes, lines: layout.lines
+        }) };
+        const dots = [...printedDots.values()];
+        const limit = 360;
+        page.facts.noteDots = dots.length <= limit ? dots
+          : Array.from({ length: limit }, (_, i) => dots[Math.floor(i * dots.length / limit)]);
         if (page.facts.noteCount) {
           found.push(page);
-          wordJobs.push(words.read(page, input, layout));
+          wordJobs.push(words.read(page, input, layout).then(() => { lyricsRead++; }));
           onEvent({ page });
         }
       }
       progress(percent(0.98), total > 1 ? `Finished page ${current} of ${total}` : 'Finished reading page');
     }
     music.close();   // Its models take a lot of memory; the words don't need them.
-    let ready = 0;
-    for (const job of wordJobs) job.then(() => { ready++; });
     for (const [done, job] of wordJobs.entries()) {
-      await Promise.resolve();
-      if (done >= ready) {
+      if (done >= lyricsRead) {
         progress(90 + Math.floor(3 * done / wordJobs.length),
-          `Notes are done. Reading the words: ${done} of ${wordJobs.length} pages read…`, { stage: 'merging' });
+          wordJobs.length === 1 ? 'Notes are done. Reading lyrics…'
+            : `Notes are done. Reading lyrics (${done} of ${wordJobs.length} pages done)…`, { stage: 'merging' });
       }
       await job;
     }

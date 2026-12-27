@@ -3378,7 +3378,7 @@ function _sfIsLyricNote(e, staff, voice) {
 }
 
 function sfGetNoteLyricInfo(entry, verse) {
-  const empty = { text: '', syllabic: null, extend: false, hasHyphen: false };
+  const empty = { text: '', syllabic: null, extend: false, hasHyphen: false, uncertain: false };
   if (!entry || entry.isRest) return empty;
   const v = String(verse || 1);
   if (Array.isArray(entry.lyrics)) {
@@ -3389,7 +3389,8 @@ function sfGetNoteLyricInfo(entry, verse) {
       text: lyr.text || '',
       syllabic,
       extend: !!lyr.extend,
-      hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+      hasHyphen: syllabic === 'begin' || syllabic === 'middle',
+      uncertain: !!lyr.uncertain
     };
   }
   if (!entry.extraXml) return empty;
@@ -3402,7 +3403,8 @@ function sfGetNoteLyricInfo(entry, verse) {
         text: sfXmlChildText(ch, 'text') || '',
         syllabic,
         extend: !!sfXmlChild(ch, 'extend'),
-        hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+        hasHyphen: syllabic === 'begin' || syllabic === 'middle',
+        uncertain: ch.attrs['data-uncertain'] === '1'
       };
     }
   }
@@ -3898,6 +3900,84 @@ function sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, ct
   return { status: 'conflict', checked, matched };
 }
 
+function _sfLyricWordLooseMatch(a, b, uncertain) {
+  const na = _sfNormLyricSyl(a);
+  const nb = _sfNormLyricSyl(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const minLen = Math.min(na.length, nb.length);
+  const maxLen = Math.max(na.length, nb.length);
+  if (maxLen === 1 && minLen === 1 && (
+    (na === 'i' && (nb === '1' || nb === 'l')) || (nb === 'i' && (na === '1' || na === 'l')) ||
+    (na === 'o' && nb === '0') || (nb === 'o' && na === '0')
+  )) {
+    return true;
+  }
+  if (minLen >= 2 && Math.abs(na.length - nb.length) <= 1 && (na.startsWith(nb) || nb.startsWith(na))) {
+    return true;
+  }
+  const d = _sfLyricEditDist(na, nb);
+  // Short words: allow edit distance <= 1 (for 2-char words, require OCR digit confusion or uncertain
+  // flag so distinct common words like "to"/"do" or "in"/"on" are not confused).
+  if (maxLen >= 3 && minLen >= 2 && d <= 1) return true;
+  if (maxLen === 2 && minLen === 2 && d <= 1 && (uncertain || /[0-9]/.test(na + nb))) return true;
+  // Longer words (len >= 4): allow edit distance <= 2.
+  if (maxLen >= 4 && minLen >= 3 && d <= 2) return true;
+  // Extra tolerance on longer words when OCR explicitly flagged the target lyric as uncertain.
+  if (uncertain && maxLen >= 6 && minLen >= 4 && d <= 3) return true;
+  return false;
+}
+
+function _sfLyricOcrMatch(a, b, corroborated = false) {
+  const na = _sfNormLyricSyl(a);
+  const nb = _sfNormLyricSyl(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length === nb.length && [...na].every((c, i) => {
+    const other = nb[i];
+    return c === other || ['1i', '1l', '0o'].some(pair => pair.includes(c) && pair.includes(other));
+  })) return true;
+  if (!corroborated) return false;
+  // Common misread letter shapes need agreement elsewhere in the bar.
+  const shapes = s => s.replace(/^[ij](?=.{2})/, 'j').replace(/^ni(?=.{3})/, 'm');
+  return shapes(na) === shapes(nb);
+}
+
+function _sfLyricBarAgreement(srcInfos, dstInfos, skipIndex) {
+  let matches = 0;
+  const differences = [];
+  for (let i = 0; i < srcInfos.length; i++) {
+    if (i === skipIndex) continue;
+    const source = srcInfos[i];
+    const target = dstInfos[i];
+    if (!source.text.trim()) continue;
+    if (_sfLyricOcrMatch(source.text, target.text)) matches++;
+    else if (target.text.trim() || target.extend) differences.push({ source, target });
+  }
+  const conflict = differences.some(({ source, target }) =>
+    !(matches >= 2 && _sfLyricOcrMatch(source.text, target.text, true)) &&
+    !(target.uncertain && (matches > differences.length || _sfLyricWordLooseMatch(source.text, target.text, true)))
+  );
+  return { matches, conflict };
+}
+
+function _sfCanCopyIntoExistingBar(srcInfos, dstInfos) {
+  const agreement = _sfLyricBarAgreement(srcInfos, dstInfos, -1);
+  return agreement.matches > 0 && !agreement.conflict;
+}
+
+function _sfBarWouldChange(srcInfos, dstInfos) {
+  for (let i = 0; i < srcInfos.length; i++) {
+    const s = srcInfos[i];
+    if (!s.text || !s.text.trim()) continue;
+    const d = dstInfos[i];
+    if (d.text !== s.text || d.hasHyphen !== s.hasHyphen || d.extend !== s.extend || d.uncertain) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measureIndex, opts) {
   const o = opts || {};
   const staff = o.staff || 1;
@@ -3918,10 +3998,16 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
   if (!srcNotes.length) return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   const srcInfos = srcNotes.map(n => sfGetNoteLyricInfo(n, verse));
   const editIndex = o.edit ? srcNotes.findIndex(n => n.id === o.edit.noteId) : -1;
-  if (o.edit && !srcInfos[editIndex]?.text.trim()) {
+  if (o.edit && editIndex < 0) {
     return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   }
-  if (!srcInfos.some(info => info.text && info.text.trim())) {
+  const hasLyric = info => !!(info && (info.text.trim() || info.extend));
+  const isEditClear = !!(o.edit && !hasLyric(srcInfos[editIndex]));
+  if (isEditClear) {
+    if (!hasLyric(o.edit.previous)) {
+      return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+    }
+  } else if (!srcInfos.some(info => info.text && info.text.trim())) {
     return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   }
 
@@ -3941,26 +4027,50 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
       if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
 
       const dstInfos = dstNotes.map(n => sfGetNoteLyricInfo(n, verse));
-      const hasLyric = info => !!(info.text.trim() || info.extend);
       const hasExisting = dstInfos.some(hasLyric);
       let indices = srcInfos.map((_, i) => i);
-      let correction = false;
-      if (hasExisting) {
-        if (!o.edit) continue;
+      let skipVision = false;
+
+      if (isEditClear) {
         const previous = o.edit.previous;
         const target = dstInfos[editIndex];
-        correction = !!previous.text && target.text === previous.text &&
-          target.hasHyphen === previous.hasHyphen && target.extend === previous.extend;
-        // Continue filling a partial line only while its existing syllables agree.
-        const sharedGap = !previous.text && !previous.extend && !hasLyric(target) &&
-          dstInfos.every((info, i) => !hasLyric(info) ||
-            (info.text === srcInfos[i].text && info.hasHyphen === srcInfos[i].hasHyphen &&
-              info.extend === srcInfos[i].extend));
-        if (!correction && !sharedGap) continue;
+        if (!hasLyric(target)) continue;
+        const prevMatch = previous.text.trim()
+          ? _sfLyricOcrMatch(target.text, previous.text)
+          : (!target.text.trim() && !!target.extend && !!previous.extend);
+        if (!prevMatch) continue;
+        if (_sfLyricBarAgreement(srcInfos, dstInfos, editIndex).conflict) continue;
         indices = [editIndex];
+        skipVision = true;
+      } else if (hasExisting) {
+        if (!o.edit) {
+          if (!_sfCanCopyIntoExistingBar(srcInfos, dstInfos)) continue;
+          skipVision = true;
+        } else {
+          const previous = o.edit.previous || { text: '', hasHyphen: false, extend: false };
+          const edited = srcInfos[editIndex];
+          const target = dstInfos[editIndex];
+          const agreement = _sfLyricBarAgreement(srcInfos, dstInfos, editIndex);
+          if (agreement.conflict) continue;
+
+          if (!hasLyric(target)) {
+            const extendAgreed = dstInfos.every((info, i) =>
+              i === editIndex || !hasLyric(info) || (!info.text.trim() && info.extend && srcInfos[i].extend)
+            );
+            if (!agreement.matches && !extendAgreed) continue;
+          } else {
+            const prevMatch = !!(previous.text && previous.text.trim() &&
+              _sfLyricOcrMatch(target.text, previous.text, agreement.matches >= 2));
+            const uncertainEditMatch = !!(target.uncertain && edited.text && edited.text.trim() &&
+              _sfLyricWordLooseMatch(target.text, edited.text, true));
+            if (!prevMatch && !uncertainEditMatch) continue;
+            skipVision = true;
+          }
+          indices = [editIndex];
+        }
       }
 
-      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, correction ? null : lookupVision, {
+      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, skipVision ? null : lookupVision, {
         part,
         measure: dstMeasure
       });
@@ -3973,6 +4083,14 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
 
       let count = 0;
       for (const i of indices) {
+        if (isEditClear) {
+          const result = sfSetNoteLyric(model, dstNotes[i].id, '', {
+            verse,
+            skipNormalize: true
+          });
+          if (result.changed) count++;
+          continue;
+        }
         const info = srcInfos[i];
         if (!info.text || !info.text.trim()) continue;
         const result = sfSetNoteLyric(model, dstNotes[i].id, info.text, {
@@ -4063,11 +4181,14 @@ function sfCountMatchingPartFillBars(model, sourcePartIndex, opts) {
         const dstVoice = _sfPrimaryVocalVoice(dstMeasure, targetStaff);
         const dstNotes = sfMeasureSungNotes(dstMeasure, targetStaff, dstVoice);
         if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
-        const hasExisting = dstNotes.some(n => {
-          const info = sfGetNoteLyricInfo(n, verse);
-          return !!((info.text && info.text.trim()) || info.extend);
-        });
-        if (hasExisting) continue;
+        const dstInfos = dstNotes.map(n => sfGetNoteLyricInfo(n, verse));
+        const hasExisting = dstInfos.some(info => !!((info.text && info.text.trim()) || info.extend));
+        if (hasExisting) {
+          if (!_sfCanCopyIntoExistingBar(srcInfos, dstInfos)) continue;
+          if (!_sfBarWouldChange(srcInfos, dstInfos)) continue;
+          wouldFill = true;
+          break;
+        }
         const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, {
           part,
           measure: dstMeasure

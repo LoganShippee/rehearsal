@@ -50,8 +50,8 @@ async function readerFile(req, url) {
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  // The on-device reader caches its model chunks as it needs them.
-  if (url.pathname.includes('/scan-runtime/models/')) return;
+  // The on-device reader caches its model chunks and OCR models as it needs them.
+  if (url.pathname.includes('/scan-runtime/models/') || url.pathname.includes('/scan-runtime/ocr/')) return;
   if (url.pathname.includes('/scan-runtime/')) { e.respondWith(readerFile(req, url)); return; }
   if (url.pathname.endsWith('/version.json')) return;   // never answer the update check from cache: offline it must fail, not say "Up to date"
   e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
