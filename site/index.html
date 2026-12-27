@@ -15,11 +15,12 @@
 <meta property="og:image" content="https://rehearsalmusic.com/img/screens/layout.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rehearsal","applicationCategory":"EducationalApplication","operatingSystem":"Web, macOS, Windows","description":"Free classroom display and music rehearsal app for teachers: bell schedule, Sight-Reading Generator, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Band Scales, and optional Online Homework.","url":"https://rehearsalmusic.com/","image":"https://rehearsalmusic.com/img/icon-512.png","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
-<link rel="stylesheet" href="styles.css?v=16">
-<link rel="stylesheet" href="home.css?v=2">
+<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="home.css?v=3">
 <script src="home.js?v=2"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <div class="nav-bar">
       <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
@@ -37,10 +38,10 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section class="hero">
       <div class="wrap hero-inner">
-        <h1>One screen for your <br><span>whole rehearsal.</span></h1>
+        <h1>One screen for your <br>whole rehearsal.</h1>
         <p class="hero-sub">Put today’s plan on the projector. Lead a warm-up, read a new line, and practice a tricky passage together.</p>
         <div class="hero-actions">
           <a class="btn primary" href="#sample">Try a sample rehearsal</a>
@@ -79,6 +80,7 @@
     <section class="section surface" id="try">
       <div class="wrap" id="features">
         <h2>Try a teaching tool</h2>
+        <a class="skip-link" href="#printables">Skip tool demos and go to printables</a>
         <p class="sec-lead">Choose a free activity below or <a href="free-tools.html">browse all teaching tools</a>.</p>
         <div class="seg-tabs" role="tablist" aria-label="Tools" data-tab-group="home-tools">
           <button type="button" class="seg-tab" role="tab" id="t-sight" aria-selected="true" aria-controls="panel-sight">Sight-reading</button>
@@ -121,7 +123,7 @@
       </div>
     </section>
 
-    <section class="section canvas" id="printables">
+    <section class="section canvas" id="printables" tabindex="-1">
       <div class="wrap plan">
         <div>
           <h2>Print for your next rehearsal</h2>
@@ -134,6 +136,7 @@
     <section class="section canvas" id="homework">
       <div class="wrap">
         <h2>Listen to student work after class</h2>
+        <a class="skip-link" href="#scan">Skip homework demos</a>
         <p class="sec-lead">With optional Online Homework, students join with a class code. They don’t need an email address or account.</p>
         <div class="seg-tabs" role="tablist" aria-label="Homework" data-tab-group="home-homework">
           <button type="button" class="seg-tab" role="tab" id="t-teacher" aria-selected="true" aria-controls="panel-teacher">Your side</button>
@@ -152,7 +155,7 @@
       </div>
     </section>
 
-    <section class="section surface" id="scan">
+    <section class="section surface" id="scan" tabindex="-1">
       <div class="wrap">
         <h2>Scan your sheet music, then play it</h2>
         <p class="sec-lead">Drop in a PDF or photo. Scan &amp; Fix turns it into a score you can hear, slow down and edit.</p>

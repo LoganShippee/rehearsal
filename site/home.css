@@ -10,10 +10,21 @@
 }
 .section h2 { font-size: clamp(32px, 4vw, 46px); margin-bottom: 14px; }
 .sec-lead { max-width: 64ch; margin-bottom: 24px; }
-.hero { background: #fbfaff; padding: clamp(36px, 5vw, 70px) 0 36px; }
+.hero { background: #fcfbf9; padding: clamp(36px, 5vw, 70px) 0 36px; }
 .hero h1 { font-size: clamp(40px, 6.2vw, 80px); margin-bottom: 18px; }
-::selection { background: #ddd3ff; color: var(--ink); }
-.hero h1 span { color: var(--accent); }
+::selection { background: #cfe4ff; color: var(--ink); }
+/* Keep the skip links in the tab order, including before embedded tools. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 101;
+  padding: 10px 16px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-sm);
+}
+.skip-link:not(:focus) { clip-path: inset(50%); pointer-events: none; }
+.hero-actions > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
 .hero-sub { max-width: 535px; font-size: clamp(17px, 1.6vw, 20px); margin-bottom: 24px; text-wrap: balance; }
 .hero-actions { align-items: center; gap: 12px 24px; font-weight: 600; }
 #sample { width: 100%; max-width: 980px; margin-top: 32px; scroll-margin-top: 20px; }

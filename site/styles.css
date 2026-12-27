@@ -1,20 +1,20 @@
 :root {
-  --bg-canvas: #f8f7fb;
+  --bg-canvas: #f6f8fb;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1eef8;
-  --bg-accent-soft: #f0ebff;
+  --bg-subtle: #f0f4f9;
+  --bg-accent-soft: #eaf1ff;
   --bg-chrome-dark: #142956;
 
-  --border-hairline: #e5e0ed;
-  --border-strong: #cdc5dc;
+  --border-hairline: #dee5ef;
+  --border-strong: #c4cfdf;
 
-  --ink: #171e3d;
+  --ink: #162641;
   --ink-secondary: #364568;
   --ink-muted: #536382;
 
-  --accent: #6637c4;
+  --accent: #2457ba;
   --link: #244fc0;
-  --accent-hover: #51259e;
+  --accent-hover: #1b448f;
   --accent-focus: #275bd5;
 
   --status-warn-bg: #fef3c7;
@@ -50,6 +50,7 @@
 * { box-sizing: border-box; }
 /* The sticky header is 64px tall: stop jump links from landing underneath it. */
 html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body {
   margin: 0;
   background: var(--bg-canvas);
