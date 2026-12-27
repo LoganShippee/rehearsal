@@ -160,21 +160,6 @@
   let escListenerInstalled = false;
 
   // ---------- Safe Rehearsal global bridges
-  function escHtml(s) {
-    if (typeof esc === 'function') return esc(s);
-    return String(s ?? '').replace(/[&<>"']/g, c => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    ));
-  }
-
-  function showToast(msg, ms) {
-    if (!msg) return;
-    try {
-      if (typeof toast === 'function') { toast(msg, ms); return; }
-    } catch { }
-    // Fallback silent if toast isn't mounted
-  }
-
   function isNativeApp() {
     try {
       if (typeof IS_NATIVE !== 'undefined') return !!IS_NATIVE;
@@ -223,7 +208,7 @@
     const okMsg = label ? `${label} copied.` : 'Copied to clipboard.';
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       navigator.clipboard.writeText(txt).then(
-        () => showToast(okMsg),
+        () => toast(okMsg),
         () => fallbackCopy(txt, okMsg)
       );
       return;
@@ -241,9 +226,9 @@
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      showToast(okMsg);
+      toast(okMsg);
     } catch {
-      showToast('Copy failed — select and copy manually.');
+      toast('Copy failed — select and copy manually.');
     }
   }
 
@@ -342,7 +327,7 @@
   function renderBetaCodeHTML(plan) {
     if (plan?.beta) {
       const until = plan.betaUntil || plan.betaEndsAt;
-      return `<div class="small muted hwt-beta-note">Beta access${until ? ` until ${escHtml(formatDateShort(until))}` : ''}.</div>`;
+      return `<div class="small muted hwt-beta-note">Beta access${until ? ` until ${esc(formatDateShort(until))}` : ''}.</div>`;
     }
     return `
       <div class="hwt-beta-code">
@@ -555,7 +540,7 @@
     if (res?.ok) {
       S_STATE.activity = res;
       S_STATE.activityError = '';
-      if (toastOnOk) showToast(toastOnOk);
+      if (toastOnOk) toast(toastOnOk);
     } else {
       S_STATE.activityError = res?.error || 'Could not load student activity.';
     }
@@ -564,7 +549,7 @@
 
   async function refreshAll() {
     await loadSessionAndWorkspace(true);
-    showToast('Online Homework refreshed.');
+    toast('Online Homework refreshed.');
   }
 
   // ---------- Modals management
@@ -854,7 +839,7 @@
 
   // Leaderboard & Classroom tab (hw-leaderboard.js / hw-classroom.js)
   function boardCtx() {
-    return { classId: S_STATE.selectedClassId, writable: canWrite(), toast: showToast };
+    return { classId: S_STATE.selectedClassId, writable: canWrite(), toast };
   }
 
   function renderSignInHTML() {
@@ -897,7 +882,7 @@
 
     const busyOff = a.busy ? 'disabled' : '';
     const docLink = (file, label) =>
-      `<a href="${escHtml(api.getPublicDocUrl(file))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="${file}">${label}</a>`;
+      `<a href="${esc(api.getPublicDocUrl(file))}" target="_blank" rel="noopener" data-hwt="open-doc" data-href="${file}">${label}</a>`;
 
     // Step 1 asks how to sign in; step 2 (after the email goes out) shows only the code box.
     // The name is optional: the server can't say whether an email is new (that would leak who has
@@ -911,11 +896,11 @@
       <div class="hwt-auth-stack">
         <label class="fld">
           <span>School email</span>
-          <input type="email" autocomplete="email" placeholder="teacher@school.edu" value="${escHtml(a.email)}" data-hwt-input="auth-email">
+          <input type="email" autocomplete="email" placeholder="teacher@school.edu" value="${esc(a.email)}" data-hwt-input="auth-email">
         </label>
         <label class="fld">
           <span>Your name <span class="hwt-auth-opt">(optional, for new accounts)</span></span>
-          <input type="text" autocomplete="name" placeholder="Ms. Rivera" value="${escHtml(a.name)}" data-hwt-input="auth-name">
+          <input type="text" autocomplete="name" placeholder="Ms. Rivera" value="${esc(a.name)}" data-hwt-input="auth-name">
         </label>
         <button type="button" class="btn ${googleSection ? '' : 'primary'} hwt-auth-wide" data-hwt="auth-send-code" ${busyOff}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
       </div>
@@ -927,11 +912,11 @@
       <div class="hwt-auth-stack">
         <label class="fld">
           <span>6-digit code</span>
-          <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" value="${escHtml(a.code)}" data-hwt-input="auth-code" class="hwt-auth-code">
+          <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" value="${esc(a.code)}" data-hwt-input="auth-code" class="hwt-auth-code">
         </label>
         ${a.devCode ? `
           <div class="hwt-devcode">
-            <span>Test server code: <b>${escHtml(a.devCode)}</b></span>
+            <span>Test server code: <b>${esc(a.devCode)}</b></span>
             <button type="button" class="btn small" data-hwt="auth-use-devcode" ${busyOff}>Fill &amp; sign in</button>
           </div>
         ` : ''}
@@ -949,7 +934,7 @@
         <div>
           <h2>${a.emailSent ? 'Check your email' : 'Sign in to Online Homework'}</h2>
           <p class="hwt-auth-sub">${a.emailSent
-            ? `We sent a code to <b>${escHtml(a.email)}</b>. It may take a minute.`
+            ? `We sent a code to <b>${esc(a.email)}</b>. It may take a minute.`
             : 'Assign practice and hear your students’ recordings.'}</p>
         </div>
 
@@ -962,8 +947,8 @@
           </ol>
           <div class="hwt-auth-free">Optional add-on · The classroom app stays 100% free without Online Homework.</div>
         ` : ''}
-        ${a.error ? `<div class="hwt-banner readonly" role="alert">${escHtml(a.error)}</div>` : ''}
-        ${a.notice && !a.emailSent ? `<div class="hwt-banner info">${escHtml(a.notice)}</div>` : ''}
+        ${a.error ? `<div class="hwt-banner readonly" role="alert">${esc(a.error)}</div>` : ''}
+        ${a.notice && !a.emailSent ? `<div class="hwt-banner info">${esc(a.notice)}</div>` : ''}
 
         ${a.emailSent ? step2 : step1}
 
@@ -992,7 +977,7 @@
     const offline = isOffline();
     const cls = getSelectedClass();
     const codeAlert = cls && S_STATE.generatedCodes && S_STATE.generatedCodes.classId === cls.id ? S_STATE.generatedCodes : null;
-    const start = window.HWT_START?.cardHTML({ S_STATE, cls, escHtml, writable: canWrite() }) || '';
+    const start = window.HWT_START?.cardHTML({ S_STATE, cls, escHtml: esc, writable: canWrite() }) || '';
 
     return `
       <div class="hwt-header">
@@ -1000,26 +985,26 @@
           <div class="row" style="gap:8px">
             ${S_STATE.classes.length ? `
               <select class="hwt-cls-select" data-hwt-change="select-class-dropdown" aria-label="Select class">
-                ${S_STATE.classes.map(c => `<option value="${escHtml(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
+                ${S_STATE.classes.map(c => `<option value="${esc(c.id)}" ${c.id === S_STATE.selectedClassId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
               </select>
             ` : `<h2 style="margin:0">Online Homework</h2>`}
-            ${cls ? `<button type="button" class="hwt-pill hwt-trial-btn" data-hwt="project-big" title="Show class code large on screen" style="border-color:var(--e-line)">Code: <code style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;letter-spacing:0.05em">${escHtml(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
+            ${cls ? `<button type="button" class="hwt-pill hwt-trial-btn" data-hwt="project-big" title="Show class code large on screen" style="border-color:var(--e-line)">Code: <code style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;letter-spacing:0.05em">${esc(formatCodeDisplay(cls.joinCode))}</code></button>` : ''}
             ${isDemo ? `<span class="hwt-pill info">Local preview</span>` : ''}
             ${S_STATE.me.ephemeral ? `<span class="hwt-pill muted">Shared computer</span>` : ''}
           </div>
         </div>
         <div class="hwt-header-actions">
-          ${planNeedsAttention(plan, badge) ? `<button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${escHtml(compactPlanLabel(plan, badge))}</button>` : ''}
+          ${planNeedsAttention(plan, badge) ? `<button type="button" class="hwt-pill ${badge.cls} hwt-trial-btn" data-hwt="open-account-panel" title="Plan &amp; Account">${esc(compactPlanLabel(plan, badge))}</button>` : ''}
           <button type="button" class="btn small" data-hwt="refresh" title="Get the latest turned-in work and changes" ${S_STATE.loading ? 'disabled' : ''}>${S_STATE.loading ? 'Refreshing…' : 'Refresh'}</button>
           ${cls ? `<button type="button" class="btn small primary" data-hwt="open-assign-picker" ${canWrite() ? '' : 'disabled'}>+ Assign</button>` : ''}
-          <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${escHtml((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${escHtml(teacherInitials(teacher))}</button>
+          <button type="button" class="hwt-avatar-btn" data-hwt="open-account-panel" title="${esc((teacher.name || teacher.email) + ' — Account & Plan')}" aria-label="Account and plan">${esc(teacherInitials(teacher))}</button>
         </div>
       </div>
 
       ${renderBannersHTML(plan, offline)}
       ${start}
       ${codeAlert ? renderCodeAlertHTML(codeAlert) : ''}
-      ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${escHtml(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
+      ${S_STATE.error ? `<div class="hwt-banner readonly"><div>${esc(S_STATE.error)}</div><button type="button" class="btn small" data-hwt="dismiss-error">Dismiss</button></div>` : ''}
 
       ${window.HWT_NAV.tabsHTML(S_STATE.subTab)}
       ${window.HWT_NAV.viewSwitchHTML(S_STATE.subTab)}
@@ -1040,26 +1025,26 @@
     const portalUrl = api.getStudentPortalUrl(cls.joinCode);
     return `
         <div class="hwt-setup-head">
-          <div><h2 style="margin:0;font-size:19px">Class settings</h2><div class="small muted">${escHtml(cls.name)}</div></div>
+          <div><h2 style="margin:0;font-size:19px">Class settings</h2><div class="small muted">${esc(cls.name)}</div></div>
         </div>
         <div class="hwt-split">
           <aside class="hwt-sidebar">${renderClassListCardHTML()}</aside>
           <div class="hwt-main">
-            ${starting ? '' : window.HWT_NAV.checklistHTML({ escHtml, studentCount: Number(cls.studentCount || 0), joinCode: joinCodeFmt })}
+            ${starting ? '' : window.HWT_NAV.checklistHTML({ escHtml: esc, studentCount: Number(cls.studentCount || 0), joinCode: joinCodeFmt })}
             <h2 class="hwt-sect" id="hwt-join-card">Joining and sign-in</h2>
             <div class="card">
               <div class="hwt-joincode-card">
                 <div style="display:flex;flex-direction:column;gap:6px">
                   <div class="row">
-                    <h3 style="margin:0">${escHtml(cls.name)}</h3>
+                    <h3 style="margin:0">${esc(cls.name)}</h3>
                     ${cls.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : ''}
                     ${cls.locked ? `<span class="hwt-pill warn">Class Locked (no new Google self-joins)</span>` : `<span class="hwt-pill ok">Open for Join</span>`}
                   </div>
                   <div class="row" style="margin-top:4px">
-                    <span class="hwt-joincode-big">${escHtml(joinCodeFmt)}</span>
+                    <span class="hwt-joincode-big">${esc(joinCodeFmt)}</span>
                     <div style="display:flex;flex-direction:column;gap:4px">
                       <span class="small muted">Class Code</span>
-                      <a class="small" href="${escHtml(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${escHtml(joinCodeFmt)}) ↗</a>
+                      <a class="small" href="${esc(portalUrl)}" target="_blank" rel="noopener">Open Student Portal (${esc(joinCodeFmt)}) ↗</a>
                     </div>
                   </div>
                 </div>
@@ -1071,7 +1056,7 @@
                   <button type="button" class="btn small" data-hwt="toggle-lock-class" ${writable ? '' : 'disabled'}>${cls.locked ? 'Unlock Class' : 'Lock Class'}</button>
                 </div>
                 ${renderGuestPracticeHTML(cls, writable)}
-                <div class="hwt-devices" data-hwt-devices="${escHtml(cls.id)}"></div>
+                <div class="hwt-devices" data-hwt-devices="${esc(cls.id)}"></div>
                 ${renderGameHoursHTML(cls)}
               </div>
             </div>
@@ -1100,8 +1085,8 @@
           <div class="hwt-panel-sheet">
             <div class="hwt-panel-head">
               <div>
-                <h2 style="margin:0;font-size:17px">${escHtml(teacher.name || teacher.email || 'Account')}</h2>
-                <div class="small muted">${escHtml(teacher.email || '')}</div>
+                <h2 style="margin:0;font-size:17px">${esc(teacher.name || teacher.email || 'Account')}</h2>
+                <div class="small muted">${esc(teacher.email || '')}</div>
               </div>
               <div class="row">
                 <button type="button" class="btn small" data-hwt="close-panel">Close</button>
@@ -1126,7 +1111,7 @@
       const when = info.updatedAt ? `Last synced ${formatDateTimeShort(info.updatedAt)}.` : 'Showing cached data.';
       out.push(`
         <div class="hwt-banner offline">
-          <div><b>Offline Cache Mode:</b> You are viewing cached classes, assignments, and grades (${escHtml(when)}). Edits, new assignments, audio playback, and deletions are paused until back online, while Gradebook CSV export still works.</div>
+          <div><b>Offline Cache Mode:</b> You are viewing cached classes, assignments, and grades (${esc(when)}). Edits, new assignments, audio playback, and deletions are paused until back online, while Gradebook CSV export still works.</div>
           ${api.isDemoMode() ? `<button type="button" class="btn small" data-hwt="toggle-demo-offline">Go back online</button>` : ''}
         </div>
       `);
@@ -1144,14 +1129,14 @@
     } else if (plan.readOnly) {
       out.push(`
         <div class="hwt-banner readonly">
-          <div><b>Read-Only Mode:</b> ${escHtml(plan.reason || 'Your Online Homework plan is inactive. Creating or editing classes, assignments, and grades is disabled, while viewing the Gradebook, playing audio, exporting CSV files, and deleting records still work.')}</div>
+          <div><b>Read-Only Mode:</b> ${esc(plan.reason || 'Your Online Homework plan is inactive. Creating or editing classes, assignments, and grades is disabled, while viewing the Gradebook, playing audio, exporting CSV files, and deleting records still work.')}</div>
           <button type="button" class="btn small primary" data-hwt="goto-account">View Plan / Upgrade</button>
         </div>
       `);
     } else if (plan.status === 'past_due' || plan.inGrace) {
       out.push(`
         <div class="hwt-banner warn">
-          <div><b>Payment Grace Period:</b> ${escHtml(plan.warning || `Payment issue — ${plan.graceDaysLeft ?? 0} days left before read-only mode.`)}</div>
+          <div><b>Payment Grace Period:</b> ${esc(plan.warning || `Payment issue — ${plan.graceDaysLeft ?? 0} days left before read-only mode.`)}</div>
           <button type="button" class="btn small primary" data-hwt="billing-portal">Update billing</button>
         </div>
       `);
@@ -1188,7 +1173,7 @@
       case 'worksheets': return renderWorksheetsSubTabHTML();
       case 'allclasses': ensureAllClassData(); return window.HWT_ASGN.allClassesHTML({
         classes: S_STATE.classes, open: S_STATE.allOpen, data: S_STATE.allData, selectedId: S_STATE.selectedClassId,
-        escHtml, typeLabel, formatDateTimeShort,
+        escHtml: esc, typeLabel, formatDateTimeShort,
       });
       case 'students': return renderClassesSubTabHTML();
       case 'setup': return renderClassSetupHTML(starting);
@@ -1211,13 +1196,13 @@
             <span>Copy from Rehearsal Class (optional)</span>
             <select data-hwt-change="new-class-local">
               <option value="">— Start blank —</option>
-              ${localClasses.map(lc => `<option value="${escHtml(lc.id)}" ${cf.localClassId === lc.id ? 'selected' : ''}>${escHtml(lc.name)}${lc.subtitle ? ' · ' + escHtml(lc.subtitle) : ''}${lc.roster?.length ? ` (${lc.roster.length} students)` : ''}</option>`).join('')}
+              ${localClasses.map(lc => `<option value="${esc(lc.id)}" ${cf.localClassId === lc.id ? 'selected' : ''}>${esc(lc.name)}${lc.subtitle ? ' · ' + esc(lc.subtitle) : ''}${lc.roster?.length ? ` (${lc.roster.length} students)` : ''}</option>`).join('')}
             </select>
           </label>
         ` : ''}
         <label class="fld">
           <span>Class name</span>
-          <input type="text" placeholder="Concert Choir — Period 2" value="${escHtml(cf.name)}" data-hwt-input="new-class-name">
+          <input type="text" placeholder="Concert Choir — Period 2" value="${esc(cf.name)}" data-hwt-input="new-class-name">
         </label>
         ${cf.localClassId && localClasses.find(c => c.id === cf.localClassId)?.roster?.length ? `
           <label class="chk">
@@ -1257,15 +1242,15 @@
 
           <div class="list">
             ${S_STATE.classes.length ? S_STATE.classes.map((c, i, all) => `
-              <div class="list-item ${c.id === S_STATE.selectedClassId ? 'on' : ''}" data-hwt="select-class" data-id="${escHtml(c.id)}">
+              <div class="list-item ${c.id === S_STATE.selectedClassId ? 'on' : ''}" data-hwt="select-class" data-id="${esc(c.id)}">
                 <span class="grow" style="min-width:0">
-                  <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(c.name)}</div>
-                  <div class="small muted">Code: <code>${escHtml(formatCodeDisplay(c.joinCode))}</code> · ${Number(c.studentCount || 0)} stu</div>
+                  <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</div>
+                  <div class="small muted">Code: <code>${esc(formatCodeDisplay(c.joinCode))}</code> · ${Number(c.studentCount || 0)} stu</div>
                 </span>
                 ${c.archivedAt ? `<span class="hwt-pill muted">Archived</span>` : (c.locked ? `<span class="hwt-pill warn">Locked</span>` : '')}
                 ${all.length > 1 ? `<span class="hwt-reorder">
-                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="up" data-id="${escHtml(c.id)}" title="Move this class up" aria-label="Move ${escHtml(c.name)} up"${i === 0 ? ' disabled' : ''}>▲</button>
-                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="down" data-id="${escHtml(c.id)}" title="Move this class down" aria-label="Move ${escHtml(c.name)} down"${i === all.length - 1 ? ' disabled' : ''}>▼</button>
+                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="up" data-id="${esc(c.id)}" title="Move this class up" aria-label="Move ${esc(c.name)} up"${i === 0 ? ' disabled' : ''}>▲</button>
+                  <button type="button" class="hwt-reorder-btn" data-hwt="move-class" data-dir="down" data-id="${esc(c.id)}" title="Move this class down" aria-label="Move ${esc(c.name)} down"${i === all.length - 1 ? ' disabled' : ''}>▼</button>
                 </span>` : ''}
               </div>
             `).join('') : ''}
@@ -1299,15 +1284,15 @@
             <div class="row" style="align-items:flex-end">
               <label class="fld" style="flex:2;min-width:160px">
                 <span>Student name</span>
-                <input type="text" placeholder="Elena Vance" value="${escHtml(rf.singleName)}" data-hwt-input="stu-name" ${writable ? '' : 'disabled'}>
+                <input type="text" placeholder="Elena Vance" value="${esc(rf.singleName)}" data-hwt-input="stu-name" ${writable ? '' : 'disabled'}>
               </label>
               <label class="fld" style="flex:1;min-width:120px">
                 <span>Part (optional)</span>
-                <input type="text" placeholder="Soprano" value="${escHtml(rf.singlePart)}" data-hwt-input="stu-part" ${writable ? '' : 'disabled'}>
+                <input type="text" placeholder="Soprano" value="${esc(rf.singlePart)}" data-hwt-input="stu-part" ${writable ? '' : 'disabled'}>
               </label>
               <label class="fld" style="flex:1.5;min-width:160px">
                 <span>Email (optional)</span>
-                <input type="email" placeholder="student@school.edu" value="${escHtml(rf.singleEmail)}" data-hwt-input="stu-email" ${writable ? '' : 'disabled'}>
+                <input type="email" placeholder="student@school.edu" value="${esc(rf.singleEmail)}" data-hwt-input="stu-email" ${writable ? '' : 'disabled'}>
               </label>
               <button type="button" class="btn primary" data-hwt="add-single-student" ${writable && !rf.busy ? '' : 'disabled'}>Add student</button>
             </div>
@@ -1316,7 +1301,7 @@
               <div class="hwt-bulk-box" style="margin-top:12px">
                 <label class="fld">
                   <span>Paste one student per line: <code>Name</code> or <code>Name, Part</code> or <code>Name, Part, Email</code></span>
-                  <textarea rows="5" placeholder="Maya Lin, Soprano&#10;Jordan Ortiz, Tenor&#10;Priya Patel, Alto, priya@school.edu" data-hwt-input="stu-bulk">${escHtml(rf.bulkText)}</textarea>
+                  <textarea rows="5" placeholder="Maya Lin, Soprano&#10;Jordan Ortiz, Tenor&#10;Priya Patel, Alto, priya@school.edu" data-hwt-input="stu-bulk">${esc(rf.bulkText)}</textarea>
                 </label>
                 <div class="row">
                   <button type="button" class="btn small primary" data-hwt="add-bulk-students" ${writable && !rf.busy ? '' : 'disabled'}>Add All &amp; Generate Codes</button>
@@ -1330,7 +1315,7 @@
                 <span class="small muted">Import from Rehearsal class roster:</span>
                 <select data-hwt-change="roster-import-select" ${writable ? '' : 'disabled'}>
                   <option value="">— Choose a class —</option>
-                  ${localWithRoster.map(lc => `<option value="${escHtml(lc.id)}" ${rf.importClassId === lc.id ? 'selected' : ''}>${escHtml(lc.name)} (${lc.roster.length} students)</option>`).join('')}
+                  ${localWithRoster.map(lc => `<option value="${esc(lc.id)}" ${rf.importClassId === lc.id ? 'selected' : ''}>${esc(lc.name)} (${lc.roster.length} students)</option>`).join('')}
                 </select>
                 <button type="button" class="btn small" data-hwt="import-local-roster" ${writable && rf.importClassId && !rf.busy ? '' : 'disabled'}>Import roster</button>
               </div>
@@ -1377,7 +1362,7 @@
                   </tbody>
                 </table>
               </div>
-            ` : `<div class="empty">No students in this class yet. Add a student above (or paste your roster) to generate their printable 6-character <strong>Student code</strong>${S_STATE.capabilities?.googleSignInEnabled ? `, or share Class Code <b>${escHtml(joinCodeFmt)}</b> for Google Sign-In` : ''}.</div>`}
+            ` : `<div class="empty">No students in this class yet. Add a student above (or paste your roster) to generate their printable 6-character <strong>Student code</strong>${S_STATE.capabilities?.googleSignInEnabled ? `, or share Class Code <b>${esc(joinCodeFmt)}</b> for Google Sign-In` : ''}.</div>`}
           </div>
         </div>
       </div>
@@ -1421,9 +1406,9 @@
           <div class="hwt-games-days" role="group" aria-label="Days">
             ${GAME_DAYS.map((d, i) => `<label class="hwt-games-day"><input type="checkbox" data-hwt-change="game-hours" data-gh-day="${i}" ${gh.days?.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}
           </div>
-          <label class="small">From <input type="time" data-hwt-change="game-hours" data-gh="from" value="${escHtml(gh.from || '15:00')}"></label>
-          <label class="small">to <input type="time" data-hwt-change="game-hours" data-gh="to" value="${escHtml(gh.to || '21:00')}"></label>
-          ${tz && myTz && tz !== myTz ? `<span class="small muted">Times are ${escHtml(tz)} time. Change any setting to use your time zone.</span>` : ''}
+          <label class="small">From <input type="time" data-hwt-change="game-hours" data-gh="from" value="${esc(gh.from || '15:00')}"></label>
+          <label class="small">to <input type="time" data-hwt-change="game-hours" data-gh="to" value="${esc(gh.to || '21:00')}"></label>
+          ${tz && myTz && tz !== myTz ? `<span class="small muted">Times are ${esc(tz)} time. Change any setting to use your time zone.</span>` : ''}
         </div>`;
     return `
       <div class="hwt-guest-row hwt-games-row">
@@ -1479,8 +1464,8 @@
         <div class="hwt-code-list">
           ${codeAlert.items.map(it => `
             <div>
-              <div style="font-weight:700">${escHtml(it.displayName)}${it.part ? ` <span class="small" style="font-weight:400">(${escHtml(it.part)})</span>` : ''}</div>
-              <div>Student Code: <code>${escHtml(formatCodeDisplay(it.code))}</code></div>
+              <div style="font-weight:700">${esc(it.displayName)}${it.part ? ` <span class="small" style="font-weight:400">(${esc(it.part)})</span>` : ''}</div>
+              <div>Student Code: <code>${esc(formatCodeDisplay(it.code))}</code></div>
             </div>
           `).join('')}
         </div>
@@ -1493,7 +1478,7 @@
     if (!st.hasCode) return '<span class="small muted">No code · use New Code</span>';
     if (!S_STATE.showCodes) return '<span class="muted" aria-label="Hidden">••••••</span>';
     const code = S_STATE.codes && S_STATE.codes[st.id];
-    if (code) return `<code class="hwt-code">${escHtml(code)}</code>`;
+    if (code) return `<code class="hwt-code">${esc(code)}</code>`;
     return '<span class="small muted" title="This code was made before codes could be viewed. New Code makes one you can see.">Not on file · use New Code</span>';
   }
 
@@ -1526,7 +1511,7 @@
         // Not saved (offline or a server error): keep the roster the teacher was looking at, in its old order,
         // instead of reloading it (a failed reload would leave an empty list).
         S_STATE.students = before;
-        showToast(saved?.error || 'Could not save the new order. Check your connection and try again.');
+        toast(saved?.error || 'Could not save the new order. Check your connection and try again.');
       } else {
         await loadClassDetails(S_STATE.selectedClassId);
         if (!S_STATE.students.length && list.length) S_STATE.students = before;   // the reload itself failed: keep the list
@@ -1540,7 +1525,7 @@
   // The ⋮⋮ handle: drag it with the mouse, or focus it and press Up or Down.
   function studentMoveHTML(st, slot, writable) {
     if (!slot) return '';
-    return `<span class="hwt-drag" ${writable ? 'draggable="true" tabindex="0"' : ''} role="button" title="Drag to change the order (or press Up and Down)" aria-label="Move ${escHtml(st.displayName)}. Press Up or Down to change the order.">⋮⋮</span>`;
+    return `<span class="hwt-drag" ${writable ? 'draggable="true" tabindex="0"' : ''} role="button" title="Drag to change the order (or press Up and Down)" aria-label="Move ${esc(st.displayName)}. Press Up or Down to change the order.">⋮⋮</span>`;
   }
   // Drop one student before or after another, then save.
   async function moveStudentTo(fromId, toId, after) {
@@ -1570,15 +1555,15 @@
     const known = new Set();
     ROSTER_PART_GROUPS.forEach(g => g.parts.forEach(p => known.add(p.toLowerCase())));
     const customOpt = cur && !known.has(cur.toLowerCase())
-      ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>`
+      ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>`
       : '';
     return `
-      <select class="hwt-part-sel" data-hwt-change="stu-part" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} aria-label="Part or instrument for ${escHtml(st.displayName)}">
+      <select class="hwt-part-sel" data-hwt-change="stu-part" data-id="${esc(st.id)}" ${writable ? '' : 'disabled'} aria-label="Part or instrument for ${esc(st.displayName)}">
         <option value="">— None —</option>
         ${customOpt}
         ${ROSTER_PART_GROUPS.map(g => `
-          <optgroup label="${escHtml(g.label)}">
-            ${g.parts.map(p => `<option value="${escHtml(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+          <optgroup label="${esc(g.label)}">
+            ${g.parts.map(p => `<option value="${esc(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${esc(p)}</option>`).join('')}
           </optgroup>
         `).join('')}
       </select>`;
@@ -1597,7 +1582,7 @@
           <td><span class="small muted">No sign-in code</span></td>
           <td><span class="muted">—</span></td>
           <td>${Number(st.submissionCount || 0)}</td>
-          <td class="small muted">${st.lastActiveAt ? escHtml(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
+          <td class="small muted">${st.lastActiveAt ? esc(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
           <td>
             <div class="row" style="gap:5px">
               <button type="button" class="btn small" data-hwt="open-test-student" ${online ? '' : 'disabled'} title="Open Rehearsal as this test student in a new window">Open as student ↗</button>
@@ -1614,13 +1599,13 @@
     if (st.archivedAt) badges.push(`<span class="hwt-pill muted">Archived</span>`);
 
     return `
-      <tr ${slot ? `data-stu-id="${escHtml(st.id)}"` : ''}>
+      <tr ${slot ? `data-stu-id="${esc(st.id)}"` : ''}>
         <td>
           <div class="row" style="gap:8px;flex-wrap:nowrap">
             ${studentMoveHTML(st, slot, writable)}
             <div>
-              <div style="font-weight:600">${escHtml(st.displayName)}</div>
-              ${st.email ? `<div class="small muted">${escHtml(st.email)}</div>` : ''}
+              <div style="font-weight:600">${esc(st.displayName)}</div>
+              ${st.email ? `<div class="small muted">${esc(st.email)}</div>` : ''}
             </div>
           </div>
         </td>
@@ -1628,16 +1613,16 @@
         <td><div class="row" style="gap:4px">${badges.join('') || '<span class="muted">—</span>'}</div></td>
         <td>${renderCodeCell(st)}</td>
         <td>${Number(st.submissionCount || 0)}</td>
-        <td class="small muted">${st.lastActiveAt ? escHtml(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
+        <td class="small muted">${st.lastActiveAt ? esc(formatDateShort(st.lastActiveAt)) : 'Never'}</td>
         <td>
           <div class="row" style="gap:5px">
-            <button type="button" class="btn small" data-hwt="stu-edit" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Edit name, email, or part without losing progress">Edit</button>
-            <button type="button" class="btn small" data-hwt="stu-new-code" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'} title="Generate a new 6-char code and unlock account">New code</button>
-            <button type="button" class="btn small" data-hwt="stu-signout" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Revoke active student sessions">Sign out</button>
+            <button type="button" class="btn small" data-hwt="stu-edit" data-id="${esc(st.id)}" ${writable ? '' : 'disabled'} title="Edit name, email, or part without losing progress">Edit</button>
+            <button type="button" class="btn small" data-hwt="stu-new-code" data-id="${esc(st.id)}" ${writable ? '' : 'disabled'} title="Generate a new 6-char code and unlock account">New code</button>
+            <button type="button" class="btn small" data-hwt="stu-signout" data-id="${esc(st.id)}" ${online ? '' : 'disabled'} title="Revoke active student sessions">Sign out</button>
             ${st.archivedAt
-              ? `<button type="button" class="btn small" data-hwt="stu-restore" data-id="${escHtml(st.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
-              : `<button type="button" class="btn small" data-hwt="stu-archive" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'} title="Stops this student signing in but keeps their grades. Restore any time.">Archive</button>`}
-            <button type="button" class="btn small danger" data-hwt="stu-delete" data-id="${escHtml(st.id)}" ${online ? '' : 'disabled'}>Delete</button>
+              ? `<button type="button" class="btn small" data-hwt="stu-restore" data-id="${esc(st.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
+              : `<button type="button" class="btn small" data-hwt="stu-archive" data-id="${esc(st.id)}" ${online ? '' : 'disabled'} title="Stops this student signing in but keeps their grades. Restore any time.">Archive</button>`}
+            <button type="button" class="btn small danger" data-hwt="stu-delete" data-id="${esc(st.id)}" ${online ? '' : 'disabled'}>Delete</button>
           </div>
         </td>
       </tr>
@@ -1661,7 +1646,7 @@
     if (!cls) return `<div class="card"><div class="empty">Create a class first in Class settings to assign worksheets.</div></div>`;
     if (!window.HWT_WS) return '<div class="card"><div class="empty">Worksheets are still loading.</div></div>';
     return window.HWT_WS.tabHTML(S_STATE.worksheets || [], {
-      escHtml, formatDateTimeShort, writable: canWrite(), online: canDeleteOrExport(), rosterCount: Number(cls.studentCount || 0),
+      escHtml: esc, formatDateTimeShort, writable: canWrite(), online: canDeleteOrExport(), rosterCount: Number(cls.studentCount || 0),
       shares: S_STATE.wsShares || [],
     }, S_STATE.wsDrafts ?? null);
   }
@@ -1699,12 +1684,12 @@
           list: assignmentListItems(), selId: S_STATE.asgnSel, open: S_STATE.asgnOpen,
           roster: Number(cls.studentCount || 0),
           students: Array.isArray(S_STATE.gradebook?.students) ? S_STATE.gradebook.students : [],
-          escHtml, typeLabel, formatDateTimeShort, cellNeedsReview,
+          escHtml: esc, typeLabel, formatDateTimeShort, cellNeedsReview,
           menuHTML: a => a.isWs
-            ? `<button type="button" class="btn small" data-hwt="ws-results" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Results</button>${window.HWT_WS?.menuHTML ? window.HWT_WS.menuHTML(a, { escHtml, writable, online }) : ''}`
+            ? `<button type="button" class="btn small" data-hwt="ws-results" data-id="${esc(a.id)}" ${online ? '' : 'disabled'}>Results</button>${window.HWT_WS?.menuHTML ? window.HWT_WS.menuHTML(a, { escHtml: esc, writable, online }) : ''}`
             : renderAsgnMenuHTML(a, writable, online),
         }) : `
-          <div class="card"><div class="empty">No assignments in ${escHtml(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
+          <div class="card"><div class="empty">No assignments in ${esc(cls.name)} yet. Use "+ Assign" above or click <b>Assign</b> inside Sight Reading or Score Practice on the Present screen.</div></div>
         `}
         ${renderPracticeTracksCardHTML(writable, online)}
       `}
@@ -1757,20 +1742,20 @@
               <span class="small muted">Or add a score already in Rehearsal</span>
               <select data-hwt-change="practice-from-library" ${writable ? '' : 'disabled'}>
                 <option value="">Choose a score…</option>
-                ${lib.map(x => `<option value="${escHtml(x.id)}">${escHtml(x.name)}</option>`).join('')}
+                ${lib.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}
               </select>
             </label>` : '';
         })()}
         ${tracks.length ? tracks.map(t => `
           <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--e-line)">
             <div>
-              <b>${escHtml(t.title)}</b>${t.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
-              <div class="muted small">${t.kind === 'audio' ? 'Recording · ' : ''}${escHtml(t.scoreFilename || '')} · ${escHtml(practiceSizeLabel(t.scoreBytes))}</div>
+              <b>${esc(t.title)}</b>${t.archivedAt ? ' <span class="muted small">(archived)</span>' : ''}
+              <div class="muted small">${t.kind === 'audio' ? 'Recording · ' : ''}${esc(t.scoreFilename || '')} · ${esc(practiceSizeLabel(t.scoreBytes))}</div>
             </div>
             <div class="row">
-              <button type="button" class="btn small" data-hwt="rename-track" data-id="${escHtml(t.id)}" ${writable ? '' : 'disabled'}>Rename</button>
-              <button type="button" class="btn small" data-hwt="${t.archivedAt ? 'restore-track' : 'archive-track'}" data-id="${escHtml(t.id)}" ${writable ? '' : 'disabled'}>${t.archivedAt ? 'Restore' : 'Archive'}</button>
-              <button type="button" class="btn small danger" data-hwt="delete-track" data-id="${escHtml(t.id)}" ${online ? '' : 'disabled'}>Delete</button>
+              <button type="button" class="btn small" data-hwt="rename-track" data-id="${esc(t.id)}" ${writable ? '' : 'disabled'}>Rename</button>
+              <button type="button" class="btn small" data-hwt="${t.archivedAt ? 'restore-track' : 'archive-track'}" data-id="${esc(t.id)}" ${writable ? '' : 'disabled'}>${t.archivedAt ? 'Restore' : 'Archive'}</button>
+              <button type="button" class="btn small danger" data-hwt="delete-track" data-id="${esc(t.id)}" ${online ? '' : 'disabled'}>Delete</button>
             </div>
           </div>`).join('') : `<div class="empty" style="padding:12px 0">No practice tracks yet.</div>`}
       </div>`;
@@ -1787,16 +1772,16 @@
           <details class="hwt-more">
             <summary class="btn small hwt-more-btn" aria-label="More actions" title="More actions">⋯</summary>
             <div class="hwt-more-menu">
-              ${missing ? `<button type="button" data-hwt="asgn-missing" data-id="${escHtml(a.id)}">Who hasn’t?</button>` : ''}
-              ${a.published && !a.archivedAt ? `<button type="button" data-hwt="copy-asgn-link" data-id="${escHtml(a.id)}">Copy link</button>
-              <button type="button" data-hwt="share-asgn-classroom" data-id="${escHtml(a.id)}">Share to Google Classroom</button>` : ''}
-              <button type="button" data-hwt="preview-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
-              <button type="button" data-hwt="toggle-publish" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
-              <button type="button" data-hwt="edit-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
+              ${missing ? `<button type="button" data-hwt="asgn-missing" data-id="${esc(a.id)}">Who hasn’t?</button>` : ''}
+              ${a.published && !a.archivedAt ? `<button type="button" data-hwt="copy-asgn-link" data-id="${esc(a.id)}">Copy link</button>
+              <button type="button" data-hwt="share-asgn-classroom" data-id="${esc(a.id)}">Share to Google Classroom</button>` : ''}
+              <button type="button" data-hwt="preview-asgn" data-id="${esc(a.id)}" ${online ? '' : 'disabled'}>Preview as Student ↗</button>
+              <button type="button" data-hwt="toggle-publish" data-id="${esc(a.id)}" ${writable ? '' : 'disabled'}>${a.published ? 'Unpublish' : 'Publish'}</button>
+              <button type="button" data-hwt="edit-asgn" data-id="${esc(a.id)}" ${writable ? '' : 'disabled'}>Edit</button>
               ${a.archivedAt
-                ? `<button type="button" data-hwt="restore-asgn" data-id="${escHtml(a.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
-                : `<button type="button" data-hwt="archive-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Archive</button>`}
-              <button type="button" class="danger" data-hwt="delete-asgn" data-id="${escHtml(a.id)}" ${online ? '' : 'disabled'}>Delete</button>
+                ? `<button type="button" data-hwt="restore-asgn" data-id="${esc(a.id)}" ${writable ? '' : 'disabled'}>Restore</button>`
+                : `<button type="button" data-hwt="archive-asgn" data-id="${esc(a.id)}" ${online ? '' : 'disabled'}>Archive</button>`}
+              <button type="button" class="danger" data-hwt="delete-asgn" data-id="${esc(a.id)}" ${online ? '' : 'disabled'}>Delete</button>
             </div>
           </details>`;
   }
@@ -1838,7 +1823,7 @@
   // What hw-gradebook.js needs from here to draw the Gradebook tab and run its buttons.
   function gbCtx() {
     return {
-      S_STATE, escHtml, typeLabel, formatDateShort, showToast, renderMain,
+      S_STATE, escHtml: esc, typeLabel, formatDateShort, showToast: toast, renderMain,
       now: Date.now(),
       students: getFilteredGradebookStudents(),
       reviewQueue: getReviewQueueItems({ unfiltered: true }),
@@ -1903,7 +1888,7 @@
       onExportCsv: () => {
         const cls = getSelectedClass();
         const res = window.HW_ACTIVITY?.exportCSV(S_STATE.activity, cls?.name || 'Class');
-        showToast(res?.ok ? 'Activity CSV downloaded.' : (res?.error || 'Could not export CSV.'));
+        toast(res?.ok ? 'Activity CSV downloaded.' : (res?.error || 'Could not export CSV.'));
       },
       onFilter: filter => {
         S_STATE.activityFilter = filter;
@@ -1931,14 +1916,14 @@
       <div class="card">
         <div class="card-head">
           <h2>Plan &amp; Usage</h2>
-          <span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>
+          <span class="hwt-pill ${badge.cls}">${esc(badge.label)}</span>
         </div>
         <div class="hwt-metrics" style="margin-bottom:12px">
-          <div class="hwt-metric"><span>Teacher</span><strong style="font-size:14px">${escHtml(teacher.name || teacher.email)}</strong></div>
+          <div class="hwt-metric"><span>Teacher</span><strong style="font-size:14px">${esc(teacher.name || teacher.email)}</strong></div>
           <div class="hwt-metric"><span>Active students</span><strong>${count}</strong></div>
-          <div class="hwt-metric"><span>Status</span><strong style="font-size:14px">${escHtml(badge.label)}</strong></div>
-          ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
-          ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
+          <div class="hwt-metric"><span>Status</span><strong style="font-size:14px">${esc(badge.label)}</strong></div>
+          ${plan.trialEndsAt ? `<div class="hwt-metric"><span>Trial ends</span><strong style="font-size:14px">${esc(formatDateShort(plan.trialEndsAt))}</strong></div>` : ''}
+          ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${esc(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
         </div>
 
         ${renderBetaCodeHTML(plan)}
@@ -2058,7 +2043,7 @@
     const known = new Set();
     ROSTER_PART_GROUPS.forEach(g => g.parts.forEach(p => known.add(p.toLowerCase())));
     const customOpt = cur && !known.has(cur.toLowerCase())
-      ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>`
+      ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>`
       : '';
 
     el.innerHTML = `
@@ -2071,11 +2056,11 @@
           <div class="hwt-modal-body" style="display:flex;flex-direction:column;gap:12px">
             <label style="display:flex;flex-direction:column;gap:4px">
               <span class="small" style="font-weight:600">Name</span>
-              <input type="text" id="hwt-edit-stu-name" value="${escHtml(m.displayName)}" maxlength="120" required ${m.busy ? 'disabled' : ''}>
+              <input type="text" id="hwt-edit-stu-name" value="${esc(m.displayName)}" maxlength="120" required ${m.busy ? 'disabled' : ''}>
             </label>
             <label style="display:flex;flex-direction:column;gap:4px">
               <span class="small" style="font-weight:600">Email <span class="muted" style="font-weight:400">(optional)</span></span>
-              <input type="email" id="hwt-edit-stu-email" value="${escHtml(m.email)}" maxlength="160" placeholder="Leave blank to remove" ${m.busy ? 'disabled' : ''}>
+              <input type="email" id="hwt-edit-stu-email" value="${esc(m.email)}" maxlength="160" placeholder="Leave blank to remove" ${m.busy ? 'disabled' : ''}>
             </label>
             <label style="display:flex;flex-direction:column;gap:4px">
               <span class="small" style="font-weight:600">Part / instrument</span>
@@ -2083,14 +2068,14 @@
                 <option value="">— None —</option>
                 ${customOpt}
                 ${ROSTER_PART_GROUPS.map(g => `
-                  <optgroup label="${escHtml(g.label)}">
-                    ${g.parts.map(p => `<option value="${escHtml(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+                  <optgroup label="${esc(g.label)}">
+                    ${g.parts.map(p => `<option value="${esc(p)}" ${cur.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${esc(p)}</option>`).join('')}
                   </optgroup>
                 `).join('')}
               </select>
             </label>
             <div class="small muted">Saves in place — grades, recordings, practice time, and sign-in codes stay intact.</div>
-            ${m.error ? `<div class="hwt-err" role="alert">${escHtml(m.error)}</div>` : ''}
+            ${m.error ? `<div class="hwt-err" role="alert">${esc(m.error)}</div>` : ''}
           </div>
           <div class="hwt-modal-foot">
             <button type="button" class="btn" data-hwt="stu-edit-close" ${m.busy ? 'disabled' : ''}>Cancel</button>
@@ -2144,7 +2129,7 @@
     closeStuEditModal();
     await loadClassDetails(cid);
     renderAll();
-    showToast('Student updated.');
+    toast('Student updated.');
   }
 
   // ---------- Projector Modal (#hw-project-modal)
@@ -2167,9 +2152,9 @@
       <div class="hwt-project-backdrop" data-hwt="project-backdrop">
         <div class="hwt-project-card" role="dialog" aria-modal="true" aria-label="Class Join Code" style="position:relative">
           <button type="button" class="iconbtn" data-hwt="project-close" title="Close" aria-label="Close" style="position:absolute;top:14px;right:14px">✕</button>
-          <div class="small muted" style="font-size:16px;font-weight:600">${escHtml(pm.className)}</div>
-          <div class="hwt-project-url">${escHtml(pm.portalHome)}</div>
-          <div class="hwt-project-code">${escHtml(pm.joinCode)}</div>
+          <div class="small muted" style="font-size:16px;font-weight:600">${esc(pm.className)}</div>
+          <div class="hwt-project-url">${esc(pm.portalHome)}</div>
+          <div class="hwt-project-code">${esc(pm.joinCode)}</div>
           <div class="hwt-project-steps">Enter the Class Code${pm.hasRoster ? ', then choose your name' : ''}. If you opened the class link, skip the code.
             ${pm.hasRoster ? 'Keep the page open if asked to wait.' : ''}
             ${pm.hasRoster ? '<div>Have a slip? Choose “I have a student code” and enter your Student Code.</div>' : ''}
@@ -2210,13 +2195,13 @@
         <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Submission Review">
           <div class="hwt-modal-head">
             <div style="min-width:0">
-              <h3>${escHtml(sm.studentName)}${sm.studentPart ? ` · ${escHtml(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}</h3>
-              <div class="small muted">${escHtml(sm.assignment?.title || 'Submission Review')}</div>
+              <h3>${esc(sm.studentName)}${sm.studentPart ? ` · ${esc(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}</h3>
+              <div class="small muted">${esc(sm.assignment?.title || 'Submission Review')}</div>
             </div>
             <div class="row hwt-sub-nav">
               ${nav.list.length > 1 ? `
                 <button type="button" class="iconbtn" data-hwt="sub-prev-stu" ${nav.hasPrev ? '' : 'disabled'} title="Previous student (Alt+←)" aria-label="Previous student">‹</button>
-                ${nav.label ? `<span class="hwt-nav-pos">${escHtml(nav.label)}</span>` : ''}
+                ${nav.label ? `<span class="hwt-nav-pos">${esc(nav.label)}</span>` : ''}
                 <button type="button" class="iconbtn" data-hwt="sub-next-stu" ${nav.hasNext ? '' : 'disabled'} title="Next student (Alt+→)" aria-label="Next student">›</button>` : ''}
               <button type="button" class="iconbtn" data-hwt="sub-close" title="Close (Esc)" aria-label="Close">✕</button>
             </div>
@@ -2224,7 +2209,7 @@
 
           <div class="hwt-modal-body">
             ${sm.loading ? `<div class="empty">Loading submission details…</div>` :
-              sm.error ? `<div class="hwt-banner readonly">${escHtml(sm.error)}</div>` :
+              sm.error ? `<div class="hwt-banner readonly">${esc(sm.error)}</div>` :
               renderSubModalBodyHTML()}
           </div>
 
@@ -2280,12 +2265,12 @@
       <div class="hwt-score-row">
         <div>
           ${effective != null ? `<div class="hwt-score-big">${pctTxt}</div>` : '<b>Not scored yet</b>'}
-          <div class="small muted">${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Computer’s score' : 'Listen, then type a score'}${sub.gradedAt ? ` · saved ${escHtml(formatDateTimeShort(sub.gradedAt))}` : ''}</div>
+          <div class="small muted">${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Computer’s score' : 'Listen, then type a score'}${sub.gradedAt ? ` · saved ${esc(formatDateTimeShort(sub.gradedAt))}` : ''}</div>
         </div>
         <div class="hwt-score-edit">
           <label>
             <span>${effective != null ? 'Change to' : 'Score'}</span>
-            <input type="number" min="0" max="100" step="1" placeholder="${effective != null ? Math.round(Number(effective)) : ''}" value="${escHtml(sm.overrideInput)}" data-hwt-input="sub-override" aria-label="Score from 0 to 100" ${writable ? '' : 'disabled'}>
+            <input type="number" min="0" max="100" step="1" placeholder="${effective != null ? Math.round(Number(effective)) : ''}" value="${esc(sm.overrideInput)}" data-hwt-input="sub-override" aria-label="Score from 0 to 100" ${writable ? '' : 'disabled'}>
             <span>%</span>
           </label>
           ${sub.teacherOverridePct != null ? `<button type="button" class="hwt-linkbtn" data-hwt="sub-clear-override" ${writable && !sm.busy ? '' : 'disabled'}>Use the computer’s score</button>` : ''}
@@ -2293,9 +2278,9 @@
       </div>
 
       <div>
-        <textarea class="hwt-note-box" rows="2" placeholder="Note to ${escHtml(firstName)} (optional)" aria-label="Note to the student (optional)" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${escHtml(sm.commentInput)}</textarea>
+        <textarea class="hwt-note-box" rows="2" placeholder="Note to ${esc(firstName)} (optional)" aria-label="Note to the student (optional)" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${esc(sm.commentInput)}</textarea>
         <div class="hwt-chip-row">
-          ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${escHtml(txt)}" ${writable ? '' : 'disabled'}>${escHtml(txt)}</button>`).join('')}
+          ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${esc(txt)}" ${writable ? '' : 'disabled'}>${esc(txt)}</button>`).join('')}
         </div>
       </div>
 
@@ -2314,13 +2299,13 @@
         </div>
         <div class="hwt-metric">
           <span>Duration</span>
-          <strong>${escHtml(formatDuration(sub.durationSec))}</strong>
-          ${sub.expectedSec ? `<small>Expected ${escHtml(formatDuration(sub.expectedSec))}</small>` : ''}
+          <strong>${esc(formatDuration(sub.durationSec))}</strong>
+          ${sub.expectedSec ? `<small>Expected ${esc(formatDuration(sub.expectedSec))}</small>` : ''}
         </div>
         <div class="hwt-metric">
           <span>Recorded with</span>
-          <strong style="font-size:13px">${escHtml(inputModeLabel(sub.resultsJson?.inputMode || (sm.assignment?.type === 'audio' ? 'audio' : '')))}</strong>
-          <small>${escHtml(formatDateTimeShort(sub.submittedAt))}</small>
+          <strong style="font-size:13px">${esc(inputModeLabel(sub.resultsJson?.inputMode || (sm.assignment?.type === 'audio' ? 'audio' : '')))}</strong>
+          <small>${esc(formatDateTimeShort(sub.submittedAt))}</small>
         </div>
       </div>
       </details>
@@ -2332,7 +2317,7 @@
         <div class="hwt-more-list">
           ${sub.audioAvailable ? `
             <div class="row">
-              <span class="small muted grow">${escHtml(sub.audioExpiresAt
+              <span class="small muted grow">${esc(sub.audioExpiresAt
                 ? `The recording deletes itself on ${formatDateShort(sub.audioExpiresAt)}.`
                 : 'The recording deletes itself after 90 days.')}</span>
               <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete recording now</button>
@@ -2358,7 +2343,7 @@
     const ok = canWrite() && !sm.busy;
     const act = nav?.hasNext ? 'sub-save-next' : 'sub-save-grade';
     const label = sm.busy ? 'Saving…' : nav?.hasNext ? 'Save and next student ›' : 'Save';
-    return `<button type="button" class="btn primary hwt-save-main" data-hwt="${act}" title="${escHtml(saveNextKey)}" ${ok ? '' : 'disabled'}>${label}</button>`;
+    return `<button type="button" class="btn primary hwt-save-main" data-hwt="${act}" title="${esc(saveNextKey)}" ${ok ? '' : 'disabled'}>${label}</button>`;
   }
 
   function renderSubAudioBoxHTML(sub, online) {
@@ -2370,14 +2355,14 @@
         : (sub.resultsJson?.inputMode === 'tap'
           ? 'No recording: the student tapped instead of singing.'
           : 'No recording (it was deleted, or it was older than 90 days).');
-      return `<div class="small muted">${escHtml(msg)}</div>`;
+      return `<div class="small muted">${esc(msg)}</div>`;
     }
 
     return `
       <div class="hwt-audio-row">
         ${sm.audioLoading ? `<div class="small muted grow">Loading the recording…</div>` :
-          sm.audioError ? `<div class="small grow" style="color:var(--hwt-danger-fg)">${escHtml(sm.audioError)}</div>` :
-          sm.audioUrl ? `<audio controls src="${escHtml(sm.audioUrl)}"></audio>` :
+          sm.audioError ? `<div class="small grow" style="color:var(--hwt-danger-fg)">${esc(sm.audioError)}</div>` :
+          sm.audioUrl ? `<audio controls src="${esc(sm.audioUrl)}"></audio>` :
           `<div class="small muted grow">${online ? 'Recording ready.' : 'Recordings can’t play while offline.'}</div>`}
         <button type="button" class="btn small ${sm.audioRate === 0.75 ? 'on' : ''}" data-hwt="sub-rate" aria-pressed="${sm.audioRate === 0.75}" title="Play at 3/4 speed" ${sm.audioUrl ? '' : 'disabled'}>Slower</button>
       </div>
@@ -2395,7 +2380,7 @@
           const info = infoMap[f] || { title: f, description: 'Flagged for teacher review.' };
           return `
             <div class="hwt-flag-item">
-              <b>${escHtml(info.title)}</b> — ${escHtml(info.description)}
+              <b>${esc(info.title)}</b> — ${esc(info.description)}
             </div>
           `;
         }).join('')}
@@ -2453,7 +2438,7 @@
           : n.pitch === 'none' ? 'no clear pitch'
             : n.pitch === 'octave' ? `wrong octave${n.octave ? ` (${n.octave > 0 ? 'too high' : 'too low'})` : ''}`
               : n.pitch === 'wrong' ? (n.sungAs ? `heard ${String(n.sungAs).replace(/-?\d+$/, '')} (${cents > 0 ? '+' : ''}${cents}¢)` : `${cents > 0 ? '+' : ''}${cents}¢ off`) : '—';
-      return `<tr class="gr-${escHtml(st)}"><td>${escHtml(where)}</td><td>${escHtml(status)}</td><td>${escHtml(timing)}</td>${gradePitch ? `<td>${escHtml(pitch)}</td>` : ''}</tr>`;
+      return `<tr class="gr-${esc(st)}"><td>${esc(where)}</td><td>${esc(status)}</td><td>${esc(timing)}</td>${gradePitch ? `<td>${esc(pitch)}</td>` : ''}</tr>`;
     }).join('');
 
     return `
@@ -2461,8 +2446,8 @@
         <div class="row" style="justify-content:space-between;align-items:flex-start">
           <div class="gr-head">
             <b>Rhythm ${rPct}%</b>${gradePitch && pPct != null ? ` · <b>Pitch ${pPct}%</b>` : ''}
-            ${range ? `<span class="gr-sub gr-range">${escHtml(range)}</span>` : ''}
-            <span class="gr-sub">${escHtml(bits.join(' · '))}</span>
+            ${range ? `<span class="gr-sub gr-range">${esc(range)}</span>` : ''}
+            <span class="gr-sub">${esc(bits.join(' · '))}</span>
           </div>
           ${asgn?.type === 'sight' ? `
             <div class="row" style="gap:10px">
@@ -2577,7 +2562,7 @@
       box.innerHTML = '<div class="small muted">Loading the score…</div>';
       const r = await API().downloadAssignmentScore(asgn.id);
       if (!r?.ok || !r.blob) {
-        if (stillHere()) box.innerHTML = `<div class="small muted">${escHtml(r?.error || 'Could not load the score for this assignment.')}</div>`;
+        if (stillHere()) box.innerHTML = `<div class="small muted">${esc(r?.error || 'Could not load the score for this assignment.')}</div>`;
         return true;
       }
       const buf = await r.blob.arrayBuffer(), head = new Uint8Array(buf, 0, 2);
@@ -2647,7 +2632,7 @@
     if (!box || !sub?.resultsJson?.notes?.length) return;
     const notes = sub.resultsJson.notes;
     const asgn = S_STATE.assignments.find(a => a.id === sm.assignmentId) || sm.assignment;
-    const noMusic = msg => { box.innerHTML = `<div class="small muted">${escHtml(msg)}</div>`; };
+    const noMusic = msg => { box.innerHTML = `<div class="small muted">${esc(msg)}</div>`; };
 
     if (asgn?.type === 'score') {
       mountSubScore(box, asgn, sub).then(ok => { if (!ok) noMusic('The score can’t be shown here. Every note is listed below.'); })
@@ -2726,9 +2711,9 @@
     card.innerHTML = `
       <div class="card-head">
         <h2>Online Homework</h2>
-        ${badge ? `<span class="hwt-pill ${badge.cls}">${escHtml(badge.label)}</span>` : '<span class="hwt-pill ok">30-Day Free Trial</span>'}
+        ${badge ? `<span class="hwt-pill ${badge.cls}">${esc(badge.label)}</span>` : '<span class="hwt-pill ok">30-Day Free Trial</span>'}
       </div>
-      <p class="desc">${hasTok ? escHtml(statusLine) + '. ' : 'Start a free 30-day trial (no credit card) to '}manage classes, print student sign-in codes, assign Sight Reading or Score Practice, and review recordings.</p>
+      <p class="desc">${hasTok ? esc(statusLine) + '. ' : 'Start a free 30-day trial (no credit card) to '}manage classes, print student sign-in codes, assign Sight Reading or Score Practice, and review recordings.</p>
       <div class="row">
         <button type="button" class="btn primary" data-hwt="settings-open-hw">${hasTok ? 'Open Online Homework' : 'Start Free 30-Day Trial / Sign In'}</button>
         ${hasTok ? `<button type="button" class="btn" data-hwt="settings-logout">Sign out</button>` : ''}
@@ -2750,15 +2735,15 @@
         ${codeAlert.items.map(it => `
           <div class="hwt-code-slip">
             <div class="hwt-slip-hdr">
-              <span>${escHtml(codeAlert.className)}</span>
-              <span>${escHtml(it.part || '')}</span>
+              <span>${esc(codeAlert.className)}</span>
+              <span>${esc(it.part || '')}</span>
             </div>
-            <div class="hwt-slip-name">${escHtml(it.displayName)}</div>
+            <div class="hwt-slip-name">${esc(it.displayName)}</div>
             <div class="hwt-slip-codes">
-              <span>Class Code <span class="hwt-slip-code">${escHtml(joinFmt)}</span></span>
-              <span>Student Code <span class="hwt-slip-code">${escHtml(formatCodeDisplay(it.code))}</span></span>
+              <span>Class Code <span class="hwt-slip-code">${esc(joinFmt)}</span></span>
+              <span>Student Code <span class="hwt-slip-code">${esc(formatCodeDisplay(it.code))}</span></span>
             </div>
-            <div class="hwt-slip-url">${escHtml(portalUrl)}</div>
+            <div class="hwt-slip-url">${esc(portalUrl)}</div>
             <div>Open this link. If asked, enter the Class Code first. Choose “I have a student code” and enter your private Student Code.</div>
           </div>
         `).join('')}
@@ -2774,7 +2759,7 @@
 
     const area = document.getElementById('print-area');
     if (area) {
-      area.innerHTML = `<h1>${escHtml(codeAlert.className)} — Student Sign-In Codes</h1>${slipsHtml}`;
+      area.innerHTML = `<h1>${esc(codeAlert.className)} — Student Sign-In Codes</h1>${slipsHtml}`;
       try {
         if (typeof native === 'function' && native('print')) return;
       } catch { }
@@ -2937,12 +2922,12 @@
         if (nextPart === prevPart) break;
         const res = await api.updateStudent(cls.id, sid, { part: nextPart });
         if (!res?.ok) {
-          showToast(res?.error || 'Could not update part.');
+          toast(res?.error || 'Could not update part.');
           t.value = prevPart;
           break;
         }
         stu.part = res.student?.part ?? nextPart;
-        showToast(nextPart ? `Saved part for ${stu.displayName}: ${nextPart}` : `Cleared part for ${stu.displayName}.`);
+        toast(nextPart ? `Saved part for ${stu.displayName}: ${nextPart}` : `Cleared part for ${stu.displayName}.`);
         break;
       }
       case 'auth-ephemeral':
@@ -2955,13 +2940,13 @@
         // a cleared box puts the old number back instead of saving 0 (which would turn guest practice off)
         if (String(t.value).trim() === '') { t.value = oldCap; break; }
         const cap = Math.round(Number(t.value));
-        if (!Number.isFinite(cap) || cap < 0 || cap > 500) { showToast('Enter a device limit from 0 to 500.'); t.value = oldCap; break; }
+        if (!Number.isFinite(cap) || cap < 0 || cap > 500) { toast('Enter a device limit from 0 to 500.'); t.value = oldCap; break; }
         if (cap === oldCap) break;
         const res = await api.updateClass(cls.id, { guestSeatCap: cap });
-        if (!res?.ok) { showToast(res?.error || 'Could not save the device limit.'); t.value = oldCap; break; }
+        if (!res?.ok) { toast(res?.error || 'Could not save the device limit.'); t.value = oldCap; break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
+        toast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
         break;
       }
       case 'game-hours': {
@@ -2972,14 +2957,14 @@
         const modeChanged = (next?.mode || 'always') !== (cls.gameHours?.mode || 'always');
         const res = await api.updateClass(cls.id, { gameHours: next });
         if (!res?.ok) {
-          showToast(res?.error || 'Could not save game hours.');
+          toast(res?.error || 'Could not save game hours.');
           renderAll();   // put the row back to what is saved
           break;
         }
         cls.gameHours = res.class?.gameHours ?? null;
         // only a new mode changes the row's shape; re-rendering on every time edit would steal focus
         if (modeChanged) renderAll();
-        showToast(!next ? 'Games are open any time.' : next.mode === 'off' ? 'Games are off for this class.' : 'Game hours saved.');
+        toast(!next ? 'Games are open any time.' : next.mode === 'off' ? 'Games are off for this class.' : 'Game hours saved.');
         break;
       }
       case 'toggle-archived-classes':
@@ -2993,7 +2978,7 @@
         if (S_STATE.showCodes && S_STATE.selectedClassId) {
           const cr = await api.listStudentCodes(S_STATE.selectedClassId);
           if (cr?.ok && cr.codes) S_STATE.codes = cr.codes;
-          else { showToast(cr?.error || 'Could not load codes.'); S_STATE.showCodes = false; }
+          else { toast(cr?.error || 'Could not load codes.'); S_STATE.showCodes = false; }
         }
         renderAll();
         break;
@@ -3039,12 +3024,12 @@
         const guess = file.name.replace(/\.[^.]+$/, '');
         const title = prompt('Name for this practice track', guess);
         if (title === null) break;
-        showToast('Uploading…');
+        toast('Uploading…');
         const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, file, file.name, title.trim() || guess);
-        if (!res?.ok) { showToast(res?.error || 'Could not upload this track.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast('Practice track added.');
+        toast('Practice track added.');
         break;
       }
       case 'practice-from-library': {
@@ -3052,7 +3037,7 @@
         t.value = '';
         if (!fid || !S_STATE.selectedClassId) break;
         const src = practiceXmlFile(fid);
-        if (!src) { showToast('That score has no MusicXML copy yet. Open it once in Rehearsal, then try again.'); break; }
+        if (!src) { toast('That score has no MusicXML copy yet. Open it once in Rehearsal, then try again.'); break; }
         const fname = src.name;
         let blob = null;
         try {
@@ -3062,16 +3047,16 @@
             if (url) { const r = await fetch(url); if (r.ok) blob = await r.blob(); }
           }
         } catch {}
-        if (!blob || !blob.size) { showToast('Could not read that score from Rehearsal.'); break; }
+        if (!blob || !blob.size) { toast('Could not read that score from Rehearsal.'); break; }
         const guess = (S.files?.[fid]?.name || fname).replace(/\.[^.]+$/, '').trim();
         const title = prompt('Name for this practice track', guess);
         if (title === null) break;
-        showToast('Uploading…');
+        toast('Uploading…');
         const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, blob, fname, title.trim() || guess);
-        if (!res?.ok) { showToast(res?.error || 'Could not upload this track.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast('Practice track added.');
+        toast('Practice track added.');
         break;
       }
       case 'new-class-local': {
@@ -3162,7 +3147,7 @@
       case 'auth-resend':
         await doEmailStart();
         // Step 2 hides notices, so say it here that a fresh code went out.
-        if (S_STATE.auth.emailSent && !S_STATE.auth.error) showToast('New code sent.');
+        if (S_STATE.auth.emailSent && !S_STATE.auth.error) toast('New code sent.');
         break;
       case 'auth-use-devcode':
         S_STATE.auth.code = S_STATE.auth.devCode || '';
@@ -3254,28 +3239,28 @@
         if (!confirm('Sign out of Online Homework on all your devices?')) break;
         const r = await api.logoutAll();
         if (!r?.ok) {
-          showToast(r?.error || 'Could not sign out all devices.');
+          toast(r?.error || 'Could not sign out all devices.');
           break;
         }
         S_STATE.me = null;
         S_STATE.panel = '';
         renderAll();
-        showToast('Signed out on all devices.');
+        toast('Signed out on all devices.');
         break;
       }
       case 'delete-account': {
         const typed = prompt('This permanently deletes your Online Homework account and everything in it (classes, students, grades, recordings). It can’t be undone.\n\nType DELETE to confirm.');
         if (typed == null) break;
-        if (typed.trim() !== 'DELETE') { showToast('Not deleted: type DELETE exactly to confirm.'); break; }
+        if (typed.trim() !== 'DELETE') { toast('Not deleted: type DELETE exactly to confirm.'); break; }
         const r = await api.deleteAccount('DELETE');
         if (!r?.ok) {
-          showToast(r?.error || 'Could not delete your account.');
+          toast(r?.error || 'Could not delete your account.');
           break;
         }
         S_STATE.me = null;
         S_STATE.panel = '';
         renderAll();
-        showToast('Your account and all its data were deleted.');
+        toast('Your account and all its data were deleted.');
         break;
       }
       case 'dismiss-error':
@@ -3336,7 +3321,7 @@
       case 'start-hide':
         window.HWT_START?.hide(S_STATE.me?.teacher?.id);
         renderMain();
-        showToast('Checklist hidden on this computer.');
+        toast('Checklist hidden on this computer.');
         break;
 
       // ----- Classes & Roster
@@ -3362,7 +3347,7 @@
         renderAll();
         const saved = await API().reorderClasses(list.map(c => c.id));
         if (!saved?.ok) {
-          showToast(saved?.error || 'Could not save the new order.');
+          toast(saved?.error || 'Could not save the new order.');
           await loadClassesAndActiveData();
           renderAll();
         }
@@ -3404,20 +3389,20 @@
         if (!cls) break;
         if (!confirm(`Make a new Class Code for "${cls.name}"? The old code stops working right away, and anyone practicing with it is signed out. Students already signed in with their own code stay signed in, but new sign-ins (and printed code slips) need the new Class Code.`)) break;
         const res = await api.updateClass(cls.id, { rotateJoinCode: true });
-        if (!res?.ok) { showToast(res?.error || 'Could not make a new code.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not make a new code.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast('New Class Code made.');
+        toast('New Class Code made.');
         break;
       }
       case 'toggle-lock-class': {
         const cls = getSelectedClass();
         if (!cls) break;
         const res = await api.updateClass(cls.id, { locked: !cls.locked });
-        if (!res?.ok) { showToast(res?.error || 'Could not update class lock.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update class lock.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast(res.class?.locked ? 'Class locked against new Google joins.' : 'Class unlocked.');
+        toast(res.class?.locked ? 'Class locked against new Google joins.' : 'Class unlocked.');
         break;
       }
       case 'toggle-bulk-paste':
@@ -3438,7 +3423,7 @@
         if (!cls) break;
         if (!confirm(`Regenerate personal sign-in codes for all active students in "${cls.name}"? Existing student sessions will be signed out.`)) break;
         const res = await api.regenerateClassCodes(cls.id, { revokeSessions: true });
-        if (!res?.ok) { showToast(res?.error || 'Could not regenerate codes.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not regenerate codes.'); break; }
         // Leave the Test Student out of the printed code sheet.
         const testIds = new Set(S_STATE.students.filter(s => s.isTest).map(s => s.id));
         S_STATE.generatedCodes = {
@@ -3458,14 +3443,14 @@
         const ca = S_STATE.generatedCodes;
         if (!ca) break;
         const r = api.exportCodesCsv(ca);
-        showToast(r?.ok ? `Downloaded ${r.filename}.` : (r?.error || 'Could not download student codes CSV.'));
+        toast(r?.ok ? `Downloaded ${r.filename}.` : (r?.error || 'Could not download student codes CSV.'));
         break;
       }
       case 'export-roster-csv': {
         const cls = getSelectedClass();
         if (!cls) break;
         const r = api.exportRosterCsv(cls, realStudents());
-        showToast(r?.ok ? `Exported ${r.count} student${r.count === 1 ? '' : 's'} to ${r.filename}.` : (r?.error || 'Could not export roster CSV.'));
+        toast(r?.ok ? `Exported ${r.count} student${r.count === 1 ? '' : 's'} to ${r.filename}.` : (r?.error || 'Could not export roster CSV.'));
         break;
       }
       case 'copy-all-codes': {
@@ -3493,7 +3478,7 @@
           else window.open(url, '_blank');
         } catch (err) {
           if (win) win.close();
-          showToast(err?.message || 'Could not open the test student.');
+          toast(err?.message || 'Could not open the test student.');
         }
         break;
       }
@@ -3504,7 +3489,7 @@
         try {
           const res = await api.startTrial();
           if (res && res.ok === false) throw new Error(res.error || 'Could not start the trial. Try again.');
-          showToast('Your 30-day trial has started.');
+          toast('Your 30-day trial has started.');
           await loadSessionAndWorkspace(true);
         } catch (err) {
           if (errEl) errEl.textContent = err?.message || 'Could not start the trial. Try again.';
@@ -3523,7 +3508,7 @@
         try {
           const res = await api.redeemBeta(code);
           if (res && res.ok === false) throw new Error(res.error || 'That beta code did not work.');
-          showToast('Beta access is on.');
+          toast('Beta access is on.');
           await loadSessionAndWorkspace(true);
         } catch (err) {
           if (errEl) errEl.textContent = err?.message || 'That beta code did not work.';
@@ -3549,7 +3534,7 @@
         const sid = btn.dataset.id;
         if (!cls || !sid) break;
         const res = await api.regenerateStudentCode(cls.id, sid, true);
-        if (!res?.ok) { showToast(res?.error || 'Could not generate new code.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not generate new code.'); break; }
         S_STATE.generatedCodes = {
           classId: cls.id,
           className: cls.name,
@@ -3563,7 +3548,7 @@
         };
         await loadClassDetails(cls.id);
         renderAll();
-        showToast('New student code generated and any lockout cleared.');
+        toast('New student code generated and any lockout cleared.');
         break;
       }
       case 'stu-signout': {
@@ -3571,8 +3556,8 @@
         const sid = btn.dataset.id;
         if (!cls || !sid) break;
         const res = await api.revokeStudentSessions(cls.id, sid);
-        if (!res?.ok) { showToast(res?.error || 'Could not sign out student.'); break; }
-        showToast('Student signed out on all devices.');
+        if (!res?.ok) { toast(res?.error || 'Could not sign out student.'); break; }
+        toast('Student signed out on all devices.');
         break;
       }
       case 'stu-archive':
@@ -3581,10 +3566,10 @@
         const sid = btn.dataset.id;
         if (!cls || !sid) break;
         const res = await api.updateStudent(cls.id, sid, { archived: act === 'stu-archive' });
-        if (!res?.ok) { showToast(res?.error || 'Could not update student.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update student.'); break; }
         await loadClassDetails(cls.id);
         renderAll();
-        showToast(act === 'stu-archive' ? 'Student archived.' : 'Student restored.');
+        toast(act === 'stu-archive' ? 'Student archived.' : 'Student restored.');
         break;
       }
       case 'stu-delete': {
@@ -3594,10 +3579,10 @@
         const stu = S_STATE.students.find(s => s.id === sid);
         if (!confirm(`Permanently delete ${stu?.displayName || 'this student'} and all of their submissions & audio recordings?`)) break;
         const res = await api.deleteStudent(cls.id, sid);
-        if (!res?.ok) { showToast(res?.error || 'Could not delete student.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not delete student.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast('Student permanently deleted.');
+        toast('Student permanently deleted.');
         break;
       }
       case 'revoke-class-sessions': {
@@ -3605,8 +3590,8 @@
         if (!cls) break;
         if (!confirm(`Sign out all students currently logged into "${cls.name}"?`)) break;
         const res = await api.revokeClassSessions(cls.id);
-        if (!res?.ok) { showToast(res?.error || 'Could not sign out students.'); break; }
-        showToast('All student sessions signed out.');
+        if (!res?.ok) { toast(res?.error || 'Could not sign out students.'); break; }
+        toast('All student sessions signed out.');
         break;
       }
       case 'archive-class':
@@ -3616,10 +3601,10 @@
         const archiving = act === 'archive-class';
         if (archiving && !confirm(`Archive "${cls.name}"? Students will be signed out and won't see this class until restored.`)) break;
         const res = await api.updateClass(cls.id, { archived: archiving });
-        if (!res?.ok) { showToast(res?.error || 'Could not update class.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update class.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast(archiving ? 'Class archived.' : 'Class restored.');
+        toast(archiving ? 'Class archived.' : 'Class restored.');
         break;
       }
       case 'delete-class': {
@@ -3627,22 +3612,22 @@
         if (!cls) break;
         if (!confirm(`Permanently delete "${cls.name}", all students, assignments, grades, and audio recordings? This cannot be undone.`)) break;
         const res = await api.deleteClass(cls.id);
-        if (!res?.ok) { showToast(res?.error || 'Could not delete class.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not delete class.'); break; }
         S_STATE.selectedClassId = '';
         S_STATE.panel = '';
         await loadClassesAndActiveData();
         renderAll();
-        showToast('Class permanently deleted.');
+        toast('Class permanently deleted.');
         break;
       }
 
       // ----- Assignments actions
       case 'insights': {
         const source = S_STATE.assignments.find(item => item.id === btn.dataset.id);
-        await window.HWT_INSIGHTS.open(btn, api, escHtml, source,
+        await window.HWT_INSIGHTS.open(btn, api, esc, source,
           take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }),
           S_STATE.assignments,
-          window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, showToast) : undefined);
+          window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, toast) : undefined);
         break;
       }
       case 'asgn-outstanding': {
@@ -3728,10 +3713,10 @@
         const a = S_STATE.assignments.find(x => x.id === id);
         if (!a) break;
         const res = await api.updateAssignment(a.id, { published: !a.published });
-        if (!res?.ok) { showToast(res?.error || 'Could not update assignment.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast(res.assignment?.published ? 'Assignment published.' : 'Moved to drafts.');
+        toast(res.assignment?.published ? 'Assignment published.' : 'Moved to drafts.');
         break;
       }
       case 'edit-asgn': {
@@ -3746,10 +3731,10 @@
       case 'restore-asgn': {
         const id = btn.dataset.id;
         const res = await api.updateAssignment(id, { archived: act === 'archive-asgn' });
-        if (!res?.ok) { showToast(res?.error || 'Could not update assignment.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast(act === 'archive-asgn' ? 'Assignment archived.' : 'Assignment restored.');
+        toast(act === 'archive-asgn' ? 'Assignment archived.' : 'Assignment restored.');
         break;
       }
       case 'delete-asgn': {
@@ -3757,10 +3742,10 @@
         const a = S_STATE.assignments.find(x => x.id === id);
         if (!confirm(`Permanently delete "${a?.title || 'this assignment'}" and all student submissions & audio for it?`)) break;
         const res = await api.deleteAssignment(id);
-        if (!res?.ok) { showToast(res?.error || 'Could not delete assignment.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not delete assignment.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast('Assignment deleted.');
+        toast('Assignment deleted.');
         break;
       }
       case 'ws-build':
@@ -3784,10 +3769,10 @@
         const name = btn.dataset.name || 'this student';
         if (!confirm(`Unsubmit all tries and reassign this worksheet to ${name}? They will start fresh with 0 tries used.`)) break;
         const res = await api.deleteWorksheetStudentSubmissions(btn.dataset.id, btn.dataset.stu);
-        if (!res?.ok) { showToast(res?.error || 'Could not reassign this worksheet.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not reassign this worksheet.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast(`Reassigned to ${name}.`);
+        toast(`Reassigned to ${name}.`);
         break;
       }
       case 'rename-track': {
@@ -3795,7 +3780,7 @@
         const title = prompt('Name for this practice track', t?.title || '');
         if (title === null || !title.trim()) break;
         const res = await api.updatePracticeTrack(btn.dataset.id, { title: title.trim() });
-        if (!res?.ok) { showToast(res?.error || 'Could not rename this track.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not rename this track.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
         break;
@@ -3803,27 +3788,27 @@
       case 'archive-track':
       case 'restore-track': {
         const res = await api.updatePracticeTrack(btn.dataset.id, { archived: act === 'archive-track' });
-        if (!res?.ok) { showToast(res?.error || 'Could not update this track.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not update this track.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast(act === 'archive-track' ? 'Practice track archived. Students no longer see it.' : 'Practice track restored.');
+        toast(act === 'archive-track' ? 'Practice track archived. Students no longer see it.' : 'Practice track restored.');
         break;
       }
       case 'delete-track': {
         const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
         if (!confirm(`Permanently delete "${t?.title || 'this track'}"? Students will no longer see it.`)) break;
         const res = await api.deletePracticeTrack(btn.dataset.id);
-        if (!res?.ok) { showToast(res?.error || 'Could not delete this track.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not delete this track.'); break; }
         await loadClassDetails(S_STATE.selectedClassId);
         renderAll();
-        showToast('Practice track deleted.');
+        toast('Practice track deleted.');
         break;
       }
 
       // ----- Gradebook actions
       case 'gb-start-review': {
         const items = getReviewQueueItems();
-        if (!items.length) { showToast('Nothing left to grade.'); break; }
+        if (!items.length) { toast('Nothing left to grade.'); break; }
         await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
         break;
       }
@@ -3841,12 +3826,12 @@
       }
       case 'export-class-csv': {
         const r = await api.downloadGradebookCsv(S_STATE.selectedClassId);
-        showToast(r?.ok ? 'Gradebook CSV exported.' : (r?.error || 'Could not export Gradebook CSV.'));
+        toast(r?.ok ? 'Gradebook CSV exported.' : (r?.error || 'Could not export Gradebook CSV.'));
         break;
       }
       case 'export-asgn-csv': {
         const r = await api.downloadGradebookCsv(S_STATE.selectedClassId, S_STATE.gbFilter.assignmentId);
-        showToast(r?.ok ? 'Assignment CSV exported.' : (r?.error || 'Could not export Assignment CSV.'));
+        toast(r?.ok ? 'Assignment CSV exported.' : (r?.error || 'Could not export Assignment CSV.'));
         break;
       }
       case 'open-sub':
@@ -3856,15 +3841,15 @@
         const name = btn.dataset.name || 'this student';
         const row = (S_STATE.gradebook?.students || []).find(s => s.id === btn.dataset.stu);
         if (row && !window.HWT_TO.isAssigned({ ...row, cells: {} }, { id: btn.dataset.asgn }, S_STATE.assignments)) {
-          showToast(`${name} isn't on this assignment's list. Edit it and add them under Assign to first.`);
+          toast(`${name} isn't on this assignment's list. Edit it and add them under Assign to first.`);
           break;
         }
         if (!confirm(`Unsubmit all tries and reassign this assignment to ${name}? They will start fresh with 0 tries used.`)) break;
         const res = await api.deleteAssignmentStudentSubmissions(btn.dataset.asgn, btn.dataset.stu);
-        if (!res?.ok) { showToast(res?.error || 'Could not reassign this assignment.'); break; }
+        if (!res?.ok) { toast(res?.error || 'Could not reassign this assignment.'); break; }
         await loadClassesAndActiveData();
         renderAll();
-        showToast(`Reassigned to ${name}.`);
+        toast(`Reassigned to ${name}.`);
         break;
       }
 
@@ -3943,7 +3928,7 @@
       case 'demo-plan':
         api.setDemoPlan?.(btn.dataset.plan || 'trialing');
         await loadSessionAndWorkspace(true);
-        showToast(`Preview plan switched to ${btn.dataset.plan}.`);
+        toast(`Preview plan switched to ${btn.dataset.plan}.`);
         break;
       case 'toggle-demo-offline':
         api.setDemoOffline?.(false);
@@ -3956,7 +3941,7 @@
         S_STATE.selectedClassId = '';
         S_STATE.generatedCodes = null;
         await loadSessionAndWorkspace(true);
-        showToast('Preview data reset.');
+        toast('Preview data reset.');
         break;
       case 'account-save-server':
         api.setApiBase(S_STATE.accountServerUrl.trim());
@@ -3966,7 +3951,7 @@
         S_STATE.generatedCodes = null;
         S_STATE.auth.error = '';
         await loadSessionAndWorkspace(true);
-        showToast(api.isDemoMode() ? 'Switched to Local Preview Mode.' : 'Worker Server URL saved.');
+        toast(api.isDemoMode() ? 'Switched to Local Preview Mode.' : 'Worker Server URL saved.');
         break;
       case 'account-use-demo':
         api.setApiBase('');
@@ -3977,7 +3962,7 @@
         S_STATE.generatedCodes = null;
         S_STATE.auth.error = '';
         await loadSessionAndWorkspace(true);
-        showToast('Switched to Local Preview Mode.');
+        toast('Switched to Local Preview Mode.');
         break;
     }
   }
@@ -3987,7 +3972,7 @@
   function runWorksheetAct(act, btn) {
     const api = API();
     return window.HWT_WS?.act(act, btn, {
-      api, S_STATE, escHtml, formatDateTimeShort, showToast, writable: canWrite(), online: canDeleteOrExport(),
+      api, S_STATE, escHtml: esc, formatDateTimeShort, showToast: toast, writable: canWrite(), online: canDeleteOrExport(),
       reload: async () => { await loadClassDetails(S_STATE.selectedClassId); renderAll(); },
       refreshDrafts: refreshWsDrafts,
     });
@@ -4052,7 +4037,7 @@
     S_STATE.auth.notice = '';
     stopOAuthHandoff(true);
     await loadSessionAndWorkspace(false);
-    showToast('Signed in to Online Homework.');
+    toast('Signed in to Online Homework.');
   }
 
   async function doGoogleHandoffStart() {
@@ -4110,7 +4095,7 @@
       if (res?.ok && res.status === 'complete' && res.token) {
         stopOAuthHandoff(true);
         await loadSessionAndWorkspace(false);
-        showToast('Signed in with Google.');
+        toast('Signed in with Google.');
       } else if (res && res.status === 410) {
         stopOAuthHandoff(true);
         S_STATE.auth.error = 'Browser sign-in link expired. Click Sign in with Google to try again.';
@@ -4166,7 +4151,7 @@
       return;
     }
     await loadSessionAndWorkspace(false);
-    showToast('Signed in with Google.');
+    toast('Signed in with Google.');
   }
 
   async function doLogout() {
@@ -4193,7 +4178,7 @@
     closeProjectModal();
     closeSubModal();
     renderAll();
-    showToast('Signed out of Online Homework.');
+    toast('Signed out of Online Homework.');
   }
 
   async function doCreateClass() {
@@ -4201,7 +4186,7 @@
     const cf = S_STATE.classForm;
     const name = cf.name.trim();
     if (!name) {
-      showToast('Enter a class name.');
+      toast('Enter a class name.');
       return;
     }
     cf.busy = true;
@@ -4210,7 +4195,7 @@
     const res = await api.createClass({ name, locked: false });
     if (!res || !res.ok) {
       cf.busy = false;
-      showToast(res?.error || 'Could not create class.');
+      toast(res?.error || 'Could not create class.');
       renderMain();
       return;
     }
@@ -4241,7 +4226,7 @@
     cf.localClassId = '';
     await loadClassesAndActiveData();
     renderAll();
-    showToast(`Created class "${newCls.name}".`);
+    toast(`Created class "${newCls.name}".`);
   }
 
   async function doAddSingleStudent() {
@@ -4250,7 +4235,7 @@
     if (!cls) return;
     const displayName = rf.singleName.trim();
     if (!displayName) {
-      showToast('Enter a student name.');
+      toast('Enter a student name.');
       return;
     }
 
@@ -4264,7 +4249,7 @@
     const res = await API().addStudents(cls.id, [entry], true);
     rf.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not add student.');
+      toast(res?.error || 'Could not add student.');
       renderMain();
       return;
     }
@@ -4282,7 +4267,7 @@
     }
     await loadClassesAndActiveData();
     renderAll();
-    showToast(`Added ${displayName}.`);
+    toast(`Added ${displayName}.`);
   }
 
   function parseBulkRosterText(text) {
@@ -4311,7 +4296,7 @@
     if (!cls) return;
     const parsed = parseBulkRosterText(rf.bulkText);
     if (!parsed.length) {
-      showToast('Paste at least one student name.');
+      toast('Paste at least one student name.');
       return;
     }
 
@@ -4320,7 +4305,7 @@
     const res = await API().addStudents(cls.id, parsed, true);
     rf.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not add students.');
+      toast(res?.error || 'Could not add students.');
       renderMain();
       return;
     }
@@ -4337,7 +4322,7 @@
     }
     await loadClassesAndActiveData();
     renderAll();
-    showToast(`Added ${res.count || parsed.length} student${parsed.length === 1 ? '' : 's'}.`);
+    toast(`Added ${res.count || parsed.length} student${parsed.length === 1 ? '' : 's'}.`);
   }
 
   async function doImportLocalRoster() {
@@ -4354,7 +4339,7 @@
       .map(n => ({ displayName: n }));
 
     if (!toAdd.length) {
-      showToast('All students from that Rehearsal class are already on this roster.');
+      toast('All students from that Rehearsal class are already on this roster.');
       return;
     }
 
@@ -4363,7 +4348,7 @@
     const res = await API().addStudents(cls.id, toAdd, true);
     rf.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not import roster.');
+      toast(res?.error || 'Could not import roster.');
       renderMain();
       return;
     }
@@ -4378,7 +4363,7 @@
     }
     await loadClassesAndActiveData();
     renderAll();
-    showToast(`Imported ${toAdd.length} student${toAdd.length === 1 ? '' : 's'} from ${lc.name}.`);
+    toast(`Imported ${toAdd.length} student${toAdd.length === 1 ? '' : 's'} from ${lc.name}.`);
   }
 
   async function doSaveSubmissionGrade(clearOverride, opts = {}) {
@@ -4392,7 +4377,7 @@
       if (raw !== '') {
         const num = Number(raw);
         if (!Number.isInteger(num) || num < 0 || num > 100) {
-          showToast('Override score must be a whole number from 0 to 100.');
+          toast('Override score must be a whole number from 0 to 100.');
           return;
         }
         teacherOverridePct = num;
@@ -4412,7 +4397,7 @@
     });
     sm.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not save grade.');
+      toast(res?.error || 'Could not save grade.');
       renderSubModal();
       return;
     }
@@ -4437,26 +4422,26 @@
         if (!pick) {
           closeSubModal();
           renderAll();
-          showToast('Grade saved — review queue finished!');
+          toast('Grade saved — review queue finished!');
           return;
         }
         renderMain();
         renderSettingsCardContent();
-        showToast('Grade & comment saved.');
+        toast('Grade & comment saved.');
         await openSubmissionModal(pick.studentId, pick.assignmentId, { queueMode: true, queueItems: remaining });
         return;
       }
       if (nextTarget) {
         renderMain();
         renderSettingsCardContent();
-        showToast('Grade & comment saved.');
+        toast('Grade & comment saved.');
         await openSubmissionModal(nextTarget.studentId, nextTarget.assignmentId);
         return;
       }
     }
 
     renderAll();
-    showToast(clearOverride ? 'Override cleared.' : 'Grade & comment saved.');
+    toast(clearOverride ? 'Override cleared.' : 'Grade & comment saved.');
   }
 
   async function doDeleteSubmissionAudio() {
@@ -4470,7 +4455,7 @@
     const res = await API().deleteSubmissionAudio(sub.id);
     sm.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not delete audio.');
+      toast(res?.error || 'Could not delete audio.');
       renderSubModal();
       return;
     }
@@ -4481,7 +4466,7 @@
     renderSubModal();
     await loadClassDetails(S_STATE.selectedClassId);
     renderAll();
-    showToast('Audio recording deleted.');
+    toast('Audio recording deleted.');
   }
 
   async function doDeleteSubmission() {
@@ -4495,7 +4480,7 @@
     const res = await API().deleteSubmission(sub.id);
     sm.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not delete submission.');
+      toast(res?.error || 'Could not delete submission.');
       renderSubModal();
       return;
     }
@@ -4509,7 +4494,7 @@
     }
     await loadClassesAndActiveData();
     renderAll();
-    showToast('Submission deleted.');
+    toast('Submission deleted.');
   }
 
   async function doDeleteAllStudentSubmissions() {
@@ -4522,7 +4507,7 @@
     const res = await API().deleteAssignmentStudentSubmissions(sm.assignmentId, sm.studentId);
     sm.busy = false;
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not reassign this assignment.');
+      toast(res?.error || 'Could not reassign this assignment.');
       renderSubModal();
       return;
     }
@@ -4531,32 +4516,32 @@
     closeSubModal();
     await loadClassesAndActiveData();
     renderAll();
-    showToast(`Reassigned to ${sm.studentName}.`);
+    toast(`Reassigned to ${sm.studentName}.`);
   }
 
   async function doBillingCheckout(interval) {
     const res = await API().billingCheckout(interval);
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not start checkout.');
+      toast(res?.error || 'Could not start checkout.');
       return;
     }
     if (res.url) {
       openExternalUrl(res.url);
     } else {
-      showToast(res.message || 'Checkout is only available when connected to a live Worker.');
+      toast(res.message || 'Checkout is only available when connected to a live Worker.');
     }
   }
 
   async function doBillingPortal() {
     const res = await API().billingPortal();
     if (!res || !res.ok) {
-      showToast(res?.error || 'Could not open billing portal.');
+      toast(res?.error || 'Could not open billing portal.');
       return;
     }
     if (res.url) {
       openExternalUrl(res.url);
     } else {
-      showToast(res.message || 'Billing portal is only available when connected to a live Worker.');
+      toast(res.message || 'Billing portal is only available when connected to a live Worker.');
     }
   }
 
@@ -4643,7 +4628,7 @@
   function openAssignFromSight(st, viewObj) {
     const drawer = DRAWER();
     if (!drawer?.openFromSight) {
-      showToast('Assignment drawer is still loading.');
+      toast('Assignment drawer is still loading.');
       return;
     }
     drawer.openFromSight(st, viewObj, {
@@ -4655,7 +4640,7 @@
   function openAssignFromScore(ctl) {
     const drawer = DRAWER();
     if (!drawer?.openFromScore) {
-      showToast('Assignment drawer is still loading.');
+      toast('Assignment drawer is still loading.');
       return;
     }
     drawer.openFromScore(ctl, {
@@ -4691,7 +4676,7 @@
       if (placeholderWin && !placeholderWin.closed) {
         try { placeholderWin.close(); } catch { }
       }
-      showToast(res?.error || 'Could not open assignment preview.');
+      toast(res?.error || 'Could not open assignment preview.');
       return;
     }
 
@@ -4723,7 +4708,7 @@
     const target = classId ? { ...S_STATE, selectedClassId: classId } : S_STATE;
     const local = !(target.me && target.classes.some(c => c.id === target.selectedClassId) && canWrite());
     return {
-      api, S_STATE: target, escHtml, showToast, local, online: !local && canDeleteOrExport(),
+      api, S_STATE: target, escHtml: esc, showToast: toast, local, online: !local && canDeleteOrExport(),
       reload: () => loadClassesAndActiveData().then(renderAll),
       refreshDrafts: local ? null : refreshWsDrafts,
     };

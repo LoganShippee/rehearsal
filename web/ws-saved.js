@@ -8,7 +8,6 @@ var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.saved = (() => {
   const MAX_FOLDERS = 40, MAX_QS = 200, MAX_NAME = 60;
-  const esc = s => WS.esc(s);
   const TYPE_TAG = { choice: 'MCQ', noteName: 'Note', text: 'Text' };
   let editAt = null, moveAt = null;   // { fId, j } for inline prompt edit or move-to-folder
   // Only the parts that make up the question, so the saved copy has nothing tied to one worksheet.

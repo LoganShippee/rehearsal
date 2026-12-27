@@ -233,16 +233,12 @@
   let fallbackTimers = [];
   let fallbackNodes = [];
 
-  const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
-
   function icoHtml(name, fallback = '') {
     if (typeof IC === 'function') {
       const svg = IC('ico:' + name);
       if (svg) return svg;
     }
-    return fallback ? `<span aria-hidden="true">${escHtml(fallback)}</span>` : '';
+    return fallback ? `<span aria-hidden="true">${esc(fallback)}</span>` : '';
   }
 
   function applyWording(text, singMode) {
@@ -684,7 +680,7 @@
       const g = SMUF_GLYPHS[mark];
       return `<div class="vg-staff-box${cls}">
         <span class="vg-symglyph vg-sym-lg" aria-hidden="true">${g.glyph}</span>
-        ${g.label ? `<span class="vg-sym-cap">${escHtml(g.label)}</span>` : ''}
+        ${g.label ? `<span class="vg-sym-cap">${esc(g.label)}</span>` : ''}
       </div>`;
     }
     if (mark === 'satb') {
@@ -702,13 +698,13 @@
       return `<div class="vg-staff-box${cls}">
         <div class="vg-concept-card">
           ${b.glyph ? `<span class="vg-symglyph vg-sym-sm" aria-hidden="true">${b.glyph}</span>` : ''}
-          <span class="vg-concept-title">${escHtml(b.title)}</span>
-          ${b.sub ? `<span class="vg-concept-sub">${escHtml(b.sub)}</span>` : ''}
+          <span class="vg-concept-title">${esc(b.title)}</span>
+          ${b.sub ? `<span class="vg-concept-sub">${esc(b.sub)}</span>` : ''}
         </div>
       </div>`;
     }
     if (getVexNotation(mark)) {
-      return `<div class="vg-vex-host${cls}" data-vg-vex="${escHtml(mark)}">${renderMarkSVG(mark)}</div>`;
+      return `<div class="vg-vex-host${cls}" data-vg-vex="${esc(mark)}">${renderMarkSVG(mark)}</div>`;
     }
     return `<div class="vg-staff-box${cls}">${renderMarkSVG(mark)}</div>`;
   }
@@ -758,7 +754,7 @@
       ? `<text x="${x1 + 4}" y="53" font-family="Georgia, Times, serif" font-size="38" fill="#1d2330">&#119070;</text>`
       : '';
     const sub = belowLabel
-      ? `<text x="${x1 + 14}" y="68" font-family="Georgia, Times, serif" font-size="12" font-weight="700" text-anchor="middle" fill="#1d2330">${escHtml(belowLabel)}</text>`
+      ? `<text x="${x1 + 14}" y="68" font-family="Georgia, Times, serif" font-size="12" font-weight="700" text-anchor="middle" fill="#1d2330">${esc(belowLabel)}</text>`
       : '';
     return lines + clef + sub;
   }
@@ -927,7 +923,7 @@
         body = staffLinesSvg(12, 228, true) +
           xs.map((x, i) => quarterNote(x, ys[i], ys[i] <= 42)).join('') +
           (mark === 'descant' ? quarterNote(112, 24, true) + quarterNote(152, 28.5, true) : '') +
-          `<text x="138" y="16" font-family="Georgia, Times, serif" font-weight="700" font-size="12.5" text-anchor="middle" fill="#1d2330">${escHtml(badge)}</text>`;
+          `<text x="138" y="16" font-family="Georgia, Times, serif" font-weight="700" font-size="12.5" text-anchor="middle" fill="#1d2330">${esc(badge)}</text>`;
       }
     } else if (mark === 'satb') {
       body = `<line x1="28" y1="14" x2="28" y2="72" stroke="#1d2330" stroke-width="2.5"/>` +
@@ -1618,7 +1614,7 @@
             <label class="vg-deck-label">
               <span>Deck</span>
               <select class="vg-select" data-vg-deck aria-label="Vocabulary deck">
-                ${DECKS.map(d => `<option value="${escHtml(d.id)}" ${st.deckId === d.id ? 'selected' : ''}>${escHtml(d.label)}</option>`).join('')}
+                ${DECKS.map(d => `<option value="${esc(d.id)}" ${st.deckId === d.id ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
               </select>
             </label>
             <div class="vg-seg" role="group" aria-label="Wording mode">
@@ -1632,7 +1628,7 @@
           ${tabs.map(t => `
             <button type="button" role="tab" aria-selected="${st.activeTab === t.id ? 'true' : 'false'}"
               class="vg-tab ${st.activeTab === t.id ? 'on' : ''}" data-vg-tab="${t.id}">
-              ${icoHtml(t.ico, t.fb)} <span>${escHtml(t.label)}</span>
+              ${icoHtml(t.ico, t.fb)} <span>${esc(t.label)}</span>
             </button>
           `).join('')}
         </div>
@@ -1660,21 +1656,21 @@
         <div class="vg-flash-stage">
           <div class="vg-flash-card ${st.flash.flipped ? 'is-back' : ''}" data-vg-flip tabindex="0" role="button" aria-label="Flip flashcard">
             <div class="vg-flash-head">
-              <span class="vg-pill ${bucketCls}">${escHtml(bucketLabel)}</span>
+              <span class="vg-pill ${bucketCls}">${esc(bucketLabel)}</span>
               <span class="vg-muted vg-num">Card ${st.flash.index + 1} / ${cards.length}</span>
-              <button type="button" class="vg-btn sm" data-vg-hear="${escHtml(card.demoId)}">
+              <button type="button" class="vg-btn sm" data-vg-hear="${esc(card.demoId)}">
                 ${icoHtml('loud', '🔊')} Hear It
               </button>
             </div>
             <div class="vg-flash-body">
               ${renderMarkBox(card.mark, 'lg')}
               ${!st.flash.flipped ? `
-                <h3 class="vg-flash-term">${escHtml(card.term)}</h3>
+                <h3 class="vg-flash-term">${esc(card.term)}</h3>
                 <p class="vg-muted">Click card (or press Space) to reveal meaning</p>
               ` : `
-                <h3 class="vg-flash-term">${escHtml(card.term)}</h3>
-                <p class="vg-flash-meaning">${escHtml(meaning)}</p>
-                <p class="vg-flash-tip">${escHtml(tip)}</p>
+                <h3 class="vg-flash-term">${esc(card.term)}</h3>
+                <p class="vg-flash-meaning">${esc(meaning)}</p>
+                <p class="vg-flash-tip">${esc(tip)}</p>
               `}
             </div>
             <div class="vg-flash-foot">
@@ -1701,11 +1697,11 @@
         <div class="vg-card">
           <div class="vg-bar" style="margin-bottom:10px;">
             <span class="vg-pill vg-num">Score: ${st.flash.quizCorrectCount} / ${st.flash.quizTotalCount}</span>
-            <button type="button" class="vg-btn sm" data-vg-hear="${escHtml(q.demoId)}">${icoHtml('loud', '🔊')} Hear It</button>
+            <button type="button" class="vg-btn sm" data-vg-hear="${esc(q.demoId)}">${icoHtml('loud', '🔊')} Hear It</button>
           </div>
           <div class="vg-flash-body" style="margin-bottom:12px;">
             ${q.showSvg ? renderMarkBox(q.mark) : ''}
-            <h3 class="vg-flash-term" style="font-size:20px;">${escHtml(q.prompt)}</h3>
+            <h3 class="vg-flash-term" style="font-size:20px;">${esc(q.prompt)}</h3>
           </div>
           <div class="vg-quiz-opts">
             ${q.options.map((opt, idx) => {
@@ -1715,15 +1711,15 @@
                 else if (idx === st.flash.quizSelected) cls = 'wrong';
               }
               return `<button type="button" class="vg-opt-btn ${cls}" data-vg-quiz-opt="${idx}" ${st.flash.quizAnswered ? 'disabled' : ''}>
-                <span>${escHtml(opt)}</span>
+                <span>${esc(opt)}</span>
               </button>`;
             }).join('')}
           </div>
           ${st.flash.quizAnswered ? `
             <div class="vg-feedback ${st.flash.quizSelected === q.answerIdx ? 'ok' : 'warn'}" style="margin-top:12px;">
               <span>${st.flash.quizSelected === q.answerIdx
-                ? 'Correct! ' + escHtml(q.explain)
-                : 'Missed — recycled back in 2–3 questions. ' + escHtml(q.explain)}</span>
+                ? 'Correct! ' + esc(q.explain)
+                : 'Missed — recycled back in 2–3 questions. ' + esc(q.explain)}</span>
               <button type="button" class="vg-btn sm primary" data-vg-quiz-next>Next Question ${icoHtml('chevright', '›')}</button>
             </div>
           ` : ''}
@@ -1795,16 +1791,16 @@
             const cls = isMatched ? 'matched' : isMis ? 'mismatch' : isSel ? 'sel' : '';
             if (t.kind === 'sym') {
               return `
-                <button type="button" class="vg-tile ${cls}" data-vg-tile="${escHtml(t.tileId)}" ${isMatched ? 'disabled' : ''}>
+                <button type="button" class="vg-tile ${cls}" data-vg-tile="${esc(t.tileId)}" ${isMatched ? 'disabled' : ''}>
                   ${renderMarkBox(t.card.mark, 'sm')}
-                  <span>${escHtml(t.card.term)}</span>
+                  <span>${esc(t.card.term)}</span>
                 </button>
               `;
             }
             return `
-              <button type="button" class="vg-tile ${cls}" data-vg-tile="${escHtml(t.tileId)}" ${isMatched ? 'disabled' : ''}>
+              <button type="button" class="vg-tile ${cls}" data-vg-tile="${esc(t.tileId)}" ${isMatched ? 'disabled' : ''}>
                 <span class="vg-tile-kind">Meaning</span>
-                <span>${escHtml(applyWording(t.card.meaning, st.singMode))}</span>
+                <span>${esc(applyWording(t.card.meaning, st.singMode))}</span>
               </button>
             `;
           }).join('')}
@@ -1824,7 +1820,7 @@
             <label class="vg-deck-label">
               <span>Spectrum</span>
               <select class="vg-select" data-vg-sort-deck aria-label="Spectrum deck">
-                ${SPECTRUM_DECKS.map(d => `<option value="${escHtml(d.id)}" ${s.deckId === d.id ? 'selected' : ''}>${escHtml(d.label)}</option>`).join('')}
+                ${SPECTRUM_DECKS.map(d => `<option value="${esc(d.id)}" ${s.deckId === d.id ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
               </select>
             </label>
             <div class="vg-stats">
@@ -1834,7 +1830,7 @@
             </div>
           </div>
           <p class="vg-muted" style="margin:8px 0 0;">
-            Order from <b>${escHtml(spec.lowLabel)}</b> (#1) to <b>${escHtml(spec.highLabel)}</b> (#${s.order.length}). Drag rows, click two rows to swap, or use up/down arrows.
+            Order from <b>${esc(spec.lowLabel)}</b> (#1) to <b>${esc(spec.highLabel)}</b> (#${s.order.length}). Drag rows, click two rows to swap, or use up/down arrows.
           </p>
         </div>
 
@@ -1863,8 +1859,8 @@
                 <div class="vg-sort-main">
                   ${renderMarkBox(it.mark, 'sm')}
                   <div class="vg-sort-info">
-                    <span class="vg-sort-title">${escHtml(it.term)}</span>
-                    <span class="vg-sort-sub">${escHtml(it.sub)}</span>
+                    <span class="vg-sort-title">${esc(it.term)}</span>
+                    <span class="vg-sort-sub">${esc(it.sub)}</span>
                   </div>
                 </div>
                 <div class="vg-sort-actions">
@@ -1912,7 +1908,7 @@
             ${r.running && q ? `
               <div class="vg-rush-measure" data-vg-rush-card style="left:${Math.max(8, r.xPct)}%;">
                 ${q.showSvg ? renderMarkBox(q.mark, 'sm') : ''}
-                <div class="vg-rush-measure-label">${escHtml(q.prompt)}</div>
+                <div class="vg-rush-measure-label">${esc(q.prompt)}</div>
               </div>
             ` : ''}
 
@@ -1934,13 +1930,13 @@
             ` : ''}
           </div>
 
-          ${r.feedback ? `<div class="vg-feedback ${r.feedbackKind}">${escHtml(r.feedback)}</div>` : ''}
+          ${r.feedback ? `<div class="vg-feedback ${r.feedbackKind}">${esc(r.feedback)}</div>` : ''}
 
           <div class="vg-rush-keys">
             ${(q ? q.options : ['Answer 1', 'Answer 2', 'Answer 3', 'Answer 4']).map((opt, idx) => `
               <button type="button" class="vg-opt-btn" data-vg-rush-ans="${idx}" ${!r.running || r.paused || r.gameOver ? 'disabled' : ''}>
                 <span class="vg-key-badge vg-num">${idx + 1}</span>
-                <span style="flex:1;">${escHtml(opt)}</span>
+                <span style="flex:1;">${esc(opt)}</span>
               </button>
             `).join('')}
           </div>
@@ -1969,16 +1965,16 @@
     const owned = h.owned.includes(it.id);
     const onStage = h.placed.includes(it.id);
     const btn = owned
-      ? `<button type="button" class="vg-btn sm ${onStage ? '' : 'primary'}" data-vg-hall-toggle="${escHtml(it.id)}">${onStage ? 'Take off stage' : 'Put on stage'}</button>`
-      : `<button type="button" class="vg-btn sm primary vg-num" data-vg-hall-buy="${escHtml(it.id)}" ${h.points < it.cost ? 'disabled' : ''}>Buy · ${it.cost} ♪</button>`;
+      ? `<button type="button" class="vg-btn sm ${onStage ? '' : 'primary'}" data-vg-hall-toggle="${esc(it.id)}">${onStage ? 'Take off stage' : 'Put on stage'}</button>`
+      : `<button type="button" class="vg-btn sm primary vg-num" data-vg-hall-buy="${esc(it.id)}" ${h.points < it.cost ? 'disabled' : ''}>Buy · ${it.cost} ♪</button>`;
     const hear = isPerformer
-      ? `<button type="button" class="vg-btn sm" data-vg-hall-hear="${escHtml(it.id)}" title="Hear the part ${escHtml(it.name)} adds">${icoHtml(playing === it.id ? 'stop' : 'loud', '♪')}</button>`
+      ? `<button type="button" class="vg-btn sm" data-vg-hall-hear="${esc(it.id)}" title="Hear the part ${esc(it.name)} adds">${icoHtml(playing === it.id ? 'stop' : 'loud', '♪')}</button>`
       : '';
     return `
       <div class="vg-hall-item ${onStage ? 'on' : ''}">
         <div class="vg-hall-item-info">
-          <span class="vg-hall-item-name">${escHtml(it.name)}</span>
-          <span class="vg-muted">${escHtml(it.sub)}</span>
+          <span class="vg-hall-item-name">${esc(it.name)}</span>
+          <span class="vg-muted">${esc(it.sub)}</span>
         </div>
         <div class="vg-hall-item-btns">${hear}${btn}</div>
       </div>`;

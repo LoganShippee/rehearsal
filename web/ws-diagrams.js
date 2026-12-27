@@ -510,7 +510,6 @@ var WS = globalThis.WS || (globalThis.WS = {});
   };
   // The drawing helpers, so other printable sheets (res-sheets.js) look the same as these.
   WS.DRAW = { tint, wrap, text, line, rect, note, card, stext, staff5, pitchName };
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // On paper (ink): no see-through shading or faded lines, which print grey and fuzzy. Text and lines print
   // solid black, light shading becomes a white box with a thin outline, and strong shading (what a picture
   // points out) a flat light grey.
@@ -519,6 +518,6 @@ var WS = globalThis.WS || (globalThis.WS = {});
   WS.diagramHTML = (name, caption, ink) => {
     const d = Object.prototype.hasOwnProperty.call(WS.DIAGRAMS, name) && WS.DIAGRAMS[name];
     // The caption explains the picture, so it comes first.
-    return d ? `${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}<div class="ws-diagram">${ink ? inked(d.svg()) : d.svg()}</div>` : '';
+    return d ? `${caption ? `<figcaption>${WS.esc(caption)}</figcaption>` : ''}<div class="ws-diagram">${ink ? inked(d.svg()) : d.svg()}</div>` : '';
   };
 })();

@@ -2,13 +2,8 @@
 /* Rehearsal — classroom display + automation. All data stays on this Mac. */
 
 // ============================================================ helpers
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pad = n => String(n).padStart(2, '0');
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const QS = new URLSearchParams(location.search);
+// Shared DOM/string/toast/audio primitives ($, $$, uid, esc, pad, clamp, QS, IS_IOS, toast,
+// undoToast, ac, resetAudioEngine, musicOut, metVol, avDelayMs, tone) live in web/core.js.
 const TOKEN = QS.get('t') || '';
 const CLIENT = uid();
 const HAS_SERVER = location.protocol.startsWith('http') && !!TOKEN;
@@ -19,25 +14,6 @@ const IS_NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.we
 const IS_MAC_OS = /Mac/i.test(navigator.platform || navigator.userAgent || '') && !/iPad|iPhone|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // what to call this device in messages ("saved on this iPad")
 const DEVICE = IS_NATIVE ? (window.__REHEARSAL_PLATFORM === 'windows' ? 'PC' : 'Mac') : /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : 'computer';
-function toast(msg, ms = 2600) {
-  const t = document.createElement('div'); t.className = 'toast';
-  const span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
-  const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-x'; x.setAttribute('aria-label', 'Dismiss'); x.title = 'Dismiss'; x.textContent = '×';
-  x.onclick = () => t.remove();
-  t.appendChild(x);
-  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
-  return t;
-}
-function undoToast(msg, onUndo, ms = 4500) {
-  const el = toast(msg, ms);
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = 'Undo';
-  b.style.cssText = 'margin-left:10px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.15);color:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-weight:700';
-  b.onclick = () => { onUndo(); el.remove(); };
-  el.insertBefore(b, el.querySelector('.toast-x'));
-  return el;
-}
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -529,157 +505,7 @@ function agendaStep(ctx, t) {
 }
 
 // ============================================================ sound & music
-let AC = null, AC_NEEDS_RESET = false, AC_LIVE_MICS = 0, AC_HIDDEN_AT = 0;
-function ac() {
-  if (!AC || AC.state === 'closed') {
-    audioSession('playback');
-    const c = new (window.AudioContext || window.webkitAudioContext)();
-    c.onstatechange = () => { if (AC === c && c.state === 'closed') AC = null; };
-    AC = c;
-    AC_NEEDS_RESET = false;
-  }
-  return AC;
-}
-function resetAudioEngine() {
-  try { if (typeof spHoldStop === 'function') spHoldStop(); } catch { }
-  try { if (typeof muDroneStop === 'function') muDroneStop(0); } catch { }
-  try { if (typeof GR !== 'undefined' && GR.mic && !GR.mic.own && typeof grMicClose === 'function') grMicClose(); } catch { }
-  const old = AC;
-  AC = null;
-  AC_NEEDS_RESET = false;
-  if (old) {
-    if (old.__music) MUSIC_OUTS.delete(old.__music);
-    if (old.__clicks) MUSIC_OUTS.delete(old.__clicks);
-    try { if (old.state !== 'closed') old.close(); } catch { }
-  }
-  const fresh = ac();
-  fresh.resume?.().catch(() => { });
-  return fresh;
-}
-function acForPlayback() {
-  const busyRec = (typeof GR !== 'undefined' && GR.on)
-    || (typeof SP_VREC !== 'undefined' && SP_VREC.on)
-    || (typeof REC !== 'undefined' && (REC.state === 'rec' || REC.state === 'countin'))
-    || (typeof MU_TUNER !== 'undefined' && !!MU_TUNER.stream);
-  const c = (AC_NEEDS_RESET && !busyRec) ? resetAudioEngine() : ac();
-  if (!AC_LIVE_MICS) audioSession('playback');
-  if (c.state !== 'running') c.resume?.().catch(() => { });
-  return c;
-}
-// Detect a frozen or time-dilated AudioContext (common after OS sleep, HDMI/Bluetooth switch, or mic use)
-// and automatically recreate AC so playback recovers without restarting the program.
-function watchPlaybackClock(c, isAlive, onBroken) {
-  const t0 = c.currentTime, p0 = performance.now();
-  setTimeout(() => {
-    if (!isAlive() || AC !== c) return;
-    const dtWall = (performance.now() - p0) / 1000;
-    const dtAudio = c.currentTime - t0;
-    if (c.state !== 'running' || dtAudio < 0.05 || (dtWall > 0.25 && dtAudio > dtWall * 1.75)) {
-      console.warn(`[audio] unhealthy AudioContext (state=${c.state}, dtAudio=${dtAudio.toFixed(3)}s / ${dtWall.toFixed(3)}s) — resetting`);
-      resetAudioEngine();
-      try { onBroken && onBroken(); } catch { }
-    }
-  }, 550);
-}
-window.resetAudioEngine = resetAudioEngine;
-window.acForPlayback = acForPlayback;
-window.watchPlaybackClock = watchPlaybackClock;
-// iPad / iPhone: Safari plays web audio in a quiet "ambient" mode, and after the microphone has been used
-// it stays in a record mode that makes everything quieter. Ask for normal playback, switch to record mode
-// only while a microphone is actually on, and switch back when the last one stops.
-const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !window.webkit?.messageHandlers?.native);
-function audioSession(type) { if (!IS_IOS) return; try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch { } }
-(() => {
-  const md = navigator.mediaDevices; if (!md) return;
-  try { md.addEventListener?.('devicechange', () => { AC_NEEDS_RESET = true; }); } catch { }
-  if (!md.getUserMedia) return;
-  const live = new Set(), gum = md.getUserMedia.bind(md);
-  md.getUserMedia = async c => {
-    if (c?.audio) audioSession('play-and-record');
-    let s;
-    try { s = await gum(c); }
-    catch (e) {
-      // "AudioSession category is not compatible with audio capture": the audio mode is stuck on playback
-      // (it is shared by the whole app, so it can outlast a page reload). Ask for record mode and try again.
-      if (!c?.audio || !/AudioSession|category/i.test(e?.message || '')) throw e;
-      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { }
-      s = await gum(c);
-    }
-    s.getAudioTracks().forEach(t => live.add(t));
-    AC_LIVE_MICS = live.size;
-    if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });   // switching modes can pause the sound engine
-    return s;
-  };
-  const stop = MediaStreamTrack.prototype.stop;
-  MediaStreamTrack.prototype.stop = function () {
-    stop.call(this);
-    if (live.delete(this)) {
-      AC_LIVE_MICS = live.size;
-      if (![...live].some(t => t.readyState === 'live')) {
-        live.clear(); AC_LIVE_MICS = 0;
-        AC_NEEDS_RESET = true;   // OS audio hardware switches back from record/HFP mode; next Play gets a clean context
-        setTimeout(() => {
-          if (live.size) return;
-          if (IS_IOS) audioSession('playback');
-          else try { if (navigator.audioSession && navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch { }
-          if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-        }, 50);
-      }
-    }
-  };
-})();
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { AC_HIDDEN_AT = Date.now(); return; }
-  // Returning after sleep / app switch: mark idle AudioContext for clean rebuild, and resume if interrupted.
-  if (AC_HIDDEN_AT && Date.now() - AC_HIDDEN_AT > 15000) AC_NEEDS_RESET = true;
-  if (!AC_LIVE_MICS) audioSession('playback');
-  if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-});
-document.addEventListener('pointerdown', () => audioSession(document.hidden ? 'auto' : (navigator.audioSession?.type === 'play-and-record' ? 'play-and-record' : 'playback')), { once: true, capture: true });
-// Sound / playhead sync: extra delay (ms) between the audio clock and what you hear. Kept per device,
-// because speakers, Bluetooth and the iPad all differ.
-const AV_KEY = 'rehearsal-avdelay';
-function avDelayMs() {
-  try { const v = localStorage.getItem(AV_KEY); if (v != null && v !== '' && isFinite(+v)) return +v; } catch { }
-  if (IS_NATIVE) { const s = Number(S?.settings?.avDelay); return isFinite(s) && S.settings.avDelay != null ? s : 150; }
-  // browsers that report their own output delay (Chrome, Firefox) need little extra; Safari reports less
-  return AC && AC.outputLatency > 0 ? 0 : 60;
-}
-// Music playback (sight reading, scores, grading) goes through one volume control with a limiter,
-// so it can be turned up on quiet laptop / iPad speakers without distorting. Kept per device.
-const VOL_KEY = 'rehearsal-volume';
-function musicVol() { try { const v = +localStorage.getItem(VOL_KEY); if (v > 0) return v; } catch { } return IS_NATIVE ? 1 : 1.8; }
-const MUSIC_OUTS = new Set();
-function musicOut(c = ac()) {        // one per sound engine (grading has its own); nodes can't cross engines
-  if (!c.__music) {
-    const g = c.createGain(), lim = c.createDynamicsCompressor();
-    lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.12;
-    g.gain.value = musicVol(); g.connect(lim).connect(c.destination); c.__music = g; MUSIC_OUTS.add(g);
-  }
-  return c.__music;
-}
-// Metronome / count-in clicks have their own volume (0–200%), separate from the music, in every tool
-// (Metronome, sight reading, score practice, grading count-ins, Recorder click). Kept per device.
-// Every click is scheduled with metVol() as a multiplier, so a change applies from the next click.
-const MET_VOL_KEY = 'rehearsal-metvol';
-function metVol() { try { const s = localStorage.getItem(MET_VOL_KEY); if (s != null && s !== '' && isFinite(+s)) return Math.max(0, +s); } catch { } return 1; }
-function setMetVol(v) {
-  v = Math.max(0, Math.min(2, +v || 0)); try { localStorage.setItem(MET_VOL_KEY, String(v)); } catch { }
-  document.querySelectorAll('input[data-metvol]').forEach(i => { if (+i.value !== v) i.value = v; const b = i.parentElement?.querySelector('.mv-v'); if (b) b.textContent = Math.round(v * 100) + '%'; });
-}
-// a small "Metronome volume" slider that any tool can drop into its settings
-const metVolSlider = (label = 'Metronome volume') => `<label class="metvol" title="Volume of the metronome and count-in clicks only (the music keeps its own volume)">${label} <input type="range" min="0" max="2" step="0.05" value="${metVol()}" data-metvol><b class="mv-v">${Math.round(metVol() * 100)}%</b></label>`;
-document.addEventListener('input', e => { if (e.target.matches?.('input[data-metvol]')) { e.stopPropagation(); setMetVol(e.target.value); } }, true);
-function setMusicVol(v) { try { localStorage.setItem(VOL_KEY, String(v)); } catch { } for (const g of MUSIC_OUTS) try { g.gain.setTargetAtTime(v, g.context.currentTime, 0.03); } catch { } }
-function setAvDelay(ms) { ms = Math.round(Math.max(-200, Math.min(600, ms)) / 10) * 10; try { localStorage.setItem(AV_KEY, String(ms)); } catch { } S.settings.avDelay = ms; save(); return ms; }
-function tone(freq, start, dur, type = 'sine', gain = 0.2) {
-  const c = ac(), t0 = c.currentTime + start;
-  const o = c.createOscillator(), g = c.createGain();
-  o.type = type; o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.05);
-}
+// Core AudioContext / volume / latency / tone primitives live in web/core.js.
 const SYNTH = {
   chime: () => [880, 1108.7, 1318.5].forEach((f, i) => tone(f, i * 0.18, 1.4, 'sine', 0.22)),
   bell: () => [0, 0.55, 1.1].forEach(t => { tone(740, t, 1.4, 'triangle', 0.3); tone(1480, t, 1.0, 'sine', 0.08); }),

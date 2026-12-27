@@ -23,6 +23,7 @@ print('==== invariants-test');
 
 // 1. JS syntax check for every non-vendor script in web/
 const jsFiles = [
+  'web/core.js',
   'web/load.js',
   'web/icons.js',
   'web/sight.js',

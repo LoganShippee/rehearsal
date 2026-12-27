@@ -37,7 +37,6 @@
 
   function loadMeta() { try { return JSON.parse(localStorage.getItem(META_KEY) || '{}') || {}; } catch { return {}; } }
   function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { } }
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---------- what gets backed up
   function stripBlobs(v, depth = 0) {

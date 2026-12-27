@@ -8,7 +8,6 @@
    ctx  = { call(method, subPath, body), get(), set(room), paint(), toast(msg), writable }.
    Only the teacher buys and places; students only look. Styles: hw-leaderboard.css (.hwc-*). */
 (function () {
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => Number(n || 0).toLocaleString();
   let sel = '', justDragged = false;
 

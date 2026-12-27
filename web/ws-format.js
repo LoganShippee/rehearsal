@@ -5,6 +5,8 @@
    that WS.expand() turns into finished questions from a seed, so each student can get their own set. */
 var WS = globalThis.WS || (globalThis.WS = {});   // shared by the browser and the homework server (which imports this same file)
 
+WS.esc = typeof esc === 'function' ? esc : (s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
 // Same small random generator for everyone, so the same seed always gives the same worksheet.
 WS.hash = str => {
   let h = 2166136261;

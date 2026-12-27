@@ -66,10 +66,6 @@
     return fallback || '';
   }
 
-  function showToast(msg, ms) {
-    if (typeof toast === 'function') toast(msg, ms);
-  }
-
   function getInstrumentList() {
     if (typeof SF_INSTRUMENT_RANGES !== 'undefined' && SF_INSTRUMENT_RANGES) {
       return DEFAULT_INSTRUMENTS.map(([k, label]) => [k, SF_INSTRUMENT_RANGES[k]?.label || label]);
@@ -1050,7 +1046,7 @@
         resetLiveScanState();
         state.screen = 'upload';
         renderUpload();
-        showToast('That scan was cancelled.');
+        toast('That scan was cancelled.');
         return;
       }
       if (!job.ok || job.status === 'failed') {
@@ -1495,7 +1491,7 @@
         resetLiveScanState();
         if (state.file && typeof sfRenderPreflightScreen === 'function') {
           openPreflight(state.file, true);
-          showToast('Scan canceled. Your options were kept.');
+          toast('Scan canceled. Your options were kept.');
         } else {
           state.screen = 'upload';
           renderUpload();
@@ -1768,11 +1764,11 @@
       if (state.history?.canUndo() && !confirm('Put the pages together again with every staff? This starts over from the scan, so the changes you made to this score are lost.')) return;
       state.relining = true;
       const jobId = state.jobId;
-      showToast('Putting the staves together again…');
+      toast('Putting the staves together again…');
       const job = await client.relines(jobId, hints);
       state.relining = false;
       if (state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
-      if (!job?.ok) { showToast(job?.error || 'Could not put the staves back. Your score is unchanged.'); return; }
+      if (!job?.ok) { toast(job?.error || 'Could not put the staves back. Your score is unchanged.'); return; }
       stopPlayback();
       // Asking the same thing twice would not help: the teacher has said all there is to say.
       if (JSON.stringify(sfNormalizeScanHints(before)) === JSON.stringify(hints)) setSongAnswer('lines', 'skip');
@@ -1789,7 +1785,7 @@
         const relined = await client.relines(job.jobId, lineHints);
         if (state.destroyed || state.jobId !== job.jobId) return;
         if (relined?.ok) job = relined;
-        else showToast('Your answer about the extra staff could not be used. You can answer again in the editor.');
+        else toast('Your answer about the extra staff could not be used. You can answer again in the editor.');
       }
 
       const xml = job.correctedMusicxml || job.rawMusicxml;
@@ -1902,7 +1898,7 @@
         if (confirmedCount > 0) summaryParts.push(`${confirmedCount} bar${confirmedCount === 1 ? '' : 's'} checked`);
         if (applied.flaggedItems.length > 0) summaryParts.push(`${applied.flaggedItems.length} flagged to review`);
         if (heldBackCount > 0) summaryParts.push(`${heldBackCount} bar${heldBackCount === 1 ? '' : 's'} with missing beats or errors kept flagged`);
-        if (summaryParts.length) showToast(summaryParts.join(' · '));
+        if (summaryParts.length) toast(summaryParts.join(' · '));
       } catch (err) {
         resetLiveScanState();
         showErrorScreen('Could not open the digital score', err?.message || 'Try scanning a single clear page.', 'scan');
@@ -1984,7 +1980,7 @@
           actionLabel: verdict === 'confirmed' ? 'Looks right' : 'Kept for editor',
           fixOp: null
         }]);
-        showToast(verdict === 'confirmed'
+        toast(verdict === 'confirmed'
           ? `Cleared flag on page ${getLivePdfPageNumber(p)}, bar ${mNum}`
           : `Kept page ${getLivePdfPageNumber(p)}, bar ${mNum} flagged for the editor`);
       }
@@ -2002,7 +1998,7 @@
       const exists = list.some(d => d && d.id === id);
       if (exists) {
         state.quickCheckDecisions = list.filter(d => !d || d.id !== id);
-        showToast(`Unflagged page ${getLivePdfPageNumber(p)}, bar ${mNum}`);
+        toast(`Unflagged page ${getLivePdfPageNumber(p)}, bar ${mNum}`);
       } else {
         state.quickCheckDecisions = list.concat([{
           id,
@@ -2016,7 +2012,7 @@
           actionLabel: 'Flagged by you',
           fixOp: null
         }]);
-        showToast(`Flagged page ${getLivePdfPageNumber(p)}, bar ${mNum} for review`);
+        toast(`Flagged page ${getLivePdfPageNumber(p)}, bar ${mNum} for review`);
       }
       updateQuickCheckCardDOM(true);
       updateLiveStripAndCaption();
@@ -2477,11 +2473,11 @@
       const working = getQuickCheckWorkingModel(item);
       const previewMeasures = getQuickCheckPreviewMeasures(item);
       if (!working || !previewMeasures.length || typeof sfModelToPlaybackScore !== 'function') {
-        showToast('Preview audio is unavailable.');
+        toast('Preview audio is unavailable.');
         return;
       }
       if (typeof spPianoReady !== 'function' || typeof spPlay !== 'function') {
-        showToast('Piano playback is unavailable.');
+        toast('Piano playback is unavailable.');
         return;
       }
       const sc = sfModelToPlaybackScore(working);
@@ -2493,7 +2489,7 @@
       const mFirst = sc?.measures?.[firstMi];
       const mLast = sc?.measures?.[lastMi];
       if (!mFirst || !mLast) {
-        showToast('No notes to play in this bar.');
+        toast('No notes to play in this bar.');
         return;
       }
       const rStart = pmFirst ? pmFirst.start : mFirst.start;
@@ -2501,7 +2497,7 @@
       const evs = (sc.events || []).filter(e => e.m >= firstMi && e.m <= lastMi);
       const spk = (sc.pspokenEvents || sc.spokenEvents || []).filter(e => e.m >= firstMi && e.m <= lastMi);
       if (!evs.length && !spk.length) {
-        showToast('No notes to play in this bar.');
+        toast('No notes to play in this bar.');
         return;
       }
 
@@ -2666,7 +2662,7 @@
         toastMsg = isConfirm ? `Confirmed ${count} ${group.label}.` : `Flagged ${count} ${group.label} for review.`;
       }
 
-      if (toastMsg) showToast(toastMsg);
+      if (toastMsg) toast(toastMsg);
       state.quickCheckIndex = findNextUnansweredQuickCheckIndex((state.quickCheckIndex || 0) + 1);
       const next = getActiveQuickCheckItem();
       if (next && state.liveFollowLatest) {
@@ -4067,7 +4063,7 @@
       state.pdfPage = state.pdfMeasureBoxes[0]?.page || 1;
       renderOriginalPane();
       renderOsmdScore(false);
-      if (autoToastMsg) showToast(autoToastMsg, 3500);
+      if (autoToastMsg) toast(autoToastMsg, 3500);
       if (state.autoSuggestLyrics && state.jobId && client && countVocalLines(model) >= 1 && !allVocalNotesHaveLyrics(model)) {
         const expectedModel = model;
         setTimeout(() => {
@@ -4768,7 +4764,7 @@
           renderFlagStrip();
           updateMeasureOverlays();
           if (badCount > 0) {
-            showToast(`Score Entry on — ${badCount} measure${badCount === 1 ? '' : 's'} ${badCount === 1 ? 'has' : 'have'} open gaps or uneven beats to review.`);
+            toast(`Score Entry on — ${badCount} measure${badCount === 1 ? '' : 's'} ${badCount === 1 ? 'has' : 'have'} open gaps or uneven beats to review.`);
           }
         }
         renderEditBar();
@@ -4863,8 +4859,8 @@
           if (!state.selectedNoteId || !targetV || typeof sfMoveEntryToVoice !== 'function') return;
           const working = sfCloneModel(state.model);
           const res = sfMoveEntryToVoice(working, state.selectedNoteId, targetV, btn.dataset.voiceMove === 'note');
-          if (res?.reason === 'overlap') showToast(`Voice ${targetV} already has a note sounding here. Shorten that note first.`);
-          else if (res?.reason === 'same-note') showToast(`Voice ${targetV} already has this note.`);
+          if (res?.reason === 'overlap') toast(`Voice ${targetV} already has a note sounding here. Shorten that note first.`);
+          else if (res?.reason === 'same-note') toast(`Voice ${targetV} already has this note.`);
           if (res?.ok && res.changed) {
             state.activeVoice = targetV;
             commitModelChange(`Move to Voice ${targetV}`, working, inspMeasureIndex, res.entry?.id || null, false);
@@ -4920,7 +4916,7 @@
         : `Time set to ${b}/${bt} starting at bar ${mi + 1} (affects later bars until the next time change).`;
       state.lastTimeChange = scopeMsg;
       commitModelChange(`Meter ${b}/${bt}`, working, mi, undefined, false);
-      showToast(scopeMsg);
+      toast(scopeMsg);
     }
 
     function removeMeterChange(mi) {
@@ -4930,7 +4926,7 @@
       const scopeMsg = `Removed time change at bar ${mi + 1} (bars from here on follow the earlier time signature).`;
       state.lastTimeChange = scopeMsg;
       commitModelChange('Remove meter change', working, mi, undefined, false);
-      showToast(scopeMsg);
+      toast(scopeMsg);
     }
 
     function toggleNotesMorePopover(anchorBtn, opts) {
@@ -5073,7 +5069,7 @@
           }
           if (removed > 0) {
             commitModelChange(`Clear ${scope.label}`, working, start, null, false, true);
-            showToast(`Cleared ${scope.label} (${removed} syllable${removed === 1 ? '' : 's'}) — Undo anytime.`);
+            toast(`Cleared ${scope.label} (${removed} syllable${removed === 1 ? '' : 's'}) — Undo anytime.`);
           }
         });
         pop.querySelector('#sf-clr-lyr-all')?.addEventListener('click', () => {
@@ -5169,7 +5165,7 @@
       const working = sfCloneModel(state.model);
       const res = sfInsertMeasure(working, afterMi);
       if (!res?.ok) {
-        showToast(res?.reason || 'Could not insert a bar here.');
+        toast(res?.reason || 'Could not insert a bar here.');
         return;
       }
       stopPlayback();
@@ -5182,7 +5178,7 @@
       closeInlineEditor();
       clearSelection();
       commitModelChange('Add bar', working, nextActive, null, false);
-      showToast(`Added bar ${nextActive + 1}. Undo with ⌘Z.`);
+      toast(`Added bar ${nextActive + 1}. Undo with ⌘Z.`);
     }
 
     function applyDeleteMeasure(mi, endMi = mi) {
@@ -5191,7 +5187,7 @@
       for (let i = endMi; i >= mi; i--) {
         const res = sfDeleteMeasure(working, i);
         if (!res?.ok) {
-          showToast(res?.reason || 'Could not delete the selected bars.');
+          toast(res?.reason || 'Could not delete the selected bars.');
           return;
         }
       }
@@ -5209,7 +5205,7 @@
       clearSelection();
       const bars = mi === endMi ? `bar ${mi + 1}` : `bars ${mi + 1}–${endMi + 1}`;
       commitModelChange(`Delete ${bars}`, working, nextActive, null, false);
-      showToast(`Deleted ${bars}. Undo with ⌘Z.`);
+      toast(`Deleted ${bars}. Undo with ⌘Z.`);
     }
 
     function applyMergeMeasures(firstMi) {
@@ -5217,7 +5213,7 @@
       const working = sfCloneModel(state.model);
       const res = sfMergeMeasures(working, firstMi);
       if (!res?.ok) {
-        showToast(res?.reason || 'Could not merge those bars.');
+        toast(res?.reason || 'Could not merge those bars.');
         return;
       }
       saveCurrentHistoryUiSnapshot();
@@ -5246,7 +5242,7 @@
       state.selectedDirId = null;
       state.selectedTieId = null;
       commitModelChange(`Merge bars ${firstMi + 1}–${firstMi + 2}`, working, nextActive, null, false);
-      showToast(`Merged bars ${firstMi + 1}–${firstMi + 2} into one bar.`);
+      toast(`Merged bars ${firstMi + 1}–${firstMi + 2} into one bar.`);
     }
 
     function getVoicePartTargets(model) {
@@ -5391,7 +5387,7 @@
         const working = sfCloneModel(state.model);
         const res = sfSetSpokenRange(working, targets, fromIdx, toIdx, forceSpoken);
         if (!res || !res.ok) {
-          showToast('No notes in those measures.');
+          toast('No notes in those measures.');
           return;
         }
         const firstT = targets[0] || { partIndex: 0, staff: 1 };
@@ -5411,13 +5407,13 @@
         closePop();
         const rangeLbl = fromIdx === toIdx ? `m. ${f}` : `m. ${f}–${t}`;
         if (!res.changed) {
-          showToast(`Notes in ${rangeLbl} are already ${forceSpoken ? 'spoken' : 'sung'}.`);
+          toast(`Notes in ${rangeLbl} are already ${forceSpoken ? 'spoken' : 'sung'}.`);
           renderEditBar();
           updateMeasureOverlays();
           return;
         }
         commitModelChange(forceSpoken ? 'Mark passage spoken' : 'Mark passage sung', working, fromIdx, null, false);
-        showToast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${forceSpoken ? 'spoken' : 'sung'}.`);
+        toast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${forceSpoken ? 'spoken' : 'sung'}.`);
       };
       pop.querySelector('#sf-spk-mark')?.addEventListener('click', () => applySpokenRange(true));
       pop.querySelector('#sf-spk-sung')?.addEventListener('click', () => applySpokenRange(false));
@@ -5638,12 +5634,12 @@
           if (typeof sfClearMeasureRoadmap !== 'function') return;
           const working = sfCloneModel(state.model);
           if (!sfClearMeasureRoadmap(working, mi, 'all')) {
-            showToast('No repeats or roadmap markings to clear.');
+            toast('No repeats or roadmap markings to clear.');
             return;
           }
           state.selectedRoadmap = null;
           commitModelChange('Clear all roadmap', working, mi, undefined, false);
-          showToast('Cleared all repeats, endings, and roadmap signs. Undo with ⌘Z.');
+          toast('Cleared all repeats, endings, and roadmap signs. Undo with ⌘Z.');
           renderRepeatPop();
         });
         pop.querySelectorAll('[data-sf-rrule]').forEach((btn) => {
@@ -5665,7 +5661,7 @@
               .sort((a, b) => a - b);
             if (!checked.length) {
               chk.checked = true;
-              showToast('Pick at least one pass.');
+              toast('Pick at least one pass.');
               return;
             }
             const working = sfCloneModel(state.model);
@@ -5800,7 +5796,7 @@
             const scopeMsg = `Tempo set to ${bpm} BPM starting at bar ${mi + 1} (affects later bars until the next tempo change).`;
             state.lastTimeChange = scopeMsg;
             commitModelChange(`Tempo ${bpm} BPM`, working, mi, undefined, false);
-            showToast(scopeMsg);
+            toast(scopeMsg);
           }
           closePop();
         });
@@ -5811,7 +5807,7 @@
             const scopeMsg = `Removed tempo at bar ${mi + 1} (follows earlier tempo).`;
             state.lastTimeChange = scopeMsg;
             commitModelChange('Remove tempo', working, mi, undefined, false);
-            showToast(scopeMsg);
+            toast(scopeMsg);
           }
           closePop();
         });
@@ -5848,7 +5844,7 @@
               const scopeMsg = `Key set to ${b.textContent} starting at bar ${mi + 1} (affects later bars until the next key change).`;
               state.lastTimeChange = scopeMsg;
               commitModelChange(`Key ${b.textContent}`, working, mi, undefined, false);
-              showToast(scopeMsg);
+              toast(scopeMsg);
             }
             closePop();
           });
@@ -5860,7 +5856,7 @@
             const scopeMsg = `Removed key change at bar ${mi + 1} (follows earlier key).`;
             state.lastTimeChange = scopeMsg;
             commitModelChange('Remove key change', working, mi, undefined, false);
-            showToast(scopeMsg);
+            toast(scopeMsg);
           }
           closePop();
         });
@@ -5882,7 +5878,7 @@
       const change = (label, message, edit) => {
         const working = sfCloneModel(state.model);
         const res = edit(working);
-        if (!res.ok) { showToast(res.reason); return; }
+        if (!res.ok) { toast(res.reason); return; }
         if (!res.changed) return;
         stopPlayback();
         closeInlineEditor();
@@ -5892,7 +5888,7 @@
         state.selectedStaves = [{ partIndex: res.partIndex, staff: 1 }];
         updateCopyRange(res.partIndex, 1, state.activeMeasure || 0, false);
         commitModelChange(label, working, undefined, null, false);
-        showToast(`${message} Undo with ⌘Z.`);
+        toast(`${message} Undo with ⌘Z.`);
       };
       const nameOf = i => state.model.parts[i].name || 'staff';
       const acts = {
@@ -6001,7 +5997,7 @@
         if (!edit(working)) return;
         state.selectedClef = null;
         commitModelChange(label, working, at.measureIndex, undefined, false);
-        showToast(message);
+        toast(message);
       };
       openBarPopover(anchor, 'sf-clef-pop', 280, sfClefPopHtml(state.model, at, where, hEsc), (pop, closePop) => {
         pop.querySelectorAll('[data-sf-clef]').forEach((b) => {
@@ -6077,17 +6073,17 @@
         }
         if (state.destroyed || state.jobId !== jobId || state.screen !== 'review') return;
         if (!result.ok) {
-          if (!silent) showToast(result.error || 'Could not match lyrics.');
+          if (!silent) toast(result.error || 'Could not match lyrics.');
           return;
         }
         if (!suggestOnly && (state.model !== model || sfExportMusicXml(state.model) !== musicxml)) {
-          if (!silent) showToast('The score changed while matching lyrics. Click Match lyrics again.');
+          if (!silent) toast('The score changed while matching lyrics. Click Match lyrics again.');
           return;
         }
         if (suggestOnly) {
           const matches = sfCollectMatchedLyrics(model, musicxml, result.musicxml);
           if (matches === null) {
-            if (!silent) showToast('The lyric results could not be lined up with this score.');
+            if (!silent) toast('The lyric results could not be lined up with this score.');
             return;
           }
           const rawMap = new Map(matches.map(match => [
@@ -6112,16 +6108,16 @@
             }
           }
           if (!silent) {
-            showToast(state.lyricSuggestions.size ? 'Press Tab to accept a suggested lyric.' : 'No additional lyrics could be matched confidently.');
+            toast(state.lyricSuggestions.size ? 'Press Tab to accept a suggested lyric.' : 'No additional lyrics could be matched confidently.');
           }
           return;
         }
         const working = sfCloneModel(model);
         const added = sfMergeMatchedLyrics(working, musicxml, result.musicxml);
         if (added === null) {
-          showToast('The lyric results could not be lined up with this score.');
+          toast('The lyric results could not be lined up with this score.');
         } else if (added === 0) {
-          showToast('No additional lyrics could be matched confidently.');
+          toast('No additional lyrics could be matched confidently.');
         } else {
           commitModelChange('Fill whole song lyrics', working, undefined, undefined, false, true);
           const unsureCount = (state.flagReport?.measures || []).reduce((acc, m) => (
@@ -6129,12 +6125,12 @@
               f.rule === 'lyric_uncertain_autofill' || f.rule === 'lyric_unknown_word' || f.rule === 'lyric_broken_hyphen'
             )).length
           ), 0);
-          showToast(unsureCount
+          toast(unsureCount
             ? `Filled ${added} syllable${added === 1 ? '' : 's'} — ${unsureCount} marked in amber to check. You can undo this pass.`
             : `Filled ${added} lyric syllable${added === 1 ? '' : 's'}. You can undo this pass.`);
         }
       } catch {
-        if (!silent && !request.signal.aborted && !state.destroyed) showToast('Could not match lyrics. Try again.');
+        if (!silent && !request.signal.aborted && !state.destroyed) toast('Could not match lyrics. Try again.');
       } finally {
         if (state.lyricPass === request) {
           state.lyricPass = null;
@@ -6170,7 +6166,7 @@
           } else {
             const target = getLyricStartTarget();
             if (target) openInlineLyricEditor(target.noteId, target.verse);
-            showToast('Tip: Press Tab to accept each suggested lyric syllable.');
+            toast('Tip: Press Tab to accept each suggested lyric syllable.');
           }
         });
       });
@@ -6384,7 +6380,7 @@
         state.failedSave = null;
         const errBanner = host.querySelector('#sf-save-error-banner');
         if (errBanner) errBanner.hidden = true;
-        showToast(`Downloaded “${a.download}”.`);
+        toast(`Downloaded “${a.download}”.`);
       });
 
       const scrollEl = host.querySelector('#sf-score-scroll');
@@ -7670,10 +7666,10 @@
           dots
         });
       }
-      if (!res?.ok) showToast('A note can\u2019t start there. Try the beat before or after.');
+      if (!res?.ok) toast('A note can\u2019t start there. Try the beat before or after.');
       if (!res?.ok || !res.changed || !res.entry) return;
       if (state.editMode === 'entry' && target.targetKind !== 'chord' && before && !sfFitScoreEntry(working, res.entry, before, true)) {
-        showToast('This note does not fit in the voice. Choose a shorter duration or switch to Freeform Repair.');
+        toast('This note does not fit in the voice. Choose a shorter duration or switch to Freeform Repair.');
         return;
       }
       state.activeMeasure = target.measureIndex;
@@ -8224,7 +8220,7 @@
       const log = state.saveGate?.exportLog() || [];
       const list = log.map(x => x.measureIndex).sort((a, b) => a - b);
       if (!list.length) {
-        showToast('No flagged measures in this score.');
+        toast('No flagged measures in this score.');
         return;
       }
       let target;
@@ -8371,11 +8367,11 @@
       if (!resume) stopPlayback();
       const sc = state.playbackScore || sfCtl.sc;
       if (!sc || (!sc.events?.length && !sc.spokenEvents?.length)) {
-        showToast('No notes to play in this score.');
+        toast('No notes to play in this score.');
         return;
       }
       if (typeof spPianoReady !== 'function' || typeof spPlay !== 'function') {
-        showToast('Piano playback is unavailable.');
+        toast('Piano playback is unavailable.');
         return;
       }
       const request = ++playbackRequest;
@@ -8395,7 +8391,7 @@
       } catch (err) {
         if (request !== playbackRequest) return;
         console.error('[scan-fix playback]', err);
-        showToast('Could not start piano playback.');
+        toast('Could not start piano playback.');
         stopPlayback();
       }
     }
@@ -8412,11 +8408,11 @@
       const evs = (sc.events || []).filter(e => e.m === mi);
       const spk = (sc.pspokenEvents || sc.spokenEvents || []).filter(e => e.m === mi);
       if (!m || (!evs.length && !spk.length)) {
-        showToast(`Measure ${mi + 1} has no notes to play.`);
+        toast(`Measure ${mi + 1} has no notes to play.`);
         return;
       }
       if (typeof spPianoReady !== 'function' || typeof spPlay !== 'function') {
-        showToast('Piano playback is unavailable.');
+        toast('Piano playback is unavailable.');
         return;
       }
 
@@ -8440,7 +8436,7 @@
       } catch (err) {
         if (request !== playbackRequest) return;
         console.error('[scan-fix playback]', err);
-        showToast('Could not start piano playback.');
+        toast('Could not start piano playback.');
         stopPlayback();
       }
     }
@@ -8609,7 +8605,7 @@
       const working = sfCloneModel(state.model);
       const built = spec.buildPreview(working);
       if (!built || !built.ok) {
-        showToast('Could not build a preview for this fix.');
+        toast('Could not build a preview for this fix.');
         return;
       }
       const previewMeasures = Array.isArray(built.measures) && built.measures.length ? built.measures : [mi];
@@ -8868,7 +8864,7 @@
           const res = sfPasteStaves(working, clipData, [{ partIndex: targetPi, staff: targetSt }], state.activeMeasure);
           if (!res?.ok || !res.changed) return;
           commitModelChange(tpl.label, working, state.activeMeasure, res.firstEntryId || null, false);
-          showToast(`${tpl.label} — drag notes up/down to adjust pitches (⌘Z to undo).`);
+          toast(`${tpl.label} — drag notes up/down to adjust pitches (⌘Z to undo).`);
         };
         const applyPickupFix = () => {
           if (!pickupCandidate || typeof sfApplyPickupFix !== 'function') return;
@@ -8989,7 +8985,7 @@
               aiState.patches = aiState.patches.filter(item => item !== p);
               renderFlagStrip();
             } else if (!applied) {
-              showToast('Could not locate that note automatically — edit it directly in the score.');
+              toast('Could not locate that note automatically — edit it directly in the score.');
             }
           });
         });
@@ -9079,7 +9075,7 @@
       const working = sfCloneModel(state.model);
       const res = sfSetLineRole(working, state.selectedPartIndex || 0, start, end, role);
       if (res.changed) commitModelChange('Set line', working, start);
-      else if (res.message) showToast(res.message);
+      else if (res.message) toast(res.message);
     }
 
     function lyricVerseNow() {
@@ -9106,7 +9102,7 @@
       closeInlineEditor();
       state.selectedLyricVerse = to;   // the selection follows its words
       commitModelChange(`Move verse ${from} to ${to}`, working, at.measureIndex);
-      showToast(`Verse ${from} in ${sfBarsLabel(working, bars)} is now verse ${to}. Undo brings it back.`);
+      toast(`Verse ${from} in ${sfBarsLabel(working, bars)} is now verse ${to}. Undo brings it back.`);
     }
 
     // One question at a time, missing staves first: the others are about music that may still move.
@@ -9232,7 +9228,7 @@
       const allFlagged = (state.flagReport?.measures || []).filter(m => m.flagged).map(m => m.measureIndex);
       const list = unresolved.length ? unresolved : allFlagged;
       if (!list.length) {
-        showToast('No flagged measures remaining.');
+        toast('No flagged measures remaining.');
         return;
       }
       const findings = mi => state.flagReport.measures[mi]?.findings || [];
@@ -9615,7 +9611,7 @@
       if (!sfRemoveHeaderText(working, text)) return;
       state.selectedHeaderText = null;
       commitModelChange('Remove header text', working, state.activeMeasure, undefined, false);
-      showToast('Removed header text.');
+      toast('Removed header text.');
     }
 
     function clearAllHeaderTexts() {
@@ -9625,7 +9621,7 @@
       if (!count) return;
       state.selectedHeaderText = null;
       commitModelChange('Clear header', working, state.activeMeasure, undefined, false);
-      showToast('Cleared header text.');
+      toast('Cleared header text.');
     }
 
     function handleScoreClick(e) {
@@ -9882,7 +9878,7 @@
         saveCurrentHistoryUiSnapshot();
         commitModelChange('Update matching parts', propagated, found.measureIndex, noteId, false);
         const names = propRes.filledParts.map(p => p.name).join(', ');
-        showToast(`Updated lyrics in ${names}. Undo reverses the copy.`);
+        toast(`Updated lyrics in ${names}. Undo reverses the copy.`);
       } else {
         commitModelChange('Erase lyric', working, found.measureIndex, noteId, false);
       }
@@ -9897,7 +9893,7 @@
         : { nextId: null, prevId: null };
       const res = sfRemoveEntry(working, entryId, { editMode: state.editMode });
       if (!res.ok || !res.changed) {
-        if (state.editMode === 'entry' && found.entry.isRest) showToast('Score Entry keeps the rest. Use Freeform Repair to remove it.');
+        if (state.editMode === 'entry' && found.entry.isRest) toast('Score Entry keeps the rest. Use Freeform Repair to remove it.');
         return;
       }
       const selectAfter = selectionAfterDelete(working, [entryId], afterIds.nextId, afterIds.prevId);
@@ -9929,7 +9925,7 @@
             ? sfCopyMeasures(state.model, selStaves[0].partIndex, cr.start, cr.end, mode === 'rhythm' ? 'rhythm' : 'all', (state.model.parts?.[selStaves[0].partIndex]?.staves || 1) > 1 ? selStaves[0].staff : null)
             : null);
       if (!clip) {
-        showToast('Select a measure to copy.');
+        toast('Select a measure to copy.');
         return;
       }
       state.clipboard = clip;
@@ -9938,7 +9934,7 @@
       const label = clip.isMultiStaff
         ? `${clip.tracks.length} staves`
         : `${clip.partName}${clip.staffLabel ? ' (' + clip.staffLabel + ')' : ''}`;
-      showToast(`Copied ${mode === 'rhythm' ? 'rhythm' : 'all'} from ${rangeStr} (${label})`);
+      toast(`Copied ${mode === 'rhythm' ? 'rhythm' : 'all'} from ${rangeStr} (${label})`);
     }
 
     function doPasteMeasures() {
@@ -9954,7 +9950,7 @@
             ? sfPasteMeasures(working, state.clipboard, selStaves[0].partIndex, measureIdx, (working.parts?.[selStaves[0].partIndex]?.staves || 1) > 1 && selStaves.length === 1 ? selStaves[0].staff : null)
             : null);
       if (!res || !res.ok || !res.changed) {
-        showToast('Nothing to paste here.');
+        toast('Nothing to paste here.');
         return;
       }
       state.selectedDirId = null;
@@ -10058,7 +10054,7 @@
     function eraseClefTarget(target) {
       if (!target || !state.model || typeof sfRemoveMeasureClef !== 'function') return;
       if (target.kind === 'start') {
-        showToast('Every staff needs a clef, so this one can’t be erased. Turn the eraser off and click it to change it.');
+        toast('Every staff needs a clef, so this one can’t be erased. Turn the eraser off and click it to change it.');
         return;
       }
       const working = sfCloneModel(state.model);
@@ -10070,13 +10066,13 @@
         entryId: target.entryId
       });
       if (!ok) {
-        showToast('Could not remove that clef change.');
+        toast('Could not remove that clef change.');
         return;
       }
       const label = target.label || 'clef';
       state.selectedClef = null;
       commitModelChange('Remove clef', working, target.measureIndex, null, false);
-      showToast(`Removed ${label}.`);
+      toast(`Removed ${label}.`);
     }
 
     function eraseRoadmapTarget(target) {
@@ -10100,7 +10096,7 @@
         state.selectedRoadmap = null;
       }
       commitModelChange(`Remove ${label || type} m. ${mi + 1}`, working, mi, null, false);
-      showToast(`Removed ${label || type} from m. ${mi + 1}.`);
+      toast(`Removed ${label || type} from m. ${mi + 1}.`);
     }
 
     function getSelectedBarEntryIds(opts) {
@@ -10146,11 +10142,11 @@
         const working = sfCloneModel(state.model);
         const res = sfSetSpokenEntries(working, state.noteRangeIds.slice(), null);
         if (!res || !res.ok || !res.changed) {
-          showToast('No sung or spoken notes in the selection.');
+          toast('No sung or spoken notes in the selection.');
           return;
         }
         commitModelChange(res.spoken ? 'Mark selection spoken' : 'Mark selection sung', working, state.activeMeasure, state.selectedNoteId, false);
-        showToast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} as ${res.spoken ? 'spoken' : 'sung'}.`);
+        toast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} as ${res.spoken ? 'spoken' : 'sung'}.`);
         return;
       }
 
@@ -10165,12 +10161,12 @@
         const working = sfCloneModel(state.model);
         const res = sfSetSpokenRange(working, targets, rStart, rEnd);
         if (!res || !res.ok || !res.changed) {
-          showToast('No sung or spoken notes found in the selected measures.');
+          toast('No sung or spoken notes found in the selected measures.');
           return;
         }
         commitModelChange(res.spoken ? 'Mark passage spoken' : 'Mark passage sung', working, rStart, null, false);
         const rangeLbl = rStart === rEnd ? `m. ${rStart + 1}` : `m. ${rStart + 1}–${rEnd + 1}`;
-        showToast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${res.spoken ? 'spoken' : 'sung'}.`);
+        toast(`Marked ${res.count} note${res.count === 1 ? '' : 's'} in ${rangeLbl} as ${res.spoken ? 'spoken' : 'sung'}.`);
         return;
       }
 
@@ -10195,7 +10191,7 @@
           picked || count > 1 ? null : firstId,
           false
         );
-        if (count > 1) showToast(`Emptied ${count} bars. Undo brings them back.`);
+        if (count > 1) toast(`Emptied ${count} bars. Undo brings them back.`);
         return;
       }
 
@@ -10223,7 +10219,7 @@
         renderEditBar();
         const input = host.querySelector('#sf-inline-in');
         if (input) resizeLyricInput(input);
-        showToast(state.autoSuggestLyrics ? 'Auto-suggest lyrics on.' : 'Auto-suggest lyrics off.');
+        toast(state.autoSuggestLyrics ? 'Auto-suggest lyrics on.' : 'Auto-suggest lyrics off.');
         return;
       }
 
@@ -10254,7 +10250,7 @@
           if (r?.changed) filled++;
         }
         if (!filled) {
-          showToast('No suggested lyrics left to fill in this bar.');
+          toast('No suggested lyrics left to fill in this bar.');
           return;
         }
         if (typeof sfNormalizeVerseSyllabics === 'function') sfNormalizeVerseSyllabics(working, pi, staff, voice, verse);
@@ -10273,10 +10269,10 @@
           state.model = state.history.current();
           saveCurrentHistoryUiSnapshot();
           commitModelChange(`Fill matching parts · m. ${mi + 1}`, propagated, mi, state.selectedNoteId, false);
-          showToast(formatPropToast(`m. ${mi + 1}`, propRes.filledParts, propRes.skippedConflict));
+          toast(formatPropToast(`m. ${mi + 1}`, propRes.filledParts, propRes.skippedConflict));
         } else {
           commitModelChange(fillLabel, working, mi, state.selectedNoteId, false);
-          showToast(propRes?.skippedConflict?.length
+          toast(propRes?.skippedConflict?.length
             ? formatPropToast(`m. ${mi + 1}`, [], propRes.skippedConflict)
             : `Filled ${filled} suggested syllable${filled === 1 ? '' : 's'} in m. ${mi + 1}.`);
         }
@@ -10322,7 +10318,7 @@
         if (removed > 0) {
           const lbl = `Cleared ${removed} lyric syllable${removed === 1 ? '' : 's'}`;
           commitModelChange(lbl, working, state.activeMeasure, null, false);
-          showToast(`${lbl} — Undo anytime`);
+          toast(`${lbl} — Undo anytime`);
         }
         return;
       }
@@ -10346,17 +10342,17 @@
           requireComplete: true
         });
         if (!res.ok) {
-          showToast('Select a vocal part to copy lyrics to matching parts.');
+          toast('Select a vocal part to copy lyrics to matching parts.');
           return;
         }
         if (res.changed) {
           const mLbl = res.measuresFilled === 1 ? '1 bar of' : `${res.measuresFilled} bars of`;
           commitModelChange('Copy lyrics to matching parts', working, undefined, state.selectedNoteId, false);
-          showToast(formatPropToast(mLbl, res.filledParts, res.skippedConflict));
+          toast(formatPropToast(mLbl, res.filledParts, res.skippedConflict));
         } else if (res.skippedConflict.length) {
-          showToast(formatPropToast('this part', [], res.skippedConflict));
+          toast(formatPropToast('this part', [], res.skippedConflict));
         } else {
-          showToast('No matching-rhythm vocal parts needed updating.');
+          toast('No matching-rhythm vocal parts needed updating.');
         }
         return;
       }
@@ -10471,7 +10467,7 @@
           }
         }
         if (!changed || !firstFound) {
-          if (op.onFailToast) showToast(op.onFailToast);
+          if (op.onFailToast) toast(op.onFailToast);
           return;
         }
         const shouldPreview = typeof op.preview === 'function' ? op.preview(firstFound) : !!op.preview;
@@ -10480,7 +10476,7 @@
       }
       const effectiveNoteId = state.selectedNoteId || (op.allowBarSelection ? resolveBarInsertTarget(state.model) : null);
       if (!effectiveNoteId) {
-        if (act.startsWith('ins-')) showToast('Select a note, rest, or voice to choose where to insert.');
+        if (act.startsWith('ins-')) toast('Select a note, rest, or voice to choose where to insert.');
         return;
       }
       const found = sfFindEntry(state.model, effectiveNoteId);
@@ -10492,7 +10488,7 @@
       if (res?.doesNotFit) return;
       if (!res) return;
       if (!res.ok || !res.changed) {
-        if (op.onFailToast) showToast(op.onFailToast);
+        if (op.onFailToast) toast(op.onFailToast);
         return;
       }
       const label = typeof op.label === 'function' ? op.label(found, val) : op.label;
@@ -10513,7 +10509,7 @@
       const lastId = result.groupIds?.at(-1);
       const target = (lastId && sfFindEntry(working, lastId)?.entry) || result.entry || entry;
       if (sfFitScoreEntry(working, target, before, true)) return result;
-      showToast('This edit does not fit in the voice. Shorten it or switch to Freeform Repair.');
+      toast('This edit does not fit in the voice. Shorten it or switch to Freeform Repair.');
       return { doesNotFit: true };
     }
 
@@ -10633,7 +10629,7 @@
         ['note', 'rest'].includes(e.kind) && (e.staff || 1) === staff && String(e.voice || '1') === String(voice));
       state.selectedGapId = null;
       commitModelChange('Remove hidden gap', working, measureIndex, next && noteOnScreen(next.id) ? next.id : null, false);
-      if (shifts) showToast('Later notes in this bar moved earlier. Undo with ⌘Z.');
+      if (shifts) toast('Later notes in this bar moved earlier. Undo with ⌘Z.');
     }
 
     function getLyricInfoSafe(entry, verse) {
@@ -10962,14 +10958,14 @@
             saveCurrentHistoryUiSnapshot();
             renderPromise = commitModelChange('Update matching parts', propagated, ed.measureIndex, destId, false);
             const names = propRes.filledParts.map(p => p.name).join(', ');
-            showToast(`Updated lyrics in ${names}. Undo reverses the copy.`);
+            toast(`Updated lyrics in ${names}. Undo reverses the copy.`);
           } else {
             renderPromise = commitModelChange(editLabel, working, ed.measureIndex, destId, false);
             if (propRes?.skippedConflict?.length) {
               const cKey = `${ed.measureIndex}:${ed.verse}`;
               if (!state.lyricConflictToasted.has(cKey)) {
                 state.lyricConflictToasted.add(cKey);
-                showToast(formatPropToast(`m. ${ed.measureIndex + 1}`, [], propRes.skippedConflict));
+                toast(formatPropToast(`m. ${ed.measureIndex + 1}`, [], propRes.skippedConflict));
               }
             }
           }
@@ -11141,14 +11137,14 @@
             saveCurrentHistoryUiSnapshot();
             renderPromise = commitModelChange('Fill matching parts', propagated, ed.measureIndex, destId, false);
             const mLbl = measuresFilled === 1 ? `m. ${firstFilledMeasure + 1}` : `${measuresFilled} bars of`;
-            showToast(formatPropToast(mLbl, filledParts, skippedConflict));
+            toast(formatPropToast(mLbl, filledParts, skippedConflict));
           } else {
             renderPromise = commitModelChange(pasteLabel, working, ed.measureIndex, destId, false);
             if (skippedConflict.length) {
               const cKey = `${firstConflictMeasure}:${ed.verse}`;
               if (!state.lyricConflictToasted.has(cKey)) {
                 state.lyricConflictToasted.add(cKey);
-                showToast(formatPropToast(`m. ${firstConflictMeasure + 1}`, [], skippedConflict));
+                toast(formatPropToast(`m. ${firstConflictMeasure + 1}`, [], skippedConflict));
               }
             }
           }
@@ -11398,17 +11394,17 @@
     async function handleSaveToLibrary(replace = false) {
       const original = savedOriginal();
       if (!state.saveGate?.canSave()) {
-        showToast('Please check and confirm every flagged measure before saving.');
+        toast('Please check and confirm every flagged measure before saving.');
         jumpToNextFlagged();
         return false;
       }
       if (client && client.isMemberSignInRequired(state.health) && !client.getMemberAuth().token) {
-        showToast('Please sign in as a teacher or student to save verified scores.');
+        toast('Please sign in as a teacher or student to save verified scores.');
         if (typeof window.HWSYNC?.openSignIn === 'function') window.HWSYNC.openSignIn();
         return false;
       }
       if (typeof storeFile !== 'function') {
-        showToast('Library storage is unavailable.');
+        toast('Library storage is unavailable.');
         return false;
       }
 
@@ -11454,13 +11450,13 @@
           });
           if (!confirmRes.ok && !confirmRes.unreachable) {
             if (confirmRes.status === 401) {
-              showToast('Sign in required to confirm and save this scan.');
+              toast('Sign in required to confirm and save this scan.');
               state.saving = false;
               updateTopBarState();
               return false;
             }
             if (confirmRes.errorCode === 'UNRESOLVED_FLAGS') {
-              showToast('Some flagged measures still need confirmation.');
+              toast('Some flagged measures still need confirmation.');
               state.saving = false;
               updateTopBarState();
               return false;
@@ -11594,7 +11590,7 @@
           resetLiveScanState();
           state.screen = 'upload';
           renderUpload();
-          showToast('That scan was cancelled.');
+          toast('That scan was cancelled.');
           return;
         }
         if (!done.ok || done.status === 'failed') {
@@ -11621,7 +11617,7 @@
         resetLiveScanState();
         state.screen = 'upload';
         renderUpload();
-        showToast('That scan was cancelled.');
+        toast('That scan was cancelled.');
         return;
       }
 

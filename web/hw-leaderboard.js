@@ -8,7 +8,6 @@
    The server sends only first name + last initial and points; nothing here ever sees a grade or score.
    The classroom half lives in hw-classroom.js (window.HW_CLASSROOM). Styles: hw-leaderboard.css. */
 (function () {
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => Number(n || 0).toLocaleString();
   const unitOf = (n, unit) => Number(n) === 1 ? String(unit).replace(/s$/, '') : unit;   // "1 round", "1 day"
   const TIP_NEW_CLASS = 'Pick a class first.';

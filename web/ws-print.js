@@ -9,7 +9,6 @@
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.print = (() => {
-  const esc = s => WS.esc(s);
   const LETTER = i => String.fromCharCode(65 + i);
   // Choices are labelled "(A)", bold: answers are often note letters, so a plain "A." reads as part of the
   // answer ("B. B D# F#"). The parentheses keep the label apart from the answer text.
@@ -128,7 +127,7 @@ WS.print = (() => {
         const l = lead[i]; if (!l || !l.id) return;
         box.dataset.bid = l.id; box.dataset.raw = l.text || '';
         box.querySelectorAll('.ws-lesson-exs > figure').forEach((fig, xi) => fig.insertAdjacentHTML('afterbegin',
-          `<button type="button" class="wsp-xdel" data-bid="${esc(l.id)}" data-xi="${xi}" aria-label="Remove this picture (on paper and online)" title="Remove this picture (on paper and online)">✕</button>`));
+          `<button type="button" class="wsp-xdel" data-bid="${WS.esc(l.id)}" data-xi="${xi}" aria-label="Remove this picture (on paper and online)" title="Remove this picture (on paper and online)">✕</button>`));
       });
     });
   }
@@ -137,20 +136,20 @@ WS.print = (() => {
     let ans;
     // Long choices (a run of note names, a full phrase) get a line each, so none wraps into the one beside it.
     const longest = q.type === 'choice' ? Math.max(...q.options.map(t => String(WS.show(t)).length)) : 0;
-    if (q.type === 'choice' && L.mc) ans = `<div class="wsp-choices${longest > 14 ? ' stack' : ''}">` + q.options.map((t, i) => `<span>${choiceLabel(i)}&nbsp;${esc(WS.show(t))}</span>`).join('') + '</div>';
+    if (q.type === 'choice' && L.mc) ans = `<div class="wsp-choices${longest > 14 ? ' stack' : ''}">` + q.options.map((t, i) => `<span>${choiceLabel(i)}&nbsp;${WS.esc(WS.show(t))}</span>`).join('') + '</div>';
     else ans = '<div class="wsp-line">Answer: <span></span></div>';
     const wide = isWide(q, k, L);
     // A lesson prints full width above the question it opens (it moves with that question).
     // (Not a .wsp-q: the layout tools and drag-and-drop only handle questions and text boxes.)
     // Its text size is its own (A− / A+ when pointed at), apart from the question's and the sheet's.
     const lesson = q.lead ? lessonBoxHTML(q.lead, v + '-' + k, 'l' + k, L, edit) : '';
-    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}" data-qid="${esc(q.id)}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide, !!q.lead) : ''}<div class="wsp-prompt"><b>${num}.</b> ${esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
+    return lesson + `<li class="wsp-q${wide ? ' wide' : ''}" data-k="${k}" data-qid="${WS.esc(q.id)}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide, !!q.lead) : ''}<div class="wsp-prompt"><b>${num}.</b> ${WS.esc(WS.show(q.prompt))}</div>${q.symbols ? WS.symsHTML(q.symbols, 'ws-syms wsp-syms') : ''}${q.notation ? `<div class="wsp-staff" data-v="${v}" data-k="${k}"></div>` : ''}${ans}</li>`;
   }
   // A text box runs the full width unless the teacher puts it in a column (or puts everything in columns).
   // On the preview it's typed into right on the page.
   function textHTML(k, L, edit, at, count) {
     const wide = L.cols === 1 || (L.width[k] ? L.width[k] === 'wide' : L.fit !== 'half');
-    return `<li class="wsp-q wsp-text${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-tb"${edit ? ` contenteditable="plaintext-only" data-tb="${k}" data-ph="Type here: directions, a heading, a word bank…"` : ''}>${esc(L.texts[k])}</div></li>`;
+    return `<li class="wsp-q wsp-text${wide ? ' wide' : ''}" data-k="${k}"${sizeStyle(L, k)}${edit ? ' draggable="true"' : ''}>${edit ? toolsHTML(k, at, count, L, wide) : ''}<div class="wsp-tb"${edit ? ` contenteditable="plaintext-only" data-tb="${k}" data-ph="Type here: directions, a heading, a word bank…"` : ''}>${WS.esc(L.texts[k])}</div></li>`;
   }
 
   // One version's pages: the questions in the teacher's order, starting a new page wherever they asked.
@@ -171,9 +170,9 @@ WS.print = (() => {
     const tailHTML = tail.map((tl, ti) => lessonBoxHTML([tl], v + '-t' + ti, 'lt' + ti, L, o.edit)).join('');
     const one = ([k, at, n]) => isText(k) ? textHTML(k, L, o.edit, at, items.length) : questionHTML(qs[k], n, k, v, L, o.edit, at, items.length);
     const list = (pageItems, isLast) => `<ol class="wsp-qs wsp-space-${L.space}${o.grid ? ' wsp-grid' : ''}" style="grid-template-columns: repeat(${L.cols}, minmax(0, 1fr)); font-size: ${SIZE[L.size][1]}">${pageItems.map(one).join('')}${isLast ? tailHTML : ''}</ol>`;
-    const head = `<h1>${esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
+    const head = `<h1>${WS.esc(o.title)}${label ? ` <small>Version ${label}</small>` : ''}</h1>
         ${o.nameLine ? '<div class="wsp-name">Name <span></span> Date <span></span></div>' : ''}
-        ${o.instructions ? `<p class="wsp-instr">${esc(o.instructions)}</p>` : ''}`;
+        ${o.instructions ? `<p class="wsp-instr">${WS.esc(o.instructions)}</p>` : ''}`;
     // Rehearsal's own sheets (o.mark) carry the logo top right; the website's copies (o.site) also say where to change them.
     const header = o.mark ? `<header class="wsp-head wsp-head-brand"><div>${head}</div>${brand(o.site)}</header>` : `<header class="wsp-head">${head}</header>`;
     return pages.map((pageItems, p) => `<section class="wsp-page">${p ? '' : header}${list(pageItems, p === pages.length - 1)}</section>`).join('');
@@ -184,8 +183,8 @@ WS.print = (() => {
   function keyHTML(o, qs, label, L) {
     const num = numbering(L, qs);
     const ks = L.order.filter(k => !isText(k) && qs[k]);
-    return `<section class="wsp-page wsp-key"><h1>${esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
-    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${L.mc && qs[k].type === 'choice' ? `${choiceLabel(qs[k].answer)} ${esc(WS.show(qs[k].options[qs[k].answer]))}` : esc(WS.show(qs[k].type === 'choice' ? qs[k].options[qs[k].answer] : qs[k].answer))}</li>`).join('')}</ol></section>`;
+    return `<section class="wsp-page wsp-key"><h1>${WS.esc(o.title)}: answer key${label ? ` <small>Version ${label}</small>` : ''}</h1>
+    <ol style="grid-template-rows: repeat(${Math.max(1, Math.ceil(ks.length / 2))}, auto)">${ks.map((k, i) => `<li value="${num[k]}"${i && num[k] === 1 ? ' class="wsp-restart"' : ''}>${L.mc && qs[k].type === 'choice' ? `${choiceLabel(qs[k].answer)} ${WS.esc(WS.show(qs[k].options[qs[k].answer]))}` : WS.esc(WS.show(qs[k].type === 'choice' ? qs[k].options[qs[k].answer] : qs[k].answer))}</li>`).join('')}</ol></section>`;
   }
 
   // The printed pages, built into `area` (the print area, or the paper preview).
@@ -523,7 +522,7 @@ WS.print = (() => {
       if (tas().length) { tas()[0].focus(); return; }
       parts.forEach(p => p.querySelectorAll(':scope > .ws-lesson[data-bid]').forEach(les => {
         les.querySelectorAll(':scope > p, :scope > ul').forEach(x => x.remove());
-        (les.querySelector(':scope > h3') || les.querySelector('.ws-lesson-tag')).insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" maxlength="1500" aria-label="Lesson text">${esc(les.dataset.raw || '')}</textarea>`);
+        (les.querySelector(':scope > h3') || les.querySelector('.ws-lesson-tag')).insertAdjacentHTML('afterend', `<textarea class="wsp-lt" rows="6" maxlength="1500" aria-label="Lesson text">${WS.esc(les.dataset.raw || '')}</textarea>`);
       }));
       const fields = tas(), last = fields[fields.length - 1];
       if (!last) return;

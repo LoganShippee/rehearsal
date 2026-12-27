@@ -4,7 +4,6 @@
    opts: { title, blocks (finished questions), practice (true = check as you go, false = turn in at the end), onSubmit(answers, result) } */
 var WS = typeof WS === 'undefined' ? {} : WS;
 
-WS.esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Big symbols from the symbol bank, one box each. A stacked time signature (top mark, digits, bottom mark,
 // digits) is several characters but one symbol. Bravura Text gives its digits no width (they are made to
 // sit over the staff), so the box gets the width of its widest number, or the next symbol would cover it.

@@ -28,13 +28,6 @@
 
   let latestState = null;
 
-  function escHtml(s) {
-    if (typeof esc === 'function') return esc(s);
-    return String(s ?? '').replace(/[&<>"']/g, c => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    ));
-  }
-
   function toolLabel(toolId) {
     return TOOL_META[toolId]?.label || String(toolId || 'Activity');
   }
@@ -174,11 +167,11 @@
                 <td>
                   <div class="hwa-stu-cell">
                     ${st.activeNow ? '<span class="hwa-live-dot" title="Active right now"></span>' : ''}
-                    <span>${escHtml(st.name || 'Student')}</span>
+                    <span>${esc(st.name || 'Student')}</span>
                   </div>
                 </td>
-                <td class="hwa-last-active">${escHtml(fmtRelativeTime(st.lastSeenAt, now))}</td>
-                <td class="num">${escHtml(fmtDuration(st.totalDurationSec))}</td>
+                <td class="hwa-last-active">${esc(fmtRelativeTime(st.lastSeenAt, now))}</td>
+                <td class="num">${esc(fmtDuration(st.totalDurationSec))}</td>
                 <td class="num">${opens}</td>
                 <td>
                   ${tools.length ? `
@@ -188,11 +181,11 @@
                         const mins = fmtDuration(t.durationSec);
                         const detail = t.lastDetail ? String(t.lastDetail).trim() : '';
                         return `
-                          <span class="hwa-tool-chip" title="${escHtml(tName + (detail ? ': ' + detail : ''))}">
+                          <span class="hwa-tool-chip" title="${esc(tName + (detail ? ': ' + detail : ''))}">
                             <span class="hwa-bar-dot" style="background:${toolColor(t.tool)}"></span>
-                            <span class="hwa-tool-chip-name">${escHtml(tName)}</span>
-                            <span class="hwa-tool-chip-meta">${escHtml(mins)}</span>
-                            ${detail ? `<span class="hwa-tool-chip-detail">· ${escHtml(detail)}</span>` : ''}
+                            <span class="hwa-tool-chip-name">${esc(tName)}</span>
+                            <span class="hwa-tool-chip-meta">${esc(mins)}</span>
+                            ${detail ? `<span class="hwa-tool-chip-detail">· ${esc(detail)}</span>` : ''}
                           </span>
                         `;
                       }).join('')}
@@ -232,7 +225,7 @@
         <div class="hwa-toolbar-group">
           <div class="hwa-seg" role="group" aria-label="Timeframe">
             ${timeframes.map(tf => `
-              <button type="button" class="hwa-seg-btn ${days === tf.days ? 'on' : ''}" data-hwa="timeframe" data-days="${tf.days}">${escHtml(tf.label)}</button>
+              <button type="button" class="hwa-seg-btn ${days === tf.days ? 'on' : ''}" data-hwa="timeframe" data-days="${tf.days}">${esc(tf.label)}</button>
             `).join('')}
           </div>
         </div>
@@ -248,7 +241,7 @@
         <div class="hwa-wrap">
           ${topBar}
           <div class="hwa-error" role="alert">
-            <span>${escHtml(error)}</span>
+            <span>${esc(error)}</span>
             <button type="button" class="btn small" data-hwa="refresh">Try again</button>
           </div>
         </div>
@@ -302,7 +295,7 @@
 
         ${error ? `
           <div class="hwa-error" role="alert">
-            <span>${escHtml(error)}</span>
+            <span>${esc(error)}</span>
             <button type="button" class="btn small" data-hwa="refresh">Retry</button>
           </div>
         ` : ''}
@@ -318,23 +311,23 @@
 
           <div class="hwa-kpi">
             <div class="hwa-kpi-lbl">Time spent</div>
-            <div class="hwa-kpi-val">${escHtml(fmtDuration(totalDurationSec))}</div>
-            <div class="hwa-kpi-sub">${escHtml(fmtWindowLabel(data.windowDays || days))}</div>
+            <div class="hwa-kpi-val">${esc(fmtDuration(totalDurationSec))}</div>
+            <div class="hwa-kpi-sub">${esc(fmtWindowLabel(data.windowDays || days))}</div>
           </div>
 
           <div class="hwa-kpi">
             <div class="hwa-kpi-lbl">Times opened</div>
             <div class="hwa-kpi-val">${totalOpens}</div>
             ${guestOpens > 0
-              ? `<div class="hwa-kpi-guest">Includes ${guestOpens} Class Code guest open${guestOpens === 1 ? '' : 's'}${guestDurationSec >= 60 ? ` (${escHtml(fmtDuration(guestDurationSec))})` : ''}</div>`
+              ? `<div class="hwa-kpi-guest">Includes ${guestOpens} Class Code guest open${guestOpens === 1 ? '' : 's'}${guestDurationSec >= 60 ? ` (${esc(fmtDuration(guestDurationSec))})` : ''}</div>`
               : `<div class="hwa-kpi-sub">Across practice &amp; assignments</div>`}
           </div>
 
           <div class="hwa-kpi">
             <div class="hwa-kpi-lbl">Most used tool</div>
-            <div class="hwa-kpi-val">${topTool ? escHtml(toolLabel(topTool)) : '—'}</div>
+            <div class="hwa-kpi-val">${topTool ? esc(toolLabel(topTool)) : '—'}</div>
             <div class="hwa-kpi-sub">${topToolRow && topToolRow.opens > 0
-              ? `${topToolRow.opens} open${topToolRow.opens === 1 ? '' : 's'} · ${escHtml(fmtDuration(topToolRow.durationSec))}`
+              ? `${topToolRow.opens} open${topToolRow.opens === 1 ? '' : 's'} · ${esc(fmtDuration(topToolRow.durationSec))}`
               : 'No opens recorded yet'}</div>
           </div>
         </div>
@@ -353,10 +346,10 @@
               ${activeNow.map(item => `
                 <div class="hwa-active-chip">
                   <span class="hwa-live-dot" aria-hidden="true"></span>
-                  <span class="hwa-active-name">${escHtml(item.name || 'Student')}</span>
-                  <span>· ${escHtml(toolLabel(item.tool))}</span>
-                  ${item.detail ? `<span class="hwa-active-detail">(${escHtml(item.detail)})</span>` : ''}
-                  <span class="hwa-active-time">${escHtml(fmtRelativeTime(item.lastSeenAt, now))}</span>
+                  <span class="hwa-active-name">${esc(item.name || 'Student')}</span>
+                  <span>· ${esc(toolLabel(item.tool))}</span>
+                  ${item.detail ? `<span class="hwa-active-detail">(${esc(item.detail)})</span>` : ''}
+                  <span class="hwa-active-time">${esc(fmtRelativeTime(item.lastSeenAt, now))}</span>
                 </div>
               `).join('')}
             </div>
@@ -366,7 +359,7 @@
         <section class="hwa-card">
           <div class="hwa-card-head">
             <h3 class="hwa-card-title">What students are accessing</h3>
-            <span class="small muted">${escHtml(fmtWindowLabel(data.windowDays || days))}</span>
+            <span class="small muted">${esc(fmtWindowLabel(data.windowDays || days))}</span>
           </div>
           <div class="hwa-bars">
             ${toolRows.map(row => {
@@ -376,15 +369,15 @@
                 <div class="hwa-bar-row ${row.opens === 0 ? 'is-empty' : ''}">
                   <div class="hwa-bar-lbl">
                     <span class="hwa-bar-dot" style="background:${toolColor(row.tool)}"></span>
-                    <span>${escHtml(toolLabel(row.tool))}</span>
+                    <span>${esc(toolLabel(row.tool))}</span>
                   </div>
                   <div class="hwa-bar-track" aria-hidden="true">
                     <div class="hwa-bar-fill" style="width:${pct}%;background:${toolColor(row.tool)}"></div>
                   </div>
                   <div class="hwa-bar-stats">
                     <span><strong>${row.opens}</strong> open${row.opens === 1 ? '' : 's'}</span>
-                    <span>· ${escHtml(fmtDuration(row.durationSec))}</span>
-                    <span>· ${escHtml(stuLabel)}${row.guestOpens > 0 ? ` (+${row.guestOpens} guest)` : ''}</span>
+                    <span>· ${esc(fmtDuration(row.durationSec))}</span>
+                    <span>· ${esc(stuLabel)}${row.guestOpens > 0 ? ` (+${row.guestOpens} guest)` : ''}</span>
                   </div>
                 </div>
               `;
@@ -401,7 +394,7 @@
                 <button type="button" class="hwa-seg-btn ${filter === 'inactive' ? 'on' : ''}" data-hwa="filter" data-filter="inactive">Not active yet (${inactiveCount})</button>
               </div>
             </div>
-            <input type="search" placeholder="Search by student name…" value="${escHtml(search)}" data-hwa-input="search" style="min-width:200px">
+            <input type="search" placeholder="Search by student name…" value="${esc(search)}" data-hwa-input="search" style="min-width:200px">
           </div>
 
           <div id="hwa-table-wrap" class="hwa-table-wrap">

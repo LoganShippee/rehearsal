@@ -8,7 +8,6 @@
   const STEP = { '-2': 0.75, '-1': 0.87, 0: 1, 1: 1.15, 2: 1.35, 3: 1.6 };
   const BASE_ORDER = ['staff', 'grid', 'keyChart'];
   const isText = k => typeof k === 'string' && /^t\d+$/.test(k);
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   // "Made with rehearsalmusic.com" (WS.print.mark) goes once, at the foot of the last page. Pages that fill
   // themselves to the sheet's height leave MARK_H for it, so it never pushes a page onto another sheet.
   const MARK_H = () => window.WS?.print?.MARK_H || 0;

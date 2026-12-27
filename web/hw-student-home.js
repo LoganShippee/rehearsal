@@ -3,7 +3,6 @@
 // .hw-asgn-card keeps its data-open-asgn / data-open-ws button and click handler.
 (function () {
   'use strict';
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const st = () => (typeof HW_STATE !== 'undefined' ? HW_STATE : {});
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const sid = () => st().session?.student?.id || 'me';

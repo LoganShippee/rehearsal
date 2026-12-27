@@ -2,7 +2,7 @@
   "description": "Architecture and hygiene ratchets for Rehearsal (enforced by tests/architecture-test.py). Numbers may only move DOWN as files are refactored; never raise a cap to make room for new features — extract a modular file instead.",
   "defaultMaxLines": 800,
   "maxLines": {
-    "web/app.js": 4596,
+    "web/app.js": 4425,
     "web/band-fingerings.js": 2110,
     "web/band-scales.js": 1439,
     "web/band-strip-print.js": 2086,
@@ -53,52 +53,22 @@
   },
   "allowedHelpers": {
     "esc": [
-      "web/app.js",
-      "web/band-scales.js",
-      "web/hw-classroom.js",
-      "web/hw-leaderboard.js",
-      "web/hw-shim.js",
-      "web/hw-student-home.js",
-      "web/hw-sync.js",
-      "web/hw-teacher-devices.js",
-      "web/hw-teacher-drawer.js",
-      "web/ws-builder.js",
-      "web/ws-diagrams.js",
-      "web/ws-print.js",
-      "web/ws-saved.js"
+      "web/core.js"
     ],
-    "escHtml": [
-      "web/hw-activity.js",
-      "web/hw-teacher.js",
-      "web/notation-fs.js",
-      "web/vocab-games.js"
-    ],
-    "escapeHtml": [
-      "web/files-manager.js"
-    ],
-    "showToast": [
-      "web/hw-teacher.js",
-      "web/scan-ui.js"
-    ],
+    "escHtml": [],
+    "escapeHtml": [],
+    "showToast": [],
     "toast": [
-      "web/app.js",
-      "web/hw-shim.js"
+      "web/core.js"
     ],
     "clamp": [
-      "web/app.js",
-      "web/band-scales.js",
-      "web/band-strip-print.js",
-      "web/hw-shim.js"
+      "web/core.js"
     ],
     "uid": [
-      "web/app.js",
-      "web/hw-shim.js"
+      "web/core.js"
     ],
     "pad": [
-      "web/app.js",
-      "web/band-fingerings.js",
-      "web/hw-shim.js",
-      "web/hw-teacher-drawer.js"
+      "web/core.js"
     ]
   },
   "maxRawInnerHtml": {

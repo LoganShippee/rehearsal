@@ -1,34 +1,16 @@
 'use strict';
 /* Rehearsal Online Homework — lightweight standalone browser shim.
-   Provides the small set of browser utilities that web/sight.js, web/score.js,
-   web/grade.js, and web/music.js expect from web/app.js, so hw.html can reuse
-   all four engines verbatim with zero modifications to the classroom app. */
+   Shared DOM/string/toast/audio primitives come from web/core.js; this file adds the
+   standalone-mode state stubs (S, P, WIN, save, HW_FILES, pickFile, printHTML) that
+   web/sight.js, web/score.js, web/grade.js, and web/music.js expect when app.js isn't loaded. */
 
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pad = n => String(n).padStart(2, '0');
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => new Date();
-
-const QS = new URLSearchParams(location.search);
 const TOKEN = '';
 const HAS_SERVER = false;
 const IS_NATIVE = false;
-const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const DEVICE = IS_IOS ? 'iPad' : (/CrOS/.test(navigator.userAgent) ? 'Chromebook' : 'computer');
 
 function native() { return false; }
-
-function toast(msg, ms = 2800) {
-  const t = document.createElement('div');
-  t.className = 'toast';
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), ms);
-}
 
 // Minimal in-memory state stubs expected by sight.js / score.js / grade.js
 // Automatically carries over saved Sight Reading presets, rhythm system, and grading strictness
@@ -148,189 +130,6 @@ function printHTML(html) {
   window.addEventListener('afterprint', cleanup);
   setTimeout(cleanup, 60000);
   window.print();
-}
-
-// ---------- Audio engine helpers (matches web/app.js behavior for iPad / Chromebook / desktop)
-let AC = null, AC_NEEDS_RESET = false, AC_LIVE_MICS = 0, AC_HIDDEN_AT = 0;
-function audioSession(type) {
-  if (!IS_IOS) return;
-  try {
-    if (navigator.audioSession && navigator.audioSession.type !== type) {
-      navigator.audioSession.type = type;
-    }
-  } catch { }
-}
-
-function ac() {
-  if (!AC || AC.state === 'closed') {
-    audioSession('playback');
-    const c = new (window.AudioContext || window.webkitAudioContext)();
-    c.onstatechange = () => { if (AC === c && c.state === 'closed') AC = null; };
-    AC = c;
-    AC_NEEDS_RESET = false;
-  }
-  return AC;
-}
-
-function resetAudioEngine() {
-  try { if (typeof spHoldStop === 'function') spHoldStop(); } catch { }
-  try { if (typeof GR !== 'undefined' && GR.mic && !GR.mic.own && typeof grMicClose === 'function') grMicClose(); } catch { }
-  const old = AC;
-  AC = null;
-  AC_NEEDS_RESET = false;
-  if (old) {
-    try { if (old.state !== 'closed') old.close(); } catch { }
-  }
-  const fresh = ac();
-  fresh.resume?.().catch(() => { });
-  return fresh;
-}
-
-function acForPlayback() {
-  const busyRec = (typeof GR !== 'undefined' && GR.on) || (typeof SP_VREC !== 'undefined' && SP_VREC.on);
-  const c = (AC_NEEDS_RESET && !busyRec) ? resetAudioEngine() : ac();
-  if (!AC_LIVE_MICS) audioSession('playback');
-  if (c.state !== 'running') c.resume?.().catch(() => { });
-  return c;
-}
-
-function watchPlaybackClock(c, isAlive, onBroken) {
-  const t0 = c.currentTime, p0 = performance.now();
-  setTimeout(() => {
-    if (!isAlive() || AC !== c) return;
-    const dtWall = (performance.now() - p0) / 1000;
-    const dtAudio = c.currentTime - t0;
-    if (c.state !== 'running' || dtAudio < 0.05 || (dtWall > 0.25 && dtAudio > dtWall * 1.75)) {
-      resetAudioEngine();
-      try { onBroken && onBroken(); } catch { }
-    }
-  }, 550);
-}
-window.resetAudioEngine = resetAudioEngine;
-window.acForPlayback = acForPlayback;
-window.watchPlaybackClock = watchPlaybackClock;
-
-// Audio session + device-change recovery so playback stays clean after mic use or sleep
-(() => {
-  const md = navigator.mediaDevices;
-  if (!md) return;
-  try { md.addEventListener?.('devicechange', () => { AC_NEEDS_RESET = true; }); } catch { }
-  if (!md.getUserMedia) return;
-  const live = new Set();
-  const gum = md.getUserMedia.bind(md);
-  md.getUserMedia = async c => {
-    if (c?.audio) audioSession('play-and-record');
-    let s;
-    try { s = await gum(c); }
-    catch (e) {
-      if (!c?.audio || !/AudioSession|category/i.test(e?.message || '')) throw e;
-      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { }
-      s = await gum(c);
-    }
-    s.getAudioTracks().forEach(t => live.add(t));
-    AC_LIVE_MICS = live.size;
-    if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-    return s;
-  };
-  const stop = MediaStreamTrack.prototype.stop;
-  MediaStreamTrack.prototype.stop = function () {
-    stop.call(this);
-    if (live.delete(this)) {
-      AC_LIVE_MICS = live.size;
-      if (![...live].some(t => t.readyState === 'live')) {
-        live.clear(); AC_LIVE_MICS = 0;
-        AC_NEEDS_RESET = true;
-        setTimeout(() => {
-          if (live.size) return;
-          if (IS_IOS) audioSession('playback');
-          else try { if (navigator.audioSession && navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch { }
-          if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-        }, 50);
-      }
-    }
-  };
-})();
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { AC_HIDDEN_AT = Date.now(); return; }
-  if (AC_HIDDEN_AT && Date.now() - AC_HIDDEN_AT > 15000) AC_NEEDS_RESET = true;
-  if (!AC_LIVE_MICS) audioSession('playback');
-  if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-});
-
-document.addEventListener('pointerdown', () => audioSession(
-  document.hidden ? 'auto' : (navigator.audioSession?.type === 'play-and-record' ? 'play-and-record' : 'playback')
-), { once: true, capture: true });
-
-const AV_KEY = 'rehearsal-avdelay';
-function avDelayMs() {
-  try {
-    const v = localStorage.getItem(AV_KEY);
-    if (v != null && v !== '' && isFinite(+v)) return +v;
-  } catch { }
-  return AC && AC.outputLatency > 0 ? 0 : 60;
-}
-function setAvDelay(ms) {
-  ms = Math.round(Math.max(-200, Math.min(600, ms)) / 10) * 10;
-  try { localStorage.setItem(AV_KEY, String(ms)); } catch { }
-  S.settings.avDelay = ms;
-  return ms;
-}
-
-const VOL_KEY = 'rehearsal-volume';
-function musicVol() {
-  try { const v = +localStorage.getItem(VOL_KEY); if (v > 0) return v; } catch { }
-  return 1.8;
-}
-const MUSIC_OUTS = new Set();
-function musicOut(c = ac()) {
-  if (!c.__music) {
-    const g = c.createGain();
-    const lim = c.createDynamicsCompressor();
-    lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 12;
-    lim.attack.value = 0.002; lim.release.value = 0.12;
-    g.gain.value = musicVol();
-    g.connect(lim).connect(c.destination);
-    c.__music = g;
-    MUSIC_OUTS.add(g);
-  }
-  return c.__music;
-}
-function setMusicVol(v) {
-  try { localStorage.setItem(VOL_KEY, String(v)); } catch { }
-  for (const g of MUSIC_OUTS) try { g.gain.setTargetAtTime(v, g.context.currentTime, 0.03); } catch { }
-}
-
-const MET_VOL_KEY = 'rehearsal-metvol';
-function metVol() {
-  try { const s = localStorage.getItem(MET_VOL_KEY); if (s != null && s !== '' && isFinite(+s)) return Math.max(0, +s); } catch { }
-  return 1;
-}
-function setMetVol(v) {
-  v = Math.max(0, Math.min(2, +v || 0));
-  try { localStorage.setItem(MET_VOL_KEY, String(v)); } catch { }
-  document.querySelectorAll('input[data-metvol]').forEach(i => {
-    if (+i.value !== v) i.value = v;
-    const b = i.parentElement?.querySelector('.mv-v');
-    if (b) b.textContent = Math.round(v * 100) + '%';
-  });
-}
-const metVolSlider = (label = 'Metronome volume') =>
-  `<label class="metvol" title="Volume of the metronome and count-in clicks only">${label} <input type="range" min="0" max="2" step="0.05" value="${metVol()}" data-metvol><b class="mv-v">${Math.round(metVol() * 100)}%</b></label>`;
-
-document.addEventListener('input', e => {
-  if (e.target.matches?.('input[data-metvol]')) { e.stopPropagation(); setMetVol(e.target.value); }
-}, true);
-
-function tone(freq, start, dur, type = 'sine', gain = 0.2) {
-  const c = ac(), t0 = c.currentTime + start;
-  const o = c.createOscillator(), g = c.createGain();
-  o.type = type; o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(c.destination);
-  o.start(t0); o.stop(t0 + dur + 0.05);
 }
 
 // Built-in 4-measure 2-part vocal MusicXML sample so Score Practice works out-of-the-box in the spike

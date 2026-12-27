@@ -16,6 +16,7 @@ globalThis.S = {
 globalThis.save = () => {};
 globalThis.toast = () => {};
 globalThis.uid = () => 'new-resource';
+globalThis.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let confirmResult = true, lastConfirm = '';
 globalThis.confirm = message => { lastConfirm = message; return confirmResult; };
 const exportSrc = readFile(EXPORTS), kindStart = exportSrc.indexOf('function filesExportKind('), kindEnd = exportSrc.indexOf('\nfunction filesExportSize', kindStart);

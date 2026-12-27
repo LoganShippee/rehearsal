@@ -24,13 +24,6 @@
   let previewPlaying = false;
   let previewTimeline = [];
 
-  const esc = s => String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-
   const clone = obj => (obj == null ? obj : JSON.parse(JSON.stringify(obj)));
   // Score grading is 'mic' (sing) or 'tap'. Older assignments may say 'rhythm' (clap into the mic),
   // which is tapped now: clapping was too unreliable to grade.
@@ -56,7 +49,6 @@
     if (!ms) return '';
     const d = new Date(Number(ms));
     if (!Number.isFinite(d.getTime())) return '';
-    const pad = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
@@ -1836,7 +1828,7 @@
           <span class="hwt-pill ok">30-Day Free Trial</span>
         </div>
         <p class="small muted" style="margin:0">Start your free 30-day trial (no credit card) or sign back in — your ${D.type === 'score' ? 'score and settings' : 'exercise and settings'} stay right here. Prefer Google? Sign in with Google from the Online Homework tab, then come back.</p>
-        ${au.error ? `<div class="hwt-banner readonly">${escHtml(au.error)}</div>` : ''}
+        ${au.error ? `<div class="hwt-banner readonly">${esc(au.error)}</div>` : ''}
         ${au.step === 'email' ? `
           <div class="hwt-field-grid">
             <label class="fld"><span>School email</span><input type="email" data-hwt-input="auth-email" value="${esc(au.email)}" placeholder="teacher@school.edu" autocomplete="email"></label>

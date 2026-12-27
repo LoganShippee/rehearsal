@@ -5,7 +5,6 @@
 
 (function () {
   const POLL_MS = 15000;
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const api = () => window.HW_TEACHER_API;
   const demo = () => api()?.isDemoMode?.();
 

@@ -25,11 +25,6 @@
   const INSTANCES = new Set();
   let KBD_BOUND = false;
 
-  const esc = s => (typeof window.esc === 'function'
-    ? window.esc(s)
-    : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
-
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const FING = () => window.BAND_FING || null;
   const AUDIO = () => window.BAND_AUDIO || null;
 

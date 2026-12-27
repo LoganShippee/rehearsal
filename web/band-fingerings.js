@@ -1804,7 +1804,7 @@
 
     const activeSet = new Set(Array.isArray(keysArray) ? keysArray : []);
     const prevSet = showDiff && Array.isArray(prevKeys) ? new Set(prevKeys) : null;
-    const pad = (type, coords, id, lbl) => svgPad(instId, type, coords, id, lbl, activeSet, prevSet, showDiff, interactive, onToggleAttr, print);
+    const keyPad = (type, coords, id, lbl) => svgPad(instId, type, coords, id, lbl, activeSet, prevSet, showDiff, interactive, onToggleAttr, print);
     const scalePx = size === 'sm' ? 0.78 : size === 'lg' ? 1.18 : 1;
     // Woodwinds: drawn as the instrument (band-woodwind-art.js). labels: false = hole numbers only, for
     // small printed diagrams.
@@ -1836,7 +1836,7 @@
       out.push(`<line x1="20" y1="62" x2="${W - 20}" y2="62" stroke="${print ? '#000000' : '#cbd5e1'}" stroke-width="${print ? 2.5 : 4}" stroke-linecap="round"/>`);
       valves.forEach((v, i) => {
         const cx = 44 + i * 44;
-        out.push(pad('circle', [cx, 62, 17], v, v));
+        out.push(keyPad('circle', [cx, 62, 17], v, v));
       });
       if (!activeSet.size) {
         out.push(print
@@ -1853,10 +1853,10 @@
       const bbSide = activeSet.has('T');
       const out = [svgOpen(W, H, scalePx, fill)];
       if (hasTrigger) {
-        out.push(pad('rect', [16, 40, 36, 36, 8], 'T', 'T'));
+        out.push(keyPad('rect', [16, 40, 36, 36, 8], 'T', 'T'));
         out.push(`<text x="34" y="94" text-anchor="middle" font-size="12" font-weight="${print ? 700 : 500}" ${SVG_FONT} fill="${print ? '#000000' : '#64748b'}">B♭ Trig</text>`);
       }
-      ['1', '2', '3'].forEach((v, i) => out.push(pad('circle', [(hasTrigger ? 92 : 69) + i * 44, 58, 17], v, v)));
+      ['1', '2', '3'].forEach((v, i) => out.push(keyPad('circle', [(hasTrigger ? 92 : 69) + i * 44, 58, 17], v, v)));
       if (hasTrigger && !print) {
         out.push(`<rect x="44" y="108" width="138" height="22" rx="11" fill="${bbSide ? '#dbeafe' : '#f1f5f9'}"/>`);
         out.push(`<text x="113" y="123" text-anchor="middle" font-size="12" font-weight="700" ${SVG_FONT} fill="${bbSide ? '#1e40af' : '#334155'}">${bbSide ? 'B♭ Side (Trigger)' : 'F Side (Open)'}</text>`);
@@ -1869,7 +1869,7 @@
       const W = 290, H = 145;
       const out = [svgOpen(W, H, scalePx, fill)];
       if (hasTrigger) {
-        out.push(pad('rect', [12, 16, 42, 28, 7], 'T', 'T'));
+        out.push(keyPad('rect', [12, 16, 42, 28, 7], 'T', 'T'));
         out.push(`<text x="62" y="34" font-size="12" font-weight="${print ? 700 : 600}" ${SVG_FONT} fill="${print ? '#000000' : '#475569'}">F-Trigger</text>`);
       }
       if (print) {
@@ -1895,7 +1895,7 @@
         out.push(`<text x="138" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#c2410c">Bell Rim</text>`);
         for (let p = 1; p <= 7; p++) {
           const cx = 28 + (p - 1) * 37;
-          out.push(pad('circle', [cx, 74, 15], 'pos' + p, String(p)));
+          out.push(keyPad('circle', [cx, 74, 15], 'pos' + p, String(p)));
         }
       }
       out.push('</svg>');
@@ -2009,7 +2009,7 @@
           if (!isShown && !interactive) continue;
           const cx = f === 0 ? openX : (fretStart + (f - 0.5) * fretW);
           if (isShown) {
-            out.push(pad('circle', [cx, sy, dotR], id, String(f)));
+            out.push(keyPad('circle', [cx, sy, dotR], id, String(f)));
           } else {
             const attr = ` ${onToggleAttr}="${id}" style="cursor:pointer"`;
             const title = KEY_DISPLAY_NAMES.bassguitar[id] ? `<title>${escSvg(KEY_DISPLAY_NAMES.bassguitar[id])}</title>` : '';

@@ -5,7 +5,6 @@
   let NFS = null; // { host, kind, extra, container, pill, timer, idleT, weEnteredFS, hiddenControls }
 
   const ic = (name, fallback = '') => (typeof IC === 'function' ? IC(name) : fallback);
-  const escHtml = s => (typeof esc === 'function' ? esc(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
   function isBrowserFS() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -87,7 +86,7 @@
           <button type="button" data-nfs="tempo" data-d="5" aria-label="Faster">${ic('ico:plus')}</button>
         </span>
         <button type="button" class="${st.metronome ? 'on' : ''}" data-nfs="metro" title="Metronome (M)">${ic('ico:metro')}</button>
-        <button type="button" class="${loopOn ? 'on' : ''}" data-nfs="loop" title="Toggle loop (L)">${ic('ico:repeat')} ${escHtml(loopLbl)}</button>
+        <button type="button" class="${loopOn ? 'on' : ''}" data-nfs="loop" title="Toggle loop (L)">${ic('ico:repeat')} ${esc(loopLbl)}</button>
         <button type="button" data-nfs="pitch" title="Play starting pitches">${ic('ico:bell')}</button>
         <span class="nfs-sep" aria-hidden="true"></span>
         <span class="nfs-lbl">Zoom</span><span class="nfs-grp" title="Zoom (+ / − / 0)">
@@ -105,7 +104,7 @@
       return `
         <button type="button" class="nfs-primary" data-nfs="play" title="Start / Stop warm-up (Space)">${playing ? ic('ico:stop') + ' Stop' : ic('ico:play') + ' Start'}</button>
         <button type="button" data-nfs="next" title="Next key (N)" ${playing ? '' : 'disabled'}>Next key ${ic('ico:chevright')}</button>
-        <span class="nfs-badge">${escHtml(info.keyLabel || 'C Maj')}</span>
+        <span class="nfs-badge">${esc(info.keyLabel || 'C Maj')}</span>
         <span class="nfs-sep" aria-hidden="true"></span>
         <span class="nfs-lbl">Tempo</span><span class="nfs-grp" title="Tempo (BPM)">
           <button type="button" data-nfs="bpm" data-d="-4" aria-label="Slower">${ic('ico:minus')}</button>

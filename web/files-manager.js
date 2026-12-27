@@ -7,7 +7,6 @@
     if (!bytes) return '0 bytes';
     return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   };
-  const escapeHtml = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const byId = id => (S && S.files && S.files[id]) || null;
   const trashMap = () => S.fileTrash || (S.fileTrash = {});
   const folders = () => Array.isArray(S.fileFolders) ? S.fileFolders : (S.fileFolders = []);
@@ -269,23 +268,23 @@
 
   function folderSelect(current, action, includeAll) {
     const opts = includeAll ? `<option value="*" ${current === '*' ? 'selected' : ''}>All files</option>` : '';
-    return `<select ${action} aria-label="${includeAll ? 'Filter by folder' : 'Move to folder'}">${opts}<option value="" ${current === '' ? 'selected' : ''}>Main list</option>${folders().map(f => `<option value="${escapeHtml(f.id)}" ${current === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select>`;
+    return `<select ${action} aria-label="${includeAll ? 'Filter by folder' : 'Move to folder'}">${opts}<option value="" ${current === '' ? 'selected' : ''}>Main list</option>${folders().map(f => `<option value="${esc(f.id)}" ${current === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>`;
   }
   function rowHTML(id, meta, inTrash) {
     const selected = state.selected.has(id);
     const folderName = folders().find(f => f.id === meta.folderId)?.name || '';
-    const moveControl = inTrash ? '' : `<label class="fm-move">Move to ${folderSelect(meta.folderId || '', `data-fm-move="${escapeHtml(id)}"`, false)}</label>`;
+    const moveControl = inTrash ? '' : `<label class="fm-move">Move to ${folderSelect(meta.folderId || '', `data-fm-move="${esc(id)}"`, false)}</label>`;
     const menu = inTrash
-      ? `<button type="button" data-fm-restore="${escapeHtml(id)}">Restore</button>`
-      : `<button type="button" data-fm-rename="${escapeHtml(id)}">Rename</button>${moveControl}<button type="button" data-fm-duplicate="${escapeHtml(id)}">Duplicate</button><button type="button" data-fm-trash="${escapeHtml(id)}">Move to Trash</button>`;
+      ? `<button type="button" data-fm-restore="${esc(id)}">Restore</button>`
+      : `<button type="button" data-fm-rename="${esc(id)}">Rename</button>${moveControl}<button type="button" data-fm-duplicate="${esc(id)}">Duplicate</button><button type="button" data-fm-trash="${esc(id)}">Move to Trash</button>`;
     const nameControl = inTrash
-      ? `<span class="fm-open fm-open-static">${escapeHtml(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${escapeHtml(folderName)}</span>` : ''}</span>`
-      : `<button type="button" class="fm-open" data-fm-preview="${escapeHtml(id)}" title="Preview ${escapeHtml(meta.name || 'File')}">${escapeHtml(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${escapeHtml(folderName)}</span>` : ''}</button>`;
-    return `<div class="fm-row" data-fm-id="${escapeHtml(id)}">
-      <label class="fm-check"><input type="checkbox" data-fm-check="${escapeHtml(id)}" ${selected ? 'checked' : ''} aria-label="Select ${escapeHtml(meta.name || 'File')}"></label>
+      ? `<span class="fm-open fm-open-static">${esc(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${esc(folderName)}</span>` : ''}</span>`
+      : `<button type="button" class="fm-open" data-fm-preview="${esc(id)}" title="Preview ${esc(meta.name || 'File')}">${esc(meta.name || 'File')}${folderName ? `<span class="fm-folder-label">${esc(folderName)}</span>` : ''}</button>`;
+    return `<div class="fm-row" data-fm-id="${esc(id)}">
+      <label class="fm-check"><input type="checkbox" data-fm-check="${esc(id)}" ${selected ? 'checked' : ''} aria-label="Select ${esc(meta.name || 'File')}"></label>
       ${nameControl}
-      <span class="fm-meta">${escapeHtml(filesExportKind(meta))} · ${escapeHtml(bytesText(meta.size))}</span>
-      <details class="fm-menu"><summary aria-label="Actions for ${escapeHtml(meta.name || 'File')}">More</summary><div>${menu}</div></details>
+      <span class="fm-meta">${esc(filesExportKind(meta))} · ${esc(bytesText(meta.size))}</span>
+      <details class="fm-menu"><summary aria-label="Actions for ${esc(meta.name || 'File')}">More</summary><div>${menu}</div></details>
     </div>`;
   }
   function html(query = '') {
@@ -306,7 +305,7 @@
     const selected = [...state.selected].filter(id => byId(id));
     const allSelected = items.length > 0 && items.every(([id]) => state.selected.has(id));
     return `<section class="fm-root" aria-label="File manager">
-      <div class="fm-head"><div><h3>${inTrash ? 'Trash' : 'Files'}</h3><p>${inTrash ? `${trashed.length} files · ${escapeHtml(bytesText(trashSize))} used` : `${active.length} files · ${escapeHtml(bytesText(total))} stored`}</p></div>
+      <div class="fm-head"><div><h3>${inTrash ? 'Trash' : 'Files'}</h3><p>${inTrash ? `${trashed.length} files · ${esc(bytesText(trashSize))} used` : `${active.length} files · ${esc(bytesText(total))} stored`}</p></div>
         <div class="fm-head-actions">${inTrash ? `<button type="button" class="btn small" data-fm-view="files">Back to files</button><button type="button" class="btn small danger" data-fm-empty ${trashed.length ? '' : 'disabled'}>Empty Trash</button>` : `<button type="button" class="btn small" data-fm-folder-new>New folder</button><button type="button" class="btn small primary" data-fm-add>Add files…</button>`}</div></div>
       <div class="fm-tools">${inTrash ? '' : `<label class="fm-folder-filter">Folder ${folderSelect(state.folder, 'data-fm-folder', true)}</label>${state.folder !== '*' && state.folder !== '' ? `<button type="button" class="btn small" data-fm-folder-rename>Rename folder</button><button type="button" class="btn small" data-fm-folder-delete>Delete folder</button>` : ''}`}
         <label class="fm-sort">Sort by <select data-fm-sort aria-label="Sort files"><option value="name" ${state.sort === 'name' ? 'selected' : ''}>Name</option><option value="type" ${state.sort === 'type' ? 'selected' : ''}>Type</option><option value="size" ${state.sort === 'size' ? 'selected' : ''}>Size</option><option value="date" ${state.sort === 'date' ? 'selected' : ''}>Date added</option></select></label>
@@ -314,7 +313,7 @@
         <button type="button" class="btn small" data-fm-view="trash">Trash (${trashed.length})</button>
       </div>
       ${selected.length && !inTrash ? `<div class="fm-selection"><label>${selected.length} selected</label>${folderSelect('', 'data-fm-bulk-move', false)}<button type="button" class="btn small" data-fm-bulk-duplicate>Duplicate</button><button type="button" class="btn small danger" data-fm-bulk-trash>Move to Trash</button><button type="button" class="btn small" data-fm-clear-selection>Clear selection</button></div>` : ''}
-      ${items.length ? `<div class="fm-list"><div class="fm-list-head"><label class="fm-check"><input type="checkbox" data-fm-select-visible ${allSelected ? 'checked' : ''} aria-label="Select visible files"></label><span>Name</span><span>Type · Size</span><span>Actions</span></div>${items.map(([id, f]) => rowHTML(id, f, inTrash)).join('')}</div>` : `<div class="fm-empty">${queryText ? 'No files match your search.' : inTrash ? 'Trash is empty.' : active.length ? `No files in ${escapeHtml(folderLabel)}.` : 'No files yet. Add PDFs, scores, recordings or pictures to start your library.'}${!inTrash && !active.length ? `<button type="button" class="btn small primary" data-fm-add>Add files…</button>` : ''}</div>`}
+      ${items.length ? `<div class="fm-list"><div class="fm-list-head"><label class="fm-check"><input type="checkbox" data-fm-select-visible ${allSelected ? 'checked' : ''} aria-label="Select visible files"></label><span>Name</span><span>Type · Size</span><span>Actions</span></div>${items.map(([id, f]) => rowHTML(id, f, inTrash)).join('')}</div>` : `<div class="fm-empty">${queryText ? 'No files match your search.' : inTrash ? 'Trash is empty.' : active.length ? `No files in ${esc(folderLabel)}.` : 'No files yet. Add PDFs, scores, recordings or pictures to start your library.'}${!inTrash && !active.length ? `<button type="button" class="btn small primary" data-fm-add>Add files…</button>` : ''}</div>`}
     </section>`;
   }
 
@@ -329,7 +328,7 @@
     overlay.setAttribute('role', 'presentation');
     overlay.innerHTML = `<section class="fm-preview-modal" role="dialog" aria-modal="true" aria-labelledby="fm-preview-title" tabindex="-1">
       <div class="fm-preview-head"><h2 id="fm-preview-title">Quick View</h2><button type="button" class="btn small" data-fm-preview-close>Close preview</button></div>
-      <div class="fm-preview-viewer" aria-label="Preview of ${escapeHtml(meta.name || 'File')}"><div class="files-host fm-preview-browser"></div></div>
+      <div class="fm-preview-viewer" aria-label="Preview of ${esc(meta.name || 'File')}"><div class="files-host fm-preview-browser"></div></div>
     </section>`;
     const viewer = overlay.querySelector('.fm-preview-browser');
     viewer._fbState = { q: '', cat: 'all', openId: id, pdfState: {}, scoreState: {}, uploading: '' };
@@ -361,7 +360,7 @@
       for (const action of ['pin-out', 'unpin', 'editscore', 'popout', 'del']) toolbar.querySelector(`[data-fb="${action}"]`)?.remove();
       const picker = document.createElement('label');
       picker.className = 'fm-preview-add-to-class';
-      picker.innerHTML = `<span>Add to class</span><select aria-label="Add ${escapeHtml(meta.name || 'file')} to class"><option value="">Choose a class…</option>${(S.classes || []).map(cls => `<option value="${escapeHtml(cls.id)}">${escapeHtml(cls.name || 'Class')}</option>`).join('')}</select>`;
+      picker.innerHTML = `<span>Add to class</span><select aria-label="Add ${esc(meta.name || 'file')} to class"><option value="">Choose a class…</option>${(S.classes || []).map(cls => `<option value="${esc(cls.id)}">${esc(cls.name || 'Class')}</option>`).join('')}</select>`;
       const select = picker.querySelector('select');
       select.disabled = !(S.classes || []).length;
       select.addEventListener('change', () => {

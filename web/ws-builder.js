@@ -12,7 +12,6 @@
 var WS = globalThis.WS || (globalThis.WS = {});
 
 WS.builder = (() => {
-  const esc = s => WS.esc(s);
   const TRIES = [[1, '1 try'], [2, '2 tries'], [3, '3 tries'], [5, '5 tries'], ['', 'As many as they like']];
   // showAnswers '' = best fit: right/wrong after each try when tries are unlimited, otherwise after the last try.
   const fresh = () => ({ title: '', instructions: '', perStudent: true, maxAttempts: '2', dueAt: '', showAnswers: '', latePolicy: 'accept', gradePolicy: 'best', blocks: [], n: 0 });
