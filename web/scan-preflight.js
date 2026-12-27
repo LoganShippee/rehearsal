@@ -343,35 +343,45 @@ function sfRenderPreflightScreen(host, ctx) {
         <div class="sf-pf-settings">
           ${pagesSectionHtml}
           <section class="sf-pf-options" aria-labelledby="sf-pf-options-title">
-            <h3 id="sf-pf-options-title" class="sf-pf-sec-title">Scan options</h3>
-            <p class="sf-pf-quiet">Choose Auto or Not sure for any details you don’t know.</p>
-            <fieldset class="sf-pf-group">
-              <legend>Score layout</legend>
-              <div class="sf-pf-fields">
-                ${select('sf-hint-setup', 'Score type', setupOptions, '', true)}
-                ${select('sf-hint-voices', 'Choir staves', voiceOptions, 'Count the most singing staves on a page.')}
-                ${select('sf-hint-lines', 'Other lines', otherLineOptions, 'Besides singers and piano.')}
+            <h3 id="sf-pf-options-title" class="sf-pf-sec-title">Score type</h3>
+            <div class="sf-pf-fields sf-pf-primary-fields">
+              ${select('sf-hint-setup', 'Score type', setupOptions, 'Leave on Auto if you aren’t sure.', true)}
+            </div>
+            <details class="sf-pf-improve" id="sf-pf-improve">
+              <summary class="sf-pf-improve-sum">
+                <span class="sf-pf-improve-title">Improve recognition</span>
+                <span class="sf-pf-improve-summary" id="sf-pf-improve-summary">All automatic</span>
+              </summary>
+              <div class="sf-pf-improve-body">
+                <p class="sf-pf-quiet">Optional hints. Choose Auto or Not sure for any details you don’t know.</p>
+                <fieldset class="sf-pf-group">
+                  <legend>Score layout</legend>
+                  <div class="sf-pf-fields">
+                    ${select('sf-hint-voices', 'Choir staves', voiceOptions, 'Count the most singing staves on a page.')}
+                    ${select('sf-hint-lines', 'Other lines', otherLineOptions, 'Besides singers and piano.')}
+                  </div>
+                </fieldset>
+                <fieldset class="sf-pf-group">
+                  <legend>Key and rhythm</legend>
+                  <div class="sf-pf-fields">
+                    ${select('sf-hint-key-sig', 'Key signature', keySigOptions)}
+                    ${select('sf-hint-time-sig', 'Time signature', timeSigOptions)}
+                    ${select('sf-hint-pickup', 'First bar', pickupOptions)}
+                    ${select('sf-hint-pickup-q', 'Pickup length', pickupLengthOptions, 'Available for a pickup bar.')}
+                  </div>
+                </fieldset>
+                <fieldset class="sf-pf-group">
+                  <legend>Score details</legend>
+                  <div class="sf-pf-fields">
+                    <label class="sf-field">
+                      <span>Piece title</span>
+                      <input type="text" id="sf-pf-title" placeholder="Optional" value="${hEsc(title)}">
+                    </label>
+                    ${select('sf-pf-inst', 'Instrument for range check', instrumentList)}
+                  </div>
+                </fieldset>
               </div>
-            </fieldset>
-            <fieldset class="sf-pf-group">
-              <legend>Key and rhythm</legend>
-              <div class="sf-pf-fields">
-                ${select('sf-hint-key-sig', 'Key signature', keySigOptions)}
-                ${select('sf-hint-time-sig', 'Time signature', timeSigOptions)}
-                ${select('sf-hint-pickup', 'First bar', pickupOptions)}
-                ${select('sf-hint-pickup-q', 'Pickup length', pickupLengthOptions, 'Available for a pickup bar.')}
-              </div>
-            </fieldset>
-            <fieldset class="sf-pf-group">
-              <legend>Score details</legend>
-              <div class="sf-pf-fields">
-                <label class="sf-field">
-                  <span>Piece title</span>
-                  <input type="text" id="sf-pf-title" placeholder="Optional" value="${hEsc(title)}">
-                </label>
-                ${select('sf-pf-inst', 'Instrument for range check', instrumentList)}
-              </div>
-            </fieldset>
+            </details>
           </section>
         </div>
       </div>
@@ -465,6 +475,23 @@ function sfRenderPreflightScreen(host, ctx) {
   const pickupIn = host.querySelector('#sf-hint-pickup');
   const lengthIn = host.querySelector('#sf-hint-pickup-q');
   const instIn = host.querySelector('#sf-pf-inst');
+  const improveSummaryEl = host.querySelector('#sf-pf-improve-summary');
+  const defaultTitle = title;
+
+  function formatImproveSummary() {
+    const bits = [];
+    const optText = (sel) => sel?.selectedOptions?.[0]?.textContent?.trim() || '';
+    if (hints.voiceCount != null) bits.push(`${hints.voiceCount} choir ${hints.voiceCount === 1 ? 'staff' : 'staves'}`);
+    if (hints.otherLines !== 'auto' && !linesIn.disabled) bits.push(`Other: ${optText(linesIn)}`);
+    if (hints.keyMode !== 'auto') bits.push(`Key: ${optText(keyIn)}`);
+    if (hints.meterMode !== 'auto') bits.push(`Time: ${optText(meterIn)}`);
+    if (hints.pickupMode !== 'auto') {
+      bits.push(hints.pickupMode === 'pickup' && hints.pickupQ != null ? `Pickup: ${optText(lengthIn)}` : optText(pickupIn));
+    }
+    if (!instIn.disabled && instrument && instrument !== 'auto') bits.push(optText(instIn));
+    if (title.trim() && title.trim() !== defaultTitle.trim()) bits.push(`Title: ${title.trim()}`);
+    return bits.length ? bits.join(' · ') : 'All automatic';
+  }
 
   function syncHintUI() {
     const choir = hints.setup === 'choir-piano' || hints.setup === 'choir-acappella';
@@ -482,6 +509,7 @@ function sfRenderPreflightScreen(host, ctx) {
     host.querySelector('#sf-hint-pickup-q-note').textContent = lengthIn.disabled ? 'Available for a pickup bar.' : 'Choose the total length.';
     instIn.disabled = !(hints.setup === 'auto' || hints.setup === 'single-part');
     instIn.value = instIn.disabled ? 'auto' : instrument;
+    if (improveSummaryEl) improveSummaryEl.textContent = formatImproveSummary();
   }
 
   const hintInputs = [
@@ -515,6 +543,7 @@ function sfRenderPreflightScreen(host, ctx) {
   if (titleIn) {
     titleIn.addEventListener('input', () => {
       title = titleIn.value;
+      if (improveSummaryEl) improveSummaryEl.textContent = formatImproveSummary();
       emitChange();
     });
   }

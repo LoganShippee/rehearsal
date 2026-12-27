@@ -75,7 +75,7 @@ function makeView(over) {
       name: 'Soprano',
       others: [{ i: 1, name: 'Alto' }, { i: 2, name: 'Tenor' }]
     },
-    time: { time: '4/4', key: '3♯ A', tempo: '♩=116', repeatOn: false },
+    time: { clef: 'Treble', time: '4/4', key: '3♯ A', tempo: '♩=116', repeatOn: false, lastChange: '' },
     words: {
       canLyric: true,
       editingLyric: false,
@@ -94,6 +94,8 @@ function makeView(over) {
       copyPartsLabel: 'Copy to matching parts (3)',
       hasHeader: true,
       hasLyrics: true,
+      scopeLabel: 'Verse 1, bars 1–4',
+      verseMoveButtonsHtml: '',
       verseMoveHtml: ''
     },
     voices: {
@@ -173,12 +175,12 @@ for (const id of tabIds) {
 
 const inventory = [
   ['data-sf-ed', [
-    'dur', 'dot', 'tuplet', 'acc', 'ins-note', 'ins-note-before', 'ins-rest', 'ins-rest-before',
-    'toggle-rest', 'tie', 'step', 'oct', 'respell', 'stack', 'del', 'clear-bar', 'copy-all',
+    'dur', 'dot', 'tuplet', 'acc', 'ins-note', 'ins-rest',
+    'toggle-rest', 'tie', 'step', 'del', 'clear-bar', 'copy-all',
     'copy-rhythm', 'paste', 'spoken', 'lyric', 'text', 'text-placement', 'accept-lyric',
-    'toggle-auto-suggest', 'accept-lyric-bar', 'copy-lyrics-parts', 'clear-header', 'clear-lyrics'
+    'toggle-auto-suggest', 'accept-lyric-bar'
   ]],
-  ['data-sf-pop', ['clef', 'meter', 'key', 'tempo', 'repeat', 'bar', 'fill-song', 'staves']],
+  ['data-sf-pop', ['clef', 'meter', 'key', 'tempo', 'repeat', 'bar', 'notes-more', 'words-song', 'clear-lyrics', 'stack-preview', 'staves']],
   ['data-sf-bar-act', ['add-bar', 'delete-bar', 'scope']],
   ['data-sf-nav', ['-1', '1']],
   ['data-sf-staff-act', ['up', 'down', 'add-above', 'add-below', 'combine', 'delete']],
@@ -225,11 +227,13 @@ check('notes dot disabled and on', findTag(nHtml, 'data-sf-ed="dot"').includes('
 check('notes acc disabled and on', findTag(nHtml, 'data-v="flat"').includes('disabled') && findTag(nHtml, 'data-v="flat"').includes(' on"'), true);
 check('notes tie disabled and on', findTag(nHtml, 'data-sf-ed="tie"').includes('disabled') && findTag(nHtml, 'data-sf-ed="tie"').includes(' on"'), true);
 check('notes tuplet disabled and on', findTag(nHtml, 'data-v="triplet"').includes('disabled') && findTag(nHtml, 'data-v="triplet"').includes(' on"'), true);
-check('notes pitch disabled', findTag(nHtml, 'data-sf-ed="respell"').includes('disabled'), true);
+check('notes pitch disabled', findTag(nHtml, 'data-sf-ed="step"').includes('disabled'), true);
 check('notes remove disabled', findTag(nHtml, 'data-sf-ed="del"').includes('disabled'), true);
+check('notes has More button', hasAttrVal(nHtml, 'data-sf-pop', 'notes-more'), true);
 check('editMode repair selected', nHtml.includes('<option value="repair" selected>Freeform Repair</option>'), true);
 
 const bHtml = sfToolbarHtml(stateView, 'bars', H);
+check('bars scope appears before bar actions', bHtml.indexOf('data-sf-bar-act="scope"') < bHtml.indexOf('data-sf-bar-act="add-bar"'), true);
 check('bars Delete 3 bars and disabled', bHtml.includes('>Delete 3 bars</button>') && findTag(bHtml, 'data-sf-bar-act="delete-bar"').includes('disabled'), true);
 check('bars paste on when canPaste', findTag(bHtml, 'data-sf-ed="paste"').includes(' on"') && !findTag(bHtml, 'data-sf-ed="paste"').includes('disabled'), true);
 check('bars spoken on and disabled', findTag(bHtml, 'data-sf-ed="spoken"').includes(' on"') && findTag(bHtml, 'data-sf-ed="spoken"').includes('disabled'), true);
@@ -238,20 +242,32 @@ check('bars scope multi class', findTag(bHtml, 'data-sf-bar-act="scope"').includ
 const sHtml = sfToolbarHtml(stateView, 'staves', H);
 check('staves down disabled at end', findTag(sHtml, 'data-sf-staff-act="down"').includes('disabled'), true);
 check('staves up enabled away from start', !findTag(sHtml, 'data-sf-staff-act="up"').includes('disabled'), true);
+check('staves combine names both staves', sHtml.includes('>Combine Bass with Soprano</button>'), true);
+check('staves delete names active staff', sHtml.includes('>Delete Bass</button>'), true);
 
 const tHtml = sfToolbarHtml(stateView, 'time', H);
 check('time repeat on', findTag(tHtml, 'data-sf-pop="repeat"').includes(' on"'), true);
-check('time labels formatted', tHtml.includes('>Time 6/8</button>') && tHtml.includes('>Tempo ♩=90</button>'), true);
+check('time labels formatted with clef', tHtml.includes('>Clef Treble</button>') && tHtml.includes('>Time 6/8</button>') && tHtml.includes('>Tempo ♩=90</button>'), true);
 
 const wHtml = sfToolbarHtml(stateView, 'words', H);
+check('words scope appears before lyric button', wHtml.indexOf('Verse 1, bars 1–4') < wHtml.indexOf('data-sf-ed="lyric"'), true);
+check('words Clear lyrics next to scope', wHtml.indexOf('data-sf-pop="clear-lyrics"') < wHtml.indexOf('data-sf-ed="lyric"'), true);
+check('words has Whole song menu', wHtml.includes('>Whole song ▾</button>'), true);
 check('words Edit lyric disabled', wHtml.includes('>Edit lyric</button>') && findTag(wHtml, 'data-sf-ed="lyric"').includes('disabled'), true);
 check('words Edit text', wHtml.includes('>Edit text</button>'), true);
 check('words above on and disabled', findTag(wHtml, 'data-v="above"').includes(' on"') && findTag(wHtml, 'data-v="above"').includes('disabled'), true);
-check('words fill-song disabled', findTag(wHtml, 'data-sf-pop="fill-song"').includes('disabled'), true);
 
 const vHtml = sfToolbarHtml(stateView, 'voices', H);
 check('voices active voice on', findTag(vHtml, 'data-voice-index="1"').includes(' on"'), true);
-check('voices stack disabled', findTag(vHtml, 'data-sf-ed="stack"').includes('disabled'), true);
+check('voices stack disabled', findTag(vHtml, 'data-sf-pop="stack-preview"').includes('disabled'), true);
+const vFull = sfToolbarHtml(makeView(), 'voices', H);
+check('voices spells out Move to voice 2', vFull.includes('>Move note to voice 2</button>') && vFull.includes('>Move chord to voice 2</button>') && vFull.includes('>Swap voice 1 and 2</button>'), true);
+
+// Compact initial toolbar (collapsed: true)
+const collapsedView = Object.assign(makeView(), { collapsed: true });
+const cHtml = sfToolbarHtml(collapsedView, 'notes', H);
+check('collapsed toolbar hides tab tools panel', cHtml.includes('id="sf-tab-tools"') && cHtml.includes('hidden></div>'), true);
+check('collapsed toolbar marks no tab selected', attrValues(cHtml, 'aria-selected').every(v => v === 'false'), true);
 
 // 4. The gap buttons come last, so nothing before them moves
 const noGapNotes = sfToolbarHtml(makeView(), 'notes', H);
@@ -291,7 +307,7 @@ check('words keeps verseMoveHtml unescaped', wordsEsc.includes(verseHtml), true)
 // 7. Voices null, one staff only, no others to combine with
 const nullVoices = sfToolbarHtml(makeView({ voices: null }), 'voices', H);
 check('voices null shows note in sf-voice-panel', nullVoices.includes('id="sf-voice-panel"') && nullVoices.includes('<span class="sf-tab-note">Click a note or bar to see its voices.</span>'), true);
-check('voices null has no stack button', hasAttrVal(nullVoices, 'data-sf-ed', 'stack'), false);
+check('voices null has no stack button', hasAttrVal(nullVoices, 'data-sf-pop', 'stack-preview'), false);
 
 const oneStaff = sfToolbarHtml(makeView({ staves: { active: 0, count: 1, name: 'Solo', others: [] } }), 'staves', H);
 check('one staff disables up, down, delete',

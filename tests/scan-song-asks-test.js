@@ -30,14 +30,16 @@ check('counts clef changes, not the opening clef', count(song([[whole, clef('F')
 
 {
   const one = sfFindSongThings([{ model: song([[whole, bar]]) }]);
-  check('asks in the editor when there is one', sfNextSongAsk(one, null, true) === 'triplet' && sfSongAskText('triplet', one.triplet) === 'Only 1 triplet in this song. Does it belong?', sfSongAskText('triplet', one.triplet));
+  check('asks in the editor when there is one', sfNextSongAsk(one, null, true) === 'triplet' && sfSongAskText('triplet', one.triplet) === 'Found 1 triplet (bar 2). Does this song use triplets?', sfSongAskText('triplet', one.triplet));
   const couple = sfFindSongThings([{ model: song([[bar, bar]]) }]);
-  check('and when there are a couple', sfNextSongAsk(couple, {}, true) === 'triplet' && /^Only 2 triplets .* Do they belong/.test(sfSongAskText('triplet', couple.triplet)));
+  check('and when there are a couple', sfNextSongAsk(couple, {}, true) === 'triplet' && /^Found 2 triplets \(first in bar 1\)\. Does this song use triplets\?/.test(sfSongAskText('triplet', couple.triplet)), sfSongAskText('triplet', couple.triplet));
   const many = sfFindSongThings([{ model: song([[trip.repeat(4)]]) }]);
   check('not in the editor when the song is full of them', sfNextSongAsk(many, null, true) === undefined && sfNextSongAsk(many, null) === 'triplet');
   check('an answer settles it', sfNextSongAsk(one, { triplet: 'yes' }, true) === undefined && sfNextSongAsk(one, { triplet: 'no' }, true) === undefined);
+  check('Review later moves on during live scan but returns in editor', sfNextSongAsk(one, { triplet: 'later' }, false) === undefined && sfNextSongAsk(one, { triplet: 'later' }, true) === 'triplet');
+  check('Review later still counts as pending question', sfCountPendingSongAsks(one, { triplet: 'later' }) === 1 && sfCountPendingSongAsks(one, { triplet: 'yes' }) === 0);
   const live = sfFindSongThings([{ page: 1, model: song([[whole]]) }, { page: 2, model: song([[clef('F') + whole, clef('G') + whole]]) }]);
-  check('while scanning it says where', sfSongAskText('clef', live.clef) === 'We’re seeing a clef change (page 2, bar 2). Does this song switch clefs?', sfSongAskText('clef', live.clef));
+  check('while scanning it uses the same wording with page and bar', sfSongAskText('clef', live.clef) === 'Found 1 clef change (page 2, bar 2). Does this song switch clefs?', sfSongAskText('clef', live.clef));
 }
 {
   const m = song([[whole, bar, whole]]);

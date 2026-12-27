@@ -1279,6 +1279,8 @@ function sfAnalyzeFlags(model, opts) {
               noteId,
               gapIds: v.forwards.map(f => f.id),
               hiddenCause,
+              actualBeats: Math.round(actualBeats * 100) / 100,
+              expectedBeats: beats,
               message
             });
           }

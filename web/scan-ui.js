@@ -279,6 +279,16 @@
       playingMeasure: -1,
       inlineEditor: null, // { kind: 'lyric' | 'dir', targetId, measureIndex, partIndex }
       saving: false,
+      justSaved: false,
+      failedSave: null,
+      lastLibraryFileId: null,
+      lastLibraryFileName: '',
+      toolsExpanded: false,
+      _expandToolsTimer: 0,
+      fixPreview: null,
+      fixPreviewOsmd: null,
+      lastTimeChange: '',
+      singlePane: 'score',
       lyricPass: null,
       lyricSuggestions: new Map(),
       lyricSuggestionsXml: '',
@@ -308,6 +318,7 @@
       liveViewPage: 1,
       liveFollowLatest: true,
       liveZoomToBar: true,
+      liveSpotlight: null,
       livePreviewToken: 0,
       liveRenderTask: null,
       liveRenderSeq: 0,
@@ -618,17 +629,23 @@
       // Only offer the download when Audiveris is truly what's missing: a stopped scan
       // service, or one set up with a different music reader, needs something else.
       const h = state.health;
+      const isUnavailable = !!(h && !(h.ok && h.engineAvailable));
       const audiverisMissing = !!(h && h.ok && !h.engineAvailable && (!h.engine || String(h.engine).toLowerCase() === 'audiveris'));
       const showAudiverisDownload = audiverisMissing && typeof IS_NATIVE !== 'undefined' && IS_NATIVE;
       const warnText = showAudiverisDownload
-        ? 'Scan &amp; Fix needs Audiveris, a free music-reading program, on this Mac. Download it, install it, then reopen Scan &amp; Fix.'
-        : 'Scanning isn’t available right now. You can still open a MusicXML file below.';
-      const srvWarn = h && !(h.ok && h.engineAvailable)
-        ? `<div class="sf-banner warn"><span>${warnText}</span>${showAudiverisDownload ? '<div class="sf-banner-acts"><button type="button" class="sf-btn primary" id="sf-download-audiveris">Download Audiveris</button></div>' : ''}</div>`
+        ? 'Scan &amp; Fix needs Audiveris, a free music-reading program, on this Mac. Download it, install it, then check again.'
+        : 'Scanning isn’t available right now. You can still open a MusicXML file below, or check again.';
+      const srvWarnInline = isUnavailable
+        ? `<div class="sf-unavail-inline" id="sf-unavail-notice" role="alert">
+            <span>${warnText}</span>
+            <div class="sf-banner-acts">
+              ${showAudiverisDownload ? '<button type="button" class="sf-btn" id="sf-download-audiveris">Download Audiveris</button>' : ''}
+              <button type="button" class="sf-btn" id="sf-recheck-health">Check again</button>
+            </div>
+          </div>`
         : '';
 
       host.innerHTML = `<div class="sf-root">
-        ${srvWarn}
         <div class="sf-center">
           <div class="sf-card">
             <div class="sf-card-head">
@@ -639,21 +656,24 @@
               ${browserScan ? '' : healthBadgeHTML()}
             </div>
 
-            <div class="sf-drop" id="sf-drop">
-              <button type="button" class="sf-btn primary" id="sf-choose-file">${iconHtml('scan', '')} Choose PDF or photo</button>
+            ${srvWarnInline}
+            <div class="sf-drop ${isUnavailable ? 'is-unavailable' : ''}" id="sf-drop">
+              <div class="sf-drop-cta-row">
+                <button type="button" class="sf-btn ${isUnavailable ? '' : 'primary'}" id="sf-choose-file">${iconHtml('scan', '')} Choose PDF or photo</button>
+                ${browserScan ? '<span class="sf-drop-notice">First scan downloads ~200 MB</span>' : ''}
+              </div>
               <div class="sf-drop-hint">You can also drop a file here. Use a clear PDF or a flat, evenly lit photo.</div>
               <div class="sf-drop-hint">${browserScan ? 'PDF, PNG, JPG, or WebP' : 'PDF, PNG, JPG, WebP, or TIFF'}</div>
             </div>
             <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
-            ${browserScan ? '<p class="sf-sub">The first scan downloads about 200 MB.</p>' : ''}
 
             <div class="sf-or-row">
               <span class="sf-sub" style="margin:0">Already have a MusicXML file?</span>
-              <button type="button" class="sf-btn" id="sf-open-xml">${iconHtml('file', '')} Open MusicXML to fix…</button>
+              <button type="button" class="sf-btn ${isUnavailable ? 'primary' : ''}" id="sf-open-xml">${iconHtml('file', '')} Open MusicXML to fix…</button>
               <input type="file" id="sf-xml-in" accept=".mxl,.musicxml,.xml,application/xml,text/xml" hidden>
             </div>
 
-            ${browserScan ? `<p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>` : `<details class="sf-srv-details">
+            ${browserScan ? `<details class="sf-credits-details"><summary>Credits &amp; licenses</summary><p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p></details>` : `<details class="sf-srv-details">
               <summary>Scan server address</summary>
               <div class="sf-srv-box">
                 <div class="sf-srv-row">
@@ -667,6 +687,13 @@
           </div>
         </div>
       </div>`;
+
+      host.querySelector('#sf-recheck-health')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Checking…';
+        await refreshHealth();
+      });
 
       host.querySelector('#sf-download-audiveris')?.addEventListener('click', () => {
         const url = 'https://github.com/Audiveris/audiveris/releases';
@@ -1438,7 +1465,7 @@
           );
         }
       }
-      if (countEl) countEl.textContent = `Activity (${activity.length})`;
+      if (countEl) countEl.textContent = `Activity · ${activity.length} ${activity.length === 1 ? 'event' : 'events'}`;
       if (!logEl) return;
       const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 24;
       const prevScroll = logEl.scrollTop;
@@ -2076,6 +2103,9 @@
                   : `Bar ${mNum} — Click to flag for review`));
             const qcAttr = qcItem ? ` data-sf-live-qc="${hEsc(qcItem.id)}" style="pointer-events:auto;cursor:pointer"` : '';
             parts.push(`<rect class="${cls}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="0.5"${qcAttr}><title>${hEsc(tip)}</title></rect>`);
+            if (state.liveSpotlight && state.liveSpotlight.page === viewPage && state.liveSpotlight.measureIndex === mi) {
+              parts.push(`<rect class="sf-live-box" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="0.6"/>`);
+            }
           }
         } else if (Array.isArray(pageMeta.staffBoxes)) {
           for (const sb of pageMeta.staffBoxes) {
@@ -2651,6 +2681,49 @@
       onChange?.();
     }
 
+    function getLiveUnresolvedQuestionCount() {
+      const ls = state.liveScan;
+      if (!ls) return 0;
+      const pages = [...(ls.pageModels || [])].sort((a, b) => a[0] - b[0])
+        .map(([page, model]) => ({ page: getLivePdfPageNumber(page), model }));
+      let count = 0;
+      if (!LIVE_SCAN_ASKS) {
+        const issue = winState.songAnswers?.lines === 'skip' ? null
+          : (typeof sfLiveLineIssue === 'function' ? sfLiveLineIssue(pages, ls.lineHints || state.lastJobHints || state.scanHints) : null);
+        if (issue) count++;
+        if (typeof sfFindSongThings === 'function' && typeof sfCountPendingSongAsks === 'function') {
+          count += sfCountPendingSongAsks(sfFindSongThings(pages), winState.songAnswers);
+        }
+      } else {
+        const answeredIds = getAnsweredQuickCheckIdSet();
+        count += (state.quickCheckQueue || []).filter(c => c && !answeredIds.has(c.id)).length;
+      }
+      return count;
+    }
+
+    function showLiveSongAskBar(target) {
+      if (!target) return;
+      const ls = state.liveScan;
+      let scanPage = Number(state.liveViewPage) || 1;
+      if (target.page != null && ls?.pageModels) {
+        for (const [p] of ls.pageModels.entries()) {
+          if (getLivePdfPageNumber(p) === Number(target.page)) { scanPage = p; break; }
+        }
+      }
+      state.liveFollowLatest = false;
+      state.liveViewPage = scanPage;
+      state.liveSpotlight = {
+        page: scanPage,
+        measureIndex: Number(target.measureIndex) || 0,
+        measureNumber: target.measureNumber || String((Number(target.measureIndex) || 0) + 1)
+      };
+      state.liveCropCacheKey = '';
+      updateScanningDOM();
+      renderLiveOsmdOverlays(scanPage);
+      const spotBtn = host.querySelector('#sf-live-osmd-ov .sf-lo-bar.is-spotlight');
+      spotBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+
     function renderQuickCheckBatchBox() {
       const box = host.querySelector('#sf-qc-batch');
       if (!box) return;
@@ -2662,17 +2735,22 @@
           : sfLiveLineIssue(pages, ls?.lineHints || state.lastJobHints || state.scanHints);
         const asking = sfRenderLineIssue(box, issue, {
           btn: 'sf-btn sf-qc-batch-btn', text: 'sf-qc-batch-text',
-          onSkip: () => { setSongAnswer('lines', 'skip'); renderQuickCheckBatchBox(); },
+          onSkip: () => { setSongAnswer('lines', 'skip'); renderQuickCheckBatchBox(); updateScanningDOM(); },
           onAnswer: (at, role) => {
             ls.lineHints = sfAnswerLineIssue(ls.lineHints || state.lastJobHints || state.scanHints, at, role);
             renderQuickCheckBatchBox();
+            updateScanningDOM();
           }
         });
         if (asking) { delete box.dataset.sfBatchKey; return; }
         sfRenderScanAsk(box, sfFindSongThings(pages), winState.songAnswers, (kind, answer) => {
           setSongAnswer(kind, answer);
+          state.liveSpotlight = null;
           renderQuickCheckBatchBox();
-        });
+          renderLiveOsmdOverlays(Number(state.liveViewPage) || 1);
+          renderLivePreviewPage();
+          updateScanningDOM();
+        }, { onShow: showLiveSongAskBar });
         return;
       }
       const activeItem = getActiveQuickCheckItem();
@@ -2964,9 +3042,10 @@
         const isCleared = !!(autoDec && autoDec.verdict === 'confirmed');
         const hasFlag = findings.length > 0 && !isCleared;
         const isManual = isManualLiveFlagged(viewPage, mi) || !!(autoDec && autoDec.verdict === 'needs_fix');
-        const cls = isManual ? 'sf-lo-bar user-flag' : (hasFlag ? 'sf-lo-bar warn' : 'sf-lo-bar');
-        const tip = `Bar ${mNum} — click to see what looks wrong`;
-        html.push(`<button type="button" class="${cls}" data-sf-lo-page="${viewPage}" data-sf-lo-mi="${mi}" data-sf-lo-mnum="${hEsc(mNum)}" title="${hEsc(tip)}" aria-label="${hEsc(tip)}" style="left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${width.toFixed(1)}px;height:${height.toFixed(1)}px"></button>`);
+        const isSpot = !!(state.liveSpotlight && state.liveSpotlight.page === viewPage && state.liveSpotlight.measureIndex === mi);
+        const cls = [isManual ? 'sf-lo-bar user-flag' : (hasFlag ? 'sf-lo-bar warn' : 'sf-lo-bar'), isSpot ? 'is-spotlight' : ''].filter(Boolean).join(' ');
+        const tip = isSpot ? `Bar ${mNum} (highlighted for question)` : `Bar ${mNum} — click to see what looks wrong`;
+        html.push(`<button type="button" class="${cls}" data-sf-lo-page="${viewPage}" data-sf-lo-mi="${mi}" data-sf-lo-mnum="${hEsc(mNum)}" title="${hEsc(tip)}" aria-label="${hEsc(tip)}" style="left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${width.toFixed(1)}px;height:${height.toFixed(1)}px">${isSpot ? `<span class="sf-lo-spot-tag">Bar ${hEsc(mNum)}</span>` : ''}</button>`);
         const pop = state.liveBarPop;
         if (pop && pop.page === viewPage && pop.mi === mi) {
           html.push(liveBarPopHtml({ viewPage, mi, mNum, findings: hasFlag ? findings : [], notes: (fm?.findings || []).filter(f => f && f.advisory), isManual, left, top, width, height, boxW: or.width, boxH: or.height }));
@@ -3416,13 +3495,13 @@
           const bits = [`${bCount} bar${bCount === 1 ? '' : 's'}`];
           if (nCount > 0) bits.push(`${nCount} note${nCount === 1 ? '' : 's'}`);
           if (wCount > 0) bits.push(`${wCount} word${wCount === 1 ? '' : 's'}`);
-          cap.textContent = `Page ${displayPage}${isSubsetPageScan() ? ` (${viewPage} of ${total})` : (total > 1 ? ` of ${total}` : '')} \u00b7 ${bits.join(' \u00b7 ')}`;
+          cap.textContent = `Viewing page ${displayPage}${isSubsetPageScan() ? ` (${viewPage} of ${total})` : (total > 1 ? ` of ${total}` : '')} \u00b7 ${bits.join(' \u00b7 ')}`;
         } else {
           const lp = ls?.livePreview;
           if (lp && Number(lp.page) === viewPage && Number(lp.staffTotal) > 0 && Number(lp.staffIndex) > 0) {
-            cap.textContent = `Reading ${pagePos} \u00b7 staff ${lp.staffIndex} of ${lp.staffTotal}\u2026`;
+            cap.textContent = `Viewing ${pagePos} \u00b7 reading staff ${lp.staffIndex} of ${lp.staffTotal}\u2026`;
           } else {
-            cap.textContent = `Reading ${pagePos}\u2026`;
+            cap.textContent = `Viewing ${pagePos} (scanning\u2026)`;
           }
         }
       }
@@ -3440,17 +3519,23 @@
           (state.quickCheckQueue || []).forEach(c => {
             if (c && !answeredIds.has(c.id)) pendingPages.add(Number(c.page));
           });
+          const isComplete = !!ls?.completedJob;
+          const scanningPage = !isComplete && (Number(state.scanCurrentPage) || Number(ls?.currentPage) || 0);
           const pills = [];
           for (let p = 1; p <= total; p++) {
             const done = !!ls?.loadedPages?.has(p);
             const cur = p === viewPage;
+            const scanning = !done && scanningPage === p;
             const hasChk = pendingPages.has(p);
             const pdfP = getLivePdfPageNumber(p);
             const cls = ['sf-live-pill'];
             if (done) cls.push('done');
+            if (scanning) cls.push('scanning');
             if (cur) cls.push('cur');
             if (hasChk) cls.push('has-check');
-            pills.push(`<button type="button" class="${cls.join(' ')}" data-sf-live-page="${p}" title="View page ${pdfP}">${done ? iconHtml('check', '') : ''}<span>${pdfP}</span></button>`);
+            const statusText = scanning ? 'scanning now' : (done ? 'scanned' : 'waiting');
+            const icon = done ? iconHtml('check', '') : (scanning ? '<span class="sf-live-pill-dot" aria-hidden="true"></span>' : '');
+            pills.push(`<button type="button" class="${cls.join(' ')}" data-sf-live-page="${p}" ${cur ? 'aria-current="page"' : ''} title="Page ${pdfP} (${statusText})">${icon}<span>${pdfP}</span></button>`);
           }
           strip.innerHTML = pills.join('');
         }
@@ -3460,7 +3545,7 @@
     // ---------- 2-Column Live Scanning screen
     function renderScanning() {
       const pagePill = state.scanTotalPages && state.scanTotalPages > 1
-        ? `<span class="sf-page-pill" id="sf-scan-pages">${state.scanCurrentPage ? `Page ${state.scanCurrentPage} of ${state.scanTotalPages}` : `${state.scanTotalPages} pages`}</span>`
+        ? `<span class="sf-page-pill" id="sf-scan-pages">${state.scanCurrentPage ? `Scanning page ${state.scanCurrentPage} of ${state.scanTotalPages}` : `${state.scanTotalPages} pages`}</span>`
         : `<span class="sf-page-pill" id="sf-scan-pages" hidden></span>`;
       const isComplete = !!state.liveScan?.completedJob;
       host.innerHTML = `<div class="sf-root">
@@ -3480,6 +3565,7 @@
                     <span>\u00b7</span>
                     <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
                   </span>
+                  <span class="sf-scan-open-note" id="sf-scan-open-note" hidden></span>
                   <button type="button" class="sf-btn primary" id="sf-scan-open-editor" ${isComplete ? '' : 'hidden'}>Review score</button>
                   <button type="button" class="sf-btn" id="sf-scan-cancel" ${isComplete ? 'hidden' : ''}>Cancel</button>
                 </div>
@@ -3514,7 +3600,7 @@
                   <summary class="sf-live-log-sum">
                     <span class="sf-live-dot working" id="sf-scan-log-dot" aria-hidden="true"></span>
                     <span class="sf-live-log-latest" id="sf-scan-log-latest" hidden></span>
-                    <span class="sf-live-log-badge" id="sf-scan-log-count">Activity (0)</span>
+                    <span class="sf-live-log-badge" id="sf-scan-log-count">Activity · 0 events</span>
                   </summary>
                   <div class="sf-live-log" id="sf-scan-log" aria-live="polite"></div>
                 </details>
@@ -3612,6 +3698,7 @@
       const el = host.querySelector('#sf-scan-elapsed');
       const pg = host.querySelector('#sf-scan-pages');
       const openBtn = host.querySelector('#sf-scan-open-editor');
+      const openNote = host.querySelector('#sf-scan-open-note');
       const cancelBtn = host.querySelector('#sf-scan-cancel');
       const sweep = host.querySelector('#sf-live-sweep');
       const isComplete = !!state.liveScan?.completedJob;
@@ -3629,6 +3716,11 @@
       if (pct) pct.textContent = `${state.scanProgress}%`;
       if (el) el.textContent = formatDurationMs(state.scanElapsedMs);
       if (openBtn) openBtn.hidden = !isComplete;
+      if (openNote) {
+        const pendingQ = isComplete ? getLiveUnresolvedQuestionCount() : 0;
+        openNote.hidden = !isComplete || pendingQ <= 0;
+        if (pendingQ > 0) openNote.textContent = `${pendingQ} question${pendingQ === 1 ? '' : 's'} to check`;
+      }
       if (cancelBtn) cancelBtn.hidden = isComplete;
       if (sweep && isComplete) sweep.hidden = true;
       if (pg) {
@@ -3638,8 +3730,8 @@
           if (state.scanCurrentPage) {
             const pdfP = getLivePdfPageNumber(Number(state.scanCurrentPage));
             pg.textContent = isSubsetPageScan()
-              ? `Page ${pdfP} (${state.scanCurrentPage} of ${scanTot})`
-              : `Page ${pdfP} of ${scanTot}`;
+              ? `Scanning page ${pdfP} (${state.scanCurrentPage} of ${scanTot})`
+              : `Scanning page ${pdfP} of ${scanTot}`;
           } else {
             pg.textContent = `${scanTot} pages`;
           }
@@ -3696,6 +3788,8 @@
       state.screen = 'error';
       state.errorTitle = title;
       state.errorMsg = msg;
+      const canRetryLib = kind === 'library' && !!state.lastLibraryFileId;
+      const primaryBack = !canRetryLib && (!state.file || kind === 'file');
       host.innerHTML = `<div class="sf-root">
         <div class="sf-center">
           <div class="sf-card sf-err-card">
@@ -3705,9 +3799,10 @@
               ? 'Try a straight, evenly lit photo of a flat page.'
               : 'Try one clear page from a higher-resolution PDF.'}</p>` : ''}
             <div class="sf-or-row" style="border-top:none;padding-top:4px">
+              ${canRetryLib ? '<button type="button" class="sf-btn primary" id="sf-err-retry-lib">Retry</button>' : ''}
               ${state.file && kind === 'retry' ? '<button type="button" class="sf-btn primary" id="sf-err-retry">Retry scan</button>' : ''}
               ${state.file && kind === 'scan' ? '<button type="button" class="sf-btn primary" id="sf-err-setup">Back to scan setup</button>' : ''}
-              <button type="button" class="sf-btn ${!state.file || kind === 'file' ? 'primary' : ''}" id="sf-err-back">Choose another file</button>
+              <button type="button" class="sf-btn ${primaryBack ? 'primary' : ''}" id="sf-err-back">Choose another file</button>
             </div>
           </div>
         </div>
@@ -3715,6 +3810,9 @@
       host.querySelector('#sf-err-back').addEventListener('click', () => {
         state.screen = 'upload';
         renderUpload();
+      });
+      host.querySelector('#sf-err-retry-lib')?.addEventListener('click', () => {
+        if (state.lastLibraryFileId) loadFromLibraryFileId(state.lastLibraryFileId);
       });
       host.querySelector('#sf-err-retry')?.addEventListener('click', () => {
         if (state.file) startScanUpload(state.file, { selectedPages: state.selectedPages, hints: state.scanHints });
@@ -3892,6 +3990,12 @@
       state.spotlightMeasure = null;
       state.aiChecks = {};
       state.dirty = !(opts && opts.clean);
+      state.justSaved = false;
+      state.failedSave = null;
+      state.toolsExpanded = false;
+      state.fixPreview = null;
+      state.fixPreviewOsmd = null;
+      state.lastTimeChange = '';
       state.mode = 'select';
       state.eraserMode = false;
       state.drawerOpen = false;
@@ -3932,6 +4036,7 @@
       state.selectedRoadmap = null;
       state.selectedClef = null;
       state.layout = 'split';
+      state.singlePane = 'score';
       state.selectedPartIndex = 0;
       state.selectedStaff = 1;
       state.selectedParts = [0];
@@ -3972,7 +4077,12 @@
       }
     }
 
+    function hasOriginalScan() {
+      return !!(state.fileKind || state.jobId);
+    }
+
     function renderReviewShell() {
+      const hasOrig = hasOriginalScan();
       const instOpts = getInstrumentList().map(([k, label]) =>
         `<option value="${hEsc(k)}" ${state.instrument === k ? 'selected' : ''}>${hEsc(label)}</option>`
       ).join('');
@@ -3993,13 +4103,14 @@
             <details class="sf-review-menu" id="sf-view-menu">
               <summary class="sf-btn">View</summary>
               <div class="sf-review-menu-panel">
-                <div class="sf-review-menu-label" id="sf-view-layout-label">Panes</div>
+                ${hasOrig ? `<div class="sf-review-menu-label" id="sf-view-layout-label">Panes</div>
                 <div role="group" aria-labelledby="sf-view-layout-label">
                   <button type="button" class="sf-btn" data-sf-layout="split" aria-pressed="${state.layout === 'split'}">Side by side</button>
+                  <button type="button" class="sf-btn" data-sf-layout="single" aria-pressed="${state.layout === 'single'}">One pane (Original / Digital)</button>
                   <button type="button" class="sf-btn" data-sf-layout="focus" aria-pressed="${state.layout === 'focus'}">Focus on flagged bars</button>
                   <button type="button" class="sf-btn" data-sf-layout="score" aria-pressed="${state.layout === 'score'}">Digital score only</button>
                   <button type="button" class="sf-btn" data-sf-layout="original" aria-pressed="${state.layout === 'original'}">Original scan only</button>
-                </div>
+                </div>` : ''}
                 <div class="sf-review-menu-label" id="sf-view-page-label">Compare by</div>
                 <div role="group" aria-labelledby="sf-view-page-label">
                   <button type="button" class="sf-btn" data-sf-view="v" aria-pressed="${state.scoreLayout !== 'h'}">Page</button>
@@ -4014,11 +4125,17 @@
                 <select class="sf-inst-sel" id="sf-rev-inst">${instOpts}</select>
               </div>
             </details>
+            ${hasOrig ? `<div class="sf-seg sf-pane-switch" id="sf-pane-switch" role="group" aria-label="Show pane">
+              <button type="button" class="${state.layout === 'single' && state.singlePane === 'orig' ? 'on' : ''}" data-sf-pane="orig" aria-pressed="${state.layout === 'single' && state.singlePane === 'orig'}">Original</button>
+              <button type="button" class="${state.layout === 'single' && state.singlePane === 'score' ? 'on' : ''}" data-sf-pane="score" aria-pressed="${state.layout === 'single' && state.singlePane === 'score'}">Digital</button>
+              <button type="button" class="${state.layout === 'split' ? 'on' : ''}" data-sf-pane="split" aria-pressed="${state.layout === 'split'}">Split</button>
+            </div>` : ''}
           </div>
           <div class="sf-spacer"></div>
           <div class="sf-review-group sf-review-save-grp">
             <button type="button" class="sf-btn icon" id="sf-undo" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${iconHtml('undo', '↶')}</button>
             <button type="button" class="sf-btn icon" id="sf-redo" aria-label="Redo" title="Redo (Cmd/Ctrl+Shift+Z)">${iconHtml('redo', '↷')}</button>
+            <button type="button" class="sf-save-gate-hint" id="sf-save-gate-hint" hidden></button>
             <button type="button" class="sf-btn primary" id="sf-save-btn">Save to Library</button>
           </div>
         </div>
@@ -4036,9 +4153,16 @@
             <button type="button" class="sf-btn primary" id="sf-open-practice">Open in Score Practice</button>
           </div>
         </div>
+        <div class="sf-banner warn sf-save-error" id="sf-save-error-banner" role="alert" hidden>
+          <span id="sf-save-error-msg">Couldn’t save this score to your Library. Your edits are still open.</span>
+          <div class="sf-banner-acts">
+            <button type="button" class="sf-btn primary" id="sf-save-retry">Retry save</button>
+            <button type="button" class="sf-btn" id="sf-save-download">Download a copy</button>
+          </div>
+        </div>
 
         <div class="sf-review-body" id="sf-review-body">
-          <div class="sf-workspace" id="sf-workspace" data-layout="${hEsc(state.layout)}">
+          <div class="sf-workspace" id="sf-workspace" data-layout="${hEsc(state.layout)}" data-active-pane="${hEsc(state.singlePane)}" data-no-orig="${hasOrig ? '0' : '1'}">
             <section class="sf-pane sf-orig-pane" aria-label="Original uploaded scan">
               <div class="sf-pane-head">
                 <span>Original scan</span>
@@ -4153,6 +4277,7 @@
       const next = !!open;
       state.flagPanelOpen = next;
       state.drawerOpen = next;
+      if (!next) clearFixPreview();
       const panel = host.querySelector('#sf-flag-panel');
       if (panel) panel.hidden = !next;
       const pill = host.querySelector('#sf-flag-pill');
@@ -4401,10 +4526,10 @@
         : 'Single-staff score';
 
       const clearRange = state.copyRange && !state.selectedNoteId && state.copyRange.end > state.copyRange.start ? state.copyRange : null;
-      const clearWhere = clearRange ? `mm. ${clearRange.start + 1}–${clearRange.end + 1}` : `m. ${(state.activeMeasure || 0) + 1}`;
+      const clearWhere = clearRange ? `bars ${clearRange.start + 1}–${clearRange.end + 1}` : `bar ${(state.activeMeasure || 0) + 1}`;
       const clearTitle = isMulti
-        ? `Clear ${selStaves.length} selected staves in ${clearWhere}`
-        : `Clear only ${staffLabelOf(selStaves[0].partIndex, selStaves[0].staff)} in ${clearWhere}`;
+        ? `Keep ${clearWhere} and clear contents on ${selStaves.length} selected staves`
+        : `Keep ${clearWhere} and clear contents on ${staffLabelOf(selStaves[0].partIndex, selStaves[0].staff)}`;
 
       const noteRange = (state.noteRangeIds || []).filter(id => sfFindEntry(state.model, id));
       const hasNoteRange = noteRange.length > 1;
@@ -4480,10 +4605,17 @@
       const canRemove = !!(hasNote || hasNoteRange || selGap || d || tieFound || lyrFound || state.selectedHeaderText || state.selectedRoadmap || state.selectedClef);
       const clearsBars = barSelection && !hasNoteRange && state.barsPicked;
       const deleteTitle = clearsBars ? clearTitle : selGap
-        ? 'Remove hidden gap'
+        ? 'Remove hidden gap — shifts later notes earlier so the beat is closed'
         : hasNote
-          ? (state.editMode === 'entry' ? 'Replace note with a rest' : 'Remove item and leave its time open')
-          : 'Remove selected item';
+          ? (state.editMode === 'entry'
+            ? 'Delete selected note and replace it with a rest — the beat stays occupied'
+            : 'Delete selected note and leave an open gap — the beat stays unoccupied until you delete again')
+          : (state.editMode === 'entry'
+            ? 'Delete selected item — notes become rests so beats stay occupied'
+            : 'Delete selected item — notes leave an open beat gap');
+      const deleteLabel = clearsBars ? 'Clear bar' : 'Delete';
+      const deleteBarsWhere = deleteCount > 1 ? `bars ${deleteStart + 1}–${deleteEnd + 1}` : `bar ${deleteStart + 1}`;
+      const deleteBarsTitle = `Remove ${deleteBarsWhere} from every staff (later bars shift left). You can undo this.`;
       const canLyric = !!(isPitched || lyrFound || (barSelection && measureHasPitchedNote(activeMi, selStaves[0]?.partIndex ?? activePi, selStaves[0]?.staff ?? 1)));
       const activeVerse = state.selectedLyricVerse || 1;
       const lyrNoteTarget = lyrFound?.entry || (isPitched ? e : null);
@@ -4519,10 +4651,22 @@
       const editingLyric = state.inlineEditor?.kind === 'lyric';
       const staffRows = sfStaffRows(state.model);
       const activeStaff = staffRows[Math.min(activePi, staffRows.length - 1)];
+      const curClefObj = typeof sfClefAt === 'function' ? sfClefAt(state.model, clefPlace()) : null;
+      const curClefMatch = curClefObj && typeof SF_CLEF_CHOICES !== 'undefined'
+        ? SF_CLEF_CHOICES.find(c => c.sign === curClefObj.sign && Number(c.line) === Number(curClefObj.line) && (Number(c.octaveChange) || 0) === (Number(curClefObj.octaveChange) || 0))
+        : null;
+      const curClefLabel = curClefMatch
+        ? (curClefMatch.id === 'treble8' ? 'Treble 8' : curClefMatch.label)
+        : (curClefObj?.sign === 'percussion' ? 'Percussion' : (curClefObj?.sign === 'F' ? 'Bass' : 'Treble'));
+      const verseScope = (hasLyrics && typeof sfVerseScopeInfo === 'function')
+        ? sfVerseScopeInfo(state.model, verseMoveAt(), lyricVerseNow())
+        : null;
 
       const tab = sfToolTab(state.toolTab);
       bar.innerHTML = sfToolbarHtml({
         mode: state.mode, editMode: state.editMode, selText,
+        collapsed: !state.toolsExpanded && state.mode === 'select',
+        canCollapse: true,
         notes: {
           durations: DURATIONS.map(([v, label, glyph]) => ({
             v, label, glyph, on: armInput ? state.inputDuration === v : (hasNote && !hasNoteRange && e.type === v)
@@ -4541,7 +4685,7 @@
           canTuplet: hasNote || hasNoteRange || barEntryIds.length >= 2, dupletOn: isDuplet, tripletOn: isTriplet,
           canPitch: canPitchEdit,
           remove: {
-            act: clearsBars ? 'clear-bar' : 'del', title: deleteTitle,
+            act: clearsBars ? 'clear-bar' : 'del', title: deleteTitle, label: deleteLabel,
             enabled: clearsBars || canRemove && !(state.editMode === 'entry' && isRest && !hasNoteRange && !selGap)
           },
           gap: selGap && {
@@ -4550,9 +4694,11 @@
           }
         },
         bars: {
-          canDelete: canDeleteBars, deleteCount, clearTitle, canPaste: !!clip, pasteTitle,
+          canDelete: canDeleteBars, deleteCount, deleteTitle: deleteBarsTitle, clearTitle, canPaste: !!clip, pasteTitle,
           spokenOn, canSpoken: spokenEnabled, spokenTitle: `${spokenLabel} · ${spokenTitle}`,
-          scope: totalStaves > 1 ? { label: scopeLabel, title: scopeTitle, multi: isMulti } : null
+          scope: totalStaves > 1
+            ? { label: scopeLabel, title: scopeTitle, multi: isMulti, interactive: true }
+            : { label: staffLabelOf(selStaves[0].partIndex, selStaves[0].staff), title: 'Affected staff', multi: false, interactive: false }
         },
         staves: {
           active: activeStaff.partIndex, count: staffRows.length, name: activeStaff.name,
@@ -4560,8 +4706,10 @@
             ? staffRows.filter(r => r.staves === 1 && r !== activeStaff).map(r => ({ i: r.partIndex, name: r.name })) : []
         },
         time: {
+          clef: curClefLabel,
           time: `${curTime.beats}/${curTime.beatType}`, key: keyLbls[String(curKey.fifths)] || '0 C',
-          tempo: `${tempoSym}=${curTempo.bpm}`, repeatOn: repeatBtnOn
+          tempo: `${tempoSym}=${curTempo.bpm}`, repeatOn: repeatBtnOn,
+          lastChange: state.lastTimeChange
         },
         words: {
           canLyric, hasSelectedLyric: !!lyrFound, hasSelectedText: !!d,
@@ -4573,17 +4721,25 @@
           showFillSong: !!state.jobId, canFillSong: !state.lyricPass,
           copyPartsLabel: canCopyParts ? `Copy to matching parts${fillablePartBars > 0 ? ` (${fillablePartBars})` : ''}` : '',
           hasHeader: hasHeaderTexts, hasLyrics,
-          verseMoveHtml: hasLyrics ? sfVerseMoveHtml(state.model, verseMoveAt(), lyricVerseNow()) : ''
+          scopeLabel: verseScope ? verseScope.label : (hasLyrics ? 'Whole song' : ''),
+          verseMoveButtonsHtml: verseScope ? verseScope.moveButtonsHtml : '',
+          verseMoveHtml: ''
         },
         voices: voicesView ? { ...voicesView, canStack: isPitched && !hasNoteRange } : null
       }, tab, { esc: hEsc, glyph: musicGlyph, icon: iconHtml });
 
       const openTab = (id, focus) => {
+        state.toolsExpanded = true;
         state.toolTab = id;
         closeBarPopovers(host.querySelector('.sf-root'));
         renderEditBar();
         if (focus) bar.querySelector(`#sf-tab-${id}`).focus({ preventScroll: true });
       };
+      bar.querySelector('[data-sf-tools-collapse]')?.addEventListener('click', () => {
+        state.toolsExpanded = false;
+        closeBarPopovers(host.querySelector('.sf-root'));
+        renderEditBar();
+      });
       bar.querySelectorAll('[data-sf-tab]').forEach(btn => {
         btn.addEventListener('click', () => openTab(btn.dataset.sfTab));
         btn.addEventListener('keydown', ev => {
@@ -4597,6 +4753,7 @@
       bindStaffTools(bar, activeStaff.partIndex);
 
       bar.querySelector('.sf-edit-mode').onchange = ev => {
+        state.toolsExpanded = true;
         state.editMode = ev.target.value;
         if (state.editMode === 'entry' && state.model) {
           analyzeAndSyncGate(undefined);
@@ -4636,13 +4793,33 @@
         key: toggleKeyPopover,
         clef: toggleClefPopover,
         'fill-song': toggleFillSongPopover,
-        staves: toggleStavesPopover
+        staves: toggleStavesPopover,
+        'notes-more': (btn) => toggleNotesMorePopover(btn, {
+          canInsert: hasNote || barSelection,
+          canInsertBefore: (hasNote && !hasNoteRange) || barSelection,
+          canToggleRest: hasNote || hasNoteRange || barEntryIds.length > 0 || !!selGap,
+          restAction: selGap ? 'Fill gap with rest' : (isRest ? 'Convert to note' : 'Convert to rest'),
+          canTie: canTieMulti,
+          tieOn: isTied,
+          canTuplet: hasNote || hasNoteRange || barEntryIds.length >= 2,
+          dupletOn: isDuplet,
+          tripletOn: isTriplet,
+          canPitch: canPitchEdit
+        }),
+        'words-song': (btn) => toggleWordsSongPopover(btn, {
+          showFillSong: !!state.jobId,
+          canFillSong: !state.lyricPass,
+          copyPartsLabel: canCopyParts ? `Copy to matching parts${fillablePartBars > 0 ? ` (${fillablePartBars})` : ''}` : '',
+          hasHeader: hasHeaderTexts
+        }),
+        'clear-lyrics': (btn) => toggleClearLyricsPopover(btn, verseScope),
+        'stack-preview': (btn) => toggleStackPreviewPopover(btn)
       };
       const onTool = (sel, run) => bar.querySelectorAll(sel).forEach(btn => btn.addEventListener('click', () => run(btn)));
       onTool('[data-sf-mode]', btn => setToolMode(btn.dataset.sfMode));
       onTool('[data-sf-bar-act="scope"]', toggleScope);
       onTool('[data-sf-bar-act="add-bar"]', () => applyInsertMeasure(state.activeMeasure || 0));
-      onTool('[data-sf-bar-act="delete-bar"]', () => applyDeleteMeasure(deleteStart, deleteEnd));
+      onTool('[data-sf-bar-act="delete-bar"]', btn => toggleDeleteBarPopover(btn, deleteStart, deleteEnd, clearTitle));
       onTool('[data-sf-nav]', btn => stepSelection(Number(btn.dataset.sfNav)));
       onTool('[data-sf-ed]', btn => applyToolbarEdit(btn.dataset.sfEd, btn.dataset.v));
       onTool('#sf-gap-fill-btn', () => selGap && fillGapById(selGap.id));
@@ -4737,16 +4914,229 @@
       const bt = [1, 2, 4, 8, 16, 32].includes(btRaw) ? btRaw : 4;
       const working = sfCloneModel(state.model);
       if (!sfSetMeasureTimeSig(working, mi, b, bt, { thisBarOnly: !!thisBarOnly })) return;
+      const scopeMsg = thisBarOnly
+        ? `Time set to ${b}/${bt} in bar ${mi + 1} only (later bars unchanged).`
+        : `Time set to ${b}/${bt} starting at bar ${mi + 1} (affects later bars until the next time change).`;
+      state.lastTimeChange = scopeMsg;
       commitModelChange(`Meter ${b}/${bt}`, working, mi, undefined, false);
-      showToast(`Set m. ${mi + 1} to ${b}/${bt}${thisBarOnly ? ' (this bar only)' : ''}.`);
+      showToast(scopeMsg);
     }
 
     function removeMeterChange(mi) {
       if (typeof sfRemoveMeasureTimeSig !== 'function' || !state.model) return;
       const working = sfCloneModel(state.model);
       if (!sfRemoveMeasureTimeSig(working, mi)) return;
+      const scopeMsg = `Removed time change at bar ${mi + 1} (bars from here on follow the earlier time signature).`;
+      state.lastTimeChange = scopeMsg;
       commitModelChange('Remove meter change', working, mi, undefined, false);
-      showToast(`Removed meter change at m. ${mi + 1}.`);
+      showToast(scopeMsg);
+    }
+
+    function toggleNotesMorePopover(anchorBtn, opts) {
+      if (!state.model) return;
+      const html = `
+        <div class="sf-meter-head">More note tools</div>
+        <div class="sf-bar-pop-lbl">Insert before selection</div>
+        <div class="sf-bar-pop-acts">
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="ins-note-before" ${opts.canInsertBefore ? '' : 'disabled'}>+ Note before</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="ins-rest-before" ${opts.canInsertBefore ? '' : 'disabled'}>+ Rest before</button>
+        </div>
+        <div class="sf-bar-pop-lbl">Octave &amp; spelling</div>
+        <div class="sf-bar-pop-acts">
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="oct" data-v="-1" ${opts.canPitch ? '' : 'disabled'}>−8va</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="oct" data-v="1" ${opts.canPitch ? '' : 'disabled'}>+8va</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="respell" ${opts.canPitch ? '' : 'disabled'}>♯↔♭</button>
+        </div>
+        <div class="sf-pop-divider"></div>
+        <div class="sf-bar-pop-lbl">Insert, tie &amp; tuplets</div>
+        <div class="sf-bar-pop-acts">
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="ins-note" ${opts.canInsert ? '' : 'disabled'}>+ Note</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="ins-rest" ${opts.canInsert ? '' : 'disabled'}>+ Rest</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-ed="toggle-rest" ${opts.canToggleRest ? '' : 'disabled'}>${hEsc(opts.restAction)}</button>
+          <button type="button" class="sf-ebtn ${opts.tieOn ? 'on' : ''}" data-sf-nm-ed="tie" ${opts.canTie ? '' : 'disabled'}>Tie</button>
+          <button type="button" class="sf-ebtn ${opts.dupletOn ? 'on' : ''}" data-sf-nm-ed="tuplet" data-v="duplet" ${opts.canTuplet ? '' : 'disabled'}>Duplet</button>
+          <button type="button" class="sf-ebtn ${opts.tripletOn ? 'on' : ''}" data-sf-nm-ed="tuplet" data-v="triplet" ${opts.canTuplet ? '' : 'disabled'}>Triplet</button>
+        </div>
+        <div class="sf-bar-pop-acts">
+          <button type="button" class="sf-ebtn" data-sf-nm-mode="erase">Erase tool</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-nav="-1">Previous</button>
+          <button type="button" class="sf-ebtn" data-sf-nm-nav="1">Next</button>
+        </div>`;
+      openBarPopover(anchorBtn, 'sf-notes-more-pop', 286, html, (pop, closePop) => {
+        pop.querySelectorAll('[data-sf-nm-ed]').forEach(b => b.addEventListener('click', () => {
+          closePop();
+          applyToolbarEdit(b.dataset.sfNmEd, b.dataset.v);
+        }));
+        pop.querySelectorAll('[data-sf-nm-mode]').forEach(b => b.addEventListener('click', () => {
+          closePop();
+          setToolMode(b.dataset.sfNmMode);
+        }));
+        pop.querySelectorAll('[data-sf-nm-nav]').forEach(b => b.addEventListener('click', () => {
+          closePop();
+          stepSelection(Number(b.dataset.sfNmNav));
+        }));
+      });
+    }
+
+    function toggleDeleteBarPopover(anchorBtn, startMi, endMi, clearDesc) {
+      if (!state.model) return;
+      const count = endMi - startMi + 1;
+      const where = count > 1 ? `bars ${startMi + 1}–${endMi + 1}` : `bar ${startMi + 1}`;
+      const html = `
+        <div class="sf-meter-head">Remove ${hEsc(where)}?</div>
+        <p class="sf-clef-note"><strong>Remove ${hEsc(where)}:</strong> deletes ${count > 1 ? 'these bars' : 'this bar'} from every staff and shifts later bars earlier.</p>
+        <p class="sf-clef-note"><strong>Clear instead:</strong> ${hEsc(clearDesc)}.</p>
+        <div class="sf-save-choice-acts">
+          <button type="button" class="sf-btn danger sf-save-choice-btn" id="sf-confirm-del-bar">Remove ${hEsc(where)}</button>
+          <button type="button" class="sf-btn sf-save-choice-btn" id="sf-alt-clear-bar">Keep ${hEsc(where)} and clear contents</button>
+          <button type="button" class="sf-btn sf-save-choice-btn" id="sf-cancel-del-bar">Cancel</button>
+        </div>`;
+      openBarPopover(anchorBtn, 'sf-del-bar-pop', 290, html, (pop, closePop) => {
+        pop.querySelector('#sf-confirm-del-bar')?.addEventListener('click', () => {
+          closePop();
+          applyDeleteMeasure(startMi, endMi);
+        });
+        pop.querySelector('#sf-alt-clear-bar')?.addEventListener('click', () => {
+          closePop();
+          applyToolbarEdit('clear-bar');
+        });
+        pop.querySelector('#sf-cancel-del-bar')?.addEventListener('click', closePop);
+      });
+    }
+
+    function toggleWordsSongPopover(anchorBtn, opts) {
+      if (!state.model) return;
+      const html = `
+        <div class="sf-meter-head">Whole-song word tools</div>
+        <p class="sf-clef-note">These actions run across the whole score (you can undo with ⌘Z).</p>
+        <div class="sf-save-choice-acts">
+          ${opts.showFillSong ? `<button type="button" class="sf-btn sf-save-choice-btn" id="sf-ws-fill-song" ${opts.canFillSong ? '' : 'disabled'}>Fill whole song…</button>` : ''}
+          ${opts.copyPartsLabel ? `<button type="button" class="sf-btn sf-save-choice-btn" id="sf-ws-copy-parts">${hEsc(opts.copyPartsLabel)}</button>` : ''}
+          ${opts.hasHeader ? '<button type="button" class="sf-btn danger sf-save-choice-btn" id="sf-ws-clear-header">Clear page headers</button>' : ''}
+        </div>`;
+      openBarPopover(anchorBtn, 'sf-words-song-pop', 284, html, (pop, closePop) => {
+        pop.querySelector('#sf-ws-fill-song')?.addEventListener('click', () => {
+          closePop();
+          toggleFillSongPopover(anchorBtn);
+        });
+        pop.querySelector('#sf-ws-copy-parts')?.addEventListener('click', () => {
+          closePop();
+          applyToolbarEdit('copy-lyrics-parts');
+        });
+        pop.querySelector('#sf-ws-clear-header')?.addEventListener('click', () => {
+          closePop();
+          applyToolbarEdit('clear-header');
+        });
+      });
+    }
+
+    function toggleClearLyricsPopover(anchorBtn, scope) {
+      if (!state.model) return;
+      let totalWords = 0;
+      for (const p of state.model.parts || []) {
+        for (const m of p.measures || []) {
+          for (const e of m.entries || []) {
+            if (e.kind === 'note' && !e.isRest && Array.isArray(e.lyrics)) {
+              for (const l of e.lyrics) if (l?.text?.trim()) totalWords++;
+            }
+          }
+        }
+      }
+      const hasScoped = !!(scope && scope.verse && scope.count > 0);
+      const html = `
+        <div class="sf-meter-head">Clear lyrics</div>
+        <p class="sf-clef-note">Check what will disappear before clearing (you can undo with ⌘Z).</p>
+        <div class="sf-save-choice-acts">
+          ${hasScoped ? `<button type="button" class="sf-btn danger sf-save-choice-btn" id="sf-clr-lyr-scope">Clear ${hEsc(scope.label)} (${scope.count} ${scope.count === 1 ? 'word' : 'words'})</button>` : ''}
+          <button type="button" class="sf-btn danger sf-save-choice-btn" id="sf-clr-lyr-all">Clear all lyrics in whole song (${totalWords} ${totalWords === 1 ? 'word' : 'words'})</button>
+          <button type="button" class="sf-btn sf-save-choice-btn" id="sf-clr-lyr-cancel">Cancel</button>
+        </div>`;
+      openBarPopover(anchorBtn, 'sf-clear-lyr-pop', 300, html, (pop, closePop) => {
+        pop.querySelector('#sf-clr-lyr-scope')?.addEventListener('click', () => {
+          closePop();
+          if (!scope?.bars || !scope.verse) return;
+          const working = sfCloneModel(state.model);
+          const { partIndex, staff, start, end } = scope.bars;
+          const part = working.parts?.[partIndex];
+          if (!part) return;
+          let removed = 0;
+          for (let mi = start; mi <= end; mi++) {
+            const m = part.measures?.[mi];
+            if (!m) continue;
+            for (const e of m.entries || []) {
+              if (e.kind !== 'note' || e.isRest || (e.staff || 1) !== staff || !Array.isArray(e.lyrics)) continue;
+              const before = e.lyrics.length;
+              e.lyrics = e.lyrics.filter(l => Number(l.number || 1) !== scope.verse);
+              removed += before - e.lyrics.length;
+            }
+          }
+          if (removed > 0) {
+            commitModelChange(`Clear ${scope.label}`, working, start, null, false, true);
+            showToast(`Cleared ${scope.label} (${removed} syllable${removed === 1 ? '' : 's'}) — Undo anytime.`);
+          }
+        });
+        pop.querySelector('#sf-clr-lyr-all')?.addEventListener('click', () => {
+          closePop();
+          applyToolbarEdit('clear-lyrics');
+        });
+        pop.querySelector('#sf-clr-lyr-cancel')?.addEventListener('click', closePop);
+      });
+    }
+
+    function toggleStackPreviewPopover(anchorBtn) {
+      if (!state.model || !state.selectedNoteId || typeof sfStackChordNote !== 'function') return;
+      const found = sfFindEntry(state.model, state.selectedNoteId);
+      if (!found || found.entry.kind !== 'note' || found.entry.isRest) return;
+      let pickedLetter = null;
+      const computePreview = (letter) => {
+        const currentGroup = sfCollectChordGroup(found.measure, found.entryIndex);
+        const beforeNames = currentGroup.map(formatNotePitch).filter(Boolean);
+        const clone = sfCloneModel(state.model);
+        const res = letter
+          ? sfStackChordNote(clone, state.selectedNoteId, { letter })
+          : sfStackChordNote(clone, state.selectedNoteId);
+        const added = res?.ok && res.entry ? formatNotePitch(res.entry) : '';
+        const afterNames = added ? [...beforeNames, added] : beforeNames;
+        return { beforeNames, added, afterNames, ok: !!(res?.ok && res.changed) };
+      };
+      const init = computePreview(null);
+      const html = `
+        <div class="sf-meter-head">Stack a chord note</div>
+        <p class="sf-clef-note">Adds a note of the same length above this note so they sound together as a chord.</p>
+        <div class="sf-stack-preview-box" id="sf-stack-preview-box"></div>
+        <div class="sf-bar-pop-lbl">Choose pitch (optional)</div>
+        <div class="sf-stack-letters">
+          <button type="button" class="sf-ebtn on" data-sf-stack-l="">Next 3rd</button>
+          ${['C', 'D', 'E', 'F', 'G', 'A', 'B'].map(l => `<button type="button" class="sf-ebtn" data-sf-stack-l="${l}">${l}</button>`).join('')}
+        </div>
+        <div class="sf-tempo-acts">
+          <button type="button" class="sf-btn primary" id="sf-stack-apply">${init.added ? `Add ${hEsc(init.added)}` : 'Add note'}</button>
+          <button type="button" class="sf-btn" id="sf-stack-cancel">Cancel</button>
+        </div>`;
+      openBarPopover(anchorBtn, 'sf-stack-pop', 292, html, (pop, closePop) => {
+        const box = pop.querySelector('#sf-stack-preview-box');
+        const applyBtn = pop.querySelector('#sf-stack-apply');
+        const paint = () => {
+          const p = computePreview(pickedLetter);
+          box.innerHTML = p.ok
+            ? `<div><strong>Current:</strong> ${hEsc(p.beforeNames.join(' + '))}</div><div><strong>Result:</strong> ${hEsc(p.afterNames.join(' + '))}</div>`
+            : `<div>Cannot stack another note on this pitch.</div>`;
+          applyBtn.disabled = !p.ok;
+          applyBtn.textContent = p.added ? `Add ${p.added} to chord` : 'Add note';
+        };
+        paint();
+        pop.querySelectorAll('[data-sf-stack-l]').forEach(b => b.addEventListener('click', () => {
+          pickedLetter = b.dataset.sfStackL || null;
+          pop.querySelectorAll('[data-sf-stack-l]').forEach(x => x.classList.toggle('on', x === b));
+          paint();
+        }));
+        applyBtn.addEventListener('click', () => {
+          closePop();
+          if (pickedLetter) applyToolbarEdit('stack-letter', pickedLetter);
+          else applyToolbarEdit('stack');
+        });
+        pop.querySelector('#sf-stack-cancel')?.addEventListener('click', closePop);
+      });
     }
 
     function openBarPopover(anchorBtn, className, maxWidth, html, bind, onClose) {
@@ -4906,8 +5296,8 @@
         </div>
         <button type="button" class="sf-ebtn" id="sf-bar-merge-prev" ${mi === 0 ? 'disabled' : ''}>Merge with previous bar</button>
         <button type="button" class="sf-ebtn" id="sf-bar-merge-next" ${mi >= totalMeasures - 1 ? 'disabled' : ''}>Merge with next bar</button>
-        <button type="button" class="sf-ebtn danger" id="sf-bar-clear">Clear bar</button>
-        <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Delete this bar</button>
+        <button type="button" class="sf-ebtn" id="sf-bar-clear">Keep bar ${mi + 1} and clear contents</button>
+        <button type="button" class="sf-ebtn danger" id="sf-bar-delete" ${totalMeasures <= 1 ? 'disabled' : ''}>Remove bar ${mi + 1} from every staff</button>
         ${mi === 0 ? `<button type="button" class="sf-ebtn" id="sf-bar-pickup">${isPickupNow ? 'First bar is full (not pickup)' : 'First bar is a pickup'}</button>` : ''}
         ${totalStaves > 1 ? `<button type="button" class="sf-ebtn ${isAllStaves ? 'on' : ''}" id="sf-bar-scope">${isAllStaves ? `All ${totalStaves} staves selected` : `Select all ${totalStaves} staves`}</button>` : ''}
         ${sfLineMenuHtml(state.model, state.selectedPartIndex || 0, cr ? cr.start : mi, cr ? cr.end : mi)}
@@ -5296,8 +5686,8 @@
       const cur = sfGetEffectiveTimeSig(state.model, mi);
       const presets = ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/2', '3/8', '6/8', '9/8', '12/8'];
       const html = `
-        <div class="sf-meter-head">Time signature · m. ${mi + 1}</div>
-        ${mi > 0 ? `<label class="sf-meter-scope"><input type="checkbox" id="sf-meter-baronly" checked> This bar only (m. ${mi + 1})</label>` : ''}
+        <div class="sf-meter-head">Time signature · bar ${mi + 1}</div>
+        ${mi > 0 ? `<label class="sf-meter-scope"><input type="checkbox" id="sf-meter-baronly" checked> This bar only (bar ${mi + 1})</label>` : '<p class="sf-clef-note">Starts at bar 1 and affects later bars until the next time change.</p>'}
         <div class="sf-meter-grid">
           ${presets.map(p => {
             const on = p === `${cur.beats}/${cur.beatType}`;
@@ -5348,7 +5738,8 @@
         { unit: 'eighth', dot: false, lbl: '♪' }
       ];
       const html = `
-        <div class="sf-meter-head">Tempo · m. ${mi + 1}</div>
+        <div class="sf-meter-head">Tempo · bar ${mi + 1}</div>
+        <p class="sf-clef-note">Starts at bar ${mi + 1} and affects later bars until the next tempo change.</p>
         <div class="sf-tempo-bpm">
           <button type="button" class="sf-ebtn" data-sf-tbpm="-5">−5</button>
           <input type="number" id="sf-tempo-bpm" min="20" max="300" value="${cur.bpm}" aria-label="Beats per minute">
@@ -5405,8 +5796,10 @@
           const label = (lblIn.value || '').trim();
           const working = sfCloneModel(state.model);
           if (sfSetMeasureTempo(working, mi, bpm, { beatUnit: selUnit, beatUnitDot: selDot, label })) {
+            const scopeMsg = `Tempo set to ${bpm} BPM starting at bar ${mi + 1} (affects later bars until the next tempo change).`;
+            state.lastTimeChange = scopeMsg;
             commitModelChange(`Tempo ${bpm} BPM`, working, mi, undefined, false);
-            showToast(`Set m. ${mi + 1} tempo to ${bpm} BPM.`);
+            showToast(scopeMsg);
           }
           closePop();
         });
@@ -5414,8 +5807,10 @@
           if (typeof sfRemoveMeasureTempo !== 'function') return;
           const working = sfCloneModel(state.model);
           if (sfRemoveMeasureTempo(working, mi)) {
+            const scopeMsg = `Removed tempo at bar ${mi + 1} (follows earlier tempo).`;
+            state.lastTimeChange = scopeMsg;
             commitModelChange('Remove tempo', working, mi, undefined, false);
-            showToast(`Removed tempo at m. ${mi + 1}.`);
+            showToast(scopeMsg);
           }
           closePop();
         });
@@ -5429,7 +5824,8 @@
       const flats = [[-7, '7♭ C♭'], [-6, '6♭ G♭'], [-5, '5♭ D♭'], [-4, '4♭ A♭'], [-3, '3♭ E♭'], [-2, '2♭ B♭'], [-1, '1♭ F']];
       const sharps = [[1, '1♯ G'], [2, '2♯ D'], [3, '3♯ A'], [4, '4♯ E'], [5, '5♯ B'], [6, '6♯ F♯'], [7, '7♯ C♯']];
       const html = `
-        <div class="sf-meter-head">Key signature · m. ${mi + 1}</div>
+        <div class="sf-meter-head">Key signature · bar ${mi + 1}</div>
+        <p class="sf-clef-note">Starts at bar ${mi + 1} and affects later bars until the next key change.</p>
         <div class="sf-key-grid">
           ${flats.map(([f, lbl]) => `<button type="button" class="sf-ebtn ${cur.fifths === f ? 'on' : ''}" data-sf-kf="${f}">${lbl}</button>`).join('')}
         </div>
@@ -5448,8 +5844,10 @@
             const updateUnmarkedPitches = !!pop.querySelector('#sf-key-match')?.checked;
             const working = sfCloneModel(state.model);
             if (sfSetMeasureKeySig(working, mi, fifths, { updateUnmarkedPitches })) {
+              const scopeMsg = `Key set to ${b.textContent} starting at bar ${mi + 1} (affects later bars until the next key change).`;
+              state.lastTimeChange = scopeMsg;
               commitModelChange(`Key ${b.textContent}`, working, mi, undefined, false);
-              showToast(`Set m. ${mi + 1} key to ${b.textContent}.`);
+              showToast(scopeMsg);
             }
             closePop();
           });
@@ -5458,8 +5856,10 @@
           if (typeof sfRemoveMeasureKeySig !== 'function') return;
           const working = sfCloneModel(state.model);
           if (sfRemoveMeasureKeySig(working, mi)) {
+            const scopeMsg = `Removed key change at bar ${mi + 1} (follows earlier key).`;
+            state.lastTimeChange = scopeMsg;
             commitModelChange('Remove key change', working, mi, undefined, false);
-            showToast(`Removed key change at m. ${mi + 1}.`);
+            showToast(scopeMsg);
           }
           closePop();
         });
@@ -5506,11 +5906,47 @@
       if (!clefBox) return;   // another tab is open
       clefBox.value = state.newStaffClef || 'treble';
       clefBox.addEventListener('change', () => { state.newStaffClef = clefBox.value; });
-      pop.querySelectorAll('[data-sf-staff-act]').forEach(b => b.addEventListener('click', () => {
+      const intoSel = pop.querySelector('[data-sf-staff-into]');
+      const combineBtn = pop.querySelector('[data-sf-staff-act="combine"]');
+      if (intoSel && combineBtn) {
+        const syncCombineLabel = () => {
+          const targetName = intoSel.selectedOptions?.[0]?.textContent?.trim() || 'staff';
+          const srcName = nameOf(active);
+          combineBtn.textContent = `Combine ${srcName} with ${targetName}`;
+          combineBtn.setAttribute('aria-label', `Combine ${srcName} with ${targetName}`);
+        };
+        intoSel.addEventListener('change', syncCombineLabel);
+        syncCombineLabel();
+      }
+      pop.querySelectorAll('[data-sf-staff-act]').forEach(b => b.addEventListener('click', (ev) => {
+        const act = b.dataset.sfStaffAct;
+        const idx = Number(b.dataset.i);
+        if (act === 'delete') {
+          ev.stopPropagation();
+          const staffName = nameOf(idx);
+          const barCount = state.model.parts?.[idx]?.measures?.length || 0;
+          close();
+          const anchor = pop.id === 'sf-editbar' ? b : (host.querySelector('[data-sf-pop="staves"]') || host.querySelector('#sf-editbar'));
+          openBarPopover(anchor, 'sf-del-staff-pop', 290, `
+            <div class="sf-meter-head">Delete “${hEsc(staffName)}”?</div>
+            <p class="sf-clef-note">Removes the ${hEsc(staffName)} staff across all ${barCount} bar${barCount === 1 ? '' : 's'}. Other staves stay untouched, and you can undo with ⌘Z.</p>
+            <div class="sf-save-choice-acts">
+              <button type="button" class="sf-btn danger sf-save-choice-btn" data-sf-confirm-del-staff="${idx}">Delete ${hEsc(staffName)}</button>
+              <button type="button" class="sf-btn sf-save-choice-btn" id="sf-cancel-del-staff">Cancel</button>
+            </div>`, (cPop, closeConfirm) => {
+            cPop.querySelector('[data-sf-confirm-del-staff]')?.addEventListener('click', () => {
+              closeConfirm();
+              acts.delete(idx);
+            });
+            cPop.querySelector('#sf-cancel-del-staff')?.addEventListener('click', closeConfirm);
+            cPop.querySelector('[data-sf-confirm-del-staff]')?.focus({ preventScroll: true });
+          });
+          return;
+        }
         const clef = clefBox.value;
         const into = Number(pop.querySelector('[data-sf-staff-into]')?.value);
         close();
-        acts[b.dataset.sfStaffAct](Number(b.dataset.i), clef, into);
+        acts[act](idx, clef, into);
       }));
       pop.querySelectorAll('[data-sf-staff-name]').forEach(input => {
         let saved = input.value;
@@ -5572,13 +6008,17 @@
             const clef = SF_CLEF_CHOICES.find(c => c.id === b.dataset.sfClef);
             const keepNames = !pop.querySelector('#sf-clef-lines').checked;
             closePop();
-            change(`Clef ${clef.label}`, `Changed the clef to ${clef.label} from m. ${at.measureIndex + 1}. Undo with ⌘Z.`,
+            const scopeMsg = `Clef set to ${clef.label} starting at bar ${at.measureIndex + 1} (affects later bars until the next clef change).`;
+            state.lastTimeChange = scopeMsg;
+            change(`Clef ${clef.label}`, `${scopeMsg} Undo with ⌘Z.`,
               w => sfSetClef(w, at, clef, keepNames).changed);
           });
         });
         pop.querySelector('#sf-clef-remove')?.addEventListener('click', () => {
           closePop();
-          change('Remove clef', `Removed the clef change at m. ${at.measureIndex + 1}.`,
+          const scopeMsg = `Removed clef change at bar ${at.measureIndex + 1} (follows earlier clef).`;
+          state.lastTimeChange = scopeMsg;
+          change('Remove clef', scopeMsg,
             w => sfRemoveMeasureClef(w, { ...at, kind: at.entryId ? 'mid' : 'attr' }));
         });
       });
@@ -5587,6 +6027,7 @@
     function setToolMode(mode) {
       state.mode = mode === 'erase' ? 'erase' : (mode === 'input' ? 'input' : 'select');
       state.eraserMode = state.mode === 'erase';
+      if (state.mode !== 'select') state.toolsExpanded = true;
       const root = host.querySelector('.sf-root');
       if (root) {
         root.classList.toggle('is-eraser', state.mode === 'erase');
@@ -5756,8 +6197,12 @@
       titleIn.addEventListener('input', () => {
         state.title = titleIn.value;
         state.dirty = true;
+        state.justSaved = false;
+        const savedBanner = host.querySelector('#sf-saved-banner');
+        if (savedBanner) savedBanner.hidden = true;
         winState.title = state.title;
         if (state.model) state.model.workTitle = state.title;
+        updateTopBarState();
         if (typeof onChange === 'function') onChange();
       });
 
@@ -5778,28 +6223,70 @@
         viewMenu.open = false;
         viewMenu.querySelector('summary').focus({ preventScroll: true });
       };
+      const syncPaneSwitchUI = () => {
+        host.querySelectorAll('[data-sf-layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sfLayout === state.layout)));
+        host.querySelectorAll('[data-sf-pane]').forEach(b => {
+          const mode = b.dataset.sfPane;
+          const active = (mode === 'split' && state.layout === 'split')
+            || (mode === 'orig' && state.layout === 'single' && state.singlePane === 'orig')
+            || (mode === 'score' && state.layout === 'single' && state.singlePane === 'score');
+          b.classList.toggle('on', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
+      };
+      const applyPaneLayout = (nextLayout, activePane) => {
+        const prevLayout = state.layout;
+        const wasPaged = isPagedReview();
+        state.layout = nextLayout;
+        if (activePane) state.singlePane = activePane;
+        const ws = host.querySelector('#sf-workspace');
+        if (ws) {
+          ws.dataset.layout = state.layout;
+          ws.dataset.activePane = state.singlePane;
+        }
+        syncPaneSwitchUI();
+        // Switching Original <-> Digital in one-pane mode or between Split and Single in paged mode
+        // keeps the exact selected bar, zoom, and scroll without redrawing OSMD.
+        if (prevLayout === 'single' && nextLayout === 'single') {
+          if (isPagedReview()) pageFit.fit();
+          paintOriginalSpotlight();
+          return;
+        }
+        if (wasPaged && isPagedReview() && ((prevLayout === 'split' && nextLayout === 'single') || (prevLayout === 'single' && nextLayout === 'split'))) {
+          pageFit.fit();
+          paintOriginalSpotlight();
+          return;
+        }
+        state.origCropCacheKey = '';
+        state.paneResizeWatcher?.syncNow();
+        const open = state.saveGate?.getUnresolvedMeasures() || [];
+        if (nextLayout === 'focus' && !state.flagsStarted && open.length && !open.includes(state.activeMeasure)) {
+          state.flagsStarted = true;
+          focusMeasure(open[0]);
+        }
+        renderFlagStrip();
+        renderOriginalPane();
+        setTimeout(() => {
+          state.paneResizeWatcher?.syncNow();
+          renderOsmdScore(false);
+        }, 20);
+      };
       host.querySelectorAll('[data-sf-layout]').forEach((btn) => {
         btn.addEventListener('click', () => {
           closeViewMenu();
           const nextLayout = btn.dataset.sfLayout;
           if (!nextLayout || nextLayout === state.layout) return;
-          state.layout = nextLayout;
-          state.origCropCacheKey = '';
-          const ws = host.querySelector('#sf-workspace');
-          if (ws) ws.dataset.layout = state.layout;
-          host.querySelectorAll('[data-sf-layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sfLayout === state.layout)));
-          state.paneResizeWatcher?.syncNow();
-          const open = state.saveGate?.getUnresolvedMeasures() || [];
-          if (nextLayout === 'focus' && !state.flagsStarted && open.length && !open.includes(state.activeMeasure)) {
-            state.flagsStarted = true;
-            focusMeasure(open[0]);
+          applyPaneLayout(nextLayout, nextLayout === 'single' ? (state.singlePane || 'score') : undefined);
+        });
+      });
+      host.querySelectorAll('[data-sf-pane]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.sfPane;
+          if (mode === 'split') {
+            if (state.layout !== 'split') applyPaneLayout('split');
+          } else {
+            applyPaneLayout('single', mode);
           }
-          renderFlagStrip();
-          renderOriginalPane();
-          setTimeout(() => {
-            state.paneResizeWatcher?.syncNow();
-            renderOsmdScore(false);
-          }, 20);
         });
       });
 
@@ -5843,6 +6330,9 @@
       host.querySelector('#sf-flag-next').addEventListener('click', () => {
         jumpToNextFlagged();
       });
+      host.querySelector('#sf-save-gate-hint')?.addEventListener('click', () => {
+        jumpToNextFlagged();
+      });
       host.querySelector('#sf-save-btn').addEventListener('click', handleSaveClick);
 
       host.querySelector('#sf-cache-dismiss')?.addEventListener('click', () => {
@@ -5867,6 +6357,33 @@
         stopPlayback();
         addWindow({ kind: 'score', score: { fileId: state.savedFileId, name: state.savedName || 'Scanned Score.mxl' } }, { w: 0.72, h: 0.84 });
         go('present');
+      });
+      host.querySelector('#sf-save-retry')?.addEventListener('click', () => {
+        if (state.failedSave) handleSaveToLibrary(!!state.failedSave.replace);
+        else handleSaveClick();
+      });
+      host.querySelector('#sf-save-download')?.addEventListener('click', () => {
+        const failed = state.failedSave;
+        let fileObj = failed?.fileObj || null;
+        let fileName = failed?.fileName || '';
+        if (state.model) {
+          const cleanTitle = slugFileName(state.title || state.model.workTitle);
+          fileName = `${cleanTitle}.mxl`;
+          fileObj = new File([sfExportMxl(state.model)], fileName, { type: 'application/vnd.recordare.musicxml' });
+        }
+        if (!fileObj) return;
+        const url = URL.createObjectURL(fileObj);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName || fileObj.name || 'score.mxl';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        state.failedSave = null;
+        const errBanner = host.querySelector('#sf-save-error-banner');
+        if (errBanner) errBanner.hidden = true;
+        showToast(`Downloaded “${a.download}”.`);
       });
 
       const scrollEl = host.querySelector('#sf-score-scroll');
@@ -6385,7 +6902,7 @@
     }
 
     function isPagedReview() {
-      return state.layout === 'split' && state.scoreLayout !== 'h' && state.fileKind === 'pdf' && !!state.pdfDoc && state.pageMapOk;
+      return (state.layout === 'split' || state.layout === 'single') && state.scoreLayout !== 'h' && state.fileKind === 'pdf' && !!state.pdfDoc && state.pageMapOk;
     }
 
     function measuresOnReviewPage(page) {
@@ -7621,6 +8138,7 @@
         state.selectedParts = Array.from({ length: state.model.parts.length }, (_, i) => i);
       }
       if (state.saveGate) state.saveGate.visitMeasure(mi);
+      if (mi !== prevMi) clearFixPreview();
       updateTopBarState();
       renderFlagStrip();
       if (state.layout === 'focus') {
@@ -8034,6 +8552,159 @@
       return false;
     }
 
+    function clearFixPreview() {
+      const had = !!state.fixPreview;
+      state.fixPreview = null;
+      state.fixPreviewOsmd = null;
+      host.querySelector('#sf-fix-preview-card')?.remove();
+      host.querySelectorAll('#sf-osmd .sf-note-preview-target').forEach(el => el.classList.remove('sf-note-preview-target'));
+      if (had) {
+        host.querySelectorAll('[data-sf-fix-preview]').forEach(btn => {
+          btn.setAttribute('aria-pressed', 'false');
+          btn.classList.remove('on');
+          btn.textContent = 'Preview';
+        });
+      }
+    }
+
+    function formatFlagHeadline(activeFlag, measureIndex) {
+      const mNum = state.model?.parts?.[0]?.measures?.[measureIndex]?.number || String(measureIndex + 1);
+      const nonAdv = [...(activeFlag?.findings || [])]
+        .filter(f => f && !f.advisory)
+        .sort((a, b) => sfFlagReviewPriority(a) - sfFlagReviewPriority(b));
+      const top = nonAdv[0];
+      if (!top) return `Bar ${mNum} needs review`;
+      if (top.rule === 'duration_mismatch' || top.code === 'duration_mismatch') {
+        let actual = Number(top.actualBeats);
+        let expected = Number(top.expectedBeats);
+        if (!Number.isFinite(actual) || !Number.isFinite(expected)) {
+          const m = String(top.message || '').match(/has\s+([\d.]+)\s+beats?\s+instead\s+of\s+([\d.]+)/i);
+          if (m) { actual = Number(m[1]); expected = Number(m[2]); }
+        }
+        if (Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(expected - actual) > 0.001) {
+          const diff = Math.round(Math.abs(expected - actual) * 100) / 100;
+          const unit = diff === 1 ? 'one beat' : (typeof sfBeatsWord === 'function' ? sfBeatsWord(diff) : `${diff} beats`);
+          return actual < expected
+            ? `Bar ${mNum} is missing ${unit}`
+            : `Bar ${mNum} has ${diff === 1 ? 'one extra beat' : `${unit} too many`}`;
+        }
+      }
+      if (top.rule === 'split_measure' || typeof top.splitMergeWith === 'number') {
+        return `Bar ${mNum} looks split into two bars`;
+      }
+      const clean = String(top.message || '').replace(/\.+\s*$/, '');
+      if (clean && new RegExp(`^Bar\\s+${mNum}\\b`, 'i').test(clean)) return clean;
+      return clean ? `Bar ${mNum}: ${clean}` : `Bar ${mNum} needs review`;
+    }
+
+    async function showFixPreview(spec) {
+      if (!spec || !state.model) return;
+      if (state.fixPreview && state.fixPreview.key === spec.key) {
+        clearFixPreview();
+        return;
+      }
+      clearFixPreview();
+      const mi = spec.measureIndex ?? state.activeMeasure;
+      const working = sfCloneModel(state.model);
+      const built = spec.buildPreview(working);
+      if (!built || !built.ok) {
+        showToast('Could not build a preview for this fix.');
+        return;
+      }
+      const previewMeasures = Array.isArray(built.measures) && built.measures.length ? built.measures : [mi];
+      const xml = typeof sfBuildMiniPreviewXml === 'function'
+        ? sfBuildMiniPreviewXml(working, previewMeasures)
+        : '';
+      state.fixPreview = {
+        key: spec.key,
+        mi,
+        label: spec.label,
+        summary: built.summary || spec.label,
+        noteIds: built.noteIds || [],
+        apply: spec.apply
+      };
+      host.querySelectorAll('[data-sf-fix-preview]').forEach(btn => {
+        const on = btn.dataset.sfFixPreview === spec.key;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.classList.toggle('on', on);
+        btn.textContent = on ? 'Hide preview' : 'Preview';
+      });
+      const osmdHost = host.querySelector('#sf-osmd');
+      if (osmdHost) {
+        for (const nid of state.fixPreview.noteIds) {
+          osmdHost.querySelector(`[data-sf-note="${CSS.escape(nid)}"]`)?.classList.add('sf-note-preview-target');
+        }
+      }
+
+      const ov = host.querySelector('#sf-ov');
+      const stage = host.querySelector('#sf-score-stage');
+      if (!ov || !stage) return;
+      const barNum = state.model.parts?.[0]?.measures?.[mi]?.number || String(mi + 1);
+      const box = state.measureBoxes?.[mi];
+      const card = document.createElement('div');
+      card.id = 'sf-fix-preview-card';
+      card.className = 'sf-fix-preview-card';
+      card.setAttribute('role', 'region');
+      card.setAttribute('aria-label', `Fix preview for bar ${barNum}`);
+      card.innerHTML = `
+        <div class="sf-fix-preview-head">
+          <strong>Preview on bar ${hEsc(barNum)}</strong>
+          <button type="button" class="sf-lo-pop-x" id="sf-fix-preview-close" aria-label="Close preview">&times;</button>
+        </div>
+        <div class="sf-fix-preview-desc">${hEsc(state.fixPreview.summary)}</div>
+        <div class="sf-fix-preview-osmd" id="sf-fix-preview-osmd"></div>
+        <div class="sf-fix-preview-acts">
+          <button type="button" class="sf-btn primary" id="sf-fix-preview-apply">Apply fix</button>
+          <button type="button" class="sf-btn" id="sf-fix-preview-cancel">Cancel</button>
+        </div>`;
+      const stageW = stage.clientWidth || 640;
+      const cardW = Math.min(340, Math.max(240, stageW - 16));
+      const left = box ? Math.max(8, Math.min(stageW - cardW - 8, box.x)) : 8;
+      const belowTop = box ? box.y + box.h + 8 : 16;
+      const aboveTop = box ? Math.max(8, box.y - 190) : 16;
+      const stageH = stage.clientHeight || 500;
+      const top = belowTop + 185 > stageH && box && box.y > 195 ? aboveTop : belowTop;
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+      card.style.width = `${Math.round(cardW)}px`;
+      ov.appendChild(card);
+
+      card.querySelector('#sf-fix-preview-close')?.addEventListener('click', (ev) => { ev.stopPropagation(); clearFixPreview(); });
+      card.querySelector('#sf-fix-preview-cancel')?.addEventListener('click', (ev) => { ev.stopPropagation(); clearFixPreview(); });
+      card.querySelector('#sf-fix-preview-apply')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const fn = state.fixPreview?.apply;
+        clearFixPreview();
+        if (typeof fn === 'function') fn();
+      });
+      card.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      card.addEventListener('click', (ev) => ev.stopPropagation());
+
+      const osmdBox = card.querySelector('#sf-fix-preview-osmd');
+      if (xml && osmdBox) {
+        try {
+          if (typeof loadOnce === 'function') await loadOnce('vendor/osmd.min.js');
+          if (!state.fixPreview || state.fixPreview.key !== spec.key || !osmdBox.isConnected) return;
+          const O = window.opensheetmusicdisplay;
+          if (O && O.OpenSheetMusicDisplay) {
+            const mini = new O.OpenSheetMusicDisplay(osmdBox, {
+              autoResize: false, backend: 'svg',
+              drawTitle: false, drawSubtitle: false, drawComposer: false,
+              drawPartNames: true, drawMeasureNumbers: true, drawMetronomeMarks: false,
+              drawCredits: false, renderSingleHorizontalStaffline: false
+            });
+            await mini.load(xml);
+            if (!state.fixPreview || state.fixPreview.key !== spec.key || !osmdBox.isConnected) return;
+            mini.zoom = 0.52;
+            mini.render();
+            state.fixPreviewOsmd = mini;
+          }
+        } catch {
+          osmdBox.innerHTML = '<div class="sf-qc-note">Text preview only for this bar.</div>';
+        }
+      }
+    }
+
     function renderFlagStrip() {
       const strip = host.querySelector('#sf-flag-strip');
       if (!strip || !state.flagReport) return;
@@ -8077,22 +8748,24 @@
         const tenorFinding = (activeFlag.findings || []).find(f => (f.rule === 'tenor_octave_clef' || f.code === 'tenor_octave_clef'));
         const splitFinding = (activeFlag.findings || []).find(f => f && typeof f.splitMergeWith === 'number');
         const splitMergeBtnHtml = splitFinding
-          ? `<button type="button" class="sf-btn primary" data-sf-mergebars="${splitFinding.splitMergeWith}" title="Combine these two split bars into one measure (undoable with ⌘Z)">Merge into 1 bar</button>`
+          ? `<div class="sf-fix-row"><button type="button" class="sf-btn primary" data-sf-mergebars="${splitFinding.splitMergeWith}" title="Combine these two split bars into one measure (undoable with ⌘Z)">Merge into 1 bar</button><button type="button" class="sf-btn sf-fix-prev-btn ${state.fixPreview?.key === 'merge' ? 'on' : ''}" data-sf-fix-preview="merge" aria-pressed="${state.fixPreview?.key === 'merge'}">${state.fixPreview?.key === 'merge' ? 'Hide preview' : 'Preview'}</button></div>`
           : '';
         const pickupCandidate = (state.activeMeasure === 0 && hasDurMismatch && typeof sfDetectPickupCandidate === 'function')
           ? sfDetectPickupCandidate(state.model)
           : null;
         const pickupBtnHtml = pickupCandidate
-          ? `<button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Possible fix: ${hEsc(pickupCandidate.label)}</button>`
+          ? `<div class="sf-fix-row"><button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Possible fix: ${hEsc(pickupCandidate.label)}</button><button type="button" class="sf-btn sf-fix-prev-btn ${state.fixPreview?.key === 'pickup' ? 'on' : ''}" data-sf-fix-preview="pickup" aria-pressed="${state.fixPreview?.key === 'pickup'}">${state.fixPreview?.key === 'pickup' ? 'Hide preview' : 'Preview'}</button></div>`
           : '';
         // Only the open bar's flags: every fix is tried on a copy, which is slow for a whole score.
         const suggestions = (hasDurMismatch && typeof sfSuggestRhythmFixes === 'function')
           ? sfSuggestRhythmFixes(state.model, { measures: [activeFlag] }).slice(0, 4)
           : [];
         const fixLabels = window.SF_LAYOUT.formatAutoFixLabels(state.model, suggestions);
-        const fixBtns = suggestions.map((s, idx) =>
-          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Check this against the scan first (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
-        ).join('');
+        const fixBtns = suggestions.map((s, idx) => {
+          const pk = `autofix:${idx}`;
+          const isPrev = state.fixPreview?.key === pk;
+          return `<div class="sf-fix-row"><button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Check this against the scan first (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button><button type="button" class="sf-btn sf-fix-prev-btn ${isPrev ? 'on' : ''}" data-sf-fix-preview="${pk}" aria-pressed="${isPrev}">${isPrev ? 'Hide preview' : 'Preview'}</button></div>`;
+        }).join('');
         const tenorBtnHtml = tenorFinding
           ? `<button type="button" class="sf-btn" id="sf-fix-tenor-oct" title="Transpose all notes in this part down 12 semitones (undoable with ⌘Z)">Shift Tenor down an octave</button>`
           : '';
@@ -8115,20 +8788,24 @@
           `<button type="button" class="sf-btn" data-sf-aipatch="${idx}" title="${hEsc(p.reason || 'Apply AI-suggested fix (undoable with ⌘Z)')}">${hEsc(aiPatchLabel(p))}</button>`
         ).join('');
 
+        const headline = formatFlagHeadline(activeFlag, state.activeMeasure);
         const stripTitle = (isFocus && posInFlagged >= 0)
-          ? `Error ${posInFlagged + 1} of ${allFlagged.length} · Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`
-          : `Measure ${state.activeMeasure + 1} — ${Math.round((activeFlag.confidence ?? 0.5) * 100)}% confidence`;
+          ? `Error ${posInFlagged + 1} of ${allFlagged.length} · ${headline}`
+          : headline;
+        const confidencePct = Math.round((activeFlag.confidence ?? 0.5) * 100);
         const panelTitle = host.querySelector('#sf-flag-panel-title');
         if (panelTitle) panelTitle.textContent = `Measure ${state.activeMeasure + 1}`;
 
         const errFixes = (typeof sfSuggestErrorFixes === 'function')
           ? sfSuggestErrorFixes(state.model, state.flagReport, state.activeMeasure, state.selectedPartIndex || 0, state.selectedStaff || 1)
           : { templates: [], canClear: false, tip: '' };
-        const tplBtnsHtml = (errFixes.templates || []).map((t, idx) =>
-          `<button type="button" class="sf-btn" data-sf-tpl="${idx}" title="Replace this bar's staff with ${hEsc(t.label)} (undoable with ⌘Z)">${hEsc(t.label)}</button>`
-        ).join('');
+        const tplBtnsHtml = (errFixes.templates || []).map((t, idx) => {
+          const pk = `tpl:${idx}`;
+          const isPrev = state.fixPreview?.key === pk;
+          return `<div class="sf-fix-row"><button type="button" class="sf-btn" data-sf-tpl="${idx}" title="Replace this bar's staff with ${hEsc(t.label)} (undoable with ⌘Z)">${hEsc(t.label)}</button><button type="button" class="sf-btn sf-fix-prev-btn ${isPrev ? 'on' : ''}" data-sf-fix-preview="${pk}" aria-pressed="${isPrev}">${isPrev ? 'Hide preview' : 'Preview'}</button></div>`;
+        }).join('');
         const clearBarFixHtml = errFixes.canClear
-          ? `<button type="button" class="sf-btn" id="sf-flag-clear-bar" title="Clear this bar so you can paste or re-enter notes (undoable with ⌘Z)">Clear bar</button>`
+          ? `<div class="sf-fix-row"><button type="button" class="sf-btn" id="sf-flag-clear-bar" title="Clear this bar so you can paste or re-enter notes (undoable with ⌘Z)">Clear bar</button><button type="button" class="sf-btn sf-fix-prev-btn ${state.fixPreview?.key === 'clear' ? 'on' : ''}" data-sf-fix-preview="clear" aria-pressed="${state.fixPreview?.key === 'clear'}">${state.fixPreview?.key === 'clear' ? 'Hide preview' : 'Preview'}</button></div>`
           : '';
         const errTipHtml = errFixes.tip
           ? `<div class="sf-flag-tip">${hEsc(errFixes.tip)}</div>`
@@ -8137,13 +8814,14 @@
         strip.className = 'sf-flag-strip';
         strip.innerHTML = `
           <div class="sf-flag-strip-reasons">
-            <div class="sf-flag-strip-title">${stripTitle}</div>
+            <div class="sf-flag-strip-title">${hEsc(stripTitle)}</div>
             <ul class="sf-flag-strip-list">${reasons}</ul>
             ${advisoryHtml}
             ${errTipHtml}
             ${aiNoteHtml}
+            <div class="sf-flag-confidence">Scan confidence: ${confidencePct}%</div>
           </div>
-          <div class="sf-banner-acts">
+          <div class="sf-banner-acts sf-fix-list">
             ${focusNavHtml}
             ${splitMergeBtnHtml}
             ${pickupBtnHtml}
@@ -8163,17 +8841,44 @@
         strip.querySelector('#sf-focus-prev')?.addEventListener('click', () => stepAllFlags(-1));
         strip.querySelector('#sf-focus-next')?.addEventListener('click', () => stepAllFlags(1));
         strip.querySelector('#sf-dismiss-flag')?.addEventListener('click', () => {
+          clearFixPreview();
           state.dismissedFlagMeasure = state.activeMeasure;
           strip.hidden = true;
         });
 
-        strip.querySelector('#sf-flag-make-pickup')?.addEventListener('click', () => {
+        const applyAutoFixAt = (idx) => {
+          const s = suggestions[idx];
+          if (!s || typeof sfApplyRhythmFix !== 'function') return;
+          clearFixPreview();
+          const working = sfCloneModel(state.model);
+          const res = sfApplyRhythmFix(working, s);
+          if (!res?.ok || !res?.changed) return;
+          commitModelChange('Fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
+        };
+        const applyTplAt = (idx) => {
+          const tpl = (errFixes.templates || [])[idx];
+          if (!tpl || typeof sfCopyStaves !== 'function' || typeof sfPasteStaves !== 'function') return;
+          clearFixPreview();
+          const targetPi = state.selectedPartIndex || 0;
+          const targetSt = state.selectedStaff || 1;
+          const working = sfCloneModel(state.model);
+          const clipData = sfCopyStaves(working, [{ partIndex: tpl.sourcePartIndex, staff: tpl.sourceStaff }], tpl.sourceMeasureIndex, tpl.sourceMeasureIndex, 'all');
+          if (!clipData) return;
+          const res = sfPasteStaves(working, clipData, [{ partIndex: targetPi, staff: targetSt }], state.activeMeasure);
+          if (!res?.ok || !res.changed) return;
+          commitModelChange(tpl.label, working, state.activeMeasure, res.firstEntryId || null, false);
+          showToast(`${tpl.label} — drag notes up/down to adjust pitches (⌘Z to undo).`);
+        };
+        const applyPickupFix = () => {
           if (!pickupCandidate || typeof sfApplyPickupFix !== 'function') return;
+          clearFixPreview();
           const working = sfCloneModel(state.model);
           const res = sfApplyPickupFix(working, pickupCandidate.targetQ);
           if (!res?.ok || !res?.changed) return;
           commitModelChange('Make first bar a pickup', working, 0, state.selectedNoteId, false);
-        });
+        };
+
+        strip.querySelector('#sf-flag-make-pickup')?.addEventListener('click', applyPickupFix);
         strip.querySelector('#sf-flag-fill-gap')?.addEventListener('click', () => {
           if (activeGaps[0]) fillGapById(activeGaps[0].id);
         });
@@ -8182,41 +8887,95 @@
         });
         strip.querySelectorAll('[data-sf-mergebars]').forEach((btn) => {
           btn.addEventListener('click', () => {
+            clearFixPreview();
             applyMergeMeasures(Number(btn.dataset.sfMergebars));
           });
         });
         strip.querySelectorAll('[data-sf-autofix]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const s = suggestions[Number(btn.dataset.sfAutofix)];
-            if (!s || typeof sfApplyRhythmFix !== 'function') return;
-            const working = sfCloneModel(state.model);
-            const res = sfApplyRhythmFix(working, s);
-            if (!res?.ok || !res?.changed) return;
-            commitModelChange('Fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
-          });
+          btn.addEventListener('click', () => applyAutoFixAt(Number(btn.dataset.sfAutofix)));
         });
         strip.querySelectorAll('[data-sf-tpl]').forEach((btn) => {
+          btn.addEventListener('click', () => applyTplAt(Number(btn.dataset.sfTpl)));
+        });
+        strip.querySelector('#sf-flag-clear-bar')?.addEventListener('click', () => {
+          clearFixPreview();
+          applyToolbarEdit('clear-bar');
+        });
+        strip.querySelectorAll('[data-sf-fix-preview]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const tpl = (errFixes.templates || [])[Number(btn.dataset.sfTpl)];
-            if (!tpl || typeof sfCopyStaves !== 'function' || typeof sfPasteStaves !== 'function') return;
-            const targetPi = state.selectedPartIndex || 0;
-            const targetSt = state.selectedStaff || 1;
-            const working = sfCloneModel(state.model);
-            const clipData = sfCopyStaves(
-              working,
-              [{ partIndex: tpl.sourcePartIndex, staff: tpl.sourceStaff }],
-              tpl.sourceMeasureIndex,
-              tpl.sourceMeasureIndex,
-              'all'
-            );
-            if (!clipData) return;
-            const res = sfPasteStaves(working, clipData, [{ partIndex: targetPi, staff: targetSt }], state.activeMeasure);
-            if (!res?.ok || !res.changed) return;
-            commitModelChange(tpl.label, working, state.activeMeasure, res.firstEntryId || null, false);
-            showToast(`${tpl.label} — drag notes up/down to adjust pitches (⌘Z to undo).`);
+            const pk = btn.dataset.sfFixPreview;
+            if (pk.startsWith('autofix:')) {
+              const idx = Number(pk.slice(8));
+              const s = suggestions[idx];
+              if (!s || typeof sfApplyRhythmFix !== 'function') return;
+              showFixPreview({
+                key: pk,
+                measureIndex: state.activeMeasure,
+                label: fixLabels[idx],
+                buildPreview: (w) => {
+                  const r = sfApplyRhythmFix(w, s);
+                  return { ok: !!(r?.ok && r?.changed), summary: fixLabels[idx], noteIds: s.entryId ? [s.entryId] : [] };
+                },
+                apply: () => applyAutoFixAt(idx)
+              });
+            } else if (pk.startsWith('tpl:')) {
+              const idx = Number(pk.slice(4));
+              const tpl = (errFixes.templates || [])[idx];
+              if (!tpl || typeof sfCopyStaves !== 'function' || typeof sfPasteStaves !== 'function') return;
+              showFixPreview({
+                key: pk,
+                measureIndex: state.activeMeasure,
+                label: tpl.label,
+                buildPreview: (w) => {
+                  const targetPi = state.selectedPartIndex || 0;
+                  const targetSt = state.selectedStaff || 1;
+                  const clipData = sfCopyStaves(w, [{ partIndex: tpl.sourcePartIndex, staff: tpl.sourceStaff }], tpl.sourceMeasureIndex, tpl.sourceMeasureIndex, 'all');
+                  const r = clipData ? sfPasteStaves(w, clipData, [{ partIndex: targetPi, staff: targetSt }], state.activeMeasure) : null;
+                  return { ok: !!(r?.ok && r?.changed), summary: tpl.label };
+                },
+                apply: () => applyTplAt(idx)
+              });
+            } else if (pk === 'clear') {
+              const mi = state.activeMeasure;
+              const targets = state.selectedStaves?.length
+                ? state.selectedStaves.map(({ partIndex, staff }) => ({ partIndex, staff }))
+                : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
+              showFixPreview({
+                key: pk,
+                measureIndex: mi,
+                label: 'Clear bar',
+                buildPreview: (w) => {
+                  const r = sfClearBars(w, targets, mi, mi);
+                  return { ok: !!r?.cleared, summary: `Keep bar ${mi + 1} and replace its contents with a whole-bar rest.` };
+                },
+                apply: () => applyToolbarEdit('clear-bar', { targets, start: mi, end: mi })
+              });
+            } else if (pk === 'pickup' && pickupCandidate) {
+              showFixPreview({
+                key: pk,
+                measureIndex: 0,
+                label: pickupCandidate.label,
+                buildPreview: (w) => {
+                  const r = typeof sfApplyPickupFix === 'function' ? sfApplyPickupFix(w, pickupCandidate.targetQ) : null;
+                  return { ok: !!(r?.ok && r?.changed), summary: `Mark bar 1 as a pickup (${pickupCandidate.label}).`, measures: [0] };
+                },
+                apply: applyPickupFix
+              });
+            } else if (pk === 'merge' && splitFinding) {
+              const firstMi = splitFinding.splitMergeWith;
+              showFixPreview({
+                key: pk,
+                measureIndex: firstMi,
+                label: 'Merge into 1 bar',
+                buildPreview: (w) => {
+                  const r = typeof sfMergeMeasures === 'function' ? sfMergeMeasures(w, firstMi) : null;
+                  return { ok: !!r?.ok, summary: `Combine bars ${firstMi + 1} and ${firstMi + 2} into one measure.`, measures: [firstMi] };
+                },
+                apply: () => applyMergeMeasures(firstMi)
+              });
+            }
           });
         });
-        strip.querySelector('#sf-flag-clear-bar')?.addEventListener('click', () => applyToolbarEdit('clear-bar'));
         strip.querySelector('#sf-fix-tenor-oct')?.addEventListener('click', () => {
           if (tenorFinding) applyOctaveDownPart(tenorFinding.partIndex, 'Shift Tenor down an octave');
         });
@@ -8402,7 +9161,9 @@
         const pending = [];
         if (unresolved.length) pending.push(`${unresolved.length} flag${unresolved.length === 1 ? '' : 's'}`);
         if (hasQuestion) pending.push('1 question');
-        pillBtn.textContent = pending.length ? `Review (${pending.join(', ')})` : 'Review';
+        pillBtn.textContent = pending.length
+          ? `Review (${pending.join(', ')})`
+          : (totalFlags > 0 ? 'All checked' : 'No flags');
         pillBtn.title = hasQuestion ? `${lbl.title}. The score also has a question.` : lbl.title;
         pillBtn.setAttribute('aria-expanded', state.flagPanelOpen ? 'true' : 'false');
         pillBtn.classList.toggle('on', !!state.flagPanelOpen);
@@ -8414,13 +9175,16 @@
       if (prevBtn) {
         prevBtn.classList.toggle('is-done', !hasUnresolved);
         prevBtn.disabled = !hasAnyFlags;
+        prevBtn.hidden = !hasAnyFlags;
         prevBtn.title = hasUnresolved ? 'Go to previous flagged measure' : (hasAnyFlags ? 'All flags checked — step through checked measures' : 'No flagged measures');
       }
       if (nextBtn) {
         nextBtn.classList.toggle('is-done', !hasUnresolved);
         nextBtn.disabled = !hasAnyFlags;
+        nextBtn.hidden = !hasAnyFlags;
         nextBtn.title = hasUnresolved ? 'Go to next unresolved flag' : (hasAnyFlags ? 'All flags checked — step through checked measures' : 'No flagged measures');
       }
+      const gateHint = host.querySelector('#sf-save-gate-hint');
       if (saveBtn) {
         const ls = state.liveScan;
         const isLiveActive = !!(ls && ls.active);
@@ -8428,6 +9192,15 @@
         const lsLocked = isLiveActive || hasUnloaded;
         const loaded = ls ? ls.loadedPages.size : 0;
         const total = ls ? Math.max(ls.totalPages || 0, loaded, 1) : 1;
+        if (gateHint) {
+          const showHint = !lsLocked && unresolved.length > 0;
+          gateHint.hidden = !showHint;
+          if (showHint) {
+            gateHint.textContent = unresolved.length === 1
+              ? 'Review 1 flag to save'
+              : `Review ${unresolved.length} flags to save`;
+          }
+        }
         if (lsLocked) {
           saveBtn.disabled = true;
           if (isLiveActive) {
@@ -8440,11 +9213,14 @@
           }
         } else {
           const canSave = !!state.saveGate?.canSave() && !state.saving;
+          const showSaved = !!(state.justSaved && !state.dirty && !state.saving && !state.failedSave && canSave);
           saveBtn.disabled = !canSave;
-          saveBtn.textContent = state.saving ? 'Saving…' : 'Save to Library';
+          saveBtn.classList.toggle('primary', !showSaved);
+          saveBtn.classList.toggle('is-saved', showSaved);
+          saveBtn.textContent = state.saving ? 'Saving…' : (showSaved ? 'Saved' : 'Save to Library');
           saveBtn.title = unresolved.length
             ? `${unresolved.length} flagged measure(s) still need review before saving`
-            : 'Save verified score to Library';
+            : (showSaved ? 'Saved to your Library — click to update or save a copy' : 'Save verified score to Library');
         }
       }
       if (state.drawerOpen) renderDrawer();
@@ -8620,6 +9396,7 @@
     function selectNote(noteId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
+      state.toolsExpanded = true;
       const st = found.entry.staff || 1;
       if (shiftKey) {
         const baseEntry = chordBaseEntry(found);
@@ -8696,9 +9473,31 @@
       syncOriginalToMeasure(found.measureIndex);
     }
 
+    function expandToolsNow() {
+      if (state._expandToolsTimer) { clearTimeout(state._expandToolsTimer); state._expandToolsTimer = 0; }
+      if (state.toolsExpanded) return;
+      state.toolsExpanded = true;
+      renderEditBar();
+    }
+
+    // Deferring expansion on double-clickable targets (lyrics, text) prevents the first click
+    // from shifting the score down before the second click of dblclick lands.
+    function scheduleExpandTools() {
+      if (state.toolsExpanded) return;
+      if (state._expandToolsTimer) clearTimeout(state._expandToolsTimer);
+      state._expandToolsTimer = setTimeout(() => {
+        state._expandToolsTimer = 0;
+        if (!state.destroyed && state.screen === 'review' && !state.toolsExpanded) {
+          state.toolsExpanded = true;
+          renderEditBar();
+        }
+      }, 280);
+    }
+
     function selectDirection(dirId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, dirId);
       if (!found) return;
+      scheduleExpandTools();
       const st = found.entry.staff || 1;
       state.selectedDirId = dirId;
       state.selectedNoteId = null;
@@ -8725,6 +9524,7 @@
     function selectTie(tieNoteId, shiftKey = false, cmdKey = false) {
       const found = sfFindEntry(state.model, tieNoteId);
       if (!found) return;
+      state.toolsExpanded = true;
       const st = found.entry.staff || 1;
       state.selectedTieId = tieNoteId;
       state.selectedNoteId = null;
@@ -8751,6 +9551,7 @@
     function selectLyric(noteId, shiftKey = false, cmdKey = false, verse = 1) {
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
+      scheduleExpandTools();
       const st = found.entry.staff || 1;
       state.selectedLyricNoteId = noteId;
       state.selectedLyricVerse = Math.max(1, Math.trunc(Number(verse) || 1));
@@ -8998,11 +9799,15 @@
 
     function commitModelChange(label, working, measureIdx, nextSelectId, shouldPreview, lyricsOnly = false) {
       state._cancelDragPitch?.();
+      clearFixPreview();
       state.barsPicked = false;
       state.freshGapIds = null;
       state.history.push(label, working);
       state.model = state.history.current();
       state.dirty = true;
+      state.justSaved = false;
+      const savedBanner = host.querySelector('#sf-saved-banner');
+      if (savedBanner) savedBanner.hidden = true;
       if (nextSelectId !== undefined) state.selectedNoteId = nextSelectId;
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
@@ -9370,10 +10175,10 @@
 
       if (act === 'clear-bar') {
         const working = sfCloneModel(state.model);
-        const targets = state.selectedStaves && state.selectedStaves.length
+        const targets = val?.targets || (state.selectedStaves && state.selectedStaves.length
           ? state.selectedStaves
-          : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }];
-        const bars = state.copyRange && !state.selectedNoteId && state.copyRange.end > state.copyRange.start
+          : [{ partIndex: state.selectedPartIndex || 0, staff: state.selectedStaff || 1 }]);
+        const bars = val?.targets ? val : state.copyRange && !state.selectedNoteId && state.copyRange.end > state.copyRange.start
           ? state.copyRange
           : { start: state.activeMeasure || 0, end: state.activeMeasure || 0 };
         const count = bars.end - bars.start + 1;
@@ -9862,6 +10667,7 @@
       state.selectedNoteId = head.id;
       state.activeMeasure = found.measureIndex;
       const info = getLyricInfoSafe(head, v);
+      expandToolsNow();
       state.inlineEditor = {
         kind: 'lyric',
         targetId: head.id,
@@ -9882,6 +10688,7 @@
     function openInlineTextEditor(dirId) {
       const found = dirId ? sfFindEntry(state.model, dirId) : null;
       const initial = found && typeof sfGetDirectionText === 'function' ? sfGetDirectionText(found.entry) : '';
+      expandToolsNow();
       state.inlineEditor = {
         kind: 'dir',
         targetId: dirId || null,
@@ -10507,10 +11314,15 @@
 
     function doUndo() {
       if (!state.history?.canUndo()) return;
+      clearFixPreview();
       closeInlineEditor();
       state.selectedTieId = null;
       state.model = state.history.undo();
       state.dirty = true;
+      state.justSaved = false;
+      state.lastTimeChange = '';
+      const savedBanner = host.querySelector('#sf-saved-banner');
+      if (savedBanner) savedBanner.hidden = true;
       restoreUiSnapshot(state.history._stack?.[state.history._index]?._uiSnap);
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
@@ -10525,10 +11337,15 @@
 
     function doRedo() {
       if (!state.history?.canRedo()) return;
+      clearFixPreview();
       closeInlineEditor();
       state.selectedTieId = null;
       state.model = state.history.redo();
       state.dirty = true;
+      state.justSaved = false;
+      state.lastTimeChange = '';
+      const savedBanner = host.querySelector('#sf-saved-banner');
+      if (savedBanner) savedBanner.hidden = true;
       restoreUiSnapshot(state.history._stack?.[state.history._index]?._uiSnap);
       if (state.selectedNoteId && !sfFindEntry(state.model, state.selectedNoteId)) state.selectedNoteId = null;
       if (state.selectedDirId && !sfFindEntry(state.model, state.selectedDirId)) state.selectedDirId = null;
@@ -10553,11 +11370,14 @@
     function handleSaveClick() {
       const original = savedOriginal();
       if (!original || !state.saveGate?.canSave()) return handleSaveToLibrary();
-      openBarPopover(host.querySelector('#sf-save-btn'), 'sf-save-pop', 280, `
-        <div class="sf-meter-head">Save “${hEsc(original.title)}”</div>
-        <p class="sf-clef-note">Updating replaces the score in your Library everywhere it is used. A copy leaves it as it was.</p>
-        <button type="button" class="sf-btn primary" data-sf-save="update">Update Library score</button>
-        <button type="button" class="sf-btn" data-sf-save="copy">Save a copy</button>`, (pop, closePop) => {
+      openBarPopover(host.querySelector('#sf-save-btn'), 'sf-save-pop', 310, `
+        <div class="sf-meter-head">Save to Library</div>
+        <div class="sf-save-fname" title="${hEsc(original.file.name)}">${hEsc(original.file.name)}</div>
+        <p class="sf-clef-note">Updating replaces this score everywhere it is used in your Library. Saving a copy leaves the original untouched.</p>
+        <div class="sf-save-choice-acts">
+          <button type="button" class="sf-btn sf-save-choice-btn" data-sf-save="update">Update Library score</button>
+          <button type="button" class="sf-btn sf-save-choice-btn" data-sf-save="copy">Save a copy</button>
+        </div>`, (pop, closePop) => {
         pop.querySelectorAll('[data-sf-save]').forEach((b) => {
           b.addEventListener('click', () => { closePop(); handleSaveToLibrary(b.dataset.sfSave === 'update'); });
         });
@@ -10591,9 +11411,16 @@
         return false;
       }
 
+      const savedBanner = host.querySelector('#sf-saved-banner');
+      const errBanner = host.querySelector('#sf-save-error-banner');
+      const errMsgEl = host.querySelector('#sf-save-error-msg');
+      if (savedBanner) savedBanner.hidden = true;
+
       state.saving = true;
       updateTopBarState();
 
+      let pendingFileObj = null;
+      let pendingFileName = '';
       try {
         const typed = slugFileName(state.title || state.model.workTitle);
         // An update only renames the Library score if the title was changed here.
@@ -10605,6 +11432,15 @@
         const mxlBytes = sfExportMxl(state.model);
         const flaggedLog = state.saveGate.exportLog();
         const confirmedAt = new Date().toISOString();
+
+        // An update keeps the file's kind: plain MusicXML stays readable by whatever else opens it.
+        const ext = replace && original ? original.file.name.split('.').pop() : 'mxl';
+        const fileName = `${cleanTitle}.${ext}`;
+        const fileObj = /^mxl$/i.test(ext)
+          ? new File([mxlBytes], fileName, { type: 'application/vnd.recordare.musicxml' })
+          : new File([correctedXml], fileName, { type: 'application/xml' });
+        pendingFileObj = fileObj;
+        pendingFileName = fileName;
 
         if (state.jobId && client) {
           const confirmRes = await client.confirmJob(state.jobId, {
@@ -10631,20 +11467,12 @@
           }
         }
 
-        // An update keeps the file's kind: plain MusicXML stays readable by whatever else opens it.
-        const ext = replace && original ? original.file.name.split('.').pop() : 'mxl';
-        const fileName = `${cleanTitle}.${ext}`;
-        const fileObj = /^mxl$/i.test(ext)
-          ? new File([mxlBytes], fileName, { type: 'application/vnd.recordare.musicxml' })
-          : new File([correctedXml], fileName, { type: 'application/xml' });
-        const fileId = await storeFile(fileObj, replace && original ? original.id : undefined);
-        if (typeof S !== 'undefined' && S.files && S.files[fileId]) {
-          S.files[fileId].scanVerified = true;
-          if (winState.songAnswers) S.files[fileId].songAnswers = winState.songAnswers;
-          S.files[fileId].scanInstrument = state.instrument;
-          S.files[fileId].scanConfirmedAt = confirmedAt;
-          if (typeof save === 'function') save();
-        }
+        const metadata = { scanVerified: true, scanInstrument: state.instrument, scanConfirmedAt: confirmedAt };
+        if (winState.songAnswers) metadata.songAnswers = winState.songAnswers;
+        const fileId = await storeFile(fileObj, replace && original ? original.id : undefined, {
+          requirePersistent: true, silentError: true, metadata
+        });
+        if (!fileId) throw new Error('Could not save this score to your Library on this device.');
 
         if (state.health?.authMode !== 'required' && state.uploadHash && client && !state.isSlicedPreview && !state.lastJobHints) {
           client.setLocalCache(state.uploadHash, {
@@ -10664,16 +11492,25 @@
         const titleIn = host.querySelector('#sf-rev-title');
         if (titleIn) titleIn.value = cleanTitle;
         state.dirty = false;
-        const banner = host.querySelector('#sf-saved-banner');
+        state.justSaved = true;
+        state.failedSave = null;
+        if (errBanner) errBanner.hidden = true;
         const msg = host.querySelector('#sf-saved-msg');
         const said = replace && original ? `Updated "${fileName}" in your Library.` : `Saved "${fileName}" to your Library.`;
         if (msg) msg.textContent = said;
-        if (banner) banner.hidden = false;
-        showToast(said);
+        if (savedBanner) savedBanner.hidden = false;
         onChange();
         return true;
       } catch (err) {
-        showToast(err?.message || 'Could not save score to Library.');
+        state.justSaved = false;
+        state.dirty = true;
+        if (savedBanner) savedBanner.hidden = true;
+        const labelName = pendingFileName || slugFileName(state.title || state.model?.workTitle || 'Score') + '.mxl';
+        state.failedSave = { replace: !!replace, fileName: labelName, fileObj: pendingFileObj };
+        if (errMsgEl) {
+          errMsgEl.textContent = `Couldn’t save “${labelName}” to your Library on this device. Your edits are still open — retry or download a copy.`;
+        }
+        if (errBanner) errBanner.hidden = false;
         return false;
       } finally {
         state.saving = false;
@@ -10852,8 +11689,11 @@
     }
 
     async function loadFromLibraryFileId(fileId) {
+      const fMeta = typeof S !== 'undefined' && S.files?.[fileId];
+      const fileName = fMeta?.name || state.title || 'this score';
+      state.lastLibraryFileId = fileId;
+      state.lastLibraryFileName = fileName;
       try {
-        const fMeta = typeof S !== 'undefined' && S.files?.[fileId];
         if (!fMeta) { renderUpload(); return; }
         let input;
         if (typeof spGetXml === 'function') {
@@ -10870,7 +11710,11 @@
         if (!state.title) state.title = model.workTitle || (fMeta.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
         enterReview(model, '', '', null, { clean: true });
       } catch (err) {
-        showErrorScreen('Could not open score from Library', err?.message || 'Unable to parse this score.');
+        const raw = String(err?.message || '').trim();
+        const friendly = !raw || /^load failed$/i.test(raw) || /^failed to fetch$/i.test(raw)
+          ? `Couldn’t open “${fileName}” from your Library. Try again, or reopen the original MusicXML file from this device.`
+          : `Couldn’t open “${fileName}” from your Library (${raw}). Try again, or reopen the original MusicXML file from this device.`;
+        showErrorScreen('Could not open score from Library', friendly, 'library');
       }
     }
 

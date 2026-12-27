@@ -73,8 +73,8 @@ export async function runFlow21ScanRepairs(browser, baseUrl) {
   const right = await openScan(browser, baseUrl, null);
   await right.page.locator('[data-sf-repair-answer="yes"]').click();
   await right.page.waitForTimeout(500);
-  assert.equal(await right.flags(), 'Review', '"Yes" should clear the question without adding a flag');
-  assert.equal(await right.page.locator('#sf-flag-next').isDisabled(), true);
+  assert.equal(await right.flags(), 'No flags', '"Yes" should clear the question without adding a flag');
+  assert.equal(await right.page.locator('#sf-flag-next').isHidden(), true, 'disabled flag nav is hidden when clear');
   assert.equal(await right.page.locator('[data-sf-repair-answer]').count(), 0, 'and the question should go');
   await right.ctx.close();
 
@@ -98,8 +98,15 @@ export async function runFlow23ScanRhythmFixes(browser, baseUrl) {
     };
   });
   const before = await flags();
+  assert.match(await page.locator('#sf-save-gate-hint').innerText(), /Review \d+ flags? to save/, 'save gate hint sits beside disabled Save');
   await page.locator('#sf-flag-next').click();
   await fixes.first().waitFor({ timeout: 5000 });
+  assert.match(await page.locator('.sf-flag-strip-title').innerText(), /^Bar 2 is missing/, 'flag leads with plain musical headline');
+  assert.match(await page.locator('.sf-flag-confidence').innerText(), /Scan confidence: \d+%/, 'confidence sits below musical explanation');
+  await page.locator('[data-sf-fix-preview="autofix:0"]').click();
+  await page.locator('#sf-fix-preview-card').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('#sf-fix-preview-cancel').click();
+  assert.equal(await page.locator('#sf-fix-preview-card').count(), 0, 'canceling preview closes it cleanly');
   const labels = await fixes.allInnerTexts();
   assert.equal(labels[0], 'Likely fix for Soprano: change 2 notes from G4 on beat 1 to a duplet');
   assert.ok(labels.length > 1 && labels.length <= 4, `a few choices at most: ${labels.join(' | ')}`);

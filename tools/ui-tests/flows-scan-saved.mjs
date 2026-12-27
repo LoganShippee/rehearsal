@@ -45,21 +45,27 @@ export async function runFlow18ScanSaved(browser, baseUrl) {
   }, fid);
   const scores = () => page.evaluate(() => Object.values(S.files).map(f => f.name).filter(n => /^My song/.test(n)).sort());
 
+  // MusicXML without a scan uses the full workspace width and starts with a compact tool row.
+  assert.equal(await page.locator('.sf-orig-pane').isVisible(), false, 'no empty original pane for MusicXML-only');
+  assert.equal(await page.locator('#sf-tab-tools').isVisible(), false, 'detailed tools start collapsed');
+  assert.equal(await page.locator('#sf-flag-next').isHidden(), true, 'disabled flag nav stays hidden when no flags');
+
   // The question about the only triplet, which never holds up Save.
   const ask = page.locator('#sf-line-ask');
-  assert.match(await ask.innerText(), /Only 1 triplet in this song\. Does it belong\?/);
+  assert.match(await ask.innerText(), /Found 1 triplet \(bar 2\)\. Does this song use triplets\?/);
   assert.equal(await page.locator('#sf-save-btn').isDisabled(), false, 'a question should not hold up Save');
   await ask.locator('[data-sf-ask-show]').click();
   await page.waitForTimeout(300);
   if (process.env.SCAN_SHOT) await page.screenshot({ path: `${process.env.SCAN_SHOT}-ask.png` });
   await ask.locator('[data-sf-answer="no"]').click();
-  assert.match(await ask.innerText(), /Only 1 clef change in this song/, 'one question at a time');
+  assert.match(await ask.innerText(), /Found 1 clef change \(bar 3\)\. Does this song switch clefs\?/, 'one question at a time');
   await ask.locator('[data-sf-answer="yes"]').click();
   assert.match(await ask.innerText(), /1 triplet flagged to fix/);
   assert.equal(await page.locator('[data-sf-badge="1"]').count(), 1, '"No" should flag its bar');
   await ask.locator('[data-sf-answer="yes"]').click();
   assert.equal(await ask.locator('button').count(), 0, 'the question goes away once answered');
   assert.equal(await page.locator('[data-sf-badge="1"]').count(), 0, 'and its flag too');
+  assert.equal(await page.locator('#sf-flag-pill').innerText(), 'No flags', 'clear score shows No flags');
 
   // Click the opening clef and choose another.
   const clickClef = async n => {
@@ -87,19 +93,64 @@ export async function runFlow18ScanSaved(browser, baseUrl) {
   await page.locator('#sf-save-btn').click();
   await page.locator('.sf-save-pop').waitFor({ timeout: 5000 });
   if (process.env.SCAN_SHOT) await page.screenshot({ path: `${process.env.SCAN_SHOT}-save.png` });
+  assert.equal(await page.locator('.sf-save-pop .sf-btn.primary').count(), 0, 'Update and Save a copy have equal visual weight');
+  assert.match(await page.locator('.sf-save-fname').innerText(), /My song\.musicxml/);
   await page.locator('[data-sf-save="update"]').click();
   await page.locator('#sf-saved-banner').waitFor({ timeout: 5000 });
   assert.match(await page.locator('#sf-saved-msg').innerText(), /^Updated "My song\.musicxml"/);
+  assert.equal(await page.locator('#sf-save-btn').innerText(), 'Saved', 'save button shows Saved until next edit');
   assert.deepEqual(await stored(id), { name: 'My song.musicxml', notes: 'C5 | E5 E5 E5 F5 G5 | A5 C5 | D5', clefs: 'G...' });
   assert.deepEqual(await scores(), ['My song.musicxml'], 'an update adds nothing to the Library');
   assert.equal(await page.evaluate(() => !!SP_CACHE.flow18), false, 'an open player should read the new version');
+
+  // Browser storage failure: never announces green success, protects existing original, offers retry & download.
+  await clickClef(0);
+  await pop.locator('[data-sf-clef="bass"]').click();
+  await page.waitForTimeout(700);
+  assert.equal(await page.locator('#sf-save-btn').innerText(), 'Save to Library', 'next edit restores Save to Library');
+  await page.evaluate(() => {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    window.__origIdbDo = idbDo;
+    idbDo = async () => { throw new Error('QuotaExceededError'); };
+  });
+  await page.locator('#sf-save-btn').click();
+  await page.locator('[data-sf-save="update"]').click();
+  await page.locator('#sf-save-error-banner').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('#sf-saved-banner').isVisible(), false, 'green banner must stay hidden on storage failure');
+  assert.equal(await page.locator('.toast').count(), 0, 'no overlapping error/success toasts on storage failure');
+  assert.equal((await stored(id)).clefs, 'G...', 'existing original stays intact after failed update');
+  await page.evaluate(() => { idbDo = window.__origIdbDo; });
+  await page.locator('#sf-save-retry').click();
+  await page.locator('#sf-saved-banner').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('#sf-save-error-banner').isVisible(), false, 'retry clears persistent warning');
+  // Restore treble before copy check
+  await clickClef(0);
+  await pop.locator('[data-sf-clef="treble"]').click();
+  await page.waitForTimeout(700);
+  await page.locator('#sf-save-btn').click();
+  await page.locator('[data-sf-save="update"]').click();
+  await page.locator('#sf-saved-banner').waitFor({ state: 'visible', timeout: 5000 });
 
   // Save a copy: the original stays as it was.
   await clickClef(0);
   await pop.locator('[data-sf-clef="alto"]').click();
   await page.waitForTimeout(800);
   await page.locator('#sf-save-btn').click();
+  // IndexedDB still works, but the browser cannot persist the Library index.
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'rehearsal') throw new DOMException('Full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+    window.restoreStorage = () => { Storage.prototype.setItem = set; };
+  });
   await page.locator('[data-sf-save="copy"]').click();
+  await page.locator('#sf-save-error-banner').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('#sf-saved-banner').isVisible(), false);
+  assert.deepEqual(await scores(), ['My song.musicxml']);
+  await page.evaluate(() => window.restoreStorage());
+  await page.locator('#sf-save-retry').click();
   await page.waitForFunction(() => /^Saved "My song \(copy\)\.mxl"/.test(document.querySelector('#sf-saved-msg')?.textContent || ''));
   assert.equal((await stored(id)).clefs, 'G...', 'the original keeps its clef');
   assert.deepEqual(await scores(), ['My song (copy).mxl', 'My song.musicxml']);
@@ -134,7 +185,12 @@ export async function runFlow18ScanSaved(browser, baseUrl) {
   const live = page.locator('#sf-qc-batch');
   await live.locator('[data-sf-answer]').first().waitFor({ timeout: 15000 });
   if (process.env.SCAN_SHOT) await page.screenshot({ path: `${process.env.SCAN_SHOT}-live.png` });
-  assert.match(await live.innerText(), /We’re seeing a triplet \(page 1, bar 2\)\. Does this song use triplets\?/);
+  assert.match(await live.innerText(), /Found 1 triplet \(page 1, bar 2\)\. Does this song use triplets\?/);
+  assert.equal(await live.locator('[data-sf-ask-show]').innerText(), 'Show bar 2');
+  await live.locator('[data-sf-ask-show]').click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#sf-live-osmd-ov .sf-lo-bar.is-spotlight').count(), 1, 'Show bar 2 highlights bar in preview');
+  assert.equal(await live.locator('[data-sf-answer="later"]').innerText(), 'Review later');
   await live.locator('[data-sf-answer="yes"]').click();
   assert.match(await live.innerText(), /Does this song switch clefs\?[\s\S]*Triplets: keeping them/);
   await live.locator('[data-sf-answer="no"]').click();

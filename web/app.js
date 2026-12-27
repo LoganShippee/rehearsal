@@ -235,8 +235,10 @@ async function saveNow() {
     try {
       const r = await fetch('/api/data', { method: 'POST', keepalive: body.length < 60000, headers: { 'X-Token': TOKEN, 'X-Client': CLIENT, 'Content-Type': 'application/json' }, body });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-    } catch (e) { toast('Could not save — check disk space or restart Rehearsal.'); }
+    } catch (e) { toast('Could not save — check disk space or restart Rehearsal.'); return false; }
+    return true;
   }
+  return !saveFailWarned;
 }
 function syncPinnedFromSettings() {
   P.pinned = (S.settings.lastPinned && S.classes.some(c => c.id === S.settings.lastPinned)) ? S.settings.lastPinned : null;
@@ -275,36 +277,85 @@ async function idbDo(mode, fn) {
   const db = await idbOpen();
   return new Promise((res, rej) => {
     const tx = db.transaction('files', mode), req = fn(tx.objectStore('files'));
-    tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+    tx.oncomplete = () => {
+      const result = req && req.result;
+      // Both startup and Quick View read files, including WebKit's byte fallback.
+      res(result?.bytes instanceof Uint8Array ? new Blob([result.bytes], { type: result.type }) : result);
+    };
+    tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
   });
 }
 async function loadBrowserFiles() {
   if (HAS_SERVER || !window.indexedDB) return;
   try {
-    for (const id of Object.keys(S.files)) { const b = await idbDo('readonly', st => st.get(id)); if (b) memBlobs[id] = b; }
+    for (const id of Object.keys(S.files)) {
+      const b = await idbDo('readonly', st => st.get(id));
+      if (b) memBlobs[id] = b;
+    }
     navigator.storage?.persist?.();                            // ask the browser not to clear them when space is low
   } catch (e) { console.warn('files', e); }
 }
 // Adds a file to the Library. With a Library file's id it takes that file's place, wherever it is used.
-async function storeFile(file, replaceId) {
+// Pass { requirePersistent: true } (or replaceId) when callers must know if device storage failed
+// without overwriting an existing Library original or pretending the save succeeded.
+async function storeFile(file, replaceId, opts) {
   const id = replaceId || uid();
   const mime = file.type || guessMime(file.name);
+  const requirePersistent = !!(opts && opts.requirePersistent) || !!replaceId;
+  const silentError = !!(opts && opts.silentError);
   if (HAS_SERVER) {
     // The Mac and Windows apps refuse anything over 256 MB: say so instead of the file quietly not appearing.
-    if (file.size > 256 * 1024 * 1024) { toast('That file is too big to add (the limit is 256 MB).'); throw new Error('too big'); }
+    if (file.size > 256 * 1024 * 1024) {
+      if (!silentError) toast('That file is too big to add (the limit is 256 MB).');
+      throw new Error('That file is too big to add (the limit is 256 MB).');
+    }
     let r = null;
     try { r = await fetch(`/api/file?id=${id}`, { method: 'POST', headers: { 'X-Token': TOKEN }, body: file }); } catch (e) { }
-    if (!r || !r.ok) { toast('Could not add that file. Check disk space and try again.'); throw new Error('upload failed'); }
-  } else {
-    memBlobs[id] = file;
-    const blob = new Blob([await file.arrayBuffer()], { type: mime });
-    try { await idbDo('readwrite', st => st.put(blob, id)); } catch (e) {
-      toast("Couldn't save this file on this device, so it will be gone after you reload.");
+    if (!r || !r.ok) {
+      if (!silentError) toast('Could not add that file. Check disk space and try again.');
+      throw new Error('Could not save that file. Check disk space and try again.');
     }
+  } else {
+    const ab = await file.arrayBuffer();
+    const blob = new Blob([ab], { type: mime });
+    let stored = false;
+    try {
+      await idbDo('readwrite', st => st.put(blob, id));
+      stored = true;
+    } catch (e) {
+      // WebKit/Safari sometimes aborts IndexedDB Blob puts even when raw bytes store cleanly.
+      const isQuota = /quota/i.test(String(e?.name || e?.message || ''));
+      if (!isQuota) {
+        try {
+          await idbDo('readwrite', st => st.put({ bytes: new Uint8Array(ab), type: mime }, id));
+          stored = true;
+        } catch (e2) { e = e2; }
+      }
+      if (!stored) {
+        if (requirePersistent) {
+          if (!silentError) toast("Couldn't save this file on this device.");
+          const err = new Error("Couldn't save this file on this device. Your browser storage may be full or restricted.");
+          err.code = 'STORAGE_FAILED';
+          err.cause = e;
+          throw err;
+        }
+        if (!silentError) toast("Couldn't save this file on this device, so it will be gone after you reload.");
+      }
+    }
+    if (stored || !requirePersistent) memBlobs[id] = file;
   }
   if (blobUrls[id]) { URL.revokeObjectURL(blobUrls[id]); delete blobUrls[id]; }
-  S.files[id] = { added: Date.now(), ...S.files[id], name: file.name, mime, size: file.size };
-  save(); return id;
+  S.files[id] = { added: Date.now(), ...S.files[id], ...opts?.metadata, name: file.name, mime, size: file.size };
+  if (opts?.requirePersistent) {
+    // A stored file needs a durable Library entry to be found after a reload.
+    if (!await saveNow()) {
+      if (!replaceId && !HAS_SERVER) await deleteFile(id);
+      const err = new Error('Could not save the Library entry. Download a copy or retry.');
+      err.code = 'STORAGE_FAILED';
+      throw err;
+    }
+  } else save();
+  return id;
 }
 // PDF marks are kept per Library file (S.pdfInk[fileId] = { page: [strokes] }), so every tab or window of
 // that PDF shows them. "Save copy" stores a new PDF with the marks burned in and opens it next to the original.

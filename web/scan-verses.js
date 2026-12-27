@@ -158,18 +158,39 @@ function sfVerseMoveBars(model, { partIndex, staff, measureIndex, picked, boxes 
   return { partIndex, staff, start, end: next - 1 };
 }
 
+// Scope + move controls for the Words tab.
+function sfVerseScopeInfo(model, at, verse) {
+  const bars = sfVerseMoveBars(model, at), notes = sfSungNotes(model, bars);
+  const has = v => notes.some(note => note.lyrics.some(l => l.text && sfLyricVerse(l) === v));
+  let activeVerse = verse;
+  if (!has(activeVerse)) activeVerse = sfVersesIn(model, bars)[0] || null;
+  const barsText = sfBarsLabel(model, bars);
+  if (!activeVerse) {
+    return { verse: null, bars, label: `No lyrics in ${barsText}`, count: 0, moveButtonsHtml: '' };
+  }
+  const count = notes.filter(note => note.lyrics.some(l => l.text && sfLyricVerse(l) === activeVerse)).length;
+  const most = Math.max(2, activeVerse, ...sfVerseLines(model, at.boxes).filter(l => l.partIndex === at.partIndex).flatMap(l => l.verses));
+  const others = Array.from({ length: most }, (_, i) => i + 1).filter(v => v !== activeVerse);
+  const moveButtonsHtml = others.map(v =>
+    `<button type="button" class="sf-ebtn" data-sf-ed="move-verse" data-v="${activeVerse}:${v}">${has(v) ? 'Swap with' : 'Move to'} verse ${v}</button>`
+  ).join('');
+  return {
+    verse: activeVerse,
+    bars,
+    label: `Verse ${activeVerse}, ${barsText}`,
+    count,
+    moveButtonsHtml
+  };
+}
+
 // The Words tab's section, or nothing when these bars have no words. It starts from
 // the verse being edited if it has words here, or else the first one that does.
 function sfVerseMoveHtml(model, at, verse) {
-  const bars = sfVerseMoveBars(model, at), notes = sfSungNotes(model, bars);
-  const has = v => notes.some(note => note.lyrics.some(l => l.text && sfLyricVerse(l) === v));
-  if (!has(verse)) verse = sfVersesIn(model, bars)[0];
-  if (!verse) return '';
-  const most = Math.max(2, verse, ...sfVerseLines(model, at.boxes).filter(l => l.partIndex === at.partIndex).flatMap(l => l.verses));
-  const others = Array.from({ length: most }, (_, i) => i + 1).filter(v => v !== verse);
+  const info = sfVerseScopeInfo(model, at, verse);
+  if (!info.verse) return '';
   return `<div class="sf-eb-grp" role="group" aria-label="Move words to another verse">
-    <span class="sf-bar-pop-lbl">Verse ${verse}, ${sfDefaultEsc(sfBarsLabel(model, bars))}:</span>
-    ${others.map(v => `<button type="button" class="sf-ebtn" data-sf-ed="move-verse" data-v="${verse}:${v}">${has(v) ? 'Swap with' : 'Move to'} verse ${v}</button>`).join('')}
+    <span class="sf-bar-pop-lbl">${sfDefaultEsc(info.label)}:</span>
+    ${info.moveButtonsHtml}
   </div>`;
 }
 

@@ -30,7 +30,12 @@ async function setupQuestion(browser, baseUrl) {
   const lines = page.locator('#sf-hint-lines');
   const setup = page.locator('#sf-hint-setup');
   const pickup = page.locator('#sf-hint-pickup-q');
+  const improve = page.locator('#sf-pf-improve');
   const hints = () => page.evaluate(() => window.picked);
+  assert.equal(await setup.isVisible(), true, 'score type stays visible');
+  assert.equal(await improve.evaluate(el => el.open), false, 'optional hints start collapsed');
+  assert.equal(await page.locator('#sf-pf-improve-summary').innerText(), 'All automatic');
+  await improve.locator('summary').click();
   assert.equal(await lines.inputValue(), 'auto', 'starts on Auto');
   await lines.selectOption('instrument');
   assert.equal((await hints()).otherLines, 'instrument');
@@ -50,6 +55,7 @@ async function setupQuestion(browser, baseUrl) {
   const { pickupQ, keyMode, meterMode, timeSig } = await hints();
   assert.deepEqual({ pickupQ, keyMode, meterMode, timeSig },
     { pickupQ: 1.5, keyMode: 'changes', meterMode: 'single', timeSig: '6/8' });
+  assert.match(await page.locator('#sf-pf-improve-summary').innerText(), /Key:.*Time: 6\/8.*Pickup:/, 'collapsed summary lists overrides');
 
   await page.evaluate(async pdf => {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
@@ -66,7 +72,7 @@ async function setupQuestion(browser, baseUrl) {
   const original = await preview.boundingBox();
   const options = await settings.boundingBox();
   assert.ok(options.x >= original.x + original.width, 'page selection belongs in the right column');
-  assert.ok(Math.abs(original.height - options.height) <= 1, 'preview extends to the bottom of the options');
+  assert.ok(original.height >= options.height - 1, 'preview is at least as tall as the collapsed options');
   assert.equal(await fullyVisible(), true, 'the whole PDF page fits at default zoom');
   const beforeZoom = await view.locator('canvas').boundingBox();
   await page.getByRole('button', { name: 'Zoom in on PDF' }).click();

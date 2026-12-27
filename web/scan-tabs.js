@@ -64,14 +64,16 @@ function _sfTabBtn(cfg, esc) {
   return `${out}>${cfg.html}</button>`;
 }
 
-function _sfTabGroup(label, inner, esc) {
+function _sfTabGroup(label, inner, esc, extraCls = '') {
   if (!inner) return '';
-  return `<div class="sf-review-group sf-tool-grp" role="group" aria-label="${esc(label)}">${inner}</div>`;
+  const cls = ['sf-review-group sf-tool-grp', extraCls].filter(Boolean).join(' ');
+  return `<div class="${cls}" role="group" aria-label="${esc(label)}">${inner}</div>`;
 }
 
 function _sfTabRow(view, activeTab, esc) {
-  const tabs = SF_TOOL_TABS.map(([id, label]) => {
-    const on = id === activeTab;
+  const collapsed = !!view.collapsed;
+  const tabs = SF_TOOL_TABS.map(([id, label], idx) => {
+    const on = !collapsed && id === activeTab;
     return _sfTabBtn({
       cls: 'sf-tab',
       on,
@@ -80,8 +82,9 @@ function _sfTabRow(view, activeTab, esc) {
         role: 'tab',
         'data-sf-tab': id,
         'aria-selected': on ? 'true' : 'false',
+        'aria-expanded': on ? 'true' : 'false',
         'aria-controls': 'sf-tab-tools',
-        tabindex: on ? '0' : '-1'
+        tabindex: on || (collapsed && idx === 0) ? '0' : '-1'
       },
       html: esc(label)
     }, esc);
@@ -97,7 +100,7 @@ function _sfTabRow(view, activeTab, esc) {
       }, esc)
     : '';
 
-  const doneAdd = view.mode === 'input' && activeTab !== 'notes'
+  const doneAdd = view.mode === 'input' && (collapsed || activeTab !== 'notes')
     ? _sfTabBtn({
         cls: 'sf-ebtn',
         on: true,
@@ -115,10 +118,20 @@ function _sfTabRow(view, activeTab, esc) {
     `<option value="repair"${view.editMode === 'repair' ? ' selected' : ''}>Freeform Repair</option>` +
     `</select>`;
 
-  return `<div class="sf-tab-row">` +
+  const collapseBtn = !collapsed && view.canCollapse
+    ? _sfTabBtn({
+        cls: 'sf-ebtn sf-tab-collapse',
+        attrs: { 'data-sf-tools-collapse': '1' },
+        title: 'Hide editing tools',
+        ariaLabel: 'Hide editing tools',
+        html: 'Hide'
+      }, esc)
+    : '';
+
+  return `<div class="sf-tab-row${collapsed ? ' is-compact' : ''}">` +
     `<div class="sf-tabs" role="tablist" aria-label="Editing tools">${tabs}</div>` +
     `<span class="sf-tab-sel">${esc(view.selText)}</span>` +
-    `${doneErase}${doneAdd}${modeSel}` +
+    `${doneErase}${doneAdd}${modeSel}${collapseBtn}` +
     `</div>`;
 }
 
@@ -128,15 +141,17 @@ function _sfTabNotes(view, h) {
   const isInput = view.mode === 'input';
   const groups = [];
 
+  const addBtn = _sfTabBtn({
+    cls: 'sf-ebtn sf-input-btn',
+    on: isInput,
+    attrs: { 'data-sf-mode': isInput ? 'select' : 'input' },
+    title: 'Hover on staff to preview and click to place notes (N)',
+    ariaPressed: isInput,
+    html: `${h.glyph(0xe1d5)}<span>Add</span>`
+  }, esc);
+  groups.push(_sfTabGroup('Note input', addBtn, esc));
+
   const lengths =
-    _sfTabBtn({
-      cls: 'sf-ebtn sf-input-btn',
-      on: isInput,
-      attrs: { 'data-sf-mode': isInput ? 'select' : 'input' },
-      title: 'Hover on staff to preview and click to place notes (N)',
-      ariaPressed: isInput,
-      html: `${h.glyph(0xe1d5)}<span>Add</span>`
-    }, esc) +
     n.durations.map(d => _sfTabBtn({
       cls: 'sf-ebtn is-icon',
       on: d.on,
@@ -168,11 +183,19 @@ function _sfTabNotes(view, h) {
   }, esc)).join('');
   groups.push(_sfTabGroup('Accidentals', accs, esc));
 
+  const pitchSteps = _sfTabSteps.slice(0, 2).map(([ed, v, lbl, title, isIcon]) => _sfTabBtn({
+    cls: isIcon ? 'sf-ebtn is-icon' : 'sf-ebtn',
+    attrs: { 'data-sf-ed': ed, 'data-v': v },
+    disabled: !n.canPitch,
+    title,
+    ariaLabel: isIcon ? title : undefined,
+    html: lbl
+  }, esc)).join('');
+  groups.push(_sfTabGroup('Pitch', pitchSteps, esc));
+
   const insertTie =
     _sfTabBtn({ attrs: { 'data-sf-ed': 'ins-note' }, disabled: !n.canInsert, title: 'Insert a note after selection', html: '+ Note' }, esc) +
-    _sfTabBtn({ attrs: { 'data-sf-ed': 'ins-note-before' }, disabled: !n.canInsertBefore, title: 'Insert a note before selection', html: '+ Note before' }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-ed': 'ins-rest' }, disabled: !n.canInsert, title: 'Insert a rest after selection', html: '+ Rest' }, esc) +
-    _sfTabBtn({ attrs: { 'data-sf-ed': 'ins-rest-before' }, disabled: !n.canInsertBefore, title: 'Insert a rest before selection (Shift+R)', html: '+ Rest before' }, esc) +
     _sfTabBtn({
       cls: 'sf-ebtn is-icon',
       attrs: { 'data-sf-ed': 'toggle-rest' },
@@ -189,10 +212,7 @@ function _sfTabNotes(view, h) {
       title: n.tieTitle,
       ariaLabel: 'Toggle tie',
       html: h.icon('tie', '⌒')
-    }, esc);
-  groups.push(_sfTabGroup('Insert and tie', insertTie, esc));
-
-  const tuplets =
+    }, esc) +
     _sfTabBtn({
       cls: 'sf-ebtn is-icon',
       on: n.dupletOn,
@@ -211,36 +231,37 @@ function _sfTabNotes(view, h) {
       ariaLabel: 'Toggle triplet',
       html: h.glyph(0xe883)
     }, esc);
-  groups.push(_sfTabGroup('Tuplets', tuplets, esc));
-
-  const pitch = _sfTabSteps.map(([ed, v, lbl, title, isIcon]) => _sfTabBtn({
-    cls: isIcon ? 'sf-ebtn is-icon' : 'sf-ebtn',
-    attrs: { 'data-sf-ed': ed, 'data-v': v },
-    disabled: !n.canPitch,
-    title,
-    ariaLabel: isIcon ? title : undefined,
-    html: lbl
-  }, esc)).join('') +
-    _sfTabBtn({ attrs: { 'data-sf-ed': 'respell' }, disabled: !n.canPitch, title: 'Respell enharmonic (♯↔♭)', html: '♯↔♭' }, esc);
-  groups.push(_sfTabGroup('Pitch', pitch, esc));
+  groups.push(_sfTabGroup('Insert, tie, and tuplets', insertTie, esc, 'sf-notes-secondary'));
 
   const delTitle = n.remove.title.includes('(Delete / Backspace)')
     ? n.remove.title
     : `${n.remove.title} (Delete / Backspace)`;
+  const delLabel = n.remove.label || 'Delete';
+  const eraseTitle = view.editMode === 'entry'
+    ? 'Click-to-erase tool: click any item to remove it (notes become rests so beats stay occupied) (E)'
+    : 'Click-to-erase tool: click any item to remove it (notes leave an open beat gap) (E)';
   const delErase =
-    _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': n.remove.act }, disabled: !n.remove.enabled, title: delTitle, html: 'Delete' }, esc) +
+    _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': n.remove.act }, disabled: !n.remove.enabled, title: delTitle, html: esc(delLabel) }, esc) +
     (view.mode === 'erase' ? '' : _sfTabBtn({
+      cls: 'sf-ebtn sf-notes-secondary-btn',
       attrs: { 'data-sf-mode': 'erase' },
-      title: 'Toggle one-click erase (E)',
+      title: eraseTitle,
       ariaPressed: false,
-      html: 'Erase'
+      html: 'Erase tool'
     }, esc));
   groups.push(_sfTabGroup('Delete and erase', delErase, esc));
+
+  const more = _sfTabBtn({
+    attrs: { 'data-sf-pop': 'notes-more' },
+    title: 'Insert before, octave up/down, enharmonic respell, and more note actions',
+    html: 'More ▾'
+  }, esc);
+  groups.push(_sfTabGroup('More note options', more, esc));
 
   const nav =
     _sfTabBtn({ attrs: { 'data-sf-nav': '-1' }, title: 'Previous note or rest (←)', html: 'Previous' }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-nav': '1' }, title: 'Next note or rest (→)', html: 'Next' }, esc);
-  groups.push(_sfTabGroup('Navigation', nav, esc));
+  groups.push(_sfTabGroup('Navigation', nav, esc, 'sf-notes-secondary'));
 
   // Last, so Delete stays put for a second click after a delete leaves a gap.
   if (n.gap) {
@@ -257,16 +278,24 @@ function _sfTabBars(view, h) {
   const b = view.bars;
   const delLabel = b.deleteCount > 1 ? `Delete ${b.deleteCount} bars` : 'Delete bar';
 
-  const barActs =
+  const scope = b.scope
+    ? (b.scope.interactive === false
+      ? `<span class="sf-scope-pill is-static" title="${esc(b.scope.title)}">${esc(b.scope.label)}</span>`
+      : _sfTabBtn({
+          cls: b.scope.multi ? 'sf-scope-pill multi' : 'sf-scope-pill',
+          attrs: { 'data-sf-bar-act': 'scope' },
+          title: b.scope.title,
+          html: esc(b.scope.label)
+        }, esc))
+    : '';
+
+  const barEdit =
     _sfTabBtn({ attrs: { 'data-sf-bar-act': 'add-bar' }, title: 'Insert an empty bar after this measure', html: '+ Bar' }, esc) +
     _sfTabBtn({
-      cls: 'sf-ebtn danger',
-      attrs: { 'data-sf-bar-act': 'delete-bar' },
-      disabled: !b.canDelete,
-      title: 'Delete the selected measures from every staff. You can undo this.',
-      html: delLabel
-    }, esc) +
-    _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': 'clear-bar' }, title: b.clearTitle, html: 'Clear bar' }, esc);
+      attrs: { 'data-sf-ed': 'clear-bar' },
+      title: b.clearTitle,
+      html: 'Clear bar'
+    }, esc);
 
   const clip =
     _sfTabBtn({ attrs: { 'data-sf-ed': 'copy-all' }, title: 'Copy all notes, rhythm, lyrics, and markings from selected measure(s) (⌘C)', html: 'Copy' }, esc) +
@@ -281,14 +310,13 @@ function _sfTabBars(view, h) {
     html: 'Spoken'
   }, esc);
 
-  const scope = b.scope
-    ? _sfTabBtn({
-        cls: b.scope.multi ? 'sf-scope-pill multi' : 'sf-scope-pill',
-        attrs: { 'data-sf-bar-act': 'scope' },
-        title: b.scope.title,
-        html: esc(b.scope.label)
-      }, esc)
-    : '';
+  const removeBar = _sfTabBtn({
+    cls: 'sf-ebtn danger',
+    attrs: { 'data-sf-bar-act': 'delete-bar' },
+    disabled: !b.canDelete,
+    title: b.deleteTitle || 'Remove the selected bar from every staff (later bars shift left). You can undo this.',
+    html: delLabel
+  }, esc);
 
   const more = _sfTabBtn({
     attrs: { 'data-sf-pop': 'bar' },
@@ -296,10 +324,11 @@ function _sfTabBars(view, h) {
     html: 'More ▾'
   }, esc);
 
-  return _sfTabGroup('Bars', barActs, esc) +
+  return _sfTabGroup('Staff scope', scope, esc) +
+    _sfTabGroup('Bars', barEdit, esc) +
     _sfTabGroup('Clipboard', clip, esc) +
     _sfTabGroup('Spoken', spoken, esc) +
-    _sfTabGroup('Staff scope', scope, esc) +
+    _sfTabGroup('Remove bar', removeBar, esc, 'sf-tool-grp-danger') +
     _sfTabGroup('More bar options', more, esc);
 }
 
@@ -330,36 +359,42 @@ function _sfTabStaves(view, h) {
     _sfTabBtn({ attrs: { 'data-sf-staff-act': 'add-above' }, ariaLabel: `Add a staff above ${s.name}`, html: '+ Staff above' }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-staff-act': 'add-below' }, ariaLabel: `Add a staff below ${s.name}`, html: '+ Staff below' }, esc);
 
+  const firstOtherName = s.others.length ? s.others[0].name : '';
   const combine = s.others.length
     ? `<select data-sf-staff-into aria-label="Staff to combine ${safeName} with">` +
       s.others.map(o => `<option value="${esc(String(o.i))}">${esc(o.name)}</option>`).join('') +
       `</select>` +
-      _sfTabBtn({ attrs: { 'data-sf-staff-act': 'combine' }, ariaLabel: `Combine ${s.name} with chosen staff`, html: 'Combine' }, esc)
+      _sfTabBtn({
+        attrs: { 'data-sf-staff-act': 'combine' },
+        ariaLabel: `Combine ${s.name} with ${firstOtherName}`,
+        html: `Combine ${safeName} with ${esc(firstOtherName)}`
+      }, esc)
     : '';
+
+  const all = _sfTabBtn({ attrs: { 'data-sf-pop': 'staves' }, title: 'Manage all staves', html: 'All staves ▾' }, esc);
 
   const del = _sfTabBtn({
     cls: 'sf-ebtn danger',
     attrs: { 'data-sf-staff-act': 'delete', 'data-i': s.active },
     disabled: s.count <= 1,
     ariaLabel: `Delete ${s.name}`,
-    html: 'Delete staff'
+    html: `Delete ${safeName}`
   }, esc);
-
-  const all = _sfTabBtn({ attrs: { 'data-sf-pop': 'staves' }, title: 'Manage all staves', html: 'All staves ▾' }, esc);
 
   return _sfTabGroup('Staff name', nameInput, esc) +
     _sfTabGroup('Reorder staff', move, esc) +
     _sfTabGroup('Add staff', add, esc) +
     _sfTabGroup('Combine staves', combine, esc) +
-    _sfTabGroup('Delete staff', del, esc) +
-    _sfTabGroup('All staves', all, esc);
+    _sfTabGroup('All staves', all, esc) +
+    _sfTabGroup('Delete staff', del, esc, 'sf-tool-grp-danger');
 }
 
 function _sfTabTime(view, h) {
   const esc = h.esc;
   const t = view.time;
+  const clefLabel = t.clef ? `Clef ${t.clef}` : 'Clef';
   const main =
-    _sfTabBtn({ attrs: { 'data-sf-pop': 'clef' }, title: 'Change the clef from this bar, or from the selected note', html: 'Clef' }, esc) +
+    _sfTabBtn({ attrs: { 'data-sf-pop': 'clef' }, title: 'Change the clef from this bar, or from the selected note', html: esc(clefLabel) }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-pop': 'meter' }, title: 'Change time signature for this bar or from here on', html: `Time ${esc(t.time)}` }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-pop': 'key' }, title: 'Change key signature at this measure', html: `Key ${esc(t.key)}` }, esc) +
     _sfTabBtn({ attrs: { 'data-sf-pop': 'tempo' }, title: 'Set tempo marking (BPM) at this measure', html: `Tempo ${esc(t.tempo)}` }, esc);
@@ -371,13 +406,31 @@ function _sfTabTime(view, h) {
     html: 'Repeats ▾'
   }, esc);
 
+  const scopeNote = t.lastChange
+    ? `<span class="sf-tab-note sf-time-scope-note" role="status">${esc(t.lastChange)}</span>`
+    : '';
+
   return _sfTabGroup('Clef, time, key, and tempo', main, esc) +
-    _sfTabGroup('Repeats', repeat, esc);
+    _sfTabGroup('Repeats', repeat, esc) +
+    scopeNote;
 }
 
 function _sfTabWords(view, h) {
   const esc = h.esc;
   const w = view.words;
+
+  const scopeLabelHtml = w.scopeLabel
+    ? `<span class="sf-scope-pill is-static sf-words-scope">${esc(w.scopeLabel)}</span>`
+    : '';
+  const clearLyricsBtn = w.hasLyrics
+    ? _sfTabBtn({
+        cls: 'sf-ebtn danger',
+        attrs: { 'data-sf-pop': 'clear-lyrics' },
+        title: w.scopeLabel ? `Clear lyrics in ${w.scopeLabel} or the whole song` : 'Clear lyrics',
+        html: 'Clear lyrics'
+      }, esc)
+    : '';
+  const scopeGroup = scopeLabelHtml + clearLyricsBtn + (w.verseMoveButtonsHtml || w.verseMoveHtml || '');
 
   const basic =
     _sfTabBtn({
@@ -410,7 +463,7 @@ function _sfTabWords(view, h) {
     ? _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': 'del' }, title: 'Remove selected item (Delete / Backspace)', html: 'Delete' }, esc)
     : '';
 
-  const bulk =
+  const suggest =
     (w.showUseSuggestion ? _sfTabBtn({ attrs: { 'data-sf-ed': 'accept-lyric' }, disabled: !w.canUseSuggestion, html: 'Use suggested lyric' }, esc) : '') +
     _sfTabBtn({
       on: w.suggestOn,
@@ -422,24 +475,22 @@ function _sfTabWords(view, h) {
       attrs: { 'data-sf-ed': 'accept-lyric-bar' },
       title: 'Fill remaining empty syllables in this bar using scan/context suggestions',
       html: 'Fill bar'
-    }, esc) : '') +
-    (w.showFillSong ? _sfTabBtn({
-      attrs: { 'data-sf-pop': 'fill-song' },
-      disabled: !w.canFillSong,
-      title: 'Fill lyrics across the whole song (best for simple music; Tab autocomplete is more accurate)',
-      html: 'Fill whole song…'
-    }, esc) : '') +
-    (w.copyPartsLabel ? _sfTabBtn({ attrs: { 'data-sf-ed': 'copy-lyrics-parts' }, html: esc(w.copyPartsLabel) }, esc) : '');
+    }, esc) : '');
 
-  const clear =
-    (w.hasHeader ? _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': 'clear-header' }, html: 'Clear header' }, esc) : '') +
-    (w.hasLyrics ? _sfTabBtn({ cls: 'sf-ebtn danger', attrs: { 'data-sf-ed': 'clear-lyrics' }, html: 'Clear lyrics' }, esc) : '');
+  const hasSongMenu = !!(w.showFillSong || w.copyPartsLabel || w.hasHeader);
+  const songWide = hasSongMenu
+    ? _sfTabBtn({
+        attrs: { 'data-sf-pop': 'words-song' },
+        title: 'Fill whole song, copy lyrics to matching parts, and header tools',
+        html: 'Whole song ▾'
+      }, esc)
+    : '';
 
-  return _sfTabGroup('Lyrics and text', basic, esc) +
+  return _sfTabGroup('Scope and clear', scopeGroup, esc) +
+    _sfTabGroup('Lyrics and text', basic, esc) +
     _sfTabGroup('Remove selected', remove, esc) +
-    _sfTabGroup('Bulk lyric tools', bulk, esc) +
-    _sfTabGroup('Clear words', clear, esc) +
-    _sfTabGroup('Move verse', w.verseMoveHtml, esc);
+    _sfTabGroup('Suggestions', suggest, esc) +
+    _sfTabGroup('Whole-song tools', songWide, esc);
 }
 
 function _sfTabVoices(view, h) {
@@ -466,14 +517,14 @@ function _sfTabVoices(view, h) {
     move += _sfTabBtn({
       attrs: { 'data-voice-move': 'note', 'data-target-voice': vc.target },
       title: `Take only this note out of the chord, into Voice ${vc.target}. Then it can have its own length.`,
-      html: `Move note → V${safeTarget}`
+      html: `Move note to voice ${safeTarget}`
     }, esc);
   }
   if (vc.canMove) {
     move += _sfTabBtn({
       attrs: { 'data-voice-move': 'all', 'data-target-voice': vc.target },
       title: `Move ${vc.inChord ? 'the whole chord' : 'selected note'} and its lyric to Voice ${vc.target}`,
-      html: `Move ${vc.inChord ? 'chord ' : ''}→ V${safeTarget}`
+      html: vc.inChord ? `Move chord to voice ${safeTarget}` : `Move to voice ${safeTarget}`
     }, esc);
   }
   if (vc.list.length >= 2) {
@@ -482,15 +533,15 @@ function _sfTabVoices(view, h) {
     move += _sfTabBtn({
       id: 'sf-voice-swap-btn',
       title: `Swap Voice ${v0} and Voice ${v1} in this bar`,
-      html: `Swap V${esc(v0)}↔V${esc(v1)}`
+      html: `Swap voice ${esc(v0)} and ${esc(v1)}`
     }, esc);
   }
 
   const stack = _sfTabBtn({
-    attrs: { 'data-sf-ed': 'stack' },
+    attrs: { 'data-sf-pop': 'stack-preview' },
     disabled: !vc.canStack,
-    title: 'Stack chord note above selection (Shift+A..G)',
-    html: '+ Stack'
+    title: 'Preview and stack a chord note above the selected note (Shift+A..G)',
+    html: '+ Stack…'
   }, esc);
 
   const inner = _sfTabGroup('Voices', info, esc) +
@@ -512,6 +563,9 @@ const _sfTabRenderers = {
 function sfToolbarHtml(view, tab, h) {
   const activeTab = sfToolTab(tab);
   const tabRow = _sfTabRow(view, activeTab, h.esc);
+  if (view.collapsed) {
+    return `${tabRow}<div class="sf-tab-tools" id="sf-tab-tools" role="tabpanel" aria-labelledby="sf-tab-${activeTab}" hidden></div>`;
+  }
   const tools = _sfTabRenderers[activeTab](view, h);
   return `${tabRow}<div class="sf-tab-tools" id="sf-tab-tools" role="tabpanel" aria-labelledby="sf-tab-${activeTab}">${tools}</div>`;
 }

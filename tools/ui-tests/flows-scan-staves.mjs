@@ -59,11 +59,12 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   const notes = () => page.evaluate(() => document.querySelectorAll('#sf-osmd [data-sf-note]').length);
   const press = async key => { await page.keyboard.press(key); await page.waitForTimeout(700); };
   const before = await notes();
-  const spot = await page.evaluate(() => {
+  const spotOfNote = () => page.evaluate(() => {
     const el = document.querySelectorAll('#sf-osmd [data-sf-note]')[1];
     const r = (el.querySelector('.vf-notehead') || el).getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
+  const spot = await spotOfNote();
   await page.mouse.click(spot.x, spot.y);
   await page.waitForTimeout(300);
   await press('Backspace');
@@ -77,7 +78,8 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   assert.equal(await notes(), before, 'undo should bring the note back');
 
   // The same two deletes with the Delete button: it must not move away from the second click.
-  await page.mouse.click(spot.x, spot.y);
+  const spot2 = await spotOfNote();
+  await page.mouse.click(spot2.x, spot2.y);
   await page.waitForTimeout(300);
   const del = await page.locator('[data-sf-ed="del"]').boundingBox();
   for (let i = 0; i < 2; i++) { await page.mouse.click(del.x + del.width / 2, del.y + del.height / 2); await page.waitForTimeout(700); }
@@ -128,6 +130,9 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   assert.equal(await tools.locator('[data-sf-staff-name="1"]').inputValue(), 'Tenor <1>', 'the new name should stick');
   assert.equal((await openStaves())[1], 'Tenor <1>');
   await panel.locator('[data-sf-staff-act="delete"][data-i="1"]').click();
+  await page.locator('.sf-del-staff-pop').waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await page.locator('.sf-del-staff-pop').innerText(), /Tenor <1>/, 'delete confirmation names the staff');
+  await page.locator('[data-sf-confirm-del-staff="1"]').click();
   await page.waitForTimeout(700);
   assert.equal((await openStaves()).length, 2, 'the staff should be gone');
   assert.equal(await notes(), before, 'the other staves keep their notes');
@@ -162,9 +167,35 @@ export async function runFlow20ScanStaves(browser, baseUrl) {
   await box.click();
   await box.fill('Gone');
   await mouse('[data-sf-staff-act="delete"]');
+  await page.locator('.sf-del-staff-pop').waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await page.locator('.sf-del-staff-pop').innerText(), /Gone/, 'delete confirmation names the renamed staff');
+  await page.locator('[data-sf-confirm-del-staff]').click();
+  await page.waitForTimeout(700);
   const left = await openStaves();
   assert.equal(left.length, 2);
   assert.ok(!left.includes('Gone'), `no other staff should take the name: ${left}`);
+
+  // Narrow window (820 px): Notes row stays on one row, and one-pane Original / Digital switch retains bar and zoom.
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 820, height: 860 });
+  await page.locator('#sf-tab-notes').click();
+  await page.waitForTimeout(400);
+  const notesRows = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('#sf-tab-tools button')].filter(b => b.offsetParent !== null);
+    return new Set(btns.map(b => Math.round(b.getBoundingClientRect().top / 10))).size;
+  });
+  assert.equal(notesRows, 1, 'Notes controls stay on one row at 820px');
+  await page.locator('#sf-page-zin').click();
+  await page.waitForTimeout(300);
+  const zoomBefore = await page.locator('#sf-page-zoom').innerText();
+  await page.locator('[data-sf-pane="score"]').click();
+  await page.waitForTimeout(250);
+  await page.locator('[data-sf-pane="orig"]').click();
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('#sf-page-zoom').innerText(), zoomBefore, 'one-pane switch retains zoom');
+  await page.locator('[data-sf-pane="split"]').click();
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.locator('#sf-tab-staves').click();
   await page.keyboard.press('Escape');
   await box.click();
   await box.fill('Lead');
