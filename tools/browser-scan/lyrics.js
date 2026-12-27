@@ -589,7 +589,7 @@ export async function readPageLyrics(xml, { layout, image, width, height, pdfWor
     let added = isGarbled ? 0 : usePdfWords();
     let incomplete = false, printed = [], usedOcr = false;
     // Where none of the PDF's words fit the notes, its text may be single letters, and a lone p or f means nothing.
-    const read = isGarbled ? [] : pdfText(pdfWords).words.filter(word => added || word.text.length > 1);
+    const read = isGarbled ? [] : pdfText(pdfWords).words.filter(word => added || !/^[pf]$/i.test(word.text));
     // A PDF may have selectable headings but rasterized music and lyrics.
     if (!added && (staffs.length || layout.staffBoxes.length)) {
       try {

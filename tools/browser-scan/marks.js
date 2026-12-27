@@ -117,8 +117,14 @@ export function markWords(words, staffHeight) {
   const beside = word => words.filter(other => other !== word && Math.abs(other.y - word.y) < 0.6 * word.height);
   const gapTo = (word, other) => Math.abs(word.x - other.x) - (word.width + other.width) / 2;
   // Part of a longer word, a page number ("p. 2") or somebody's initial ("Philip P. Bliss").
-  const isLetter = word => word.hyphen || /[.]$/.test(word.raw ?? word.text) || beside(word).some(other =>
-    (Math.abs(gapTo(word, other)) < 0.12 * word.height && other.text !== word.text) || (/^P/.test(word.text) && other.x < word.x && gapTo(word, other) < word.height && /^\p{Lu}/u.test(other.text)));
+  const isMark = word => DYNAMIC.test(plain(word)) || SAYS.test(plain(word).toLowerCase());
+  const ended = word => /[.]$/.test(word.raw ?? word.text);
+  const isLetter = word => word.hyphen || (ended(word) && /^(?:p+|f)$/i.test(plain(word))) || beside(word).some(other => {
+    const gap = gapTo(word, other);
+    if (Math.abs(gap) < 0.12 * word.height && other.text !== word.text && !isMark(other)) return true;
+    if (gap > word.height || !/^P+$/i.test(plain(word))) return false;
+    return other.x > word.x ? /^\d/.test(other.text) : plain(word) === 'P' && /^(?:\p{Lu}|arr)/u.test(other.text);
+  });
   for (const word of words) {
     // A bold slanted p is often read as a capital.
     const text = /^P+$/.test(plain(word)) ? plain(word).toLowerCase() : plain(word), left = word.x - word.width / 2;
@@ -128,7 +134,8 @@ export function markWords(words, staffHeight) {
       if (!isLetter(word) && word.confidence >= (text.length > 1 ? 70 : 85)) found.push({ type: 'dynamics', text, x: word.x, left, y: word.y });
       continue;
     }
-    if (used.has(word) || word.hyphen || !SAYS.test(text.toLowerCase()) || word.confidence < 70) continue;
+    // "cresc. - - -" has a dash after it too.
+    if (used.has(word) || (word.hyphen && !ended(word)) || !SAYS.test(text.toLowerCase()) || word.confidence < 70) continue;
     const phrase = [word];
     for (let grew = true; grew;) {
       grew = false;
@@ -141,10 +148,10 @@ export function markWords(words, staffHeight) {
     }
     phrase.sort((a, b) => a.x - b.x);
     const said = phrase.map(part => (part.raw ?? part.text).replace(/[,:;]+$/, '')).join(' ');
-    // In a line of sung words it may be one of them.
+    // In a line of sung words it may be one of them; with its full stop, only close beside them.
     if (ALSO_SUNG.test(text.toLowerCase()) && !/^a tempo$/i.test(said) &&
       beside(word).some(other => !phrase.includes(other) && !DYNAMIC.test(plain(other)) &&
-        Math.abs(other.x - word.x) < 6 * staffHeight)) continue;
+        Math.abs(other.x - word.x) < (ended(word) ? 1.5 : 6) * staffHeight)) continue;
     phrase.forEach(part => used.add(part));
     found.push({ type: 'words', text: said, x: word.x, left: phrase[0].x - phrase[0].width / 2, y: word.y });
   }
@@ -188,7 +195,8 @@ export function placeMarks(hairpins, texts, staffs) {
         if (!after || after.x < at.x || Math.abs(at.x - mark.x0) > 2 * staff.height) return [];
         return [{ at, after, off: Math.abs(at.x - mark.x0) + Math.max(0, mark.x1 - after.x) }];
       }).sort((a, b) => a.off - b.off);
-      if (spans.length) placed.push({ ...common, key: staff.key, at: spans[0].at.note, after: spans[0].after.note, atX: spans[0].at.x, endX: spans[0].after.x });
+      const first = notes.map(note => note.voice).sort()[0];
+      if (spans.length) placed.push({ ...common, line: staff, second: spans[0].at.voice !== first, at: spans[0].at.note, after: spans[0].after.note, atX: spans[0].at.x, endX: spans[0].after.x });
       continue;
     }
     const from = mark.type === 'dynamics' ? mark.x : mark.left;
@@ -199,20 +207,20 @@ export function placeMarks(hairpins, texts, staffs) {
 }
 
 // Hairpins on one staff: one that ends on the note where the next begins stops before that note, and those that
-// sound together get numbers of their own. Two on one long note can't be written apart, so they are left out.
+// sound together get numbers of their own, as do a staff's two voices, which are written one after the other. Two on one long note can't be written apart, so they are left out.
 function pairHairpins(marks) {
   const pins = marks.filter(mark => mark.after).sort((a, b) => a.atX - b.atX || a.endX - b.endX);
   const dropped = new Set();
   pins.forEach((pin, i) => {
-    const earlier = pins.slice(0, i).filter(old => old.key === pin.key && !dropped.has(old));
+    const earlier = pins.slice(0, i).filter(old => old.line === pin.line && !dropped.has(old));
     for (const old of earlier) {
       if (old.below !== pin.below) continue;
       if (old.at === pin.at) dropped.add(old).add(pin);
       else if (old.after === pin.at) Object.assign(old, { before: pin.at, endX: pin.atX - 1 });
     }
     const busy = new Set(earlier.filter(old => old.endX >= pin.atX).map(old => old.number));
-    pin.number = pin.staff === '2' ? 2 : 1;
-    while (busy.has(pin.number)) pin.number += 2;
+    pin.number = (pin.staff === '2' ? 3 : 1) + (pin.second ? 1 : 0);
+    if (busy.has(pin.number)) pin.number = pin.staff === '2' ? 6 : 5;
   });
   return marks.filter(mark => !dropped.has(mark));
 }

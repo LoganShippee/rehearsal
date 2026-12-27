@@ -52,6 +52,11 @@ check('a page number', read([word('see', 100), word('p', 150, { raw: 'p.' }), wo
 check('letters of a longer word', read([word('f', 100, { hyphen: true }), word('p', 300), word('r', 316), word('a', 332)]), []);
 check('"Spi-rit" is sung', read([word('Ho', 100, { hyphen: true }), word('ly', 180), word('Spi', 260, { hyphen: true }), word('rit', 350)]), []);
 check('"rit." on its own is a marking', read([word('rit.', 350)]), ['words:rit.']);
+check('a page number without its full stop', read([word('see', 100), word('p', 150), word('2', 180)]), []);
+check('"cresc." with dashes after it', read([word('cresc.', 100, { hyphen: true })]), ['words:cresc.']);
+check('"rit." with other words far along the line', read([word('rit.', 100), word('Slowly', 500)]), ['words:rit.']);
+check('"mf." and "p cresc."', read([word('mf', 100, { raw: 'mf.' }), word('p', 300), word('cresc.', 358)]), ['dynamics:mf', 'dynamics:p', 'words:cresc.']);
+check('"Andante PP"', read([word('Andante', 100), word('PP', 180)]), ['dynamics:pp']);
 check('"Rit-ter" is sung', read([word('Rit', 350, { hyphen: true })]), []);
 
 const at = (marks, staffs) => placeMarks(marks.filter(m => m.x1), marks.filter(m => !m.x1), staffs)
@@ -69,11 +74,11 @@ const pin = (type, x0, x1, y = 290) => ({ type, x0, x1, y });
 const spans = pins => placeMarks(pins, [], [staff(200)]).map(m => `${m.type} ${m.at.slice(5)}-${m.before ? 'before ' + m.before.slice(5) : m.after.slice(5)} #${m.number}`);
 check('one after the other share a number', spans([pin('crescendo', 200, 400), pin('diminuendo', 600, 800)]), ['crescendo 200-400 #1', 'diminuendo 600-800 #1']);
 check('two that meet on a note', spans([pin('crescendo', 200, 595), pin('diminuendo', 605, 800)]), ['crescendo 200-before 600 #1', 'diminuendo 600-800 #1']);
-check('two that sound together', spans([pin('crescendo', 200, 600, 110), pin('diminuendo', 400, 800)]), ['crescendo 200-600 #1', 'diminuendo 400-800 #3']);
+check('two that sound together', spans([pin('crescendo', 200, 600, 110), pin('diminuendo', 400, 800)]), ['crescendo 200-600 #1', 'diminuendo 400-800 #5']);
 check('two on one long note are left out', spans([pin('crescendo', 200, 280), pin('diminuendo', 290, 340)]), []);
 const twoVoices = staff(200);
 twoVoices.all = [...[200, 400, 600].map(x => ({ x, voice: '1', note: `v1@${x}` })), ...[300, 500].map(x => ({ x, voice: '2', note: `v2@${x}` }))].sort((a, b) => a.x - b.x);
-check('both ends in one voice', placeMarks([pin('crescendo', 300, 590)], [], [twoVoices]).map(m => [m.at, m.after].join(' ')), ['v2@300 v2@500']);
+check('both ends in one voice', placeMarks([pin('crescendo', 300, 590)], [], [twoVoices]).map(m => [m.at, m.after, m.number].join(' ')), ['v2@300 v2@500 2']);
 
 print(`scan-marks-test: ${passed} passed, ${failed} failed`);
 if (failed) quit(1);
