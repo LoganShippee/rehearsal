@@ -1,6 +1,5 @@
 /* The homepage only (index.html). Loads after styles.css. */
 
-.wrap, .nav-bar { max-width: 1180px; padding-inline: clamp(18px, 4vw, 48px); }
 .section { padding: clamp(40px, 6vw, 80px) 0; }
 .section h2, .hero h1 {
   font-family: Georgia, "Times New Roman", serif;
@@ -13,17 +12,6 @@
 .hero { background: #fcfbf9; padding: clamp(28px, 3vw, 48px) 0 28px; }
 .hero h1 { max-width: 100%; font-size: clamp(38px, 5vw, 68px); margin-bottom: 18px; }
 ::selection { background: #cfe4ff; color: var(--ink); }
-/* Keep the skip links in the tab order, including before embedded tools. */
-.skip-link {
-  position: fixed;
-  top: 8px;
-  left: 12px;
-  z-index: 101;
-  padding: 10px 16px;
-  background: var(--bg-surface);
-  border-radius: var(--radius-sm);
-}
-.skip-link:not(:focus) { clip-path: inset(50%); pointer-events: none; }
 .hero-sub { max-width: 650px; font-size: clamp(17px, 1.6vw, 20px); text-wrap: balance; }
 #try { padding-top: 26px; border-top: 0; }
 #try .seg-tabs { display: flex; justify-content: center; }
@@ -81,10 +69,6 @@ main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 1p
 .plan p { font-size: 16.5px; }
 .plan .hero-actions { margin: 0; }
 
-.foot { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 24px; font-size: 15px; }
-.foot b { display: block; color: var(--ink); margin-bottom: 8px; }
-.foot a { display: block; padding: 4px 0; color: var(--ink-muted); }
-
 /* Phones get a picture and a full-screen link in place of each demo. */
 .phone-shot { display: none; }
 @media (max-width: 700px) {
@@ -101,12 +85,10 @@ main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 1p
   .handouts { grid-template-columns: 1fr; gap: 20px; }
   #try .seg-tabs { display: grid; }
   .more-links { gap: 0 18px; }
-  .nav-bar { gap: 8px; padding-inline: 12px; }
   .tab-copy { gap: 10px 24px; }
   .tab-copy h3 { font-size: 21px; }
   /* Tool choices wrap in a tidy grid so all six show without sideways scrolling */
   .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .seg-tab { min-height: 44px; padding: 7px 8px; font-size: 16px; white-space: normal; }
   .scan-pair { grid-template-columns: 1fr; gap: 18px; }
-  .foot { grid-template-columns: 1fr 1fr; }
 }
