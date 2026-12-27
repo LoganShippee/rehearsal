@@ -1,7 +1,7 @@
-// Non-lyric label filtering, collectRows single-word survival, and intra-song repeated-phrase lyric consensus
-// (tools/browser-scan/lyric-place.js).
+// Non-lyric label filtering, collectRows single-word survival, and intra-song repeated-phrase lyric consensus,
+// and syllables held over several notes (tools/browser-scan/lyric-place.js).
 //   jsc -m tests/lyric-improve-test.mjs
-import { collectRows, findStaffs, groupRows, harmonizeRepeatedLyrics, headsAt, matchRow, snapToHeads, staffY, withoutChords } from '../tools/browser-scan/lyric-place.js';
+import { attachLyrics, collectRows, extenderEnd, findStaffs, groupRows, harmonizeRepeatedLyrics, headsAt, leadingNotes, matchRow, pageStaffs, snapToHeads, staffY, VerseNumbers, withoutChords } from '../tools/browser-scan/lyric-place.js';
 
 let passed = 0, failed = 0;
 function check(label, cond, detail) {
@@ -318,6 +318,147 @@ function makePhraseMeasure(items, opts = {}) {
   check('words match true notes after snapToHeads without +1 rightward shift',
     matched.length === 3 && matched[0].note === n0 && matched[1].note === n1 && matched[2].note === n2Hollow,
     `matched=${matched.map(m => `${m.text}->${m.note.id}`).join(',')}`);
+}
+
+// 7. A syllable held over several notes. Positions are those of real printed hymns (Amazing Grace, A Mighty Fortress).
+{
+  const pitched = (step, marks = [], { voice = '1', staff = '1', chord = false } = {}) => {
+    const note = makeEl('note'), pitch = makeEl('pitch');
+    if (chord) note.append(makeEl('chord'));
+    pitch.append(makeEl('step', {}, step), makeEl('octave', {}, '4'));
+    note.append(pitch, makeEl('voice', {}, voice), makeEl('staff', {}, staff));
+    note.querySelectorAll = sel => marks.filter(mark => sel.includes(mark.name))
+      .map(({ type }) => makeEl('mark', { type }));
+    return note;
+  };
+  const slur = type => ({ name: 'slur', type }), tie = type => ({ name: 'tie', type });
+  const docOf = (...measures) => {
+    const doc = { createElement: tag => makeEl(tag), documentElement: makeEl('score-partwise') };
+    const part = makeEl('part', { id: 'P1' });
+    part.append(...measures.map(notes => { const m = makeEl('measure'); m.append(...notes); return m; }));
+    doc.documentElement.append(part);
+    return doc;
+  };
+  const line = (xs, marks) => {
+    const notes = xs.map((x, i) => ({ note: pitched('C', marks[i]), x, voice: '1' }));
+    return { notes, leads: leadingNotes(docOf(notes.map(n => n.note))) };
+  };
+  const word = (text, left, right, more = {}) => ({
+    text, x: (left + right) / 2, width: right - left, height: 40, tolerance: Math.min(82, (right - left) * 0.32 + 38),
+    hyphen: false, uncertain: false, ...more
+  });
+  const placed = (row, { notes, leads }) => matchRow(row, notes, null, leads).map(m => `${m.text}@${m.x}`).join(' ');
+
+  // "sing God's praise": the word starts under the first slurred note, with its middle nearer the second.
+  const gods = [word('sing', 1011, 1083), word('God’s', 1201, 1298), word('praise', 1337, 1446)];
+  const slurred = line([1022, 1212, 1279, 1365], [[], [slur('start')], [slur('stop')], []]);
+  check('slurred syllable starts on the first note', placed(gods, slurred) === 'sing@1022 God’s@1212 praise@1365', placed(gods, slurred));
+  const plain = line([1022, 1212, 1279, 1365], [[], [], [], []]);
+  check('without a slur the nearest note still wins', placed(gods, plain) === 'sing@1022 God’s@1279 praise@1365', placed(gods, plain));
+
+  // The same two slurred notes with a syllable each, as in another verse: both keep their note.
+  const both = [word('sing', 1011, 1083), word('of', 1196, 1230), word('his', 1258, 1302), word('praise', 1337, 1446)];
+  check('slur over two syllables keeps both', placed(both, slurred) === 'sing@1022 of@1212 his@1279 praise@1365', placed(both, slurred));
+  // Only the second syllable was read: it must not slide back onto the first note.
+  const missed = [word('sing', 1011, 1083), word('his', 1258, 1302), word('praise', 1337, 1446)];
+  check('unread first syllable leaves the second in place', placed(missed, slurred) === 'sing@1022 his@1279 praise@1365', placed(missed, slurred));
+  // Each slurred note has its own syllable, and the second one is printed a little late (a choir study): it must not
+  // be pushed past the slur onto the next note.
+  const pushed = line([1735, 1831, 1976, 2121, 2182], [[slur('start')], [], [], [slur('stop')], []]);
+  const late = [word('let', 1710, 1760), word('the', 1946, 2008), word('win', 2108, 2180)];
+  check('slurred syllable is not pushed past the slur', placed(late, pushed) === 'let@1735 the@1976 win@2121', placed(late, pushed));
+  // A phrase mark over a whole syllabic line changes nothing.
+  const phrase = line([300, 400, 500, 600], [[slur('start')], [], [], [slur('stop')]]);
+  const four = [word('now', 270, 330), word('thank', 355, 445), word('we', 480, 522), word('all', 578, 624)];
+  check('phrase mark over a syllabic line suppresses nothing', placed(four, phrase) === 'now@300 thank@400 we@500 all@600', placed(four, phrase));
+
+  // What a slur says, and when it says nothing.
+  const leadsOf = (doc, ...notes) => { const leads = leadingNotes(doc); return notes.map(note => leads.has(note) ? 'lead' : '-').join(' '); };
+  const a = pitched('C', [slur('start')]), b = pitched('D'), c = pitched('E', [slur('stop')]);
+  const across = docOf([a, b], [c]);
+  check('slur across a barline', leadsOf(across, a, b, c) === 'lead - -', leadsOf(across, a, b, c));
+  const d = pitched('C', [slur('start')]), e = pitched('E', [slur('stop')]);
+  check('slur over a rest is ignored', leadsOf(docOf([d, makeRest(), e]), d, e) === '- -', 'got a lead');
+  const f = pitched('C', [slur('start')]), g = pitched('D');
+  check('slur that never ends is ignored', leadsOf(docOf([f, g]), f, g) === '- -', 'got a lead');
+  const h = pitched('C', [slur('start')]), low = pitched('A', [slur('stop')], { voice: '2' });
+  check('the other voice cannot end the slur', leadsOf(docOf([h, low]), h, low) === '- -', 'wrong voice');
+  const j = pitched('C'), top = pitched('E', [slur('start')], { chord: true }), k = pitched('D', [slur('stop')]);
+  check('slur on a chord’s upper note counts for the chord', leadsOf(docOf([j, top, k]), j, top, k) === 'lead - -', leadsOf(docOf([j, top, k]), j, top, k));
+  const l = pitched('C', [slur('start')]), m = pitched('D', [slur('stop'), slur('start')]), n = pitched('E', [slur('stop')]);
+  check('one slur ends where the next starts', leadsOf(docOf([l, m, n]), l, m, n) === 'lead lead -', leadsOf(docOf([l, m, n]), l, m, n));
+  const held = pitched('C', [tie('start')]);
+  check('tie start leads', leadsOf(docOf([held, pitched('C', [tie('stop')])]), held) === 'lead', 'missed');
+
+  // The printed line after a held word, on a slightly tilted scan, and things that only look like one.
+  const W = 900, H = 200;
+  const page = draw => {
+    const data = new Uint8ClampedArray(W * H * 4).fill(255);
+    draw((x0, x1, y0, y1 = y0, tilt = 0) => {
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const at = ((y + Math.round((x - x0) * tilt)) * W + x) * 4;
+        data[at] = data[at + 1] = data[at + 2] = 60;
+      }
+    });
+    return { data, width: W, height: H };
+  };
+  const earth = { ...word('earth', 100, 200), y: 100 };
+  const near = (got, want) => got !== null && Math.abs(got - want) <= 2;
+  check('extender found', near(extenderEnd(page(ink => ink(204, 520, 114, 115)), earth), 520), 'missed');
+  check('tilted extender found', near(extenderEnd(page(ink => ink(204, 520, 112, 113, 0.02)), earth), 520), 'missed');
+  check('staff line under the word is no extender', extenderEnd(page(ink => ink(20, 880, 118, 119)), earth) === null, 'false line');
+  check('hyphen is no extender', extenderEnd(page(ink => ink(215, 232, 102, 104)), earth) === null, 'false line');
+  const arc = page(ink => { for (let x = 204; x <= 420; x++) { const y = Math.round(110 + 22 * Math.sin((x - 204) / 216 * Math.PI)); ink(x, x, y, y + 1); } });
+  check('slur beside the word is no extender', extenderEnd(arc, earth) === null, `got ${extenderEnd(arc, earth)}`);
+  check('thick beam is no extender', extenderEnd(page(ink => ink(204, 520, 104, 122)), earth) === null, 'false line');
+
+  const page2 = page(ink => ink(204, 520, 114, 115));
+  const sang = { y: 20, x: 450, height: 40, slope: 0, notes: [{ x: 110 }], lower: [], hits: [], aboveHits: [], marks: [], pixels: page2 };
+  collectRows([{ ...earth, y: 100, height: 20, hyphen: false, confidence: 95 }], [], [sang], W, 1200);
+  check('collectRows notes where the line ends', near(sang.hits[0]?.extendTo ?? null, 520), `got ${sang.hits[0]?.extendTo}`);
+
+  // A line after "can" holds it over the moving notes, for its own verse only.
+  const moving = line([300, 360, 420, 480], [[], [], [], []]);
+  const can = more => [word('I', 200, 212), word('can', 296, 364, more), word('go', 462, 500)];
+  check('extender holds the word on its first note', placed(can({ extendTo: 430 }), moving) === 'can@300 go@480', placed(can({ extendTo: 430 }), moving));
+  check('a verse without the line is unaffected', placed(can(), moving) === placed(can({ extendTo: null }), moving) &&
+    placed([word('can', 278, 322), word('you', 338, 382), word('all', 398, 442), word('go', 462, 500)], moving) === 'can@300 you@360 all@420 go@480', placed(can(), moving));
+
+  // Through attachLyrics: verse 1 holds one syllable while verse 2 sings two.
+  const notes = [pitched('C', [slur('start')]), pitched('D', [slur('stop')]), pitched('E', [tie('start')]), pitched('F')];
+  const doc = docOf(notes);
+  const row = (at, ...words) => words.map(w => ({ ...w, at }));
+  const staff = {
+    y: 100, x: 500, height: 80, slope: 0, textHeight: 40, sung: true, lower: [], aboveHits: [], marks: [],
+    notes: [212, 279, 400, 600].map((x, i) => ({ note: notes[i], x, voice: '1' })),
+    hits: [...row(80, word('God’s', 201, 298), word('own', 370, 430), word('love', 570, 640)),
+      ...row(130, word('of', 196, 230), word('his', 258, 302), word('good', 365, 440), word('name', 565, 645))]
+  };
+  attachLyrics(doc, [staff], 2500, new VerseNumbers());
+  const sung = verse => notes.map(note => note.children.find(c => c.localName === 'lyric' && c.getAttribute('number') === verse)
+    ?.children.find(c => c.localName === 'text').textContent || '-').join(' ');
+  check('verse 1 holds the slur', sung('1') === 'God’s - own love', sung('1'));
+  check('verse 2 sings both slurred notes', sung('2') === 'of his good name', sung('2'));
+
+  // An unslurred run after "Glo-": only the wide gap before the next syllable shows that it is held.
+  const run = line([300, 350, 400, 700], [[], [], [], []]);
+  const glory = [word('Glo-', 290, 372, { hyphen: true }), word('ri', 685, 715)];
+  check('wide hyphen gap holds the syllable', placed(glory, run) === 'Glo-@300 ri@700', placed(glory, run));
+
+  // A tied-over note never takes a word, however close the word is; the slurred note beside it still can.
+  const printed = (step, x, marks) => {
+    const note = pitched(step, marks);
+    note.childNodes = [{ nodeType: 8, data: `imgpos: ${x},100` }];
+    return note;
+  };
+  const tied = [printed('C', 300, [tie('start')]), printed('C', 400, [tie('stop'), slur('start')]), printed('D', 500, [slur('stop')])];
+  const tiedDoc = docOf(tied);
+  const bar = tiedDoc.documentElement.children[0].children[0];
+  bar.querySelectorAll = () => tied;
+  const [tiedStaff] = pageStaffs(tiedDoc, [{ measure: 0, top: 0.4, bottom: 0.6 }], [], 1000, 400);
+  check('tied-over note is not offered to words', tiedStaff.notes.map(n => n.x).join() === '300,500', tiedStaff.notes.map(n => n.x).join());
+  const stays = matchRow([word('can', 278, 322), word('you', 380, 420), word('go', 480, 520)], tiedStaff.notes, null, leadingNotes(tiedDoc));
+  check('no word lands on the tied-over note', stays.every(m => m.note !== tied[1]), stays.map(m => m.x).join());
 }
 
 print(`lyric-improve-test: ${passed} passed, ${failed} failed`);
