@@ -90,6 +90,8 @@ const jsFiles = [
   'web/hw-teacher-review.js',
   'web/hw-teacher.js',
   'web/hw-student-home.js',
+  'web/hw-student-audio.js',
+  'web/hw-student-runners.js',
   'web/hw-student.js',
   'web/hw-api.js',
   'web/hw-teacher-api.js',
@@ -244,7 +246,7 @@ check('Narrow window: side panel stacks above the stage',
 // 6c. Homework piano guide: never plays unless the student ticks "headphones", and a teacher's own
 // practice setting must not leak into published assignments.
 {
-  const sp = read('web/score.js') || '', stu = read('web/hw-student.js') || '', drw = read('web/hw-teacher-drawer.js') || '';
+  const sp = read('web/score.js') || '', stu = (read('web/hw-student.js') || '') + '\n' + (read('web/hw-student-runners.js') || ''), drw = read('web/hw-teacher-drawer.js') || '';
   check('Piano guide: score.js grading guide uses piano on its own gain into GR.out, only when not tapping',
     /if \(st\.gradeGuide && !tap\) \{[\s\S]{0,400}guideG\.connect\(GR\.out\)[\s\S]{0,900}spPianoNote\(guideG/.test(sp));
   check('Piano guide: student spState forces gradeGuide:false until the headphones tick',
