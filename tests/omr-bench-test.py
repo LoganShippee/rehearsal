@@ -8,12 +8,16 @@ Usage: /usr/bin/python3 tests/omr-bench-test.py
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -430,6 +434,193 @@ class OMRBenchTestSuite(unittest.TestCase):
         self.assertEqual(res["counts"]["missing_notes"], 1)
         self.assertEqual(res["counts"]["rhythm_errors"], 1)
         self.assertEqual(res["counts"]["lyric_syllable_errors"], 2)
+
+
+class LyricPlacementTestSuite(unittest.TestCase):
+    """Is each syllable on the right beat? A separate score from "lyric" and "verse"."""
+
+    CHOIR = os.path.join(omr_bench.DEFAULT_BENCH_DIR, "choir")
+
+    @staticmethod
+    def _n(length, *words, pitch="C4", voice="1", tags=""):
+        """length in divisions; pitch None for a rest; words are text or (verse, text)."""
+        what = f"<pitch><step>{pitch[0]}</step><octave>{pitch[1]}</octave></pitch>" if pitch else "<rest/>"
+        lyrics = "".join(
+            f'<lyric number="{v}"><text>{t}</text></lyric>'
+            for v, t in (w if isinstance(w, tuple) else ("1", w) for w in words))
+        duration = "" if "grace" in tags else f"<duration>{length}</duration>"
+        return f"<note>{tags}{what}{duration}<voice>{voice}</voice>{lyrics}</note>"
+
+    @staticmethod
+    def _score(*bars, divisions=1, parts=1):
+        body = "".join(
+            f'<measure number="{i}">{f"<attributes><divisions>{divisions}</divisions></attributes>" if i == 1 else ""}{bar}</measure>'
+            for i, bar in enumerate(bars, 1))
+        ids = [f"P{i}" for i in range(1, parts + 1)]
+        return ('<score-partwise version="3.1"><part-list>'
+                + "".join(f'<score-part id="{i}"><part-name>{i}</part-name></score-part>' for i in ids) + "</part-list>"
+                + "".join(f'<part id="{i}">{body}</part>' for i in ids) + "</score-partwise>")
+
+    def _place(self, cand, gold):
+        return omr_bench.grade_score(cand, gold)["lyricPlacement"]
+
+    def _assert_all_right(self, cand, gold, words):
+        got = self._place(cand, gold)
+        self.assertEqual((got["score"], got["onBeat"], got["right"]), (100.0, 100.0, words), got)
+        self.assertEqual((got["shifted"], got["missing"], got["extra"]), (0, 0, 0), got)
+
+    def test_01_shifted_words_lose_placement_points_only(self) -> None:
+        n = self._n
+        gold = self._score(n(1, "sing") + n(1, "now") + n(1) + n(1))
+        late = self._score(n(1) + n(1, "sing") + n(1, "now") + n(1))
+        res = omr_bench.grade_score(late, gold)
+        # The older scores can't see this, and must stay as they were.
+        self.assertEqual(res["overall"], 100.0)
+        self.assertEqual((res["dimensions"]["lyric"], res["dimensions"]["verse"]), (100.0, 100.0))
+        self.assertEqual(res["issues"], [])
+        place = res["lyricPlacement"]
+        self.assertEqual((place["score"], place["onBeat"]), (0.0, 0.0))
+        self.assertEqual((place["shifted"], place["shiftedSameRhythm"], place["missing"], place["extra"]), (2, 2, 0, 0))
+        moved = {e["syllable"]: (e["expectedQuarter"], e["actualQuarter"]) for e in place["examples"]}
+        self.assertEqual(moved, {"sing": (0.0, 1.0), "now": (1.0, 2.0)})
+        self._assert_all_right(gold, gold, 2)
+
+    def test_02_one_shifted_word_of_two_scores_half(self) -> None:
+        n = self._n
+        got = self._place(self._score(n(1, "sing") + n(1) + n(1, "now")), self._score(n(1, "sing") + n(1, "now") + n(1)))
+        self.assertEqual((got["score"], got["right"], got["shifted"]), (50.0, 1, 1))
+
+    def test_03_same_moment_stored_differently_is_right(self) -> None:
+        n, back = self._n, "<backup><duration>{}</duration></backup>".format
+        chord = "<chord/>"
+        plain = self._score(n(1, "sing") + n(1, "now") + n(2))
+        third = lambda d: self._score(n(d, "tri") + n(d, "p") + n(d, "let") + n(3 * d, "end"), divisions=3 * d)
+        cases = {
+            "other divisions": (self._score(n(480, "sing") + n(480, "now") + n(960), divisions=480), plain, 2),
+            "divisions change inside the bar": (
+                self._score(n(1, "sing") + "<attributes><divisions>8</divisions></attributes>" + n(8, "now") + n(16)), plain, 2),
+            "triplets": (third(160), third(1), 4),
+            "triplets rounded to whole divisions": (
+                self._score(n(85, "tri") + n(85, "p") + n(86, "let") + n(256, "end"), divisions=256), third(1), 4),
+            "split rest": (self._score(n(1, pitch=None) * 2 + n(1, "now")), self._score(n(2, pitch=None) + n(1, "now")), 1),
+            "gap instead of a rest": (
+                self._score("<forward><duration>2</duration></forward>" + n(1, "now")), self._score(n(2, pitch=None) + n(1, "now")), 1),
+            "word on another chord note": (
+                self._score(n(1) + n(1, "sing", pitch="E4", tags=chord) + n(1, "now")),
+                self._score(n(1, "sing") + n(1, pitch="E4", tags=chord) + n(1, "now")), 2),
+            "word repeated on every chord note": (
+                self._score(n(1, "sing") + n(1, "sing", pitch="E4", tags=chord) + n(1, "now")),
+                self._score(n(1, "sing") + n(1, pitch="E4", tags=chord) + n(1, "now")), 2),
+            "words stored in the other voice": (
+                self._score(n(2, pitch="E5") + back(2) + n(1, "sing", voice="2") + n(1, "now", voice="2")),
+                self._score(n(1, "sing") + n(1, "now") + back(2) + n(2, pitch="E5", voice="2")), 2),
+            "word on a grace note": (
+                self._score(n(1) + n(0, "now", tags="<grace/>") + n(1)), self._score(n(1) + n(1, "now")), 1),
+            "punctuation, capitals and accents": (
+                self._score(n(1, "1. Sing,") + n(1, "e\u0301t")), self._score(n(1, "sing") + n(1, "\u00e9t")), 2),
+            "two syllables on one note": (
+                self._score(n(1, "gloryand")), self._score(n(1, "glory</text><elision/><text>and")), 1),
+        }
+        for name, (cand, gold, words) in cases.items():
+            with self.subTest(name):
+                self._assert_all_right(cand, gold, words)
+
+    def test_04_rests_and_voices_still_move_words(self) -> None:
+        n, back = self._n, "<backup><duration>2</duration></backup>"
+        cases = {
+            "rest pushes the word late": (n(1, pitch=None) + n(1, "now"), n(1, "now") + n(1, pitch=None)),
+            "second voice's word a beat late": (
+                n(2) + back + n(1, voice="2") + n(1, "now", voice="2"), n(2) + back + n(1, "now", voice="2") + n(1, voice="2")),
+            "a 64th note late": (
+                "<attributes><divisions>16</divisions></attributes>" + n(1) + n(31, "now"),
+                "<attributes><divisions>16</divisions></attributes>" + n(1, "now") + n(31)),
+        }
+        for name, (cand, gold) in cases.items():
+            with self.subTest(name):
+                got = self._place(self._score(cand), self._score(gold))
+                self.assertEqual((got["score"], got["shifted"]), (0.0, 1))
+        moved_note = self._place(self._score(cases["rest pushes the word late"][0]), self._score(cases["rest pushes the word late"][1]))
+        self.assertEqual(moved_note["shiftedSameRhythm"], 0)   # the note moved, not just its word
+
+    def test_05_wrong_verse_word_bar_or_part_is_missing_not_shifted(self) -> None:
+        n = self._n
+        gold = self._score(n(1, ("1", "sing"), ("2", "play")) + n(1))
+        for name, cand in {"verse": n(1, ("2", "sing"), ("1", "play")) + n(1), "text": n(1, ("1", "sting"), ("2", "ploy")) + n(1)}.items():
+            with self.subTest(name):
+                got = self._place(self._score(cand), gold)
+                self.assertEqual((got["score"], got["onBeat"], got["shifted"], got["missing"], got["extra"]), (0.0, None, 0, 2, 2))
+        bars = [n(4, w, pitch=p) for w, p in (("one", "C4"), ("two", "D4"), ("three", "E4"), ("four", "F4"))]
+        lost = self._place(self._score(*bars[:1], *bars[2:]), self._score(*bars))
+        self.assertEqual((lost["right"], lost["missing"], lost["unpaired"], lost["extra"]), (3, 1, 1, 0))
+        added = self._place(self._score(*bars), self._score(*bars[:1], *bars[2:]))
+        self.assertEqual((added["right"], added["missing"], added["extra"]), (3, 0, 1))
+        part = self._place(self._score(*bars), self._score(*bars, parts=2))
+        self.assertEqual((part["right"], part["missing"], part["unpaired"]), (4, 4, 4))
+
+    def test_06_repeated_words_and_no_words(self) -> None:
+        n = self._n
+        gold = self._score(n(1, "la") + n(1, "la") + n(1))
+        got = self._place(self._score(n(1) + n(1, "la") + n(1, "la")), gold)
+        self.assertEqual((got["score"], got["right"], got["shifted"]), (50.0, 1, 1))
+        none = self._place(self._score(n(1)), self._score(n(1)))
+        self.assertEqual((none["score"], none["onBeat"]), (None, None))   # not a free 100
+
+    def _run(self, folder, **kwargs):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code, results = omr_bench.run_benchmark(
+                bench_dir=folder, baseline_path=os.path.join(folder, "baseline.json"), postprocess=False, **kwargs)
+        return code, results, out.getvalue()
+
+    def test_07_report_baseline_and_scan_source(self) -> None:
+        n = self._n
+        gold = self._score(n(1, "sing") + n(1, "now") + n(1))
+        late = self._score(n(1) + n(1, "sing") + n(1, "now"))
+        with tempfile.TemporaryDirectory() as folder:
+            piece = Path(folder, "song")
+            piece.mkdir()
+            (piece / "gold.musicxml").write_text(gold)
+            (piece / "raw.musicxml").write_text(late)
+            (piece / "original.png").write_bytes(b"")
+            report = Path(folder, "report.md")
+            _code, results, text = self._run(folder, report_path=str(report), update_placement_baseline=True)
+            self.assertEqual(results[0]["scanSource"], "stored")
+            self.assertIn("1 stored scan output(s), 0 fresh scan(s)", text)
+            self.assertIn("| song | stored | 0.0 | 0.0 | 100.0 | 100.0 |", report.read_text())
+            self.assertFalse(Path(folder, "baseline.json").exists())   # the older baseline is never touched
+
+            (piece / "raw.musicxml").write_text(gold)
+            self.assertIn("+100.00", self._run(folder)[2])
+
+            # A fresh scan is only called fresh when the reader really returned one.
+            class Adapter:
+                ready = True
+                def is_available(self): return self.ready
+                def build_command(self, _original, out): return ["/bin/cp", str(piece / "gold.musicxml"), out]
+                def find_output(self, out): return os.path.join(out, "gold.musicxml")
+            adapter = Adapter()
+            reader = types.SimpleNamespace(load_config_from_env=lambda: None, build_engine_adapter=lambda _cfg: adapter)
+            with mock.patch.dict(sys.modules, {"server": reader}):
+                _code, results, text = self._run(folder, run_omr=True)
+                self.assertEqual(results[0]["scanSource"], "fresh")
+                self.assertIn("not comparable", text)   # the saved numbers came from a stored scan
+                adapter.ready = False
+                _code, results, text = self._run(folder, run_omr=True)
+                self.assertEqual(results[0]["scanSource"], "stored")
+                self.assertIn("no fresh scan was made", text)
+
+    def test_08_stored_choir_scans_match_their_baseline(self) -> None:
+        with open(os.path.join(self.CHOIR, "lyric-placement-baseline.json"), encoding="utf-8") as f:
+            pieces = json.load(f)["pieces"]
+        self.assertEqual(len(pieces), 9)
+        for name, saved in pieces.items():
+            with self.subTest(name):
+                self.assertEqual(saved["scan"], "stored")
+                gold, raw = (omr_bench.load_musicxml(os.path.join(self.CHOIR, name, f"{kind}.mxl")) for kind in ("gold", "raw"))
+                got = self._place(raw, gold)
+                got.pop("examples")
+                self.assertEqual(got, saved["rawPlacement"])
+                self.assertEqual(self._place(gold, gold)["score"], 100.0)
 
 
 def main() -> int:

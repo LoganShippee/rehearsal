@@ -26,7 +26,10 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+import lyric_placement
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_BENCH_DIR = os.path.join(ROOT, "tests", "fixtures", "omr-bench")
@@ -123,6 +126,7 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
         pid = part_el.attrib.get("id", f"P{p_idx + 1}")
         pname = part_names.get(pid, pid)
         divisions = 1.0
+        exact_divisions = Fraction(1)
         measures: List[Dict[str, Any]] = []
 
         for m_idx, m_el in enumerate(part_el):
@@ -229,7 +233,7 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                             ltxt = _child_text(sub, "text")
                             if ltxt:
                                 lyrics.append(ltxt)
-                                verses.append((_verse_label(sub.attrib.get("number", "1")), _plain_word(ltxt)))
+                                verses.append((lyric_placement.verse_label(sub.attrib.get("number", "1")), _plain_word(ltxt)))
 
                     notes.append(
                         {
@@ -252,8 +256,10 @@ def parse_score_for_grading(xml_text: str) -> Dict[str, Any]:
                     )
 
             _fix_chord_lengths(notes)
+            placement, exact_divisions = lyric_placement.read_bar(m_el, exact_divisions)
             measures.append(
                 {
+                    "placement": placement,
                     "index": m_idx,
                     "number": m_num,
                     "notes": notes,
@@ -420,12 +426,6 @@ def _match_measures(g_parts: List[Dict[str, Any]], c_parts: List[Dict[str, Any]]
             pairs.append((None, j))
             j += 1
     return pairs + [(k, None) for k in range(i, g_n)] + [(None, k) for k in range(j, c_n)]
-
-
-def _verse_label(number: str) -> str:
-    """Verse number as printed. Some editions write "part1verse2", with 0 for a chorus (our verse 1)."""
-    m = re.search(r"verse(\d+)$", number)
-    return "1" if m and m.group(1) == "0" else (m.group(1) if m else number)
 
 
 def _plain_word(text: str) -> str:
@@ -823,6 +823,7 @@ def grade_score(
         },
         "issues": issues,
         "issueSummary": issue_summary,
+        "lyricPlacement": lyric_placement.grade_placement(g_parts, c_parts, pairs),
     }
 
 
@@ -1115,6 +1116,8 @@ def run_benchmark(
     strict: bool = False,
     report_path: Optional[str] = None,
     run_omr: bool = False,
+    placement_baseline_path: Optional[str] = None,
+    update_placement_baseline: bool = False,
 ) -> Tuple[int, List[Dict[str, Any]]]:
     pairs = discover_bench_pairs(bench_dir)
     if not pairs:
@@ -1126,6 +1129,12 @@ def run_benchmark(
         with open(baseline_path, "r", encoding="utf-8") as f:
             baseline = json.load(f)
 
+    placement_baseline_path = placement_baseline_path or os.path.join(bench_dir, "lyric-placement-baseline.json")
+    placement_baseline: Dict[str, Any] = {"pieces": {}}
+    if os.path.isfile(placement_baseline_path):
+        with open(placement_baseline_path, "r", encoding="utf-8") as f:
+            placement_baseline = json.load(f)
+
     timings: Dict[str, Any] = {}
     timings_path = os.path.join(bench_dir, "timings.json")
     if os.path.isfile(timings_path):
@@ -1136,6 +1145,7 @@ def run_benchmark(
     for pair in pairs:
         raw_xml = load_musicxml(pair["rawPath"])
         gold_xml = load_musicxml(pair["goldPath"])
+        scan_source = "stored"
         sec_per_page: Optional[float] = None
         t_info = timings.get(pair["name"])
         if isinstance(t_info, dict):
@@ -1164,6 +1174,9 @@ def run_benchmark(
                     exp = adapter.find_output(out_d)
                     if exp:
                         raw_xml = load_musicxml(exp)
+                        scan_source = "fresh"
+        if run_omr and scan_source == "stored":
+            print(f"WARN: {pair['name']}: no fresh scan was made, so the stored output was graded", file=sys.stderr)
 
         raw_grade = grade_score(raw_xml, gold_xml)
         final_grade = raw_grade
@@ -1175,6 +1188,9 @@ def run_benchmark(
             delta_vs_raw = round(final_grade["overall"] - raw_grade["overall"], 2)
 
         final_grade["name"] = pair["name"]
+        final_grade["scanSource"] = scan_source
+        final_grade["postprocessed"] = final_grade is not raw_grade
+        final_grade["rawLyricPlacement"] = raw_grade["lyricPlacement"]
         final_grade["rawOverall"] = raw_grade["overall"]
         final_grade["postprocessDelta"] = delta_vs_raw
         final_grade["secondsPerPage"] = sec_per_page
@@ -1244,6 +1260,13 @@ def run_benchmark(
         for cat, cnt in sorted(agg_issues.items(), key=lambda kv: (-kv[1], kv[0])):
             print(f"  - {cat}: {cnt}")
 
+    lyric_placement.print_section(results, placement_baseline)
+    if update_placement_baseline:
+        with open(placement_baseline_path, "w", encoding="utf-8") as f:
+            json.dump(lyric_placement.baseline_data(results), f, indent=2)
+            f.write("\n")
+        print(f"\nUpdated lyric placement baseline at {placement_baseline_path}")
+
     if update_baseline:
         new_base = {
             "version": 1,
@@ -1283,6 +1306,7 @@ def run_benchmark(
                 f"{c['pitch_errors']} | {c['rhythm_errors']} | {c['missing_notes']} | "
                 f"{c['extra_notes']} | {c['lyric_syllable_errors']} |"
             )
+        lines.extend(lyric_placement.markdown_section(results, placement_baseline))
         with open(report_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
@@ -1298,6 +1322,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Rehearsal OMR Baseline Grader & Issue Identifier")
     ap.add_argument("--dir", default=DEFAULT_BENCH_DIR, help="Benchmark directory")
     ap.add_argument("--baseline", default=DEFAULT_BASELINE_PATH, help="Baseline JSON path")
+    ap.add_argument("--placement-baseline", default=None,
+                    help="Lyric placement baseline (default: lyric-placement-baseline.json in --dir)")
+    ap.add_argument("--update-placement-baseline", action="store_true",
+                    help="Write current lyric placement scores to their own baseline; leaves --baseline alone")
     ap.add_argument("--no-postprocess", action="store_true", help="Grade raw XML without jsc post-processing")
     ap.add_argument("--update-baseline", action="store_true", help="Write current scores to baseline JSON")
     ap.add_argument("--strict", action="store_true", help="Fail if any individual dimension drops > 2.0 points")
@@ -1320,6 +1348,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         strict=args.strict,
         report_path=args.report,
         run_omr=args.run_omr,
+        placement_baseline_path=args.placement_baseline,
+        update_placement_baseline=args.update_placement_baseline,
     )
     return code
 
