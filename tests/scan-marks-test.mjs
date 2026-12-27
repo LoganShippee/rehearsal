@@ -46,6 +46,14 @@ check('"grow dim" is sung', read([word('lights', 100), word('grow', 220), word('
 check('"dim." on its own is a marking', read([word('dim.', 320)]), ['words:dim.']);
 check('ordinary words are not markings', read([word('ever', 100), word('people', 200), word('fair', 320), word('me', 400)]), []);
 
+check('a composer\'s initial', read([word('Philip', 100), word('P', 170, { raw: 'P.' }), word('Bliss', 230)]), []);
+check('an initial whose full stop was missed', read([word('Phoebe', 100), word('P', 170), word('Knapp', 230)]), []);
+check('a page number', read([word('see', 100), word('p', 150, { raw: 'p.' }), word('2', 180)]), []);
+check('letters of a longer word', read([word('f', 100, { hyphen: true }), word('p', 300), word('r', 316), word('a', 332)]), []);
+check('"Spi-rit" is sung', read([word('Ho', 100, { hyphen: true }), word('ly', 180), word('Spi', 260, { hyphen: true }), word('rit', 350)]), []);
+check('"rit." on its own is a marking', read([word('rit.', 350)]), ['words:rit.']);
+check('"Rit-ter" is sung', read([word('Rit', 350, { hyphen: true })]), []);
+
 const at = (marks, staffs) => placeMarks(marks.filter(m => m.x1), marks.filter(m => !m.x1), staffs)
   .map(m => [m.type, m.at, m.after || '', m.below ? 'below' : 'above'].join(' '));
 const singers = [staff(200), staff(500, 'P2 1')];
@@ -56,6 +64,16 @@ check('letters on the staff are not dynamics', at([{ type: 'dynamics', text: 'f'
 check('nothing far from any note', at([{ type: 'dynamics', text: 'f', x: 1150, left: 1140, y: 290 }], singers), []);
 check('between a piano\'s staffs it is the upper one\'s',
   at([{ type: 'dynamics', text: 'f', x: 600, left: 590, y: 390 }], [staff(200, 'P3 1'), staff(480, 'P3 2')]), ['dynamics P3 1@600  below']);
+
+const pin = (type, x0, x1, y = 290) => ({ type, x0, x1, y });
+const spans = pins => placeMarks(pins, [], [staff(200)]).map(m => `${m.type} ${m.at.slice(5)}-${m.before ? 'before ' + m.before.slice(5) : m.after.slice(5)} #${m.number}`);
+check('one after the other share a number', spans([pin('crescendo', 200, 400), pin('diminuendo', 600, 800)]), ['crescendo 200-400 #1', 'diminuendo 600-800 #1']);
+check('two that meet on a note', spans([pin('crescendo', 200, 595), pin('diminuendo', 605, 800)]), ['crescendo 200-before 600 #1', 'diminuendo 600-800 #1']);
+check('two that sound together', spans([pin('crescendo', 200, 600, 110), pin('diminuendo', 400, 800)]), ['crescendo 200-600 #1', 'diminuendo 400-800 #3']);
+check('two on one long note are left out', spans([pin('crescendo', 200, 280), pin('diminuendo', 290, 340)]), []);
+const twoVoices = staff(200);
+twoVoices.all = [...[200, 400, 600].map(x => ({ x, voice: '1', note: `v1@${x}` })), ...[300, 500].map(x => ({ x, voice: '2', note: `v2@${x}` }))].sort((a, b) => a.x - b.x);
+check('both ends in one voice', placeMarks([pin('crescendo', 300, 590)], [], [twoVoices]).map(m => [m.at, m.after].join(' ')), ['v2@300 v2@500']);
 
 print(`scan-marks-test: ${passed} passed, ${failed} failed`);
 if (failed) quit(1);

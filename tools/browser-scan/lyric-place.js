@@ -1167,7 +1167,7 @@ function ownLines(staff, scale, vocab, leads, songLean) {
   if (!staff.lower.length || !staff.aboveHits.length) return none;
   const found = linesAbove(staff, scale, vocab, leads, songLean);
   const size = median(staff.hits.length ? staff.hits.map(hit => hit.height) : [staff.textHeight]);
-  const lines = found.lines.filter(({ row }) => standsOver(row, found.voice) && Math.abs(median(row.map(hit => hit.height)) / size - 1) < 0.25);
+  const lines = found.lines.filter(({ row }) => standsOver(row, found.voice) && Math.abs(median(row.map(hit => hit.height)) / size - 1) < 0.35);
   const stretch = ownWordsStretch(found.voice, found.other, new Set(lines.flatMap(line => line.matches.map(m => m.note))));
   return stretch ? { ...found, lines, stretch } : none;
 }
@@ -1180,12 +1180,12 @@ function standsOver(row, notes) {
     const near = notes.reduce((best, note) => !best || away(note) < away(best) ? note : best, null);
     if (near && away(near) < hit.tolerance) used.add(near);
   }
-  return used.size >= 0.85 * row.length;
+  return used.size >= 0.7 * row.length; // the reader may have missed a note or two
 }
 
 // Between two staffs every line of words is first taken for the staff above it. Where each voice has its own words
 // (sopranos over the staff, altos under it), the lowest lines there are the next staff's upper voice's: they stand
-// apart from the verses and close over that staff, as many as the sopranos have. Without all of that they stay, as in
+// apart from the verses and close over that staff, and are no more than the sopranos have. Without all of that they stay, as in
 // a hymn, where a verse that couldn't be read leaves a gap too.
 function giveLinesToStaffBelow(staffs, scale, vocab, leads) {
   const own = Math.max(0, ...staffs.map(staff => ownLines(staff, scale, vocab, leads).lines.length));
@@ -1193,15 +1193,21 @@ function giveLinesToStaffBelow(staffs, scale, vocab, leads) {
   for (const [i, below] of staffs.entries()) {
     const staff = staffs[i - 1];
     if (!staff || !below.notes.length || !below.lower.length || below.aboveHits.length) continue;
-    const rows = printedRows(staff.hits, staff, scale), moved = rows.splice(-own);
-    if (!rows.length || moved.length < own) continue;
-    const kept = withinReach([...rows, ...moved], staff.height).includes(moved.at(-1));
+    const all = printedRows(staff.hits, staff, scale);
+    const split = count => {
+      const rows = all.slice(0, -count), moved = all.slice(-count);
+      if (!rows.length) return false;
+      const verses = [rows, moved].filter(group => group.length > 1).map(spacingOf);
+      return rowAt(moved[0]) - rowAt(rows.at(-1)) >= 1.4 * (verses.length ? Math.min(...verses) : 0.7 * staff.height);
+    };
+    // A refrain can have fewer lines than the verses elsewhere on the page.
+    let count = own;
+    while (count && !split(count)) count--;
+    if (!count) continue;
+    const moved = all.slice(-count);
+    const kept = withinReach(all, staff.height).includes(moved.at(-1));
     const over = median(moved.at(-1).map(hit => staffY(below, hit.x) - hit.y));
     if (over > (kept ? 1.9 : 2.2) * below.height || over >= rowAt(moved.at(-1))) continue;
-    const gap = rowAt(moved[0]) - rowAt(rows.at(-1));
-    const verses = [rows, moved].filter(group => group.length > 1).map(spacingOf);
-    const usual = verses.length ? Math.min(...verses) : 0.7 * staff.height;
-    if (gap < 1.4 * usual) continue;
     if (!moved.every(row => standsOver(row, below.notes) || standsOver(row, below.lower))) continue;
     staff.hits = staff.hits.filter(hit => !moved.some(row => row.includes(hit)));
     below.aboveHits = moved.flat().filter(hit => !ABOVE_MARKINGS.has(hit.text.toLowerCase().replace(/[.,:;]$/, '')))

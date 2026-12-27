@@ -63,7 +63,7 @@ function hairpinOf(a, b, space, skew) {
   const wide = Math.max(gapLeft, gapRight), narrow = Math.min(gapLeft, gapRight), grows = gapRight > gapLeft;
   if (wide < 0.45 * space || wide > 2.6 * space || narrow > 0.4 * wide || narrow < -0.25 * wide) return null;
   // An accent has the same shape, but is about as wide as a notehead.
-  if (right - left < 2.5 * space || wide > 0.4 * (right - left)) return null;
+  if (right - left < 2.8 * space || wide > 0.4 * (right - left)) return null;
   // Both lines lean away from the middle alike, and stop together at the open end.
   if (Math.abs(upper.slope + lower.slope - 2 * skew) > 0.4 * Math.abs(upper.slope - lower.slope)) return null;
   if (Math.abs(grows ? a.x1 - b.x1 : a.x0 - b.x0) > 0.5 * space) return null;
@@ -106,8 +106,8 @@ export function findHairpins(pixels, staffs) {
 const DYNAMIC = /^(?:p{1,4}|f{1,4}|m[pf]|sf|sfz|sffz|sfp|fp|fz)$/;
 const SAYS = /^(?:cresc|crescendo|decresc|decrescendo|dim|diminuendo|rit|ritard|ritardando|rall|rallentando|accel|accelerando|tempo)$/;
 const WITH = /^(?:a|al|poco|un|molto|sempre|e|piu|più|mosso|meno|subito)$/;
-// Real words too: "the lights grow dim", "in rapid tempo".
-const ALSO_SUNG = /^(?:dim|tempo)$/;
+// Sung too: "the lights grow dim", "in rapid tempo", "Spi-rit".
+const ALSO_SUNG = /^(?:dim|tempo|rit)$/;
 
 const plain = word => (word.raw ?? word.text).replace(/[.,:;]+$/, '');
 
@@ -115,22 +115,26 @@ const plain = word => (word.raw ?? word.text).replace(/[.,:;]+$/, '');
 export function markWords(words, staffHeight) {
   const found = [], used = new Set();
   const beside = word => words.filter(other => other !== word && Math.abs(other.y - word.y) < 0.6 * word.height);
+  const gapTo = (word, other) => Math.abs(word.x - other.x) - (word.width + other.width) / 2;
+  // Part of a longer word, a page number ("p. 2") or somebody's initial ("Philip P. Bliss").
+  const isLetter = word => word.hyphen || /[.]$/.test(word.raw ?? word.text) || beside(word).some(other =>
+    (Math.abs(gapTo(word, other)) < 0.12 * word.height && other.text !== word.text) || (/^P/.test(word.text) && other.x < word.x && gapTo(word, other) < word.height && /^\p{Lu}/u.test(other.text)));
   for (const word of words) {
     // A bold slanted p is often read as a capital.
     const text = /^P+$/.test(plain(word)) ? plain(word).toLowerCase() : plain(word), left = word.x - word.width / 2;
     // The PDF's own text and the picture of the page can both have it.
     if (found.some(mark => Math.abs(mark.y - word.y) < 0.5 * staffHeight && Math.abs(mark.x - word.x) < 0.5 * staffHeight)) continue;
     if (DYNAMIC.test(text)) {
-      if (word.confidence >= (text.length > 1 ? 70 : 85)) found.push({ type: 'dynamics', text, x: word.x, left, y: word.y });
+      if (!isLetter(word) && word.confidence >= (text.length > 1 ? 70 : 85)) found.push({ type: 'dynamics', text, x: word.x, left, y: word.y });
       continue;
     }
-    if (used.has(word) || !SAYS.test(text.toLowerCase()) || word.confidence < 70) continue;
+    if (used.has(word) || word.hyphen || !SAYS.test(text.toLowerCase()) || word.confidence < 70) continue;
     const phrase = [word];
     for (let grew = true; grew;) {
       grew = false;
       for (const other of beside(word)) {
         if (phrase.includes(other) || !(WITH.test(plain(other).toLowerCase()) || SAYS.test(plain(other).toLowerCase()))) continue;
-        if (!phrase.some(near => Math.abs(near.x - other.x) - (near.width + other.width) / 2 < 0.8 * word.height)) continue;
+        if (!phrase.some(near => gapTo(near, other) < 0.8 * word.height)) continue;
         phrase.push(other);
         grew = true;
       }
@@ -176,17 +180,41 @@ export function placeMarks(hairpins, texts, staffs) {
     const space = staff.height / 4, notes = staff.all;
     const common = { staff: staff.key.split(' ')[1], below: mark.y > staffY(staff, mark.x), type: mark.type, text: mark.text, x: mark.x };
     if (mark.x1 !== undefined) {
-      const at = notes.reduce((a, b) => Math.abs(b.x - mark.x0) < Math.abs(a.x - mark.x0) ? b : a);
-      const after = notes.filter(note => note.x <= mark.x1 + space).at(-1);
-      if (!after || after.x < at.x || Math.abs(at.x - mark.x0) > 2 * staff.height) continue;
-      placed.push({ ...common, at: at.note, after: after.note });
+      // Both ends in one voice, the one whose notes fit best, so the end is never written before the start.
+      const spans = [...new Set(notes.map(note => note.voice))].flatMap(voice => {
+        const own = notes.filter(note => note.voice === voice);
+        const at = own.reduce((a, b) => Math.abs(b.x - mark.x0) < Math.abs(a.x - mark.x0) ? b : a);
+        const after = own.filter(note => note.x <= mark.x1 + space).at(-1);
+        if (!after || after.x < at.x || Math.abs(at.x - mark.x0) > 2 * staff.height) return [];
+        return [{ at, after, off: Math.abs(at.x - mark.x0) + Math.max(0, mark.x1 - after.x) }];
+      }).sort((a, b) => a.off - b.off);
+      if (spans.length) placed.push({ ...common, key: staff.key, at: spans[0].at.note, after: spans[0].after.note, atX: spans[0].at.x, endX: spans[0].after.x });
       continue;
     }
     const from = mark.type === 'dynamics' ? mark.x : mark.left;
     const at = notes.find(note => note.x >= from - 1.2 * space);
     if (at && at.x - from < 3 * staff.height) placed.push({ ...common, at: at.note, atX: at.x, key: staff.key, near: 1.5 * staff.height, notes });
   }
-  return placed;
+  return pairHairpins(placed);
+}
+
+// Hairpins on one staff: one that ends on the note where the next begins stops before that note, and those that
+// sound together get numbers of their own. Two on one long note can't be written apart, so they are left out.
+function pairHairpins(marks) {
+  const pins = marks.filter(mark => mark.after).sort((a, b) => a.atX - b.atX || a.endX - b.endX);
+  const dropped = new Set();
+  pins.forEach((pin, i) => {
+    const earlier = pins.slice(0, i).filter(old => old.key === pin.key && !dropped.has(old));
+    for (const old of earlier) {
+      if (old.below !== pin.below) continue;
+      if (old.at === pin.at) dropped.add(old).add(pin);
+      else if (old.after === pin.at) Object.assign(old, { before: pin.at, endX: pin.atX - 1 });
+    }
+    const busy = new Set(earlier.filter(old => old.endX >= pin.atX).map(old => old.number));
+    pin.number = pin.staff === '2' ? 2 : 1;
+    while (busy.has(pin.number)) pin.number += 2;
+  });
+  return marks.filter(mark => !dropped.has(mark));
 }
 
 const child = (el, name) => [...el.children].find(other => other.localName === name);
@@ -230,14 +258,23 @@ export function addMarks(xml, doc, staffs, pixels, words) {
     el.append(type, staff);
     return el;
   };
+  const stops = [];
   for (const mark of marks) {
     const at = notes[order.get(mark.at)];
     if (mark.type === 'dynamics') at.before(direction(mark, 'dynamics', {}, mark.text));
     else if (mark.type === 'words') at.before(direction(mark, 'words', { 'font-style': 'italic' }, mark.text));
     else {
-      at.before(direction(mark, 'wedge', { type: mark.type, number: mark.staff }));
-      chordEnd(notes[order.get(mark.after)]).after(direction(mark, 'wedge', { type: 'stop', number: mark.staff }));
+      at.before(direction(mark, 'wedge', { type: mark.type, number: mark.number }));
+      const stop = direction(mark, 'wedge', { type: 'stop', number: mark.number });
+      if (mark.before) stops.push([notes[order.get(mark.before)], stop]);
+      else chordEnd(notes[order.get(mark.after)]).after(stop);
     }
+  }
+  // Before whatever starts on that note.
+  for (const [note, stop] of stops) {
+    let first = note;
+    while (first.previousElementSibling?.localName === 'direction') first = first.previousElementSibling;
+    first.before(stop);
   }
   return new XMLSerializer().serializeToString(out);
 }

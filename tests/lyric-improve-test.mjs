@@ -581,6 +581,18 @@ function makePhraseMeasure(items, opts = {}) {
     const digital = place([shared(600)], [...line(S, 730, 400), ...line('A K S A K S A', 690, 330).map(w => ({ ...w, height: 45 }))]);
     check('large music letters do not hide the words', digital[0][0].includes('1moon') && digital[0][0].includes('1sea'), JSON.stringify(digital));
 
+    // One missed note costs one word at most, not the line.
+    const missed = [shared(600), shared(960)];
+    missed[0].notes.splice(2, 1);
+    const near = place(missed, [...line(S, 490, 400), ...line(A, 750, 500), ...line(T, 850, 400), ...line(B, 1110, 500)]);
+    check('a missed note keeps the rest of the line', near[1][0] === each(T) && !JSON.stringify(near).includes('2') && near[0][0].includes('1sun'), JSON.stringify(near));
+
+    // Two verses for each voice, then a refrain with one.
+    const refrain = place([shared(600), shared(1080), shared(1800), shared(2160)], [...line(S, 440, 400), ...line(T, 490, 400),
+      ...line(A, 740, 500), ...line(B, 790, 500), ...line(V, 920, 400), ...line(S, 970, 400), ...line(A, 1230, 500), ...line(B, 1280, 500),
+      ...line(S, 1690, 400), ...line(A, 1950, 500), ...line(T, 2050, 400), ...line(B, 2310, 500)]);
+    check('a refrain with fewer lines than the verses', refrain[3][0] === each(T) && refrain[2][0] === each(S) && refrain[2][1] === each(A), JSON.stringify(refrain));
+
     // Section text between two lines of music.
     const section = place([shared(600), shared(1200)], [...line(S, 730, 400), ...line('Slowly now with great feeling', 1090, 455)]);
     check('text between systems is not sung', section[1].join() === '- - - - -,- - - - -', JSON.stringify(section));

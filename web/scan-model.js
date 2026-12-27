@@ -10887,7 +10887,8 @@ function sfMergeMeasures(model, firstMeasureIndex) {
         continue;
       }
       if (e.kind === 'other') {
-        if (e.rawXml && seenRaw.has(e.rawXml)) continue;
+        // Two hairpins can end alike, and each needs its own end.
+        if (e.rawXml && seenRaw.has(e.rawXml) && !e.rawXml.includes('<wedge')) continue;
         dirEntries.push(e);
         if (e.rawXml) seenRaw.add(e.rawXml);
       }
