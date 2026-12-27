@@ -716,6 +716,10 @@ function sfRecalcMeasureOnsets(measure) {
   measure.tempos = tempos;
 }
 
+// Marks a gap the teacher left on purpose in a saved score, so it isn't taken for one the scanner left.
+// MusicXML allows an editorial <level> inside <forward>. Other apps, and older copies of this one, skip it.
+const SF_TEACHER_GAP = 'rehearsal-gap';
+
 function sfParseMusicXml(xmlString, opts) {
   const hints = opts && opts.hints ? opts.hints : null;
   const root = sfParseXml(xmlString);
@@ -1036,6 +1040,7 @@ function sfParseMusicXml(xmlString, opts) {
             voice,
             staff,
             onsetQ: 0,
+            ...(tag === 'forward' && sfXmlChildText(ch, 'level') === SF_TEACHER_GAP ? { isGap: true } : {}),
             extraXml: ''
           });
         } else {
@@ -1520,7 +1525,8 @@ function sfExportMusicXml(model) {
         } else if (e.kind === 'forward') {
           const v = e.voice ? `<voice>${sfXmlEscape(e.voice)}</voice>` : '';
           const st = e.staff ? `<staff>${e.staff}</staff>` : '';
-          lines.push(`      <forward><duration>${e.durationDivs}</duration>${v}${st}</forward>`);
+          const mark = e.isGap ? `<level>${SF_TEACHER_GAP}</level>` : '';
+          lines.push(`      <forward><duration>${e.durationDivs}</duration>${mark}${v}${st}</forward>`);
         } else if (e.rawXml && !movedEntries.has(e)) {
           lines.push('      ' + e.rawXml);
         }

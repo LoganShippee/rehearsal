@@ -153,6 +153,18 @@ const show = list => JSON.stringify(list.map(s => [s.kind, s.label, s.confidence
   check('fixing one voice leaves the other as it was', lengths(fixed, '5') === left &&
     durationFlags(fixed).every(f => f.voice === '5'), lengths(fixed, '5'));
 
+  // The review panel asks about the open bar only. That must give what asking about the whole score would.
+  const bars = two.parts[0].measures;
+  bars.push(...sfCloneModel(two).parts[0].measures.slice(1));
+  const several = sfParseMusicXml(sfExportMusicXml(two), { finished: true });
+  const report = sfAnalyzeFlags(several);
+  const whole = sfSuggestRhythmFixes(several, report);
+  check('one bar asked about alone gets the same fixes, for its own bar and every voice', [1, 3].every(mi => {
+    const alone = sfSuggestRhythmFixes(several, { measures: [report.measures[mi]] });
+    return new Set(alone.map(s => s.voice)).size === 2 && alone.every(s => s.measureIndex === mi) &&
+      JSON.stringify(alone) === JSON.stringify(whole.filter(s => s.measureIndex === mi));
+  }), JSON.stringify(whole.map(s => [s.measureIndex, s.voice, s.kind])));
+
   // Voice 2 comes in on beat 3 through a gap that names no voice: that gap is not a fault in either voice.
   const late = score('4/4', [['e( e e) q q q', 1, 1, 54], ['gap24 q q', 2, 1]]);
   const lateList = suggest(late).filter(s => s.voice === '1');
@@ -164,6 +176,43 @@ const show = list => JSON.stringify(list.map(s => [s.kind, s.label, s.confidence
   const m = score('6/8', 'e( e) gap6 e( e e)');
   m.parts[0].measures[1].entries.find(e => e.kind === 'forward').isGap = true;
   check('a gap left by the teacher is never used up', suggest(m).every(s => !s.removeGapIds.length), show(suggest(m)));
+}
+
+// ---------- Gaps after saving and reopening
+{
+  const reopen = m => sfParseMusicXml(sfExportMusicXml(m), { finished: true });
+  const forwards = m => m.parts[0].measures[1].entries.filter(e => e.kind === 'forward');
+  const xmlGaps = m => (sfExportMusicXml(m).match(/<forward>.*?<\/forward>/g) || []).join();
+  const view = m => JSON.stringify([sfGetMeasureGaps(m, 1), sfAnalyzeFlags(m).measures[1].findings.map(f => f.message), show(suggest(m))]);
+
+  const m = score('4/4', 'q q q q');
+  sfDeleteOrMakeRest(m, m.parts[0].measures[1].entries.filter(e => e.kind === 'note')[2].id, 'gap');
+  check('a deleted note leaves a teacher gap with nothing offered over it', forwards(m)[0]?.isGap && suggest(m).length === 0, show(suggest(m)));
+  const back = reopen(m);
+  check('it is still a teacher gap after saving and reopening', forwards(back).length === 1 && forwards(back)[0].isGap === true && suggest(back).length === 0, show(suggest(back)));
+  check('the bar, its gap and its flags reopen the same', view(back) === view(m), view(back));
+  check('and saving again writes the same file', sfExportMusicXml(back) === sfExportMusicXml(m));
+  check('the mark sits where MusicXML allows it, before voice and staff',
+    xmlGaps(m) === '<forward><duration>12</duration><level>rehearsal-gap</level><voice>1</voice><staff>1</staff></forward>', xmlGaps(m));
+  let mxl = null;
+  sfParseMxl(sfExportMxl(m), { finished: true }).then(x => { mxl = x; });
+  drainMicrotasks();
+  check('the mark survives an .mxl file too', mxl && forwards(mxl)[0]?.isGap === true);
+
+  const filled = sfCloneModel(back);
+  sfFillGapWithRests(filled, forwards(filled)[0].id);
+  check('filling the reopened gap leaves no mark behind', lengths(filled) === '1 1 1 1' && !sfExportMusicXml(filled).includes('rehearsal-gap') && !durationFlags(filled).length);
+
+  const scanned = score('6/8', 'e( e) gap6 e( e e)');
+  check('a scanner gap is written exactly as before', xmlGaps(scanned) === '<forward><duration>6</duration></forward>', xmlGaps(scanned));
+  const again = reopen(scanned);
+  check('and stays a scanner gap, with its duplet still offered', !('isGap' in forwards(again)[0]) && suggest(again)[0]?.kind === 'duplet' && view(again) === view(scanned));
+
+  // Another app's gap names its voice and staff, and may carry its own editorial level.
+  const other = xml => sfParseMusicXml(sfExportMusicXml(scanned).replace(/<forward>.*?<\/forward>/, xml), { finished: true });
+  for (const xml of ['<forward><duration>6</duration><voice>1</voice><staff>1</staff></forward>', '<forward><duration>6</duration><level>editor</level><voice>1</voice></forward>']) {
+    check('a gap from another app is not taken for a teacher gap', !forwards(other(xml))[0].isGap && suggest(other(xml))[0]?.kind === 'duplet', xml);
+  }
 }
 
 // ---------- Review and undo
