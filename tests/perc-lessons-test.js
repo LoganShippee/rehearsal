@@ -2,6 +2,7 @@
 // usage: jsc tests/perc-lessons-test.js -- web/sight.js web/perc-lessons.js perc-lessons-test
 const [SIGHT, PERC, LABEL] = arguments;
 var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
+load('web/rhythm-core.js');
 load(SIGHT);
 load(PERC);
 print('==== ' + LABEL);

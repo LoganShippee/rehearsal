@@ -26,6 +26,7 @@ const jsFiles = [
   'web/core.js',
   'web/load.js',
   'web/icons.js',
+  'web/rhythm-core.js',
   'web/sight.js',
   'web/music.js',
   'web/grade.js',
@@ -332,7 +333,7 @@ check('Narrow window: side panel stacks above the stage',
       'let hw-notation.js load it (hwNotationReady / hwVexReady)');
   }
   const lazy = read('web/hw-notation.js') || '';
-  check('hw-notation.js loads vexflow, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'sight\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
+  check('hw-notation.js loads vexflow, rhythm-core, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'rhythm-core\.js[^']*', 'sight\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
   check('hw.html loads hw-notation.js before hw-student.js', hwHtml.indexOf('hw-notation.js') > 0 && hwHtml.indexOf('hw-notation.js') < hwHtml.indexOf('hw-student.js'));
 }
 

@@ -7,54 +7,7 @@
         document.body.style.maxWidth = '1280px';
         document.body.style.margin = '0 auto';
       }
-      // ---------- Borrowed from Rehearsal web/sight.js: Rhythm Building Blocks & Counting ----------
-      const SR_SIMPLE = {
-        w:    { label: 'Whole note',            len: 4, ev: [['w', 4]] },
-        hd:   { label: 'Dotted half',           len: 3, ev: [['hd', 3]] },
-        h:    { label: 'Half note',             len: 2, ev: [['h', 2]] },
-        q:    { label: 'Quarter',               len: 1, ev: [['q', 1]] },
-        ee:   { label: 'Two eighths',           len: 1, ev: [['8', 0.5], ['8', 0.5]] },
-        qr:   { label: 'Quarter rest',          len: 1, ev: [['q', 1, 1]] },
-        hr:   { label: 'Half rest',             len: 2, ev: [['h', 2, 1]] },
-        qde:  { label: 'Dotted quarter + 8th',  len: 2, ev: [['qd', 1.5], ['8', 0.5]] },
-        ssss: { label: 'Four sixteenths',       len: 1, ev: [['16', 0.25], ['16', 0.25], ['16', 0.25], ['16', 0.25]] },
-        er:   { label: 'Eighth rest + 8th',     len: 1, ev: [['8', 0.5, 1], ['8', 0.5]] },
-        syn:  { label: 'Syncopation (8–q–8)',   len: 2, ev: [['8', 0.5], ['q', 1], ['8', 0.5]] },
-        ess:  { label: 'Eighth + two 16ths',    len: 1, ev: [['8', 0.5], ['16', 0.25], ['16', 0.25]] },
-        sse:  { label: 'Two 16ths + eighth',    len: 1, ev: [['16', 0.25], ['16', 0.25], ['8', 0.5]] },
-        des:  { label: 'Dotted 8th + 16th',     len: 1, ev: [['8d', 0.75], ['16', 0.25]] },
-        trip: { label: 'Eighth-note triplet',   len: 1, ev: [['8', 1 / 3], ['8', 1 / 3], ['8', 1 / 3]], tup: 3 }
-      };
-      const SR_COMPOUND = {
-        dq:    { label: 'Dotted quarter',       len: 1, ev: [['qd', 1.5]] },
-        eee:   { label: 'Three eighths',        len: 1, ev: [['8', 0.5], ['8', 0.5], ['8', 0.5]] },
-        qe:    { label: 'Quarter + eighth',     len: 1, ev: [['q', 1], ['8', 0.5]] },
-        eq:    { label: 'Eighth + quarter',     len: 1, ev: [['8', 0.5], ['q', 1]] },
-        dh:    { label: 'Dotted half',          len: 2, ev: [['hd', 3]] },
-        dqr:   { label: 'Dotted quarter rest',  len: 1, ev: [['qd', 1.5, 1]] },
-        desse: { label: 'Dotted 8th–16th–8th',  len: 1, ev: [['8d', 0.75], ['16', 0.25], ['8', 0.5]] },
-        ssse:  { label: 'Four 16ths + eighth',  len: 1, ev: [['16', 0.25], ['16', 0.25], ['16', 0.25], ['16', 0.25], ['8', 0.5]] },
-        six:   { label: 'Six sixteenths',       len: 1, ev: Array(6).fill(['16', 0.25]) }
-      };
-      const SR_METERS = {
-        '2/4': [2, 'simple'], '3/4': [3, 'simple'], '4/4': [4, 'simple'],
-        '6/8': [2, 'compound'], '9/8': [3, 'compound'], '12/8': [4, 'compound']
-      };
-      const RHY_KODALY_SIMPLE = {
-        w: ['ta-a-a-a'], hd: ['ta-a-a'], h: ['ta-a'], q: ['ta'],
-        ee: ['ti', 'ti'], qr: ['(sh)'], hr: ['(sh-h)'],
-        qde: ['tam', 'ti'], ssss: ['ti', 'ka', 'ti', 'ka'],
-        er: ['(ti)', 'ti'], syn: ['syn', 'co', 'pa'],
-        ess: ['ti', 'ti', 'ka'], sse: ['ti', 'ka', 'ti'],
-        des: ['tim', 'ka'], trip: ['tri', 'o', 'la']
-      };
-      const RHY_KODALY_COMP = {
-        dq: ['tam'], dh: ['tam-a'], dqr: ['(sh)'],
-        eee: ['ti', 'ti', 'ti'], qe: ['ta', 'ti'], eq: ['ti', 'ta'],
-        desse: ['tim', 'ka', 'ti'], ssse: ['ti', 'ka', 'ti', 'ka', 'ti'],
-        six: ['ti', 'ka', 'ti', 'ka', 'ti', 'ka']
-      };
-
+      // ---------- Rhythm building blocks, generator & counting live in web/rhythm-core.js ----------
       const SPEED_LEVELS = {
         chill:  { label: 'Andante',    bpm: 72,  inc: 4, max: 144 },
         steady: { label: 'Moderato',   bpm: 86,  inc: 4, max: 154 },
@@ -67,87 +20,12 @@
       let tiesEnabled = false;
       const selectedSimple = new Set(['q', 'h', 'w', 'qr']);   // starts on World 1, Pulse City
       const selectedCompound = new Set(['dq', 'eee', 'qe', 'dqr', 'dh']);
-      const srCellsFor = (ts) => SR_METERS[ts][1] === 'compound' ? SR_COMPOUND : SR_SIMPLE;
       const activeCellSet = () => SR_METERS[currentTs][1] === 'compound' ? selectedCompound : selectedSimple;
 
       function meterInfo() {
         const [beats, kind] = SR_METERS[currentTs];
         const beatQ = kind === 'compound' ? 1.5 : 1;
         return { beats, kind, beatQ, barQ: beats * beatQ, subsPerBar: beats * (kind === 'compound' ? 3 : 2) };
-      }
-
-      function rhythmSyllable(p, kind, rest, val = 1, cellId = null, ei = 0, sys = currentRhySys) {
-        const r = (x) => Math.round(x * 12) / 12;
-        if (sys === 'kodaly') {
-          const map = kind === 'compound' ? RHY_KODALY_COMP : RHY_KODALY_SIMPLE;
-          if (cellId && map[cellId] && map[cellId][ei] != null) return map[cellId][ei];
-          if (rest) return val >= 1.9 ? '(sh-h)' : '(sh)';
-          if (kind === 'simple') {
-            const b = Math.floor(r(p) + 1e-9), f = r(p - b);
-            if (f === 0) {
-              if (val >= 3.9) return 'ta-a-a-a';
-              if (val >= 2.9) return 'ta-a-a';
-              if (val >= 1.9) return 'ta-a';
-              if (val >= 1.4) return 'tam';
-              if (val >= 0.9) return 'ta';
-              if (val >= 0.7) return 'tim';
-              if (Math.abs(val - 1 / 3) < 0.04) return 'tri';
-              return 'ti';
-            }
-            if (f === 0.25 || f === 0.75) return 'ka';
-            if (f === 0.5) return val >= 0.9 ? 'co' : 'ti';
-            if (Math.abs(f - 1 / 3) < 0.02) return 'o';
-            if (Math.abs(f - 2 / 3) < 0.02) return 'la';
-            return 'ti';
-          }
-          const e = r(p / 0.5), sub = r(e % 3);
-          if (sub === 0) return val >= 2.8 ? 'tam-a' : val >= 1.4 ? 'tam' : val >= 0.9 ? 'ta' : val >= 0.7 ? 'tim' : 'ti';
-          if (sub === 1 || sub === 2) return val >= 0.9 ? 'ta' : 'ti';
-          return 'ka';
-        }
-        if (sys === 'gordon') {
-          // Same rules as gordonSyllable() in sight.js (this page loads on its own, without sight.js).
-          if (rest) return '';
-          if (kind === 'simple') {
-            const f = r(p - Math.floor(r(p) + 1e-9));
-            return f === 0 ? 'du' : f === 0.5 ? 'de' : f === 0.25 || f === 0.75 ? 'ta'
-              : Math.abs(f - 1 / 3) < 0.02 ? 'da' : Math.abs(f - 2 / 3) < 0.02 ? 'di' : '·';
-          }
-          const sub = r(r(p / 0.5) % 3);
-          return sub === 0 ? 'du' : sub === 1 ? 'da' : sub === 2 ? 'di' : sub === 0.5 || sub === 1.5 || sub === 2.5 ? 'ta' : '·';
-        }
-        if (sys === 'takadimi') {
-          if (rest) return '';
-          if (kind === 'simple') {
-            const b = Math.floor(r(p) + 1e-9), f = r(p - b);
-            return f === 0 ? 'ta' : f === 0.25 ? 'ka' : f === 0.5 ? 'di' : f === 0.75 ? 'mi'
-              : Math.abs(f - 1 / 3) < 0.02 ? 'ki' : Math.abs(f - 2 / 3) < 0.02 ? 'da' : '·';
-          }
-          const e = r(p / 0.5), sub = r(e % 3);
-          return sub === 0 ? 'ta' : sub === 0.5 ? 'va' : sub === 1 ? 'ki' : sub === 1.5 ? 'di' : sub === 2 ? 'da' : sub === 2.5 ? 'ma' : '·';
-        }
-        let s;
-        if (kind === 'simple') {
-          const b = Math.floor(r(p) + 1e-9), f = r(p - b);
-          s = f === 0 ? String(b + 1) : f === 0.5 ? '&' : f === 0.25 ? 'e' : f === 0.75 ? 'a'
-            : Math.abs(f - 1 / 3) < 0.01 ? 'trip' : Math.abs(f - 2 / 3) < 0.01 ? 'let' : '·';
-        } else {
-          const e = r(p / 0.5), ei2 = Math.floor(e + 1e-9), beat = Math.floor(ei2 / 3) + 1, sub = ei2 % 3, half = r(e - ei2) > 0;
-          s = half ? 'ta' : sub === 0 ? String(beat) : sub === 1 ? '&' : 'a';
-        }
-        return rest ? `(${s})` : s;
-      }
-
-      let srRandom = Math.random;
-      function srSeed(n) {
-        if (n == null) { srRandom = Math.random; return; }
-        let s = n >>> 0;
-        srRandom = () => {
-          s = (s + 0x6D2B79F5) >>> 0;
-          let t = Math.imul(s ^ (s >>> 15), s | 1);
-          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
       }
 
       const WORLDS = [
@@ -295,52 +173,6 @@
       }
       function totalStarsEarned() {
         return Object.values(prog.stars || {}).reduce((a, b) => a + b, 0);
-      }
-
-      function srGenRhythm(ts, measures, allowed, ties) {
-        measures = Math.max(1, Math.min(16, Math.round(Number(measures)) || 1));
-        const [beats, kind] = SR_METERS[ts];
-        const table = kind === 'compound' ? SR_COMPOUND : SR_SIMPLE;
-        let ids = allowed.filter((id) => table[id]);
-        if (!ids.length) ids = [kind === 'compound' ? 'dq' : 'q'];
-        const out = [];
-        for (let m = 0; m < measures; m++) {
-          const cells = [];
-          let pos = 0;
-          const last = m === measures - 1;
-          while (pos < beats) {
-            const left = beats - pos;
-            let cand = ids.filter((id) => {
-              const c = table[id];
-              if (c.len > left) return false;
-              if (c.len >= 2 && kind === 'simple' && pos % 2 !== 0) return false;
-              if (c.len === 3 && pos !== 0) return false;
-              if (id === 'w' && (pos !== 0 || beats !== 4)) return false;
-              if (m === 0 && pos === 0 && c.ev[0][2]) return false;
-              if (last && c.ev.some((e) => e[2])) return false;
-              return true;
-            });
-            if (last && left <= 2) {
-              const end = cand.filter((id) => table[id].ev.length === 1 && !table[id].ev[0][2] && table[id].len === left);
-              if (end.length) cand = end;
-            }
-            if (!cand.length) cand = [kind === 'compound' ? 'dq' : 'q'];
-            const id = cand[Math.floor(srRandom() * cand.length)];
-            cells.push({ id, ev: table[id].ev, tup: table[id].tup });
-            pos += table[id].len;
-          }
-          out.push(cells);
-        }
-        if (ties) {
-          for (let m = 0; m < out.length - 1; m++) {
-            const a = out[m][out[m].length - 1];
-            const b = out[m + 1][0];
-            const aLast = a.ev[a.ev.length - 1];
-            const bFirst = b.ev[0];
-            if (!aLast[2] && !bFirst[2] && srRandom() < 0.4) a.tie = true;
-          }
-        }
-        return out;
       }
 
       // ---------- DOM Refs ----------
@@ -726,7 +558,7 @@
                   trip: cell.tup || 0,
                   isCluster: false,
                   isHold: false,
-                  cnt: `(${rhythmSyllable(posQ, kind, false, qLen, cell.id, ei)})`,
+                  cnt: `(${rhythmSyllable(posQ, kind, false, qLen, cell.id, ei, currentRhySys)})`,
                   echoFired: false,
                   result: 'perfect',
                   signedMs: null,
@@ -757,7 +589,7 @@
                     ? (Math.random() < 0.55 ? 'mini_spike' : 'mini_saw')
                     : ['spike', 'twin', 'saw', 'pillar', 'gap', 'gap'][Math.floor(Math.random() * 6)],
                   glideHazard: Math.random() < 0.5 ? 'spikes' : 'saws',
-                  cnt: rhythmSyllable(posQ, kind, !!isRest, qLen, cell.id, ei),
+                  cnt: rhythmSyllable(posQ, kind, !!isRest, qLen, cell.id, ei, currentRhySys),
                   echoFired: false,
                   result: null,
                   signedMs: null,

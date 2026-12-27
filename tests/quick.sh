@@ -46,7 +46,7 @@ for f in $changed; do
     tests/edit-guard-test.py|tests/protected-zones.json|.claude/hooks/*|.agents/*) run_edit_guard=1 ;;
     web/music.js|web/grade.js|web/gr-why.js|web/gr-live.js|web/gr-wave.js|web/gr-hold.js|web/gr-onset.js|tests/grader-*|tests/tap-test.js|tests/gr-why-test.js|tests/gr-live-test.js|tests/gr-hold-test.js|tests/gr-onset-test.js) run_grader=1 ;;
     web/app.js|tests/migrate-test.js) run_migrate=1 ;;
-    web/sight.js|tests/sight-test.js) run_sight=1 ;;
+    web/rhythm-core.js|web/sight.js|tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
     web/files-manager.js|tests/files-manager-test.js) run_files=1 ;;
     web/score.js|web/score-verses.js|tests/pickup-test.js|tests/score-verses-test.js) run_pickup=1 ;;

@@ -3,6 +3,7 @@
 const [SIGHT, FING, PERC, CURR, LABEL] = arguments;
 var window = this;
 var document = { addEventListener() {}, getElementById() { return null; } };
+load('web/rhythm-core.js');
 load(SIGHT);
 load('web/band-woodwind-art.js');
 load(FING);

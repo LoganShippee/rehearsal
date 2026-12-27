@@ -3,6 +3,7 @@
 // usage: jsc tests/sight-test.js -- web/sight.js sight-test
 const [SIGHT, LABEL] = arguments;
 var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
+load('web/rhythm-core.js');
 load(SIGHT);
 print('==== ' + LABEL);
 
