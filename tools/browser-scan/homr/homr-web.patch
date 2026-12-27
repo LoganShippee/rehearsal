@@ -71,7 +71,7 @@ index ec095b6..1e6354e 100644
  import { groupStaffs, joinPiecesWithModel, pageInputs } from './staffRelations.ts';
  import { repairSystems } from './systemRepair.ts';
 +import { splitJoinedSystems } from './systemSplit.ts';
-+import { splitVoicePairs } from './voicePairs.ts';
++import { joinSharedStems, splitVoicePairs } from './voicePairs.ts';
  import type { Element } from './xml.ts';
  
  export { NoStaffDetectedError };
@@ -96,7 +96,7 @@ index ec095b6..1e6354e 100644
    /** How long the music of this page and the pages before is, in quarter notes. */
    quarters: number;
  }
-@@ -82,16 +93,28 @@ export async function readPage(
+@@ -82,16 +93,29 @@ export async function readPage(
    image: Image,
    models: Models,
    inheritedTimes: (TimeSignature | null)[] | null = null,
@@ -125,10 +125,11 @@ index ec095b6..1e6354e 100644
 +    multiStaffs = apart;
 +    voices = await readStaffs();
 +  }
++  voices = voices.map(joinSharedStems);
    time('parsing');
    // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
    const [x0] = toInputImage([0, 0]);
-@@ -111,7 +134,8 @@ export async function readPage(
+@@ -111,7 +135,8 @@ export async function readPage(
      };
    });
    const lines = linesOf(bounds, lineStarts(xml), 0);
@@ -138,7 +139,7 @@ index ec095b6..1e6354e 100644
  }
  
  /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-@@ -126,17 +150,30 @@ export async function processImage(
+@@ -126,17 +151,30 @@ export async function processImage(
  export interface RunOptions {
    /** Called after each page, with its index, the seconds it took and what was found on it. */
    onPage?: (page: number, seconds: number, info: PageInfo) => void;
@@ -171,7 +172,7 @@ index ec095b6..1e6354e 100644
    let index = 0;
    /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
    let measures = 0;
-@@ -146,7 +183,7 @@ export async function runHomr(
+@@ -146,7 +184,7 @@ export async function runHomr(
      const started = performance.now();
      let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
      try {
@@ -180,7 +181,7 @@ index ec095b6..1e6354e 100644
        pages.push(page.xml);
        quarters += countQuarters(page.xml, times);
        info = {
-@@ -155,7 +192,8 @@ export async function runHomr(
+@@ -155,7 +193,8 @@ export async function runHomr(
          quarters,
        };
        measures += countMeasures(page.xml);
