@@ -35,6 +35,7 @@ Every item below is a working teacher-facing behavior that must never silently r
 
 ### 5. Flags, Playback & Save/Export
 - **Flags & one-click repairs:** Opens at bar 1; **Next/Prev flag** jumps to the bar and opens the docked panel naming each part/staff; one-click **Copy from …** and **Clear bar** fixes work and update the save gate.
+- **Tie and accidental notes stay optional:** Broken ties and signs that don't carry through a bar appear only as *Optional check* notes. They never edit music, lower confidence or hold up saving, and must stay quiet on correct notation (repeats, endings, page edges, courtesy signs, chromatic lines).
 - **Accurate playback:** Playback and playhead stay accurate across repeats, 1st/2nd endings, and spoken (`X`) notes.
 - **Save gate, round-trip & Export:** Library scores ask **Update it** vs. **Save a copy**; saved scores reopen identically; Library **Export** produces a valid fixed `.mxl`; Undo/Redo cleanly reverts every edit (including save-gate state).
 
@@ -48,7 +49,7 @@ Every item below is a working teacher-facing behavior that must never silently r
 | **Side-by-Side Layout, Pages & Zoom** | `web/scan-page-layout.js`, `web/scan-page-fit.js`, `web/scan-layout.js`, `web/scan-tabs.js`, `web/scan.css` | `sfGroupPageLines`, `sfLineBands`, `sfDrawScanPage`, `fit`, `onScroll`, `sfToolbarHtml`, `sfNextToolTab` | `scan-layout-zoom` | `tests/scan-tabs-test.js`, `tools/ui-tests/flows-scan.mjs`, `flows-scan-voices.mjs` |
 | **Notes, Voices & Bars Editing** | `web/scan-model.js`, `web/scan-ui.js`, `web/scan-staves.js`, `web/scan-clef.js` | `applyToolbarEdit`, `handleScoreClick`, `sfSetClef`, `sfPropagateTimeSigForward`, `web/scan-staves.js` helpers | `scan-model-roundtrip` | `tests/scan-test.js`, `tests/scan-clef-test.js`, `tests/scan-staves-test.js`, `tools/ui-tests/flows-scan-staves.mjs`, `flows-scan-voices.mjs`, `flows-scan-saved.mjs` |
 | **Lyrics, Cross-Part Syncing & Alignment** | `web/scan-model.js`, `web/scan-ui.js`, `web/scan-lyric-shift.js`, `web/scan-verses.js`, `web/scan-consensus.js`, `web/scan-wordlist.js`, `tools/browser-scan/ppocr.js`, `tools/browser-scan/lyrics.js`, `tools/browser-scan/lyric-place.js` | `sfPropagateMeasureLyricsToMatchingParts`, `sfPropagatePartLyricsToMatchingParts`, `commitLyricMove`, `sfPlanLyricShift`, `sfApplyLyricShift`, `attachLyrics`, `collectRows`, `withoutChords`, `extractBoxes` | `scan-lyric-sync`, `scan-lyric-ocr` | `tests/scan-lyrics-test.js`, `tests/lyric-chords-test.mjs`, `tests/lyric-improve-test.mjs`, `tools/ui-tests/flows-scan-lyrics.mjs` |
-| **Flags, Playback & Save/Export** | `web/scan-model.js`, `web/scan-flags.js`, `web/scan-ui.js` | `sfParseMusicXml`, `sfExportMusicXml`, `sfExportMxl`, `SfHistory`, `SfSaveGate`, `sfAnalyzeFlags` | `scan-model-roundtrip` | `tests/scan-test.js`, `tools/ui-tests/flows-scan-saved.mjs` |
+| **Flags, Playback & Save/Export** | `web/scan-model.js`, `web/scan-flags.js`, `web/scan-ui.js` | `sfParseMusicXml`, `sfExportMusicXml`, `sfExportMxl`, `SfHistory`, `SfSaveGate`, `sfAnalyzeFlags` | `scan-model-roundtrip` | `tests/scan-test.js`, `tests/scan-tie-accidental-test.js`, `tools/ui-tests/flows-scan-saved.mjs` |
 
 ---
 
