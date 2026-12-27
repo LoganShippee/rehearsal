@@ -522,6 +522,50 @@ function makePhraseMeasure(items, opts = {}) {
   check('tied-over note is not offered to words', tiedStaff.notes.map(n => n.x).join() === '300,500', tiedStaff.notes.map(n => n.x).join());
   const stays = matchRow([word('can', 278, 322), word('you', 380, 420), word('go', 480, 520)], tiedStaff.notes, null, leadingNotes(tiedDoc));
   check('no word lands on the tied-over note', stays.every(m => m.note !== tied[1]), stays.map(m => m.x).join());
+
+  // Words printed over the staff of the voice that sings them, on two choir staffs that two voices each share.
+  {
+    const W = 2500, height = 80;
+    // The upper voice sings at 400, 600 … and the lower one between them, so a word shows whose it is.
+    const shared = y => {
+      const voice = (step, from) => [0, 1, 2, 3, 4].map(i => ({ note: pitched(step), x: from + 200 * i, voice: '1' }));
+      return { y, x: 1000, height, slope: 0, sung: true, notes: voice('E', 400), lower: voice('C', 500), hits: [], aboveHits: [], marks: [] };
+    };
+    const line = (texts, y, from) => texts.split(' ').map((text, i) =>
+      ({ text, raw: text, x: from + 200 * i, y, width: 60, height: 26, hyphen: false, confidence: 95 }));
+    const sungBy = voice => voice.map(({ note }) => note.children.filter(c => c.localName === 'lyric')
+      .map(c => `${c.getAttribute('number')}${c.children.find(t => t.localName === 'text').textContent}`).join('+') || '-').join(' ');
+    const place = (staffs, words) => {
+      collectRows(words, [], staffs, W, 3300);
+      attachLyrics(docOf(staffs.flatMap(s => [...s.notes, ...s.lower].map(n => n.note))), staffs, W, new VerseNumbers());
+      return staffs.map(s => [sungBy(s.notes), sungBy(s.lower)]);
+    };
+    const S = 'sun moon star sky sea', A = 'one two three four five', T = 'red blue green gold grey', B = 'oak elm ash fir yew';
+    const each = text => text.split(' ').map(w => '1' + w).join(' ');
+
+    const four = place([shared(600), shared(960)], [...line(S, 490, 400), ...line(A, 750, 500), ...line(T, 850, 400), ...line(B, 1110, 500)]);
+    check('sopranos, altos, tenors and basses each get their own words',
+      JSON.stringify(four) === JSON.stringify([[each(S), each(A)], [each(T), each(B)]]), JSON.stringify(four));
+
+    const systems = place([shared(600), shared(1200)], [...line(S, 490, 400), ...line(A, 750, 500), ...line(T, 1090, 400), ...line(B, 1350, 500)]);
+    check('words over the next line of music are not lost',
+      JSON.stringify(systems) === JSON.stringify([[each(S), each(A)], [each(T), each(B)]]), JSON.stringify(systems));
+
+    // A hymn: both staffs sing the verses between them, and the lowest one is not the tenors'.
+    const hymn = place([shared(600), shared(960)], [...line(S, 730, 400), ...line(A, 790, 400), ...line(T, 850, 400)]);
+    check('evenly spaced verses stay with the staff above', hymn[1].join() === '- - - - -,- - - - -' && /1sun\+2one\+3red/.test(hymn[0][0]),
+      JSON.stringify(hymn));
+
+    // The same with the middle verse unread: the gap alone doesn't make the last one the tenors'.
+    const gap = place([shared(600), shared(960)], [...line(S, 730, 400), ...line(T, 850, 400)]);
+    check('an unread verse does not move the next one down', gap[1].join() === '- - - - -,- - - - -' && gap[0][0].includes('red'), JSON.stringify(gap));
+
+    // Altos' words over the staff: where one staff can't tell, the song's other staffs decide.
+    const both = shared(600), even = shared(1500);
+    even.lower.forEach((n, i) => { n.x = even.notes[i].x; });
+    const under = place([both, even], [...line(A, 490, 500), ...line(S, 750, 400), ...line(T, 1390, 400), ...line(B, 1650, 400)]);
+    check('close calls follow the rest of the song', under[1].join() === [each(B), each(T)].join(), JSON.stringify(under));
+  }
 }
 
 print(`lyric-improve-test: ${passed} passed, ${failed} failed`);
