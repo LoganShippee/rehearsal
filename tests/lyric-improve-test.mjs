@@ -1,6 +1,5 @@
 // Non-lyric label filtering, collectRows single-word survival, and intra-song repeated-phrase lyric consensus,
-// syllables held over several notes (tools/browser-scan/lyric-place.js),
-// and words printed between two staves that are the lower one's.
+// and syllables held over several notes (tools/browser-scan/lyric-place.js).
 //   jsc -m tests/lyric-improve-test.mjs
 import { attachLyrics, collectRows, extenderEnd, findStaffs, groupRows, harmonizeRepeatedLyrics, headsAt, leadingNotes, matchRow, pageStaffs, snapToHeads, staffY, VerseNumbers, withoutChords } from '../tools/browser-scan/lyric-place.js';
 
@@ -523,113 +522,6 @@ function makePhraseMeasure(items, opts = {}) {
   check('tied-over note is not offered to words', tiedStaff.notes.map(n => n.x).join() === '300,500', tiedStaff.notes.map(n => n.x).join());
   const stays = matchRow([word('can', 278, 322), word('you', 380, 420), word('go', 480, 520)], tiedStaff.notes, null, leadingNotes(tiedDoc));
   check('no word lands on the tied-over note', stays.every(m => m.note !== tied[1]), stays.map(m => m.x).join());
-}
-
-// 8. Words printed between two staves that are the lower staff's. Positions are those of real printed hymns.
-{
-  const page = (words, up, low, { gap = 315, at = 178, sung = true, system = 0, verses = [], under = [], underHeight = 42 } = {}) => {
-    const measure = makeEl('measure');
-    const notesAt = xs => xs.map(at => {
-      const { x, slur } = typeof at === 'number' ? { x: at } : at, note = makeNote(null);
-      note.append(makeEl('duration', {}, '1'));
-      note.querySelectorAll = sel => slur && sel.includes('slur') ? [makeEl('slur', { type: slur })] : [];
-      return { note, x, voice: '1' };
-    });
-    const staff = (y, xs, more) => ({
-      y, x: 1250, height: 74, slope: 0, textHeight: 42, sung: true, system: 0, lower: [], hits: [], aboveHits: [], marks: [], notes: notesAt(xs), ...more
-    });
-    const top = staff(1000, up), bottom = staff(1000 + gap, low[0], { lower: notesAt(low[1] || []), sung, system });
-    const hitsAt = at => ([text, x, width]) => ({
-      text: text.replace('-', ''), hyphen: text.endsWith('-'), x, width, height: 42, at, tolerance: Math.min(82, width * 0.32 + 38), uncertain: false
-    });
-    top.hits = [...verses.flatMap((verse, i) => verse.map(hitsAt(at - 47 * (verses.length - i)))), ...words.map(hitsAt(at))];
-    bottom.hits = under.map(hitsAt(120)).map(hit => ({ ...hit, height: underHeight }));
-    const doc = { createElement: tag => makeEl(tag), documentElement: makeEl('score-partwise') };
-    const part = makeEl('part');
-    measure.append(...top.notes.map(({ note }) => note));
-    part.append(measure);
-    doc.documentElement.append(part);
-    attachLyrics(doc, [top, bottom], 2550, new VerseNumbers());
-    const textOf = notes => notes.flatMap(({ note }) => note.children.filter(c => c.localName === 'lyric')
-      .map(lyric => (verses.length ? lyric.getAttribute('number') + ':' : '') + lyric.children.find(c => c.localName === 'text').textContent)).join(' ');
-    return { top: textOf(top.notes), low: textOf(bottom.notes), under: textOf(bottom.lower) };
-  };
-  const show = got => JSON.stringify(got);
-
-  // Make Me Clean: the men answer while the sopranos rest.
-  const clean = [['Make', 606, 79], ['me', 684, 39], ['clean,', 766, 82], ['make', 1172, 80], ['me', 1252, 40], ['clean,', 1334, 82]];
-  const sopranos = [302, 396, 482, 866, 960, 1062, 1435, 1542, 1646, 1751, 1827, 1902, 2007, 2083, 2172];
-  const men = [604, 680, 762, 1169, 1249, 1330, 1435, 1542, 1646, 1751, 1827, 1901, 2007, 2083, 2183];
-  const answer = page(clean, sopranos, [men]);
-  check('answer goes to the men', answer.low === 'Make me clean, make me clean,' && !answer.top, show(answer));
-
-  // A Beautiful Life: the basses have the tune under offbeat chords in the other voices.
-  const chords = [602, 660, 718, 775, 1133, 1190, 1248, 1306, 1667, 1725, 1783, 1840, 2168, 2227, 2285, 2341];
-  const evening = [['Life’s', 281, 93], ['eve-', 376, 60], ['ning', 466, 80], ['sun', 565, 64], ['is', 834, 29], ['sink-', 904, 74],
-    ['ing', 991, 55], ['low,', 1100, 74], ['A', 1364, 26], ['few', 1428, 65], ['more', 1526, 94], ['days,', 1643, 90],
-    ['and', 1899, 66], ['I', 1957, 13], ['must', 2027, 89], ['go', 2120, 42]];
-  const tune = [552, 832, 903, 989, 1062, 1363, 1426, 1524, 1614, 1898, 1955, 2025, 2108];
-  const bass = page(evening, chords, [[279, 375, 466, ...chords], tune], { gap: 268, at: 119 });
-  check('bass tune goes to the basses', bass.under === 'sun is sink ing low, A few more days, and I must go' && !bass.top, show(bass));
-
-  // Endearing Lord: the last verse, whose words happen to stand a little nearer the men's notes. It is everyone's.
-  const verse = [['Let', 343, 56], ['men', 523, 78], ['and', 628, 66], ['an-', 746, 43], ['gel', 891, 52], ['voic-', 1065, 73],
-    ['es', 1170, 38], ['blend,', 1293, 109], ['Thy', 1434, 68], ['roy-', 1607, 60], ['al', 1714, 31], ['name', 1827, 98], ['a-', 1971, 20], ['dore.', 2148, 91]];
-  const women = [371, 521, 626, 745, 890, 1020, 1168, 1287, 1384, 1605, 1713, 1825, 1970, 2066];
-  const lord = page(verse, women, [[348, 521, 626, 745, 890, 1063, 1168, 1287, 1432, 1604, 1713, 1825, 1970, 2132]], { gap: 451, at: 224 });
-  check('a shared last verse stays on the upper staff', lord.top.startsWith('Let men and an gel') && !lord.low, show(lord));
-
-  // The same notes on both staves: nothing tells whose words they are, wherever they are printed.
-  const same = page(clean, men, [men], { at: 250 });
-  check('same rhythm on both staves stays', same.top === 'Make me clean, make me clean,' && !same.low, show(same));
-  const piano = page(clean, sopranos, [men], { sung: false });
-  check('nothing moves to the piano', !piano.low, show(piano));
-  const next = page(clean, sopranos, [men], { system: 1 });
-  check('nothing moves to the next line of music', !next.low, show(next));
-  const few = page(clean.slice(0, 3), sopranos, [men]);
-  check('three words are too few to tell', !few.low, show(few));
-
-  // Only the lowest line moves; the verse above it keeps its place.
-  const verseOne = [['Now', 302, 60], ['in', 396, 40], ['Cal-', 482, 60], ['va-', 866, 50], ['ry’s', 960, 60], ['stream', 1062, 90]];
-  const both = page(clean, sopranos, [men], { verses: [verseOne] });
-  check('the verse above the answer stays', both.top === '1:Now 1:in 1:Cal 1:va 1:ry’s 1:stream' &&
-    both.low === '1:Make 1:me 1:clean, 1:make 1:me 1:clean,', show(both));
-
-  // The lower staff has words of its own under it: nothing may push them out, in one voice or two.
-  const wash = [['Wash', 604, 80], ['us', 680, 40], ['Lord,', 762, 80], ['wash', 1169, 80], ['us', 1249, 40], ['Lord,', 1330, 80]];
-  const oneVoice = page(clean, sopranos, [men], { under: wash });
-  check('words under the lower staff are kept', oneVoice.low === 'Wash us Lord, wash us Lord,', show(oneVoice));
-  const basses = [604, 700, 790, 1169, 1270, 1360];
-  const bassWords = [['Lord', 604, 60], ['wash', 700, 60], ['me', 790, 40], ['Lord', 1169, 60], ['make', 1270, 60], ['whole', 1360, 70]];
-  const twoVoices = page(clean, sopranos, [men, basses], { under: bassWords });
-  const kept = `${twoVoices.low} ${twoVoices.under}`.split(' ').filter(Boolean).sort().join(' ');
-  check('basses keep their words under a tenor line', kept === 'Lord Lord make me wash whole', show(twoVoices));
-
-  const credits = [['MUSIC:', 677, 80], ['Barney', 773, 80], ['E.', 842, 20], ['Warren,', 917, 90], ['Public', 1149, 70], ['Domain.', 1251, 90]];
-  const small = page(clean, sopranos, [men], { under: credits, underHeight: 24 });
-  check('small print under the music does not stop the move', small.low === 'Make me clean, make me clean,', show(small));
-
-  // The reader missed some of the sopranos' notes. The words are still everyone's, in their own verse.
-  const twelve = Array.from({ length: 12 }, (_, i) => 300 + 150 * i);
-  const verseAt = letter => twelve.map((x, i) => [`${letter}${'abcdefghijkl'[i]}`, x, 60]);
-  const [one, two, three] = ['x', 'y', 'z'].map(verseAt);
-  for (const lost of [[2, 5, 8, 10], [2, 3, 5, 8, 10], [3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5]]) {
-    const left = twelve.filter((_, i) => !lost.includes(i));
-    const verses = page(three, left, [twelve], { verses: [one, two] });
-    const third = left.map(x => `3:${three[twelve.indexOf(x)][0]}`);
-    check(`${lost.length} missed notes from ${lost[0]}: verse 3 stays`, !verses.low && third.every(word => verses.top.split(' ').includes(word)), show(verses));
-    const chorus = page(three, left, [twelve]);
-    check(`${lost.length} missed notes from ${lost[0]}: a single line stays`, !chorus.low && chorus.top.split(' ').length === left.length, show(chorus));
-  }
-  // "Glo-ria": the sopranos hold a syllable over slurred notes, some of them missed, while the men sing on.
-  const gloria = [['Glo-', 604, 60], ['ri-', 1169, 40], ['a', 1249, 20], ['in', 1330, 40]];
-  const slurredRun = [604, 700, 860, 960, 1060].map((x, i, xs) => ({ x, slur: i === 0 ? 'start' : i === xs.length - 1 ? 'stop' : null }));
-  const heldLine = page(gloria, slurredRun, [[604, 1169, 1249, 1330]]);
-  check('held notes are no sign of other words', !heldLine.low, show(heldLine));
-
-  // The sopranos' notes were read in the wrong places, so no verse fits them.
-  const misplaced = page(three, twelve.map(x => x + 75), [twelve], { verses: [one, two] });
-  check('verses over misread notes stay', !misplaced.low, show(misplaced));
 }
 
 print(`lyric-improve-test: ${passed} passed, ${failed} failed`);

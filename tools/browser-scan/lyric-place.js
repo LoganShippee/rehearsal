@@ -479,7 +479,7 @@ export function pageStaffs(doc, lines, found, width, height, pixels = null) {
       if (printed && pixels && group.sung) snapToHeads(group.bars, group.heads, printed, pixels);
       const staff = {
         ...(printed || { y: center, x: width / 2, height: usual, slope: 0 }),
-        sung: group.sung, system: index, notes: [], lower: [], hits: [], aboveHits: [], marks: [], pixels,
+        sung: group.sung, notes: [], lower: [], hits: [], aboveHits: [], marks: [], pixels,
         _key: key, _bars: group.bars
       };
       staffs.push(staff);
@@ -688,11 +688,7 @@ export function withoutChords(row) {
 
 // Sort words into printed lines, outward from the staff. On curved book scans, a single lyric line can drift
 // gently downward from left to right; merge non-overlapping left-to-right continuations before filtering short rows.
-export function groupRows(hits, staff, scale) {
-  return withinReach(printedRows(hits, staff, scale), staff.height);
-}
-
-function printedRows(hits, { height: staffHeight, textHeight }, scale) {
+export function groupRows(hits, { height: staffHeight, textHeight }, scale) {
   let rows = [];
   for (const hit of hits.slice().sort((a, b) => a.at - b.at)) {
     const row = rows.at(-1);
@@ -723,12 +719,9 @@ function printedRows(hits, { height: staffHeight, textHeight }, scale) {
   }
   rows.sort((a, b) => rowAt(a) - rowAt(b));
   // Not words: a line of stray single letters (beams and stems misread), or one in small print.
-  return rows.map(withoutChords).filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
+  rows = rows.map(withoutChords).filter(row => row.length > 1 && row.some(hit => /\p{L}{2}/u.test(hit.text)) &&
     median(row.map(hit => hit.height)) >= textHeight * 0.72);
-}
-
-// Past the usual reach, only keep lines that carry straight on from the verse above.
-function withinReach(rows, staffHeight) {
+  // Past the usual reach, only keep lines that carry straight on from the verse above.
   for (let i = 1; i < rows.length; i++) {
     const usual = i > 1 ? spacingOf(rows.slice(0, i)) : 0.7 * staffHeight;
     if (rowAt(rows[i]) > USUAL_REACH * staffHeight && rowAt(rows[i]) - rowAt(rows[i - 1]) > 1.5 * usual) return rows.slice(0, i);
@@ -1153,52 +1146,6 @@ function linesAbove(staff, scale, vocab, leads) {
     : { lines: upper, voice: staff.notes, other: staff.lower };
 }
 
-// How well a line's words stand over or under these notes, from 0 to 1, and the share that have a note at all.
-function lineFit(row, notes) {
-  const away = row.map(hit => Math.min(...notes.map(note => Math.abs(note.x - hit.x) / hit.tolerance)));
-  const near = away.filter(d => d < 1);
-  return { fit: near.reduce((sum, d) => sum + 1 - d * d, 0) / row.length, share: near.length / row.length };
-}
-
-// Whether the upper staff sings something else while this line is sung: it has notes there, and most have no word under
-// them. Where its notes were only missed by the reader, the ones left still stand over the words. Notes that a slur or
-// tie holds a syllable over ("Glo-ria") say nothing.
-function singsElse(row, notes, leads) {
-  const xs = row.map(hit => hit.x), left = Math.min(...xs), right = Math.max(...xs);
-  const held = new Set([...leads.values()].flatMap(over => [...over]));
-  const during = notes.filter(note => note.x > left && note.x < right && !held.has(note.note));
-  const bare = during.filter(note => row.every(hit => Math.abs(note.x - hit.x) >= hit.tolerance));
-  return during.length >= 3 && bare.length >= 0.5 * during.length;
-}
-
-// Basses' or tenors' own words, printed between their staff and the one above ("Life's evening sun" while the sopranos
-// rest). Every line there is first taken for the upper staff's. The lowest one moves down only when it clearly fits the
-// notes under it better, and the lower staff has no other words there that it could push out.
-function moveLinesDown(staffs, scale, vocab, leads) {
-  const moved = new Map();
-  for (const staff of staffs) {
-    const below = staffs.filter(other => other.system === staff.system && other.y > staff.y + 0.5 * staff.height)
-      .sort((a, b) => a.y - b.y)[0];
-    if (!below?.sung || !(below.notes.length || below.lower.length)) continue;
-    const rows = printedRows(staff.hits, staff, scale), row = rows.pop(), upper = [...staff.notes, ...staff.lower];
-    if (!row || row.length < 4 || !singsElse(row, upper, leads)) continue;
-    const here = lineFit(row, upper);
-    const [voice, there] = [below.notes, below.lower].map(notes => [notes, lineFit(row, notes)])
-      .reduce((a, b) => b[1].fit > a[1].fit ? b : a);
-    const lead = there.fit - here.fit;
-    if (!(there.share >= 0.85 && lead >= 0.25) && !(there.share >= 0.75 && there.fit >= 0.7 && lead >= 0.5)) continue;
-    // Verses above it that fit as badly mean the upper notes were misread, not that these words are someone else's.
-    if (rows.some(verse => lineFit(verse, upper).fit - here.fit < 0.25)) continue;
-    const left = Math.min(...row.map(hit => hit.x - hit.tolerance)), right = Math.max(...row.map(hit => hit.x + hit.tolerance));
-    const lowerNotes = [...below.notes, ...below.lower];
-    const taken = [below.hits, below.aboveHits].flatMap(hits => matchLines(hits, lowerNotes, below, scale, vocab, leads));
-    if (taken.some(line => line.matches.some(match => match.x > left && match.x < right))) continue;
-    staff.hits = staff.hits.filter(hit => !row.includes(hit));
-    moved.set(below, { row, voice });
-  }
-  return moved;
-}
-
 export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false } = {}) {
   const scale = width / 2500;
   // Same-page standalone word set for language-agnostic note-guided splitting of zero-space collisions.
@@ -1211,11 +1158,8 @@ export function attachLyrics(doc, staffs, width, verseNumbers, { fromOcr = false
   }
   const leads = leadingNotes(doc);
   let added = 0;
-  const moved = moveLinesDown(staffs, scale, vocab, leads);
   for (const staff of staffs) {
     const { notes: upper, lower } = staff;
-    const ownLine = moved.get(staff);
-    if (ownLine) added += writeLine(doc, matchRow(ownLine.row, ownLine.voice, vocab, leads), 1, null, 'above');
     if (!lower.length) {
       added += writeVerses(doc, matchLines(staff.hits, upper, staff, scale, vocab, leads), staff, verseNumbers, { marks: staff.marks });
       continue;
