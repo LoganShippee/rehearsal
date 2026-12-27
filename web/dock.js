@@ -2,7 +2,7 @@
 // ============================================================ toolbar (dock): customizable + movable
 // Moved out of app.js unchanged (loaded right after it). Everything here runs at click/render time,
 // after boot, so app.js can call these functions; tick() in app.js reads DOCKDRAG.
-const SCAN_FIX_ENABLED = false;
+const SCAN_FIX_ENABLED = !!(typeof window !== 'undefined' && window.REHEARSAL_RUNTIME && window.REHEARSAL_RUNTIME.scanPrototype);
 const BROWSER_SCAN_ENABLED = true;
 // The Mac app scans the way the website does. Not the Windows app yet: it hasn't been tried there. The two private
 // builds with their own scan server keep using it.

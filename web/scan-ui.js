@@ -4,7 +4,8 @@
    pixel-locked re-renders, continuous spPlay() playback, and verified save gate. */
 
 (function () {
-  const ALLOW_FULL_SCAN_MODE = true;
+  const SCAN_PROTOTYPE = !!(typeof window !== 'undefined' && window.REHEARSAL_RUNTIME && window.REHEARSAL_RUNTIME.scanPrototype);
+  const ALLOW_FULL_SCAN_MODE = !SCAN_PROTOTYPE;
   const DEFAULT_INSTRUMENTS = [
     ['auto', 'Auto-detect (all parts)'],
     ['choir', 'Choir / Vocal (SATB)'],
@@ -631,7 +632,7 @@
       const h = state.health;
       const isUnavailable = !!(h && !(h.ok && h.engineAvailable));
       const audiverisMissing = !!(h && h.ok && !h.engineAvailable && (!h.engine || String(h.engine).toLowerCase() === 'audiveris'));
-      const showAudiverisDownload = audiverisMissing && typeof IS_NATIVE !== 'undefined' && IS_NATIVE;
+      const showAudiverisDownload = !SCAN_PROTOTYPE && audiverisMissing && typeof IS_NATIVE !== 'undefined' && IS_NATIVE;
       const warnText = showAudiverisDownload
         ? 'Scan &amp; Fix needs Audiveris, a free music-reading program, on this Mac. Download it, install it, then check again.'
         : 'Scanning isn’t available right now. You can still open a MusicXML file below, or check again.';
@@ -673,7 +674,7 @@
               <input type="file" id="sf-xml-in" accept=".mxl,.musicxml,.xml,application/xml,text/xml" hidden>
             </div>
 
-            ${browserScan ? `<details class="sf-credits-details"><summary>Credits &amp; licenses</summary><p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p></details>` : `<details class="sf-srv-details">
+            ${browserScan ? `<details class="sf-credits-details"><summary>Credits &amp; licenses</summary><p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p></details>` : (SCAN_PROTOTYPE ? '' : `<details class="sf-srv-details">
               <summary>Scan server address</summary>
               <div class="sf-srv-box">
                 <div class="sf-srv-row">
@@ -683,7 +684,7 @@
                 </div>
                 <div>Runs Audiveris 5.x locally as a separate CLI process. Set <span class="sf-code-hint">?omrApi=…</span> or save an address here.</div>
               </div>
-            </details>`}
+            </details>`)}
           </div>
         </div>
       </div>`;

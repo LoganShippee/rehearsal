@@ -52,56 +52,17 @@ cp -R web/. "$APP/Contents/Resources/web/"
 find "$APP/Contents/Resources/web" -name .DS_Store -delete
 printf '{"version":"%s","native":%s,"nativeWin":%s}\n' "$VERSION" "$NATIVE" "$NATIVE_WIN" > "$APP/Contents/Resources/web/version.json"
 /usr/bin/python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(); assert "CACHE_VER = '\''dev'\''" in s; p.write_text(s.replace("CACHE_VER = '\''dev'\''", "CACHE_VER = '\''" + sys.argv[2] + "'\''", 1))' "$APP/Contents/Resources/web/sw.js" "$VERSION"
+SCAN_PROTOTYPE_JSON="false"; SCAN_SERVER_BASE=""; SCAN_READER_LOCAL="false"
 if [[ -n "$SCAN_PROTOTYPE" ]]; then
-  /usr/bin/python3 - "$APP/Contents/Resources/web" "$VERSION" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-web = Path(sys.argv[1])
-
-def stamp(name, old, new):
-    path = web / name
-    source = path.read_text()
-    if source.count(old) != 1:
-        raise SystemExit(f"Can't set the Scan & Fix prototype in {name}")
-    path.write_text(source.replace(old, new, 1))
-
-stamp("dock.js", "const SCAN_FIX_ENABLED = false;", "const SCAN_FIX_ENABLED = true;")
-client = web / "scan-client.js"
-client.write_text(re.sub(r'function getBaseUrl\(\) \{.*?\n  \}', "function getBaseUrl() { return 'http://127.0.0.1:8789'; }", client.read_text(), count=1, flags=re.S))
-stamp("scan-client.js", "    const auth = getMemberAuth();\n", "")
-stamp("scan-client.js", "    if (auth.token) headers.Authorization = 'Bearer ' + auth.token;\n", "")
-stamp("scan-client.js", "    const member = getMemberAuth();\n", "")
-stamp("scan-client.js", "    if (member && member.token) reqHeaders.Authorization = 'Bearer ' + member.token;\n", "")
-stamp("scan-client.js", "rehearsal-scan-cache-v1", "rehearsal-scan-prototype-cache-v1")
-stamp("scan-ui.js", "const ALLOW_FULL_SCAN_MODE = true;", "const ALLOW_FULL_SCAN_MODE = false;")
-path = web / "scan-ui.js"
-source = re.sub(r'<button [^\n]*data-sf-scanmode="full"[^\n]*>.*?</button>', '', path.read_text(), count=1, flags=re.S)
-source = re.sub(r'<details class="sf-srv-details">.*?</details>', '', source, count=1, flags=re.S)
-source = source.replace("querySelector('#sf-srv-save').", "querySelector('#sf-srv-save')?.")
-source = source.replace("querySelector('#sf-srv-reset').", "querySelector('#sf-srv-reset')?.")
-source = source.replace("Audiveris", "HOMR").replace("HOMR 5.x", "HOMR")
-source = source.replace("Start the local scan service (<span class=\"sf-code-hint\">tools/omr-service/run.sh</span>)", "Start the local Scan &amp; Fix prototype service")
-path.write_text(source)
-stamp("sw.js", f"CACHE_VER = '{sys.argv[2]}'", f"CACHE_VER = '{sys.argv[2]}-scan-prototype'")
-PY
+  SCAN_PROTOTYPE_JSON="true"
+  SCAN_SERVER_BASE="http://127.0.0.1:8789"
+  /usr/bin/python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); s = p.read_text(); old = "CACHE_VER = '\''" + sys.argv[2] + "'\''"; assert old in s; p.write_text(s.replace(old, "CACHE_VER = '\''" + sys.argv[2] + "-scan-prototype'\''", 1))' "$APP/Contents/Resources/web/sw.js" "$VERSION"
 fi
 if [[ -n "$TEST" && -z "$SCAN_PROTOTYPE" ]]; then
   # Bundle the local browser music reader (scan-runtime/) into the orange Test app only so
   # reader/OCR changes can be tried locally; the real Rehearsal.app stays lean and uses the live site.
   if tools/browser-scan/add-runtime.sh "$APP/Contents/Resources/web"; then
-    /usr/bin/python3 - "$APP/Contents/Resources/web/scan-local-client.js" <<'PY'
-import sys
-from pathlib import Path
-path = Path(sys.argv[1])
-source = path.read_text()
-old = "IS_NATIVE ? window.SCAN_READER_SITE || 'https://app.rehearsalmusic.com/' : document.baseURI"
-new = "IS_NATIVE ? window.SCAN_READER_SITE || document.baseURI : document.baseURI"
-if source.count(old) != 1:
-    raise SystemExit("Can't point the Test app's scan-local-client.js at its local scan-runtime/")
-path.write_text(source.replace(old, new, 1))
-PY
+    SCAN_READER_LOCAL="true"
     echo "Bundled local scan-runtime/ into $NAME.app"
   else
     echo "Warning: local scan-runtime/ was not bundled; $NAME.app will load the live reader." >&2
@@ -111,17 +72,16 @@ fi
 if [[ -n "$DEV_TOOLS" ]]; then
   # Point this Mac's purple Scan & Fix at the running prototype server (8789, started via the Dev menu);
   # the source default stays 8788 for released apps.
-  /usr/bin/python3 - "$APP/Contents/Resources/web/scan-client.js" <<'PY'
-import sys
-from pathlib import Path
-path = Path(sys.argv[1])
-source = path.read_text()
-old = "const DEFAULT_BASE = 'http://127.0.0.1:8788';"
-if source.count(old) != 1:
-    raise SystemExit("Can't set the --dev-tools Scan & Fix server in scan-client.js")
-path.write_text(source.replace(old, "const DEFAULT_BASE = 'http://127.0.0.1:8789';", 1))
-PY
+  SCAN_SERVER_BASE="http://127.0.0.1:8789"
 fi
+cat > "$APP/Contents/Resources/web/runtime-config.js" <<EOF
+'use strict';
+window.REHEARSAL_RUNTIME = Object.freeze({
+  scanPrototype: $SCAN_PROTOTYPE_JSON,
+  scanServerBase: '$SCAN_SERVER_BASE',
+  scanReaderLocal: $SCAN_READER_LOCAL
+});
+EOF
 # the Test app's dev menu lists recent changes (web/dev-menu.js); the real app never gets this file
 [[ -n "$TEST" ]] && { /usr/bin/python3 tools/dev-changes.py "$APP/Contents/Resources/web/dev-changes.json" || echo "Could not write the dev menu's change list"; }
 

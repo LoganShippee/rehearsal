@@ -5,9 +5,11 @@
    over HTTP/JSON/multipart so zero AGPL code ever enters Rehearsal's frontend. */
 
 (function () {
-  const DEFAULT_BASE = 'http://127.0.0.1:8788';
+  const RT = (typeof window !== 'undefined' && window.REHEARSAL_RUNTIME) || {};
+  const SCAN_PROTOTYPE = !!RT.scanPrototype;
+  const DEFAULT_BASE = (typeof RT.scanServerBase === 'string' && RT.scanServerBase.trim()) || 'http://127.0.0.1:8788';
   const BASE_STORAGE_KEY = 'rehearsal-omr-api';
-  const CACHE_STORAGE_KEY = 'rehearsal-scan-cache-v1';
+  const CACHE_STORAGE_KEY = SCAN_PROTOTYPE ? 'rehearsal-scan-prototype-cache-v1' : 'rehearsal-scan-cache-v1';
   const MAX_CACHE_ENTRIES = 20;
   let lastHealth = null;
 
@@ -24,6 +26,7 @@
   }
 
   function getBaseUrl() {
+    if (SCAN_PROTOTYPE) return DEFAULT_BASE;
     const qp = cleanBase(getQueryParam('omrApi'));
     if (qp) return qp;
     if (typeof window !== 'undefined' && typeof window.REHEARSAL_OMR_API === 'string') {
@@ -275,7 +278,7 @@
 
   async function apiRequest(path, opts = {}, errMsg, errCode) {
     const base = getBaseUrl();
-    const auth = getMemberAuth();
+    const auth = SCAN_PROTOTYPE ? { token: '' } : getMemberAuth();
     const headers = Object.assign({}, opts.headers);
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json';
     if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
@@ -462,7 +465,7 @@
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/pages/' + encodeURIComponent(String(pageNum)) + '/image';
   }
   async function fetchPartialPageXml(jobId, pageNum, signal) {
-    const member = getMemberAuth();
+    const member = SCAN_PROTOTYPE ? null : getMemberAuth();
     const reqHeaders = {};
     if (member && member.token) reqHeaders.Authorization = 'Bearer ' + member.token;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
