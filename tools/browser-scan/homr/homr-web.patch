@@ -1,3 +1,38 @@
+diff --git a/src/homr/musicXml/tuplets.ts b/src/homr/musicXml/tuplets.ts
+index 476afc0..188950f 100644
+--- a/src/homr/musicXml/tuplets.ts
++++ b/src/homr/musicXml/tuplets.ts
+@@ -45,6 +45,19 @@ function markRun(run: Run) {
+   }
+ }
+ 
++const isOnGrid = ({ denominator }: Fraction) => (denominator & (denominator - 1)) === 0;
++
++/**
++ * One note of a duplet, or of a triplet of dotted notes, ends on the beat grid by itself. Such a tuplet is only over
++ * when it lasts as long as the notes it stands for: three eighths, for two of a duplet.
++ */
++function isWhole(run: Run, pending: number[], total: Fraction): boolean {
++  if (!pending.some((index) => isOnGrid(run[index][2]))) return true;
++  const [actual, normal] = run[pending[0]][0][0].timeModification!;
++  const shortest = pending.map((index) => run[index][2]).reduce((a, b) => (b.compare(a) < 0 ? b : a));
++  return total.div(shortest.mul(new Fraction(actual, normal)).mul(new Fraction(normal))).denominator === 1;
++}
++
+ /** The complete tuplets as [first, last] indices into the run, and the indices left over. */
+ function split(
+   run: Run,
+@@ -56,8 +69,8 @@ function split(
+   for (const [index, [, start, duration]] of run.entries()) {
+     pending.push(index);
+     total = total.add(duration);
+-    const denominator = measure(start, total, start.add(duration)).denominator;
+-    if ((denominator & (denominator - 1)) === 0) {
++    if (!isWhole(run, pending, total)) continue;
++    if (isOnGrid(measure(start, total, start.add(duration)))) {
+       tuplets.push([pending[0], index]);
+       pending = [];
+       total = Fraction.ZERO;
 diff --git a/src/homr/onnx.ts b/src/homr/onnx.ts
 index 5ac1531..8464328 100644
 --- a/src/homr/onnx.ts
@@ -45,7 +80,7 @@ index 5ac1531..8464328 100644
          Object.entries(results).map(([name, t]) => [
            name,
 diff --git a/src/homr/processImage.ts b/src/homr/processImage.ts
-index ec095b6..1e6354e 100644
+index ec095b6..508c1ff 100644
 --- a/src/homr/processImage.ts
 +++ b/src/homr/processImage.ts
 @@ -5,20 +5,26 @@ import { autocropWithOffset } from './autocrop.ts';
@@ -117,7 +152,7 @@ index ec095b6..1e6354e 100644
 -  const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
 +  const readStaffs = () => {
 +    report({ kind: 'staffs', staffBoxes: staffBoxesOf(multiStaffs, image, toInputImage) });
-+    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image, toInputImage));
++    return parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage, watchStaffs(report, image, toInputImage), inheritedTimes);
 +  };
 +  let voices = await readStaffs();
 +  const apart = splitVoicePairs(multiStaffs, voices);
@@ -264,7 +299,7 @@ index 5fdb38a..2cc78fa 100644
    const merged = mergePatches(patches, h, w, size, step);
    return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..b5a1d71 100644
+index a97c69a..3e94f6b 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
 @@ -3,8 +3,10 @@
@@ -278,7 +313,16 @@ index a97c69a..b5a1d71 100644
  import type { MultiStaff, Staff } from './model.ts';
  import { type NumberReader, readNumbers } from './numberRecognition.ts';
  import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
-@@ -151,7 +153,11 @@ export function prepareStaffImage(
+@@ -14,6 +16,8 @@ import { parseStaffTromr } from './staffParsingTromr.ts';
+ import { StaffRegions } from './staffRegions.ts';
+ import { layoutOf } from './systemRepair.ts';
+ import type { Staff2Score } from './transformer/staff2score.ts';
++import { notesThatFit, restoreCompoundTuplets } from './compoundTuplets.ts';
++import type { TimeSignature } from './musicXmlGenerator.ts';
+ import { EncodedSymbol, nonote, removeDuplicatedSymbols } from './transformer/vocabulary.ts';
+ import { restoreUnmarkedTriplets } from './tripletRestoration.ts';
+ 
+@@ -151,7 +155,11 @@ export function prepareStaffImage(
    return { image, staff: moved, toPage };
  }
  
@@ -291,7 +335,7 @@ index a97c69a..b5a1d71 100644
  function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
    const matches: number[][] = [];
    const choose = (start: number, picked: number[]) => {
-@@ -162,7 +168,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+@@ -162,7 +170,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
      for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
    };
    choose(0, []);
@@ -300,7 +344,7 @@ index a97c69a..b5a1d71 100644
  }
  
  /** For every system, the parts its staffs belong to: the staffs of the largest system. */
-@@ -227,9 +233,10 @@ export async function parseStaffImage(
+@@ -227,9 +235,10 @@ export async function parseStaffImage(
    regions: StaffRegions,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
@@ -312,11 +356,39 @@ index a97c69a..b5a1d71 100644
    result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
    for (const symbol of result) {
      const center = symbolCenter(symbol);
-@@ -318,15 +325,27 @@ export async function parseStaffs(
+@@ -280,7 +289,8 @@ export function measureRestsLike(
+   return result;
+ }
+ 
+-const cleanUpVoice = (symbols: EncodedSymbol[]) => restoreUnmarkedTriplets(removeDuplicatedSymbols(symbols));
++const cleanUpVoice = (symbols: EncodedSymbol[], time: TimeSignature | null = null) =>
++  restoreUnmarkedTriplets(removeDuplicatedSymbols(restoreCompoundTuplets(symbols, time), true, notesThatFit(time)));
+ 
+ /** Joins the staffs' readings into voices, as the second half of parse_staffs. */
+ export function assembleVoices(
+@@ -288,6 +298,7 @@ export function assembleVoices(
+   parts: number[][],
+   layout: boolean[],
+   voices: number,
++  inheritedTimes: (TimeSignature | null)[] | null = null,
+ ): EncodedSymbol[][] {
+   const key = (staffIndex: number, voice: number) => `${staffIndex},${voice}`;
+   const sortedKeys = [...results.keys()]
+@@ -307,7 +318,7 @@ export function assembleVoices(
+       if (symbols === undefined) continue;
+       forVoice.push(...symbols, new EncodedSymbol('newline'));
+     }
+-    result.push(cleanUpVoice(forVoice));
++    result.push(cleanUpVoice(forVoice, inheritedTimes?.[voice]));
+   }
+   return result;
+ }
+@@ -318,15 +329,28 @@ export async function parseStaffs(
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
 +  watcher?: StaffWatcher,
++  inheritedTimes: (TimeSignature | null)[] | null = null,
  ): Promise<EncodedSymbol[][]> {
    const { staffs, parts, order } = readingOrder(input);
    const voices = Math.max(...staffs.map((s) => s.staffs.length));
@@ -327,6 +399,7 @@ index a97c69a..b5a1d71 100644
 -    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
 -    if (result.length) results.set(`${staffIndex},${voice}`, result);
 -  }
+-  return assembleVoices(results, parts, layout, voices);
 +  // Staves can finish in any order. The page is still shown filling in from its first staff.
 +  const finished: EncodedSymbol[][] = [];
 +  let shown = 0;
@@ -342,7 +415,7 @@ index a97c69a..b5a1d71 100644
 +  await shareOut(order.length, models.staff2score.helpers ?? [], (index) => read(index), read);
 +  for (const [index, { staffIndex, voice }] of order.entries())
 +    if (finished[index].length) results.set(`${staffIndex},${voice}`, finished[index]);
-   return assembleVoices(results, parts, layout, voices);
++  return assembleVoices(results, parts, layout, voices, inheritedTimes);
  }
 diff --git a/src/homr/staffParsingTromr.ts b/src/homr/staffParsingTromr.ts
 index 9b83f92..cadf2c2 100644
@@ -402,6 +475,63 @@ index ce02786..8c6b140 100644
 +    return helper ? helper.decode(context) : this.decode(context);
    }
  }
+diff --git a/src/homr/transformer/vocabulary.ts b/src/homr/transformer/vocabulary.ts
+index d820a5e..ca66009 100644
+--- a/src/homr/transformer/vocabulary.ts
++++ b/src/homr/transformer/vocabulary.ts
+@@ -207,9 +207,13 @@ export class SymbolDuration {
+ /** The power of two at or below n; 1 below 1, which gives wrong rhythms but something. */
+ export const priorPowerOfTwo = (n: number) => (n < 1 ? 1 : 2 ** Math.floor(Math.log2(n)));
+ 
++/** An eighth of a duplet: two in the time of three. HOMR has no token for it; compoundTuplets.ts writes it. */
++export const DUPLET_EIGHTH = '8D';
++
+ /** A Humdrum **kern duration as a SymbolDuration. */
+ export function kernToSymbolDuration(kern: string): SymbolDuration {
+   if (kern.endsWith('m')) return new SymbolDuration(new Fraction(1), 0, 1, 1, 4);
++  if (kern === DUPLET_EIGHTH) return new SymbolDuration(new Fraction(1, 8), 0, 2, 3, 8);
+   const digits = /^\d*/.exec(kern)![0];
+   const base = digits ? Number(digits) : 4;
+   const dots = [...kern.slice(digits.length)].filter((c) => c === '.').length;
+@@ -343,14 +347,15 @@ function typicalDurationOfMeasures(measures: EncodedSymbol[][][]): Fraction {
+ }
+ 
+ /** The transformer adds too many tuplets: they are removed in measures shorter than the typical one. */
+-function fixOverEagerTuplets(chords: EncodedSymbol[][]): EncodedSymbol[][] {
++function fixOverEagerTuplets(chords: EncodedSymbol[][], keeps: (measure: EncodedSymbol[][]) => Set<EncodedSymbol>) {
+   const measures = groupIntoMeasures(chords);
+   const typical = typicalDurationOfMeasures(measures);
+-  return measures.flatMap((measure) =>
+-    durationOfMeasure(measure).compare(typical) < 0
+-      ? measure.map((chord) => chord.map((s) => s.removeTuplet()))
+-      : measure,
+-  );
++  return measures.flatMap((measure) => {
++    const kept = keeps(measure);
++    return durationOfMeasure(measure).compare(typical) < 0
++      ? measure.map((chord) => chord.map((s) => (kept.has(s) ? s : s.removeTuplet())))
++      : measure;
++  });
+ }
+ 
+ /** Decided per staff line, as a voice can join single staffs and grand staffs. */
+@@ -373,9 +378,14 @@ function onlyKeepLowerStaffIfThereIsAClef(chords: EncodedSymbol[][]): EncodedSym
+   });
+ }
+ 
+-export function removeDuplicatedSymbols(symbols: EncodedSymbol[], cleanupTuplets = true): EncodedSymbol[] {
++/** keeps: asked about each measure in turn, which notes' tuplets are right as they are (compoundTuplets.ts). */
++export function removeDuplicatedSymbols(
++  symbols: EncodedSymbol[],
++  cleanupTuplets = true,
++  keeps: (measure: EncodedSymbol[][]) => Set<EncodedSymbol> = () => new Set(),
++): EncodedSymbol[] {
+   let chords = groupIntoChords(symbols);
+-  if (cleanupTuplets) chords = onlyKeepLowerStaffIfThereIsAClef(fixOverEagerTuplets(chords));
++  if (cleanupTuplets) chords = onlyKeepLowerStaffIfThereIsAClef(fixOverEagerTuplets(chords, keeps));
+   return flattenChords(removeRedundantClefsKeysAndTimeSignatures(chords.map(removeDuplicatedPitches)));
+ }
+ 
 diff --git a/src/index.ts b/src/index.ts
 index 51d9242..43fea5c 100644
 --- a/src/index.ts
