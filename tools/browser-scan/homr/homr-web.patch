@@ -263,10 +263,10 @@ index 5fdb38a..2cc78fa 100644
    const merged = mergePatches(patches, h, w, size, step);
    return {
 diff --git a/src/homr/staffParsing.ts b/src/homr/staffParsing.ts
-index a97c69a..b5a1d71 100644
+index a97c69a..1b0bdf4 100644
 --- a/src/homr/staffParsing.ts
 +++ b/src/homr/staffParsing.ts
-@@ -3,8 +3,10 @@
+@@ -3,12 +3,15 @@
  import type { Point } from './boundingBoxes.ts';
  import * as constants from './constants.ts';
  import { cv, mat, matVector, withMats } from './cv.ts';
@@ -277,7 +277,51 @@ index a97c69a..b5a1d71 100644
  import type { MultiStaff, Staff } from './model.ts';
  import { type NumberReader, readNumbers } from './numberRecognition.ts';
  import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
-@@ -151,7 +153,11 @@ export function prepareStaffImage(
+ import { mean, pyInt, pyRound } from './python.ts';
++import { secondLook, thickenInk, type Treatment } from './secondLook.ts';
+ import { dewarpStaffImage } from './staffDewarping.ts';
+ import { parseStaffTromr } from './staffParsingTromr.ts';
+ import { StaffRegions } from './staffRegions.ts';
+@@ -32,13 +35,13 @@ export function getTrOmrCanvasSize(height: number, width: number, marginTop = 0,
+ const canvasYOffset = (resizedHeight: number, marginTop = 0, marginBottom = 0) =>
+   Math.floor((TR_OMR_MAX_HEIGHT - marginTop - marginBottom - resizedHeight) / 2) + marginTop;
+ 
+-/** cv2.resize with the default linear interpolation. */
+-function resize(image: Image, width: number, height: number): Image {
++/** cv2.resize with the default linear interpolation, or averaging. */
++function resize(image: Image, width: number, height: number, averages = false): Image {
+   return withMats((keep) => {
+     const src = keep(mat(image.height, image.width, cv().CV_8UC1));
+     src.data.set(image.data);
+     const out = keep(mat());
+-    cv().resize(src, out, new (cv().Size)(width, height), 0, 0, cv().INTER_LINEAR);
++    cv().resize(src, out, new (cv().Size)(width, height), 0, 0, averages ? cv().INTER_AREA : cv().INTER_LINEAR);
+     return { width, height, channels: 1, data: (out.data as Uint8Array).slice() };
+   });
+ }
+@@ -110,11 +113,12 @@ export function prepareStaffImage(
+   staff: Staff,
+   page: Image,
+   regions: StaffRegions,
++  treatment?: Treatment,
+ ): { image: Image; staff: Staff; toPage: PointMapping } {
+   const region = calculateRegion(staff, regions);
+   const dimensions = getTrOmrCanvasSize(region[3] - region[1], region[2] - region[0]);
+   const scaling = dimensions[1] / (region[3] - region[1]);
+-  let image = resize(page, pyInt(page.width * scaling), pyInt(page.height * scaling));
++  let image = resize(page, pyInt(page.width * scaling), pyInt(page.height * scaling), treatment !== undefined);
+   const undoScaling = undoResize([page.height, page.width], [image.height, image.width]);
+   const scaled = region.map((v) => pyRound(v * scaling));
+   const step1 = [scaled[0] - 10, scaled[1] - 50, scaled[2] + 10, scaled[3] + 50];
+@@ -132,6 +136,7 @@ export function prepareStaffImage(
+   image = removeBlackContoursAtEdgesOfImage(image, moved.averageUnitSize);
+   const before = [image.height, image.width];
+   image = centerImageOnCanvas(image, dimensions);
++  if (treatment === 'thick') image = thickenInk(image);
+   const content = [dimensions[1], dimensions[0]];
+   const yOffset = canvasYOffset(content[0]);
+   const toPage = chain(
+@@ -151,7 +156,11 @@ export function prepareStaffImage(
    return { image, staff: moved, toPage };
  }
  
@@ -290,7 +334,7 @@ index a97c69a..b5a1d71 100644
  function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
    const matches: number[][] = [];
    const choose = (start: number, picked: number[]) => {
-@@ -162,7 +168,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
+@@ -162,7 +171,7 @@ function slotsInLayout(row: boolean[], layout: boolean[]): number[] | null {
      for (let i = start; i < layout.length; i++) choose(i + 1, [...picked, i]);
    };
    choose(0, []);
@@ -299,19 +343,21 @@ index a97c69a..b5a1d71 100644
  }
  
  /** For every system, the parts its staffs belong to: the staffs of the largest system. */
-@@ -227,9 +233,10 @@ export async function parseStaffImage(
+@@ -227,9 +236,11 @@ export async function parseStaffImage(
    regions: StaffRegions,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
 +  helper?: Helper,
++  treatment?: Treatment,
  ): Promise<EncodedSymbol[]> {
-   const prepared = prepareStaffImage(staff, page, regions);
+-  const prepared = prepareStaffImage(staff, page, regions);
 -  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image);
++  const prepared = prepareStaffImage(staff, page, regions, treatment);
 +  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image, helper);
    result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
    for (const symbol of result) {
      const center = symbolCenter(symbol);
-@@ -318,15 +325,27 @@ export async function parseStaffs(
+@@ -318,15 +329,38 @@ export async function parseStaffs(
    page: Image,
    models: ParsingModels,
    pageToInputImage: PointMapping = (p) => p,
@@ -330,6 +376,8 @@ index a97c69a..b5a1d71 100644
 +  const finished: EncodedSymbol[][] = [];
 +  let shown = 0;
 +  if (order.length) watcher?.start(0, order.length);
++  const started = performance.now();
++  const helpers = models.staff2score.helpers ?? [];
 +  const read = async (index: number, helper?: Helper) => {
 +    const result = await parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper);
 +    finished[index] = result;
@@ -338,9 +386,18 @@ index a97c69a..b5a1d71 100644
 +      if (++shown < order.length) watcher?.start(shown, order.length);
 +    }
 +  };
-+  await shareOut(order.length, models.staff2score.helpers ?? [], (index) => read(index), read);
++  await shareOut(order.length, helpers, (index) => read(index), read);
++  // A computer without a graphics chip or helpers, such as an old iPad, only takes one more staff.
++  const isSlow = !helpers.length && !models.staff2score.encodesHere;
++  const best = await secondLook(
++    { order, read: finished, tidy: cleanUpVoice },
++    helpers,
++    (index, treatment, helper) =>
++      parseStaffImage(order[index].staff, page, regions, models, pageToInputImage, helper, treatment),
++    { staves: isSlow ? 1 : 3, time: (performance.now() - started) / 4 },
++  );
 +  for (const [index, { staffIndex, voice }] of order.entries())
-+    if (finished[index].length) results.set(`${staffIndex},${voice}`, finished[index]);
++    if (best[index].length) results.set(`${staffIndex},${voice}`, best[index]);
    return assembleVoices(results, parts, layout, voices);
  }
 diff --git a/src/homr/staffParsingTromr.ts b/src/homr/staffParsingTromr.ts
