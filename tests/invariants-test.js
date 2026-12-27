@@ -87,6 +87,7 @@ const jsFiles = [
   'web/hw-teacher-nav.js',
   'web/hw-teacher-drag.js',
   'web/hw-teacher-asgn.js',
+  'web/hw-teacher-review.js',
   'web/hw-teacher.js',
   'web/hw-student-home.js',
   'web/hw-student.js',

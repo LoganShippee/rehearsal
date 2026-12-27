@@ -365,6 +365,27 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
             f"lazy-load {cold_script} with loadOnce()/loadInOrder() instead of loading it in web/index.html",
         )
 
+    # 1c. Every data-hwt / data-hwt-change button in teacher Homework has a matching handler in hw-teacher.js.
+    hwt_src = sources.get("web/hw-teacher.js", "")
+    if "const CLICK_HANDLERS = {" in hwt_src and "const CHANGE_HANDLERS = {" in hwt_src:
+        click_blk = hwt_src.split("const CLICK_HANDLERS = {", 1)[1].split("async function handleClick(", 1)[0]
+        change_blk = hwt_src.split("const CHANGE_HANDLERS = {", 1)[1].split("async function handleChange(", 1)[0]
+        ws_blk = hwt_src.split("const WS_ACTS = new Set([", 1)[1].split("]);", 1)[0] if "const WS_ACTS = new Set([" in hwt_src else ""
+        click_keys = {a or b for a, b in re.findall(r"(?:^|\n)\s+(?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", click_blk)}
+        change_keys = {a or b for a, b in re.findall(r"(?:^|\n)\s+(?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", change_blk)}
+        ws_keys = set(re.findall(r"'([a-z0-9-]+)'", ws_blk))
+        backdrops = {"stu-edit-backdrop", "project-backdrop", "sub-backdrop"}
+        hwt_pages = ("web/hw-teacher.js", "web/hw-teacher-review.js", "web/hw-teacher-nav.js", "web/hw-teacher-asgn.js", "web/hw-teacher-start.js", "web/hw-worksheets-teacher.js")
+        used_clicks, used_changes = set(), set()
+        for hp in hwt_pages:
+            txt = sources.get(hp, "")
+            used_clicks.update(re.findall(r'data-hwt="([a-z0-9-]+)"', txt))
+            used_changes.update(re.findall(r'data-hwt-change="([a-z0-9-]+)"', txt))
+        miss_c = sorted(k for k in used_clicks if k not in click_keys and k not in ws_keys and k not in backdrops and not k.startswith("gbx-"))
+        miss_ch = sorted(k for k in used_changes if k not in change_keys)
+        r.check("every data-hwt button has a handler in hw-teacher.js", not miss_c, f"missing: {', '.join(miss_c)}")
+        r.check("every data-hwt-change input has a handler in hw-teacher.js", not miss_ch, f"missing: {', '.join(miss_ch)}")
+
     # 2 & 3. PDF safety + dangerous sinks across ALL web/**/*.js
     pdf_calls_checked = 0
     for js_path in web_js:

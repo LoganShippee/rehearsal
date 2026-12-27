@@ -2170,517 +2170,13 @@
     `;
   }
 
-  // ---------- Submission Review Modal (#hw-sub-modal)
+  // ---------- Submission Review Modal (#hw-sub-modal) — implemented in web/hw-teacher-review.js
   function renderSubModal() {
-    const sm = S_STATE.subModal;
-    let el = document.getElementById('hw-sub-modal');
-    if (!sm.open) {
-      if (el) el.remove();
-      return;
-    }
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'hw-sub-modal';
-      document.body.appendChild(el);
-    }
-    bindModalEvents(el);
-    installEscListener();
-
-    const nav = getSubModalNavInfo();
-    const prevScroll = el.querySelector('.hwt-modal-body')?.scrollTop || 0;
-    const saveNextKey = /Mac|iPhone|iPad/i.test(navigator.platform || '') ? '⌘Enter' : 'Ctrl+Enter';
-
-    el.innerHTML = `
-      <div class="hwt-modal-backdrop" data-hwt="sub-backdrop">
-        <div class="hwt-modal" role="dialog" aria-modal="true" aria-label="Submission Review">
-          <div class="hwt-modal-head">
-            <div style="min-width:0">
-              <h3>${esc(sm.studentName)}${sm.studentPart ? ` · ${esc(sm.studentPart)}` : ''}${(sm.studentIsTest || sm.attempts?.[0]?.studentIsTest) ? ` <span class="hwt-test-tag">Test</span>` : ''}</h3>
-              <div class="small muted">${esc(sm.assignment?.title || 'Submission Review')}</div>
-            </div>
-            <div class="row hwt-sub-nav">
-              ${nav.list.length > 1 ? `
-                <button type="button" class="iconbtn" data-hwt="sub-prev-stu" ${nav.hasPrev ? '' : 'disabled'} title="Previous student (Alt+←)" aria-label="Previous student">‹</button>
-                ${nav.label ? `<span class="hwt-nav-pos">${esc(nav.label)}</span>` : ''}
-                <button type="button" class="iconbtn" data-hwt="sub-next-stu" ${nav.hasNext ? '' : 'disabled'} title="Next student (Alt+→)" aria-label="Next student">›</button>` : ''}
-              <button type="button" class="iconbtn" data-hwt="sub-close" title="Close (Esc)" aria-label="Close">✕</button>
-            </div>
-          </div>
-
-          <div class="hwt-modal-body">
-            ${sm.loading ? `<div class="empty">Loading submission details…</div>` :
-              sm.error ? `<div class="hwt-banner readonly">${esc(sm.error)}</div>` :
-              renderSubModalBodyHTML()}
-          </div>
-
-          <div class="hwt-modal-foot">
-            <button type="button" class="btn" data-hwt="sub-close">Close</button>
-            ${sm.loading || sm.error || !sm.attempts?.[sm.activeIdx] ? '' : renderSubSaveButtonHTML(nav, saveNextKey)}
-          </div>
-        </div>
-      </div>
-    `;
-
-    // Keep audio playbackRate in sync if audio element rendered
-    const audioEl = el.querySelector('audio');
-    if (audioEl) {
-      try { audioEl.playbackRate = sm.audioRate || 1; } catch { }
-    }
-    if (!sm.loading && !sm.error) {
-      mountModalVisualStaff();
-    }
-    const nextModalBody = el.querySelector('.hwt-modal-body');
-    if (nextModalBody && prevScroll > 0) {
-      nextModalBody.scrollTop = prevScroll;
-    }
-  }
-
-  function renderSubModalBodyHTML() {
-    const sm = S_STATE.subModal;
-    const sub = sm.attempts[sm.activeIdx];
-    if (!sub) return `<div class="empty">No tries found for this student.</div>`;
-
-    const policy = sm.assignment?.gradePolicy || 'best';
-    const countedIdx = pickCountedAttemptIndex(sm.attempts, policy);
-    const effective = sub.effectivePct != null ? sub.effectivePct : sub.overallPct;
-    const writable = canWrite();
-    const online = canDeleteOrExport();
-    const pctTxt = effective != null ? `${Math.round(Number(effective))}%` : '';
-    const firstName = String(sm.studentName || '').trim().split(/\s+/)[0] || 'the student';
-
-    // Kept calm on purpose: the try buttons only show when there is more than one try,
-    // and rarely used things (delete recording, unsubmit) live under "More options".
-    return `
-      ${sm.attempts.length > 1 ? `
-        <div class="hwt-attempt-tabs" title="${policy === 'last' ? 'The last try (★) is the one that goes in the gradebook' : 'The best try (★) is the one that goes in the gradebook'}">
-          ${sm.attempts.map((a, i) => `
-            <button type="button" class="hwt-attempt-tab ${i === sm.activeIdx ? 'on' : ''}" data-hwt="sub-attempt" data-idx="${i}">
-              Try ${Number(a.attemptNum || (i + 1))}${a.effectivePct != null ? ` · ${Math.round(Number(a.effectivePct))}%` : ''}${i === countedIdx ? ' ★' : ''}
-            </button>
-          `).join('')}
-        </div>` : ''}
-
-      ${renderSubAudioBoxHTML(sub, online)}
-
-      <div class="hwt-score-row">
-        <div>
-          ${effective != null ? `<div class="hwt-score-big">${pctTxt}</div>` : '<b>Not scored yet</b>'}
-          <div class="small muted">${sub.teacherOverridePct != null ? 'Your score' : effective != null ? 'Computer’s score' : 'Listen, then type a score'}${sub.gradedAt ? ` · saved ${esc(formatDateTimeShort(sub.gradedAt))}` : ''}</div>
-        </div>
-        <div class="hwt-score-edit">
-          <label>
-            <span>${effective != null ? 'Change to' : 'Score'}</span>
-            <input type="number" min="0" max="100" step="1" placeholder="${effective != null ? Math.round(Number(effective)) : ''}" value="${esc(sm.overrideInput)}" data-hwt-input="sub-override" aria-label="Score from 0 to 100" ${writable ? '' : 'disabled'}>
-            <span>%</span>
-          </label>
-          ${sub.teacherOverridePct != null ? `<button type="button" class="hwt-linkbtn" data-hwt="sub-clear-override" ${writable && !sm.busy ? '' : 'disabled'}>Use the computer’s score</button>` : ''}
-        </div>
-      </div>
-
-      <div>
-        <textarea class="hwt-note-box" rows="2" placeholder="Note to ${esc(firstName)} (optional)" aria-label="Note to the student (optional)" data-hwt-input="sub-comment" ${writable ? '' : 'disabled'}>${esc(sm.commentInput)}</textarea>
-        <div class="hwt-chip-row">
-          ${QUICK_FEEDBACK_CHIPS.map(txt => `<button type="button" class="hwt-fb-chip" data-hwt="sub-chip" data-text="${esc(txt)}" ${writable ? '' : 'disabled'}>${esc(txt)}</button>`).join('')}
-        </div>
-      </div>
-
-      ${renderSubFlagsHTML(sub)}
-
-      <details class="hwt-more-details">
-        <summary>Score details</summary>
-      <div class="hwt-metrics">
-        <div class="hwt-metric">
-          <span>Rhythm %</span>
-          <strong>${sub.rhythmPct != null ? `${Math.round(Number(sub.rhythmPct))}%` : '—'}</strong>
-        </div>
-        <div class="hwt-metric">
-          <span>Pitch %</span>
-          <strong>${sub.pitchPct != null ? `${Math.round(Number(sub.pitchPct))}%` : 'N/A'}</strong>
-        </div>
-        <div class="hwt-metric">
-          <span>Duration</span>
-          <strong>${esc(formatDuration(sub.durationSec))}</strong>
-          ${sub.expectedSec ? `<small>Expected ${esc(formatDuration(sub.expectedSec))}</small>` : ''}
-        </div>
-        <div class="hwt-metric">
-          <span>Recorded with</span>
-          <strong style="font-size:13px">${esc(inputModeLabel(sub.resultsJson?.inputMode || (sm.assignment?.type === 'audio' ? 'audio' : '')))}</strong>
-          <small>${esc(formatDateTimeShort(sub.submittedAt))}</small>
-        </div>
-      </div>
-      </details>
-
-      ${renderSubNoteBreakdownHTML(sub)}
-
-      <details class="hwt-more-details">
-        <summary>More options</summary>
-        <div class="hwt-more-list">
-          ${sub.audioAvailable ? `
-            <div class="row">
-              <span class="small muted grow">${esc(sub.audioExpiresAt
-                ? `The recording deletes itself on ${formatDateShort(sub.audioExpiresAt)}.`
-                : 'The recording deletes itself after 90 days.')}</span>
-              <button type="button" class="btn small danger" data-hwt="sub-delete-audio" ${online && !sm.busy ? '' : 'disabled'}>Delete recording now</button>
-            </div>` : ''}
-          <div class="row">
-            <span class="small muted grow">Send this try back so the student can try again.</span>
-            <button type="button" class="btn small danger" data-hwt="sub-delete" ${online && !sm.busy ? '' : 'disabled'}>${sm.attempts.length > 1 ? 'Unsubmit this try' : 'Unsubmit'}</button>
-          </div>
-          ${sm.attempts.length > 1 ? `
-            <div class="row">
-              <span class="small muted grow">Clear all ${sm.attempts.length} tries and reassign from scratch.</span>
-              <button type="button" class="btn small danger" data-hwt="sub-delete-all" ${online && !sm.busy ? '' : 'disabled'}>Reassign (reset all tries)</button>
-            </div>` : ''}
-        </div>
-      </details>
-    `;
-  }
-
-  // The one main button, in the dialog's footer: "Save and next student" while more students
-  // are waiting, otherwise "Save". Cmd/Ctrl+Enter does the same thing.
-  function renderSubSaveButtonHTML(nav, saveNextKey) {
-    const sm = S_STATE.subModal;
-    const ok = canWrite() && !sm.busy;
-    const act = nav?.hasNext ? 'sub-save-next' : 'sub-save-grade';
-    const label = sm.busy ? 'Saving…' : nav?.hasNext ? 'Save and next student ›' : 'Save';
-    return `<button type="button" class="btn primary hwt-save-main" data-hwt="${act}" title="${esc(saveNextKey)}" ${ok ? '' : 'disabled'}>${label}</button>`;
-  }
-
-  function renderSubAudioBoxHTML(sub, online) {
-    const sm = S_STATE.subModal;
-
-    if (!sub.audioAvailable) {
-      const msg = sub.audioDeletedAt
-        ? `The recording was deleted on ${formatDateShort(sub.audioDeletedAt)}. The score and notes are kept.`
-        : (sub.resultsJson?.inputMode === 'tap'
-          ? 'No recording: the student tapped instead of singing.'
-          : 'No recording (it was deleted, or it was older than 90 days).');
-      return `<div class="small muted">${esc(msg)}</div>`;
-    }
-
-    return `
-      <div class="hwt-audio-row">
-        ${sm.audioLoading ? `<div class="small muted grow">Loading the recording…</div>` :
-          sm.audioError ? `<div class="small grow" style="color:var(--hwt-danger-fg)">${esc(sm.audioError)}</div>` :
-          sm.audioUrl ? `<audio controls src="${esc(sm.audioUrl)}"></audio>` :
-          `<div class="small muted grow">${online ? 'Recording ready.' : 'Recordings can’t play while offline.'}</div>`}
-        <button type="button" class="btn small ${sm.audioRate === 0.75 ? 'on' : ''}" data-hwt="sub-rate" aria-pressed="${sm.audioRate === 0.75}" title="Play at 3/4 speed" ${sm.audioUrl ? '' : 'disabled'}>Slower</button>
-      </div>
-    `;
-  }
-
-  function renderSubFlagsHTML(sub) {
-    const flags = Array.isArray(sub.integrityFlags) ? sub.integrityFlags : [];
-    if (!flags.length) return '';
-    const infoMap = API()?.INTEGRITY_FLAG_INFO || {};
-    return `
-      <div class="hwt-flag-box">
-        <b style="font-size:13px">Heads up <span class="muted" style="font-weight:400">(only you can see this)</span></b>
-        ${flags.map(f => {
-          const info = infoMap[f] || { title: f, description: 'Flagged for teacher review.' };
-          return `
-            <div class="hwt-flag-item">
-              <b>${esc(info.title)}</b> — ${esc(info.description)}
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-
-  // ---------- Submission review: the take shown the way the student's grade card shows it:
-  // the same headline, the same marks on the real music, and the same "What was graded" table.
-  function subGradeInfo(sub) {
-    const rj = sub?.resultsJson || {};
-    const notes = Array.isArray(rj.notes) ? rj.notes : [];
-    return { rj, notes, gradePitch: rj.expectsPitch !== false && sub?.pitchPct != null, tap: rj.inputMode === 'tap' };
-  }
-
-  // how one graded note is marked on the music (same rules as grade.js)
-  function subMarkOf(n) {
-    const pitchBad = !!n.pitch && n.pitch !== 'ok';
-    const cls = n.status === 'missed' ? 'missed' : pitchBad ? 'pitch' : n.status === 'timing' ? 'timing' : 'ok';
-    const cents = n.cents != null ? Math.round(Number(n.cents)) : null;
-    const lbl = n.pitch === 'wrong' ? (n.sungAs ? String(n.sungAs).replace(/-?\d+$/, '') : cents != null ? `${cents > 0 ? '+' : ''}${cents}¢` : '')
-      : n.pitch === 'octave' ? (n.octave > 0 ? 'oct ↑' : n.octave < 0 ? 'oct ↓' : 'oct')
-        : n.pitch === 'none' ? '?' : n.joined ? 'joined' : '';
-    return { cls, tcls: n.status === 'timing' ? 'timing' : 'ok', lbl, soft: !!n.joined && !pitchBad };
-  }
-
-  function renderSubVisualFeedbackHTML(sub) {
-    const { rj, notes, gradePitch, tap } = subGradeInfo(sub);
-    if (!notes.length) return '';
-
-    const sm = S_STATE.subModal;
-    const asgn = S_STATE.assignments.find(a => a.id === sm.assignmentId) || sm.assignment;
-    const rPct = sub.rhythmPct != null ? Math.round(Number(sub.rhythmPct)) : 0;
-    const pPct = sub.pitchPct != null ? Math.round(Number(sub.pitchPct)) : null;
-    const heard = rj.heard != null ? Number(rj.heard) : notes.filter(n => n.status !== 'missed').length;
-    const extra = Number(rj.extra || 0);
-    const bits = [`${heard} ${tap ? 'tap' : 'note'}${heard === 1 ? '' : 's'} ${tap ? 'counted' : 'heard'}`];
-    if (extra > 0) bits.push(`${extra} extra`);
-    if (Math.abs(rj.driftCents ?? 0) >= 25) bits.push(`went ${Math.abs(rj.driftCents)}¢ ${rj.driftCents < 0 ? 'flat' : 'sharp'} by the end`);
-    const range = rj.rangeLabel ? `Graded ${rj.partName ? `${rj.partName} · ` : ''}${rj.rangeLabel}` : '';
-
-    const isSightMel = asgn?.type === 'sight' && asgn?.config?.srState?.mode !== 'rhythm';
-    const srShowOn = sm.showSolfege != null ? sm.showSolfege : true;
-    const srCntOn = sm.showCounts != null ? sm.showCounts : !!asgn?.config?.srState?.showCounts;
-
-    const word = ms => ms > 0 ? `${ms} ms late` : ms < 0 ? `${-ms} ms early` : 'on time';
-    const rows = notes.map(n => {
-      const st = n.status === 'wrong' ? 'pitch' : n.status;
-      const cents = n.cents != null ? Math.round(Number(n.cents)) : 0;
-      const where = `bar ${n.bar}, note ${n.idx}${gradePitch && n.written != null && typeof grName === 'function' ? ` (${grName(n.written)})` : ''}`;
-      const status = n.joined ? '✓ joined (try it again)' : st === 'timing' ? (n.errMs < 0 ? 'early' : 'late') : ({ ok: '✓ on time', missed: tap ? 'no tap' : 'not heard', pitch: 'pitch' }[st] || st);
-      const timing = n.errMs == null ? '—' : word(Math.round(Number(n.errMs)));
-      const pitch = !gradePitch ? '—'
-        : n.pitch === 'ok' ? (Math.abs(cents) >= 40 ? `✓ ${Math.abs(cents)}¢ ${cents < 0 ? 'flat' : 'sharp'}` : '✓')
-          : n.pitch === 'none' ? 'no clear pitch'
-            : n.pitch === 'octave' ? `wrong octave${n.octave ? ` (${n.octave > 0 ? 'too high' : 'too low'})` : ''}`
-              : n.pitch === 'wrong' ? (n.sungAs ? `heard ${String(n.sungAs).replace(/-?\d+$/, '')} (${cents > 0 ? '+' : ''}${cents}¢)` : `${cents > 0 ? '+' : ''}${cents}¢ off`) : '—';
-      return `<tr class="gr-${esc(st)}"><td>${esc(where)}</td><td>${esc(status)}</td><td>${esc(timing)}</td>${gradePitch ? `<td>${esc(pitch)}</td>` : ''}</tr>`;
-    }).join('');
-
-    return `
-      <div class="hwt-visual-feedback hwt-gr-review">
-        <div class="row" style="justify-content:space-between;align-items:flex-start">
-          <div class="gr-head">
-            <b>Rhythm ${rPct}%</b>${gradePitch && pPct != null ? ` · <b>Pitch ${pPct}%</b>` : ''}
-            ${range ? `<span class="gr-sub gr-range">${esc(range)}</span>` : ''}
-            <span class="gr-sub">${esc(bits.join(' · '))}</span>
-          </div>
-          ${asgn?.type === 'sight' ? `
-            <div class="row" style="gap:10px">
-              ${isSightMel ? `<label class="chk small"><input type="checkbox" data-hwt-change="sub-show-solfege" ${srShowOn ? 'checked' : ''}><span>Solfege</span></label>` : ''}
-              <label class="chk small"><input type="checkbox" data-hwt-change="sub-show-counts" ${srCntOn ? 'checked' : ''}><span>Counts</span></label>
-            </div>
-          ` : ''}
-        </div>
-
-        <div class="gr-legend"><span class="gr-sub">On the music:</span>
-          <span><i class="gr-dot ok"></i>on time</span><span><i class="gr-dot timing"></i>early / late</span><span><i class="gr-dot missed"></i>${tap ? 'no tap' : 'not heard'}</span>${gradePitch ? '<span><i class="gr-dot pitch"></i>wrong pitch</span>' : ''}<span><i class="gr-dot extra"></i>extra</span>
-        </div>
-
-        <div class="hwt-gr-music" id="hwt-sub-visual-staff"></div>
-
-        <details class="gr-details">
-          <summary>What was graded</summary>
-          <table class="gr-table"><thead><tr><th>Note</th><th>Result</th><th>Timing</th>${gradePitch ? '<th>Pitch</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>
-        </details>
-      </div>
-    `;
-  }
-
-  // Sight Reading: the same marks grade.js draws (grDrawMarks). Each graded note is found by bar and
-  // note number, so a take that was stopped early still lines up.
-  function applyStudentMarksToSightSvg(staffEl, tl, notes, q, extraAt) {
-    const svg = staffEl?.querySelector('svg');
-    const geo = tl?.geo;
-    if (!svg || !geo?.measures?.length) return false;
-    const atk = tl.filter(e => !e.rest && !e.tiedFrom);
-    const exp = typeof grExpected === 'function' ? grExpected(tl) : [];
-    const at = new Map(exp.map((e, i) => [`${e.bar}:${e.idx}`, i]));
-    const pairs = notes.map((n, i) => {
-      const k = at.get(`${n.bar}:${n.idx}`);
-      const e = k != null ? atk[k] : (notes.length === atk.length ? atk[i] : null);
-      return e ? [n, e] : null;
-    }).filter(Boolean);
-    if (!pairs.length) return false;
-
-    const NS = 'http://www.w3.org/2000/svg';
-    const mk = (tag, a, parent) => {
-      const n = document.createElementNS(NS, tag);
-      for (const k in a) n.setAttribute(k, a[k]);
-      parent.appendChild(n);
-      return n;
-    };
-    const M = geo.measures;
-    const last = M[M.length - 1];
-    const mAt = pos => M.find(m => pos >= m.t0 - 1e-6 && pos < m.t1 - 1e-6) || (pos < M[0].t0 ? M[0] : last);
-    const xAt = (m, pos) => {
-      const K = m.knots || [[m.t0, m.x0 + 16]];
-      let i = 0;
-      while (i < K.length - 2 && pos >= K[i + 1][0]) i++;
-      const a = K[i], b = K[i + 1] || a;
-      const f = b[0] > a[0] ? (pos - a[0]) / (b[0] - a[0]) : 0;
-      return Math.max(m.x0 - 10, Math.min(m.x1 + 10, a[1] + f * (b[1] - a[1])));
-    };
-    let up = 0;
-    for (const m of M) {
-      for (const k of (m.knots || [])) {
-        if (k[2] != null) up = Math.max(up, m.y0 + 18 - k[2]);
-      }
-    }
-    const rise = Math.min(Math.max(up, 4), 30) + 10;
-    const laneY = m => m.y0 + 18 - rise;
-
-    const g = mk('g', { class: 'gr-ov' }, svg);
-    for (const m of M) {
-      mk('line', { x1: m.x0 + 6, x2: m.x1 - 6, y1: laneY(m), y2: laneY(m), class: 'gr-lane' }, g);
-    }
-
-    pairs.forEach(([n, e]) => {
-      const m = mAt(e.t), x = xAt(m, e.t), y = laneY(m);
-      const { cls, tcls, lbl, soft } = subMarkOf(n);
-      if (e.el?.classList) {
-        e.el.classList.add('gr-n-' + cls);
-        const bh = e.el.getAttribute?.('data-bh');
-        if (bh) document.getElementById(bh)?.classList.add('gr-n-' + cls);
-      }
-      mk('line', { x1: x, x2: x, y1: y - 6, y2: y + 6, class: 'gr-tick' }, g);
-      if (cls === 'missed') {
-        mk('circle', { cx: x, cy: e.y ?? (m.y0 + m.y1) / 2, r: 11, class: 'gr-ring' }, g);
-        return;
-      }
-      const hp = e.t + (Number(n.errMs) || 0) / 1000 / q;
-      const hm = hp > m.t0 - 0.75 && hp < m.t1 + 0.75 ? m : mAt(hp);
-      const hx = xAt(hm, hp), hy = laneY(hm);
-      if (hm === m && Math.abs(hx - x) > 1.5) {
-        mk('line', { x1: x, x2: hx, y1: y, y2: y, class: 'gr-off ' + tcls }, g);
-      }
-      mk('circle', { cx: hx, cy: hy, r: 5, class: 'gr-dot ' + tcls }, g);
-      if (lbl) mk('text', { x: hx, y: hy - 9, 'text-anchor': 'middle', class: 'gr-lbl' + (soft ? ' soft' : '') }, g).textContent = lbl;
+    window.HWT_REVIEW?.render({
+      S_STATE, API, QUICK_FEEDBACK_CHIPS,
+      bindModalEvents, installEscListener, getSubModalNavInfo, pickCountedAttemptIndex,
+      canWrite, canDeleteOrExport, formatDateTimeShort, formatDateShort, formatDuration, inputModeLabel,
     });
-    // sounds that belong to no written note
-    const total = last.t1;
-    for (const p of extraAt || []) {
-      if (!(p > -1 && p < total + 1)) continue;
-      const m = mAt(p), x = xAt(m, p), y = laneY(m);
-      mk('path', { d: `M${x - 4} ${y - 4}L${x + 4} ${y + 4}M${x + 4} ${y - 4}L${x - 4} ${y + 4}`, class: 'gr-extra' }, g);
-    }
-    return true;
-  }
-
-  // Score assignments: the real score (downloaded once per assignment), drawn by Score Practice with
-  // its own grading marks. The graded part and notes are found by bar and note number.
-  async function mountSubScore(box, asgn, sub) {
-    const sm = S_STATE.subModal;
-    const stillHere = () => box.isConnected && sm.open && sm.attempts[sm.activeIdx]?.id === sub.id;
-    if (typeof mountScore !== 'function' || typeof SP_XML === 'undefined' || typeof spExpectedNotes !== 'function') return false;
-    const fid = 'hwt-review-' + asgn.id;
-    if (!SP_XML[fid]) {
-      box.innerHTML = '<div class="small muted">Loading the score…</div>';
-      const r = await API().downloadAssignmentScore(asgn.id);
-      if (!r?.ok || !r.blob) {
-        if (stillHere()) box.innerHTML = `<div class="small muted">${esc(r?.error || 'Could not load the score for this assignment.')}</div>`;
-        return true;
-      }
-      const buf = await r.blob.arrayBuffer(), head = new Uint8Array(buf, 0, 2);
-      SP_XML[fid] = head[0] === 0x50 && head[1] === 0x4b ? await spMxlToXml(buf) : new TextDecoder().decode(buf);   // "PK" = zipped .mxl
-    }
-    if (!stillHere()) return true;
-    // one settings object per assignment, so a redraw of this window re-attaches the drawn score instantly
-    const store = (sm.scoreSt ||= {});
-    const st = store[fid] ||= { ...JSON.parse(JSON.stringify(asgn.config?.spState || {})), fileId: fid, name: asgn.scoreFilename || 'Score', loop: undefined };
-    box.innerHTML = '<div class="score-host hwt-gr-score-host"></div>';
-    const host = box.firstChild;
-    // Score Practice opens only files in the file list: list this one just while it opens, hidden from the library
-    const listed = !!S.files[fid];
-    if (!listed) S.files[fid] = { name: st.name, mime: 'application/xml', size: SP_XML[fid].length, added: Date.now(), hiddenScore: true, derived: true };
-    // the drawn score is re-used between attempts, but never the last attempt's marks
-    if (SP_CACHE[fid]?.host) SP_CACHE[fid].host.__grResult = null;
-    const ctl = mountScore(host, st, () => { }, fid);
-    host.__grResult = null;
-    for (let i = 0; i < 80 && !(ctl?.sc && ctl.osmd); i++) await new Promise(r => setTimeout(r, 125));
-    if (!listed) delete S.files[fid];   // never kept in the teacher's own data
-    if (S.scoreSettings) delete S.scoreSettings[fid];
-    if (!ctl?.sc || !ctl.osmd || !stillHere()) return true;
-    // a short score doesn't need the full box
-    const musicH = host.querySelector('.sp-osmd svg')?.getBoundingClientRect().height;
-    if (musicH) host.style.height = `${Math.round(Math.min(440, Math.max(180, musicH + 64)))}px`;
-
-    const { rj, notes, gradePitch } = subGradeInfo(sub);
-    const runAt = all => {
-      outer: for (let k = 0; k + notes.length <= all.length; k++) {
-        for (let i = 0; i < notes.length; i++) if (all[k + i].bar !== notes[i].bar || all[k + i].idx !== notes[i].idx) continue outer;
-        return k;
-      }
-      return -1;
-    };
-    const lines = ctl.sc.lines.map((L, i) => i);
-    if (rj.lineIdx != null && ctl.sc.lines[rj.lineIdx]) lines.unshift(rj.lineIdx);
-    else {
-      const want = String(rj.partName || sm.studentPart || '').toLowerCase();
-      if (want) lines.sort((a, b) => (String(ctl.sc.lines[b].name || '').toLowerCase().includes(want) ? 1 : 0) - (String(ctl.sc.lines[a].name || '').toLowerCase().includes(want) ? 1 : 0));
-    }
-    let exp = null, lineIdx = null;
-    for (const li of lines) {
-      const all = spExpectedNotes(ctl, li, { a: 0, b: Infinity });
-      const k = runAt(all);
-      if (k >= 0) { exp = all.slice(k, k + notes.length); lineIdx = li; break; }
-    }
-    if (!exp) { ctl.drawGradeMarks?.(); return true; }   // the music shows without marks; the table below still lists every note
-    const q = Number(rj.q) || 60 / (typeof spBpmAt === 'function' ? spBpmAt(ctl.sc, 0) : 100) / ((Number(st.tempo) || 100) / 100);
-    const off = notes[0].t != null ? exp[0].t - Number(notes[0].t) : null;
-    const res = {
-      notes: notes.map(n => ({ ...n, match: n.status === 'missed' ? null : {} })),
-      q, T0: 0, offsetSec: 0, diag: { heard: rj.heard ?? 1 },
-      det: off == null ? [] : (rj.extraAt || []).map(p => ({ t: (Number(p) + off) * q })),
-    };
-    host.__grResult = { res, gradePitch, exp, lineIdx, fileId: fid, hidden: false, hist: [] };
-    ctl.drawGradeMarks?.();
-    // start the view at the graded measures
-    const tick = host.querySelector('.sp-grov .gr-tick'), scroller = host.querySelector('.sp-score');
-    if (tick && scroller) scroller.scrollTop = Math.max(0, Number(tick.getAttribute('y1')) - 60);
-    return true;
-  }
-
-  function mountModalVisualStaff() {
-    const sm = S_STATE.subModal;
-    const sub = sm?.attempts?.[sm.activeIdx];
-    const box = document.getElementById('hwt-sub-visual-staff');
-    if (!box || !sub?.resultsJson?.notes?.length) return;
-    const notes = sub.resultsJson.notes;
-    const asgn = S_STATE.assignments.find(a => a.id === sm.assignmentId) || sm.assignment;
-    const noMusic = msg => { box.innerHTML = `<div class="small muted">${esc(msg)}</div>`; };
-
-    if (asgn?.type === 'score') {
-      mountSubScore(box, asgn, sub).then(ok => { if (!ok) noMusic('The score can’t be shown here. Every note is listed below.'); })
-        .catch(() => noMusic('The score can’t be shown here. Every note is listed below.'));
-      return;
-    }
-
-    box.innerHTML = '<div class="sr-staff hwt-gr-staff"></div>';
-    const staffEl = box.firstChild;
-    if (asgn?.type === 'sight' && asgn?.config?.srState && typeof srDraw === 'function') {
-      const srCopy = JSON.parse(JSON.stringify(asgn.config.srState));
-      if (srCopy.ex && Array.isArray(srCopy.ex.rhythm)) srCopy.ex.rhythm = { rhythm: srCopy.ex.rhythm };   // older saved shape
-      let view = srCopy;
-      if (srCopy.mode === 'build' && typeof srBuildToView === 'function' && srCopy.build?.items?.length) {
-        try { view = srBuildToView(srCopy); } catch { }
-      }
-      if ((view.mode === 'solfege' || view.mode === 'rhythm') && view.ex?.[view.mode]) {
-        const isMel = view.mode !== 'rhythm';
-        view.show = isMel ? (sm.showSolfege != null ? sm.showSolfege : true) : false;
-        view.showCounts = sm.showCounts != null ? sm.showCounts : !!(view[view.mode]?.showCounts ?? view.showCounts);
-        if (view[view.mode]) view[view.mode].showCounts = view.showCounts;
-        const prevRhySys = typeof S !== 'undefined' && S?.settings ? S.settings.rhythmSystem : undefined;
-        try {
-          if (typeof S !== 'undefined' && S?.settings && asgn.config?.countingSystem) {
-            S.settings.rhythmSystem = asgn.config.countingSystem;
-          }
-          staffEl.__zoom = 1;
-          const tl = srDraw(staffEl, view);
-          const o = view[view.mode] || {};
-          const beatQ = typeof SR_METERS !== 'undefined' && SR_METERS[o.ts]?.[1] === 'compound' ? 1.5 : 1;
-          const q = Number(sub.resultsJson.q) || 60 / (Number(o.tempo) || 80) / beatQ;
-          applyStudentMarksToSightSvg(staffEl, tl, notes, q, sub.resultsJson.extraAt);
-          return;   // the music shows even if a note can't be placed; the table below lists every note
-        } catch {
-          // drawn below as a plain message
-        } finally {
-          if (typeof S !== 'undefined' && S?.settings && prevRhySys !== undefined) {
-            S.settings.rhythmSystem = prevRhySys;
-          }
-        }
-      }
-    }
-    noMusic('The music for this assignment can’t be shown here. Every note is listed below.');
-  }
-
-  // the grade card's headline, marks and "What was graded" table (one place, so they never disagree)
-  function renderSubNoteBreakdownHTML(sub) {
-    return renderSubVisualFeedbackHTML(sub);
   }
 
   // ---------- Settings Card (#hw-settings-card)
@@ -2905,1066 +2401,799 @@
     }
   }
 
+  const CHANGE_HANDLERS = {
+    async 'stu-part'(t, api) {
+      const cls = getSelectedClass();
+      const sid = t.dataset.id;
+      const stu = S_STATE.students.find(x => x.id === sid);
+      if (!cls || !sid || !stu) return;
+      const prevPart = stu.part || '';
+      const nextPart = t.value || '';
+      if (nextPart === prevPart) return;
+      const res = await api.updateStudent(cls.id, sid, { part: nextPart });
+      if (!res?.ok) { toast(res?.error || 'Could not update part.'); t.value = prevPart; return; }
+      stu.part = res.student?.part ?? nextPart;
+      toast(nextPart ? `Saved part for ${stu.displayName}: ${nextPart}` : `Cleared part for ${stu.displayName}.`);
+    },
+    'auth-ephemeral'(t) { S_STATE.auth.ephemeral = !!t.checked; },
+    async 'guest-seat-cap'(t, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      const oldCap = cls.guestSeatCap ?? 40;
+      if (String(t.value).trim() === '') { t.value = oldCap; return; }
+      const cap = Math.round(Number(t.value));
+      if (!Number.isFinite(cap) || cap < 0 || cap > 500) { toast('Enter a device limit from 0 to 500.'); t.value = oldCap; return; }
+      if (cap === oldCap) return;
+      const res = await api.updateClass(cls.id, { guestSeatCap: cap });
+      if (!res?.ok) { toast(res?.error || 'Could not save the device limit.'); t.value = oldCap; return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
+    },
+    async 'game-hours'(t, api) {
+      const cls = getSelectedClass();
+      const row = t.closest('.hwt-games-row');
+      if (!cls || !row) return;
+      const next = readGameHoursRow(row);
+      const modeChanged = (next?.mode || 'always') !== (cls.gameHours?.mode || 'always');
+      const res = await api.updateClass(cls.id, { gameHours: next });
+      if (!res?.ok) { toast(res?.error || 'Could not save game hours.'); renderAll(); return; }
+      cls.gameHours = res.class?.gameHours ?? null;
+      if (modeChanged) renderAll();
+      toast(!next ? 'Games are open any time.' : next.mode === 'off' ? 'Games are off for this class.' : 'Game hours saved.');
+    },
+    async 'toggle-archived-classes'(t) {
+      S_STATE.showArchivedClasses = !!t.checked;
+      await loadClassesAndActiveData();
+      renderAll();
+    },
+    async 'toggle-show-codes'(t, api) {
+      S_STATE.showCodes = !!t.checked;
+      S_STATE.codes = {};
+      if (S_STATE.showCodes && S_STATE.selectedClassId) {
+        const cr = await api.listStudentCodes(S_STATE.selectedClassId);
+        if (cr?.ok && cr.codes) S_STATE.codes = cr.codes;
+        else { toast(cr?.error || 'Could not load codes.'); S_STATE.showCodes = false; }
+      }
+      renderAll();
+    },
+    async 'sort-students'(t) {
+      S_STATE.orderCustom = t.value === 'custom' ? S_STATE.selectedClassId : '';
+      if (STUDENT_SORTS[t.value]) await saveStudentOrder(movableStudents().sort(STUDENT_SORTS[t.value]));
+      else renderAll();
+    },
+    async 'toggle-archived-students'(t, api) {
+      S_STATE.showArchivedStudents = !!t.checked;
+      if (S_STATE.selectedClassId) {
+        const res = await api.listStudents(S_STATE.selectedClassId, S_STATE.showArchivedStudents);
+        if (res?.ok) S_STATE.students = res.students || [];
+      }
+      renderAll();
+    },
+    async 'toggle-archived-assignments'(t, api) {
+      S_STATE.showArchivedAssignments = !!t.checked;
+      if (S_STATE.selectedClassId) {
+        const [res, ws] = await Promise.all([
+          api.listAssignments(S_STATE.selectedClassId, S_STATE.showArchivedAssignments),
+          Promise.resolve(api.listWorksheets?.(S_STATE.selectedClassId, S_STATE.showArchivedAssignments)).catch(() => null),
+        ]);
+        if (res?.ok) S_STATE.assignments = res.assignments || [];
+        if (ws?.ok && Array.isArray(ws.worksheets)) S_STATE.worksheets = ws.worksheets;
+      }
+      renderAll();
+    },
+    async 'toggle-archived-tracks'(t, api) {
+      S_STATE.showArchivedTracks = !!t.checked;
+      if (S_STATE.selectedClassId) {
+        const res = await api.listPracticeTracks?.(S_STATE.selectedClassId, S_STATE.showArchivedTracks);
+        if (res?.ok) S_STATE.practiceTracks = res.tracks || [];
+      }
+      renderAll();
+    },
+    async 'practice-upload'(t, api) {
+      const file = t.files?.[0];
+      t.value = '';
+      if (!file || !S_STATE.selectedClassId) return;
+      const guess = file.name.replace(/\.[^.]+$/, '');
+      const title = prompt('Name for this practice track', guess);
+      if (title === null) return;
+      toast('Uploading…');
+      const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, file, file.name, title.trim() || guess);
+      if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); return; }
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+      toast('Practice track added.');
+    },
+    async 'practice-from-library'(t, api) {
+      const fid = t.value;
+      t.value = '';
+      if (!fid || !S_STATE.selectedClassId) return;
+      const src = practiceXmlFile(fid);
+      if (!src) { toast('That score has no MusicXML copy yet. Open it once in Rehearsal, then try again.'); return; }
+      const fname = src.name;
+      let blob = null;
+      try {
+        if (typeof memBlobs !== 'undefined' && memBlobs[src.id]) blob = memBlobs[src.id];
+        else if (typeof fileDirectURL === 'function') {
+          const url = fileDirectURL(src.id);
+          if (url) { const r = await fetch(url); if (r.ok) blob = await r.blob(); }
+        }
+      } catch {}
+      if (!blob || !blob.size) { toast('Could not read that score from Rehearsal.'); return; }
+      const guess = (S.files?.[fid]?.name || fname).replace(/\.[^.]+$/, '').trim();
+      const title = prompt('Name for this practice track', guess);
+      if (title === null) return;
+      toast('Uploading…');
+      const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, blob, fname, title.trim() || guess);
+      if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); return; }
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+      toast('Practice track added.');
+    },
+    'new-class-local'(t) {
+      S_STATE.classForm.localClassId = t.value;
+      const lc = getLocalClasses().find(c => c.id === t.value);
+      if (lc) S_STATE.classForm.name = lc.subtitle ? `${lc.name} — ${lc.subtitle}` : lc.name;
+      renderMain();
+    },
+    'new-class-import'(t) { S_STATE.classForm.importRoster = !!t.checked; },
+    'roster-import-select'(t) { S_STATE.rosterForm.importClassId = t.value; renderMain(); },
+    async 'select-class-dropdown'(t) {
+      S_STATE.selectedClassId = t.value;
+      S_STATE.gbFilter.assignmentId = '';
+      S_STATE.gbFilter.part = '';
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+    },
+    'gb-part'(t) { S_STATE.gbFilter.part = t.value; renderMain(); },
+    'sub-show-solfege'(t) { S_STATE.subModal.showSolfege = !!t.checked; renderSubModal(); },
+    'sub-show-counts'(t) { S_STATE.subModal.showCounts = !!t.checked; renderSubModal(); },
+    async 'demo-offline-toggle'(t, api) { api.setDemoOffline?.(!!t.checked); await loadSessionAndWorkspace(true); },
+  };
+
   async function handleChange(e) {
     const t = e.target.closest('[data-hwt-change]');
     if (!t) return;
-    const key = t.dataset.hwtChange;
-    const api = API();
-
-    switch (key) {
-      case 'stu-part': {
-        const cls = getSelectedClass();
-        const sid = t.dataset.id;
-        const stu = S_STATE.students.find(x => x.id === sid);
-        if (!cls || !sid || !stu) break;
-        const prevPart = stu.part || '';
-        const nextPart = t.value || '';
-        if (nextPart === prevPart) break;
-        const res = await api.updateStudent(cls.id, sid, { part: nextPart });
-        if (!res?.ok) {
-          toast(res?.error || 'Could not update part.');
-          t.value = prevPart;
-          break;
-        }
-        stu.part = res.student?.part ?? nextPart;
-        toast(nextPart ? `Saved part for ${stu.displayName}: ${nextPart}` : `Cleared part for ${stu.displayName}.`);
-        break;
-      }
-      case 'auth-ephemeral':
-        S_STATE.auth.ephemeral = !!t.checked;
-        break;
-      case 'guest-seat-cap': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        const oldCap = cls.guestSeatCap ?? 40;
-        // a cleared box puts the old number back instead of saving 0 (which would turn guest practice off)
-        if (String(t.value).trim() === '') { t.value = oldCap; break; }
-        const cap = Math.round(Number(t.value));
-        if (!Number.isFinite(cap) || cap < 0 || cap > 500) { toast('Enter a device limit from 0 to 500.'); t.value = oldCap; break; }
-        if (cap === oldCap) break;
-        const res = await api.updateClass(cls.id, { guestSeatCap: cap });
-        if (!res?.ok) { toast(res?.error || 'Could not save the device limit.'); t.value = oldCap; break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast(cap > 0 ? `Up to ${cap} devices can practice with the Class Code.` : 'Practice with just the Class Code is off.');
-        break;
-      }
-      case 'game-hours': {
-        const cls = getSelectedClass();
-        const row = t.closest('.hwt-games-row');
-        if (!cls || !row) break;
-        const next = readGameHoursRow(row);
-        const modeChanged = (next?.mode || 'always') !== (cls.gameHours?.mode || 'always');
-        const res = await api.updateClass(cls.id, { gameHours: next });
-        if (!res?.ok) {
-          toast(res?.error || 'Could not save game hours.');
-          renderAll();   // put the row back to what is saved
-          break;
-        }
-        cls.gameHours = res.class?.gameHours ?? null;
-        // only a new mode changes the row's shape; re-rendering on every time edit would steal focus
-        if (modeChanged) renderAll();
-        toast(!next ? 'Games are open any time.' : next.mode === 'off' ? 'Games are off for this class.' : 'Game hours saved.');
-        break;
-      }
-      case 'toggle-archived-classes':
-        S_STATE.showArchivedClasses = !!t.checked;
-        await loadClassesAndActiveData();
-        renderAll();
-        break;
-      case 'toggle-show-codes':
-        S_STATE.showCodes = !!t.checked;
-        S_STATE.codes = {};
-        if (S_STATE.showCodes && S_STATE.selectedClassId) {
-          const cr = await api.listStudentCodes(S_STATE.selectedClassId);
-          if (cr?.ok && cr.codes) S_STATE.codes = cr.codes;
-          else { toast(cr?.error || 'Could not load codes.'); S_STATE.showCodes = false; }
-        }
-        renderAll();
-        break;
-      case 'sort-students':
-        // "My own order" changes nothing by itself (drag the ⋮⋮ handles); it just stays selected for this class.
-        S_STATE.orderCustom = t.value === 'custom' ? S_STATE.selectedClassId : '';
-        if (STUDENT_SORTS[t.value]) await saveStudentOrder(movableStudents().sort(STUDENT_SORTS[t.value]));
-        else renderAll();
-        break;
-      case 'toggle-archived-students':
-        S_STATE.showArchivedStudents = !!t.checked;
-        if (S_STATE.selectedClassId) {
-          const res = await api.listStudents(S_STATE.selectedClassId, S_STATE.showArchivedStudents);
-          if (res?.ok) S_STATE.students = res.students || [];
-        }
-        renderAll();
-        break;
-      case 'toggle-archived-assignments':
-        S_STATE.showArchivedAssignments = !!t.checked;
-        if (S_STATE.selectedClassId) {
-          // Worksheets are in the same list, so they follow the same switch.
-          const [res, ws] = await Promise.all([
-            api.listAssignments(S_STATE.selectedClassId, S_STATE.showArchivedAssignments),
-            Promise.resolve(api.listWorksheets?.(S_STATE.selectedClassId, S_STATE.showArchivedAssignments)).catch(() => null),
-          ]);
-          if (res?.ok) S_STATE.assignments = res.assignments || [];
-          if (ws?.ok && Array.isArray(ws.worksheets)) S_STATE.worksheets = ws.worksheets;
-        }
-        renderAll();
-        break;
-      case 'toggle-archived-tracks':
-        S_STATE.showArchivedTracks = !!t.checked;
-        if (S_STATE.selectedClassId) {
-          const res = await api.listPracticeTracks?.(S_STATE.selectedClassId, S_STATE.showArchivedTracks);
-          if (res?.ok) S_STATE.practiceTracks = res.tracks || [];
-        }
-        renderAll();
-        break;
-      case 'practice-upload': {
-        const file = t.files?.[0];
-        t.value = '';
-        if (!file || !S_STATE.selectedClassId) break;
-        const guess = file.name.replace(/\.[^.]+$/, '');
-        const title = prompt('Name for this practice track', guess);
-        if (title === null) break;
-        toast('Uploading…');
-        const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, file, file.name, title.trim() || guess);
-        if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast('Practice track added.');
-        break;
-      }
-      case 'practice-from-library': {
-        const fid = t.value;
-        t.value = '';
-        if (!fid || !S_STATE.selectedClassId) break;
-        const src = practiceXmlFile(fid);
-        if (!src) { toast('That score has no MusicXML copy yet. Open it once in Rehearsal, then try again.'); break; }
-        const fname = src.name;
-        let blob = null;
-        try {
-          if (typeof memBlobs !== 'undefined' && memBlobs[src.id]) blob = memBlobs[src.id];
-          else if (typeof fileDirectURL === 'function') {
-            const url = fileDirectURL(src.id);
-            if (url) { const r = await fetch(url); if (r.ok) blob = await r.blob(); }
-          }
-        } catch {}
-        if (!blob || !blob.size) { toast('Could not read that score from Rehearsal.'); break; }
-        const guess = (S.files?.[fid]?.name || fname).replace(/\.[^.]+$/, '').trim();
-        const title = prompt('Name for this practice track', guess);
-        if (title === null) break;
-        toast('Uploading…');
-        const res = await api.uploadPracticeTrack(S_STATE.selectedClassId, blob, fname, title.trim() || guess);
-        if (!res?.ok) { toast(res?.error || 'Could not upload this track.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast('Practice track added.');
-        break;
-      }
-      case 'new-class-local': {
-        S_STATE.classForm.localClassId = t.value;
-        const lc = getLocalClasses().find(c => c.id === t.value);
-        if (lc) {
-          S_STATE.classForm.name = lc.subtitle ? `${lc.name} — ${lc.subtitle}` : lc.name;
-        }
-        renderMain();
-        break;
-      }
-      case 'new-class-import':
-        S_STATE.classForm.importRoster = !!t.checked;
-        break;
-      case 'roster-import-select':
-        S_STATE.rosterForm.importClassId = t.value;
-        renderMain();
-        break;
-      case 'select-class-dropdown':
-        S_STATE.selectedClassId = t.value;
-        S_STATE.gbFilter.assignmentId = '';
-        S_STATE.gbFilter.part = '';   // another class has other parts
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        break;
-      case 'gb-part':
-        S_STATE.gbFilter.part = t.value;
-        renderMain();
-        break;
-      case 'sub-show-solfege':
-        S_STATE.subModal.showSolfege = !!t.checked;
-        renderSubModal();
-        break;
-      case 'sub-show-counts':
-        S_STATE.subModal.showCounts = !!t.checked;
-        renderSubModal();
-        break;
-      case 'demo-offline-toggle':
-        api.setDemoOffline?.(!!t.checked);
-        await loadSessionAndWorkspace(true);
-        break;
-    }
+    const fn = CHANGE_HANDLERS[t.dataset.hwtChange];
+    if (fn) await fn(t, API());
   }
+
+  const WS_ACTS = new Set([
+    'ws-build', 'ws-results', 'ws-archive', 'ws-restore', 'ws-delete',
+    'ws-draft-open', 'ws-draft-del', 'ws-share', 'ws-share-copy', 'ws-share-stop',
+    'ws-import', 'ws-student', 'ws-settings', 'ws-copy', 'ws-open-copy',
+  ]);
+
+  async function setStudentArchived(archived, btn, api) {
+    const cls = getSelectedClass();
+    const sid = btn.dataset.id;
+    if (!cls || !sid) return;
+    const res = await api.updateStudent(cls.id, sid, { archived });
+    if (!res?.ok) { toast(res?.error || 'Could not update student.'); return; }
+    await loadClassDetails(cls.id);
+    renderAll();
+    toast(archived ? 'Student archived.' : 'Student restored.');
+  }
+
+  async function setClassArchived(archiving, api) {
+    const cls = getSelectedClass();
+    if (!cls) return;
+    if (archiving && !confirm(`Archive "${cls.name}"? Students will be signed out and won't see this class until restored.`)) return;
+    const res = await api.updateClass(cls.id, { archived: archiving });
+    if (!res?.ok) { toast(res?.error || 'Could not update class.'); return; }
+    await loadClassesAndActiveData();
+    renderAll();
+    toast(archiving ? 'Class archived.' : 'Class restored.');
+  }
+
+  async function setAssignmentArchived(archived, btn, api) {
+    const res = await api.updateAssignment(btn.dataset.id, { archived });
+    if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); return; }
+    await loadClassDetails(S_STATE.selectedClassId);
+    renderAll();
+    toast(archived ? 'Assignment archived.' : 'Assignment restored.');
+  }
+
+  async function setTrackArchived(archived, btn, api) {
+    const res = await api.updatePracticeTrack(btn.dataset.id, { archived });
+    if (!res?.ok) { toast(res?.error || 'Could not update this track.'); return; }
+    await loadClassDetails(S_STATE.selectedClassId);
+    renderAll();
+    toast(archived ? 'Practice track archived. Students no longer see it.' : 'Practice track restored.');
+  }
+
+  async function stepSubModalStudent(dir) {
+    const sm = S_STATE.subModal;
+    const nav = getSubModalNavInfo();
+    const target = dir < 0 ? nav.prevItem : nav.nextItem;
+    if (target) await openSubmissionModal(target.studentId, target.assignmentId, { queueMode: sm.queueMode, queueItems: sm.queueItems });
+  }
+
+  function resetAuthNotice(notice, serverUrl) {
+    stopOAuthHandoff(true);
+    S_STATE.me = null;
+    if (serverUrl !== undefined) S_STATE.auth.serverUrl = serverUrl;
+    S_STATE.auth.error = '';
+    S_STATE.auth.emailSent = false;
+    S_STATE.auth.code = '';
+    S_STATE.auth.devCode = '';
+    S_STATE.auth.notice = notice;
+  }
+
+  const CLICK_HANDLERS = {
+    // ----- Settings card actions
+    'settings-open-hw': () => openHomeworkTab(),
+    'settings-logout': () => doLogout(),
+
+    // ----- Sign-In actions
+    'auth-send-code': () => doEmailStart(),
+    async 'auth-resend'() {
+      await doEmailStart();
+      if (S_STATE.auth.emailSent && !S_STATE.auth.error) toast('New code sent.');
+    },
+    async 'auth-use-devcode'() { S_STATE.auth.code = S_STATE.auth.devCode || ''; await doEmailVerify(); },
+    'auth-verify': () => doEmailVerify(),
+    'auth-reset-email'() {
+      S_STATE.auth.emailSent = false;
+      S_STATE.auth.code = '';
+      S_STATE.auth.devCode = '';
+      S_STATE.auth.error = '';
+      S_STATE.auth.notice = '';
+      renderMain();
+    },
+    'auth-google': () => doGoogleAuth(),
+    'auth-google-handoff': () => doGoogleHandoffStart(),
+    'auth-handoff-reopen'() { if (S_STATE.auth.handoff?.url) openExternalUrl(S_STATE.auth.handoff.url); },
+    'auth-handoff-cancel'() { stopOAuthHandoff(true); renderMain(); },
+    'open-doc'(btn, _api, _drawer, e) { e?.preventDefault?.(); openDocPage(btn.dataset.href || btn.getAttribute('href') || ''); },
+    async 'auth-save-server'(_btn, api) {
+      stopOAuthHandoff(true);
+      api.setApiBase(S_STATE.auth.serverUrl.trim());
+      resetAuthNotice(api.isDemoMode() ? 'Switched to Local Preview Mode.' : `Server URL set to ${api.getApiBase()}.`);
+      await loadSessionAndWorkspace(true);
+    },
+    async 'auth-use-demo'(_btn, api) {
+      stopOAuthHandoff(true);
+      api.setApiBase('');
+      resetAuthNotice('Switched to Local Preview Mode.', '');
+      await loadSessionAndWorkspace(true);
+    },
+    async 'auth-use-live'(_btn, api) {
+      stopOAuthHandoff(true);
+      api.setApiBase('https://api.rehearsalmusic.com');
+      resetAuthNotice('Switched back to Live Server.', api.getApiBase());
+      await loadSessionAndWorkspace(true);
+    },
+
+    // ----- Workspace header & navigation
+    'open-assign-picker'(btn, _api, drawer) {
+      if (drawer?.openPicker) {
+        drawer.openPicker({
+          classId: S_STATE.selectedClassId,
+          onSaved: onAssignmentSaved,
+          onWorksheet: window.HWT_WS && S_STATE.selectedClassId && canWrite() ? () => runWorksheetAct('ws-build', btn) : null,
+        });
+      }
+    },
+    refresh: () => refreshAll(),
+    logout: () => doLogout(),
+    async 'logout-all'(_btn, api) {
+      if (!confirm('Sign out of Online Homework on all your devices?')) return;
+      const r = await api.logoutAll();
+      if (!r?.ok) { toast(r?.error || 'Could not sign out all devices.'); return; }
+      S_STATE.me = null;
+      S_STATE.panel = '';
+      renderAll();
+      toast('Signed out on all devices.');
+    },
+    async 'delete-account'(_btn, api) {
+      const typed = prompt('This permanently deletes your Online Homework account and everything in it (classes, students, grades, recordings). It can’t be undone.\n\nType DELETE to confirm.');
+      if (typed == null) return;
+      if (typed.trim() !== 'DELETE') { toast('Not deleted: type DELETE exactly to confirm.'); return; }
+      const r = await api.deleteAccount('DELETE');
+      if (!r?.ok) { toast(r?.error || 'Could not delete your account.'); return; }
+      S_STATE.me = null;
+      S_STATE.panel = '';
+      renderAll();
+      toast('Your account and all its data were deleted.');
+    },
+    'dismiss-error'() { S_STATE.error = ''; renderMain(); },
+    subtab(btn) {
+      S_STATE.panel = '';
+      S_STATE.subTab = btn.dataset.subtab || 'gradebook';
+      if (S_STATE.subTab === 'gradebook') S_STATE.gbBack = '';
+      renderMain();
+      if (S_STATE.subTab === 'activity' && S_STATE.selectedClassId) loadClassActivity();
+      if (S_STATE.subTab === 'worksheets') refreshWsDrafts();
+    },
+    'open-account-panel'() { S_STATE.panel = S_STATE.panel === 'account' ? '' : 'account'; renderMain(); },
+    'close-panel'() { S_STATE.panel = ''; renderMain(); },
+    'goto-account'() { S_STATE.panel = 'account'; renderMain(); },
+    async 'week-review'(btn) {
+      const asgnId = btn.dataset.id || '';
+      const items = getReviewQueueItems({ unfiltered: true }).filter(x => !asgnId || x.assignmentId === asgnId);
+      if (items.length) {
+        await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
+      } else {
+        S_STATE.gbFilter.assignmentId = asgnId;
+        if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+        S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
+        S_STATE.subTab = 'gradebook';
+        renderMain();
+      }
+    },
+
+    // ----- Getting started checklist (hw-teacher-start.js)
+    'start-see-code'() { document.getElementById('hwt-join-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
+    'start-add-students'() {
+      S_STATE.panel = '';
+      S_STATE.subTab = 'students';
+      renderMain();
+      const name = S_STATE.rootEl?.querySelector('[data-hwt-input="stu-name"]');
+      name?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      name?.focus({ preventScroll: true });
+    },
+    'start-hide'() {
+      window.HWT_START?.hide(S_STATE.me?.teacher?.id);
+      renderMain();
+      toast('Checklist hidden on this computer.');
+    },
+
+    // ----- Classes & Roster
+    'toggle-new-class'() { S_STATE.classForm.open = !S_STATE.classForm.open; renderMain(); },
+    'cancel-new-class'() { S_STATE.classForm.open = false; renderMain(); },
+    'create-class': () => doCreateClass(),
+    async 'move-class'(btn) {
+      const list = S_STATE.classes.slice();
+      const from = list.findIndex(c => c.id === btn.dataset.id);
+      const to = from + (btn.dataset.dir === 'up' ? -1 : 1);
+      if (from < 0 || to < 0 || to >= list.length) return;
+      [list[from], list[to]] = [list[to], list[from]];
+      S_STATE.classes = list;
+      renderAll();
+      const saved = await API().reorderClasses(list.map(c => c.id));
+      if (!saved?.ok) {
+        toast(saved?.error || 'Could not save the new order.');
+        await loadClassesAndActiveData();
+        renderAll();
+      }
+    },
+    async 'select-class'(btn) {
+      S_STATE.selectedClassId = btn.dataset.id || '';
+      S_STATE.gbFilter.assignmentId = '';
+      S_STATE.gbFilter.part = '';
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+    },
+    'copy-join-code'() { const cls = getSelectedClass(); if (cls) copyText(formatCodeDisplay(cls.joinCode), 'Class code'); },
+    'copy-portal-link'(_btn, api) { const cls = getSelectedClass(); if (cls) copyText(api.getStudentPortalUrl(cls.joinCode), 'Student Portal link'); },
+    'project-big'() { const cls = getSelectedClass(); if (cls) openProjectModal(cls); },
+    'project-copy-code'() { copyText(S_STATE.projectModal.joinCode, 'Class code'); },
+    'project-copy-url'() { copyText(S_STATE.projectModal.portalUrl, 'Student Portal link'); },
+    'project-close': () => closeProjectModal(),
+    async 'rotate-join-code'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      if (!confirm(`Make a new Class Code for "${cls.name}"? The old code stops working right away, and anyone practicing with it is signed out. Students already signed in with their own code stay signed in, but new sign-ins (and printed code slips) need the new Class Code.`)) return;
+      const res = await api.updateClass(cls.id, { rotateJoinCode: true });
+      if (!res?.ok) { toast(res?.error || 'Could not make a new code.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast('New Class Code made.');
+    },
+    async 'toggle-lock-class'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      const res = await api.updateClass(cls.id, { locked: !cls.locked });
+      if (!res?.ok) { toast(res?.error || 'Could not update class lock.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast(res.class?.locked ? 'Class locked against new Google joins.' : 'Class unlocked.');
+    },
+    'toggle-bulk-paste'() { S_STATE.rosterForm.showBulk = !S_STATE.rosterForm.showBulk; renderMain(); },
+    'add-single-student': () => doAddSingleStudent(),
+    'add-bulk-students': () => doAddBulkStudents(),
+    'import-local-roster': () => doImportLocalRoster(),
+    async 'regen-all-codes'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      if (!confirm(`Regenerate personal sign-in codes for all active students in "${cls.name}"? Existing student sessions will be signed out.`)) return;
+      const res = await api.regenerateClassCodes(cls.id, { revokeSessions: true });
+      if (!res?.ok) { toast(res?.error || 'Could not regenerate codes.'); return; }
+      const testIds = new Set(S_STATE.students.filter(s => s.isTest).map(s => s.id));
+      S_STATE.generatedCodes = {
+        classId: cls.id,
+        className: cls.name,
+        joinCode: cls.joinCode,
+        items: (res.generatedCodes || []).filter(it => !testIds.has(it.id) && !testIds.has(it.studentId)),
+      };
+      await loadClassDetails(cls.id);
+      renderAll();
+    },
+    'print-codes': () => printCodeSheet(),
+    'download-codes-csv'(_btn, api) {
+      const ca = S_STATE.generatedCodes;
+      if (!ca) return;
+      const r = api.exportCodesCsv(ca);
+      toast(r?.ok ? `Downloaded ${r.filename}.` : (r?.error || 'Could not download student codes CSV.'));
+    },
+    'export-roster-csv'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      const r = api.exportRosterCsv(cls, realStudents());
+      toast(r?.ok ? `Exported ${r.count} student${r.count === 1 ? '' : 's'} to ${r.filename}.` : (r?.error || 'Could not export roster CSV.'));
+    },
+    'copy-all-codes'() {
+      const ca = S_STATE.generatedCodes;
+      if (!ca) return;
+      const joinFmt = formatCodeDisplay(ca.joinCode);
+      const lines = ca.items.map(it => `${it.displayName}${it.part ? ` (${it.part})` : ''}: Class ${joinFmt} | Code ${formatCodeDisplay(it.code)}`);
+      copyText(lines.join('\n'), 'All student codes');
+    },
+    'dismiss-codes'() { S_STATE.generatedCodes = null; renderMain(); },
+    async 'open-test-student'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls || !api) return;
+      const win = window.open('about:blank', '_blank');
+      try {
+        const r = await api.openTestStudent(cls.id);
+        const url = new URL('hw.html', location.href).href + '#test=' + encodeURIComponent(r.token);
+        if (win) win.location.href = url;
+        else window.open(url, '_blank');
+      } catch (err) {
+        if (win) win.close();
+        toast(err?.message || 'Could not open the test student.');
+      }
+    },
+    async 'start-trial'(btn, api) {
+      const errEl = btn.closest('.hwt-banner')?.querySelector('.hwt-trial-err');
+      if (errEl) errEl.textContent = '';
+      btn.disabled = true;
+      try {
+        const res = await api.startTrial();
+        if (res && res.ok === false) throw new Error(res.error || 'Could not start the trial. Try again.');
+        toast('Your 30-day trial has started.');
+        await loadSessionAndWorkspace(true);
+      } catch (err) {
+        if (errEl) errEl.textContent = err?.message || 'Could not start the trial. Try again.';
+        btn.disabled = false;
+      }
+    },
+    async 'apply-beta-code'(btn, api) {
+      const box = btn.closest('.hwt-beta-code');
+      const input = box?.querySelector('.hwt-beta-input');
+      const errEl = box?.querySelector('.hwt-beta-err');
+      const code = String(input?.value || '').trim();
+      if (errEl) errEl.textContent = '';
+      if (!code) { if (errEl) errEl.textContent = 'Type your beta code first.'; return; }
+      btn.disabled = true;
+      try {
+        const res = await api.redeemBeta(code);
+        if (res && res.ok === false) throw new Error(res.error || 'That beta code did not work.');
+        toast('Beta access is on.');
+        await loadSessionAndWorkspace(true);
+      } catch (err) {
+        if (errEl) errEl.textContent = err?.message || 'That beta code did not work.';
+        btn.disabled = false;
+      }
+    },
+    'stu-edit'(btn) {
+      const cls = getSelectedClass();
+      const st = S_STATE.students.find(s => s.id === btn.dataset.id);
+      if (cls && st) openStuEditModal(cls, st);
+    },
+    'stu-edit-close': () => closeStuEditModal(),
+    'stu-edit-save': () => saveStuEditModal(),
+    async 'stu-new-code'(btn, api) {
+      const cls = getSelectedClass();
+      const sid = btn.dataset.id;
+      if (!cls || !sid) return;
+      const res = await api.regenerateStudentCode(cls.id, sid, true);
+      if (!res?.ok) { toast(res?.error || 'Could not generate new code.'); return; }
+      S_STATE.generatedCodes = {
+        classId: cls.id,
+        className: cls.name,
+        joinCode: cls.joinCode,
+        items: [{ studentId: res.studentId || sid, displayName: res.displayName || 'Student', part: res.part || '', code: res.code }],
+      };
+      await loadClassDetails(cls.id);
+      renderAll();
+      toast('New student code generated and any lockout cleared.');
+    },
+    async 'stu-signout'(btn, api) {
+      const cls = getSelectedClass();
+      const sid = btn.dataset.id;
+      if (!cls || !sid) return;
+      const res = await api.revokeStudentSessions(cls.id, sid);
+      if (!res?.ok) { toast(res?.error || 'Could not sign out student.'); return; }
+      toast('Student signed out on all devices.');
+    },
+    'stu-archive': (btn, api) => setStudentArchived(true, btn, api),
+    'stu-restore': (btn, api) => setStudentArchived(false, btn, api),
+    async 'stu-delete'(btn, api) {
+      const cls = getSelectedClass();
+      const sid = btn.dataset.id;
+      if (!cls || !sid) return;
+      const stu = S_STATE.students.find(s => s.id === sid);
+      if (!confirm(`Permanently delete ${stu?.displayName || 'this student'} and all of their submissions & audio recordings?`)) return;
+      const res = await api.deleteStudent(cls.id, sid);
+      if (!res?.ok) { toast(res?.error || 'Could not delete student.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast('Student permanently deleted.');
+    },
+    async 'revoke-class-sessions'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      if (!confirm(`Sign out all students currently logged into "${cls.name}"?`)) return;
+      const res = await api.revokeClassSessions(cls.id);
+      if (!res?.ok) { toast(res?.error || 'Could not sign out students.'); return; }
+      toast('All student sessions signed out.');
+    },
+    'archive-class': (_btn, api) => setClassArchived(true, api),
+    'restore-class': (_btn, api) => setClassArchived(false, api),
+    async 'delete-class'(_btn, api) {
+      const cls = getSelectedClass();
+      if (!cls) return;
+      if (!confirm(`Permanently delete "${cls.name}", all students, assignments, grades, and audio recordings? This cannot be undone.`)) return;
+      const res = await api.deleteClass(cls.id);
+      if (!res?.ok) { toast(res?.error || 'Could not delete class.'); return; }
+      S_STATE.selectedClassId = '';
+      S_STATE.panel = '';
+      await loadClassesAndActiveData();
+      renderAll();
+      toast('Class permanently deleted.');
+    },
+
+    // ----- Assignments actions
+    async insights(btn, api) {
+      const source = S_STATE.assignments.find(item => item.id === btn.dataset.id);
+      await window.HWT_INSIGHTS.open(btn, api, esc, source,
+        take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }),
+        S_STATE.assignments,
+        window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, toast) : undefined);
+    },
+    'asgn-outstanding'(btn) {
+      const table = btn.closest('.hwt-adetail').querySelector('.hwt-adetail-tbl');
+      const filter = btn.getAttribute('aria-pressed') !== 'true';
+      for (const row of table.rows) row.hidden = filter && !row.hasAttribute('data-unfinished');
+      btn.setAttribute('aria-pressed', String(filter));
+      btn.textContent = filter ? 'Show everyone' : `Show unfinished (${table.querySelectorAll('[data-unfinished]').length})`;
+    },
+    'asgn-select'(btn) { S_STATE.asgnSel = btn.dataset.id || ''; S_STATE.asgnOpen = true; renderMain(); },
+    'asgn-back'() { S_STATE.asgnOpen = false; renderMain(); },
+    'allclass-toggle'(btn) {
+      const id = btn.dataset.id;
+      if (S_STATE.allOpen.has(id)) S_STATE.allOpen.delete(id); else S_STATE.allOpen.add(id);
+      renderMain();
+    },
+    'allclass-retry'(btn) { delete S_STATE.allData[btn.dataset.id]; renderMain(); },
+    async 'allclass-open'(btn) {
+      if (btn.dataset.cls && btn.dataset.cls !== S_STATE.selectedClassId) S_STATE.gbFilter.part = '';
+      S_STATE.selectedClassId = btn.dataset.cls || S_STATE.selectedClassId;
+      S_STATE.asgnSel = btn.dataset.id || '';
+      S_STATE.asgnOpen = true;
+      S_STATE.subTab = 'assignments';
+      S_STATE.gbFilter.assignmentId = '';
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+    },
+    'gb-back'() { S_STATE.subTab = S_STATE.gbBack || 'assignments'; renderMain(); },
+    'gb-show-all'() {
+      S_STATE.gbFilter.assignmentId = '';
+      if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+      renderMain();
+    },
+    'review-asgn'(btn) {
+      S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
+      if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
+      S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
+      S_STATE.subTab = 'gradebook';
+      renderMain();
+    },
+    'asgn-missing'(btn) {
+      S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
+      S_STATE.gbFilter.status = 'missing';
+      S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
+      S_STATE.subTab = 'gradebook';
+      renderMain();
+    },
+    'copy-asgn-link'(btn, api) { const cls = getSelectedClass(); if (cls) copyText(api.getHomeworkLink(cls.joinCode, btn.dataset.id), 'Homework link'); },
+    'share-asgn-classroom'(btn, api) {
+      const cls = getSelectedClass();
+      if (cls) openExternalUrl(`https://classroom.google.com/share?url=${encodeURIComponent(api.getHomeworkLink(cls.joinCode, btn.dataset.id))}`);
+    },
+    'preview-asgn': btn => openAssignmentPreview(btn.dataset.id),
+    async 'toggle-publish'(btn, api) {
+      const a = S_STATE.assignments.find(x => x.id === btn.dataset.id);
+      if (!a) return;
+      const res = await api.updateAssignment(a.id, { published: !a.published });
+      if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); return; }
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+      toast(res.assignment?.published ? 'Assignment published.' : 'Moved to drafts.');
+    },
+    'edit-asgn'(btn, _api, drawer) {
+      const a = S_STATE.assignments.find(x => x.id === btn.dataset.id);
+      if (a && drawer?.openEdit) drawer.openEdit(a, { onSaved: onAssignmentSaved });
+    },
+    'archive-asgn': (btn, api) => setAssignmentArchived(true, btn, api),
+    'restore-asgn': (btn, api) => setAssignmentArchived(false, btn, api),
+    async 'delete-asgn'(btn, api) {
+      const id = btn.dataset.id;
+      const a = S_STATE.assignments.find(x => x.id === id);
+      if (!confirm(`Permanently delete "${a?.title || 'this assignment'}" and all student submissions & audio for it?`)) return;
+      const res = await api.deleteAssignment(id);
+      if (!res?.ok) { toast(res?.error || 'Could not delete assignment.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast('Assignment deleted.');
+    },
+    async 'ws-reassign'(btn, api) {
+      const name = btn.dataset.name || 'this student';
+      if (!confirm(`Unsubmit all tries and reassign this worksheet to ${name}? They will start fresh with 0 tries used.`)) return;
+      const res = await api.deleteWorksheetStudentSubmissions(btn.dataset.id, btn.dataset.stu);
+      if (!res?.ok) { toast(res?.error || 'Could not reassign this worksheet.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast(`Reassigned to ${name}.`);
+    },
+    async 'rename-track'(btn, api) {
+      const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
+      const title = prompt('Name for this practice track', t?.title || '');
+      if (title === null || !title.trim()) return;
+      const res = await api.updatePracticeTrack(btn.dataset.id, { title: title.trim() });
+      if (!res?.ok) { toast(res?.error || 'Could not rename this track.'); return; }
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+    },
+    'archive-track': (btn, api) => setTrackArchived(true, btn, api),
+    'restore-track': (btn, api) => setTrackArchived(false, btn, api),
+    async 'delete-track'(btn, api) {
+      const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
+      if (!confirm(`Permanently delete "${t?.title || 'this track'}"? Students will no longer see it.`)) return;
+      const res = await api.deletePracticeTrack(btn.dataset.id);
+      if (!res?.ok) { toast(res?.error || 'Could not delete this track.'); return; }
+      await loadClassDetails(S_STATE.selectedClassId);
+      renderAll();
+      toast('Practice track deleted.');
+    },
+
+    // ----- Gradebook actions
+    async 'gb-start-review'() {
+      const items = getReviewQueueItems();
+      if (!items.length) { toast('Nothing left to grade.'); return; }
+      await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
+    },
+    'copy-gb-grid'() {
+      const asgns = (S_STATE.gradebook?.assignments || []).filter(a => !S_STATE.gbFilter.assignmentId || a.id === S_STATE.gbFilter.assignmentId);
+      const rows = [['Student', ...asgns.map(a => a.title), 'Average %']];
+      getFilteredGradebookStudents().filter(st => !st.isTest).forEach(st => rows.push([
+        st.displayName,
+        ...asgns.map(a => window.HWT_GB.copyText(st.cells?.[a.id])),
+        st.averagePct != null ? Math.round(Number(st.averagePct)) : '',
+      ]));
+      copyText(rows.map(r => r.join('\t')).join('\n'), 'Grades');
+    },
+    async 'export-class-csv'(_btn, api) {
+      const r = await api.downloadGradebookCsv(S_STATE.selectedClassId);
+      toast(r?.ok ? 'Gradebook CSV exported.' : (r?.error || 'Could not export Gradebook CSV.'));
+    },
+    async 'export-asgn-csv'(_btn, api) {
+      const r = await api.downloadGradebookCsv(S_STATE.selectedClassId, S_STATE.gbFilter.assignmentId);
+      toast(r?.ok ? 'Assignment CSV exported.' : (r?.error || 'Could not export Assignment CSV.'));
+    },
+    'open-sub': btn => openSubmissionModal(btn.dataset.stu, btn.dataset.asgn),
+    async 'asgn-reassign'(btn, api) {
+      const name = btn.dataset.name || 'this student';
+      const row = (S_STATE.gradebook?.students || []).find(s => s.id === btn.dataset.stu);
+      if (row && !window.HWT_TO.isAssigned({ ...row, cells: {} }, { id: btn.dataset.asgn }, S_STATE.assignments)) {
+        toast(`${name} isn't on this assignment's list. Edit it and add them under Assign to first.`);
+        return;
+      }
+      if (!confirm(`Unsubmit all tries and reassign this assignment to ${name}? They will start fresh with 0 tries used.`)) return;
+      const res = await api.deleteAssignmentStudentSubmissions(btn.dataset.asgn, btn.dataset.stu);
+      if (!res?.ok) { toast(res?.error || 'Could not reassign this assignment.'); return; }
+      await loadClassesAndActiveData();
+      renderAll();
+      toast(`Reassigned to ${name}.`);
+    },
+
+    // ----- Submission Modal actions
+    'sub-close': () => closeSubModal(),
+    'sub-attempt': btn => selectAttemptInModal(Number(btn.dataset.idx || 0)),
+    'sub-prev-stu': () => stepSubModalStudent(-1),
+    'sub-next-stu': () => stepSubModalStudent(1),
+    'sub-chip'(btn) {
+      const txt = String(btn.dataset.text || '').trim();
+      if (!txt || !canWrite()) return;
+      const cur = S_STATE.subModal.commentInput || '';
+      if (!cur.toLowerCase().includes(txt.toLowerCase())) {
+        const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+        S_STATE.subModal.commentInput = cur + sep + txt;
+      }
+      const ta = document.querySelector('#hw-sub-modal [data-hwt-input="sub-comment"]');
+      if (ta) {
+        ta.value = S_STATE.subModal.commentInput;
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    },
+    'sub-rate'(btn) {
+      const rate = S_STATE.subModal.audioRate === 0.75 ? 1 : 0.75;
+      S_STATE.subModal.audioRate = rate;
+      const audio = document.querySelector('#hw-sub-modal audio');
+      if (audio) try { audio.playbackRate = rate; } catch { }
+      btn.classList.toggle('on', rate === 0.75);
+      btn.setAttribute('aria-pressed', String(rate === 0.75));
+    },
+    'sub-save-grade': () => doSaveSubmissionGrade(false),
+    'sub-save-next': () => doSaveSubmissionGrade(false, { advanceNext: true }),
+    'sub-clear-override': () => doSaveSubmissionGrade(true),
+    'sub-delete-audio': () => doDeleteSubmissionAudio(),
+    'sub-delete': () => doDeleteSubmission(),
+    'sub-delete-all': () => doDeleteAllStudentSubmissions(),
+
+    // ----- Account & Plan actions
+    'checkout-monthly': () => doBillingCheckout('monthly'),
+    'checkout-annual': () => doBillingCheckout('annual'),
+    'billing-portal': () => doBillingPortal(),
+    async 'demo-plan'(btn, api) {
+      api.setDemoPlan?.(btn.dataset.plan || 'trialing');
+      await loadSessionAndWorkspace(true);
+      toast(`Preview plan switched to ${btn.dataset.plan}.`);
+    },
+    async 'toggle-demo-offline'(_btn, api) {
+      api.setDemoOffline?.(false);
+      await loadSessionAndWorkspace(true);
+    },
+    async 'demo-reset'(_btn, api) {
+      if (!confirm('Reset Local Preview data back to initial sample classes, students, and submissions?')) return;
+      api.resetDemoData?.();
+      S_STATE.panel = '';
+      S_STATE.selectedClassId = '';
+      S_STATE.generatedCodes = null;
+      await loadSessionAndWorkspace(true);
+      toast('Preview data reset.');
+    },
+    async 'account-save-server'(_btn, api) {
+      api.setApiBase(S_STATE.accountServerUrl.trim());
+      S_STATE.me = null;
+      S_STATE.panel = '';
+      S_STATE.selectedClassId = '';
+      S_STATE.generatedCodes = null;
+      S_STATE.auth.error = '';
+      await loadSessionAndWorkspace(true);
+      toast(api.isDemoMode() ? 'Switched to Local Preview Mode.' : 'Worker Server URL saved.');
+    },
+    async 'account-use-demo'(_btn, api) {
+      api.setApiBase('');
+      S_STATE.me = null;
+      S_STATE.panel = '';
+      S_STATE.accountServerUrl = '';
+      S_STATE.selectedClassId = '';
+      S_STATE.generatedCodes = null;
+      S_STATE.auth.error = '';
+      await loadSessionAndWorkspace(true);
+      toast('Switched to Local Preview Mode.');
+    },
+  };
 
   async function handleClick(e) {
     const target = e.target;
-
-    // Backdrop close on panels, project, or submission modals
-    if (target.classList?.contains('hwt-panel-backdrop')) {
-      S_STATE.panel = '';
-      renderMain();
-      return;
-    }
-    if (target.dataset?.hwt === 'stu-edit-backdrop') {
-      closeStuEditModal();
-      return;
-    }
-    if (target.dataset?.hwt === 'project-backdrop') {
-      closeProjectModal();
-      return;
-    }
-    if (target.dataset?.hwt === 'sub-backdrop') {
-      closeSubModal();
-      return;
-    }
+    if (target.classList?.contains('hwt-panel-backdrop')) { S_STATE.panel = ''; renderMain(); return; }
+    if (target.dataset?.hwt === 'stu-edit-backdrop') { closeStuEditModal(); return; }
+    if (target.dataset?.hwt === 'project-backdrop') { closeProjectModal(); return; }
+    if (target.dataset?.hwt === 'sub-backdrop') { closeSubModal(); return; }
 
     const btn = target.closest('[data-hwt]');
     if (!btn) return;
     const act = btn.dataset.hwt;
-    const api = API();
-    const drawer = DRAWER();
     // Gradebook-only actions live in hw-gradebook.js.
     if (act.startsWith('gbx-')) { await window.HWT_GB?.act(act, btn, gbCtx()); return; }
-
-    switch (act) {
-      // ----- Settings card actions
-      case 'settings-open-hw':
-        openHomeworkTab();
-        break;
-      case 'settings-logout':
-        await doLogout();
-        break;
-
-      // ----- Sign-In actions
-      case 'auth-send-code':
-        await doEmailStart();
-        break;
-      case 'auth-resend':
-        await doEmailStart();
-        // Step 2 hides notices, so say it here that a fresh code went out.
-        if (S_STATE.auth.emailSent && !S_STATE.auth.error) toast('New code sent.');
-        break;
-      case 'auth-use-devcode':
-        S_STATE.auth.code = S_STATE.auth.devCode || '';
-        await doEmailVerify();
-        break;
-      case 'auth-verify':
-        await doEmailVerify();
-        break;
-      case 'auth-reset-email':
-        S_STATE.auth.emailSent = false;
-        S_STATE.auth.code = '';
-        S_STATE.auth.devCode = '';
-        S_STATE.auth.error = '';
-        S_STATE.auth.notice = '';
-        renderMain();
-        break;
-      case 'auth-google':
-        await doGoogleAuth();
-        break;
-      case 'auth-google-handoff':
-        await doGoogleHandoffStart();
-        break;
-      case 'auth-handoff-reopen':
-        if (S_STATE.auth.handoff?.url) openExternalUrl(S_STATE.auth.handoff.url);
-        break;
-      case 'auth-handoff-cancel':
-        stopOAuthHandoff(true);
-        renderMain();
-        break;
-      case 'open-doc':
-        e?.preventDefault?.();
-        openDocPage(btn.dataset.href || btn.getAttribute('href') || '');
-        break;
-      case 'auth-save-server':
-        stopOAuthHandoff(true);
-        api.setApiBase(S_STATE.auth.serverUrl.trim());
-        S_STATE.me = null;
-        S_STATE.auth.error = '';
-        S_STATE.auth.emailSent = false;
-        S_STATE.auth.code = '';
-        S_STATE.auth.devCode = '';
-        S_STATE.auth.notice = api.isDemoMode()
-          ? 'Switched to Local Preview Mode.'
-          : `Server URL set to ${api.getApiBase()}.`;
-        await loadSessionAndWorkspace(true);
-        break;
-      case 'auth-use-demo':
-        stopOAuthHandoff(true);
-        api.setApiBase('');
-        S_STATE.me = null;
-        S_STATE.auth.serverUrl = '';
-        S_STATE.auth.error = '';
-        S_STATE.auth.emailSent = false;
-        S_STATE.auth.code = '';
-        S_STATE.auth.devCode = '';
-        S_STATE.auth.notice = 'Switched to Local Preview Mode.';
-        await loadSessionAndWorkspace(true);
-        break;
-      case 'auth-use-live':
-        stopOAuthHandoff(true);
-        api.setApiBase('https://api.rehearsalmusic.com');
-        S_STATE.me = null;
-        S_STATE.auth.serverUrl = api.getApiBase();
-        S_STATE.auth.error = '';
-        S_STATE.auth.emailSent = false;
-        S_STATE.auth.code = '';
-        S_STATE.auth.devCode = '';
-        S_STATE.auth.notice = 'Switched back to Live Server.';
-        await loadSessionAndWorkspace(true);
-        break;
-
-      // ----- Workspace header & navigation
-      case 'open-assign-picker':
-        if (drawer?.openPicker) {
-          drawer.openPicker({
-            classId: S_STATE.selectedClassId,
-            onSaved: onAssignmentSaved,
-            onWorksheet: window.HWT_WS && S_STATE.selectedClassId && canWrite() ?() => runWorksheetAct('ws-build', btn) : null,
-          });
-        }
-        break;
-      case 'refresh':
-        await refreshAll();
-        break;
-      case 'logout':
-        await doLogout();
-        break;
-      case 'logout-all': {
-        if (!confirm('Sign out of Online Homework on all your devices?')) break;
-        const r = await api.logoutAll();
-        if (!r?.ok) {
-          toast(r?.error || 'Could not sign out all devices.');
-          break;
-        }
-        S_STATE.me = null;
-        S_STATE.panel = '';
-        renderAll();
-        toast('Signed out on all devices.');
-        break;
-      }
-      case 'delete-account': {
-        const typed = prompt('This permanently deletes your Online Homework account and everything in it (classes, students, grades, recordings). It can’t be undone.\n\nType DELETE to confirm.');
-        if (typed == null) break;
-        if (typed.trim() !== 'DELETE') { toast('Not deleted: type DELETE exactly to confirm.'); break; }
-        const r = await api.deleteAccount('DELETE');
-        if (!r?.ok) {
-          toast(r?.error || 'Could not delete your account.');
-          break;
-        }
-        S_STATE.me = null;
-        S_STATE.panel = '';
-        renderAll();
-        toast('Your account and all its data were deleted.');
-        break;
-      }
-      case 'dismiss-error':
-        S_STATE.error = '';
-        renderMain();
-        break;
-      case 'subtab':
-        S_STATE.panel = '';
-        S_STATE.subTab = btn.dataset.subtab || 'gradebook';
-        if (S_STATE.subTab === 'gradebook') S_STATE.gbBack = '';   // opened from the tab or view switch, not drilled into from another page
-        renderMain();
-        if (S_STATE.subTab === 'activity' && S_STATE.selectedClassId) {
-          loadClassActivity();
-        }
-        if (S_STATE.subTab === 'worksheets') refreshWsDrafts();
-        break;
-      case 'open-account-panel':
-        S_STATE.panel = S_STATE.panel === 'account' ? '' : 'account';
-        renderMain();
-        break;
-      case 'close-panel':
-        S_STATE.panel = '';
-        renderMain();
-        break;
-      case 'goto-account':
-        S_STATE.panel = 'account';
-        renderMain();
-        break;
-      case 'week-review': {
-        const asgnId = btn.dataset.id || '';
-        const items = getReviewQueueItems({ unfiltered: true }).filter(x => !asgnId || x.assignmentId === asgnId);
-        if (items.length) {
-          await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
-        } else {
-          S_STATE.gbFilter.assignmentId = asgnId;
-          if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
-          S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
-          S_STATE.subTab = 'gradebook';
-          renderMain();
-        }
-        break;
-      }
-
-      // ----- Getting started checklist (hw-teacher-start.js)
-      case 'start-see-code':
-        document.getElementById('hwt-join-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        break;
-      case 'start-add-students':
-        S_STATE.panel = '';
-        S_STATE.subTab = 'students';
-        renderMain();
-        {
-          const name = S_STATE.rootEl?.querySelector('[data-hwt-input="stu-name"]');
-          name?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          name?.focus({ preventScroll: true });
-        }
-        break;
-      case 'start-hide':
-        window.HWT_START?.hide(S_STATE.me?.teacher?.id);
-        renderMain();
-        toast('Checklist hidden on this computer.');
-        break;
-
-      // ----- Classes & Roster
-      case 'toggle-new-class':
-        S_STATE.classForm.open = !S_STATE.classForm.open;
-        renderMain();
-        break;
-      case 'cancel-new-class':
-        S_STATE.classForm.open = false;
-        renderMain();
-        break;
-      case 'create-class':
-        await doCreateClass();
-        break;
-      case 'move-class': {
-        // Move one class a step up or down and save the whole order, so the dropdowns and the list agree everywhere.
-        const list = S_STATE.classes.slice();
-        const from = list.findIndex(c => c.id === btn.dataset.id);
-        const to = from + (btn.dataset.dir === 'up' ? -1 : 1);
-        if (from < 0 || to < 0 || to >= list.length) break;
-        [list[from], list[to]] = [list[to], list[from]];
-        S_STATE.classes = list;
-        renderAll();
-        const saved = await API().reorderClasses(list.map(c => c.id));
-        if (!saved?.ok) {
-          toast(saved?.error || 'Could not save the new order.');
-          await loadClassesAndActiveData();
-          renderAll();
-        }
-        break;
-      }
-      case 'select-class':
-        S_STATE.selectedClassId = btn.dataset.id || '';
-        S_STATE.gbFilter.assignmentId = '';
-        S_STATE.gbFilter.part = '';   // another class has other parts
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        break;
-      case 'copy-join-code': {
-        const cls = getSelectedClass();
-        if (cls) copyText(formatCodeDisplay(cls.joinCode), 'Class code');
-        break;
-      }
-      case 'copy-portal-link': {
-        const cls = getSelectedClass();
-        if (cls) copyText(api.getStudentPortalUrl(cls.joinCode), 'Student Portal link');
-        break;
-      }
-      case 'project-big': {
-        const cls = getSelectedClass();
-        if (cls) openProjectModal(cls);
-        break;
-      }
-      case 'project-copy-code':
-        copyText(S_STATE.projectModal.joinCode, 'Class code');
-        break;
-      case 'project-copy-url':
-        copyText(S_STATE.projectModal.portalUrl, 'Student Portal link');
-        break;
-      case 'project-close':
-        closeProjectModal();
-        break;
-      case 'rotate-join-code': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        if (!confirm(`Make a new Class Code for "${cls.name}"? The old code stops working right away, and anyone practicing with it is signed out. Students already signed in with their own code stay signed in, but new sign-ins (and printed code slips) need the new Class Code.`)) break;
-        const res = await api.updateClass(cls.id, { rotateJoinCode: true });
-        if (!res?.ok) { toast(res?.error || 'Could not make a new code.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast('New Class Code made.');
-        break;
-      }
-      case 'toggle-lock-class': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        const res = await api.updateClass(cls.id, { locked: !cls.locked });
-        if (!res?.ok) { toast(res?.error || 'Could not update class lock.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast(res.class?.locked ? 'Class locked against new Google joins.' : 'Class unlocked.');
-        break;
-      }
-      case 'toggle-bulk-paste':
-        S_STATE.rosterForm.showBulk = !S_STATE.rosterForm.showBulk;
-        renderMain();
-        break;
-      case 'add-single-student':
-        await doAddSingleStudent();
-        break;
-      case 'add-bulk-students':
-        await doAddBulkStudents();
-        break;
-      case 'import-local-roster':
-        await doImportLocalRoster();
-        break;
-      case 'regen-all-codes': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        if (!confirm(`Regenerate personal sign-in codes for all active students in "${cls.name}"? Existing student sessions will be signed out.`)) break;
-        const res = await api.regenerateClassCodes(cls.id, { revokeSessions: true });
-        if (!res?.ok) { toast(res?.error || 'Could not regenerate codes.'); break; }
-        // Leave the Test Student out of the printed code sheet.
-        const testIds = new Set(S_STATE.students.filter(s => s.isTest).map(s => s.id));
-        S_STATE.generatedCodes = {
-          classId: cls.id,
-          className: cls.name,
-          joinCode: cls.joinCode,
-          items: (res.generatedCodes || []).filter(it => !testIds.has(it.id) && !testIds.has(it.studentId)),
-        };
-        await loadClassDetails(cls.id);
-        renderAll();
-        break;
-      }
-      case 'print-codes':
-        printCodeSheet();
-        break;
-      case 'download-codes-csv': {
-        const ca = S_STATE.generatedCodes;
-        if (!ca) break;
-        const r = api.exportCodesCsv(ca);
-        toast(r?.ok ? `Downloaded ${r.filename}.` : (r?.error || 'Could not download student codes CSV.'));
-        break;
-      }
-      case 'export-roster-csv': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        const r = api.exportRosterCsv(cls, realStudents());
-        toast(r?.ok ? `Exported ${r.count} student${r.count === 1 ? '' : 's'} to ${r.filename}.` : (r?.error || 'Could not export roster CSV.'));
-        break;
-      }
-      case 'copy-all-codes': {
-        const ca = S_STATE.generatedCodes;
-        if (!ca) break;
-        const joinFmt = formatCodeDisplay(ca.joinCode);
-        const lines = ca.items.map(it => `${it.displayName}${it.part ? ` (${it.part})` : ''}: Class ${joinFmt} | Code ${formatCodeDisplay(it.code)}`);
-        copyText(lines.join('\n'), 'All student codes');
-        break;
-      }
-      case 'dismiss-codes':
-        S_STATE.generatedCodes = null;
-        renderMain();
-        break;
-      case 'open-test-student': {
-        const cls = getSelectedClass();
-        if (!cls || !api) break;
-        // Open the window now, while the click is still allowed to open a popup.
-        // Its address is set once the test session is ready.
-        const win = window.open('about:blank', '_blank');
-        try {
-          const r = await api.openTestStudent(cls.id);
-          const url = new URL('hw.html', location.href).href + '#test=' + encodeURIComponent(r.token);
-          if (win) win.location.href = url;
-          else window.open(url, '_blank');
-        } catch (err) {
-          if (win) win.close();
-          toast(err?.message || 'Could not open the test student.');
-        }
-        break;
-      }
-      case 'start-trial': {
-        const errEl = btn.closest('.hwt-banner')?.querySelector('.hwt-trial-err');
-        if (errEl) errEl.textContent = '';
-        btn.disabled = true;
-        try {
-          const res = await api.startTrial();
-          if (res && res.ok === false) throw new Error(res.error || 'Could not start the trial. Try again.');
-          toast('Your 30-day trial has started.');
-          await loadSessionAndWorkspace(true);
-        } catch (err) {
-          if (errEl) errEl.textContent = err?.message || 'Could not start the trial. Try again.';
-          btn.disabled = false;
-        }
-        break;
-      }
-      case 'apply-beta-code': {
-        const box = btn.closest('.hwt-beta-code');
-        const input = box?.querySelector('.hwt-beta-input');
-        const errEl = box?.querySelector('.hwt-beta-err');
-        const code = String(input?.value || '').trim();
-        if (errEl) errEl.textContent = '';
-        if (!code) { if (errEl) errEl.textContent = 'Type your beta code first.'; break; }
-        btn.disabled = true;
-        try {
-          const res = await api.redeemBeta(code);
-          if (res && res.ok === false) throw new Error(res.error || 'That beta code did not work.');
-          toast('Beta access is on.');
-          await loadSessionAndWorkspace(true);
-        } catch (err) {
-          if (errEl) errEl.textContent = err?.message || 'That beta code did not work.';
-          btn.disabled = false;
-        }
-        break;
-      }
-      case 'stu-edit': {
-        const cls = getSelectedClass();
-        const sid = btn.dataset.id;
-        const st = S_STATE.students.find(s => s.id === sid);
-        if (cls && st) openStuEditModal(cls, st);
-        break;
-      }
-      case 'stu-edit-close':
-        closeStuEditModal();
-        break;
-      case 'stu-edit-save':
-        await saveStuEditModal();
-        break;
-      case 'stu-new-code': {
-        const cls = getSelectedClass();
-        const sid = btn.dataset.id;
-        if (!cls || !sid) break;
-        const res = await api.regenerateStudentCode(cls.id, sid, true);
-        if (!res?.ok) { toast(res?.error || 'Could not generate new code.'); break; }
-        S_STATE.generatedCodes = {
-          classId: cls.id,
-          className: cls.name,
-          joinCode: cls.joinCode,
-          items: [{
-            studentId: res.studentId || sid,
-            displayName: res.displayName || 'Student',
-            part: res.part || '',
-            code: res.code,
-          }],
-        };
-        await loadClassDetails(cls.id);
-        renderAll();
-        toast('New student code generated and any lockout cleared.');
-        break;
-      }
-      case 'stu-signout': {
-        const cls = getSelectedClass();
-        const sid = btn.dataset.id;
-        if (!cls || !sid) break;
-        const res = await api.revokeStudentSessions(cls.id, sid);
-        if (!res?.ok) { toast(res?.error || 'Could not sign out student.'); break; }
-        toast('Student signed out on all devices.');
-        break;
-      }
-      case 'stu-archive':
-      case 'stu-restore': {
-        const cls = getSelectedClass();
-        const sid = btn.dataset.id;
-        if (!cls || !sid) break;
-        const res = await api.updateStudent(cls.id, sid, { archived: act === 'stu-archive' });
-        if (!res?.ok) { toast(res?.error || 'Could not update student.'); break; }
-        await loadClassDetails(cls.id);
-        renderAll();
-        toast(act === 'stu-archive' ? 'Student archived.' : 'Student restored.');
-        break;
-      }
-      case 'stu-delete': {
-        const cls = getSelectedClass();
-        const sid = btn.dataset.id;
-        if (!cls || !sid) break;
-        const stu = S_STATE.students.find(s => s.id === sid);
-        if (!confirm(`Permanently delete ${stu?.displayName || 'this student'} and all of their submissions & audio recordings?`)) break;
-        const res = await api.deleteStudent(cls.id, sid);
-        if (!res?.ok) { toast(res?.error || 'Could not delete student.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast('Student permanently deleted.');
-        break;
-      }
-      case 'revoke-class-sessions': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        if (!confirm(`Sign out all students currently logged into "${cls.name}"?`)) break;
-        const res = await api.revokeClassSessions(cls.id);
-        if (!res?.ok) { toast(res?.error || 'Could not sign out students.'); break; }
-        toast('All student sessions signed out.');
-        break;
-      }
-      case 'archive-class':
-      case 'restore-class': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        const archiving = act === 'archive-class';
-        if (archiving && !confirm(`Archive "${cls.name}"? Students will be signed out and won't see this class until restored.`)) break;
-        const res = await api.updateClass(cls.id, { archived: archiving });
-        if (!res?.ok) { toast(res?.error || 'Could not update class.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast(archiving ? 'Class archived.' : 'Class restored.');
-        break;
-      }
-      case 'delete-class': {
-        const cls = getSelectedClass();
-        if (!cls) break;
-        if (!confirm(`Permanently delete "${cls.name}", all students, assignments, grades, and audio recordings? This cannot be undone.`)) break;
-        const res = await api.deleteClass(cls.id);
-        if (!res?.ok) { toast(res?.error || 'Could not delete class.'); break; }
-        S_STATE.selectedClassId = '';
-        S_STATE.panel = '';
-        await loadClassesAndActiveData();
-        renderAll();
-        toast('Class permanently deleted.');
-        break;
-      }
-
-      // ----- Assignments actions
-      case 'insights': {
-        const source = S_STATE.assignments.find(item => item.id === btn.dataset.id);
-        await window.HWT_INSIGHTS.open(btn, api, esc, source,
-          take => openSubmissionModal(take.studentId, btn.dataset.id, { attemptId: take.id }),
-          S_STATE.assignments,
-          window.HWT_INSIGHTS.practice ? (bar, part) => window.HWT_INSIGHTS.practice.open(source, bar, part, api, toast) : undefined);
-        break;
-      }
-      case 'asgn-outstanding': {
-        const table = btn.closest('.hwt-adetail').querySelector('.hwt-adetail-tbl');
-        const filter = btn.getAttribute('aria-pressed') !== 'true';
-        for (const row of table.rows) row.hidden = filter && !row.hasAttribute('data-unfinished');
-        btn.setAttribute('aria-pressed', String(filter));
-        btn.textContent = filter ? 'Show everyone' : `Show unfinished (${table.querySelectorAll('[data-unfinished]').length})`;
-        break;
-      }
-      case 'asgn-select':
-        S_STATE.asgnSel = btn.dataset.id || '';
-        S_STATE.asgnOpen = true;
-        renderMain();
-        break;
-      case 'asgn-back':
-        S_STATE.asgnOpen = false;
-        renderMain();
-        break;
-      case 'allclass-toggle': {
-        // Closed by default. Opening a class fetches its assignments (see ensureAllClassData, which also
-        // refetches any open class after the data was cleared by an edit).
-        const id = btn.dataset.id;
-        if (S_STATE.allOpen.has(id)) S_STATE.allOpen.delete(id); else S_STATE.allOpen.add(id);
-        renderMain();
-        break;
-      }
-      case 'allclass-retry':
-        delete S_STATE.allData[btn.dataset.id];
-        renderMain();
-        break;
-      case 'allclass-open':
-        // Jump to that class with the assignment already chosen.
-        if (btn.dataset.cls && btn.dataset.cls !== S_STATE.selectedClassId) S_STATE.gbFilter.part = '';
-        S_STATE.selectedClassId = btn.dataset.cls || S_STATE.selectedClassId;
-        S_STATE.asgnSel = btn.dataset.id || '';
-        S_STATE.asgnOpen = true;
-        S_STATE.subTab = 'assignments';
-        S_STATE.gbFilter.assignmentId = '';
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        break;
-      case 'gb-back':
-        S_STATE.subTab = S_STATE.gbBack || 'assignments';
-        renderMain();
-        break;
-      case 'gb-show-all':
-        S_STATE.gbFilter.assignmentId = '';
-        if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';
-        renderMain();
-        break;
-      case 'review-asgn':
-        S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
-        if (S_STATE.gbFilter.status === 'missing') S_STATE.gbFilter.status = 'all';   // left over from "Who hasn't?"
-        S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
-        S_STATE.subTab = 'gradebook';
-        renderMain();
-        break;
-      case 'asgn-missing':
-        S_STATE.gbFilter.assignmentId = btn.dataset.id || '';
-        S_STATE.gbFilter.status = 'missing';
-        S_STATE.gbBack = S_STATE.subTab === 'gradebook' ? S_STATE.gbBack : S_STATE.subTab;
-        S_STATE.subTab = 'gradebook';
-        renderMain();
-        break;
-      case 'copy-asgn-link': {
-        const cls = getSelectedClass();
-        if (cls) copyText(api.getHomeworkLink(cls.joinCode, btn.dataset.id), 'Homework link');
-        break;
-      }
-      case 'share-asgn-classroom': {
-        // Google's plain share page (no Google script, no Classroom permissions): the teacher picks
-        // the class there and posts the same link Copy link gives.
-        const cls = getSelectedClass();
-        if (cls) openExternalUrl(`https://classroom.google.com/share?url=${encodeURIComponent(api.getHomeworkLink(cls.joinCode, btn.dataset.id))}`);
-        break;
-      }
-      case 'preview-asgn':
-        await openAssignmentPreview(btn.dataset.id);
-        break;
-      case 'toggle-publish': {
-        const id = btn.dataset.id;
-        const a = S_STATE.assignments.find(x => x.id === id);
-        if (!a) break;
-        const res = await api.updateAssignment(a.id, { published: !a.published });
-        if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast(res.assignment?.published ? 'Assignment published.' : 'Moved to drafts.');
-        break;
-      }
-      case 'edit-asgn': {
-        const id = btn.dataset.id;
-        const a = S_STATE.assignments.find(x => x.id === id);
-        if (a && drawer?.openEdit) {
-          drawer.openEdit(a, { onSaved: onAssignmentSaved });
-        }
-        break;
-      }
-      case 'archive-asgn':
-      case 'restore-asgn': {
-        const id = btn.dataset.id;
-        const res = await api.updateAssignment(id, { archived: act === 'archive-asgn' });
-        if (!res?.ok) { toast(res?.error || 'Could not update assignment.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast(act === 'archive-asgn' ? 'Assignment archived.' : 'Assignment restored.');
-        break;
-      }
-      case 'delete-asgn': {
-        const id = btn.dataset.id;
-        const a = S_STATE.assignments.find(x => x.id === id);
-        if (!confirm(`Permanently delete "${a?.title || 'this assignment'}" and all student submissions & audio for it?`)) break;
-        const res = await api.deleteAssignment(id);
-        if (!res?.ok) { toast(res?.error || 'Could not delete assignment.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast('Assignment deleted.');
-        break;
-      }
-      case 'ws-build':
-      case 'ws-results':
-      case 'ws-archive':
-      case 'ws-restore':
-      case 'ws-delete':
-      case 'ws-draft-open':
-      case 'ws-draft-del':
-      case 'ws-share':
-      case 'ws-share-copy':
-      case 'ws-share-stop':
-      case 'ws-import':
-      case 'ws-student':
-      case 'ws-settings':
-      case 'ws-copy':
-      case 'ws-open-copy':
-        await runWorksheetAct(act, btn);
-        break;
-      case 'ws-reassign': {
-        const name = btn.dataset.name || 'this student';
-        if (!confirm(`Unsubmit all tries and reassign this worksheet to ${name}? They will start fresh with 0 tries used.`)) break;
-        const res = await api.deleteWorksheetStudentSubmissions(btn.dataset.id, btn.dataset.stu);
-        if (!res?.ok) { toast(res?.error || 'Could not reassign this worksheet.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast(`Reassigned to ${name}.`);
-        break;
-      }
-      case 'rename-track': {
-        const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
-        const title = prompt('Name for this practice track', t?.title || '');
-        if (title === null || !title.trim()) break;
-        const res = await api.updatePracticeTrack(btn.dataset.id, { title: title.trim() });
-        if (!res?.ok) { toast(res?.error || 'Could not rename this track.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        break;
-      }
-      case 'archive-track':
-      case 'restore-track': {
-        const res = await api.updatePracticeTrack(btn.dataset.id, { archived: act === 'archive-track' });
-        if (!res?.ok) { toast(res?.error || 'Could not update this track.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast(act === 'archive-track' ? 'Practice track archived. Students no longer see it.' : 'Practice track restored.');
-        break;
-      }
-      case 'delete-track': {
-        const t = S_STATE.practiceTracks.find(x => x.id === btn.dataset.id);
-        if (!confirm(`Permanently delete "${t?.title || 'this track'}"? Students will no longer see it.`)) break;
-        const res = await api.deletePracticeTrack(btn.dataset.id);
-        if (!res?.ok) { toast(res?.error || 'Could not delete this track.'); break; }
-        await loadClassDetails(S_STATE.selectedClassId);
-        renderAll();
-        toast('Practice track deleted.');
-        break;
-      }
-
-      // ----- Gradebook actions
-      case 'gb-start-review': {
-        const items = getReviewQueueItems();
-        if (!items.length) { toast('Nothing left to grade.'); break; }
-        await openSubmissionModal(items[0].studentId, items[0].assignmentId, { queueMode: true, queueItems: items });
-        break;
-      }
-      case 'copy-gb-grid': {
-        // Tab-separated, one row per student in the order shown, so it pastes cell-for-cell into a sheet.
-        const asgns = (S_STATE.gradebook?.assignments || []).filter(a => !S_STATE.gbFilter.assignmentId || a.id === S_STATE.gbFilter.assignmentId);
-        const rows = [['Student', ...asgns.map(a => a.title), 'Average %']];
-        getFilteredGradebookStudents().filter(st => !st.isTest).forEach(st => rows.push([
-          st.displayName,
-          ...asgns.map(a => window.HWT_GB.copyText(st.cells?.[a.id])),
-          st.averagePct != null ? Math.round(Number(st.averagePct)) : '',
-        ]));
-        copyText(rows.map(r => r.join('\t')).join('\n'), 'Grades');
-        break;
-      }
-      case 'export-class-csv': {
-        const r = await api.downloadGradebookCsv(S_STATE.selectedClassId);
-        toast(r?.ok ? 'Gradebook CSV exported.' : (r?.error || 'Could not export Gradebook CSV.'));
-        break;
-      }
-      case 'export-asgn-csv': {
-        const r = await api.downloadGradebookCsv(S_STATE.selectedClassId, S_STATE.gbFilter.assignmentId);
-        toast(r?.ok ? 'Assignment CSV exported.' : (r?.error || 'Could not export Assignment CSV.'));
-        break;
-      }
-      case 'open-sub':
-        await openSubmissionModal(btn.dataset.stu, btn.dataset.asgn);
-        break;
-      case 'asgn-reassign': {
-        const name = btn.dataset.name || 'this student';
-        const row = (S_STATE.gradebook?.students || []).find(s => s.id === btn.dataset.stu);
-        if (row && !window.HWT_TO.isAssigned({ ...row, cells: {} }, { id: btn.dataset.asgn }, S_STATE.assignments)) {
-          toast(`${name} isn't on this assignment's list. Edit it and add them under Assign to first.`);
-          break;
-        }
-        if (!confirm(`Unsubmit all tries and reassign this assignment to ${name}? They will start fresh with 0 tries used.`)) break;
-        const res = await api.deleteAssignmentStudentSubmissions(btn.dataset.asgn, btn.dataset.stu);
-        if (!res?.ok) { toast(res?.error || 'Could not reassign this assignment.'); break; }
-        await loadClassesAndActiveData();
-        renderAll();
-        toast(`Reassigned to ${name}.`);
-        break;
-      }
-
-      // ----- Submission Modal actions
-      case 'sub-close':
-        closeSubModal();
-        break;
-      case 'sub-attempt':
-        await selectAttemptInModal(Number(btn.dataset.idx || 0));
-        break;
-      case 'sub-prev-stu':
-      case 'sub-next-stu': {
-        const sm = S_STATE.subModal;
-        const nav = getSubModalNavInfo();
-        const target = act === 'sub-prev-stu' ? nav.prevItem : nav.nextItem;
-        if (target) {
-          await openSubmissionModal(target.studentId, target.assignmentId, { queueMode: sm.queueMode, queueItems: sm.queueItems });
-        }
-        break;
-      }
-      case 'sub-chip': {
-        const txt = String(btn.dataset.text || '').trim();
-        if (!txt || !canWrite()) break;
-        const cur = S_STATE.subModal.commentInput || '';
-        if (!cur.toLowerCase().includes(txt.toLowerCase())) {
-          const sep = cur && !/\s$/.test(cur) ? ' ' : '';
-          S_STATE.subModal.commentInput = cur + sep + txt;
-        }
-        const ta = document.querySelector('#hw-sub-modal [data-hwt-input="sub-comment"]');
-        if (ta) {
-          ta.value = S_STATE.subModal.commentInput;
-          ta.focus();
-          ta.setSelectionRange(ta.value.length, ta.value.length);
-        }
-        break;
-      }
-      case 'sub-rate': {
-        // One "Slower" button: on = 3/4 speed, off = normal speed.
-        const rate = S_STATE.subModal.audioRate === 0.75 ? 1 : 0.75;
-        S_STATE.subModal.audioRate = rate;
-        const audio = document.querySelector('#hw-sub-modal audio');
-        if (audio) try { audio.playbackRate = rate; } catch { }
-        btn.classList.toggle('on', rate === 0.75);
-        btn.setAttribute('aria-pressed', String(rate === 0.75));
-        break;
-      }
-      case 'sub-save-grade':
-        await doSaveSubmissionGrade(false);
-        break;
-      case 'sub-save-next':
-        await doSaveSubmissionGrade(false, { advanceNext: true });
-        break;
-      case 'sub-clear-override':
-        await doSaveSubmissionGrade(true);
-        break;
-      case 'sub-delete-audio':
-        await doDeleteSubmissionAudio();
-        break;
-      case 'sub-delete':
-        await doDeleteSubmission();
-        break;
-      case 'sub-delete-all':
-        await doDeleteAllStudentSubmissions();
-        break;
-
-      // ----- Account & Plan actions
-      case 'checkout-monthly':
-        await doBillingCheckout('monthly');
-        break;
-      case 'checkout-annual':
-        await doBillingCheckout('annual');
-        break;
-      case 'billing-portal':
-        await doBillingPortal();
-        break;
-      case 'demo-plan':
-        api.setDemoPlan?.(btn.dataset.plan || 'trialing');
-        await loadSessionAndWorkspace(true);
-        toast(`Preview plan switched to ${btn.dataset.plan}.`);
-        break;
-      case 'toggle-demo-offline':
-        api.setDemoOffline?.(false);
-        await loadSessionAndWorkspace(true);
-        break;
-      case 'demo-reset':
-        if (!confirm('Reset Local Preview data back to initial sample classes, students, and submissions?')) break;
-        api.resetDemoData?.();
-        S_STATE.panel = '';
-        S_STATE.selectedClassId = '';
-        S_STATE.generatedCodes = null;
-        await loadSessionAndWorkspace(true);
-        toast('Preview data reset.');
-        break;
-      case 'account-save-server':
-        api.setApiBase(S_STATE.accountServerUrl.trim());
-        S_STATE.me = null;
-        S_STATE.panel = '';
-        S_STATE.selectedClassId = '';
-        S_STATE.generatedCodes = null;
-        S_STATE.auth.error = '';
-        await loadSessionAndWorkspace(true);
-        toast(api.isDemoMode() ? 'Switched to Local Preview Mode.' : 'Worker Server URL saved.');
-        break;
-      case 'account-use-demo':
-        api.setApiBase('');
-        S_STATE.me = null;
-        S_STATE.panel = '';
-        S_STATE.accountServerUrl = '';
-        S_STATE.selectedClassId = '';
-        S_STATE.generatedCodes = null;
-        S_STATE.auth.error = '';
-        await loadSessionAndWorkspace(true);
-        toast('Switched to Local Preview Mode.');
-        break;
-    }
+    if (WS_ACTS.has(act)) { await runWorksheetAct(act, btn); return; }
+    const fn = CLICK_HANDLERS[act];
+    if (fn) await fn(btn, API(), DRAWER(), e);
   }
 
   // ---------- Async Action Implementations
