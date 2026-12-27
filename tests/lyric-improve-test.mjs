@@ -577,6 +577,10 @@ function makePhraseMeasure(items, opts = {}) {
       ...line(A, 740, 500), ...line(B, 790, 500), ...line(V, 920, 400), ...line(S, 970, 400), ...line(A, 1230, 500), ...line(B, 1280, 500)]);
     check('two verses for each voice', strophic[1][0] === two(V, S) && strophic[1][1] === two(A, B), JSON.stringify(strophic));
 
+    // Some PDFs keep their notes as single letters of a large music font, which made the words look like small print.
+    const digital = place([shared(600)], [...line(S, 730, 400), ...line('A K S A K S A', 690, 330).map(w => ({ ...w, height: 45 }))]);
+    check('large music letters do not hide the words', digital[0][0].includes('1moon') && digital[0][0].includes('1sea'), JSON.stringify(digital));
+
     // Section text between two lines of music.
     const section = place([shared(600), shared(1200)], [...line(S, 730, 400), ...line('Slowly now with great feeling', 1090, 455)]);
     check('text between systems is not sung', section[1].join() === '- - - - -,- - - - -', JSON.stringify(section));

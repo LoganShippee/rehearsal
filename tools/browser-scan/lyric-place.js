@@ -653,7 +653,9 @@ export function collectRows(words, marks, staffs, width, height) {
     below.aboveHits.push(hit(below));
   }
   // How big the sung words are printed, to tell them from the credits under the music.
-  const heights = staffs.flatMap(staff => [...staff.hits, ...staff.aboveHits].map(hit => hit.height));
+  // Only by words of two letters or more: some PDFs hold their notes as single letters of a larger music font.
+  const hits = staffs.flatMap(staff => [...staff.hits, ...staff.aboveHits]), spelled = hits.filter(hit => /\p{L}{2}/u.test(hit.text));
+  const heights = (spelled.length ? spelled : hits).map(hit => hit.height);
   for (const staff of staffs) staff.textHeight = heights.length ? median(heights) : 0;
   for (const mark of marks) {
     let staff = null;
