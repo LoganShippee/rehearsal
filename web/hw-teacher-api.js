@@ -720,7 +720,7 @@
     async getCapabilities(force = false) {
       const base = getApiBase();
       if (!base) {
-        return { ok: true, devMode: true, googleSignInEnabled: true, billingEnabled: true };
+        return { ok: true, devMode: true, googleSignInEnabled: true, billingEnabled: false };
       }
       if (!force && capsByBase.has(base)) return capsByBase.get(base);
       const res = await liveFetch('/api/health', { method: 'GET', auth: false });

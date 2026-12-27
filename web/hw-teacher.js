@@ -919,7 +919,7 @@
         </label>
         <button type="button" class="btn ${googleSection ? '' : 'primary'} hwt-auth-wide" data-hwt="auth-send-code" ${busyOff}>${a.busy ? 'Sending…' : 'Email me a sign-in code'}</button>
       </div>
-      <div class="hwt-auth-trial">Try it for 30 days, no card needed. Then ${window.HW_BILLING.PRICE.monthly} or ${window.HW_BILLING.PRICE.annual}.</div>
+      <div class="hwt-auth-trial">${window.HW_BILLING.trialLine(S_STATE.capabilities?.billingEnabled)}</div>
     `;
 
     const step2 = `
@@ -1924,7 +1924,7 @@
     const isDemo = api.isDemoMode();
     const offline = isOffline();
     const count = Number(S_STATE.me.activeStudentCount || 0);
-    const billingReady = isDemo || !!S_STATE.capabilities?.billingEnabled || !!plan.billingEnabled;
+    const billingReady = !!S_STATE.capabilities?.billingEnabled || !!plan.billingEnabled;
     const scan = S_STATE.me.scan;
 
     return `
@@ -1942,7 +1942,7 @@
           ${plan.planEndsAt ? `<div class="hwt-metric"><span>Renews / Ends</span><strong style="font-size:14px">${escHtml(formatDateShort(plan.planEndsAt))}</strong></div>` : ''}
         </div>
 
-        ${window.HW_BILLING.actionsHTML({ teacher, plan, scan, ready: billingReady, offline })}
+        ${window.HW_BILLING.actionsHTML({ teacher, plan, scan, ready: billingReady, offline, demo: isDemo })}
 
         ${['active', 'past_due'].includes(plan.status) ? '' : renderBetaCodeHTML(plan)}
 

@@ -8,7 +8,8 @@
   const PLAN_NAMES = { none: 'No paid plan', monthly: 'Monthly plan', yearly: 'Yearly plan', school: 'School license', beta: 'Beta access' };
   const api = () => window.HW_TEACHER_API;
 
-  function actionsHTML({ teacher, plan, scan, ready, offline }) {
+  function actionsHTML({ teacher, plan, scan, ready, offline, demo }) {
+    if (demo) return '<p class="desc">This is a preview with sample classes, so there is nothing to pay here.</p>';
     const off = offline ? 'disabled' : '';
     const paying = plan.status === 'active' || plan.status === 'past_due';
     const manage = teacher.hasSubscription || paying
@@ -17,7 +18,8 @@
       const toYearly = scan?.plan === 'monthly' ? `<p class="desc">Want unlimited scans? Switch to yearly (${PRICE.annual}) in Manage billing.</p>` : '';
       return manage ? `${toYearly}<div class="row">${manage}</div>` : '';
     }
-    if (!ready) return `<p class="desc">Card payment is opening soon. ${PLAN_LINE.replace('&', '&amp;')}</p>`;
+    // No price until card payment opens: teachers are told by email first.
+    if (!ready) return '<p class="desc">Card payment is opening soon. We’ll email you the price before anything changes.</p>';
     return `<p class="desc">${PLAN_LINE.replace('&', '&amp;')} Sales tax is added where it applies, and it renews until you cancel. <a style="color:var(--e-accent)" href="https://rehearsalmusic.com/terms" target="_blank" rel="noopener">Terms and refunds</a></p>
       <div class="row">
         <button type="button" class="btn primary" data-hwt="checkout-annual" ${off}>Subscribe · ${PRICE.annual}</button>
@@ -25,6 +27,8 @@
         ${manage}
       </div>`;
   }
+
+  const trialLine = ready => 'Try it for 30 days, no card needed.' + (ready ? ` Then ${PRICE.monthly} or ${PRICE.annual}.` : '');
 
   // kind: 'monthly', 'annual' or 'portal'. onBack runs once, when the teacher looks at Rehearsal again.
   async function open(kind, onBack) {
@@ -58,6 +62,6 @@
     if (res?.plan?.status === 'active') window.HW_TEACHER?.openHomeworkTab('account');
   }
 
-  window.HW_BILLING = { PRICE, PLAN_LINE, PLAN_NAMES, actionsHTML, open };
+  window.HW_BILLING = { PRICE, PLAN_LINE, PLAN_NAMES, trialLine, actionsHTML, open };
   window.addEventListener('load', welcomeBack);
 })();

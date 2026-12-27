@@ -187,6 +187,41 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   assert.equal((await page.evaluate(() => { localStorage.setItem('rehearsal-scan-plan', JSON.stringify({ unlimited: true, counted: false, at: Date.now() - 8 * 864e5 })); return SCAN_PLAN.check(); })).allowed, true);
   server.down = false;
 
+  // ...and no price anywhere: teachers hear it by email before card payment opens.
+  const planTexts = () => page.evaluate(async () => {
+    await HW_TEACHER_API.getCapabilities(true);
+    localStorage.setItem('rehearsal-hw-teacher-token', 'rt_test');
+    await HW_TEACHER.openHomeworkTab('account');
+  }).then(() => card.innerText());
+  await page.reload({ waitUntil: 'networkidle' });
+  await dismissModals(page);
+  const quiet = await planTexts();
+  assert.match(quiet, /opening soon\. We’ll email you the price before anything changes/);
+  assert.doesNotMatch(quiet, /\$\d/);
+  await shot('no-price');
+  await page.addInitScript(() => { if (sessionStorage.getItem('signed-out')) localStorage.removeItem('rehearsal-hw-teacher-token'); });
+  await page.evaluate(() => sessionStorage.setItem('signed-out', '1'));
+  for (const on of [false, true]) {
+    server.billing = on;
+    await page.reload({ waitUntil: 'networkidle' });
+    await dismissModals(page);
+    await page.evaluate(() => HW_TEACHER.openHomeworkTab('account'));
+    const trial = page.locator('.hwt-auth-trial').first();
+    await trial.waitFor();
+    if (on) await page.waitForFunction(() => /\$9\/month or \$79\/year/.test(document.querySelector('.hwt-auth-trial')?.textContent || ''));
+    else assert.equal((await trial.innerText()).trim(), 'Try it for 30 days, no card needed.');
+    await shot(on ? 'signin-price' : 'signin-no-price');
+  }
+  await page.evaluate(() => sessionStorage.removeItem('signed-out'));
+
+  // The website's preview with sample classes never shows a price.
+  await page.goto(`${baseUrl}/index.html?demo=1`, { waitUntil: 'networkidle' });
+  await dismissModals(page);
+  await page.evaluate(() => HW_TEACHER.openHomeworkTab('account'));
+  await page.locator('.hwt-auth-trial, .card:has-text("Plan & Usage")').first().waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /\$(9|79)\b/);
+  await shot('demo');
+
   // Coming back from Stripe in a new tab.
   server.billing = true; server.plan = 'active';
   await page.goto(`${baseUrl}/index.html?billing=success`, { waitUntil: 'networkidle' });
