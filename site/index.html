@@ -15,24 +15,23 @@
 <meta property="og:image" content="https://rehearsalmusic.com/img/screens/layout.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rehearsal","applicationCategory":"EducationalApplication","operatingSystem":"Web, macOS, Windows","description":"Free classroom display and music rehearsal app for teachers: bell schedule, Sight-Reading Generator, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Band Scales, and optional Online Homework.","url":"https://rehearsalmusic.com/","image":"https://rehearsalmusic.com/img/icon-512.png","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
-<link rel="stylesheet" href="styles.css?v=15">
-<link rel="stylesheet" href="home.css?v=1">
-<script src="home.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="home.css?v=2">
+<script src="home.js?v=2"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="nav-bar">
       <a class="brand-link" href="index.html"><img src="img/icon-192.png" alt="Rehearsal" width="30" height="30"><span>Rehearsal</span></a>
       <nav class="nav-links" id="site-nav" aria-label="Main navigation">
-        <a href="free-tools.html">Free Tools</a>
+        <a href="#sample">Classroom</a>
+        <a href="#try">Teaching tools</a>
+        <a href="resources.html">Printables</a>
         <a href="#homework">Homework</a>
-        <a href="resources.html">Resources</a>
         <a href="pricing.html">Pricing</a>
-        <a href="faq.html">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <a class="nav-quiet" href="download.html">Download</a>
-        <a class="btn primary sm" href="https://app.rehearsalmusic.com/">Open Rehearsal</a>
+        <a class="btn sm" href="https://app.rehearsalmusic.com/">Open app</a>
       </div>
       <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -41,22 +40,46 @@
   <main>
     <section class="hero">
       <div class="wrap hero-inner">
-        <h1>Your music classroom in one browser tab.</h1>
-        <p class="hero-sub">Agenda, timer, tuner, sight-reading and scores on one calm screen.</p>
+        <h1>One screen for your <br><span>whole rehearsal.</span></h1>
+        <p class="hero-sub">Put today’s plan on the projector. Lead a warm-up, read a new line, and practice a tricky passage together.</p>
         <div class="hero-actions">
-          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
-          <a class="btn" href="#try">See the tools</a>
+          <a class="btn primary" href="#sample">Try a sample rehearsal</a>
+          <a href="#setup">Set up my classroom</a>
         </div>
-        <p class="trust-line">Nothing to install · Chromebook, iPad, Mac &amp; Windows</p>
-        <div class="demo-frame"><iframe title="Classroom screen, live demo" src="https://app.rehearsalmusic.com/embed-classroom.html" data-local-web="embed-classroom.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
-        <div class="phone-shot"><img src="img/home/classroom.webp" alt="The classroom screen, with the agenda above the warm-up instructions" width="1520" height="1120"><a class="btn" href="https://app.rehearsalmusic.com/embed-classroom.html">Open the demo</a></div>
+        <p class="trust-line">Free classroom tools · No sign-in for the demo</p>
+        <div id="sample" tabindex="-1">
+          <div class="ensembles" role="group" aria-label="Choose a sample ensemble">
+            <button type="button" aria-pressed="true">Band</button>
+            <button type="button" aria-pressed="false">Choir</button>
+            <button type="button" aria-pressed="false">Orchestra</button>
+          </div>
+          <div class="sample-board">
+            <div class="sample-head"><h2 id="ensemble-name">Concert Band</h2><span>Period 1 · 40 min</span></div>
+            <div class="sample-content">
+              <div class="agenda" role="group" aria-label="Choose a rehearsal activity">
+                <button type="button" aria-pressed="true">Warm-up <span>5 min</span></button>
+                <button type="button" aria-pressed="false">Sight-reading <span>8 min</span></button>
+                <button type="button" aria-pressed="false">Repertoire <span>25 min</span></button>
+                <button type="button" aria-pressed="false">Wrap-up <span>2 min</span></button>
+              </div>
+              <div class="prompt" aria-live="polite" aria-atomic="true">
+                <h3>Warm-up</h3>
+                <p>Play a concert B♭. Listen across the room and match the sound.</p>
+              </div>
+            </div>
+          </div>
+          <div class="sample-links">
+            <span>Choose an activity to change the board.</span>
+            <a href="https://app.rehearsalmusic.com/embed-classroom.html">Open the full classroom demo →</a>
+          </div>
+        </div>
       </div>
     </section>
 
     <section class="section surface" id="try">
       <div class="wrap" id="features">
-        <h2>The tools you reach for in rehearsal</h2>
-        <p class="sec-lead">All free. Pick one and try it here.</p>
+        <h2>Try a teaching tool</h2>
+        <p class="sec-lead">Choose a free activity below or <a href="free-tools.html">browse all teaching tools</a>.</p>
         <div class="seg-tabs" role="tablist" aria-label="Tools" data-tab-group="home-tools">
           <button type="button" class="seg-tab" role="tab" id="t-sight" aria-selected="true" aria-controls="panel-sight">Sight-reading</button>
           <button type="button" class="seg-tab" role="tab" id="t-score" aria-selected="false" aria-controls="panel-score" tabindex="-1">Scores</button>
@@ -98,10 +121,20 @@
       </div>
     </section>
 
+    <section class="section canvas" id="printables">
+      <div class="wrap plan">
+        <div>
+          <h2>Print for your next rehearsal</h2>
+          <p><a id="suggested-print" href="fingering-charts.html">Band fingering charts</a> · <a href="staff-paper.html">Blank staff paper</a> · <a href="music-theory-worksheets.html">Theory worksheets</a></p>
+        </div>
+        <a class="btn" href="resources.html">All printables</a>
+      </div>
+    </section>
+
     <section class="section canvas" id="homework">
       <div class="wrap">
-        <h2>Homework you can grade in five minutes</h2>
-        <p class="sec-lead">Share to Google Classroom. Students sign in with a class code: no accounts, no emails.</p>
+        <h2>Listen to student work after class</h2>
+        <p class="sec-lead">With optional Online Homework, students join with a class code. They don’t need an email address or account.</p>
         <div class="seg-tabs" role="tablist" aria-label="Homework" data-tab-group="home-homework">
           <button type="button" class="seg-tab" role="tab" id="t-teacher" aria-selected="true" aria-controls="panel-teacher">Your side</button>
           <button type="button" class="seg-tab" role="tab" id="t-student" aria-selected="false" aria-controls="panel-student" tabindex="-1">Your students’ side</button>
@@ -128,22 +161,25 @@
           <figure><figcaption>Your score in Rehearsal</figcaption><img src="img/home/scan-after.webp" alt="The same music in Rehearsal, with buttons to play it, loop it and choose voices" width="1696" height="860" loading="lazy"></figure>
         </div>
         <div class="scan-foot">
-          <a class="btn" href="https://app.rehearsalmusic.com/">Scan a page</a>
+          <a class="btn" href="https://app.rehearsalmusic.com/">Open app to scan</a>
           <p>Works in your browser. Best with clear printed music. Check each scan before you use it, and expect to help with the lyrics.</p>
         </div>
       </div>
     </section>
 
-    <section class="section canvas">
-      <div class="wrap plan">
-        <div>
-          <h2>Classroom tools are free</h2>
-          <p>One optional plan adds online homework and Scan &amp; Fix, at one price per teacher and never per student. Schools can pay by purchase order.</p>
+    <section class="section canvas" id="setup">
+      <div class="wrap">
+        <div class="plan">
+          <div>
+            <h2>Set up your classroom</h2>
+            <p>Sign in with Google or an email code, open Manage, then choose Class setup to add your first class and schedule.</p>
+          </div>
+          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal free</a>
         </div>
-        <div class="hero-actions">
-          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
-          <a class="btn" href="pricing.html">See pricing</a>
-        </div>
+        <details><summary>What’s free?</summary><p>The classroom display, teaching tools and printable resources are free. Online Homework and Scan &amp; Fix are optional. <a href="pricing.html">See plans and pricing</a>.</p></details>
+        <details><summary>Will it work on my school device?</summary><p>Use a browser on Chromebook, iPad, Mac or Windows. For offline teaching, <a href="download.html">download the Mac or Windows app</a>. <a href="devices.html">Check device support</a>.</p></details>
+        <details><summary>What gets saved?</summary><p>Signing in backs up your classes, schedule and settings. Library files stay on your device. Students use a class code for homework. <a href="privacy.html">Read the privacy policy</a>.</p></details>
+        <details><summary>Can my school pay by purchase order?</summary><p>Yes. <a href="schools.html">See school purchasing and privacy information</a> or share the <a href="it-whitelisting.html">IT setup guide</a>.</p></details>
       </div>
     </section>
   </main>

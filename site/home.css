@@ -1,51 +1,69 @@
 /* The homepage only (index.html). Loads after styles.css. */
 
-/* Use nearly the whole window. Everything below the classroom screen sits a little narrower. */
-.wrap, .nav-bar { max-width: 1560px; padding-inline: clamp(18px, 3vw, 56px); }
-.section .wrap { max-width: min(85vw, 1330px); }
-.section { padding: 62px 0; }
-.section h2 { font-size: clamp(26px, 2.5vw, 34px); margin-bottom: 8px; }
-.sec-lead { font-size: 16.5px; max-width: none; margin-bottom: 26px; }
-.nav-links a, .nav-quiet { font-size: 16.5px; }
-.trust-line { font-size: 15px; }
-
-.hero { padding: 40px 0 44px; }
-.hero h1 { font-size: clamp(30px, 3.6vw, 51px); max-width: 1100px; margin-bottom: 12px; }
-.hero-sub { font-size: 17.5px; max-width: none; margin-bottom: 20px; }
+.wrap, .nav-bar { max-width: 1180px; padding-inline: clamp(18px, 4vw, 48px); }
+.section { padding: clamp(40px, 6vw, 80px) 0; }
+.section h2, .hero h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+}
+.section h2 { font-size: clamp(32px, 4vw, 46px); margin-bottom: 14px; }
+.sec-lead { max-width: 64ch; margin-bottom: 24px; }
+.hero { background: #fbfaff; padding: clamp(36px, 5vw, 70px) 0 36px; }
+.hero h1 { font-size: clamp(40px, 6.2vw, 80px); margin-bottom: 18px; }
+::selection { background: #ddd3ff; color: var(--ink); }
+.hero h1 span { color: var(--accent); }
+.hero-sub { max-width: 535px; font-size: clamp(17px, 1.6vw, 20px); margin-bottom: 24px; text-wrap: balance; }
+.hero-actions { align-items: center; gap: 12px 24px; font-weight: 600; }
+#sample { width: 100%; max-width: 980px; margin-top: 32px; scroll-margin-top: 20px; }
+.ensembles { display: flex; justify-content: center; gap: 12px; margin-bottom: 16px; }
+#sample button { cursor: pointer; font: inherit; color: inherit; background: transparent; border: 0; min-height: 44px; }
+#sample .ensembles button { padding: 8px 12px; border-bottom: 3px solid transparent; }
+#sample .ensembles [aria-pressed="true"] { color: var(--link); border-color: currentColor; font-weight: 650; }
+.sample-board { padding: clamp(20px, 3vw, 40px); background: var(--bg-chrome-dark); color: white; text-align: left; border-radius: 16px; }
+.sample-head, .sample-links, .agenda button { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sample-head h2 { font-size: clamp(20px, 2vw, 26px); color: inherit; margin: 0; }
+.sample-head span, .prompt h3 { color: #bcd9ff; font-size: 16px; }
+.sample-content { display: grid; grid-template-columns: 36% 1fr; gap: 6%; margin-top: 26px; }
+#sample .agenda button { width: 100%; padding: 13px; border-radius: 8px; text-align: left; }
+.agenda span { white-space: nowrap; font-size: .88em; font-variant-numeric: tabular-nums; }
+#sample .agenda button[aria-pressed="false"]:hover { background: #234681; }
+#sample .agenda [aria-pressed="true"] { background: #b7d9ff; color: var(--bg-chrome-dark); font-weight: 650; }
+#sample .agenda button:focus-visible { outline-color: #bcd9ff; }
+.prompt { padding-top: 10px; }
+.prompt p { color: inherit; font-size: clamp(23px, 2.5vw, 32px); line-height: 1.28; margin-top: 12px; text-wrap: pretty; }
+.sample-links { margin-top: 16px; font-size: 15px; color: var(--ink-muted); flex-wrap: wrap; }
+.sample-links a, .plan a { font-weight: 600; }
+#setup .plan { margin-bottom: 28px; }
+#setup details { border-top: 1px solid var(--border-strong); padding: 16px 0; }
+#setup summary { cursor: pointer; font-weight: 600; }
+#setup details p { margin: 12px 0 0; max-width: 70ch; }
 
 /* Demos fill most of the window's height, and are drawn larger (--s) on bigger screens so they read easily. */
 .demo-frame { --s: 1; --frame-h: max(520px, calc((100svh - 205px) * .85)); }
 @media (min-width: 1150px) { .demo-frame { --s: .92; } }
 @media (min-width: 1450px) { .demo-frame { --s: 1.02; } }
 @media (min-width: 1750px) { .demo-frame { --s: 1.15; } }
-/* The classroom screen has the shape of the visitor's own screen (--ar, set in home.js) and always fits in the window. */
-.hero .demo-frame {
-  width: min(100%, calc((100svh - 90px) * var(--ar, 1.6)));
-  height: auto;
-  aspect-ratio: var(--ar, 1.6);
-  margin: 24px auto 0;
-}
-.hero .demo-frame iframe { height: calc(100% / var(--s)); }
-
 /* Tabs and links that look like something you press */
 .seg-tabs { gap: 8px; margin-bottom: 20px; padding: 0; background: none; border: 0; }
 .seg-tab {
   min-height: 42px;
   padding-inline: 16px;
   background: var(--bg-surface);
-  border: 2px solid #8d99ae;
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
   color: var(--ink);
   font-size: 15px;
 }
 .seg-tab[aria-selected="true"], .seg-tab[aria-selected="true"]:hover {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--link);
+  border-color: var(--link);
   color: #fff;
   box-shadow: none;
 }
 main .btn { min-height: 44px; padding-inline: 19px; font-size: 15px; }
-main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 2px solid #8d99ae; color: var(--ink); }
+main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--ink); }
 .seg-tab:hover, main .btn:not(.primary):hover, .tab-copy a:hover { border-color: var(--accent); background: var(--bg-accent-soft); text-decoration: none; }
 
 .tab-copy { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 24px; margin-bottom: 14px; }
@@ -79,7 +97,14 @@ main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 2p
   .phone-shot { display: block; }
   .phone-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); margin-bottom: 12px; }
   .phone-shot .btn, .scan-foot .btn { width: 100%; }
-  .hero .phone-shot { width: 100%; margin-top: 22px; }
+  .sample-content { grid-template-columns: 1fr; gap: 10px; margin-top: 16px; }
+  .sample-links { justify-content: center; }
+  .sample-head span { font-size: 13px; }
+  .prompt { order: -1; min-height: 172px; }
+  .ensembles { gap: 0; font-size: 15px; }
+  #sample .ensembles button { padding-inline: 8px; }
+  .hero-actions { flex-direction: column; }
+  .nav-bar { gap: 8px; padding-inline: 12px; }
   .tab-copy { gap: 10px 24px; }
   .tab-copy h3 { font-size: 21px; }
   /* Tool choices wrap in a tidy grid so all six show without sideways scrolling */

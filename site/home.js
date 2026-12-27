@@ -2,21 +2,58 @@
 
 // The homepage's live demos (index.html). Tabs, menu and local preview are in site.js.
 (function () {
-  // The demo classroom takes the shape of this computer's screen (sideways on a tablet held upright).
-  // Set before the page draws, so nothing jumps.
-  const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
-  if (short) {
-    const shape = Math.min(2.4, Math.max(4 / 3, long / short));
-    document.documentElement.style.setProperty('--ar', shape.toFixed(4));
-  }
+  const examples = [
+    {
+      name: 'Concert Band', tool: 'sight', resource: 'fingering-charts', label: 'Band fingering charts',
+      tasks: [
+        'Play a concert B♭. Listen across the room and match the sound.',
+        'Clap the first four bars. Where do the woodwinds enter?',
+        'Start at bar 24. Let the trumpet melody carry over the low brass.',
+        'Mark your next breath in the longest phrase.'
+      ]
+    },
+    {
+      name: 'Concert Choir', tool: 'piano', resource: 'choir-warmups', label: 'Choir warm-ups',
+      tasks: [
+        'Hum gently on one note. Open to “ah” without changing the pitch.',
+        'Sing the first phrase on solfège. Listen for the return to do.',
+        'Start at bar 16. Match the vowel on the long note, then release together.',
+        'Circle one word whose final consonant needs a cleaner release.'
+      ]
+    },
+    {
+      name: 'String Orchestra', tool: 'score', resource: 'sight-reading-exercises', label: 'Sight-reading exercises',
+      tasks: [
+        'Start on open D. Use the whole bow for four steady beats.',
+        'Count the rests aloud, then play the first line pizzicato.',
+        'Start at bar 12. Listen for the melody moving from violins to cellos.',
+        'Mark the bow direction at the start of the second phrase.'
+      ]
+    }
+  ];
 
-  // Draw the classroom as a 1150px-wide screen, whatever the frame's size, so every tool in the top bar shows.
-  function fitClassroom() {
-    const frame = document.querySelector('.hero .demo-frame');
-    if (!frame || !window.ResizeObserver) return;
-    new ResizeObserver(() => {
-      if (frame.clientWidth) frame.style.setProperty('--s', (frame.clientWidth / 1150).toFixed(4));
-    }).observe(frame);
+  function setupSample() {
+    const ensembles = document.querySelectorAll('.ensembles button');
+    const activities = document.querySelectorAll('.agenda button');
+    const printable = document.getElementById('suggested-print');
+    let current = examples[0];
+
+    function selectActivity(index) {
+      activities.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+      document.querySelector('.prompt h3').textContent = activities[index].firstChild.textContent.trim();
+      document.querySelector('.prompt p').textContent = current.tasks[index];
+    }
+
+    ensembles.forEach((button, index) => button.addEventListener('click', () => {
+      current = examples[index];
+      ensembles.forEach(el => el.setAttribute('aria-pressed', el === button));
+      document.getElementById('ensemble-name').textContent = current.name;
+      selectActivity(0);
+      printable.href = current.resource + '.html';
+      printable.textContent = current.label;
+      document.getElementById('t-' + current.tool).click();
+    }));
+    activities.forEach((button, i) => button.addEventListener('click', () => selectActivity(i)));
   }
 
   // Space and Up play Rhythm Rush even before the visitor clicks inside it, but only while the game is on
@@ -40,7 +77,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    fitClassroom();
+    setupSample();
     forwardGameKeys();
   });
 })();
