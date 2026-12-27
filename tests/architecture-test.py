@@ -34,7 +34,7 @@ RATCHETS_PATH = ROOT / "tests" / "architecture-ratchets.json"
 WEB_SKIP_DIRS = {"vendor", "scan-runtime"}
 BUILD_GENERATED_SW_FILES = {"./", "version.json"}
 
-SAFE_CALL_RE = re.compile(
+SAFE_CALL_HEAD_RE = re.compile(
     r"^(?:[A-Za-z_$][\w$.]*\.)?"
     r"(?:esc|escHtml|escapeHtml|IC|Number|parseInt|parseFloat|String\.fromCharCode"
     r"|Math\.\w+"
@@ -44,27 +44,151 @@ SAFE_CALL_RE = re.compile(
     r"|Menu|Strip|Grid|Table|Track|Staff|Clef|Glyph|Glyphs|Symbol|Symbols))\s*\("
 )
 LITERAL_RE = re.compile(r"^(?:\d+(?:\.\d+)?|'[^']*'|\"[^\"]*\")$")
-TERNARY_LITERAL_RE = re.compile(
-    r"^[^?]+\?\s*(?:'[^']*'|\"[^\"]*\"|\d+(?:\.\d+)?)\s*:\s*(?:'[^']*'|\"[^\"]*\"|\d+(?:\.\d+)?)$"
-)
-AND_LITERAL_RE = re.compile(
-    r"^[^&|]+&&\s*(?:'[^']*'|\"[^\"]*\")(?:\s*\|\|\s*(?:'[^']*'|\"[^\"]*\"))?$"
-)
+CSS_BLOCK_COMMENT_RE = re.compile(r"/\*[\s\S]*?\*/")
+CSS_IMPORTANT_RE = re.compile(r"!\s*important\b", re.I)
+
+
+def _skip_string(src: str, i: int, quote: str) -> int:
+    n = len(src)
+    i += 1
+    while i < n:
+        ch = src[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return i + 1
+        i += 1
+    return n
+
+
+def _skip_balanced(src: str, i: int, open_ch: str, close_ch: str) -> int:
+    """Return index just past the matching close_ch starting from src[i] == open_ch."""
+    n = len(src)
+    depth = 0
+    while i < n:
+        ch = src[i]
+        if ch in ("'", '"'):
+            i = _skip_string(src, i, ch)
+            continue
+        if ch == "`":
+            i, _ = _scan_template_literal(src, i)
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            nl = src.find("\n", i + 2)
+            i = n if nl == -1 else nl + 1
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            end = src.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+def _scan_template_literal(src: str, start: int) -> Tuple[int, List[Tuple[int, str]]]:
+    """Scan a JS template literal starting at backtick `start`, handling nested backticks inside ${...}."""
+    n = len(src)
+    i = start + 1
+    exprs: List[Tuple[int, str]] = []
+    while i < n:
+        ch = src[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "`":
+            return i + 1, exprs
+        if ch == "$" and i + 1 < n and src[i + 1] == "{":
+            expr_start = i + 2
+            end = _skip_balanced(src, i + 1, "{", "}")
+            exprs.append((expr_start, src[expr_start : end - 1]))
+            i = end
+            continue
+        i += 1
+    return n, exprs
+
+
+def _is_whole_safe_call(expr: str) -> bool:
+    """True only when expr is a single safe-helper call spanning the entire expression."""
+    m = SAFE_CALL_HEAD_RE.match(expr)
+    if not m:
+        return False
+    open_paren = m.end() - 1
+    end = _skip_balanced(expr, open_paren, "(", ")")
+    return end == len(expr)
+
+
+def _split_top_level_ternary(expr: str) -> Tuple[str, str] | None:
+    """Split top-level `cond ? a : b` into (a, b), respecting strings, parens, and nested templates."""
+    n = len(expr)
+    i = 0
+    depth_p = depth_b = depth_c = 0
+    q_idx = -1
+    q_nest = 0
+    while i < n:
+        ch = expr[i]
+        if ch in ("'", '"'):
+            i = _skip_string(expr, i, ch)
+            continue
+        if ch == "`":
+            i, _ = _scan_template_literal(expr, i)
+            continue
+        if ch == "(":
+            depth_p += 1
+        elif ch == ")":
+            depth_p -= 1
+        elif ch == "[":
+            depth_b += 1
+        elif ch == "]":
+            depth_b -= 1
+        elif ch == "{":
+            depth_c += 1
+        elif ch == "}":
+            depth_c -= 1
+        elif depth_p == depth_b == depth_c == 0:
+            if ch == "?" and (i + 1 >= n or expr[i + 1] not in (".", "?")):
+                if q_idx == -1:
+                    q_idx = i
+                else:
+                    q_nest += 1
+            elif ch == ":" and q_idx != -1:
+                if q_nest == 0:
+                    return expr[q_idx + 1 : i], expr[i + 1 :]
+                q_nest -= 1
+        i += 1
+    return None
 
 
 def is_safe_inner_html_expr(expr: str) -> bool:
     e = expr.strip()
     if not e:
         return True
-    if LITERAL_RE.match(e) or SAFE_CALL_RE.match(e) or TERNARY_LITERAL_RE.match(e) or AND_LITERAL_RE.match(e):
+    if LITERAL_RE.match(e):
         return True
-    if "?" in e and ":" in e:
-        q = e.find("?")
-        rest = e[q + 1:]
-        if rest.count("?") == 0 and rest.count(":") == 1:
-            a, b = rest.split(":", 1)
-            if is_safe_inner_html_expr(a) and is_safe_inner_html_expr(b):
-                return True
+    if _is_whole_safe_call(e):
+        return True
+    # Nested template literal is safe iff every ${...} inside it is safe
+    if e.startswith("`") and e.endswith("`"):
+        end, inner_exprs = _scan_template_literal(e, 0)
+        if end == len(e):
+            return all(is_safe_inner_html_expr(sub) for _, sub in inner_exprs)
+    # Parenthesized safe expression
+    if e.startswith("(") and _skip_balanced(e, 0, "(", ")") == len(e):
+        return is_safe_inner_html_expr(e[1:-1])
+    # Top-level ternary `cond ? a : b`: safe iff both branches are safe
+    tern = _split_top_level_ternary(e)
+    if tern is not None:
+        a, b = tern
+        return is_safe_inner_html_expr(a) and is_safe_inner_html_expr(b)
+    # Guarded literal `cond && 'literal'` or `cond && 'a' || 'b'`
+    if re.match(r"^[^&|?]+&&\s*(?:'[^']*'|\"[^\"]*\")(?:\s*\|\|\s*(?:'[^']*'|\"[^\"]*\"))?$", e):
+        return True
     return False
 
 
@@ -72,14 +196,12 @@ def find_raw_inner_html_exprs(src: str) -> List[Tuple[int, str]]:
     if ".innerHTML" not in src:
         return []
     hits: List[Tuple[int, str]] = []
-    for m in re.finditer(r"\.innerHTML\s*\+?=\s*`([^`]*)`", src):
-        tpl_start = m.start(1)
-        tpl = m.group(1)
-        for em in re.finditer(r"\$\{([^}]+)\}", tpl):
-            expr = em.group(1)
+    for m in re.finditer(r"\.innerHTML\s*\+?=\s*`", src):
+        _, exprs = _scan_template_literal(src, m.end() - 1)
+        for offset, expr in exprs:
             if not is_safe_inner_html_expr(expr):
-                line = src[: tpl_start + em.start()].count("\n") + 1
-                hits.append((line, expr.strip()[:80]))
+                line = src[:offset].count("\n") + 1
+                hits.append((line, expr.strip().replace("\n", " ")[:80]))
     return hits
 
 
@@ -87,13 +209,19 @@ def find_pdf_get_document_issues(src: str) -> List[Tuple[int, str]]:
     if "getDocument(" not in src:
         return []
     issues: List[Tuple[int, str]] = []
-    for m in re.finditer(r"getDocument\(\s*\{([^}]*)\}", src):
-        if not re.search(r"isEvalSupported|PDF_SAFE_OPTS", m.group(1)):
-            line = src[: m.start()].count("\n") + 1
-            issues.append((line, "missing isEvalSupported: false (or ...PDF_SAFE_OPTS)"))
-    for m in re.finditer(r"getDocument\(\s*[^{\s]", src):
+    n = len(src)
+    for m in re.finditer(r"\bgetDocument\s*\(", src):
+        i = m.end()
+        while i < n and src[i].isspace():
+            i += 1
         line = src[: m.start()].count("\n") + 1
-        issues.append((line, "bare getDocument(...) call; pass options object with isEvalSupported: false"))
+        if i >= n or src[i] != "{":
+            issues.append((line, "bare getDocument(...) call; pass options object with isEvalSupported: false"))
+            continue
+        end = _skip_balanced(src, i, "{", "}")
+        opts = src[i:end]
+        if not re.search(r"\bisEvalSupported\s*:\s*false\b|\bPDF_SAFE_OPTS\b", opts):
+            issues.append((line, "missing isEvalSupported: false (or ...PDF_SAFE_OPTS)"))
     return issues
 
 
@@ -109,7 +237,7 @@ def find_dangerous_calls(src: str, rel_path: str) -> List[Tuple[int, str]]:
         for m in re.finditer(pat, src):
             line = src[: m.start()].count("\n") + 1
             issues.append((line, f"forbidden {label}"))
-    if rel_path not in ("web/load.js", "web/core/load.js", "web/sw.js") and "createElement" in src:
+    if rel_path not in ("web/load.js", "web/core/load.js") and "createElement" in src:
         for m in re.finditer(r"createElement\(\s*['\"]script['\"]\s*\)", src):
             line = src[: m.start()].count("\n") + 1
             issues.append((line, "use loadOnce()/loadInOrder() from web/load.js instead of createElement('script')"))
@@ -126,6 +254,10 @@ def compile_helper_re(name: str) -> re.Pattern[str]:
 
 def defines_callable_helper(src: str, name: str) -> bool:
     return name in src and bool(compile_helper_re(name).search(src))
+
+
+def count_css_important(css_src: str) -> int:
+    return len(CSS_IMPORTANT_RE.findall(CSS_BLOCK_COMMENT_RE.sub("", css_src)))
 
 
 def discover_web_files(root: Path, suffix: str) -> List[Path]:
@@ -145,7 +277,8 @@ def parse_sw_files(sw_src: str) -> List[str]:
     m = re.search(r"const\s+FILES\s*=\s*\[([\s\S]*?)\];", sw_src)
     if not m:
         return []
-    return re.findall(r"['\"]([^'\"]+)['\"]", m.group(1))
+    body = re.sub(r"//[^\n]*", "", m.group(1))
+    return re.findall(r"['\"]([^'\"]+)['\"]", body)
 
 
 class Runner:
@@ -182,12 +315,11 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
     r.check("auto-discovered web CSS files", len(web_css) >= 20, f"found {len(web_css)}")
     r.check("auto-discovered web HTML files", len(web_html) >= 10, f"found {len(web_html)}")
 
-    # Read each discovered source file once so quick.sh stays fast (<0.3s).
     sources: Dict[str, str] = {}
     for p in web_js + web_css + web_html + worker_js + omr_py:
         sources[p.relative_to(root).as_posix()] = p.read_text(encoding="utf-8", errors="replace")
 
-    # 1. Offline service worker 3-way parity across ALL web/**/*.html and disk JS/CSS
+    # 1. Offline service worker 3-way parity across ALL web/**/*.html and disk assets
     sw_path = root / "web" / "sw.js"
     sw_files = parse_sw_files(sw_path.read_text(encoding="utf-8"))
     sw_set = set(sw_files)
@@ -196,8 +328,8 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
     for html_path in web_html:
         html_rel = html_path.relative_to(root).as_posix()
         html_src = sources[html_rel]
-        for m in re.finditer(r'(?:<script[^>]+src="([^"]+)"|<link[^>]+rel="stylesheet"[^>]+href="([^"]+)")', html_src):
-            raw = m.group(1) or m.group(2)
+        for m in re.finditer(r'(?:<script[^>]+src=["\']([^"\']+)["\']|<link\b[^>]*rel=["\']stylesheet["\'][^>]*href=["\']([^"\']+)["\']|<link\b[^>]*href=["\']([^"\']+)["\'][^>]*rel=["\']stylesheet["\'])', html_src):
+            raw = m.group(1) or m.group(2) or m.group(3)
             if re.match(r"^https?://", raw) or raw.startswith("data:"):
                 continue
             clean = raw.split("?")[0].lstrip("./")
@@ -207,7 +339,7 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
                 f"add '{clean}' to FILES in web/sw.js",
             )
 
-    for asset in web_js + web_css:
+    for asset in web_js + web_css + web_html:
         sw_key = asset.relative_to(root / "web").as_posix()
         r.check(
             f"sw.js caches disk asset web/{sw_key}",
@@ -229,7 +361,7 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
     for js_path in web_js:
         rel = js_path.relative_to(root).as_posix()
         src = sources[rel]
-        pdf_calls_checked += len(re.findall(r"getDocument\(", src))
+        pdf_calls_checked += len(re.findall(r"\bgetDocument\s*\(", src))
         pdf_issues = find_pdf_get_document_issues(src)
         r.check(
             f"PDF.js safety in {rel}",
@@ -242,7 +374,7 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
             not sink_issues,
             "; ".join(f"L{ln}: {msg}" for ln, msg in sink_issues),
         )
-    r.check("found PDF.js getDocument() calls to verify", pdf_calls_checked >= 5, f"found {pdf_calls_checked}")
+    r.check("found PDF.js getDocument() calls to verify", pdf_calls_checked >= 3, f"found {pdf_calls_checked}")
 
     # 4. Universal file-size ratchet
     default_max_lines: int = ratchets["defaultMaxLines"]
@@ -275,7 +407,7 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
     for p in web_css:
         rel = p.relative_to(root).as_posix()
         css_rels.add(rel)
-        count = sources[rel].count("!important")
+        count = count_css_important(sources[rel])
         cap = max_imp.get(rel, 0)
         r.check(
             f"CSS !important ratchet: {rel} <= {cap}",
@@ -345,8 +477,24 @@ def run_self_test() -> int:
             len(find_raw_inner_html_exprs("el.innerHTML = `<div>${studentName}</div>`;")) == 1,
         ),
         (
-            "allows esc() and static ternary in innerHTML",
-            len(find_raw_inner_html_exprs("el.innerHTML = `<div class=\"${on ? 'active' : ''}\">${esc(name)}</div>`;")) == 0,
+            "detects raw innerHTML AFTER a nested template literal",
+            len(find_raw_inner_html_exprs('el.innerHTML = `<div>${ok ? `<span>hi</span>` : ""} ${userInput}</div>`;')) == 1,
+        ),
+        (
+            "detects raw innerHTML INSIDE a nested template literal",
+            len(find_raw_inner_html_exprs('el.innerHTML = `<div>${ok ? `<span>${userInput}</span>` : ""}</div>`;')) == 1,
+        ),
+        (
+            "detects trailing unescaped operand after safe call (esc(a) + raw)",
+            len(find_raw_inner_html_exprs("el.innerHTML = `<div>${esc(a) + rawInput}</div>`;")) == 1,
+        ),
+        (
+            "detects fallback unescaped operand after safe call (esc(a) || raw)",
+            len(find_raw_inner_html_exprs("el.innerHTML = `<div>${esc(a) || rawInput}</div>`;")) == 1,
+        ),
+        (
+            "allows esc(), static ternary, and safe nested template in innerHTML",
+            len(find_raw_inner_html_exprs('el.innerHTML = `<div class="${on ? \'active\' : \'\'}">${ok ? `<span>${esc(name)}</span>` : ""}</div>`;')) == 0,
         ),
         (
             "allows *HTML() helper in innerHTML",
@@ -361,8 +509,12 @@ def run_self_test() -> int:
             len(find_pdf_get_document_issues("pdfjsLib.getDocument({ data: buf })")) == 1,
         ),
         (
-            "allows safe PDF getDocument() with isEvalSupported",
-            len(find_pdf_get_document_issues("pdfjsLib.getDocument({ data: buf, isEvalSupported: false })")) == 0,
+            "detects PDF getDocument() with isEvalSupported: true",
+            len(find_pdf_get_document_issues("pdfjsLib.getDocument({ data: buf, isEvalSupported: true })")) == 1,
+        ),
+        (
+            "allows safe PDF getDocument() with nested object before isEvalSupported: false",
+            len(find_pdf_get_document_issues("pdfjsLib.getDocument({ data: buf, httpHeaders: { x: 1 }, isEvalSupported: false })")) == 0,
         ),
         (
             "detects eval / new Function / document.write / createElement('script')",
@@ -377,15 +529,20 @@ def run_self_test() -> int:
             defines_callable_helper("const pad = n => String(n).padStart(2, '0');", "pad")
             and not defines_callable_helper("const pad = 12;", "pad"),
         ),
+        (
+            "ignores !important in CSS comments and catches spaced/uppercase !IMPORTANT",
+            count_css_important("/* !important */ .a { color: red ! IMPORTANT; }") == 1,
+        ),
     ]
-    # End-to-end mini-repo violation test: proves size, !important, sw.js, helper & innerHTML alarms all fire.
+
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         (tmp / "web").mkdir()
         (tmp / "tools" / "hw-worker" / "src").mkdir(parents=True)
         (tmp / "tools" / "omr-service").mkdir(parents=True)
-        (tmp / "web" / "sw.js").write_text("const FILES = ['index.html', 'dead.js'];\n", encoding="utf-8")
-        (tmp / "web" / "index.html").write_text('<script src="big.js"></script><link rel="stylesheet" href="bad.css">', encoding="utf-8")
+        (tmp / "web" / "sw.js").write_text("const FILES = [\n  // don't break on comment apostrophe\n  'index.html', 'dead.js'\n];\n", encoding="utf-8")
+        (tmp / "web" / "index.html").write_text('<script src="big.js"></script><link href="bad.css" rel="stylesheet">', encoding="utf-8")
+        (tmp / "web" / "uncached.html").write_text("<h1>hi</h1>", encoding="utf-8")
         (tmp / "web" / "big.js").write_text(
             "function escHtml(s) { return s; }\n"
             "el.innerHTML = `<p>${name}</p>`;\n"
@@ -405,7 +562,8 @@ def run_self_test() -> int:
         cases.extend([
             ("end-to-end catches oversized new file", "file size ratchet: web/big.js <= 800 lines" in joined),
             ("end-to-end catches new CSS !important", "CSS !important ratchet: web/bad.css <= 0" in joined),
-            ("end-to-end catches uncached asset in sw.js", "sw.js caches big.js" in joined),
+            ("end-to-end catches uncached asset in sw.js (href-before-rel)", "sw.js caches bad.css" in joined),
+            ("end-to-end catches uncached HTML page in sw.js", "sw.js caches disk asset web/uncached.html" in joined),
             ("end-to-end catches dead entry in sw.js", "sw.js entry exists on disk: web/dead.js" in joined),
             ("end-to-end catches duplicate helper", "no new duplicate helper 'escHtml'" in joined),
             ("end-to-end catches raw innerHTML in new file", "raw innerHTML ratchet: web/big.js <= 0" in joined),

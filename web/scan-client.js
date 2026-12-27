@@ -7,7 +7,7 @@
 (function () {
   const RT = (typeof window !== 'undefined' && window.REHEARSAL_RUNTIME) || {};
   const SCAN_PROTOTYPE = !!RT.scanPrototype;
-  const DEFAULT_BASE = (typeof RT.scanServerBase === 'string' && RT.scanServerBase.trim()) || 'http://127.0.0.1:8788';
+  const DEFAULT_BASE = cleanBase(RT.scanServerBase) || 'http://127.0.0.1:8788';
   const BASE_STORAGE_KEY = 'rehearsal-omr-api';
   const CACHE_STORAGE_KEY = SCAN_PROTOTYPE ? 'rehearsal-scan-prototype-cache-v1' : 'rehearsal-scan-cache-v1';
   const MAX_CACHE_ENTRIES = 20;
@@ -446,7 +446,7 @@
     return getBaseUrl() + '/api/scan/jobs/' + encodeURIComponent(jobId) + '/original';
   }
   function fetchOriginal(jobId) {
-    const { token } = getMemberAuth();
+    const { token } = SCAN_PROTOTYPE ? { token: '' } : getMemberAuth();
     return fetch(originalUrl(jobId), {
       headers: token ? { Authorization: 'Bearer ' + token } : {},
       cache: 'no-store'
