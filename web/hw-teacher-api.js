@@ -176,6 +176,7 @@
       clearCache();
       capsByBase.delete(nextBase);
     }
+    if (!nextBase) ensureDemo();
     return nextBase;
   }
 
@@ -184,7 +185,8 @@
   }
 
   function isOffline() {
-    if (demo && demo.getDemoOffline()) return true;
+    const d = initDemo();
+    if (d && d.getDemoOffline()) return true;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     return false;
   }
@@ -234,9 +236,10 @@
     return `${base}${base.includes('?') ? '&' : '?'}hw=${encodeURIComponent(homeworkId)}`;
   }
 
-  // Local Preview worksheets (hw-teacher-demo-ws.js), with the old message if that file didn't load.
-  function demoWs(method, ...args) {
-    if (demo && typeof demo[method] === 'function') return demo[method](...args);
+  // Local Preview worksheets (hw-teacher-demo-ws.js), lazy-loaded on first demo use.
+  async function demoWs(method, ...args) {
+    const d = await ensureDemo();
+    if (d && typeof d[method] === 'function') return d[method](...args);
     return { ok: false, error: 'Worksheets need a signed-in Online Homework account.' };
   }
 
@@ -681,30 +684,33 @@
     return out;
   }
 
-  const demo = (typeof window !== 'undefined' && window.HW_TEACHER_DEMO)
-    ? window.HW_TEACHER_DEMO.create({
-        getToken,
-        isEphemeral,
-        setSession,
-        clearSession,
-        isOffline,
-        offlineErr,
-        loadCache,
-        saveCache,
-        clearCache,
-        buildPreviewPortalUrl,
-        triggerDownload,
-        buildGradebookCsvString,
-        clone,
-        generateCode6,
-        normalizeEmail,
-        makeId,
-        randomHandoffHex,
-        DAY_MS,
-        DEFAULT_SOFT_CAP,
-        PREVIEW_DRAFT_KEY,
-      })
-    : null;
+  const demoDeps = {
+    getToken, isEphemeral, setSession, clearSession, isOffline, offlineErr,
+    loadCache, saveCache, clearCache, buildPreviewPortalUrl, triggerDownload,
+    buildGradebookCsvString, clone, generateCode6, normalizeEmail, makeId,
+    randomHandoffHex, DAY_MS, DEFAULT_SOFT_CAP, PREVIEW_DRAFT_KEY,
+  };
+  let demoInst = null, demoLoad = null;
+  function initDemo() {
+    if (!demoInst && typeof window !== 'undefined' && window.HW_TEACHER_DEMO) demoInst = window.HW_TEACHER_DEMO.create(demoDeps);
+    return demoInst;
+  }
+  function ensureDemo() {
+    const cur = initDemo();
+    if (cur && (typeof window === 'undefined' || window.HW_DEMO_JOIN)) return Promise.resolve(cur);
+    if (typeof loadInOrder !== 'function') return Promise.resolve(cur);
+    return (demoLoad ||= loadInOrder(['hw-teacher-demo-ws.js', 'hw-teacher-demo.js', 'hw-demo-join.js'])
+      .then(() => initDemo())
+      .catch(() => { demoLoad = null; return null; }));
+  }
+  const demo = new Proxy({}, {
+    get: (_, prop) => (...args) => {
+      const cur = initDemo();
+      if (cur) return typeof cur[prop] === 'function' ? cur[prop](...args) : cur[prop];
+      return ensureDemo().then(d => (d && typeof d[prop] === 'function' ? d[prop](...args) : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.')));
+    },
+  });
+  if (isDemoMode() && typeof loadInOrder === 'function') ensureDemo();
 
   // ---------- Public API Object
   const HW_TEACHER_API = {
@@ -735,10 +741,11 @@
       return caps;
     },
     isOffline,
-    getDemoOffline: () => (demo ? demo.getDemoOffline() : false),
-    setDemoOffline: flag => (demo ? demo.setDemoOffline(flag) : false),
-    setDemoPlan: status => (demo ? demo.setDemoPlan(status) : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.')),
-    resetDemoData: () => (demo ? demo.resetDemoData() : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.')),
+    ensureDemo,
+    getDemoOffline: () => { const d = initDemo(); return d ? d.getDemoOffline() : false; },
+    setDemoOffline: flag => { const d = initDemo(); return d ? d.setDemoOffline(flag) : false; },
+    setDemoPlan: status => { const d = initDemo(); return d ? d.setDemoPlan(status) : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.'); },
+    resetDemoData: () => { const d = initDemo(); return d ? d.resetDemoData() : apiErr(501, 'DEMO_UNAVAILABLE', 'Demo mode is not loaded.'); },
     getPublicDocUrl,
     getStudentPortalUrl,
     getHomeworkLink,

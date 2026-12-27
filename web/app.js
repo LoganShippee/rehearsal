@@ -4574,3 +4574,5 @@ if (IS_NATIVE) {
     window.addEventListener('blur', cleanup);
   });
 }
+// Load the Developer menu only in the Test app, --dev-tools purple build, or ?dev=1.
+if ((window.HW_AUTO_SIGNIN || window.REHEARSAL_DEV_TOOLS || QS.get('dev') === '1') && typeof loadOnce === 'function') loadOnce('dev-menu.js').catch(() => { });

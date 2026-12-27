@@ -1035,8 +1035,8 @@ function helpTutorialsCard() {
       <span class="grow"></span>
       <button class="btn small" data-action="whats-new">${IC('ico:book')} What's New</button>
       <button class="btn small primary" data-action="tour-replay">${IC('ico:play')} Full Tour</button>
-      ${guidesOn && window.TOUR_SETUP ? `<button class="btn small" data-action="setup-guide" title="Set up your classes, bell times, look, tabs and plan, step by step">Classroom Setup Guide</button>` : ''}
-      ${guidesOn && window.TOUR_HW ? `<button class="btn small" data-action="hw-guide" title="Set up a class for Online Homework, step by step">Homework Setup Guide</button>` : ''}
+      ${guidesOn ? `<button class="btn small" data-action="setup-guide" title="Set up your classes, bell times, look, tabs and plan, step by step">Classroom Setup Guide</button>` : ''}
+      ${guidesOn ? `<button class="btn small" data-action="hw-guide" title="Set up a class for Online Homework, step by step">Homework Setup Guide</button>` : ''}
       <button class="btn small" data-action="bug-report">${IC('ico:warn')} Report a Bug</button>
     </div>
     <p class="desc">Pick a feature below for quick notes, or click <b>Show me</b> to open it on the Present screen and walk through the controls.</p>
@@ -1294,3 +1294,8 @@ document.addEventListener('click', e => {
     if (!d.contains(e.target) || e.target.closest('button')) d.removeAttribute('open');
   }
 });
+// Lazy-load the step-by-step setup guides only when clicked (off the classroom startup path).
+if (typeof A !== 'undefined') {
+  A['setup-guide'] = () => loadInOrder(['tour-guide.js', 'tour-setup.js']).then(() => window.TOUR_SETUP?.start());
+  A['hw-guide'] = () => loadInOrder(['tour-guide.js', 'tour-hw.js']).then(() => window.TOUR_HW?.start());
+}

@@ -11,7 +11,9 @@
 
   async function call(classId, kind, payload) {
     if (demo()) {
+      if (!window.HW_DEMO_JOIN) await api()?.ensureDemo?.();
       const d = window.HW_DEMO_JOIN?.teacher;
+      if (!d) return { ok: false, error: 'Demo mode is not loaded.' };
       if (kind === 'list') return d.list(classId);
       if (kind === 'decide') return d.decide(payload);
       return d.setMode(payload.joinMode);

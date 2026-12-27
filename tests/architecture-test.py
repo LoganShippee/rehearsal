@@ -356,6 +356,15 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
             f"remove dead entry '{entry}' from web/sw.js",
         )
 
+    # 1b. Keep demo, tour, and dev scaffolding off web/index.html's eager startup path.
+    index_src = sources.get("web/index.html", "")
+    for cold_script in ("hw-teacher-demo-ws.js", "hw-teacher-demo.js", "hw-demo-join.js", "tour-guide.js", "tour-hw.js", "tour-setup.js", "dev-menu.js"):
+        r.check(
+            f"index.html keeps {cold_script} off startup hot path",
+            not re.search(rf'<script[^>]+src=["\']{re.escape(cold_script)}["\']', index_src),
+            f"lazy-load {cold_script} with loadOnce()/loadInOrder() instead of loading it in web/index.html",
+        )
+
     # 2 & 3. PDF safety + dangerous sinks across ALL web/**/*.js
     pdf_calls_checked = 0
     for js_path in web_js:
