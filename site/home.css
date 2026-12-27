@@ -13,8 +13,8 @@
 .hero h1 { max-width: 100%; font-size: clamp(38px, 5vw, 68px); margin-bottom: 18px; }
 ::selection { background: #cfe4ff; color: var(--ink); }
 .hero-sub { max-width: 650px; font-size: clamp(17px, 1.6vw, 20px); text-wrap: balance; }
-#try { padding-top: 26px; border-top: 0; }
-#try .seg-tabs { display: flex; justify-content: center; }
+.hero .wrap { max-width: 1560px; padding-inline: clamp(18px, 3vw, 56px); }
+.hero .phone-shot { margin-top: 24px; }
 .more-links { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 20px; }
 .more-links a, .handouts a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 .handouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
@@ -32,6 +32,15 @@
 @media (min-width: 1150px) { .demo-frame { --s: .92; } }
 @media (min-width: 1450px) { .demo-frame { --s: 1.02; } }
 @media (min-width: 1750px) { .demo-frame { --s: 1.15; } }
+/* The classroom screen has the shape of the visitor's own screen (--ar, set in home.js) and always fits in the window. */
+.hero .demo-frame {
+  width: min(100%, calc((100svh - 90px) * var(--ar, 1.6)));
+  height: auto;
+  aspect-ratio: var(--ar, 1.6);
+  margin: 24px auto 0;
+}
+.hero .demo-frame iframe { height: calc(100% / var(--s)); }
+
 /* Tabs and links that look like something you press */
 .seg-tabs { gap: 8px; margin-bottom: 20px; padding: 0; background: none; border: 0; }
 .seg-tab {
@@ -83,7 +92,6 @@ main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 1p
   .phone-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); margin-bottom: 12px; }
   .phone-shot .btn, .scan-foot .btn { width: 100%; }
   .handouts { grid-template-columns: 1fr; gap: 20px; }
-  #try .seg-tabs { display: grid; }
   .more-links { gap: 0 18px; }
   .tab-copy { gap: 10px 24px; }
   .tab-copy h3 { font-size: 21px; }

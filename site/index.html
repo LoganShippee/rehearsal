@@ -16,8 +16,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rehearsal","applicationCategory":"EducationalApplication","operatingSystem":"Web, macOS, Windows","description":"Free classroom display and music rehearsal app for teachers: bell schedule, Sight-Reading Generator, Score Playback, Auto Classroom Piano, 27 Starter Worksheets, Band Scales, and optional Online Homework.","url":"https://rehearsalmusic.com/","image":"https://rehearsalmusic.com/img/icon-512.png","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="stylesheet" href="styles.css?v=18">
-<link rel="stylesheet" href="home.css?v=5">
-<script src="home.js?v=3"></script>
+<link rel="stylesheet" href="home.css?v=6">
+<script src="home.js?v=4"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -42,13 +42,22 @@
   <main id="main" tabindex="-1">
     <section class="hero">
       <div class="wrap hero-inner">
-        <h1>Make music with your class.</h1>
-        <p class="hero-sub">Generate a sight-reading exercise, play a score one part at a time, or lead a warm-up. Try it here, free, without signing in.</p>
+        <h1>Your music classroom in one browser tab.</h1>
+        <p class="hero-sub">Agenda, timer, tuner, sight-reading and scores on one calm screen.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal Free</a>
+          <a class="btn" href="#try">See the tools</a>
+        </div>
+        <p class="trust-line">Nothing to install · Chromebook, iPad, Mac &amp; Windows</p>
+        <div class="demo-frame"><iframe title="Classroom screen, live demo" src="https://app.rehearsalmusic.com/embed-classroom.html" data-local-web="embed-classroom.html" allow="microphone; autoplay" loading="lazy"></iframe></div>
+        <div class="phone-shot"><img src="img/home/classroom.webp" alt="The classroom screen, with the agenda above the warm-up instructions" width="1520" height="1120"><a class="btn" href="https://app.rehearsalmusic.com/embed-classroom.html">Open the demo</a></div>
       </div>
     </section>
 
-    <section class="section surface" id="try" aria-label="Interactive teaching tools">
+    <section class="section surface" id="try" tabindex="-1">
       <div class="wrap" id="features">
+        <h2>The tools you reach for in rehearsal</h2>
+        <p class="sec-lead">Choose a free tool to try without signing in.</p>
         <a class="skip-link" href="#printables">Skip tool demos and go to printables</a>
         <div class="seg-tabs" role="tablist" aria-label="Tools" data-tab-group="home-tools">
           <button type="button" class="seg-tab" role="tab" id="t-sight" aria-selected="true" aria-controls="panel-sight">Sight-reading</button>
@@ -203,12 +212,15 @@
       <div class="wrap">
         <div class="plan">
           <div>
-            <h2>Set up your classroom</h2>
-            <p>Sign in with Google or an email code, open Manage, then choose Class setup to add your first class and schedule.</p>
+            <h2>Classroom tools are free</h2>
+            <p>One optional plan adds Online Homework and Scan &amp; Fix. Pricing is per teacher, regardless of class size.</p>
           </div>
-          <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal free</a>
+          <div class="hero-actions">
+            <a class="btn primary" href="https://app.rehearsalmusic.com/">Open Rehearsal free</a>
+            <a class="btn" href="pricing.html">See pricing</a>
+          </div>
         </div>
-        <details><summary>What’s free?</summary><p>The classroom display, teaching tools and printable resources are free. Online Homework and Scan &amp; Fix are optional. <a href="pricing.html">See plans and pricing</a>.</p></details>
+        <details><summary>How do I set up my classroom?</summary><p>Sign in with Google or an email code, open Manage, then choose Class setup to add your first class and schedule.</p></details>
         <details><summary>Will it work on my school device?</summary><p>Use a browser on Chromebook, iPad, Mac or Windows. For offline teaching, <a href="download.html">download the Mac or Windows app</a>. <a href="devices.html">Check device support</a>.</p></details>
         <details><summary>What gets saved?</summary><p>Signing in backs up your classes, schedule and settings. Library files stay on your device. Students use a class code for homework. <a href="privacy.html">Read the privacy policy</a>.</p></details>
         <details><summary>Can my school pay by purchase order?</summary><p>Yes. <a href="schools.html">See school purchasing and privacy information</a> or share the <a href="it-whitelisting.html">IT setup guide</a>.</p></details>
