@@ -370,30 +370,19 @@ async function runFlow4HomeworkAndEmbeds(browser, baseUrl) {
   // 2. Sample class Sight Reading & Score Practice assignments
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('#hw-back-list').click();
-  await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
-  const cardCount = await page.locator('.hw-asgn-card [data-open-asgn]').count();
-  let sawSightAsgn = false, sawScoreAsgn = false;
-  for (let i = 0; i < cardCount && (!sawSightAsgn || !sawScoreAsgn); i++) {
-    await page.locator('.hw-asgn-card [data-open-asgn]').nth(i).click();
+  const samples = [
+    { id: 'asgn_true_sr', view: '#hw-study-cover', ready: '#hw-study-cover' },
+    { id: 'asgn_rhythm_drill', view: '.sr-staff', ready: '.sr-staff svg' },
+    { id: 'asgn_score_vocal', view: '.sp-score', ready: '.sp-score svg' },
+  ];
+  for (const { id, view, ready } of samples) {
+    await page.locator(`[data-open-asgn="${id}"]`).click({ timeout: 10000 });
     await page.waitForSelector('#hw-runner-wrap:not([hidden])', { timeout: 5000 });
-    await page.waitForTimeout(700);
-    const sr = await boxInfo('.sr-staff');
-    const sp = await boxInfo('.sp-score');
-    const cover = await boxInfo('#hw-study-cover');
-    if (cover) {
-      assert.ok(cover.h >= 200, `True Sight-Read cover collapsed: ${JSON.stringify(cover)}`);
-    } else if (sr && sr.svgs >= 1) {
-      assert.ok(sr.h >= 200, `Sight assignment .sr-staff collapsed: ${JSON.stringify(sr)}`);
-      sawSightAsgn = true;
-    } else if (sp && sp.svgs >= 1) {
-      assert.ok(sp.h >= 200, `Score assignment .sp-score collapsed: ${JSON.stringify(sp)}`);
-      sawScoreAsgn = true;
-    }
+    await page.waitForSelector(ready, { timeout: 10000 });
+    const box = await boxInfo(view);
+    assert.ok(box && box.h >= 200, `Sample assignment ${id} collapsed: ${JSON.stringify(box)}`);
     await page.locator('#hw-back-list').click();
-    await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
   }
-  assert.equal(sawSightAsgn, true, 'Expected at least one Sight Reading assignment in sample class');
-  assert.equal(sawScoreAsgn, true, 'Expected at least one Score Practice assignment in sample class');
 
   // 3. embed-sight.html and embed-score.html
   await page.goto(`${baseUrl}/embed-sight.html`, { waitUntil: 'networkidle' });
