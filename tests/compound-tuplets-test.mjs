@@ -61,7 +61,6 @@ check('duplet', 'T6/8 12[ 12] 4. |', '8D 8D 4.');
 check('quintuplet', 'T6/8 4. 16.[ 16.- 16.- 16.- 16.] |', '4. 20. 20. 20. 20. 20.');
 check('quintuplet with two notes read otherwise', 'T6/8 4. 16.[ 12.- 16.- 16.- 24] |', '4. 20. 20. 20. 20. 20.');
 check('triplet of dotted notes without its 3', 'T6/8 4. 8.[ 8.- 8.] |', '4. 12. 12. 12.');
-check('plain pair beside a printed number', 'T6/8 8[ 8] 8.[ 8.- 8.] |', '8D 8D 12. 12. 12.');
 check('long note under a triplet', 'T6/8 12.[+6./2 12.- 12.] 4.+4./2 |', '12. 4./2 12. 12. 4. 4./2');
 check('beam that wandered into the other voice', 'T6/8 12.L[+6.L/2 12.L/2- 12.L] 4.L+4.L/2 |', '12.L 4.L/2 12.L 12.L 4.L 4.L/2');
 check('meter from the page before', '12[ 12] 4. |', '8D 8D 4.', ['6', '8']);
@@ -70,6 +69,7 @@ check('only the voice that is wrong', 'T6/8 12[+8/2[ 8/2- 8/2] 12] 4.+4./2 |'.re
 // Left alone.
 check('a full 6/8 bar', 'T6/8 8[ 8- 8] 4 8 |');
 check('a pair beside a rest that was missed is no duplet', 'T6/8 8[ 8] 4. |');
+check('nor beside a real duplet', 'T9/8 8[ 8] 12[ 12] 4. |');
 check('a duplet that would not fill the bar', 'T6/8 12[ 12] 4 |');
 check('triplets in 4/4', 'T4/4 12[ 12] 12 4 2 |');
 check('3/8 has one beat', 'T3/8 12[ 12] |');

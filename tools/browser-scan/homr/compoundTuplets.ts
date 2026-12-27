@@ -80,11 +80,11 @@ const valueOf = (beat: Beat) => new Set(beat.map((s) => s.rhythm.split('_')[1]))
 const isAll = (beat: Beat, ...values: string[]) => [...valueOf(beat)].every((value) => values.includes(value));
 
 /**
- * What the notes under one beam must have been printed as, or null: together they last one beat. Two plain eighths are
- * a duplet only where the bar shows other numbers, because a rest may just have been missed beside them.
+ * What the notes under one beam must have been printed as, or null: together they last one beat. Two plain eighths
+ * are left alone: a third one may just have been missed beside them.
  */
-function beamedValue(group: Beat[], showsTuplets: boolean): string | null {
-  if (group.length === 2 && group.every((beat) => isAll(beat, '12', ...(showsTuplets ? ['8'] : [])))) return DUPLET_EIGHTH;
+function beamedValue(group: Beat[]): string | null {
+  if (group.length === 2 && group.every((beat) => isAll(beat, '12'))) return DUPLET_EIGHTH;
   if (group.length === 3 && group.every((beat) => isAll(beat, '8.', '12.'))) return '12.';
   if (group.length === 5 && group.filter((beat) => isAll(beat, '16.')).length >= 3) return '20.';
   return null;
@@ -105,13 +105,13 @@ function beamGroups(voice: Beat[]): Beat[][] {
 }
 
 /** The notes of a voice that can't be what they were read as, with the length they must have been printed with. */
-function misreadLengths(voice: Beat[], showsTuplets: boolean): Changes {
+function misreadLengths(voice: Beat[]): Changes {
   const changes: Changes = new Map();
   const change = (beats: Beat[], value: string) => {
     for (const symbol of beats.flat()) changes.set(symbol, { rhythm: `${symbol.rhythm.split('_')[0]}_${value}` });
   };
   for (const group of beamGroups(voice)) {
-    const value = beamedValue(group, showsTuplets);
+    const value = beamedValue(group);
     if (value) change(group, value);
   }
   // A long note under a triplet in another voice, read as part of it.
@@ -122,7 +122,6 @@ function misreadLengths(voice: Beat[], showsTuplets: boolean): Changes {
 /** What to change in one hand of a bar: only what makes a voice that didn't fill the bar fill it exactly. */
 function changesIn(bar: EncodedSymbol[], hand: string, length: Fraction): Changes {
   const before = voicesOf(bar, new Map());
-  const showsTuplets = [...before.values()].some((voice) => beamGroups(voice).some((group) => beamedValue(group, false)));
   const moved = strayBeams(bar, hand);
   const after = voicesOf(bar, moved);
   const accepted: Changes = new Map(moved);
@@ -130,7 +129,7 @@ function changesIn(bar: EncodedSymbol[], hand: string, length: Fraction): Change
     const voice = after.get(position);
     if (!voice) return !before.has(position);
     if (totalOf(voice, moved).equals(length)) return true;
-    const lengths = misreadLengths(voice, showsTuplets);
+    const lengths = misreadLengths(voice);
     if (!lengths.size || !totalOf(voice, lengths).equals(length)) return false;
     for (const [symbol, change] of lengths) accepted.set(symbol, { ...accepted.get(symbol), ...change });
     return true;
