@@ -3730,6 +3730,41 @@
     }
 
     // ---------- Error screen
+    // A new scan can't start: out of included scans, signed out, or no internet to check.
+    function showPlanStop(file, scan) {
+      const { title, text, label, retry } = window.SCAN_PLAN.stopScreen(scan);
+      state.screen = 'plan';
+      host.innerHTML = `<div class="sf-root">
+        <div class="sf-center">
+          <div class="sf-card">
+            <div class="sf-card-head">
+              <div>
+                <h2>${hEsc(title)}</h2>
+                <p class="sf-sub">${hEsc(text)}</p>
+              </div>
+            </div>
+            <div class="sf-or-row" style="border-top:none;padding-top:4px">
+              <button type="button" class="sf-btn primary" id="sf-plan-go">${hEsc(label)}</button>
+              <button type="button" class="sf-btn" id="sf-plan-back">Back</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+      const back = () => {
+        cleanupMedia();
+        state.file = null;
+        state.title = '';
+        state.screen = 'upload';
+        renderUpload();
+      };
+      host.querySelector('#sf-plan-back').addEventListener('click', back);
+      host.querySelector('#sf-plan-go').addEventListener('click', () => {
+        if (retry) { openPreflight(file); return; }
+        back();
+        openPlanCard();
+      });
+    }
+
     function showErrorScreen(title, msg, kind = 'file') {
       state.screen = 'error';
       state.errorTitle = title;

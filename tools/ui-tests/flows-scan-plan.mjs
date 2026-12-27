@@ -50,10 +50,10 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   await page.evaluate(async ({ xml, pdf, partialPages }) => {
     await loadInOrder(SCAN_FIX_FILES);
     const job = { ok: true, status: 'completed', jobId: 'j', rawMusicxml: xml, mimeType: 'application/pdf', partialPages, selectedPages: [] };
-    window.__warmed = 0; window.__fail = false;
+    window.__fail = false;
     Object.assign(window.SCAN_CLIENT, {
       checkHealth: async () => ({ ok: true, engineAvailable: true }), isMemberSignInRequired: () => false, getLocalCache: () => null,
-      warm: () => { window.__warmed++; }, cool: () => { }, cancelJob: async () => ({ ok: true }), createJob: async () => ({ ok: true, jobId: 'j', status: 'queued' }), getJob: async () => job,
+      cancelJob: async () => ({ ok: true }), createJob: async () => ({ ok: true, jobId: 'j', status: 'queued' }), getJob: async () => job,
       pollJob: async () => window.__fail ? { ok: false, status: 'failed', error: 'No notes were found.' } : job,
       originalUrl: () => '', partialPageImageUrl: () => '', matchLyrics: async () => ({ ok: false }),
       fetchPartialPageXml: async () => ({ ok: true, xml }), fetchOriginal: async () => new Response(new TextEncoder().encode(pdf))
@@ -81,19 +81,17 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
   assert.equal(server.used.size, 1);
   assert.match(server.posts.find(p => p[0] === '/api/scan/used')[1].file, /^[0-9a-f]{64}$/);
 
-  // Out of included scans: nothing downloads, the reason is plain, and the same file still opens.
+  // Out of included scans: the scan doesn't start, the reason is plain, and the same file still opens.
   server.used.add('another');
   await page.evaluate(() => { RESOURCES.openScan({}); });
   await page.waitForFunction(() => /^0 of 2 scans left/.test(document.querySelector('#sf-usage')?.textContent || ''));
-  const warmed = await page.evaluate(() => window.__warmed);
   await choose('two');
   await page.locator('#sf-plan-go').waitFor();
   assert.match(await page.locator('.sf-card').innerText(), /You’ve used your 2 scans this month[\s\S]*\$9\/month with 10 scans a month, or \$79\/year with unlimited scans[\s\S]*still open, edit and export/);
-  assert.equal(await page.evaluate(() => window.__warmed), warmed, 'the reader should not download');
   await shot('stop');
   await page.locator('#sf-plan-back').click();
   await choose('one');
-  await page.waitForFunction(n => window.__warmed > n, warmed);
+  await page.locator('#sf-pf-start').waitFor();
   await page.evaluate(() => RESOURCES.openScan({}));
 
   // No internet: someone without a plan is asked to connect; Try again carries on where it left off.
