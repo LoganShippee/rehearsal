@@ -30,11 +30,12 @@ check(!!BF, 'window.BAND_FING is defined');
 
 // 1. Cross-check all 15 instruments against web/gate-instruments.js
 const giSrc = readFile('web/gate-instruments.js');
+const rcSrc = readFile('web/rhythm-core.js');
 const srSrc = readFile('web/sight.js');
-check(!!giSrc && !!srSrc, 'read gate-instruments.js and sight.js');
+check(!!giSrc && !!rcSrc && !!srSrc, 'read gate-instruments.js, rhythm-core.js and sight.js');
 {
   const scope = {};
-  const fn = new Function('window', 'document', srSrc + '\n' + giSrc + '\nreturn { GI_INSTRUMENTS, GI_CONCERT_KEYS, giWrittenKey, giSpell };');
+  const fn = new Function('window', 'document', rcSrc + '\n' + srSrc + '\n' + giSrc + '\nreturn { GI_INSTRUMENTS, GI_CONCERT_KEYS, giWrittenKey, giSpell };');
   const gi = fn(scope, document);
 
   check(BF.INSTRUMENTS.length === 15, '15 instruments defined');

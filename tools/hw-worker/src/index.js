@@ -130,439 +130,218 @@ async function withStudent(request, env, fn) {
   return fn(auth);
 }
 
+function handleHealth(request, env) {
+  const { googleSignInEnabled, billingEnabled } = getServerCapabilities(env);
+  return jsonResponse({
+    ok: true,
+    service: 'rehearsal-hw',
+    devMode: isDevMode(env),
+    googleSignInEnabled,
+    // the Web client ID is public (Google shows it to every browser); sending it here means it's set in one place
+    googleClientId: googleSignInEnabled ? String(env.GOOGLE_CLIENT_ID).trim() : '',
+    billingEnabled,
+  }, 200, request, env);
+}
+
+function handlePrivacyRedirect(request, env) {
+  const target = String(env?.PRIVACY_URL || 'https://loganshippee.github.io/rehearsal/privacy.html').trim();
+  return new Response(null, {
+    status: 302,
+    headers: {
+      ...corsHeaders(request, env),
+      Location: target,
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function handleStudentOrGuestPracticeTracks(request, env) {
+  // Class Code guests may list practice tracks too (their class comes from the signed guest token).
+  if (isGuestToken(getBearerToken(request))) {
+    const g = await requireGuest(request, env);
+    if (g.error) return g.error;
+    return handleStudentListPracticeTracks(request, env, { student: { class_id: g.guest.class_id } });
+  }
+  return withStudent(request, env, auth => handleStudentListPracticeTracks(request, env, auth));
+}
+
+async function handleStudentOrGuestActivity(request, env) {
+  if (isGuestToken(getBearerToken(request))) {
+    const g = await requireGuest(request, env);
+    if (g.error) return g.error;
+    return handleStudentActivityPing(request, env, { isGuest: true, classId: g.guest.class_id, studentId: null });
+  }
+  return withStudent(request, env, auth => handleStudentActivityPing(request, env, {
+    isGuest: false,
+    classId: auth.student.class_id,
+    studentId: auth.student.student_id,
+  }));
+}
+
+function dispatch(role, handler, request, env, params = []) {
+  if (role === 'teacher') return withTeacher(request, env, auth => handler(request, env, auth, ...params));
+  if (role === 'student') return withStudent(request, env, auth => handler(request, env, auth, ...params));
+  return handler(request, env, ...params);
+}
+
+// Exact-path routes: 'METHOD /path' -> [authRole ('public' | 'teacher' | 'student'), handler]
+const STATIC_ROUTES = new Map([
+  // Health, visits & privacy
+  ['GET /api/health', ['public', handleHealth]],
+  ['POST /api/visit', ['public', handleVisit]],
+  ['GET /privacy', ['public', handlePrivacyRedirect]],
+
+  // Teacher auth, backup & account
+  ['POST /api/auth/teacher/email/start', ['public', handleTeacherEmailStart]],
+  ['POST /api/auth/teacher/email/verify', ['public', handleTeacherEmailVerify]],
+  ['POST /api/auth/teacher/google', ['public', handleTeacherGoogleAuth]],
+  ['POST /api/auth/teacher/oauth/start', ['public', handleOAuthHandoffStart]],
+  ['POST /api/auth/teacher/oauth/complete', ['public', handleOAuthHandoffComplete]],
+  ['POST /api/auth/teacher/oauth/poll', ['public', handleOAuthHandoffPoll]],
+  ['GET /api/auth/teacher/me', ['teacher', handleTeacherMe]],
+  ['POST /api/auth/teacher/logout', ['teacher', handleTeacherLogout]],
+  ['POST /api/auth/teacher/logout-all', ['teacher', handleTeacherLogoutAll]],
+  ['GET /api/teacher/data', ['teacher', handleGetTeacherData]],
+  ['PUT /api/teacher/data', ['teacher', handlePutTeacherData]],
+  ['DELETE /api/teacher/account', ['teacher', handleDeleteTeacherAccount]],
+  ['POST /api/teacher/start-trial', ['teacher', handleStartTrial]],
+
+  // Student, guest & roster-pick auth
+  ['POST /api/auth/student/code', ['public', handleStudentCodeLogin]],
+  ['POST /api/auth/student/google', ['public', handleStudentGoogleLogin]],
+  ['POST /api/auth/student/link-google', ['student', handleStudentLinkGoogle]],
+  ['GET /api/auth/student/me', ['student', handleStudentMe]],
+  ['POST /api/auth/student/logout', ['student', handleStudentLogout]],
+  ['POST /api/auth/guest/join', ['public', handleGuestJoin]],
+  ['GET /api/auth/guest/me', ['public', handleGuestMe]],
+  ['POST /api/auth/student/roster/list', ['public', handleRosterList]],
+  ['POST /api/auth/student/roster/claim', ['public', handleRosterClaim]],
+  ['POST /api/auth/student/google/claim', ['public', handleGoogleClaim]],
+
+  // Billing & admin PO grants
+  ['POST /api/billing/checkout', ['teacher', (req, env, auth) => handleBillingCheckout(req, env, auth.teacher)]],
+  ['POST /api/billing/portal', ['teacher', (req, env, auth) => handleBillingPortal(req, env, auth.teacher)]],
+  ['POST /api/billing/webhook', ['public', handleStripeWebhook]],
+  ['POST /api/teacher/redeem-beta', ['teacher', handleRedeemBeta]],
+  ['POST /api/admin/po-grant', ['public', handleAdminPoGrant]],
+
+  // Classes & worksheet library/shares
+  ['GET /api/classes', ['teacher', handleListClasses]],
+  ['POST /api/classes', ['teacher', handleCreateClass]],
+  ['PUT /api/classes/order', ['teacher', handleReorderClasses]],
+  ['POST /api/teacher/worksheet-shares', ['teacher', handleCreateShare]],
+  ['GET /api/teacher/worksheet-shares', ['teacher', handleListShares]],
+  ['GET /api/teacher/worksheet-library', ['teacher', handleGetWsLibrary]],
+  ['PUT /api/teacher/worksheet-library', ['teacher', handlePutWsLibrary]],
+
+  // Stateless teacher preview sandbox & student lists
+  ['GET /api/preview/assignment', ['public', handleGetPreviewAssignment]],
+  ['GET /api/preview/score', ['public', handleDownloadPreviewScore]],
+  ['GET /api/student/practice-tracks', ['public', handleStudentOrGuestPracticeTracks]],
+  ['GET /api/student/worksheets', ['student', handleStudentListWorksheets]],
+  ['POST /api/student/activity', ['public', handleStudentOrGuestActivity]],
+  ['GET /api/student/assignments', ['student', handleStudentListAssignments]],
+]);
+
+// Parameterized routes (checked in order; specific sub-paths come before /:id wildcards):
+// [method(s), regex, authRole, handler] — captured groups are decodeSeg'd and passed as trailing args.
+const PATTERN_ROUTES = [
+  // Roster-pick device approvals & join mode
+  ['GET', /^\/api\/classes\/([^/]+)\/devices$/, 'teacher', handleListDevices],
+  ['POST', /^\/api\/classes\/([^/]+)\/devices$/, 'teacher', handleDecideDevice],
+  ['PUT', /^\/api\/classes\/([^/]+)\/join-mode$/, 'teacher', handleSetJoinMode],
+
+  // Classes & students
+  ['PATCH', /^\/api\/classes\/([^/]+)$/, 'teacher', handleUpdateClass],
+  ['DELETE', /^\/api\/classes\/([^/]+)$/, 'teacher', handleDeleteClass],
+  ['GET', /^\/api\/classes\/([^/]+)\/students$/, 'teacher', handleListStudents],
+  ['POST', /^\/api\/classes\/([^/]+)\/students$/, 'teacher', handleAddStudents],
+  ['PUT', /^\/api\/classes\/([^/]+)\/students\/order$/, 'teacher', handleReorderStudents],
+  ['GET', /^\/api\/classes\/([^/]+)\/students\/codes$/, 'teacher', handleListStudentCodes],
+  ['POST', /^\/api\/classes\/([^/]+)\/test-student\/open$/, 'teacher', handleOpenTestStudent],
+  ['POST', /^\/api\/classes\/([^/]+)(?:\/students)?\/regenerate-codes$/, 'teacher', handleRegenerateClassCodes],
+  ['POST', /^\/api\/classes\/([^/]+)(?:\/students)?\/revoke-sessions$/, 'teacher', handleRevokeClassSessions],
+  ['PATCH', /^\/api\/classes\/([^/]+)\/students\/([^/]+)$/, 'teacher', handleUpdateStudent],
+  ['DELETE', /^\/api\/classes\/([^/]+)\/students\/([^/]+)$/, 'teacher', handleDeleteStudent],
+  ['POST', /^\/api\/classes\/([^/]+)\/students\/([^/]+)\/regenerate-code$/, 'teacher', handleRegenerateStudentCode],
+  ['POST', /^\/api\/classes\/([^/]+)\/students\/([^/]+)\/revoke-sessions$/, 'teacher', handleRevokeStudentSessions],
+  ['GET', /^\/api\/classes\/([^/]+)\/students\/([^/]+)\/export$/, 'teacher', handleExportStudentData],
+
+  // Class assignments, practice tracks, worksheets, gradebook & activity
+  ['GET', /^\/api\/classes\/([^/]+)\/assignments$/, 'teacher', handleListClassAssignments],
+  ['POST', /^\/api\/classes\/([^/]+)\/assignments$/, 'teacher', handleCreateAssignment],
+  ['GET', /^\/api\/classes\/([^/]+)\/practice-tracks$/, 'teacher', handleListClassPracticeTracks],
+  ['POST', /^\/api\/classes\/([^/]+)\/practice-tracks$/, 'teacher', handleUploadPracticeTrack],
+  ['PATCH', /^\/api\/practice-tracks\/([^/]+)$/, 'teacher', handleUpdatePracticeTrack],
+  ['DELETE', /^\/api\/practice-tracks\/([^/]+)$/, 'teacher', handleDeletePracticeTrack],
+  ['GET', /^\/api\/practice-tracks\/([^/]+)\/score$/, 'public', handleDownloadPracticeTrackScore],
+  ['GET', /^\/api\/classes\/([^/]+)\/worksheets$/, 'teacher', handleListClassWorksheets],
+  ['POST', /^\/api\/classes\/([^/]+)\/worksheets$/, 'teacher', handleCreateWorksheet],
+  ['GET', /^\/api\/worksheets\/([^/]+)$/, 'teacher', handleGetWorksheet],
+  ['PATCH', /^\/api\/worksheets\/([^/]+)$/, 'teacher', handleUpdateWorksheet],
+  ['DELETE', /^\/api\/worksheets\/([^/]+)$/, 'teacher', handleDeleteWorksheet],
+  ['GET', /^\/api\/worksheets\/([^/]+)\/results$/, 'teacher', handleWorksheetResults],
+  ['GET', /^\/api\/worksheets\/([^/]+)\/results\.csv$/, 'teacher', handleWorksheetResultsCsv],
+  ['GET', /^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/, 'teacher', handleWorksheetStudent],
+  ['DELETE', /^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/, 'teacher', handleDeleteWorksheetStudentSubmissions],
+  ['DELETE', /^\/api\/worksheets\/([^/]+)\/submissions\/([^/]+)$/, 'teacher', handleDeleteWorksheetSubmission],
+  ['POST', /^\/api\/worksheets\/([^/]+)\/copy$/, 'teacher', handleCopyWorksheet],
+  ['GET', /^\/api\/teacher\/worksheet-shares\/([^/]+)$/, 'teacher', handleGetShare],
+  ['DELETE', /^\/api\/teacher\/worksheet-shares\/([^/]+)$/, 'teacher', handleStopShare],
+  ['GET', /^\/api\/student\/worksheets\/([^/]+)$/, 'student', handleStudentGetWorksheet],
+  ['POST', /^\/api\/student\/worksheets\/([^/]+)$/, 'student', handleStudentSubmitWorksheet],
+  ['GET', /^\/api\/classes\/([^/]+)\/gradebook$/, 'teacher', handleGetGradebook],
+  ['GET', /^\/api\/classes\/([^/]+)\/gradebook\.csv$/, 'teacher', handleExportGradebookCsv],
+  ['PUT', /^\/api\/classes\/([^/]+)\/marks$/, 'teacher', handleSetMark],
+  ['GET', /^\/api\/classes\/([^/]+)\/activity$/, 'teacher', handleClassActivity],
+
+  // Teacher assignments & score media
+  ['GET', /^\/api\/assignments\/([^/]+)$/, 'teacher', handleGetAssignment],
+  ['PATCH', /^\/api\/assignments\/([^/]+)$/, 'teacher', handleUpdateAssignment],
+  ['DELETE', /^\/api\/assignments\/([^/]+)$/, 'teacher', handleDeleteAssignment],
+  [['PUT', 'POST'], /^\/api\/assignments\/([^/]+)\/score$/, 'teacher', handleUploadAssignmentScore],
+  ['GET', /^\/api\/assignments\/([^/]+)\/score$/, 'public', handleDownloadAssignmentScore],
+  ['GET', /^\/api\/assignments\/([^/]+)\/submissions$/, 'teacher', handleListAssignmentSubmissions],
+  ['POST', /^\/api\/assignments\/([^/]+)\/preview$/, 'teacher', handleCreateAssignmentPreview],
+  ['DELETE', /^\/api\/assignments\/([^/]+)\/students\/([^/]+)\/submissions$/, 'teacher', handleDeleteAssignmentStudentSubmissions],
+
+  // Student progress, assignments & attempts
+  ['GET', /^\/api\/student\/progress\/([a-z_]+)$/, 'student', handleGetProgress],
+  ['PUT', /^\/api\/student\/progress\/([a-z_]+)$/, 'student', handlePutProgress],
+  ['GET', /^\/api\/student\/assignments\/([^/]+)$/, 'student', handleStudentGetAssignment],
+  ['POST', /^\/api\/student\/assignments\/([^/]+)\/start$/, 'student', handleStartAttempt],
+  ['POST', /^\/api\/student\/assignments\/([^/]+)\/submissions$/, 'student', handleSubmitAttempt],
+  ['POST', /^\/api\/student\/assignments\/([^/]+)\/practice-progress$/, 'student', handleLogPracticeGoalProgress],
+
+  // Submission audio, unsubmit & teacher grading
+  ['GET', /^\/api\/submissions\/([^/]+)\/audio$/, 'public', handleStreamSubmissionAudio],
+  ['DELETE', /^\/api\/submissions\/([^/]+)\/audio$/, 'teacher', handleDeleteSubmissionAudio],
+  ['POST', /^\/api\/submissions\/([^/]+)\/unsubmit$/, 'student', handleUnsubmitSubmission],
+  ['PATCH', /^\/api\/submissions\/([^/]+)$/, 'teacher', handleGradeSubmission],
+  ['DELETE', /^\/api\/submissions\/([^/]+)$/, 'teacher', handleDeleteSubmission],
+];
+
 async function route(request, env) {
   const method = request.method.toUpperCase();
   const url = new URL(request.url);
   // Normalize trailing slash (except root '/')
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
 
-  // ---------- CORS preflight
   if (method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
 
-  // ---------- Health & Privacy
-  if (method === 'GET' && path === '/api/health') {
-    const { googleSignInEnabled, billingEnabled } = getServerCapabilities(env);
-    return jsonResponse({
-      ok: true,
-      service: 'rehearsal-hw',
-      devMode: isDevMode(env),
-      googleSignInEnabled,
-      // the Web client ID is public (Google shows it to every browser); sending it here means it's set in one place
-      googleClientId: googleSignInEnabled ? String(env.GOOGLE_CLIENT_ID).trim() : '',
-      billingEnabled,
-    }, 200, request, env);
-  }
-
-  // ---------- Visit counts from rehearsalmusic.com's own server (see visits.js)
-  if (method === 'POST' && path === '/api/visit') return handleVisit(request, env);
-
-  if (method === 'GET' && path === '/privacy') {
-    const target = String(env?.PRIVACY_URL || 'https://loganshippee.github.io/rehearsal/privacy.html').trim();
-    return new Response(null, {
-      status: 302,
-      headers: {
-        ...corsHeaders(request, env),
-        Location: target,
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
-
-  // ---------- Teacher Auth
-  if (method === 'POST' && path === '/api/auth/teacher/email/start') {
-    return handleTeacherEmailStart(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/email/verify') {
-    return handleTeacherEmailVerify(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/google') {
-    return handleTeacherGoogleAuth(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/oauth/start') {
-    return handleOAuthHandoffStart(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/oauth/complete') {
-    return handleOAuthHandoffComplete(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/oauth/poll') {
-    return handleOAuthHandoffPoll(request, env);
-  }
-  if (method === 'GET' && path === '/api/auth/teacher/me') {
-    return withTeacher(request, env, auth => handleTeacherMe(request, env, auth));
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/logout') {
-    return withTeacher(request, env, auth => handleTeacherLogout(request, env, auth));
-  }
-  if (method === 'POST' && path === '/api/auth/teacher/logout-all') {
-    return withTeacher(request, env, auth => handleTeacherLogoutAll(request, env, auth));
-  }
-
-  // ---------- Teacher settings backup (browser sign-in gate)
-  if (path === '/api/teacher/data') {
-    if (method === 'GET') return withTeacher(request, env, auth => handleGetTeacherData(request, env, auth));
-    if (method === 'PUT') return withTeacher(request, env, auth => handlePutTeacherData(request, env, auth));
-  }
-  if (method === 'DELETE' && path === '/api/teacher/account') {
-    return withTeacher(request, env, auth => handleDeleteTeacherAccount(request, env, auth));
-  }
-  if (method === 'POST' && path === '/api/teacher/start-trial') {
-    return withTeacher(request, env, auth => handleStartTrial(request, env, auth));
-  }
-
-  // ---------- Student Auth
-  if (method === 'POST' && path === '/api/auth/student/code') {
-    return handleStudentCodeLogin(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/student/google') {
-    return handleStudentGoogleLogin(request, env);
-  }
-  if (method === 'POST' && path === '/api/auth/student/link-google') {
-    return withStudent(request, env, auth => handleStudentLinkGoogle(request, env, auth));
-  }
-  if (method === 'GET' && path === '/api/auth/student/me') {
-    return withStudent(request, env, auth => handleStudentMe(request, env, auth));
-  }
-  if (method === 'POST' && path === '/api/auth/student/logout') {
-    return withStudent(request, env, auth => handleStudentLogout(request, env, auth));
-  }
-
-  // ---------- Guest practice (Class Code only: games, sight reading, practice tracks; never homework)
-  if (method === 'POST' && path === '/api/auth/guest/join') {
-    return handleGuestJoin(request, env);
-  }
-  if (method === 'GET' && path === '/api/auth/guest/me') {
-    return handleGuestMe(request, env);
-  }
-
-  // ---------- Roster-pick join (Class Code, then pick your name) and Google "Which one are you?"
-  if (method === 'POST' && path === '/api/auth/student/roster/list') return handleRosterList(request, env);
-  if (method === 'POST' && path === '/api/auth/student/roster/claim') return handleRosterClaim(request, env);
-  if (method === 'POST' && path === '/api/auth/student/google/claim') return handleGoogleClaim(request, env);
-  const joinRoute = path.match(/^\/api\/classes\/([^/]+)\/(devices|join-mode)$/);
-  if (joinRoute) {
-    const classId = decodeSeg(joinRoute[1]);
-    if (joinRoute[2] === 'devices' && method === 'GET') return withTeacher(request, env, auth => handleListDevices(request, env, auth, classId));
-    if (joinRoute[2] === 'devices' && method === 'POST') return withTeacher(request, env, auth => handleDecideDevice(request, env, auth, classId));
-    if (joinRoute[2] === 'join-mode' && method === 'PUT') return withTeacher(request, env, auth => handleSetJoinMode(request, env, auth, classId));
-  }
-
-  // ---------- Billing & Admin PO Grants
-  if (method === 'POST' && path === '/api/billing/checkout') {
-    return withTeacher(request, env, auth => handleBillingCheckout(request, env, auth.teacher));
-  }
-  if (method === 'POST' && path === '/api/billing/portal') {
-    return withTeacher(request, env, auth => handleBillingPortal(request, env, auth.teacher));
-  }
-  if (method === 'POST' && path === '/api/billing/webhook') {
-    return handleStripeWebhook(request, env);
-  }
-  if (method === 'POST' && path === '/api/teacher/redeem-beta') {
-    return withTeacher(request, env, auth => handleRedeemBeta(request, env, auth));
-  }
-  if (method === 'POST' && path === '/api/admin/po-grant') {
-    return handleAdminPoGrant(request, env);
-  }
-
-  // ---------- Classes
-  if (path === '/api/classes') {
-    if (method === 'GET') return withTeacher(request, env, auth => handleListClasses(request, env, auth));
-    if (method === 'POST') return withTeacher(request, env, auth => handleCreateClass(request, env, auth));
-  }
-
-  if (path === '/api/classes/order' && method === 'PUT') {
-    return withTeacher(request, env, auth => handleReorderClasses(request, env, auth));
-  }
-
-  let m;
-
-  // /api/classes/:classId
-  if ((m = path.match(/^\/api\/classes\/([^/]+)$/))) {
-    const classId = decodeSeg(m[1]);
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateClass(request, env, auth, classId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteClass(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/students
-  if ((m = path.match(/^\/api\/classes\/([^/]+)\/students$/))) {
-    const classId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleListStudents(request, env, auth, classId));
-    if (method === 'POST') return withTeacher(request, env, auth => handleAddStudents(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/students/order (must come before /students/:studentId)
-  if (method === 'PUT' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/order$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleReorderStudents(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/students/codes (teacher's "Show codes" toggle)
-  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/codes$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleListStudentCodes(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/test-student/open
-  if (method === 'POST' && (m = path.match(/^\/api\/classes\/([^/]+)\/test-student\/open$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleOpenTestStudent(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/regenerate-codes (and /students/regenerate-codes alias)
-  if (method === 'POST' && (m = path.match(/^\/api\/classes\/([^/]+)(?:\/students)?\/regenerate-codes$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleRegenerateClassCodes(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/revoke-sessions (and /students/revoke-sessions alias)
-  if (method === 'POST' && (m = path.match(/^\/api\/classes\/([^/]+)(?:\/students)?\/revoke-sessions$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleRevokeClassSessions(request, env, auth, classId));
-  }
-
-  // /api/classes/:classId/students/:studentId
-  if ((m = path.match(/^\/api\/classes\/([^/]+)\/students\/([^/]+)$/))) {
-    const classId = decodeSeg(m[1]);
-    const studentId = decodeSeg(m[2]);
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateStudent(request, env, auth, classId, studentId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteStudent(request, env, auth, classId, studentId));
-  }
-
-  // /api/classes/:classId/students/:studentId/regenerate-code
-  if (method === 'POST' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/([^/]+)\/regenerate-code$/))) {
-    const classId = decodeSeg(m[1]);
-    const studentId = decodeSeg(m[2]);
-    return withTeacher(request, env, auth => handleRegenerateStudentCode(request, env, auth, classId, studentId));
-  }
-
-  // /api/classes/:classId/students/:studentId/revoke-sessions
-  if (method === 'POST' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/([^/]+)\/revoke-sessions$/))) {
-    const classId = decodeSeg(m[1]);
-    const studentId = decodeSeg(m[2]);
-    return withTeacher(request, env, auth => handleRevokeStudentSessions(request, env, auth, classId, studentId));
-  }
-
-  // /api/classes/:classId/students/:studentId/export
-  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/students\/([^/]+)\/export$/))) {
-    const classId = decodeSeg(m[1]);
-    const studentId = decodeSeg(m[2]);
-    return withTeacher(request, env, auth => handleExportStudentData(request, env, auth, classId, studentId));
-  }
-
-  // /api/classes/:classId/assignments
-  if ((m = path.match(/^\/api\/classes\/([^/]+)\/assignments$/))) {
-    const classId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleListClassAssignments(request, env, auth, classId));
-    if (method === 'POST') return withTeacher(request, env, auth => handleCreateAssignment(request, env, auth, classId));
-  }
-
-  // Practice tracks (free practice files shared with a class)
-  if ((m = path.match(/^\/api\/classes\/([^/]+)\/practice-tracks$/))) {
-    const classId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleListClassPracticeTracks(request, env, auth, classId));
-    if (method === 'POST') return withTeacher(request, env, auth => handleUploadPracticeTrack(request, env, auth, classId));
-  }
-  if ((m = path.match(/^\/api\/practice-tracks\/([^/]+)$/))) {
-    const trackId = decodeSeg(m[1]);
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdatePracticeTrack(request, env, auth, trackId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeletePracticeTrack(request, env, auth, trackId));
-  }
-  if (method === 'GET' && (m = path.match(/^\/api\/practice-tracks\/([^/]+)\/score$/))) {
-    return handleDownloadPracticeTrackScore(request, env, decodeSeg(m[1]));
-  }
-  if (method === 'GET' && path === '/api/student/practice-tracks') {
-    // Class Code guests may list practice tracks too (their class comes from the signed guest token).
-    if (isGuestToken(getBearerToken(request))) {
-      const g = await requireGuest(request, env);
-      if (g.error) return g.error;
-      return handleStudentListPracticeTracks(request, env, { student: { class_id: g.guest.class_id } });
-    }
-    return withStudent(request, env, auth => handleStudentListPracticeTracks(request, env, auth));
-  }
-
-  // Theory worksheets (questions are rebuilt and graded on the server)
-  if ((m = path.match(/^\/api\/classes\/([^/]+)\/worksheets$/))) {
-    const classId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleListClassWorksheets(request, env, auth, classId));
-    if (method === 'POST') return withTeacher(request, env, auth => handleCreateWorksheet(request, env, auth, classId));
-  }
-  if ((m = path.match(/^\/api\/worksheets\/([^/]+)$/))) {
-    const wsId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleGetWorksheet(request, env, auth, wsId));
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateWorksheet(request, env, auth, wsId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteWorksheet(request, env, auth, wsId));
-  }
-  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results$/))) {
-    return withTeacher(request, env, auth => handleWorksheetResults(request, env, auth, decodeSeg(m[1])));
-  }
-  if (method === 'GET' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/results\.csv$/))) {
-    return withTeacher(request, env, auth => handleWorksheetResultsCsv(request, env, auth, decodeSeg(m[1])));
-  }
-  if ((m = path.match(/^\/api\/worksheets\/([^/]+)\/students\/([^/]+)$/))) {
-    const wsId = decodeSeg(m[1]), studentId = decodeSeg(m[2]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleWorksheetStudent(request, env, auth, wsId, studentId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteWorksheetStudentSubmissions(request, env, auth, wsId, studentId));
-  }
-  if (method === 'DELETE' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/submissions\/([^/]+)$/))) {
-    return withTeacher(request, env, auth => handleDeleteWorksheetSubmission(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
-  }
-  if (method === 'POST' && (m = path.match(/^\/api\/worksheets\/([^/]+)\/copy$/))) {
-    return withTeacher(request, env, auth => handleCopyWorksheet(request, env, auth, decodeSeg(m[1])));
-  }
-  if (path === '/api/teacher/worksheet-shares') {
-    if (method === 'POST') return withTeacher(request, env, auth => handleCreateShare(request, env, auth));
-    if (method === 'GET') return withTeacher(request, env, auth => handleListShares(request, env, auth));
-  }
-  if ((m = path.match(/^\/api\/teacher\/worksheet-shares\/([^/]+)$/))) {
-    if (method === 'GET') return withTeacher(request, env, auth => handleGetShare(request, env, auth, decodeSeg(m[1])));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleStopShare(request, env, auth, decodeSeg(m[1])));
-  }
-  if (path === '/api/teacher/worksheet-library') {
-    if (method === 'GET') return withTeacher(request, env, auth => handleGetWsLibrary(request, env, auth));
-    if (method === 'PUT') return withTeacher(request, env, auth => handlePutWsLibrary(request, env, auth));
-  }
-  if (method === 'GET' && path === '/api/student/worksheets') {
-    return withStudent(request, env, auth => handleStudentListWorksheets(request, env, auth));
-  }
-  if ((m = path.match(/^\/api\/student\/worksheets\/([^/]+)$/))) {
-    const wsId = decodeSeg(m[1]);
-    if (method === 'GET') return withStudent(request, env, auth => handleStudentGetWorksheet(request, env, auth, wsId));
-    if (method === 'POST') return withStudent(request, env, auth => handleStudentSubmitWorksheet(request, env, auth, wsId));
-  }
-
-  // /api/classes/:classId/gradebook & /api/classes/:classId/gradebook.csv
-  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/gradebook$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleGetGradebook(request, env, auth, classId));
-  }
-  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/gradebook\.csv$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleExportGradebookCsv(request, env, auth, classId));
-  }
-  if (method === 'PUT' && (m = path.match(/^\/api\/classes\/([^/]+)\/marks$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleSetMark(request, env, auth, classId));
-  }
-  if (method === 'GET' && (m = path.match(/^\/api\/classes\/([^/]+)\/activity$/))) {
-    const classId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleClassActivity(request, env, auth, classId));
-  }
+  const exact = STATIC_ROUTES.get(`${method} ${path}`);
+  if (exact) return dispatch(exact[0], exact[1], request, env);
 
   // Weekly leaderboards, class points bank and classroom (leaderboard.js, classroom.js)
   const boardRes = routeBoardAndClassroom(request, env, method, path, { withTeacher, withStudent }, decodeSeg);
   if (boardRes) return boardRes;
 
-  // ---------- Teacher Assignments & Score Media
-  if ((m = path.match(/^\/api\/assignments\/([^/]+)$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    if (method === 'GET') return withTeacher(request, env, auth => handleGetAssignment(request, env, auth, assignmentId));
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleUpdateAssignment(request, env, auth, assignmentId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteAssignment(request, env, auth, assignmentId));
-  }
-
-  if ((m = path.match(/^\/api\/assignments\/([^/]+)\/score$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    if (method === 'PUT' || method === 'POST') {
-      return withTeacher(request, env, auth => handleUploadAssignmentScore(request, env, auth, assignmentId));
-    }
-    if (method === 'GET') {
-      // Authorizes either owning teacher or enrolled student internally
-      return handleDownloadAssignmentScore(request, env, assignmentId);
-    }
-  }
-
-  if (method === 'GET' && (m = path.match(/^\/api\/assignments\/([^/]+)\/submissions$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleListAssignmentSubmissions(request, env, auth, assignmentId));
-  }
-
-  if (method === 'POST' && (m = path.match(/^\/api\/assignments\/([^/]+)\/preview$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withTeacher(request, env, auth => handleCreateAssignmentPreview(request, env, auth, assignmentId));
-  }
-
-  // ---------- Stateless Teacher Preview Sandbox
-  if (method === 'GET' && path === '/api/preview/assignment') {
-    return handleGetPreviewAssignment(request, env);
-  }
-  if (method === 'GET' && path === '/api/preview/score') {
-    return handleDownloadPreviewScore(request, env);
-  }
-
-  // ---------- Student Portal, Attempt Starts & Submissions
-  const progMatch = path.match(/^\/api\/student\/progress\/([a-z_]+)$/);
-  if (progMatch && (method === 'GET' || method === 'PUT')) {
-    const fn = method === 'GET' ? handleGetProgress : handlePutProgress;
-    return withStudent(request, env, auth => fn(request, env, auth, progMatch[1]));
-  }
-
-  if (method === 'POST' && path === '/api/student/activity') {
-    if (isGuestToken(getBearerToken(request))) {
-      const g = await requireGuest(request, env);
-      if (g.error) return g.error;
-      return handleStudentActivityPing(request, env, {
-        isGuest: true,
-        classId: g.guest.class_id,
-        studentId: null,
-      });
-    }
-    return withStudent(request, env, auth => handleStudentActivityPing(request, env, {
-      isGuest: false,
-      classId: auth.student.class_id,
-      studentId: auth.student.student_id,
-    }));
-  }
-
-  if (method === 'GET' && path === '/api/student/assignments') {
-    return withStudent(request, env, auth => handleStudentListAssignments(request, env, auth));
-  }
-
-  if (method === 'GET' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withStudent(request, env, auth => handleStudentGetAssignment(request, env, auth, assignmentId));
-  }
-
-  if (method === 'POST' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)\/start$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withStudent(request, env, auth => handleStartAttempt(request, env, auth, assignmentId));
-  }
-
-  if (method === 'POST' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)\/submissions$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withStudent(request, env, auth => handleSubmitAttempt(request, env, auth, assignmentId));
-  }
-
-  if (method === 'POST' && (m = path.match(/^\/api\/student\/assignments\/([^/]+)\/practice-progress$/))) {
-    const assignmentId = decodeSeg(m[1]);
-    return withStudent(request, env, auth => handleLogPracticeGoalProgress(request, env, auth, assignmentId));
-  }
-
-  // ---------- Submission Audio & Teacher Grading
-  if ((m = path.match(/^\/api\/submissions\/([^/]+)\/audio$/))) {
-    const submissionId = decodeSeg(m[1]);
-    if (method === 'GET') {
-      // Authorizes either owning teacher or submitting student internally
-      return handleStreamSubmissionAudio(request, env, submissionId);
-    }
-    if (method === 'DELETE') {
-      return withTeacher(request, env, auth => handleDeleteSubmissionAudio(request, env, auth, submissionId));
-    }
-  }
-
-  if ((m = path.match(/^\/api\/submissions\/([^/]+)\/unsubmit$/))) {
-    const submissionId = decodeSeg(m[1]);
-    if (method === 'POST') return withStudent(request, env, auth => handleUnsubmitSubmission(request, env, auth, submissionId));
-  }
-
-  if ((m = path.match(/^\/api\/assignments\/([^/]+)\/students\/([^/]+)\/submissions$/))) {
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteAssignmentStudentSubmissions(request, env, auth, decodeSeg(m[1]), decodeSeg(m[2])));
-  }
-
-  if ((m = path.match(/^\/api\/submissions\/([^/]+)$/))) {
-    const submissionId = decodeSeg(m[1]);
-    if (method === 'PATCH') return withTeacher(request, env, auth => handleGradeSubmission(request, env, auth, submissionId));
-    if (method === 'DELETE') return withTeacher(request, env, auth => handleDeleteSubmission(request, env, auth, submissionId));
+  for (const [methods, re, role, handler] of PATTERN_ROUTES) {
+    if (Array.isArray(methods) ? !methods.includes(method) : methods !== method) continue;
+    const m = path.match(re);
+    if (m) return dispatch(role, handler, request, env, m.slice(1).map(decodeSeg));
   }
 
   return errResponse('Not found', 404, 'NOT_FOUND', request, env);

@@ -371,8 +371,8 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
         click_blk = hwt_src.split("const CLICK_HANDLERS = {", 1)[1].split("async function handleClick(", 1)[0]
         change_blk = hwt_src.split("const CHANGE_HANDLERS = {", 1)[1].split("async function handleChange(", 1)[0]
         ws_blk = hwt_src.split("const WS_ACTS = new Set([", 1)[1].split("]);", 1)[0] if "const WS_ACTS = new Set([" in hwt_src else ""
-        click_keys = {a or b for a, b in re.findall(r"(?:^|\n)\s+(?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", click_blk)}
-        change_keys = {a or b for a, b in re.findall(r"(?:^|\n)\s+(?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", change_blk)}
+        click_keys = {a or b for a, b in re.findall(r"(?:^|\n)    (?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", click_blk)}
+        change_keys = {a or b for a, b in re.findall(r"(?:^|\n)    (?:async\s+)?(?:'([a-z0-9-]+)'|([a-z][a-z0-9-]*))\s*(?:\(|:)", change_blk)}
         ws_keys = set(re.findall(r"'([a-z0-9-]+)'", ws_blk))
         backdrops = {"stu-edit-backdrop", "project-backdrop", "sub-backdrop"}
         hwt_pages = ("web/hw-teacher.js", "web/hw-teacher-review.js", "web/hw-teacher-nav.js", "web/hw-teacher-asgn.js", "web/hw-teacher-start.js", "web/hw-worksheets-teacher.js")
