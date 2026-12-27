@@ -67,7 +67,7 @@ export async function runFlow24ScanPlan(browser, baseUrl) {
 
   await note.waitFor();
   assert.match(await note.innerText(), /^2 of 2 scans left this month · No paid plan\s+See plans$/);
-  assert.match(await page.locator('.sf-honest').innerText(), /Notes and rhythms[\s\S]*Lyrics[\s\S]*Often left out/);
+  assert.match(await page.locator('.sf-honest').innerText(), /Notes, rhythms and most words[\s\S]*left blank[\s\S]*Sometimes missed/);
   await shot('note');
 
   // A failed scan isn't counted; one that is read is.

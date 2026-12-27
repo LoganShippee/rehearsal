@@ -53,7 +53,7 @@ for f in $changed; do
     web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;
     web/ws-*|tests/ws-*) run_ws=1 ;;
     tools/hw-worker/*|tests/hw-*) run_hw=1 ;;
-    web/scan-*|tests/scan-*) run_scan=1 ;;
+    web/scan-*|tools/browser-scan/*|tests/scan-*|tests/lyric-*) run_scan=1 ;;
     tools/omr-service/*|tests/omr-*) run_omr=1 ;;
   esac
 done
@@ -113,6 +113,13 @@ if (( run_hw )); then
 fi
 if (( run_scan )); then
   ran_any=1; echo "== scan-test"; "$J" tests/scan-test.js || exit 1
+  echo "== scan-lyrics-test"; "$J" tests/scan-lyrics-test.js || exit 1
+  echo "== lyric-chords-test"; "$J" -m tests/lyric-chords-test.mjs || exit 1
+  echo "== lyric-improve-test"; "$J" -m tests/lyric-improve-test.mjs || exit 1
+  echo "== voice-pairs-test"; node tests/voice-pairs-test.mjs || exit 1
+  echo "== compound-tuplets-test"; node tests/compound-tuplets-test.mjs || exit 1
+  echo "== scan-marks-test"; "$J" -m tests/scan-marks-test.mjs || exit 1
+  echo "== scan-measure-boxes-test"; "$J" -m tests/scan-measure-boxes-test.mjs || exit 1
   echo "== scan-lines-test"; "$J" tests/scan-lines-test.js || exit 1
   echo "== scan-line-check-test"; "$J" tests/scan-line-check-test.js || exit 1
   echo "== scan-staves-test"; "$J" tests/scan-staves-test.js || exit 1
@@ -120,6 +127,8 @@ if (( run_scan )); then
   echo "== scan-clef-test"; "$J" tests/scan-clef-test.js || exit 1
   echo "== scan-song-asks-test"; "$J" tests/scan-song-asks-test.js || exit 1
   echo "== scan-repair-asks-test"; "$J" tests/scan-repair-asks-test.js || exit 1
+  echo "== scan-tie-accidental-test"; "$J" tests/scan-tie-accidental-test.js || exit 1
+  echo "== scan-rhythm-test"; "$J" tests/scan-rhythm-test.js || exit 1
 fi
 if (( run_omr )); then
   ran_any=1

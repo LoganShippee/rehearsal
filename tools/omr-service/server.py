@@ -2018,7 +2018,7 @@ class OMRService:
         with self._state_lock:
             live_preview = (
                 self._live_preview.get(job_id)
-                if row["status"] in ("queued", "running")
+                if row["status"] in ("queued", "processing")
                 else None
             )
             if isinstance(live_preview, dict):

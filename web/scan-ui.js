@@ -183,8 +183,7 @@
     }
     host.__sfMounted = true;
 
-    // The Mac app keeps its own scanner.
-    const browserScan = typeof BROWSER_SCAN_ENABLED !== 'undefined' && BROWSER_SCAN_ENABLED && !IS_NATIVE;
+    const browserScan = typeof SCANS_IN_PAGE !== 'undefined' && SCANS_IN_PAGE;
     const client = browserScan ? window.SCAN_LOCAL_CLIENT : window.SCAN_CLIENT;
     const state = {
       screen: 'upload', // 'upload' | 'scanning' | 'error' | 'review'
@@ -615,9 +614,6 @@
       cancelLiveRenderTask();
       stopLivePreview();
       state.qcOsmd = null;
-      const instOpts = getInstrumentList().map(([k, label]) =>
-        `<option value="${hEsc(k)}" ${state.instrument === k ? 'selected' : ''}>${hEsc(label)}</option>`
-      ).join('');
       const baseUrl = client ? client.getBaseUrl() : 'http://127.0.0.1:8788';
       // Only offer the download when Audiveris is truly what's missing: a stopped scan
       // service, or one set up with a different music reader, needs something else.
@@ -637,8 +633,8 @@
           <div class="sf-card">
             <div class="sf-card-head">
               <div>
-                <h2>Scan &amp; fix sheet music</h2>
-                <p class="sf-sub">Turn a PDF or photo of band or choir music into a score you can play and edit.${browserScan ? ' Your score stays on this device.' : ''}</p>
+                <h2>Scan sheet music</h2>
+                <p class="sf-sub">Turn a PDF or photo into a score you can check, edit, and play.${browserScan ? ' Your score stays on this device.' : ''}</p>
               </div>
               ${browserScan ? '' : healthBadgeHTML()}
             </div>
@@ -646,30 +642,20 @@
             <div class="sf-usage" id="sf-usage" hidden></div>
             <div class="sf-honest">
               <dl>
-                <div><dt>Usually good</dt><dd>Notes and rhythms, on clear printed music</dd></div>
-                <div><dt>Needs your help</dt><dd>Lyrics. Rehearsal suggests words, and you check and place them</dd></div>
-                <div><dt>Often left out</dt><dd>Markings, such as crescendos and tempo words</dd></div>
+                <div><dt>Usually good</dt><dd>Notes, rhythms and most words, on clear printed music</dd></div>
+                <div><dt>Needs your help</dt><dd>Words it can’t read clearly are left blank for you to fill in</dd></div>
+                <div><dt>Sometimes missed</dt><dd>Markings, such as dynamics and tempo words</dd></div>
               </dl>
               <p>Check every scan before you use it. Bars that look wrong are flagged, but not every mistake is caught.</p>
             </div>
 
-            <div class="sf-drop" id="sf-drop" tabindex="0" role="button" aria-label="Choose a PDF or photo to scan">
-              <div class="sf-drop-ico">${iconHtml('scan', '📷')}</div>
-              <div class="sf-drop-title">Drop a PDF or photo here, or click to choose</div>
-              <div class="sf-drop-hint">${browserScan ? 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP). The first scan downloads about 200 MB.' : 'Works best with clear, flat PDFs or evenly lit photos (PDF, PNG, JPG, WebP, TIFF)'}</div>
-              <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
+            <div class="sf-drop" id="sf-drop">
+              <button type="button" class="sf-btn primary" id="sf-choose-file">${iconHtml('scan', '')} Choose PDF or photo</button>
+              <div class="sf-drop-hint">You can also drop a file here. Use a clear PDF or a flat, evenly lit photo.</div>
+              <div class="sf-drop-hint">${browserScan ? 'PDF, PNG, JPG, or WebP' : 'PDF, PNG, JPG, WebP, or TIFF'}</div>
             </div>
-
-            <div class="sf-form-row">
-              <label class="sf-field">
-                <span>Instrument (for range check)</span>
-                <select id="sf-inst-in">${instOpts}</select>
-              </label>
-              <label class="sf-field">
-                <span>Piece title (optional)</span>
-                <input type="text" id="sf-title-in" placeholder="e.g. Stars &amp; Stripes — Trumpet 1" value="${hEsc(state.title)}">
-              </label>
-            </div>
+            <input type="file" id="sf-file-in" accept="${browserScan ? 'application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp' : 'application/pdf,image/*'}" hidden>
+            ${browserScan ? '<p class="sf-sub">The first scan downloads about 200 MB.</p>' : ''}
 
             <div class="sf-or-row">
               <span class="sf-sub" style="margin:0">Already have a MusicXML file?</span>
@@ -701,16 +687,7 @@
       const drop = host.querySelector('#sf-drop');
       const fileIn = host.querySelector('#sf-file-in');
       const xmlIn = host.querySelector('#sf-xml-in');
-      const instIn = host.querySelector('#sf-inst-in');
-      const titleIn = host.querySelector('#sf-title-in');
-
-      instIn.addEventListener('change', () => { state.instrument = instIn.value; });
-      titleIn.addEventListener('input', () => { state.title = titleIn.value; });
-
-      drop.addEventListener('click', () => fileIn.click());
-      drop.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); }
-      });
+      host.querySelector('#sf-choose-file').addEventListener('click', () => fileIn.click());
       drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
       drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
       drop.addEventListener('drop', (e) => {
@@ -763,23 +740,18 @@
       await openPreflight(file);
     }
 
-    async function openPreflight(file) {
+    async function openPreflight(file, resume = false) {
       disposePreflight();
       const [scan] = await Promise.all([
         client.hashBytes(file).then(window.SCAN_PLAN.check),
-        loadOriginalFilePreview(file)
+        resume ? null : loadOriginalFilePreview(file)
       ]);
       if (state.destroyed) return;
       if (!scan.allowed) { showPlanStop(file, scan); return; }
-      client.warm?.();   // downloads the reader, so only for someone who can scan
       const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
-      state.selectedPages = isMultiPdf
-        ? Array.from({ length: state.pdfTotalPages }, (_, i) => i + 1)
-        : [];
-      state.scanHints = typeof sfDefaultScanHints === 'function'
-        ? sfDefaultScanHints()
-        : { setup: 'auto', voiceCount: null, keyMode: 'auto', meterMode: 'auto' };
-      if (!state.title) {
+      if (!resume) {
+        state.selectedPages = isMultiPdf ? Array.from({ length: state.pdfTotalPages }, (_, i) => i + 1) : [];
+        state.scanHints = typeof sfDefaultScanHints === 'function' ? sfDefaultScanHints() : null;
         state.title = (file.name || 'Scanned Score').replace(/\.[^.]+$/, '');
       }
       state.scanMode = 'notes-only';
@@ -793,6 +765,7 @@
       const handle = sfRenderPreflightScreen(host, {
         file,
         pdfDoc: state.pdfDoc,
+        imageUrl: state.fileKind === 'image' ? state.fileObjectUrl : '',
         totalPages: state.pdfTotalPages,
         selectedPages: state.selectedPages,
         scanMode: state.scanMode,
@@ -804,7 +777,6 @@
         iconHtml,
         hEsc,
         onCancel: () => {
-          client?.cool?.();
           disposePreflight();
           cleanupMedia();
           state.file = null;
@@ -869,7 +841,7 @@
           ? new Uint8Array(buf)
           : new TextDecoder().decode(buf);
         const model = await sfParseScoreInput(input, { finished: true });
-        if (!state.title) state.title = model.workTitle || file.name.replace(/\.(mxl|musicxml|xml)$/i, '');
+        state.title = model.workTitle || file.name.replace(/\.(mxl|musicxml|xml)$/i, '');
         enterReview(model, '', '');
       } catch (err) {
         showErrorScreen('Could not open MusicXML', err?.message || 'That file does not look like valid MusicXML.');
@@ -996,6 +968,10 @@
         signal: ctrl?.signal
       });
 
+      if (state.destroyed || ctrl?.signal.aborted) {
+        if (ctrl?.signal.aborted && created.jobId) client.cancelJob?.(created.jobId)?.catch(() => {});
+        return;
+      }
       if (!created.ok) {
         if (created.errorCode === 'SCAN_INVITE_REQUIRED') state.scanInvite = '';
         if (created.aborted) {
@@ -1007,7 +983,8 @@
         resetLiveScanState();
         showErrorScreen(
           created.unreachable ? 'Scan server not reachable' : 'Could not start scan',
-          created.error || 'Please check that the scan server is running and try again.'
+          created.error || 'Please try starting the scan again.',
+          'retry'
         );
         return;
       }
@@ -1050,6 +1027,7 @@
         intervalMs: 320,
         signal: ctrl?.signal,
         onProgress: (j, elapsed) => {
+          if (state.destroyed || ctrl?.signal.aborted) return;
           const rawP = Number(j.progress);
           const pct = Number.isFinite(rawP)
             ? (rawP > 0 && rawP <= 1 ? Math.round(rawP * 100) : Math.round(rawP))
@@ -1073,8 +1051,8 @@
         }
       });
 
+      if (state.destroyed || ctrl?.signal.aborted) return;
       state.pollAbort = null;
-      if (state.destroyed) return;
       if (job.status === 'cancelled') {
         winState.jobId = null;
         if (typeof onChange === 'function') onChange();
@@ -1094,7 +1072,8 @@
         resetLiveScanState();
         showErrorScreen(
           'Could not read sheet music from this scan',
-          job.error || 'Please try again with a flatter, evenly lit page or a cleaner PDF.'
+          job.error || 'Try another copy of the page.',
+          'scan'
         );
         return;
       }
@@ -1112,14 +1091,17 @@
       const answeredIds = getAnsweredQuickCheckIdSet();
       const remainingCount = (state.quickCheckQueue || []).filter(c => c && !answeredIds.has(c.id)).length;
       state.scanProgress = 100;
-      state.scanStage = 'All pages scanned';
+      const skipped = new Set(job.skippedPages || []).size;
+      const scanned = Math.max(0, totalPages - skipped);
+      state.scanStage = `${scanned} page${scanned === 1 ? '' : 's'} scanned`;
       state.scanDetail = remainingCount > 0
-        ? `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — check remaining ${remainingCount} issue${remainingCount === 1 ? '' : 's'} or open the full editor.`
-        : `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — ready for the full editor.`;
+        ? `${remainingCount} item${remainingCount === 1 ? '' : 's'} to review`
+        : '';
+      if (skipped) state.scanDetail = `${skipped} page${skipped === 1 ? ' was' : 's were'} skipped.`;
       addLiveActivity({
         id: 'scan-complete',
         kind: 'done',
-        text: `All ${totalPages} page${totalPages === 1 ? '' : 's'} scanned — click Open full editor when ready.`
+        text: state.scanStage
       });
       updateScanningDOM();
     }
@@ -1128,7 +1110,7 @@
       const ls = state.liveScan;
       if (!ls || !ls.completedJob || ls.openingReview) return;
       ls.openingReview = true;
-      host.querySelectorAll('#sf-scan-open-editor, #sf-qc-open-editor').forEach(btn => {
+      host.querySelectorAll('#sf-scan-open-editor').forEach(btn => {
         btn.disabled = true;
         btn.textContent = 'Opening editor\u2026';
       });
@@ -1517,11 +1499,17 @@
         client.cancelJob(jobId).catch(() => {});
       }
       if (fromPrePage1) {
+        state.jobId = '';
         winState.jobId = null;
         if (typeof onChange === 'function') onChange();
         resetLiveScanState();
-        state.screen = 'upload';
-        renderUpload();
+        if (state.file && typeof sfRenderPreflightScreen === 'function') {
+          openPreflight(state.file, true);
+          showToast('Scan canceled. Your options were kept.');
+        } else {
+          state.screen = 'upload';
+          renderUpload();
+        }
         return;
       }
     }
@@ -1817,7 +1805,7 @@
       const xml = job.correctedMusicxml || job.rawMusicxml;
       if (!xml) {
         resetLiveScanState();
-        showErrorScreen('Empty scan result', 'No usable music notation was returned. Try a clearer page.');
+        showErrorScreen('No music detected', 'The reader did not find usable notation on the selected pages.', 'scan');
         return;
       }
 
@@ -1927,7 +1915,7 @@
         if (summaryParts.length) showToast(summaryParts.join(' · '));
       } catch (err) {
         resetLiveScanState();
-        showErrorScreen('Could not read extracted MusicXML', err?.message || 'Try scanning a single clean page.');
+        showErrorScreen('Could not open the digital score', err?.message || 'Try scanning a single clear page.', 'scan');
       }
     }
 
@@ -3216,9 +3204,9 @@
         stageHtml = `<div class="sf-live-build-paper osmd" id="sf-live-osmd-wrap"><div class="sf-live-osmd" id="sf-live-osmd"></div><div class="sf-live-osmd-ov" id="sf-live-osmd-ov"></div></div>`;
       } else {
         // Nothing is drawn until the page is fully read, so teachers never see half-read music.
-        statusLine = isComplete ? 'All pages scanned' : `Digital score · Page ${displayPage}`;
+        statusLine = `Digital score · Page ${displayPage}`;
         const wait = isComplete
-          ? 'Open the full editor whenever you\u2019re ready.'
+          ? 'Open Review score to compare the finished pages.'
           : `The music appears here once ${pagePos} is read.`;
         stageHtml = `<div class="sf-live-build-paper empty"><div class="sf-live-build-empty">${hEsc(wait)}</div></div>`;
       }
@@ -3271,17 +3259,13 @@
         const countLine = answeredCount > 0
           ? `<div class="sf-qc-detail sf-qc-count">${answeredCount} check${answeredCount === 1 ? '' : 's'} saved for review.</div>`
           : `<div class="sf-qc-detail sf-qc-count" hidden></div>`;
-        const openBtn = isComplete
-          ? `<button type="button" class="sf-btn primary" id="sf-qc-open-editor">Open full editor \u2192</button>`
-          : '';
         const viewPm = ls?.pageModels?.get(viewPage) || null;
         if (!viewPm) {
           state.liveOsmd = null;
           state.liveOsmdKey = '';
         }
         const summaryHtml = buildLiveSummaryHtml(isComplete, queue);
-        body.innerHTML = `<div class="sf-qc-scroll sf-live-build-scroll">${summaryHtml}<div class="sf-qc-batch" id="sf-qc-batch" hidden></div></div><div class="sf-qc-footer">${openBtn ? `<div class="sf-qc-acts">${openBtn}</div>` : ''}${countLine}</div>`;
-        body.querySelector('#sf-qc-open-editor')?.addEventListener('click', openFullEditorFromScan);
+        body.innerHTML = `<div class="sf-qc-scroll sf-live-build-scroll">${summaryHtml}<div class="sf-qc-batch" id="sf-qc-batch" hidden></div></div>${answeredCount ? `<div class="sf-qc-footer">${countLine}</div>` : ''}`;
         body.querySelector('.sf-live-flags')?.addEventListener('click', (e) => {
           const actBtn = e.target.closest('[data-sf-flag-act]');
           if (actBtn) {
@@ -3523,23 +3507,22 @@
             <div class="sf-card sf-scan-prog-card">
               <div class="sf-scan-prog-row">
                 <div class="sf-scan-prog-title">
-                  <h2 id="sf-scan-heading">${isComplete ? 'All pages scanned' : 'Scanning sheet music\u2026'}</h2>
+                  <h2 id="sf-scan-heading">${isComplete ? hEsc(state.scanStage) : 'Scanning sheet music\u2026'}</h2>
                   <span class="sf-scan-file">${hEsc(state.file?.name || 'Uploaded page')}</span>
-                  <span class="sf-scan-detail-inline" id="sf-scan-detail">${hEsc(state.scanDetail || state.scanStage)}</span>
+                  <span class="sf-scan-detail-inline" id="sf-scan-detail" role="status">${hEsc(state.scanDetail || state.scanStage)}</span>
                 </div>
                 <div class="sf-scan-prog-right">
-                  <span class="sf-prog-nums">
+                  <span class="sf-prog-nums" id="sf-scan-numbers" ${isComplete ? 'hidden' : ''}>
                     ${pagePill}
                     <span id="sf-scan-pct">${state.scanProgress}%</span>
                     <span>\u00b7</span>
                     <span id="sf-scan-elapsed">${formatDurationMs(state.scanElapsedMs)}</span>
                   </span>
-                  <button type="button" class="sf-btn primary" id="sf-scan-open-editor" ${isComplete ? '' : 'hidden'}>Open full editor \u2192</button>
+                  <button type="button" class="sf-btn primary" id="sf-scan-open-editor" ${isComplete ? '' : 'hidden'}>Review score</button>
                   <button type="button" class="sf-btn" id="sf-scan-cancel" ${isComplete ? 'hidden' : ''}>Cancel</button>
                 </div>
               </div>
-              <div class="sf-prog-track sf-scan-track"><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
-              <div class="sf-pf-quiet">Tip: After scanning, select a note and press <b>Lyric</b> (or ⌘L) to type lyrics — Space moves to the next word, - splits a word across notes, Tab accepts a suggested syllable, and <b>Fill whole song…</b> is available for simple scores.</div>
+              <div class="sf-prog-track sf-scan-track" id="sf-scan-track" role="progressbar" aria-label="Scan progress" aria-valuenow="${state.scanProgress}" ${isComplete ? 'hidden' : ''}><div class="sf-prog-fill" id="sf-scan-fill" style="width:${state.scanProgress}%"></div></div>
             </div>
 
             <div class="sf-live-grid">
@@ -3568,7 +3551,7 @@
                 <details class="sf-live-log-fold" id="sf-scan-log-fold">
                   <summary class="sf-live-log-sum">
                     <span class="sf-live-dot working" id="sf-scan-log-dot" aria-hidden="true"></span>
-                    <span class="sf-live-log-latest" id="sf-scan-log-latest">${hEsc(state.scanDetail || state.scanStage)}</span>
+                    <span class="sf-live-log-latest" id="sf-scan-log-latest" hidden></span>
                     <span class="sf-live-log-badge" id="sf-scan-log-count">Activity (0)</span>
                   </summary>
                   <div class="sf-live-log" id="sf-scan-log" aria-live="polite"></div>
@@ -3670,8 +3653,16 @@
       const cancelBtn = host.querySelector('#sf-scan-cancel');
       const sweep = host.querySelector('#sf-live-sweep');
       const isComplete = !!state.liveScan?.completedJob;
-      if (head) head.textContent = isComplete ? 'All pages scanned' : 'Scanning sheet music\u2026';
-      if (det) det.textContent = state.scanDetail || state.scanStage;
+      if (head) head.textContent = isComplete ? state.scanStage : 'Scanning sheet music\u2026';
+      const detail = isComplete ? state.scanDetail : state.scanDetail || state.scanStage;
+      if (det && det.textContent !== detail) det.textContent = detail;
+      const track = host.querySelector('#sf-scan-track');
+      if (track) {
+        track.hidden = isComplete;
+        track.setAttribute('aria-valuenow', String(state.scanProgress));
+      }
+      const numbers = host.querySelector('#sf-scan-numbers');
+      if (numbers) numbers.hidden = isComplete;
       if (fl) fl.style.width = `${state.scanProgress}%`;
       if (pct) pct.textContent = `${state.scanProgress}%`;
       if (el) el.textContent = formatDurationMs(state.scanElapsedMs);
@@ -3739,42 +3730,7 @@
     }
 
     // ---------- Error screen
-    // A new scan can't start: out of included scans, signed out, or no internet to check.
-    function showPlanStop(file, scan) {
-      const { title, text, label, retry } = window.SCAN_PLAN.stopScreen(scan);
-      state.screen = 'plan';
-      host.innerHTML = `<div class="sf-root">
-        <div class="sf-center">
-          <div class="sf-card">
-            <div class="sf-card-head">
-              <div>
-                <h2>${hEsc(title)}</h2>
-                <p class="sf-sub">${hEsc(text)}</p>
-              </div>
-            </div>
-            <div class="sf-or-row" style="border-top:none;padding-top:4px">
-              <button type="button" class="sf-btn primary" id="sf-plan-go">${hEsc(label)}</button>
-              <button type="button" class="sf-btn" id="sf-plan-back">Back</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-      const back = () => {
-        cleanupMedia();
-        state.file = null;
-        state.title = '';
-        state.screen = 'upload';
-        renderUpload();
-      };
-      host.querySelector('#sf-plan-back').addEventListener('click', back);
-      host.querySelector('#sf-plan-go').addEventListener('click', () => {
-        if (retry) { openPreflight(file); return; }
-        back();
-        openPlanCard();
-      });
-    }
-
-    function showErrorScreen(title, msg) {
+    function showErrorScreen(title, msg, kind = 'file') {
       state.screen = 'error';
       state.errorTitle = title;
       state.errorMsg = msg;
@@ -3783,14 +3739,13 @@
           <div class="sf-card sf-err-card">
             <div class="sf-err-title">${iconHtml('warn', '⚠')}<span>${hEsc(title)}</span></div>
             <p class="sf-sub" style="margin:0;color:var(--sf-text)">${hEsc(msg)}</p>
-            <ul class="sf-err-tips">
-              <li>Flatten the page and avoid shadows or skewed angles.</li>
-              <li>Scan one clear part or page at a time (at least 200–300 DPI for PDFs).</li>
-              ${browserScan ? '' : '<li>Make sure the local scan server (<span class="sf-code-hint">tools/omr-service/run.sh</span>) is running.</li>'}
-            </ul>
+            ${kind === 'scan' ? `<p class="sf-err-tips">${state.fileKind === 'image'
+              ? 'Try a straight, evenly lit photo of a flat page.'
+              : 'Try one clear page from a higher-resolution PDF.'}</p>` : ''}
             <div class="sf-or-row" style="border-top:none;padding-top:4px">
-              <button type="button" class="sf-btn primary" id="sf-err-back">Try another file</button>
-              ${state.file ? `<button type="button" class="sf-btn" id="sf-err-retry">Retry scan</button>` : ''}
+              ${state.file && kind === 'retry' ? '<button type="button" class="sf-btn primary" id="sf-err-retry">Retry scan</button>' : ''}
+              ${state.file && kind === 'scan' ? '<button type="button" class="sf-btn primary" id="sf-err-setup">Back to scan setup</button>' : ''}
+              <button type="button" class="sf-btn ${!state.file || kind === 'file' ? 'primary' : ''}" id="sf-err-back">Choose another file</button>
             </div>
           </div>
         </div>
@@ -3802,6 +3757,7 @@
       host.querySelector('#sf-err-retry')?.addEventListener('click', () => {
         if (state.file) startScanUpload(state.file, { selectedPages: state.selectedPages, hints: state.scanHints });
       });
+      host.querySelector('#sf-err-setup')?.addEventListener('click', () => openPreflight(state.file, true));
     }
 
     function parseAlternateRunModels(alternateRuns) {
@@ -4071,23 +4027,38 @@
             ${winState.fromScore && winState.sourceFileId ? `<button type="button" class="sf-btn" id="sf-back-score" title="Return to the score on the Present screen">Back to score</button>` : ''}
             <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
             <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title" aria-label="Piece title">
-            <select class="sf-inst-sel" id="sf-rev-inst" aria-label="Instrument for range checking">${instOpts}</select>
           </div>
-          <div class="sf-review-group sf-seg" role="group" aria-label="Page view">
-            <button type="button" data-sf-view="v" aria-pressed="${state.scoreLayout !== 'h'}" class="${state.scoreLayout !== 'h' ? 'on' : ''}">Pages</button>
-            <button type="button" data-sf-view="h" aria-pressed="${state.scoreLayout === 'h'}" class="${state.scoreLayout === 'h' ? 'on' : ''}">Line by line</button>
-          </div>
-          <div class="sf-review-group sf-seg" role="group" aria-label="View layout">
-            <button type="button" class="${state.layout === 'split' ? 'on' : ''}" data-sf-layout="split">Side by side</button>
-            <button type="button" class="${state.layout === 'focus' ? 'on' : ''}" data-sf-layout="focus">Check errors</button>
-            <button type="button" class="${state.layout === 'score' ? 'on' : ''}" data-sf-layout="score">Score</button>
-            <button type="button" class="${state.layout === 'original' ? 'on' : ''}" data-sf-layout="original">Original</button>
+          <div class="sf-review-group">
+            <details class="sf-review-menu" id="sf-view-menu">
+              <summary class="sf-btn">View</summary>
+              <div class="sf-review-menu-panel">
+                <div class="sf-review-menu-label" id="sf-view-layout-label">Panes</div>
+                <div role="group" aria-labelledby="sf-view-layout-label">
+                  <button type="button" class="sf-btn" data-sf-layout="split" aria-pressed="${state.layout === 'split'}">Side by side</button>
+                  <button type="button" class="sf-btn" data-sf-layout="focus" aria-pressed="${state.layout === 'focus'}">Focus on flagged bars</button>
+                  <button type="button" class="sf-btn" data-sf-layout="score" aria-pressed="${state.layout === 'score'}">Digital score only</button>
+                  <button type="button" class="sf-btn" data-sf-layout="original" aria-pressed="${state.layout === 'original'}">Original scan only</button>
+                </div>
+                <div class="sf-review-menu-label" id="sf-view-page-label">Compare by</div>
+                <div role="group" aria-labelledby="sf-view-page-label">
+                  <button type="button" class="sf-btn" data-sf-view="v" aria-pressed="${state.scoreLayout !== 'h'}">Page</button>
+                  <button type="button" class="sf-btn" data-sf-view="h" aria-pressed="${state.scoreLayout === 'h'}">Line</button>
+                </div>
+              </div>
+            </details>
+            <details class="sf-review-menu">
+              <summary class="sf-btn">Score settings</summary>
+              <div class="sf-review-menu-panel">
+                <label class="sf-review-menu-label" for="sf-rev-inst">Instrument for range checking</label>
+                <select class="sf-inst-sel" id="sf-rev-inst">${instOpts}</select>
+              </div>
+            </details>
           </div>
           <div class="sf-spacer"></div>
           <div class="sf-review-group sf-review-save-grp">
             <button type="button" class="sf-btn icon" id="sf-undo" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${iconHtml('undo', '↶')}</button>
             <button type="button" class="sf-btn icon" id="sf-redo" aria-label="Redo" title="Redo (Cmd/Ctrl+Shift+Z)">${iconHtml('redo', '↷')}</button>
-            <button type="button" class="sf-btn primary" id="sf-save-btn">Save</button>
+            <button type="button" class="sf-btn primary" id="sf-save-btn">Save to Library</button>
           </div>
         </div>
 
@@ -4129,12 +4100,16 @@
               </div>
             </section>
           </div>
-          <aside class="sf-flag-panel" id="sf-flag-panel" aria-label="Flag details" ${state.flagPanelOpen ? '' : 'hidden'}>
+          <aside class="sf-flag-panel" id="sf-flag-panel" aria-label="Review" ${state.flagPanelOpen ? '' : 'hidden'}>
             <div class="sf-flag-panel-head">
-              <span class="sf-flag-panel-title" id="sf-flag-panel-title">Flag details</span>
-              <button type="button" class="sf-btn sf-flag-panel-close" id="sf-flag-panel-close" aria-label="Close flag panel" title="Close flag panel">${iconHtml('close', '×')} Close</button>
+              <span class="sf-flag-panel-title" id="sf-flag-panel-title">Review</span>
+              <button type="button" class="sf-btn sf-flag-panel-close" id="sf-flag-panel-close" aria-label="Close review panel">${iconHtml('close', '×')} Close</button>
             </div>
             <div class="sf-flag-panel-body">
+              <div class="sf-review-question" id="sf-review-question" hidden>
+                <p>There’s a question about the digital score.</p>
+                <button type="button" class="sf-btn" id="sf-go-to-question">Go to question</button>
+              </div>
               <div class="sf-flag-strip" id="sf-flag-strip"></div>
               <div class="sf-drawer" id="sf-drawer"></div>
             </div>
@@ -4147,9 +4122,27 @@
       if (sfCtl.root) {
         sfCtl.root.addEventListener('pointerdown', (ev) => {
           window.__spaceTarget = 'sf';
+          for (const menu of host.querySelectorAll('.sf-review-menu[open]')) {
+            if (!menu.contains(ev.target)) menu.open = false;
+          }
         });
+        for (const menu of host.querySelectorAll('.sf-review-menu')) {
+          menu.addEventListener('toggle', () => {
+            if (!menu.open) return;
+            for (const other of host.querySelectorAll('.sf-review-menu[open]')) {
+              if (other !== menu) other.open = false;
+            }
+          });
+        }
         sfCtl.root.addEventListener('keydown', ev => {
           if (ev.key !== 'Escape') return;
+          const menu = ev.target.closest?.('.sf-review-menu[open]');
+          if (menu) {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+            ev.stopPropagation();
+            return;
+          }
           if (state.flagPanelOpen && ev.target.closest?.('#sf-flag-panel, .sf-flag-nav')) {
             setFlagPanelOpen(false);
             host.querySelector('#sf-flag-pill')?.focus({ preventScroll: true });
@@ -4188,7 +4181,7 @@
         <div class="sf-review-group" id="sf-orig-zoom" aria-label="Zoom"></div>
         <div class="sf-spacer"></div>
         <div class="sf-review-group sf-flag-nav" aria-label="Flag review">
-          <button type="button" class="sf-btn sf-flag-count ${state.flagPanelOpen ? 'on' : ''}" id="sf-flag-pill" aria-expanded="${state.flagPanelOpen ? 'true' : 'false'}" aria-controls="sf-flag-panel">0 flags</button>
+          <button type="button" class="sf-btn sf-flag-count ${state.flagPanelOpen ? 'on' : ''}" id="sf-flag-pill" aria-expanded="${state.flagPanelOpen ? 'true' : 'false'}" aria-controls="sf-flag-panel">Review</button>
           <button type="button" class="sf-btn sf-flag-prev" id="sf-flag-prev">Previous flag</button>
           <button type="button" class="sf-btn sf-flag-next" id="sf-flag-next">Next flag</button>
         </div>
@@ -5818,15 +5811,22 @@
         updateMeasureOverlays();
       });
 
+      const viewMenu = host.querySelector('#sf-view-menu');
+      const closeViewMenu = () => {
+        if (!viewMenu.open) return;
+        viewMenu.open = false;
+        viewMenu.querySelector('summary').focus({ preventScroll: true });
+      };
       host.querySelectorAll('[data-sf-layout]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          closeViewMenu();
           const nextLayout = btn.dataset.sfLayout;
           if (!nextLayout || nextLayout === state.layout) return;
           state.layout = nextLayout;
           state.origCropCacheKey = '';
           const ws = host.querySelector('#sf-workspace');
           if (ws) ws.dataset.layout = state.layout;
-          host.querySelectorAll('[data-sf-layout]').forEach(b => b.classList.toggle('on', b.dataset.sfLayout === state.layout));
+          host.querySelectorAll('[data-sf-layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sfLayout === state.layout)));
           state.paneResizeWatcher?.syncNow();
           const open = state.saveGate?.getUnresolvedMeasures() || [];
           if (nextLayout === 'focus' && !state.flagsStarted && open.length && !open.includes(state.activeMeasure)) {
@@ -5845,6 +5845,7 @@
       host.querySelector('#sf-play-btn').addEventListener('click', toggleContinuousPlayback);
       host.querySelectorAll('[data-sf-view]').forEach(btn => {
         btn.addEventListener('click', () => {
+          closeViewMenu();
           if (btn.dataset.sfView === state.scoreLayout && state.layout === 'split') return;
           state.scoreLayout = btn.dataset.sfView;
           winState.scoreLayout = state.scoreLayout;
@@ -5855,7 +5856,6 @@
           }
           host.querySelectorAll('[data-sf-view]').forEach(b => {
             const selected = b === btn;
-            b.classList.toggle('on', selected);
             b.setAttribute('aria-pressed', String(selected));
           });
           if (typeof onChange === 'function') onChange();
@@ -5869,6 +5869,11 @@
       host.querySelector('#sf-flag-panel-close')?.addEventListener('click', () => {
         setFlagPanelOpen(false);
         host.querySelector('#sf-flag-pill')?.focus({ preventScroll: true });
+      });
+      host.querySelector('#sf-go-to-question').addEventListener('click', () => {
+        if (state.layout === 'original') host.querySelector('[data-sf-layout="split"]').click();
+        setFlagPanelOpen(false);
+        host.querySelector('#sf-line-ask button')?.focus({ preventScroll: true });
       });
       host.querySelector('#sf-flag-prev').addEventListener('click', () => {
         stepAllFlags(-1);
@@ -6109,7 +6114,7 @@
         if (mod) return;
 
         if (e.key === 'Escape') {
-          if (state.inlineEditor) closeInlineEditor();
+          if (state.inlineEditor) commitAndCloseInlineEditor();
           else if (state.mode !== 'select') setToolMode('select');
           else clearSelection();
           return;
@@ -6229,9 +6234,9 @@
       const mySeq = (state.origRenderSeq = (state.origRenderSeq || 0) + 1);
       const superseded = () => state.destroyed || state.screen !== 'review' || mySeq !== state.origRenderSeq;
 
-      if (!state.file && !state.jobId) {
+      if (!state.fileKind && !state.jobId) {
         ctrls.innerHTML = '';
-        view.innerHTML = `<div class="sf-orig-empty">Opened directly from MusicXML — no original page image was uploaded.</div>`;
+        view.innerHTML = '<div class="sf-orig-empty">This MusicXML file contains the digital score.</div>';
         return;
       }
 
@@ -8119,16 +8124,15 @@
           ? sfDetectPickupCandidate(state.model)
           : null;
         const pickupBtnHtml = pickupCandidate
-          ? `<button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Auto-fix: ${hEsc(pickupCandidate.label)}</button>`
+          ? `<button type="button" class="sf-btn" id="sf-flag-make-pickup" title="Mark bar 1 as a pickup matching its written notes (undoable with ⌘Z)">Possible fix: ${hEsc(pickupCandidate.label)}</button>`
           : '';
+        // Only the open bar's flags: every fix is tried on a copy, which is slow for a whole score.
         const suggestions = (hasDurMismatch && typeof sfSuggestRhythmFixes === 'function')
-          ? sfSuggestRhythmFixes(state.model, state.flagReport)
-              .filter(s => s.measureIndex === state.activeMeasure)
-              .slice(0, 4)
+          ? sfSuggestRhythmFixes(state.model, { measures: [activeFlag] }).slice(0, 4)
           : [];
         const fixLabels = window.SF_LAYOUT.formatAutoFixLabels(state.model, suggestions);
         const fixBtns = suggestions.map((s, idx) =>
-          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Apply 1-click rhythm fix (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
+          `<button type="button" class="sf-btn" data-sf-autofix="${idx}" title="Check this against the scan first (undoable with ⌘Z)">${hEsc(fixLabels[idx])}</button>`
         ).join('');
         const tenorBtnHtml = tenorFinding
           ? `<button type="button" class="sf-btn" id="sf-fix-tenor-oct" title="Transpose all notes in this part down 12 semitones (undoable with ⌘Z)">Shift Tenor down an octave</button>`
@@ -8229,7 +8233,7 @@
             const working = sfCloneModel(state.model);
             const res = sfApplyRhythmFix(working, s);
             if (!res?.ok || !res?.changed) return;
-            commitModelChange('Auto-fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
+            commitModelChange('Fix rhythm', working, state.activeMeasure, res.entryId || state.selectedNoteId, false);
           });
         });
         strip.querySelectorAll('[data-sf-tpl]').forEach((btn) => {
@@ -8318,7 +8322,7 @@
       }
 
       const panelTitle = host.querySelector('#sf-flag-panel-title');
-      if (panelTitle) panelTitle.textContent = 'Flag details';
+      if (panelTitle) panelTitle.textContent = 'Review';
       if (unresolved.length > 0) {
         strip.hidden = false;
         strip.className = 'sf-flag-strip';
@@ -8338,8 +8342,7 @@
       strip.hidden = false;
       strip.innerHTML = `
         <div class="sf-flag-strip-reasons">
-          <div class="sf-flag-strip-title">${isFocus ? `Measure ${state.activeMeasure + 1} · Checked` : 'All measures checked — ready to save to your Library.'}</div>
-          ${isFocus ? '<div>All measures checked — ready to save to your Library.</div>' : ''}
+          <div class="sf-flag-strip-title">${isFocus ? `Measure ${state.activeMeasure + 1} · Checked` : 'No flagged bars left to review'}</div>
           ${advisoryHtml}
         </div>
         ${focusNavHtml ? `<div class="sf-banner-acts">${focusNavHtml}</div>` : ''}`;
@@ -8392,7 +8395,7 @@
       const issue = winState.songAnswers?.lines === 'skip' ? null : state.lineIssue;
       if (sfRenderLineIssue(host.querySelector('#sf-line-ask'), issue, {
         onAnswer: answerLineIssue,
-        onSkip: () => { setSongAnswer('lines', 'skip'); renderEditorQuestions(); }
+        onSkip: () => { setSongAnswer('lines', 'skip'); updateTopBarState(); }
       })) return;
       sfRenderLineQuestion(host.querySelector('#sf-line-ask'), {
         model: state.model, questions: state.lineQuestions,
@@ -8423,6 +8426,9 @@
 
     function updateTopBarState() {
       renderEditorQuestions();
+      const question = host.querySelector('#sf-review-question');
+      const hasQuestion = !!host.querySelector('#sf-line-ask:not([hidden]) .sf-line-ask-text');
+      if (question) question.hidden = !hasQuestion;
       const undoBtn = host.querySelector('#sf-undo');
       const redoBtn = host.querySelector('#sf-redo');
       const saveBtn = host.querySelector('#sf-save-btn');
@@ -8434,8 +8440,11 @@
       const pillBtn = host.querySelector('#sf-flag-pill');
       if (pillBtn) {
         const lbl = window.SF_LAYOUT.formatFlagCountLabel(unresolved.length, totalFlags);
-        pillBtn.textContent = lbl.text;
-        pillBtn.title = lbl.title;
+        const pending = [];
+        if (unresolved.length) pending.push(`${unresolved.length} flag${unresolved.length === 1 ? '' : 's'}`);
+        if (hasQuestion) pending.push('1 question');
+        pillBtn.textContent = pending.length ? `Review (${pending.join(', ')})` : 'Review';
+        pillBtn.title = hasQuestion ? `${lbl.title}. The score also has a question.` : lbl.title;
         pillBtn.setAttribute('aria-expanded', state.flagPanelOpen ? 'true' : 'false');
         pillBtn.classList.toggle('on', !!state.flagPanelOpen);
       }
@@ -8473,7 +8482,7 @@
         } else {
           const canSave = !!state.saveGate?.canSave() && !state.saving;
           saveBtn.disabled = !canSave;
-          saveBtn.textContent = state.saving ? 'Saving…' : 'Save';
+          saveBtn.textContent = state.saving ? 'Saving…' : 'Save to Library';
           saveBtn.title = unresolved.length
             ? `${unresolved.length} flagged measure(s) still need review before saving`
             : 'Save verified score to Library';
@@ -8874,7 +8883,7 @@
         if (state.eraserMode) {
           eraseHeaderText(hdrText);
         } else {
-          closeInlineEditor();
+          commitAndCloseInlineEditor();
           selectHeaderText(hdrText);
         }
         return;
@@ -8896,7 +8905,7 @@
               });
               if (match) {
                 if (state.eraserMode) eraseHeaderText(match.text);
-                else { closeInlineEditor(); selectHeaderText(match.text); }
+                else { commitAndCloseInlineEditor(); selectHeaderText(match.text); }
                 return;
               }
             }
@@ -8909,7 +8918,7 @@
         if (state.eraserMode) {
           eraseTie(tieId);
         } else {
-          closeInlineEditor();
+          commitAndCloseInlineEditor();
           selectTie(tieId, e.shiftKey, cmdKey);
         }
         return;
@@ -8921,7 +8930,7 @@
         if (state.eraserMode) {
           eraseDirection(dirId);
         } else {
-          closeInlineEditor();
+          commitAndCloseInlineEditor();
           selectDirection(dirId, e.shiftKey, cmdKey);
         }
         return;
@@ -8935,7 +8944,7 @@
         if (state.eraserMode) {
           eraseLyric(noteId, verse);
         } else {
-          closeInlineEditor();
+          commitAndCloseInlineEditor();
           selectLyric(noteId, e.shiftKey, cmdKey, verse);
         }
         return;
@@ -8966,7 +8975,7 @@
             if (state.eraserMode || state.mode === 'erase') {
               eraseClefTarget(target);
             } else {
-              closeInlineEditor();
+              commitAndCloseInlineEditor();
               clearSelection();
               state.activeMeasure = target.measureIndex;
               state.selectedClef = target;
@@ -8985,7 +8994,7 @@
         if (state.eraserMode) {
           eraseEntryById(hitId);
         } else {
-          closeInlineEditor();
+          commitAndCloseInlineEditor();
           selectNote(hitId, e.shiftKey, cmdKey);
         }
         return;
@@ -9006,10 +9015,10 @@
           if (d < bestD) { bestD = d; hitStaff = sb; }
         }
         if (hitStaff) {
+          commitAndCloseInlineEditor();
           syncSelectedTarget(hitStaff.partIndex, hitStaff.staff, e.shiftKey, cmdKey);
           state.activeMeasure = hitStaff.measureIndex;
           updateCopyRange(hitStaff.partIndex, hitStaff.staff, hitStaff.measureIndex, e.shiftKey);
-          closeInlineEditor();
           clearSelection();
           state.barsPicked = true;   // Delete may empty these: they were chosen, not just passed through
           renderEditBar();
@@ -9024,7 +9033,7 @@
         }
       }
 
-      closeInlineEditor();
+      commitAndCloseInlineEditor();
       clearSelection();
     }
 
@@ -9083,12 +9092,35 @@
       const found = sfFindEntry(state.model, noteId);
       if (!found) return;
       const v = Math.max(1, Math.trunc(Number(verse || state.selectedLyricVerse) || 1));
+      const previous = getLyricInfoSafe(found.entry, v);
       const working = sfCloneModel(state.model);
       const res = typeof sfSetNoteLyric === 'function'
         ? sfSetNoteLyric(working, noteId, '', { verse: v })
         : { ok: false, changed: false };
       if (!res.ok || !res.changed) return;
-      commitModelChange('Erase lyric', working, found.measureIndex, noteId, false);
+      let propRes = null;
+      let propagated = null;
+      if (typeof sfPropagateMeasureLyricsToMatchingParts === 'function') {
+        propagated = sfCloneModel(working);
+        propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, found.partIndex, found.measureIndex, {
+          staff: found.entry.staff || 1,
+          voice: found.entry.voice || '1',
+          verse: v,
+          lookupVision: lookupVisionLyric,
+          requireComplete: false,
+          edit: { noteId, previous }
+        });
+      }
+      if (propRes?.changed) {
+        state.history.push('Erase lyric', working);
+        state.model = state.history.current();
+        saveCurrentHistoryUiSnapshot();
+        commitModelChange('Update matching parts', propagated, found.measureIndex, noteId, false);
+        const names = propRes.filledParts.map(p => p.name).join(', ');
+        showToast(`Updated lyrics in ${names}. Undo reverses the copy.`);
+      } else {
+        commitModelChange('Erase lyric', working, found.measureIndex, noteId, false);
+      }
     }
 
     function eraseEntryById(entryId) {
@@ -9532,14 +9564,15 @@
 
       if (act === 'copy-lyrics-parts') {
         if (typeof sfPropagatePartLyricsToMatchingParts !== 'function') return;
+        const verse = state.inlineEditor?.kind === 'lyric'
+          ? (state.inlineEditor.verse || 1)
+          : (state.selectedLyricVerse || 1);
+        if (state.inlineEditor?.kind === 'lyric') commitAndCloseInlineEditor();
         const working = sfCloneModel(state.model);
         const selFound = state.selectedNoteId ? sfFindEntry(working, state.selectedNoteId) : null;
         const pi = selFound ? selFound.partIndex : (state.selectedPartIndex || 0);
         const staff = selFound ? (selFound.entry.staff || 1) : (state.selectedStaff || 1);
         const voice = selFound ? (selFound.entry.voice || '1') : (state.activeVoice || '1');
-        const verse = state.inlineEditor?.kind === 'lyric'
-          ? (state.inlineEditor.verse || 1)
-          : (state.selectedLyricVerse || 1);
         const res = sfPropagatePartLyricsToMatchingParts(working, pi, {
           staff,
           voice,
@@ -9558,7 +9591,7 @@
         } else if (res.skippedConflict.length) {
           showToast(formatPropToast('this part', [], res.skippedConflict));
         } else {
-          showToast('No empty matching-rhythm vocal parts to fill.');
+          showToast('No matching-rhythm vocal parts needed updating.');
         }
         return;
       }
@@ -9956,12 +9989,13 @@
     }
 
     // After a correction, offer to slide the rest of the phrase if it now looks a note early or late.
-    function offerLyricShift(pill, noteId, verse, oldLyric, plan) {
+    function offerLyricShift(pill, noteId, verse, oldLyric, plan, prePropModel) {
       sfShowLyricShiftOffer(pill, plan.count, () => {
         const ed = state.inlineEditor;
-        const found = sfFindEntry(state.model, noteId);
+        const base = prePropModel || state.model;
+        const found = sfFindEntry(base, noteId);
         if (ed?.kind !== 'lyric' || !found) return;
-        const working = sfCloneModel(state.model);
+        const working = sfCloneModel(base);
         if (!sfApplyLyricShift(working, noteId, plan, oldLyric, verse)) return;
         const renderPromise = commitModelChange('Shift lyrics', working, found.measureIndex, ed.targetId, false);
         syncLyricPillInPlace(ed.targetId, verse, 'select');
@@ -10131,7 +10165,9 @@
 
           const destId = o.close ? ed.targetId : (nextId || ed.targetId);
           const editLabel = o.melisma ? 'Set melisma' : 'Edit lyric';
-          const shiftPlan = o.melisma ? null : sfPlanLyricShift(working, ed.targetId, oldLyric?.text || '', ed.verse);
+          const shiftPlan = (o.melisma || typeof sfPlanLyricShift !== 'function')
+            ? null
+            : sfPlanLyricShift(working, ed.targetId, oldLyric?.text || '', ed.verse);
           let propRes = null;
           let propagated = null;
           const { entry, measure } = sfFindEntry(working, ed.targetId);
@@ -10141,7 +10177,7 @@
             sfMeasureSungNotes(measure, staff, voice).at(-1)?.id === ed.targetId ||
             (nextId !== ed.targetId && sfFindEntry(working, nextId)?.measureIndex !== ed.measureIndex)
           );
-          if (fillAfterMelisma || (!o.melisma && !shiftPlan && parsed.text)) {
+          if ((fillAfterMelisma || !o.melisma) && typeof sfPropagateMeasureLyricsToMatchingParts === 'function') {
             propagated = sfCloneModel(working);
             propRes = sfPropagateMeasureLyricsToMatchingParts(propagated, ed.partIndex, ed.measureIndex, {
               staff,
@@ -10175,7 +10211,9 @@
             return;
           }
           syncLyricPillInPlace(destId, nextVerse, o.caretMode || 'select');
-          if (shiftPlan && nextVerse === ed.verse) offerLyricShift(pill, ed.targetId, ed.verse, oldLyric, shiftPlan);
+          if (shiftPlan && nextVerse === ed.verse) {
+            offerLyricShift(pill, ed.targetId, ed.verse, oldLyric, shiftPlan, propRes?.changed ? working : null);
+          }
           if (renderPromise && typeof renderPromise.then === 'function') {
             renderPromise.then(() => {
               if (state.inlineEditor?.kind === 'lyric') {
@@ -10198,6 +10236,9 @@
         input.addEventListener('sf-accept-lyric', () => {
           const lyric = getInlineLyricSuggestion(input);
           if (lyric) acceptSuggestion(lyric);
+        });
+        input.addEventListener('sf-commit-close', () => {
+          commitLyricMove({ close: true });
         });
 
         input.addEventListener('keydown', (e) => {
@@ -10482,6 +10523,17 @@
       pill.style.top = `${Math.round(top)}px`;
     }
 
+    function commitAndCloseInlineEditor() {
+      if (state.inlineEditor?.kind === 'lyric') {
+        const input = host.querySelector('#sf-inline-in');
+        if (input) {
+          input.dispatchEvent(new Event('sf-commit-close'));
+          return;
+        }
+      }
+      closeInlineEditor();
+    }
+
     function closeInlineEditor() {
       state.inlineEditor = null;
       host.querySelectorAll('[data-sf-ed="accept-lyric"]').forEach(btn => btn.remove());
@@ -10545,7 +10597,7 @@
       openBarPopover(host.querySelector('#sf-save-btn'), 'sf-save-pop', 280, `
         <div class="sf-meter-head">Save “${hEsc(original.title)}”</div>
         <p class="sf-clef-note">Updating replaces the score in your Library everywhere it is used. A copy leaves it as it was.</p>
-        <button type="button" class="sf-btn primary" data-sf-save="update">Update it</button>
+        <button type="button" class="sf-btn primary" data-sf-save="update">Update Library score</button>
         <button type="button" class="sf-btn" data-sf-save="copy">Save a copy</button>`, (pop, closePop) => {
         pop.querySelectorAll('[data-sf-save]').forEach((b) => {
           b.addEventListener('click', () => { closePop(); handleSaveToLibrary(b.dataset.sfSave === 'update'); });
@@ -10758,7 +10810,7 @@
           winState.jobId = null;
           if (typeof onChange === 'function') onChange();
           resetLiveScanState();
-          showErrorScreen('Could not read sheet music from this scan', done.error || 'Please try again.');
+          showErrorScreen('Could not read sheet music from this scan', done.error || 'Try another copy of the page.', 'scan');
           return;
         }
         countScan(jobId);

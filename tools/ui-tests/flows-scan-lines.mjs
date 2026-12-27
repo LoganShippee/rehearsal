@@ -27,18 +27,57 @@ async function setupQuestion(browser, baseUrl) {
   const { ctx, page, errors } = await open(browser, baseUrl);
   await page.evaluate(() => sfRenderPreflightScreen(document.getElementById('scan-test-host'),
     { file: { name: 'song.png' }, fileName: 'song.png', totalPages: 1, onChange: next => { window.picked = next.hints; } }));
-  const row = page.locator('#sf-hint-lines-row'), picked = () => page.evaluate(() => window.picked.otherLines);
-  assert.equal(await row.locator('.on').textContent(), 'Not sure', 'starts on Not sure');
-  await row.getByRole('button', { name: 'Instrument' }).click();
-  assert.equal(await picked(), 'instrument');
-  assert.equal(await row.locator('.on').count(), 1, 'one choice at a time');
+  const lines = page.locator('#sf-hint-lines');
+  const setup = page.locator('#sf-hint-setup');
+  const pickup = page.locator('#sf-hint-pickup-q');
+  const hints = () => page.evaluate(() => window.picked);
+  assert.equal(await lines.inputValue(), 'auto', 'starts on Auto');
+  await lines.selectOption('instrument');
+  assert.equal((await hints()).otherLines, 'instrument');
   await page.waitForTimeout(400);
   await shot(page, 'lines-setup');
-  await page.locator('[data-sf-hint-setup="piano-solo"]').click();
-  assert.equal(await row.isVisible(), false, 'not asked for a piano solo');
-  assert.equal(await picked(), 'auto', 'and the old answer is dropped');
-  await page.locator('[data-sf-hint-setup="choir-piano"]').click();
-  assert.equal(await row.isVisible(), true, 'asked again for a choir');
+  await setup.selectOption('piano-solo');
+  assert.equal(await lines.isVisible(), true, 'other lines stays visible');
+  assert.equal(await lines.isDisabled(), true, 'other lines is unavailable for piano solo');
+  assert.equal((await hints()).otherLines, 'auto', 'the old answer is dropped');
+  await setup.selectOption('choir-piano');
+  assert.equal(await lines.isEnabled(), true, 'other lines is available for choir');
+  assert.equal(await pickup.isDisabled(), true);
+  await page.locator('#sf-hint-pickup').selectOption('pickup');
+  await pickup.selectOption('1.5');
+  await page.locator('#sf-hint-key-sig').selectOption('changes');
+  await page.locator('#sf-hint-time-sig').selectOption('6/8');
+  const { pickupQ, keyMode, meterMode, timeSig } = await hints();
+  assert.deepEqual({ pickupQ, keyMode, meterMode, timeSig },
+    { pickupQ: 1.5, keyMode: 'changes', meterMode: 'single', timeSig: '6/8' });
+
+  await page.evaluate(async pdf => {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+    const pdfDoc = await pdfjsLib.getDocument({ data: new TextEncoder().encode(pdf), isEvalSupported: false }).promise;
+    sfRenderPreflightScreen(document.getElementById('scan-test-host'), {
+      file: { name: 'score.pdf' }, pdfDoc, totalPages: pdfDoc.numPages
+    });
+  }, makeScan().pdf);
+  const preview = page.locator('.sf-pf-preview-pdf');
+  const settings = page.locator('.sf-pf-settings');
+  const view = page.locator('#sf-pf-preview-view');
+  const fullyVisible = () => view.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+  await view.locator('canvas').waitFor();
+  const original = await preview.boundingBox();
+  const options = await settings.boundingBox();
+  assert.ok(options.x >= original.x + original.width, 'page selection belongs in the right column');
+  assert.ok(Math.abs(original.height - options.height) <= 1, 'preview extends to the bottom of the options');
+  assert.equal(await fullyVisible(), true, 'the whole PDF page fits at default zoom');
+  const beforeZoom = await view.locator('canvas').boundingBox();
+  await page.getByRole('button', { name: 'Zoom in on PDF' }).click();
+  await page.waitForFunction(height => document.querySelector('#sf-pf-preview-view canvas')?.getBoundingClientRect().height > height,
+    beforeZoom.height);
+  assert.equal(await fullyVisible(), false, 'zooming in allows the enlarged page to scroll');
+  await page.getByRole('button', { name: 'Zoom out of PDF' }).click();
+  await page.waitForFunction(() => {
+    const el = document.getElementById('sf-pf-preview-view');
+    return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+  });
   assert.deepEqual(errors, []);
   await ctx.close();
 }

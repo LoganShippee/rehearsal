@@ -6,8 +6,8 @@ import { newPage, dismissModals } from './helpers.mjs';
 const BARS = 60;
 const SONG = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">${Array.from({ length: BARS }, (_, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'}${'<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>'.repeat(4)}</measure>`).join('')}</part></score-partwise>`;
 
-export async function runFlow23ScoreEdit(browser, baseUrl) {
-  console.log('Flow 23: Edit in Score Practice and in the Files menu opens the score in Scan & Fix, and Back to score returns…');
+export async function runFlow25ScoreEdit(browser, baseUrl) {
+  console.log('Flow 25: Edit in Score Practice and in the Files menu opens the score in Scan & Fix, and Back to score returns…');
   const { ctx, page, errors } = await newPage(browser, { width: 1440, height: 860 }, { realReader: true });
   await page.addInitScript(() => { if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => new Promise(() => { }); });
   await page.route(/:8788\//, r => r.fulfill({ json: { ok: false }, headers: { 'access-control-allow-origin': '*' } }));
@@ -73,7 +73,7 @@ export async function runFlow23ScoreEdit(browser, baseUrl) {
   await page.locator('#sf-osmd svg [data-sf-note]').first().waitFor({ state: 'attached', timeout: 20000 });
   assert.equal(await page.locator('.fm-preview-overlay').count(), 0);
 
-  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 23: ${errors.join(' | ')}`);
+  assert.deepEqual(errors, [], `Unexpected browser errors in Flow 25: ${errors.join(' | ')}`);
   await ctx.close();
-  console.log('  PASS Flow 23');
+  console.log('  PASS Flow 25');
 }

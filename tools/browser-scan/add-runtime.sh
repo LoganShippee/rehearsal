@@ -10,7 +10,7 @@ parts=${SCAN_READER_PARTS:-$HOME/Rehearsal-Backups/browser-scan-test}
 kept=${SCAN_READER_BUILDS:-$HOME/Rehearsal-Backups/scan-runtime}
 [[ $# == 1 ]] || { echo "Usage: $0 SITE_DIRECTORY | --build" >&2; exit 2; }
 
-version=$(cd "$recipe" && shasum -a 256 build-runtime.sh build-homr.sh package.json package-lock.json *.js homr/* | shasum -a 256 | cut -c1-16)
+version=$({ cd "$recipe" && shasum -a 256 build-runtime.sh build-homr.sh package.json package-lock.json *.js homr/*; [[ -d "$parts/models/ocr" ]] && shasum -a 256 "$parts"/models/ocr/*; } | shasum -a 256 | cut -c1-16)
 built="$kept/$version"
 if [[ ! -d "$built" ]]; then
   [[ -d "$parts/vendor/homr-web" && -d "$parts/models" ]] || { echo "The music reader's parts are missing from $parts" >&2; exit 1; }
@@ -25,4 +25,3 @@ fi
 site=$(cd "$1" && pwd)
 [[ -f "$site/_headers" && ! -e "$site/scan-runtime" ]] || { echo "$site is not a fresh copy of the website" >&2; exit 1; }
 cp -R "$built/scan-runtime" "$site/"
-cat "$built/headers" >> "$site/_headers"

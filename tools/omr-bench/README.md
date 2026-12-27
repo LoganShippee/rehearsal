@@ -30,6 +30,33 @@ are matched by their notes, so a lost bar costs only that bar.
 
 Grades saved before 2026-12-22 used the older, stricter comparison. Regrade before comparing with them.
 
+## Lyric placement
+
+`Lyric` and `Verse` only check that the right words are in the bar, so "sing now" on beats 2 and 3
+instead of 1 and 2 still scores 100. The separate **Lyric placement** table (`lyric_placement.py`)
+checks part, bar, verse, moment and syllable. It never changes the older scores or fails the gate.
+
+- **Place**: 0 to 100 for syllables exactly right. Misread and dropped words lower it too.
+- **On beat**: of the right words found in the right bar and verse, the share on the right beat. Read it
+  with **Right** and **Missing**, since a scan with few words can still show 100.
+- **Shifted**: right word, wrong moment. **Same rhythm** counts those in bars whose note starts all
+  match, so the word moved. In other bars the scan's rhythm may be what moved.
+- Words that crossed a barline or changed verse count as missing plus extra, not shifted.
+- Chord notes and voices share their moment, so a word may sit on any of them. A word on the wrong
+  voice at the right moment is not caught. Parts are paired in order, like the other scores.
+
+The **Scan** column says `stored` for a saved `raw.*` file and `fresh` only when `--run-omr` really made
+a new scan. The choir fixtures are stored Audiveris 5.11 scans from 2026-11-25, so their baseline
+is not a measure of today's Scan & Fix reader.
+
+```bash
+c=tests/fixtures/omr-bench/choir
+/usr/bin/python3 tools/omr-bench/grade.py --dir $c --baseline $c/baseline.json
+
+# After reviewing a change, save placement numbers only (baseline.json is left alone)
+/usr/bin/python3 tools/omr-bench/grade.py --dir $c --baseline $c/baseline.json --update-placement-baseline
+```
+
 ## Lyrics OCR comparison
 
 ```bash

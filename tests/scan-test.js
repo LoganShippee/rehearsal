@@ -2656,6 +2656,79 @@ check('sfDetectChoirPart identifies SATB parts and rejects non-choir instruments
     advisoryReport.flaggedCount === 0 && new SfSaveGate(advisoryReport).canSave());
 }
 
+// 23c-2. cross_part_rhythm_mismatch looks at which beats are sung, not only at note lengths.
+// Bars are written as tokens, in quarter notes: "1" sung, "r1" rest, "f1" hidden gap, "b4" back up,
+// "+1" chord note, "g" grace note, "v2:1" in voice 2, "|" next bar.
+{
+  const DIV = 12;
+  const token = raw => {
+    const [, voice = '1', kind, q] = raw.match(/^(?:v(\d):)?([rfbg+]?)([\d.]*)$/);
+    const dur = `<duration>${Math.round(Number(q) * DIV)}</duration>`;
+    if (kind === 'b') return `<backup>${dur}</backup>`;
+    if (kind === 'f') return `<forward>${dur}<voice>${voice}</voice></forward>`;
+    if (kind === 'r') return `<note><rest/>${dur}<voice>${voice}</voice></note>`;
+    const pitch = `<pitch><step>${kind === '+' ? 'E' : 'C'}</step><octave>4</octave></pitch>`;
+    if (kind === 'g') return `<note><grace/>${pitch}<voice>${voice}</voice></note>`;
+    return `<note>${kind === '+' ? '<chord/>' : ''}${pitch}${dur}<voice>${voice}</voice></note>`;
+  };
+  const score = (bars, { implicit = false, names = ['Soprano', 'Alto', 'Tenor', 'Bass', 'Voice 5'] } = {}) =>
+    sfParseMusicXml(`<score-partwise version="4.0"><part-list>${bars.map((_, i) =>
+      `<score-part id="P${i}"><part-name>${names[i]}</part-name></score-part>`).join('')}</part-list>${bars.map((bar, i) =>
+      `<part id="P${i}">${bar.split(' | ').map((one, mi) => `<measure number="${mi + (implicit ? 0 : 1)}"${implicit && !mi ? ' implicit="yes"' : ''}>${mi ? '' : `<attributes><divisions>${DIV}</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`}${one.split(' ').map(token).join('')}</measure>`).join('')}</part>`).join('')}</score-partwise>`);
+  const flagged = (bars, opts) => sfAnalyzeCrossPartConsensus(score(bars, opts)).findings
+    .filter(f => f.rule === 'cross_part_rhythm_mismatch').map(f => f.partIndex).join(',');
+  const flags = (name, want, bars, opts) => {
+    const got = flagged(bars, opts);
+    check(`Beat check: ${name}`, got === want, `flagged parts "${got}", expected "${want}"`);
+  };
+  const A = '1 1 1 r1', LATE = 'r1 1 1 1';
+
+  flags('three quarters then a rest against a rest then three quarters', '3', [A, A, A, LATE]);
+  flags('one part of three on different beats', '1', [A, LATE, A]);
+  flags('a rest moved between notes', '0', ['1 r1 1 1', A, A, A]);
+  flags('a hidden gap counts like a rest', '3', [A, A, A, 'f1 1 1 1']);
+  flags('a chord in the shifted part', '3', [A, A, A, 'r1 1 +1 1 1']);
+  flags('a shifted part whose second voice is also off the shared beats', '3', [A, A, A, 'r1 1 1 1 b4 v2:r2 v2:2']);
+  flags('a pickup bar where one part comes in early', '3', ['r1 .5 .5', 'r1 .5 .5', 'r1 .5 .5', 'r.5 .5 .5 r.5'], { implicit: true });
+  flags('a different note length is still caught when another part is shifted', '3', [A, A, LATE, '2 1 r1']);
+
+  flags('the same beats in every part', '', [A, A, A, A]);
+  flags('rests split differently', '', ['r2 1 1', 'r1 r1 1 1', 'r.5 r.5 r1 1 1', 'f2 1 1']);
+  flags('chords and grace notes', '', [A, '1 +1 1 1 r1', 'g 1 1 1 r1', '1 1 g 1 r1']);
+  flags('triplets', '', Array(4).fill(`r1 ${Array(3).fill(4 / DIV).join(' ')} 1 r1`));
+  flags('two parts against two', '', [A, A, LATE, LATE]);
+  flags('two parts moving together against three', '', [A, A, A, LATE, LATE]);
+  flags('every part entering on its own beat', '', ['1 1 r2', 'r1 1 1 r1', 'r2 1 1', 'r1 1 1 r1']);
+  flags('a single held note against moving parts', '', [A, A, A, 'r1 3']);
+  flags('the shared beats sung by the second voice', '', [A, A, A, 'r1 1 1 1 b4 v2:1 v2:1 v2:1 v2:r1']);
+  flags('overlapping notes in one voice', '', [A, A, A, '1 1 b1.5 1 r1.5']);
+  flags('a pickup padded with rests in one part only', '', ['1 1', '1 1', '1 1', 'r2 1 1'], { implicit: true });
+  flags('an instrument on different beats', '', [A, A, A, LATE], { names: ['Soprano', 'Alto', 'Tenor', 'Piano'] });
+
+  // Staggering that looks written on purpose.
+  flags('an echo sung while the others rest', '', ['1 1 r2', '1 1 r2', '1 1 r2', 'r2 1 1']);
+  flags('short off-beat notes between the others', '', [...Array(3).fill('.5 r.5 .5 r.5 .5 r.5 .5 r.5'), 'r.5 .5 r.5 .5 r.5 .5 r.5 .5']);
+  flags('held off-beat notes', '', [A, A, A, 'r.5 1 1 1 r.5']);
+  flags('the same offset carried into the next bar', '', [...Array(3).fill(`${A} | 2 1 r1`), `${LATE} | r1 2 1`]);
+  flags('the same uneven stagger in two bars', '', [...Array(3).fill(`${A} | ${A}`), '1 r1 1 1 | 1 r1 1 1']);
+  // Staggering that still looks like a misread rest.
+  flags('one shifted bar between matching bars', '3', [...Array(3).fill(`${A} | ${A} | ${A}`), `${A} | ${LATE} | ${A}`]);
+  flags('different offsets in neighboring bars', '3,3', [...Array(3).fill(`${A} | 1 1 r2`), `${LATE} | 1 r1 1 r1`]);
+  flags('neighboring bars shifted in different parts', '3,0', [`${A} | ${LATE}`, `${A} | ${A}`, `${A} | ${A}`, `${LATE} | ${A}`]);
+  flags('one note off the beat after an on-beat note', '3', [A, A, A, '1 r.5 1 1 r.5']);
+
+  const model = score([A, A, A, LATE]);
+  const before = JSON.stringify(model);
+  const report = sfAnalyzeFlags(model, { rules: ['cross_part_rhythm_mismatch'] });
+  const found = report.measures[0].findings.filter(f => f.rule === 'cross_part_rhythm_mismatch');
+  check('Beat check is advisory, points at the first sung note, and never blocks saving or edits the score',
+    found.length === 1 && found[0].advisory === true && report.flaggedCount === 0 &&
+    new SfSaveGate(report).canSave() && JSON.stringify(model) === before &&
+    found[0].noteId === model.parts[3].measures[0].entries.find(e => e.kind === 'note' && !e.isRest).id);
+  check('Beat check can be turned off with its rule',
+    !sfAnalyzeCrossPartConsensus(model, { rules: { cross_part_rhythm_mismatch: false } }).findings.length);
+}
+
 // 23d. sfCompareOcrRuns (measure count mismatch + 2-of-3 majority suggestion in sfAnalyzeFlags)
 {
   const runPrimaryXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -6389,14 +6462,19 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   const singleFix = L.formatAutoFixLabels(choirModel, [
     { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
-  check('Single auto-fix keeps Auto-fix prefix', singleFix.length === 1 && singleFix[0] === 'Auto-fix: Add half rest to finish measure');
+  check('A rhythm fix is only a possible fix unless it says otherwise', singleFix.length === 1 && singleFix[0] === 'Possible fix: Add half rest to finish measure');
+  const mixedFixes = L.formatAutoFixLabels(choirModel, ['likely', 'possible', 'certain'].map((confidence, partIndex) =>
+    ({ partIndex, staff: 1, voice: '1', confidence, label: 'Add half rest to finish measure' })));
+  check('Each rhythm fix is called likely or possible on its own',
+    mixedFixes.join(' | ') === 'Likely fix for Soprano: add half rest | Possible fix for Alto: add half rest | Possible fix for Tenor: add half rest',
+    JSON.stringify(mixedFixes));
 
   const multiNamed = L.formatAutoFixLabels(choirModel, [
     { partIndex: 1, staff: 1, voice: '1', label: 'Add half rest to finish measure' },
     { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
   check('Multiple auto-fixes name their parts distinctly',
-    multiNamed[0] === 'Alto: add half rest' && multiNamed[1] === 'Bass: add half rest',
+    multiNamed[0] === 'Possible fix for Alto: add half rest' && multiNamed[1] === 'Possible fix for Bass: add half rest',
     JSON.stringify(multiNamed));
 
   const unnamedModel = {
@@ -6412,7 +6490,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 3, staff: 1, voice: '1', label: 'Add half rest to finish measure' }
   ]);
   check('Unnamed/generic parts fall back to Staff N labels',
-    multiUnnamed[0] === 'Staff 2: add half rest' && multiUnnamed[1] === 'Staff 4: add half rest',
+    multiUnnamed[0] === 'Possible fix for Staff 2: add half rest' && multiUnnamed[1] === 'Possible fix for Staff 4: add half rest',
     JSON.stringify(multiUnnamed));
 
   const pianoModel = { parts: [{ name: 'Piano', staves: 2, measures: [] }] };
@@ -6421,7 +6499,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 0, staff: 2, voice: '5', label: 'Add quarter rest to finish measure' }
   ]);
   check('Grand-staff auto-fixes distinguish Treble and Bass staves',
-    multiPiano[0] === 'Piano (Treble): add quarter rest' && multiPiano[1] === 'Piano (Bass): add quarter rest',
+    multiPiano[0] === 'Possible fix for Piano (Treble): add quarter rest' && multiPiano[1] === 'Possible fix for Piano (Bass): add quarter rest',
     JSON.stringify(multiPiano));
 
   const sameStaffVoices = L.formatAutoFixLabels(choirModel, [
@@ -6429,7 +6507,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     { partIndex: 0, staff: 1, voice: '2', label: 'Add quarter rest to finish measure' }
   ]);
   check('Same-staff different-voice auto-fixes append voice numbers',
-    sameStaffVoices[0] === 'Soprano V1: add quarter rest' && sameStaffVoices[1] === 'Soprano V2: add quarter rest',
+    sameStaffVoices[0] === 'Possible fix for Soprano V1: add quarter rest' && sameStaffVoices[1] === 'Possible fix for Soprano V2: add quarter rest',
     JSON.stringify(sameStaffVoices));
 
   // 2. Flag count labels

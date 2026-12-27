@@ -165,7 +165,6 @@ function sfRenderPreflightScreen(host, ctx) {
   const pdfDoc = ctx.pdfDoc || null;
   const totalPages = Math.max(0, Math.floor(Number(ctx.totalPages) || 0));
   const isMultiPdf = !!(pdfDoc && totalPages > 1);
-  const allowFullMode = ctx.allowFullMode !== false;
   const instrumentList = Array.isArray(ctx.instrumentList) ? ctx.instrumentList : [];
 
   const fileName = (ctx.file && ctx.file.name) ? ctx.file.name : 'Selected score';
@@ -200,7 +199,7 @@ function sfRenderPreflightScreen(host, ctx) {
   const primaryLabel = () => {
     if (!isMultiPdf) return 'Scan score';
     const n = selectedSet.size;
-    if (n === 0) return 'Select at least 1 page';
+    if (n === 0) return 'Scan score';
     return n === 1 ? 'Scan 1 page' : `Scan ${n} pages`;
   };
 
@@ -217,11 +216,6 @@ function sfRenderPreflightScreen(host, ctx) {
     ['percussion', 'Body percussion'],
     ['both', 'Both'],
     ['auto', 'Not sure']
-  ];
-  const keyOptions = [
-    ['auto', 'Auto'],
-    ['single', 'One key'],
-    ['changes', 'Changes key']
   ];
   const keySigOptions = [
     ['', 'Auto'],
@@ -240,11 +234,6 @@ function sfRenderPreflightScreen(host, ctx) {
     ['-5', '5♭ (D♭ / B♭m)'],
     ['-6', '6♭ (G♭ / E♭m)'],
     ['-7', '7♭ (C♭ / A♭m)']
-  ];
-  const meterOptions = [
-    ['auto', 'Auto'],
-    ['single', 'One meter'],
-    ['changes', 'Changes meter']
   ];
   const timeSigOptions = [
     ['', 'Auto'],
@@ -280,18 +269,27 @@ function sfRenderPreflightScreen(host, ctx) {
     ['3', '3'],
     ['4', '4'],
     ['5', '5'],
-    ['6', '6']
+    ['6', '6'],
+    ['7', '7'],
+    ['8', '8']
   ];
 
-  const instOptsHtml = instrumentList.map(([k, label]) =>
-    `<option value="${hEsc(k)}" ${instrument === k ? 'selected' : ''}>${hEsc(label)}</option>`
-  ).join('');
+  keySigOptions.splice(1, 0, ['changes', 'Changes during the piece'], ['single', 'One key, detect signature']);
+  timeSigOptions.splice(1, 0, ['changes', 'Changes during the piece'], ['single', 'One meter, detect signature']);
+  const select = (id, label, options, note = '', wide = false) => `
+    <div class="sf-field${wide ? ' sf-pf-wide' : ''}">
+      <label for="${id}">${label}</label>
+      <select id="${id}" ${note ? `aria-describedby="${id}-note"` : ''}>
+        ${options.map(([value, text]) => `<option value="${hEsc(value)}">${hEsc(text)}</option>`).join('')}
+      </select>
+      ${note ? `<small id="${id}-note" class="sf-pf-quiet">${note}</small>` : ''}
+    </div>`;
 
   const pageRangeVal = isMultiPdf ? sfFormatPageRange(getSortedPages(), totalPages) : '';
   let previewPage = getSortedPages()[0] || 1;
   let previewZoom = 1;
   const previewHtml = pdfDoc ? `
-    <section class="sf-pf-preview" aria-label="Original PDF preview">
+    <section class="sf-pf-preview sf-pf-preview-pdf" aria-label="Original PDF preview">
       <div class="sf-pf-preview-bar">
         <button type="button" class="sf-btn" id="sf-pf-prev" aria-label="Previous PDF page">‹</button>
         <span id="sf-pf-preview-page" aria-live="polite"></span>
@@ -300,22 +298,22 @@ function sfRenderPreflightScreen(host, ctx) {
         <button type="button" class="sf-btn" id="sf-pf-zoom-in" aria-label="Zoom in on PDF">+</button>
       </div>
       <div class="sf-pf-preview-view" id="sf-pf-preview-view" tabindex="0" aria-label="Scroll PDF preview"></div>
-    </section>` : '';
+    </section>` : ctx.imageUrl ? `<section class="sf-pf-preview" aria-label="Original photo preview"><img class="sf-pf-photo" src="${hEsc(ctx.imageUrl)}" alt="Original sheet music photo"></section>` : '';
 
   const pagesSectionHtml = isMultiPdf ? `
     <div class="sf-pf-section">
       <div class="sf-pf-sec-head">
-        <span class="sf-pf-sec-title">Pages to scan</span>
+        <h3 class="sf-pf-sec-title">Pages to scan</h3>
         <span class="sf-pf-count" id="sf-pf-count">${selectedSet.size} of ${totalPages} selected</span>
       </div>
-      <div class="sf-pf-quiet">Only select pages with music — skip covers, blank pages, and text-only pages.</div>
       <div class="sf-pg-controls">
         <button type="button" class="sf-btn" id="sf-pg-all">Select all</button>
         <label class="sf-pg-range-wrap">
           <span class="sf-pg-range-lbl">Range</span>
-          <input type="text" class="sf-pg-range-in" id="sf-pg-range" value="${hEsc(pageRangeVal)}" placeholder="e.g. 2-11" aria-label="Page range">
+          <input type="text" class="sf-pg-range-in" id="sf-pg-range" value="${hEsc(pageRangeVal)}" placeholder="e.g. 2–4" aria-label="Page range" aria-describedby="sf-pg-error">
         </label>
       </div>
+      <p class="sf-pf-warn" id="sf-pg-error" aria-live="polite" hidden></p>
       <div class="sf-pg-grid" role="group" aria-label="Include PDF pages">
         ${sfAllPages(totalPages).map(p => `
           <div class="sf-pg-choice">
@@ -326,16 +324,12 @@ function sfRenderPreflightScreen(host, ctx) {
     </div>
   ` : '';
 
-  const showInstField = hints.setup === 'auto' || hints.setup === 'single-part';
-  const showVoiceRow = hints.setup === 'choir-piano' || hints.setup === 'choir-acappella';
-  const showPickupLenRow = hints.pickupMode === 'pickup';
-
-  host.innerHTML = `<div class="sf-root">
+  host.innerHTML = `<div class="sf-root sf-preflight">
     <div class="sf-center">
-      <div class="sf-card sf-preflight-card ${pdfDoc ? 'has-pdf' : ''}">
+      <div class="sf-card sf-preflight-card ${previewHtml ? 'has-preview' : ''}">
         <div class="sf-pf-head">
           <div class="sf-pf-file">
-            <h2>Before we scan</h2>
+            <h2>Set up your scan</h2>
             <div class="sf-pf-meta">
               <span class="sf-pf-fname" title="${hEsc(fileName)}">${iconHtml('file', '')}<span>${hEsc(fileName)}</span></span>
               <span class="sf-pf-sep">·</span>
@@ -346,114 +340,47 @@ function sfRenderPreflightScreen(host, ctx) {
         </div>
 
         ${previewHtml}
-        <div class="sf-pf-options">
-        ${pagesSectionHtml}
-
-        <div class="sf-pf-section sf-hint-section">
-          <div class="sf-pf-sec-head">
-            <span class="sf-pf-sec-title">Quick hints</span>
-            <span class="sf-pf-quiet">Optional — leave on Auto if unsure</span>
-          </div>
-
-          <div class="sf-hint-row">
-            <span class="sf-hint-lbl">Score setup</span>
-            <div class="sf-hint-pills" role="group" aria-label="Score setup">
-              ${setupOptions.map(([val, lbl]) =>
-                `<button type="button" class="sf-hint-pill ${hints.setup === val ? 'on' : ''}" data-sf-hint-setup="${val}" aria-pressed="${hints.setup === val}">${hEsc(lbl)}</button>`
-              ).join('')}
-            </div>
-          </div>
-
-          <div class="sf-hint-row sf-hint-subrow" id="sf-hint-voices-row" ${showVoiceRow ? '' : 'hidden'}>
-            <span class="sf-hint-lbl">Choir staves</span>
-            <div class="sf-hint-pills" role="group" aria-label="Number of choir staves">
-              ${voiceOptions.map(([val, lbl]) => {
-                const isOn = (val === '' && hints.voiceCount === null) || (val !== '' && String(hints.voiceCount) === val);
-                return `<button type="button" class="sf-hint-pill ${isOn ? 'on' : ''}" data-sf-hint-voices="${val}" aria-pressed="${isOn}">${hEsc(lbl)}</button>`;
-              }).join('')}
-              <span class="sf-pf-quiet">Use the page with the most singing staves</span>
-            </div>
-          </div>
-
-          <div class="sf-hint-row" id="sf-hint-lines-row" ${sfAsksOtherLines(hints.setup) ? '' : 'hidden'}>
-            <span class="sf-hint-lbl">Other lines</span>
-            <div class="sf-hint-pills" role="group" aria-label="Other lines besides singers and piano?">
-              ${otherLineOptions.map(([val, lbl]) =>
-                `<button type="button" class="sf-hint-pill ${hints.otherLines === val ? 'on' : ''}" data-sf-hint-lines="${val}" aria-pressed="${hints.otherLines === val}">${hEsc(lbl)}</button>`
-              ).join('')}
-              <span class="sf-pf-quiet">Any lines besides singers and piano?</span>
-            </div>
-          </div>
-
-          <div class="sf-hint-row">
-            <span class="sf-hint-lbl">Key</span>
-            <div class="sf-hint-pills" role="group" aria-label="Key signature">
-              ${keyOptions.map(([val, lbl]) =>
-                `<button type="button" class="sf-hint-pill ${hints.keyMode === val ? 'on' : ''}" data-sf-hint-key="${val}" aria-pressed="${hints.keyMode === val}">${hEsc(lbl)}</button>`
-              ).join('')}
-              <select class="sf-hint-select" id="sf-hint-key-sig" aria-label="Specific key signature" ${hints.keyMode === 'changes' ? 'hidden' : ''}>
-                ${keySigOptions.map(([val, lbl]) => {
-                  const sel = (val === '' && hints.keyFifths === null) || (val !== '' && String(hints.keyFifths) === val);
-                  return `<option value="${val}" ${sel ? 'selected' : ''}>${hEsc(lbl)}</option>`;
-                }).join('')}
-              </select>
-            </div>
-          </div>
-
-          <div class="sf-hint-row">
-            <span class="sf-hint-lbl">Meter</span>
-            <div class="sf-hint-pills" role="group" aria-label="Time signature">
-              ${meterOptions.map(([val, lbl]) =>
-                `<button type="button" class="sf-hint-pill ${hints.meterMode === val ? 'on' : ''}" data-sf-hint-meter="${val}" aria-pressed="${hints.meterMode === val}">${hEsc(lbl)}</button>`
-              ).join('')}
-              <select class="sf-hint-select" id="sf-hint-time-sig" aria-label="Specific time signature" ${hints.meterMode === 'changes' ? 'hidden' : ''}>
-                ${timeSigOptions.map(([val, lbl]) => {
-                  const sel = (val === '' && hints.timeSig === null) || (val !== '' && hints.timeSig === val);
-                  return `<option value="${val}" ${sel ? 'selected' : ''}>${hEsc(lbl)}</option>`;
-                }).join('')}
-              </select>
-            </div>
-          </div>
-
-          <div class="sf-hint-row">
-            <span class="sf-hint-lbl">First bar</span>
-            <div class="sf-hint-pills" role="group" aria-label="First bar">
-              ${pickupOptions.map(([val, lbl]) =>
-                `<button type="button" class="sf-hint-pill ${hints.pickupMode === val ? 'on' : ''}" data-sf-hint-pickup="${val}" aria-pressed="${hints.pickupMode === val}">${hEsc(lbl)}</button>`
-              ).join('')}
-            </div>
-          </div>
-
-          <div class="sf-hint-row sf-hint-subrow" id="sf-hint-pickup-len-row" ${showPickupLenRow ? '' : 'hidden'}>
-            <span class="sf-hint-lbl">Pickup length</span>
-            <div class="sf-hint-pills" role="group" aria-label="Pickup length">
-              ${pickupLengthOptions.map(([val, lbl]) => {
-                const isOn = (val === '' && hints.pickupQ === null) || (val !== '' && String(hints.pickupQ) === val);
-                return `<button type="button" class="sf-hint-pill ${isOn ? 'on' : ''}" data-sf-hint-pickup-q="${val}" aria-pressed="${isOn}">${hEsc(lbl)}</button>`;
-              }).join('')}
-            </div>
-          </div>
-        </div>
-
-        <div class="sf-form-row">
-          <label class="sf-field">
-            <span>Piece title (optional)</span>
-            <input type="text" id="sf-pf-title" placeholder="e.g. Stars &amp; Stripes — Trumpet 1" value="${hEsc(title)}">
-          </label>
-          <label class="sf-field" id="sf-pf-inst-wrap" ${showInstField ? '' : 'hidden'}>
-            <span>Instrument (for range check)</span>
-            <select id="sf-pf-inst">${instOptsHtml}</select>
-          </label>
-        </div>
-
-        <div class="sf-pf-actions">
-          <span class="sf-pf-warn" id="sf-pf-warn" ${(!isMultiPdf || selectedSet.size > 0) ? 'hidden' : ''}>Select at least 1 page</span>
-          <button type="button" class="sf-btn primary sf-pf-start" id="sf-pf-start" ${(isMultiPdf && selectedSet.size === 0) ? 'disabled' : ''}>
-            ${iconHtml('scan', '')}<span id="sf-pf-start-lbl">${hEsc(primaryLabel())}</span>
-          </button>
-        </div>
+        <div class="sf-pf-settings">
+          ${pagesSectionHtml}
+          <section class="sf-pf-options" aria-labelledby="sf-pf-options-title">
+            <h3 id="sf-pf-options-title" class="sf-pf-sec-title">Scan options</h3>
+            <p class="sf-pf-quiet">Choose Auto or Not sure for any details you don’t know.</p>
+            <fieldset class="sf-pf-group">
+              <legend>Score layout</legend>
+              <div class="sf-pf-fields">
+                ${select('sf-hint-setup', 'Score type', setupOptions, '', true)}
+                ${select('sf-hint-voices', 'Choir staves', voiceOptions, 'Count the most singing staves on a page.')}
+                ${select('sf-hint-lines', 'Other lines', otherLineOptions, 'Besides singers and piano.')}
+              </div>
+            </fieldset>
+            <fieldset class="sf-pf-group">
+              <legend>Key and rhythm</legend>
+              <div class="sf-pf-fields">
+                ${select('sf-hint-key-sig', 'Key signature', keySigOptions)}
+                ${select('sf-hint-time-sig', 'Time signature', timeSigOptions)}
+                ${select('sf-hint-pickup', 'First bar', pickupOptions)}
+                ${select('sf-hint-pickup-q', 'Pickup length', pickupLengthOptions, 'Available for a pickup bar.')}
+              </div>
+            </fieldset>
+            <fieldset class="sf-pf-group">
+              <legend>Score details</legend>
+              <div class="sf-pf-fields">
+                <label class="sf-field">
+                  <span>Piece title</span>
+                  <input type="text" id="sf-pf-title" placeholder="Optional" value="${hEsc(title)}">
+                </label>
+                ${select('sf-pf-inst', 'Instrument for range check', instrumentList)}
+              </div>
+            </fieldset>
+          </section>
         </div>
       </div>
+    </div>
+    <div class="sf-pf-actions">
+      <span class="sf-pf-warn" id="sf-pf-warn" hidden>Select at least one page.</span>
+      <button type="button" class="sf-btn primary sf-pf-start" id="sf-pf-start">
+        ${iconHtml('scan', '')}<span id="sf-pf-start-lbl">${hEsc(primaryLabel())}</span>
+      </button>
     </div>
   </div>`;
 
@@ -466,128 +393,60 @@ function sfRenderPreflightScreen(host, ctx) {
     previewTask?.cancel();
   };
 
+  const rangeIn = host.querySelector('#sf-pg-range');
+  const rangeMessage = host.querySelector('#sf-pg-error');
+  const startBtn = host.querySelector('#sf-pf-start');
+  let rangeError = '';
+
   function syncSelectionUI(updateRangeInput) {
     if (!isMultiPdf) return;
-    const countEl = host.querySelector('#sf-pf-count');
-    if (countEl) countEl.textContent = `${selectedSet.size} of ${totalPages} selected`;
-    if (updateRangeInput) {
-      const rangeIn = host.querySelector('#sf-pg-range');
-      if (rangeIn) rangeIn.value = sfFormatPageRange(getSortedPages(), totalPages);
-    }
+    host.querySelector('#sf-pf-count').textContent = `${selectedSet.size} of ${totalPages} selected`;
+    if (updateRangeInput) rangeIn.value = selectedSet.size ? sfFormatPageRange(getSortedPages(), totalPages) : '';
+    rangeIn.setAttribute('aria-invalid', String(!!rangeError));
+    rangeMessage.textContent = rangeError;
+    rangeMessage.hidden = !rangeError;
     host.querySelectorAll('[data-sf-page]').forEach(input => {
       input.checked = selectedSet.has(Number(input.dataset.sfPage));
     });
-    const startBtn = host.querySelector('#sf-pf-start');
-    const startLbl = host.querySelector('#sf-pf-start-lbl');
-    const warnEl = host.querySelector('#sf-pf-warn');
-    if (startBtn) startBtn.disabled = selectedSet.size === 0;
-    if (startLbl) startLbl.textContent = primaryLabel();
-    if (warnEl) warnEl.hidden = selectedSet.size > 0;
+    startBtn.disabled = !!rangeError || selectedSet.size === 0;
+    host.querySelector('#sf-pf-start-lbl').textContent = primaryLabel();
+    host.querySelector('#sf-pf-warn').hidden = !!rangeError || selectedSet.size > 0;
   }
 
-  function syncHintUI() {
-    host.querySelectorAll('[data-sf-hint-setup]').forEach((b) => {
-      const on = b.dataset.sfHintSetup === hints.setup;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
+  function updateRange(format) {
+    const value = rangeIn.value.trim();
+    const tokens = value.split(/[,;]/);
+    const valid = !value || /^all$/i.test(value) || tokens.every(token => {
+      const bounds = token.trim().match(/^(\d+)(?:\s*[-–—]\s*(\d+))?$/);
+      if (!bounds) return false;
+      const from = Number(bounds[1]);
+      const to = Number(bounds[2] || bounds[1]);
+      return from >= 1 && from <= to && to <= totalPages;
     });
-    host.querySelectorAll('[data-sf-hint-voices]').forEach((b) => {
-      const v = b.dataset.sfHintVoices;
-      const on = (v === '' && hints.voiceCount === null) || (v !== '' && String(hints.voiceCount) === v);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    host.querySelectorAll('[data-sf-hint-lines]').forEach((b) => {
-      const on = b.dataset.sfHintLines === hints.otherLines;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    const linesRow = host.querySelector('#sf-hint-lines-row');
-    if (linesRow) linesRow.hidden = !sfAsksOtherLines(hints.setup);
-    host.querySelectorAll('[data-sf-hint-key]').forEach((b) => {
-      const on = b.dataset.sfHintKey === hints.keyMode;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    const keySigSel = host.querySelector('#sf-hint-key-sig');
-    if (keySigSel) {
-      keySigSel.hidden = hints.keyMode === 'changes';
-      keySigSel.value = hints.keyFifths === null ? '' : String(hints.keyFifths);
-      keySigSel.classList.toggle('on', hints.keyFifths !== null);
-    }
-    host.querySelectorAll('[data-sf-hint-meter]').forEach((b) => {
-      const on = b.dataset.sfHintMeter === hints.meterMode;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    const timeSigSel = host.querySelector('#sf-hint-time-sig');
-    if (timeSigSel) {
-      timeSigSel.hidden = hints.meterMode === 'changes';
-      timeSigSel.value = hints.timeSig || '';
-      timeSigSel.classList.toggle('on', hints.timeSig !== null);
-    }
-    host.querySelectorAll('[data-sf-hint-pickup]').forEach((b) => {
-      const on = b.dataset.sfHintPickup === hints.pickupMode;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    host.querySelectorAll('[data-sf-hint-pickup-q]').forEach((b) => {
-      const v = b.dataset.sfHintPickupQ;
-      const on = (v === '' && hints.pickupQ === null) || (v !== '' && String(hints.pickupQ) === v);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    const voicesRow = host.querySelector('#sf-hint-voices-row');
-    if (voicesRow) voicesRow.hidden = hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella';
-    const pickupLenRow = host.querySelector('#sf-hint-pickup-len-row');
-    if (pickupLenRow) pickupLenRow.hidden = hints.pickupMode !== 'pickup';
-    const instWrap = host.querySelector('#sf-pf-inst-wrap');
-    if (instWrap) instWrap.hidden = !(hints.setup === 'auto' || hints.setup === 'single-part');
+    rangeError = valid ? '' : `Enter pages from 1 to ${totalPages}, separated by commas or a dash.`;
+    if (valid) selectedSet = new Set(value ? sfParsePageRange(value, totalPages) : []);
+    syncSelectionUI(valid && format);
+    if (valid) emitChange();
   }
 
-  // Event wiring
   const cancelBtn = host.querySelector('#sf-pf-cancel');
-  if (cancelBtn) {
-    cancelBtn.addEventListener('click', () => {
-      dispose();
-      if (typeof ctx.onCancel === 'function') ctx.onCancel();
-    });
-  }
+  cancelBtn.addEventListener('click', () => {
+    dispose();
+    ctx.onCancel?.();
+  });
 
   if (isMultiPdf) {
-    const allBtn = host.querySelector('#sf-pg-all');
-    if (allBtn) {
-      allBtn.addEventListener('click', () => {
-        selectedSet = new Set(sfAllPages(totalPages));
-        syncSelectionUI(true);
-        emitChange();
-      });
-    }
-    const rangeIn = host.querySelector('#sf-pg-range');
-    if (rangeIn) {
-      rangeIn.addEventListener('input', () => {
-        const val = rangeIn.value.trim();
-        if (!val) {
-          selectedSet = new Set();
-          syncSelectionUI(false);
-          emitChange();
-          return;
-        }
-        if (/^(all|\d[\d\s,;\-–—]*)$/i.test(val)) {
-          selectedSet = new Set(sfParsePageRange(val, totalPages));
-          syncSelectionUI(false);
-          emitChange();
-        }
-      });
-      rangeIn.addEventListener('change', () => {
-        const val = rangeIn.value.trim();
-        selectedSet = new Set(sfParsePageRange(val, totalPages));
-        syncSelectionUI(true);
-        emitChange();
-      });
-    }
+    host.querySelector('#sf-pg-all').addEventListener('click', () => {
+      rangeError = '';
+      selectedSet = new Set(sfAllPages(totalPages));
+      syncSelectionUI(true);
+      emitChange();
+    });
+    rangeIn.addEventListener('input', () => updateRange(false));
+    rangeIn.addEventListener('change', () => updateRange(true));
     host.querySelectorAll('[data-sf-page]').forEach(input => {
       input.addEventListener('change', () => {
+        rangeError = '';
         const p = Number(input.dataset.sfPage);
         if (input.checked) selectedSet.add(p);
         else selectedSet.delete(p);
@@ -595,101 +454,62 @@ function sfRenderPreflightScreen(host, ctx) {
         emitChange();
       });
     });
-    syncSelectionUI(false);
+    syncSelectionUI(true);
   }
 
-  host.querySelectorAll('[data-sf-hint-setup]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      hints.setup = btn.dataset.sfHintSetup || 'auto';
-      if (hints.setup !== 'choir-piano' && hints.setup !== 'choir-acappella') hints.voiceCount = null;
-      if (!sfAsksOtherLines(hints.setup)) hints.otherLines = 'auto';
-      syncHintUI();
-      emitChange();
-    });
-  });
+  const setupIn = host.querySelector('#sf-hint-setup');
+  const voicesIn = host.querySelector('#sf-hint-voices');
+  const linesIn = host.querySelector('#sf-hint-lines');
+  const keyIn = host.querySelector('#sf-hint-key-sig');
+  const meterIn = host.querySelector('#sf-hint-time-sig');
+  const pickupIn = host.querySelector('#sf-hint-pickup');
+  const lengthIn = host.querySelector('#sf-hint-pickup-q');
+  const instIn = host.querySelector('#sf-pf-inst');
 
-  host.querySelectorAll('[data-sf-hint-voices]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.sfHintVoices;
-      hints.voiceCount = v ? Number(v) : null;
-      syncHintUI();
-      emitChange();
-    });
-  });
-
-  host.querySelectorAll('[data-sf-hint-lines]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      hints.otherLines = btn.dataset.sfHintLines || 'auto';
-      syncHintUI();
-      emitChange();
-    });
-  });
-
-  host.querySelectorAll('[data-sf-hint-key]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      hints.keyMode = btn.dataset.sfHintKey || 'auto';
-      if (hints.keyMode !== 'single') hints.keyFifths = null;
-      syncHintUI();
-      emitChange();
-    });
-  });
-
-  const keySigSelEl = host.querySelector('#sf-hint-key-sig');
-  if (keySigSelEl) {
-    keySigSelEl.addEventListener('change', () => {
-      const v = keySigSelEl.value;
-      if (v === '') {
-        hints.keyFifths = null;
-      } else {
-        hints.keyFifths = Number(v);
-        if (hints.keyMode === 'auto') hints.keyMode = 'single';
-      }
-      syncHintUI();
-      emitChange();
-    });
+  function syncHintUI() {
+    const choir = hints.setup === 'choir-piano' || hints.setup === 'choir-acappella';
+    setupIn.value = hints.setup;
+    voicesIn.value = choir ? String(hints.voiceCount ?? '') : '';
+    voicesIn.disabled = !choir;
+    host.querySelector('#sf-hint-voices-note').textContent = choir ? 'Count the most singing staves on a page.' : 'Available for choir scores.';
+    linesIn.value = hints.otherLines;
+    linesIn.disabled = !sfAsksOtherLines(hints.setup);
+    keyIn.value = hints.keyMode === 'auto' ? '' : String(hints.keyFifths ?? hints.keyMode);
+    meterIn.value = hints.meterMode === 'auto' ? '' : hints.timeSig || hints.meterMode;
+    pickupIn.value = hints.pickupMode;
+    lengthIn.value = String(hints.pickupQ ?? '');
+    lengthIn.disabled = hints.pickupMode !== 'pickup';
+    host.querySelector('#sf-hint-pickup-q-note').textContent = lengthIn.disabled ? 'Available for a pickup bar.' : 'Choose the total length.';
+    instIn.disabled = !(hints.setup === 'auto' || hints.setup === 'single-part');
+    instIn.value = instIn.disabled ? 'auto' : instrument;
   }
 
-  host.querySelectorAll('[data-sf-hint-meter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      hints.meterMode = btn.dataset.sfHintMeter || 'auto';
-      if (hints.meterMode !== 'single') hints.timeSig = null;
-      syncHintUI();
-      emitChange();
-    });
-  });
-
-  const timeSigSelEl = host.querySelector('#sf-hint-time-sig');
-  if (timeSigSelEl) {
-    timeSigSelEl.addEventListener('change', () => {
-      const v = timeSigSelEl.value;
-      if (!v) {
-        hints.timeSig = null;
-      } else {
-        hints.timeSig = v;
-        if (hints.meterMode === 'auto') hints.meterMode = 'single';
-      }
-      syncHintUI();
-      emitChange();
-    });
-  }
-
-  host.querySelectorAll('[data-sf-hint-pickup]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      hints.pickupMode = btn.dataset.sfHintPickup || 'auto';
-      if (hints.pickupMode !== 'pickup') hints.pickupQ = null;
-      syncHintUI();
-      emitChange();
-    });
-  });
-
-  host.querySelectorAll('[data-sf-hint-pickup-q]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.sfHintPickupQ;
-      hints.pickupQ = v ? Number(v) : null;
-      syncHintUI();
-      emitChange();
-    });
-  });
+  const hintInputs = [
+    [setupIn, value => {
+      hints.setup = value;
+      if (value !== 'choir-piano' && value !== 'choir-acappella') hints.voiceCount = null;
+    }],
+    [voicesIn, value => { hints.voiceCount = value ? Number(value) : null; }],
+    [linesIn, value => { hints.otherLines = value; }],
+    [keyIn, value => {
+      hints.keyMode = !value ? 'auto' : value === 'changes' ? 'changes' : 'single';
+      hints.keyFifths = value && Number.isInteger(Number(value)) ? Number(value) : null;
+    }],
+    [meterIn, value => {
+      hints.meterMode = !value ? 'auto' : value === 'changes' ? 'changes' : 'single';
+      hints.timeSig = SF_VALID_TIME_SIGS.includes(value) ? value : null;
+    }],
+    [pickupIn, value => { hints.pickupMode = value; }],
+    [lengthIn, value => { hints.pickupQ = value ? Number(value) : null; }],
+    [instIn, value => { instrument = value; }]
+  ];
+  hintInputs.forEach(([control, update]) => control.addEventListener('change', () => {
+    update(control.value);
+    hints = sfNormalizeScanHints(hints);
+    syncHintUI();
+    emitChange();
+  }));
+  syncHintUI();
 
   const titleIn = host.querySelector('#sf-pf-title');
   if (titleIn) {
@@ -699,18 +519,9 @@ function sfRenderPreflightScreen(host, ctx) {
     });
   }
 
-  const instIn = host.querySelector('#sf-pf-inst');
-  if (instIn) {
-    instIn.addEventListener('change', () => {
-      instrument = instIn.value;
-      emitChange();
-    });
-  }
-
-  const startBtn = host.querySelector('#sf-pf-start');
   if (startBtn) {
     startBtn.addEventListener('click', () => {
-      if (isMultiPdf && selectedSet.size === 0) return;
+      if (isMultiPdf && (rangeError || selectedSet.size === 0)) return;
       dispose();
       if (typeof ctx.onStart === 'function') {
         ctx.onStart({
@@ -734,6 +545,7 @@ function sfRenderPreflightScreen(host, ctx) {
     const pageButtons = [...host.querySelectorAll('[data-sf-preview-page]')];
     let renderId = 0;
     let lastWidth = 0;
+    let lastHeight = 0;
 
     const renderPreview = async () => {
       const id = ++renderId;
@@ -757,13 +569,17 @@ function sfRenderPreflightScreen(host, ctx) {
         const baseVp = page.getViewport({ scale: 1 });
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         lastWidth = view.clientWidth;
-        const scale = Math.max(1, lastWidth - 12) * previewZoom / baseVp.width;
+        lastHeight = view.clientHeight;
+        const padding = getComputedStyle(view);
+        const width = lastWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+        const height = lastHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
+        const scale = Math.max(1 / baseVp.width, Math.min(width / baseVp.width, height / baseVp.height)) * previewZoom;
         const vp = page.getViewport({ scale: scale * dpr });
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(vp.width));
         canvas.height = Math.max(1, Math.round(vp.height));
-        canvas.style.width = Math.round(vp.width / dpr) + 'px';
-        canvas.style.height = Math.round(vp.height / dpr) + 'px';
+        canvas.style.width = Math.max(1, Math.floor(vp.width / dpr)) + 'px';
+        canvas.style.height = Math.max(1, Math.floor(vp.height / dpr)) + 'px';
         previewTask = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
         await previewTask.promise;
         if (!current()) return;
@@ -796,10 +612,10 @@ function sfRenderPreflightScreen(host, ctx) {
       renderPreview();
     });
     lastWidth = view.clientWidth;
+    lastHeight = view.clientHeight;
     if (typeof ResizeObserver === 'function') {
       previewObserver = new ResizeObserver(() => {
-        if (!disposed && view.clientWidth !== lastWidth) {
-          lastWidth = view.clientWidth;
+        if (!disposed && (view.clientWidth !== lastWidth || view.clientHeight !== lastHeight)) {
           renderPreview();
         }
       });

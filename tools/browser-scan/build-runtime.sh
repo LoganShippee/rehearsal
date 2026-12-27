@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the browser music reader (scan-runtime/, and the website headers it needs) from the pinned HOMR bundle and
+# Build the browser music reader (scan-runtime/) from the pinned HOMR bundle and
 # model files. add-runtime.sh runs this and puts the result into a copy of the website.
 set -euo pipefail
 if [[ $# != 2 ]]; then
@@ -26,7 +26,12 @@ import { resolve } from 'node:path';
 export default {
   root: import.meta.dirname,
   base: './',
-  resolve: { alias: { '@claudiamatosa/homr-web': resolve(process.env.SCAN_VENDOR, 'dist/index.js') } },
+  resolve: { alias: [
+    { find: /^@claudiamatosa\/homr-web\/worker(?=\?)/, replacement: resolve(process.env.SCAN_VENDOR, 'dist/worker.js') },
+    { find: /^onnxruntime-web\/(?=ort-wasm)/, replacement: resolve(process.env.SCAN_VENDOR, 'node_modules/onnxruntime-web/dist') + '/' },
+    { find: /^onnxruntime-web$/, replacement: resolve(process.env.SCAN_VENDOR, 'node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs') },
+    { find: /^@claudiamatosa\/homr-web$/, replacement: resolve(process.env.SCAN_VENDOR, 'dist/index.js') }
+  ] },
   worker: { format: 'es' },
   build: {
     outDir: process.env.SCAN_RUNTIME,
@@ -41,19 +46,10 @@ export default {
 CONFIG
 runtime="$output/scan-runtime"
 SCAN_VENDOR="$homr" SCAN_RUNTIME="$runtime" "$vendor/node_modules/.bin/vite" build --config "$scratch/vite.config.mjs"
-# Install the pinned OCR packages into scratch and serve the runtime entirely from this build.
-cp "$recipe/package.json" "$recipe/package-lock.json" "$scratch/"
-npm --prefix "$scratch" ci --omit=dev --ignore-scripts
+# Bundle PP-OCRv5 mobile ONNX models (Apache 2.0) for offline Latin-script lyric recognition.
 ocr="$runtime/ocr"
-packages="$scratch/node_modules"
-mkdir "$ocr"
-cp "$packages/tesseract.js/dist/tesseract.esm.min.js" "$packages/tesseract.js/dist/worker.min.js" "$ocr/"
-cp "$packages/tesseract.js-core/tesseract-core-lstm.wasm.js" "$packages/tesseract.js-core/tesseract-core-simd-lstm.wasm.js" "$ocr/"
-cp "$packages/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz" "$ocr/"
-cp "$packages/tesseract.js/LICENSE.md" "$ocr/LICENSE-tesseract.txt"
-cp "$packages/tesseract.js-core/LICENSE" "$ocr/LICENSE-tesseract-core.txt"
-cp "$packages/@tesseract.js-data/eng/README.md" "$ocr/README-language-data.md"
-cp "$packages/@tesseract.js-data/eng/package.json" "$ocr/language-data-package.json"
+mkdir -p "$ocr"
+cp "$experiment/models/ocr/ppocrv5-det.onnx" "$experiment/models/ocr/ppocrv5-latin-rec.onnx" "$experiment/models/ocr/ppocrv5-latin-dict.json" "$experiment/models/ocr/LICENSE-paddleocr.txt" "$ocr/"
 cp -R "$homr/dist/pdfjs" "$runtime/"
 # HOMR's license asks for the source of what is served, with our changes in it.
 mkdir "$runtime/source"
@@ -89,20 +85,19 @@ import sys
 out = pathlib.Path(sys.argv[1])
 runtime = out / 'scan-runtime'
 
-# Cloudflare Pages accepts up to 25 MiB per static file.
+# Cloudflare Pages accepts up to 25 MiB per static file. The reader unpacks these itself (unpacked in homr-web's
+# worker.ts): Cloudflare ignores a Content-Encoding header for them and gzips them again.
 limit = 25 * 1024 * 1024
-with (out / 'headers').open('w') as headers:
-    for path in runtime.rglob('*.wasm'):
-        if path.stat().st_size <= limit:
-            continue
-        packed = path.with_suffix('.wasm.gz')
-        packed.write_bytes(gzip.compress(path.read_bytes(), mtime=0))
-        for js in runtime.rglob('*.js'):
-            code = js.read_text()
-            if path.name in code:
-                js.write_text(code.replace(path.name, packed.name))
-        path.unlink()
-        headers.write(f'\n/{packed.relative_to(out).as_posix()}\n  Content-Type: application/wasm\n  Content-Encoding: gzip\n')
+for path in list(runtime.rglob('*.wasm')):
+    if path.stat().st_size <= limit:
+        continue
+    packed = path.with_suffix('.wasm.gz')
+    packed.write_bytes(gzip.compress(path.read_bytes(), mtime=0))
+    for js in runtime.rglob('*.js'):
+        code = js.read_text()
+        if path.name in code:
+            js.write_text(code.replace(path.name, packed.name))
+    path.unlink()
 
 for path in out.rglob('*'):
     if path.is_file() and path.stat().st_size > limit:

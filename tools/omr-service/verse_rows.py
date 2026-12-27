@@ -4,9 +4,39 @@ Choir music often prints verse 1 under the staff and the next verses below it. L
 words are worked out one staff at a time here; homr_vision.py then puts them on the notes.
 """
 
+import re
 from statistics import median
 
 USUAL_REACH = 3.6  # staff heights below a staff that can still hold its words
+# Chord names over the piano ("Fsus", "Dm"). Alone, "E" and "Eb" can be syllables (E-wig-keit, Eb-en-e-zer).
+CHORD_NAME = re.compile(r"[A-G][#b♯♭]?(?:m|maj|min|sus|dim|aug|add)?")
+SURE_CHORD = re.compile(r"[A-G][#b♯♭]?(?:maj|min|sus|dim|aug)|[BCDFG][#b♯♭]?m|[A-G][#b♯♭]m")
+NON_LYRIC_LINE = re.compile(
+    r"^(?:(?:treble|voice)\s+[iv12]+|all\s+voices(?:\s+in\s+unison)?|unison\s*\(?optional\s+solo\)?|a\s+tempo|ad\s+lib|sempre\s+sim)$|\b(?:isbn|ismn|upc|fischer)\b",
+    re.IGNORECASE,
+)
+NON_LYRIC_WORDS = {
+    "a", "tempo", "rit", "rall", "accel", "dim", "poco", "molto", "espr", "legato",
+    "staccato", "dolce", "sempre", "sim", "ad", "lib", "unison", "solo", "divisi", "tutti", "opt", "optional",
+    "f", "ff", "fff", "p", "pp", "ppp", "mp", "mf", "fp", "sfz", "ped", "pedal",
+    "cresc", "decresc", "treble", "voice", "voices", "piano", "soprano", "alto", "tenor", "bass",
+    "sa", "sab", "satb", "ssa", "ssaa", "ttbb",
+    "i", "ii", "iii", "iv", "isbn", "ismn", "upc", "fischer", "ascap", "bmi",
+}
+
+
+def without_chords(row):
+    """A printed line with its chord names or non-lyric labels taken out; nothing is left of a line
+    that is mostly chord names or a tempo/part/publisher label.
+    The same rule is withoutChords in tools/browser-scan/lyric-place.js."""
+    texts = [re.sub(r"\W+$", "", hit[3]) for hit in row]
+    if NON_LYRIC_LINE.search(" ".join(texts).strip()):
+        return []
+    if texts and all(text.lower() in NON_LYRIC_WORDS for text in texts):
+        return []
+    if 2 * sum(bool(CHORD_NAME.fullmatch(text)) for text in texts) > len(row):
+        return []
+    return [hit for hit, text in zip(row, texts) if not SURE_CHORD.fullmatch(text)]
 
 
 def reach_below(staff, staffs):
@@ -26,7 +56,7 @@ def group_rows(hits, staff_height, scale):
             rows[-1].append(hit)
         else:
             rows.append([hit])
-    rows = [row for row in rows if len(row) > 1]
+    rows = [row for row in map(without_chords, rows) if len(row) > 1]
     # Past the usual reach, only keep lines that carry straight on from the verse above.
     for i in range(1, len(rows)):
         gap = _row_y(rows[i]) - _row_y(rows[i - 1])

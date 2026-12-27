@@ -749,6 +749,220 @@ function sfBeatsWord(val) {
   return `${n} beat${n === '1' ? '' : 's'}`;
 }
 
+// ---------- Ties and accidentals that contradict themselves
+// Both checks are optional notes only. They never lower a bar's confidence or hold up saving, and
+// they stay quiet whenever ordinary notation could explain what they see.
+const SF_FLAG_SIGNS = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+const SF_SIGN_ALTERS = { sharp: 1, flat: -1, natural: 0, 'double-sharp': 2, 'sharp-sharp': 2, 'flat-flat': -2, 'double-flat': -2 };
+const SF_JUMP_RE = /<(?:segno|coda)\b|\b(?:dacapo|dalsegno|tocoda|fine|segno|coda)=|\bD\.?\s?[CS]\.|\b(?:da capo|dal segno|to coda|fine)\b/i;
+
+function sfNoteLabel(e, naturalSign) {
+  const alter = Number(e.alter) || 0;
+  return `${e.step}${alter === 0 && naturalSign ? '♮' : (SF_FLAG_SIGNS[alter] || '')}${e.octave}`;
+}
+
+// True when the music may not run straight from this bar into the next one: repeats, endings and
+// jumps. A tie there can lead somewhere else, such as into a second ending.
+function sfHasJumpAfter(parts, mi) {
+  return parts.some(p => {
+    const before = (p.measures || [])[mi], after = (p.measures || [])[mi + 1];
+    const a = (before && before.repeats) || {}, b = (after && after.repeats) || {};
+    if (a.back || a.endClose || b.fwd || (b.ending && b.ending.length)) return true;
+    return [before, after].some(m => ((m && m.entries) || []).some(e => e.kind === 'other' && SF_JUMP_RE.test(e.rawXml || '')));
+  });
+}
+
+// Every sounding note and rest of a part in playing order, with the ends of its ties.
+function sfTieEvents(part) {
+  const events = [];
+  (part.measures || []).forEach((m, mi) => {
+    const voiceEnd = {};
+    const bar = [];
+    for (const e of m.entries || []) {
+      if (e.kind !== 'note' && e.kind !== 'rest') continue;
+      const on = Number(e.onsetQ) || 0;
+      const ev = { e, mi, on, end: on + (Number(e.durationQ) || 0), voice: `${e.staff || 1}:${e.voice || '1'}` };
+      const pitched = e.kind === 'note' && !e.isRest && !e.spoken && !!e.step && Number.isFinite(e.midi);
+      ev.start = pitched && (e.ties || []).includes('start');
+      ev.stop = pitched && (e.ties || []).includes('stop');
+      if (!e.isGrace) voiceEnd[ev.voice] = Math.max(voiceEnd[ev.voice] || 0, ev.end);
+      bar.push(ev);
+    }
+    for (const ev of bar) ev.reachesBarEnd = ev.end >= voiceEnd[ev.voice] - 0.02;
+    events.push(...bar.sort((a, b) => a.on - b.on));
+  });
+  return events;
+}
+
+function sfTieFollows(a, b) {
+  if (b.mi === a.mi) return b !== a && (a.e.isGrace ? b.on >= a.on - 0.02 : b.on > a.on + 0.02);
+  return b.mi === a.mi + 1;
+}
+
+function sfTieMeets(a, b) {
+  return b.mi === a.mi ? sfTieFollows(a, b) && Math.abs(b.on - a.end) <= 0.02
+    : b.mi === a.mi + 1 && b.on <= 0.02 && a.reachesBarEnd;
+}
+
+// Pairs each tie end with its start. Sounding pitch decides, so F♯ tied to G♭ is a match. The
+// closest fit goes first; a held note that skips over others in the bar (a rolled piano chord
+// tied into the full chord) still counts.
+function sfPairTies(events) {
+  const starts = events.filter(ev => ev.start), stops = events.filter(ev => ev.stop);
+  const nearStarts = b => starts.filter(a => (a.mi === b.mi || a.mi === b.mi - 1) && a.e.midi === b.e.midi && sfTieFollows(a, b));
+  const near = new Map(stops.map(b => [b, nearStarts(b)]));
+  for (const fits of [
+    (a, b) => a.voice === b.voice && sfTieMeets(a, b), sfTieMeets,
+    (a, b) => a.voice === b.voice, () => true
+  ]) {
+    for (const b of stops) {
+      if (b.partner) continue;
+      const a = near.get(b).filter(s => !s.partner && fits(s, b)).pop();
+      if (a) { a.partner = b; b.partner = a; }
+    }
+  }
+  // Two voices on one notehead may share a single tie.
+  for (const b of stops) {
+    for (const a of near.get(b)) {
+      if (!sfTieMeets(a, b)) continue;
+      a.partner = a.partner || b;
+      b.partner = b.partner || a;
+    }
+  }
+  return { starts, stops };
+}
+
+function sfRuleTies(parts, pi, addFinding) {
+  const events = sfTieEvents(parts[pi]);
+  if (!events.some(ev => ev.start || ev.stop)) return;
+  const { starts, stops } = sfPairTies(events);
+  const barCount = parts[pi].measures.length;
+  const jumps = new Map();
+  const jumpAfter = mi => {
+    if (!jumps.has(mi)) jumps.set(mi, sfHasJumpAfter(parts, mi));
+    return jumps.get(mi);
+  };
+  const byBar = new Map();
+  for (const ev of events) byBar.set(ev.mi, (byBar.get(ev.mi) || []).concat(ev));
+  // The notes (or rest) right before or after one, in its own voice.
+  const neighbors = (ev, dir) => {
+    const inVoice = mi => (byBar.get(mi) || []).filter(o => o.voice === ev.voice && !o.e.isGrace && !o.e.isCue);
+    let group = inVoice(ev.mi).filter(o => (dir > 0 ? o.on > ev.on + 0.02 : o.on < ev.on - 0.02));
+    const crosses = !group.length;
+    if (crosses) group = inVoice(ev.mi + dir);
+    if (!group.length) return { crosses, group };
+    const at = dir > 0 ? group[0].on : group[group.length - 1].on;
+    return { crosses, group: group.filter(o => Math.abs(o.on - at) <= 0.02) };
+  };
+  const unsure = (ev, dir, near) => ev.e.isGrace || ev.e.isCue || /let-ring/.test(ev.e.extraXml || '') ||
+    !near.group.length || near.group.some(o => o.e.spoken) ||
+    // The page or the piece may start or stop here with the tie still open.
+    (near.crosses && (ev.mi + dir < 0 || ev.mi + dir >= barCount || jumpAfter(dir > 0 ? ev.mi : ev.mi - 1)));
+  const told = new Set();
+  const report = (ev, message) => {
+    const key = `${ev.mi}|${ev.voice}`;
+    if (told.has(key)) return;
+    told.add(key);
+    addFinding(ev.mi, {
+      rule: 'tie_mismatch', severity: 'low', advisory: true, weight: 0, partIndex: pi,
+      staff: ev.e.staff || 1, voice: ev.e.voice || '1', noteId: ev.e.id, message
+    });
+  };
+  // Some notation programs only ever mark one end of a tie, and that music is fine. A half-marked
+  // tie between matching notes is worth a mention only where the part's ties are normally whole.
+  // The matching note may also sit in another voice, when voices swap numbers between bars.
+  const sameNext = (ev, group) => group.concat(byBar.get(ev.mi - 1) || [], byBar.get(ev.mi) || [], byBar.get(ev.mi + 1) || [])
+    .some(o => o.e.midi === ev.e.midi && !o.e.isRest && !o.e.spoken &&
+      (group.includes(o) || (ev.start && !ev.partner && sfTieMeets(ev, o)) || (ev.stop && !ev.partner && sfTieMeets(o, ev))));
+  const halves = starts.filter(a => !a.partner && sameNext(a, neighbors(a, 1).group)).length +
+    stops.filter(b => !b.partner && sameNext(b, neighbors(b, -1).group)).length;
+  const marksBothEnds = starts.filter(a => a.partner).length > halves;
+  const explained = new Set();
+  for (const a of starts) {
+    if (a.partner) continue;
+    const next = neighbors(a, 1);
+    if (unsure(a, 1, next)) {
+      // An end left over from an unclear tie is just as unclear.
+      for (const o of next.group) if (o.stop) explained.add(o);
+      continue;
+    }
+    const wrong = next.group.find(o => !o.e.isRest && o.e.step === a.e.step && o.e.octave === a.e.octave) ||
+      next.group.find(o => o.stop && !o.partner);
+    if (sameNext(a, next.group)) {
+      if (marksBothEnds) report(a, `The tie on ${sfNoteLabel(a.e)} is only marked on its first note, so the second note plays again.`);
+    } else if (wrong) {
+      explained.add(wrong);
+      const clash = wrong.e.step === a.e.step && wrong.e.octave === a.e.octave;
+      report(wrong, `A tie joins ${sfNoteLabel(a.e, clash)} to ${sfNoteLabel(wrong.e, clash)}. Tied notes should be the same pitch.`);
+    } else report(a, `The tie on ${sfNoteLabel(a.e)} doesn't lead to a matching note. It may be a slur, or a note may be wrong.`);
+  }
+  for (const b of stops) {
+    if (b.partner || explained.has(b)) continue;
+    const prev = neighbors(b, -1);
+    if (unsure(b, -1, prev)) continue;
+    if (sameNext(b, prev.group)) {
+      if (marksBothEnds) report(b, `The tie into ${sfNoteLabel(b.e)} is only marked on its second note, so the note plays again.`);
+    } else report(b, `${sfNoteLabel(b.e)} is marked as tied from an earlier note, but no matching note comes before it.`);
+  }
+}
+
+// A sharp, flat or natural holds for the rest of the bar on its own line or space. This looks for
+// a later note there that sounds different with no new sign to say so. Printed signs are always
+// taken as meant, so chromatic lines and courtesy signs are never questioned.
+function sfRuleAccidentalCarry(part, pi, addFinding) {
+  const measures = part.measures || [];
+  // A file that never writes its signs down can't contradict them.
+  if (!measures.some(m => (m.entries || []).some(e => e.accidental))) return;
+  measures.forEach((m, mi) => {
+    const told = new Set();
+    for (const { e, last, plain } of sfAccidentalClashes(m.entries || [])) {
+      const voice = e.voice || '1', key = `${e.staff || 1}|${voice}`;
+      if (told.has(key)) continue;
+      told.add(key);
+      const now = sfNoteLabel(e, true);
+      addFinding(mi, {
+        rule: 'accidental_carry', severity: 'low', advisory: true, weight: 0, partIndex: pi,
+        staff: e.staff || 1, voice, noteId: e.id,
+        message: plain
+          ? `This bar plays both ${sfNoteLabel(last, true)} and ${now}, with no sharp, flat or natural sign between them. Check which is right.`
+          : `${sfNoteLabel(last, true)} is marked earlier in this bar, but a later one plays as ${now} with no new sign. Check which is right.`
+      });
+    }
+  });
+}
+
+function sfAccidentalClashes(entries) {
+  // Under an 8va line the written line and the sounding octave differ, so leave those bars alone.
+  if (entries.some(e => e.kind === 'other' && /<octave-shift\b/.test(e.rawXml || ''))) return [];
+  // A key or clef change, or a barline partway through, may start the signs afresh.
+  const resets = entries.filter(e => e.kind === 'other' && e.onsetQ > 0.02 && (e.tag === 'attributes' ||
+    (e.tag === 'barline' && !/location="(?:right|left)"/.test(e.rawXml || '')))).map(e => e.onsetQ);
+  const alterOf = e => Number(e.alter) || 0;
+  const notes = entries.filter(e => e.kind === 'note' && !e.isRest && !e.spoken && e.step);
+  const signs = notes.filter(e => e.accidental);
+  const out = [];
+  for (const e of notes) {
+    // A note held over from an earlier one keeps its pitch without a new sign.
+    if (e.accidental || e.isGrace || e.isCue || (e.ties || []).includes('stop') || !Number.isInteger(alterOf(e))) continue;
+    const since = Math.max(0, ...resets.filter(q => q <= e.onsetQ + 0.02)) - 0.02;
+    const earlier = notes.filter(o => o.step === e.step && o.octave === e.octave && (o.staff || 1) === (e.staff || 1) &&
+      (o.voice || '1') === (e.voice || '1') && !o.isGrace && !o.isCue && o.onsetQ >= since && o.onsetQ < e.onsetQ - 0.02);
+    const latest = list => list.reduce((best, o) => (!best || o.onsetQ >= best.onsetQ ? o : best), null);
+    const signed = latest(earlier.filter(o => o.accidental));
+    const last = signed || latest(earlier.filter(o => !(o.ties || []).includes('stop')));
+    if (!last || alterOf(last) === alterOf(e)) continue;
+    // Any sign that agrees explains the note: in another voice, staff or octave, or on a grace note.
+    if (signs.some(o => o.step === e.step && alterOf(o) === alterOf(e) &&
+      o.onsetQ >= (signed ? last.onsetQ - 0.02 : since) && o.onsetQ <= e.onsetQ + 0.02)) continue;
+    // With no sign in this voice, one on the same line in another voice makes the bar unclear.
+    if (!signed && signs.some(o => o.step === e.step && o.octave === e.octave && o.onsetQ >= since && o.onsetQ <= e.onsetQ + 0.02)) continue;
+    // A sign that disagrees with its own note is already flagged by accidental_anomaly.
+    if (signed && SF_SIGN_ALTERS[last.accidental] !== alterOf(last)) continue;
+    out.push({ e, last, plain: !signed });
+  }
+  return out;
+}
+
 // ---------- Consistency Engine (All 5 Rules)
 function sfAnalyzeFlags(model, opts) {
   const options = opts || {};
@@ -818,6 +1032,8 @@ function sfAnalyzeFlags(model, opts) {
     if (isRuleEnabled('silent_lower_staff')) {
       sfRuleSilentLowerStaff(part, pi, instKey, addFinding, sfStaffBase(parts, pi));
     }
+    if (isRuleEnabled('tie_mismatch')) sfRuleTies(parts, pi, addFinding);
+    if (isRuleEnabled('accidental_carry')) sfRuleAccidentalCarry(part, pi, addFinding);
 
     // Precompute pitched non-chord note counts for Rule 4 (rhythm_density_anomaly)
     const densityMeta = measures.map(m => {

@@ -13,6 +13,7 @@ import base64
 import email.parser
 import hashlib
 import io
+import importlib.util
 import json
 import os
 import socket
@@ -1576,6 +1577,84 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertAlmostEqual(printed.staffs[1].grid[-1].y[0], 400)
         self.assertEqual(blank.staffs[1].max_x, 550)
 
+    def test_08b7_systems_without_a_joining_line_are_split(self) -> None:
+        import system_split
+
+        def system(*staffs):
+            row = type("System", (), {"__init__": lambda self, staffs, _: setattr(self, "staffs", staffs)})
+            return row(list(staffs), [])
+
+        original = system_split._longest_break
+        try:
+            # Staves are plain numbers here; the "break" between two is how far apart they are.
+            system_split._longest_break = lambda upper, lower, image: lower - upper
+            joined = [system(0, 1, 21, 22)]
+            self.assertEqual(system_split.split_joined_systems(joined, None), 1)
+            self.assertEqual([row.staffs for row in joined], [[0, 1], [21, 22]])
+            worn = [system(0, 1, 6), system(10, 11)]
+            self.assertEqual(system_split.split_joined_systems(worn, None), 0)
+            self.assertEqual([row.staffs for row in worn], [[0, 1, 6], [10, 11]])
+            # No line can be seen anywhere on this page, so nothing is known.
+            faint = [system(0, 20, 40)]
+            self.assertEqual(system_split.split_joined_systems(faint, None), 0)
+        finally:
+            system_split._longest_break = original
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "needs the music reader's Python")
+    def test_08b8_joining_line_and_paper_color_on_drawn_pages(self) -> None:
+        import numpy as np
+        from paper_color import whiten_paper
+        from system_split import _longest_break
+
+        def staff(top):
+            point = type("Point", (), {"x": 50.0, "y": [top + 10.0 * n for n in range(5)]})()
+            return type("Staff", (), {"grid": [point], "average_unit_size": 10.0})()
+
+        page = np.full((600, 400), 250, np.uint8)
+        page[100:300, 50:52] = 20   # the line stops at 300, long before the staff at 500
+        self.assertLessEqual(_longest_break(staff(100), staff(250), page), 2)
+        self.assertGreaterEqual(_longest_break(staff(250), staff(500), page), 15)
+        shifted = staff(250)
+        shifted.grid[0].x = 200.0   # its left end was missed, but the line above it is still there
+        self.assertLessEqual(_longest_break(staff(100), shifted, page), 2)
+
+        blue = np.full((400, 400, 3), (254, 243, 143), np.uint8)
+        blue[100:110] = 20
+        white = whiten_paper(blue)
+        self.assertGreater(white[0, 0].min(), 240)
+        self.assertLess(white[105, 0].max(), 40)
+        self.assertIsNone(whiten_paper(np.full((400, 400, 3), 250, np.uint8)))
+        cream = np.full((400, 400, 3), (215, 235, 245), np.uint8)
+        self.assertIsNone(whiten_paper(cream))
+        # White paper on a big blue desk: the desk is not the paper.
+        desk = np.full((400, 400, 3), 250, np.uint8)
+        desk[:, 170:] = (200, 90, 30)
+        self.assertIsNone(whiten_paper(desk))
+
+    def test_08b9_garbled_scans_are_read_from_the_picture_first(self) -> None:
+        import ocr_tiers
+        order = []
+        kept = ocr_tiers.has_garbled_text, ocr_tiers.extract_pdf_page_ocr
+        ocr_tiers.extract_pdf_page_ocr = lambda *args: order.append("hidden text") or True
+        missing = os.path.join(self.tmpdir.name, "no_such_page.png")
+        try:
+            ocr_tiers.has_garbled_text = lambda *args: True
+            real = ocr_tiers.run_tiered_page_ocr
+
+            def spy(img, pdf=None, *args):
+                order.append("picture")
+                return False
+            ocr_tiers.run_tiered_page_ocr = spy
+            self.assertTrue(real(missing, "scan.pdf"))
+            self.assertEqual(order, ["picture", "hidden text"])
+            order.clear()
+            ocr_tiers.has_garbled_text = lambda *args: False
+            self.assertTrue(real(missing, "typeset.pdf"))
+            self.assertEqual(order, ["hidden text"])
+        finally:
+            ocr_tiers.run_tiered_page_ocr = real
+            ocr_tiers.has_garbled_text, ocr_tiers.extract_pdf_page_ocr = kept
+
     def test_08c_second_lyrics_pass_after_deleted_bar(self) -> None:
         from homr_vision import rematch_lyrics
 
@@ -1790,7 +1869,7 @@ class OMRServiceTestSuite(unittest.TestCase):
             [[], [], []],
         )
 
-    def test_08g_between_anchor_gap_fill_recovers_shifted_syllable_and_skips_melisma(self) -> None:
+    def test_08g_a_word_that_is_not_close_to_a_note_stays_blank(self) -> None:
         from homr_vision import match_lyric_row, rematch_lyrics
 
         def note_el(x, tied_stop=False):
@@ -1826,25 +1905,23 @@ class OMRServiceTestSuite(unittest.TestCase):
                 for n in ET.fromstring(res).findall("part/measure/note")
             ]
 
-        # (a) 1-to-1 shifted middle syllable recovered with begin/middle/end
-        # At width=1000, scale=0.4 -> tol = 32*0.32 + 38*0.4 = 25.44px; 2.2*tol = 55.97px
+        # At width=1000, scale=0.4 -> tol = 32*0.32 + 38*0.4 = 25.44px, and a word may be 0.7 of that away.
+        # (a) A middle syllable between two notes is not guessed onto the free one
         self.assertEqual(
             run_score(
                 xml_note(200) + xml_note(310) + xml_note(440),
                 [("bliss", 200, True), ("ful", 358, True), ("ly", 440, False)],
             ),
-            [("bliss", "begin"), ("ful", "middle"), ("ly", "end")],
+            [("bliss", "begin"), (None, None), ("ly", "end")],
         )
 
-        # (b) Tied-stop note inside gap is skipped (not given a syllable)
-        # ful at 328 is outside primary tol (25.44px) from both 300 and 355,
-        # so gap-fill runs and skips tied-stop 355 to attach ful onto 300.
+        # (b) A tied-over note never takes a syllable, even the one right under it
         self.assertEqual(
             run_score(
                 xml_note(200) + xml_note(300) + xml_note(355, tied_stop=True) + xml_note(460),
-                [("bliss", 200, True), ("ful", 328, True), ("ly", 460, False)],
+                [("bliss", 200, True), ("ful", 355, True), ("ly", 460, False)],
             ),
-            [("bliss", "begin"), ("ful", "middle"), (None, None), ("ly", "end")],
+            [("bliss", "begin"), (None, None), (None, None), ("ly", "end")],
         )
 
         # (c) Melisma (0 words in gap) stays blank
@@ -1856,7 +1933,7 @@ class OMRServiceTestSuite(unittest.TestCase):
             [("Sing", "single"), (None, None), (None, None), ("on", "single")],
         )
 
-        # (d) Far-out-of-range word (> 2.2x tolerance) stays unmatched
+        # (d) A far word stays unmatched
         n1, n2, n3 = note_el(200), note_el(310), note_el(500)
         res_far = match_lyric_row(
             [(40, 200, 25.0, "bliss", True), (40, 400, 25.0, "ful", True), (40, 500, 25.0, "ly", False)],
@@ -1872,14 +1949,13 @@ class OMRServiceTestSuite(unittest.TestCase):
         )
         self.assertEqual([w for _, w, _ in res_single], ["Sing"])
 
-        # (f) DP gap branch (1 word across 2 non-tied notes) picks closer note
-        d1, d2, d3, d4 = note_el(200), note_el(300), note_el(390), note_el(500)
-        res_dp = match_lyric_row(
-            [(40, 200, 25.0, "Sing", False), (40, 332, 25.0, "la", False), (40, 500, 25.0, "on", False)],
-            [(200, d1), (300, d2), (390, d3), (500, d4)],
-        )
-        self.assertEqual([(n is d1 or n is d2 or n is d4, w) for n, w, _ in res_dp],
-                         [(True, "Sing"), (True, "la"), (True, "on")])
+        # (f) Just inside the limit is kept, just outside is left blank
+        for off, want in ((17, ["Sing", "la", "on"]), (18, ["Sing", "on"])):
+            res_near = match_lyric_row(
+                [(40, 200, 25.0, "Sing", False), (40, 300 + off, 25.0, "la", False), (40, 500, 25.0, "on", False)],
+                [(200, note_el(200)), (300, note_el(300)), (390, note_el(390)), (500, note_el(500))],
+            )
+            self.assertEqual([w for _, w, _ in res_near], want)
 
     def test_08h_two_voice_staff_above_and_below_lyrics(self) -> None:
         from pathlib import Path
@@ -2021,6 +2097,15 @@ class OMRServiceTestSuite(unittest.TestCase):
         verses = [(238 + 23 * i, self._verse(name)) for i, name in enumerate(("one", "two", "red", "four", "five", "six"))]
         self.assertEqual(self._hymn_verses(verses)[1, 800, 0], {
             "1": "onef", "2": "twof", "3": "redf", "4": "fourf", "5": "fivef", "6": "sixf"})
+
+    def test_08jj_chord_names_over_the_piano_are_not_lyrics(self) -> None:
+        from verse_rows import without_chords
+
+        with open(os.path.join(ROOT, "tests", "chord-names.json"), encoding="utf-8") as file:
+            cases = json.load(file)
+        for case in cases:   # tests/lyric-chords-test.mjs checks the browser scanner with the same lines
+            row = [(0, 0, 0, word) for word in case["line"].split()]
+            self.assertEqual(" ".join(hit[3] for hit in without_chords(row)), case["sung"], case["line"])
 
     def test_08k_printed_verse_numbers_win_and_carry_to_the_next_line(self) -> None:
         lines = [(240, self._verse("red")), (264, self._verse("four")), (640, self._verse("ruby")), (664, self._verse("fort"))]
@@ -3164,6 +3249,38 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertEqual(job["totalPages"], 3)
         self.assertEqual(job["currentPage"], 2)
 
+        # 6) While it reads, the scanning screen is told which lines are done
+        line_script = os.path.join(self.tmpdir.name, "fake_lines.py")
+        go_on = os.path.join(self.tmpdir.name, "lines_seen")
+        with open(prog_script, encoding="utf-8") as fp:
+            finish = fp.read().split("flush=True)\n")[-1]
+        with open(line_script, "w", encoding="utf-8") as fp:
+            fp.write(
+                "import json, os, sys, time\n"
+                "out = sys.argv[sys.argv.index('-output') + 1]\n"
+                "say = lambda **e: print('REHEARSAL_PROGRESS ' + json.dumps(dict(e, pct=30, stage='running_omr', page=1, totalPages=1)), flush=True)\n"
+                "say(staffBoxes=[{'x': .1, 'y': .1, 'w': .8, 'h': .05}, {'x': .1, 'y': .3, 'w': .8, 'h': .05}], staffIndex=0, staffTotal=2)\n"
+                "say(staffIndex=1, staffDone=1, staffNotes=[{'x': .2, 'y': .12, 's': 0}])\n"
+                f"end = time.time() + 10\nwhile not os.path.exists({go_on!r}) and time.time() < end: time.sleep(.02)\n"
+                + finish
+            )
+        _srv, base = self._start_omr_server(
+            engine_cmd=[sys.executable, line_script], job_timeout=15.0, subdir="data_line_progress", preprocess=False)
+        body, ctype = build_multipart(
+            {"scanMode": "notes-only"}, ("file", "lines.png", "image/png", b"\x89PNG\r\n\x1a\nFAKE_LINES_PNG"))
+        st, _h, created = http_post_raw_json(base, "/api/scan/jobs", body, {"Content-Type": ctype})
+        self.assertEqual(st, 202)
+        live = {}
+        deadline = time.time() + 8
+        while time.time() < deadline and not live.get("staffDone"):
+            _st, _h, seen = http_json(base, "GET", f"/api/scan/jobs/{created['jobId']}")
+            live = seen.get("livePreview") or {}
+            time.sleep(0.03)
+        open(go_on, "w").close()
+        self.assertEqual((len(live.get("staffBoxes", [])), live.get("staffDone"), len(live.get("noteDots", []))), (2, 1, 1))
+        job = self._poll_job(base, created["jobId"], timeout=10.0)
+        self.assertEqual((job["status"], job["livePreview"]), ("completed", None))
+
     def _line_role_pages(self, systems, labels=True, name="page", piano="read"):
         """One made-up page: each system is (single-staff lines, bars), every line above a piano.
 
@@ -3919,6 +4036,14 @@ class OMRServiceTestSuite(unittest.TestCase):
         self.assertAlmostEqual(boxes[0]["w"], 0.25, places=4)
         self.assertAlmostEqual(boxes[1]["x"], 0.48, places=4)
         self.assertAlmostEqual(boxes[1]["w"], 0.08, places=4)
+
+        # Bars printed close together share the gap between them instead of overlapping
+        close_xml_path = os.path.join(self.tmpdir.name, "page1_close.musicxml")
+        with open(close_xml_path, "w", encoding="utf-8") as fp:
+            fp.write(xml_content.replace("imgpos: 500, 300", "imgpos: 320, 300"))
+        close = homr_merge.extract_page_measure_boxes(close_xml_path, png_path, staff_boxes=staff_boxes)
+        self.assertAlmostEqual(close[0]["x"] + close[0]["w"], 0.31, places=4)
+        self.assertAlmostEqual(close[1]["x"], 0.31, places=4)
 
         # Out-of-range imgpos coordinates must clamp cleanly so x+w <= 1.0 and y+h <= 1.0
         oob_xml_path = os.path.join(self.tmpdir.name, "page1_oob.musicxml")

@@ -166,6 +166,33 @@ def _restore_word_i(merged: List[Dict[str, Any]], raw: List[Dict[str, Any]]) -> 
 # Tier 0: Embedded PDF text extraction (cross-platform, instant)
 # ---------------------------------------------------------------------------
 
+def has_garbled_text(pdf_path: Path | str, page_num: int) -> bool:
+    """True for a scanned page whose hidden text, guessed by whatever made the file, is mostly noise.
+
+    Notes and staff lines come out as loose letters and signs. On scans with good text those are at
+    most 7 in 100 words; on garbled ones 15 or more.
+    """
+    try:
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as pdfium_raw
+
+        page = pdfium.PdfDocument(str(pdf_path))[page_num - 1]
+        words = [word for word in page.get_textpage().get_text_range().split() if word not in "-–—_"]
+        loose = [word for word in words if len(word) == 1 and word not in "aeiouyAEIOUY0123456789"]
+        if len(loose) <= 0.12 * len(words):
+            return False
+        width, height = page.get_size()
+        for picture in page.get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_IMAGE]):
+            left, low, right, high = picture.get_bounds()
+            wide = min(right, width) - max(left, 0)
+            tall = min(high, height) - max(low, 0)
+            if wide > 0 and tall > 0 and wide * tall >= 0.5 * width * height:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def extract_pdf_page_ocr(pdf_path: Path | str, page_num: int, img_path: Path | str) -> bool:
     """Extract embedded PDF text words + pixel bounding boxes into <img_path>.ocr.json.
 
@@ -650,6 +677,11 @@ def run_tiered_page_ocr(
     ocr_path = img_path.with_suffix(".ocr.json")
     if ocr_path.is_file():
         return True
+
+    # Garbled hidden text is only a fallback for when the picture itself can't be read.
+    if pdf_path and has_garbled_text(pdf_path, page_num):
+        return (run_tiered_page_ocr(img_path, None, page_num, vision_bin, enable_gemini)
+                or extract_pdf_page_ocr(pdf_path, page_num, img_path))
 
     # Tier 0: Embedded PDF text
     if pdf_path and extract_pdf_page_ocr(pdf_path, page_num, img_path):

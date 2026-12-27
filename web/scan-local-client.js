@@ -17,8 +17,10 @@
   let queue = Promise.resolve();
   let runtime;
 
-  const assets = () => new URL('scan-runtime/', document.baseURI);
-  const loadReader = () => runtime ||= import(new URL('reader.js', assets()).href).catch(error => {
+  // The Mac app doesn't carry the reader (220 MB); it loads the website's. The scan itself still stays on this Mac.
+  const assets = () => new URL('scan-runtime/', IS_NATIVE ? window.SCAN_READER_SITE || 'https://app.rehearsalmusic.com/' : document.baseURI);
+  // After a release an old reader.js can be kept for hours, and the files it needs are gone. In a browser sw.js sees to that.
+  const loadReader = () => runtime ||= import(new URL(IS_NATIVE ? `reader.js?t=${Date.now()}` : 'reader.js', assets()).href).catch(error => {
     runtime = null;
     throw error;
   });
@@ -171,10 +173,6 @@
   window.SCAN_LOCAL_CLIENT = Object.assign({}, shared, {
     isMemberSignInRequired: () => false,
     checkHealth: async () => ({ ok: true, engine: 'homr', engineAvailable: true, ocrAvailable: true, authMode: 'optional' }),
-
-    // The reader starts while the teacher picks pages, so the scan itself starts sooner.
-    warm: () => { loadReader().then(reader => reader.warmReader({ assets: assets() })).catch(() => { }); },
-    cool: () => { runtime?.then(reader => reader.coolReader()).catch(() => { }); },
 
     async createJob(file, opts = {}) {
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');

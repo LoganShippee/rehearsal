@@ -22,32 +22,59 @@ function printedAt(note) {
   return null;
 }
 
-function measureBoxes(parts, width, height, staffBoxes) {
-  const byMeasure = new Map();
-  for (const part of parts) {
-    for (const [index, measure] of children(part, 'measure').entries()) {
-      for (const note of children(measure, 'note')) {
-        const at = printedAt(note);
-        if (!at) continue;
-        if (!byMeasure.has(index)) byMeasure.set(index, []);
-        byMeasure.get(index).push(at);
-      }
-    }
+const middle = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+// Barline segments on different staves vote for one edge, including the two strokes of a double bar.
+function barEdges(staffs, left, right, tolerance, count) {
+  const marks = staffs.flatMap((staff, index) => staff.bars.map(x => ({ x, index }))).sort((a, b) => a.x - b.x);
+  const groups = [];
+  for (const mark of marks) {
+    if (mark.x < left - tolerance || mark.x > right + tolerance) continue;
+    const group = groups.at(-1);
+    if (group && mark.x - group[0].x <= tolerance) group.push(mark);
+    else groups.push([mark]);
   }
-  return [...byMeasure.keys()].sort((a, b) => a - b).map(index => {
-    const points = byMeasure.get(index);
-    const xs = points.map(p => p.x / width), ys = points.map(p => p.y / height);
-    const top = Math.min(...ys), bottom = Math.max(...ys);
-    const staffs = staffBoxes.filter(s => s.y + s.h >= top - 0.025 && s.y <= bottom + 0.025);
-    const y0 = staffs.length ? Math.min(top, ...staffs.map(s => s.y)) - 0.008 : top - 0.025;
-    const y1 = staffs.length ? Math.max(bottom, ...staffs.map(s => s.y + s.h)) + 0.008 : bottom + 0.025;
-    const x = round(clamp(Math.min(...xs) - 0.02, 0, 0.98));
-    const y = round(clamp(y0, 0, 0.98));
-    return {
-      measureIndex: index, measureNumber: String(index + 1), x, y,
-      w: round(Math.min(1 - x, Math.max(0.08, Math.min(1, Math.max(...xs) + 0.03) - x))),
-      h: round(Math.min(1 - y, Math.max(0.02, Math.min(1, y1) - y)))
-    };
+  const edges = groups.map(group => ({
+    x: middle(group.map(mark => mark.x)), votes: new Set(group.map(mark => mark.index)).size
+  }));
+  const inside = edges.filter(edge => edge.x > left + tolerance && edge.x < right - tolerance)
+    .sort((a, b) => b.votes - a.votes);
+  if (!count && inside[0]?.votes >= Math.min(2, staffs.length)) return null;
+  if (inside.length < count || (count && inside[count]?.votes === inside[count - 1].votes)) return null;
+  return [
+    edges.find(edge => edge.x <= left + tolerance)?.x ?? left,
+    ...inside.slice(0, count).map(edge => edge.x).sort((a, b) => a - b),
+    edges.findLast(edge => edge.x >= right - tolerance)?.x ?? right
+  ];
+}
+
+export function printedMeasureBoxes(lines, staffBoxes, measureCount, aspect) {
+  const systems = new Map();
+  for (const staff of staffBoxes) {
+    if (!Array.isArray(staff.bars)) continue;
+    if (!systems.has(staff.system)) systems.set(staff.system, []);
+    systems.get(staff.system).push(staff);
+  }
+  const rows = [...systems.values()].map(staffs => ({
+    staffs, top: Math.min(...staffs.map(staff => staff.y)),
+    bottom: Math.max(...staffs.map(staff => staff.y + staff.h))
+  })).sort((a, b) => a.top - b.top);
+  return rows.flatMap(({ staffs, top, bottom }, i) => {
+    const line = lines[i];
+    if (!line || Math.abs(top - line.top) > 0.002) return [];
+    // Without a next system or the true end of the page, there is no reliable count to map to.
+    const end = lines[i + 1]?.measure ?? (i === rows.length - 1 ? measureCount : line.measure);
+    const count = end - line.measure;
+    if (count <= 0) return [];
+    const left = middle(staffs.map(staff => staff.x));
+    const right = middle(staffs.map(staff => staff.x + staff.w));
+    const space = middle(staffs.map(staff => staff.h / (staff.grand ? 12 : 4))) * aspect;
+    const xs = barEdges(staffs, left, right, clamp(space, 0.004, 0.012), count - 1);
+    if (!xs) return [];
+    return xs.slice(0, -1).map((x, j) => {
+      const measureIndex = line.measure + j;
+      return { measureIndex, measureNumber: String(measureIndex + 1), x, y: top, w: round(xs[j + 1] - x), h: round(bottom - top) };
+    });
   });
 }
 
@@ -66,7 +93,7 @@ function noteDots(parts, width, height) {
   return { noteCount, noteDots: step > 1 ? Array.from({ length: MAX_DOTS }, (_, i) => dots[Math.floor(i * step)]) : dots };
 }
 
-export function pageFacts(xml, { width, height, staffBoxes }) {
+export function pageFacts(xml, { width, height, staffBoxes, lines = [] }) {
   const root = readXml(xml).documentElement;
   const parts = children(root, 'part');
   const names = new Map(children(children(root, 'part-list')[0], 'score-part')
@@ -80,7 +107,7 @@ export function pageFacts(xml, { width, height, staffBoxes }) {
     wordCount: 0,
     wordBoxes: [],
     staffBoxes: staffBoxes.map(({ x, y, w, h }) => ({ x, y, w, h })),
-    measureBoxes: measureBoxes(parts, width, height, staffBoxes),
+    measureBoxes: printedMeasureBoxes(lines, staffBoxes, children(parts[0], 'measure').length, height / width),
     spokenCues: []
   };
 }

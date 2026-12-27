@@ -1150,6 +1150,7 @@ html.web .e-top { padding-left: 16px; }
 /* built-in backgrounds picker (Look panel and Setup) and the "Change look" hint on Setup class cards */
 .lp-bgs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .lp-bgs .lp-lbl { flex: 0 0 100%; font-size: 12px; color: var(--e-muted, #6b7385); }
+.lp-bgs .lp-grp { font-size: 11px; margin-top: 2px; }
 .lp-bg { width: 44px; height: 28px; border-radius: 6px; border: 2px solid transparent; background-size: cover; background-position: center; cursor: pointer; padding: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .lp-bg:hover { transform: translateY(-1px); }
 .lp-bg.on { border-color: #3b6cf6; }

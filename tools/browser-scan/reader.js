@@ -1,12 +1,16 @@
 // Reads a score on this computer. web/scan-local-client.js runs it and answers the scanning screen, as
 // tools/omr-service/server.py does for the Mac app; the events are the ones homr_vision.py sends that server.
-import { createReader, MODELS } from '@claudiamatosa/homr-web';
+import { createReader, MODELS, startModuleWorker } from '@claudiamatosa/homr-web';
+import workerUrl from '@claudiamatosa/homr-web/worker?worker&url';
+import plainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import webgpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { createLyricWorker, pdfLyricWords, readPageLyrics } from './lyrics.js';
 import { pageFacts, pdfTextFacts } from './page-facts.js';
 
 export { joinPages, placeWords } from './score.js';
 
 const chunkSize = 16 * 1024 * 1024;
+const here = url => new URL(url, import.meta.url).href;
 
 const toBlob = (canvas, type, quality) => new Promise((resolve, reject) =>
   canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('This browser could not open the page.')), type, quality));
@@ -28,8 +32,9 @@ async function pdfPageImage(pdf, number, signal) {
     const image = await toBlob(canvas, 'image/png');
     const text = await page.getTextContent().catch(() => ({ items: [] }));
     const pdfWords = await pdfLyricWords(page, viewport).catch(() => []);
+    const isGarbled = pdfWords.length > 0 && isMostlyNoise(text.items) && isPicturePage(await page.getOperatorList(), base);
     return {
-      image, width: canvas.width, height: canvas.height, pdfWords,
+      image, width: canvas.width, height: canvas.height, pdfWords, isGarbled,
       text: text.items.map(item => item.str || '').join(' '), lines: printedLines(text.items, viewport)
     };
   } finally {
@@ -37,6 +42,29 @@ async function pdfPageImage(pdf, number, signal) {
     canvas.width = canvas.height = 0;
     page.cleanup();
   }
+}
+
+// The next two are has_garbled_text in tools/omr-service/ocr_tiers.py, which says why; change both together.
+function isMostlyNoise(items) {
+  const words = items.map(item => item.str || '').join(' ').split(/\s+/).filter(word => !/^[-–—_]?$/.test(word));
+  return words.filter(word => /^[^aeiouy\d]$/iu.test(word)).length > 0.12 * words.length;
+}
+
+// Whether a PDF page is one big picture, such as a scan.
+function isPicturePage({ fnArray, argsArray }, { width, height }) {
+  const ops = globalThis.pdfjsLib?.OPS;
+  if (!ops) return false;
+  const pictures = new Set([ops.paintImageXObject, ops.paintInlineImageXObject, ops.paintImageMaskXObject]);
+  let area = 1;   // How much one square unit covers on the page. A picture is drawn one unit wide and high.
+  const saved = [];
+  const scale = matrix => { if (matrix) area *= Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]); };
+  return fnArray.some((fn, i) => {
+    if (fn === ops.save) saved.push(area);
+    else if (fn === ops.restore || fn === ops.paintFormXObjectEnd) area = saved.pop() ?? 1;
+    else if (fn === ops.transform) scale(argsArray[i]);
+    else if (fn === ops.paintFormXObjectBegin) { saved.push(area); scale(argsArray[i][0]); }
+    return pictures.has(fn) && area >= 0.5 * width * height;
+  });
 }
 
 // A PDF's words by printed line, each with its box, so the page joiner can see names like "C Instrument".
@@ -90,13 +118,17 @@ async function wordImage({ image, width, height, resized }) {
 const staffText = boxes => boxes.map(({ x, y, w, h, grand }) =>
   [grand ? 1 : 0, x + w / 2, y + h / 2, w, h].join(' ')).join('\n');
 
-/**
- * Reads music, on the graphics chip where there is one. It can start before a scan does; the scan then puts its own
- * callbacks in `listeners` to follow along.
- */
-function musicReader(assets) {
-  const stopped = new AbortController();
-  const listeners = {};
+// How many extra workers read staves at the same time. Each needs its own memory, so an iPad (which closes pages that
+// use too much) and a computer with less than 8 GB get none. Safari and the Mac app don't tell how much there is.
+function helperCount() {
+  const isTablet = navigator.maxTouchPoints > 1 && /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const { hardwareConcurrency: cores = 2, deviceMemory: memory = 8 } = navigator;
+  if (isTablet || memory < 8 || cores < 4) return 0;
+  return cores >= 8 ? 2 : 1;
+}
+
+/** Reads music, on the graphics chip where there is one. */
+function musicReader({ assets, signal, onModels, onReady, onLive }) {
   let cache;
   // The first scan downloads about 175 MB, minutes on a slow connection, so its progress is counted in bytes.
   const all = MODELS.reduce((sum, model) => sum + model.bytes, 0);
@@ -105,7 +137,7 @@ function musicReader(assets) {
     const mb = Math.floor(have / 1e6);
     if (mb === shownMb && have < all) return;
     shownMb = mb;
-    listeners.onModels?.({ have, all, fromNetwork });
+    onModels({ have, all, fromNetwork });
   };
   async function readChunk(response) {
     const parts = [];
@@ -122,10 +154,10 @@ function musicReader(assets) {
     try { cache ||= await caches.open('rehearsal-browser-scan-models-v1'); } catch { /* Optional storage. */ }
     const bytes = new Uint8Array(model.bytes);
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      stopped.signal.throwIfAborted();
+      signal.throwIfAborted();
       const url = new URL(`models/${model.sha256}.${offset / chunkSize}`, assets);
       const cached = await cache?.match(url);
-      const response = cached || await fetch(url, { signal: stopped.signal });
+      const response = cached || await fetch(url, { signal });
       if (!response.ok) throw new Error('Could not download the music reader. Check your connection and try again.');
       if (!cached) fromNetwork = true;
       const chunk = await readChunk(cached ? response : response.clone());
@@ -141,90 +173,52 @@ function musicReader(assets) {
     return bytes.buffer;
   };
   // The graphics chip reads a page several times faster, but some computers have one that fails partway.
-  // Then start again without it, once, rather than lose the scan.
+  // Then start again without it, and without helpers, once, rather than lose the scan.
   let usesGraphics = Boolean(navigator.gpu);
-  let reader, starting;
-  const start = () => starting ||= (async () => {
-    have = 0;
-    shownMb = -1;
-    const made = await createReader({
-      assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', loadModel,
-      onLive: event => listeners.onLive?.(event)
-    });
-    if (stopped.signal.aborted) {
-      made.close();
-      stopped.signal.throwIfAborted();
-    }
-    return reader = made;
-  })().catch(error => {
-    starting = null;   // the next try starts afresh
-    throw error;
-  });
+  let helpers = helperCount();
+  let reader;
   return {
-    listeners,
-    start,
-    async read(image, signal) {
+    async read(image) {
       try {
         if (!reader) {
-          if (starting) listeners.onModels?.({ have, all, fromNetwork });
-          await start();
-          listeners.onReady?.();
+          have = 0;
+          shownMb = -1;
+          reader = await createReader({
+            assets: new URL('pdfjs/', assets), providers: usesGraphics ? 'auto' : 'wasm', helpers, loadModel, onLive,
+            wasm: { plain: here(plainWasm), webgpu: here(webgpuWasm) }
+          }, () => startModuleWorker(here(workerUrl)));
+          onReady();
         }
         return await reader.read(image, { signal });
       } catch (error) {
-        if (signal.aborted || stopped.signal.aborted || error.kind === 'no-music' || !usesGraphics) throw error;
+        if (signal.aborted || error.kind === 'no-music' || !(usesGraphics || helpers)) throw error;
         usesGraphics = false;
+        helpers = 0;
         reader?.close();
-        reader = starting = null;
-        return this.read(image, signal);
+        reader = null;
+        return this.read(image);
       }
     },
-    close() {
-      stopped.abort();
-      reader?.close();
-    }
+    close() { reader?.close(); }
   };
-}
-
-// One music reader, shared by scans in a row. It takes about 1.5 GB, so it goes away when nobody uses it for a while,
-// and right after each scan unless the browser says the computer has plenty of memory (iPads and Safari don't say).
-const idleTime = 3 * 60 * 1000;
-const roomy = (navigator.deviceMemory || 0) >= 8;
-let music, busy = false, idle;
-
-function dropMusic() {
-  clearTimeout(idle);
-  music?.close();
-  music = null;
-}
-function restMusic() {
-  clearTimeout(idle);
-  idle = setTimeout(dropMusic, idleTime);
-}
-
-/** Start loading the music reader while the teacher is still choosing pages. */
-export function warmReader({ assets }) {
-  if (busy) return;
-  music ||= musicReader(assets);
-  music.start().catch(() => {});   // the scan tries again and says what went wrong
-  restMusic();
-}
-
-/** Let go of a reader that was started early but isn't needed. A running scan keeps its own. */
-export function coolReader() {
-  if (!busy) dropMusic();
 }
 
 /** Reads words while the next page's notes are read. A page whose words can't be read keeps its notes. */
 function wordReader({ assets, signal }) {
-  let worker, starting;
-  const stop = () => { worker?.terminate().catch(() => {}); };
+  let worker, starting, stopped = false;
+  const stop = () => {
+    stopped = true;
+    worker?.terminate().catch(() => {});
+  };
   const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => { stop(); reject(signal.reason); }, { once: true }));
   aborted.catch(() => {});
-  const getWorker = () => starting ||= createLyricWorker(assets).then(created => {
+  const getWorker = () => starting ||= createLyricWorker(assets, here(plainWasm), signal).then(created => {
+    if (stopped || signal.aborted) {
+      created.terminate().catch(() => {});
+      signal.throwIfAborted();
+      throw new Error('Lyric reader stopped');
+    }
     worker = created;
-    if (signal.aborted) stop();
-    signal.throwIfAborted();
     return worker;
   });
   let last = Promise.resolve();
@@ -237,6 +231,8 @@ function wordReader({ assets, signal }) {
           readPageLyrics(page.xml, { ...input, image, layout, getWorker, signal }), aborted
         ]);
         page.lyricXml = lyrics.added ? lyrics.xml : null;
+        if (lyrics.marked) page.xml = lyrics.marked;
+        page.usedOcr = Boolean(lyrics.usedOcr);
         page.words.ocr.lines.push(...lyrics.lines || []);
         page.wordsMissing = lyrics.incomplete;
       }).catch(() => { page.wordsMissing = true; });
@@ -255,37 +251,42 @@ function wordReader({ assets, signal }) {
 export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
   const total = pages.length;
   let current = 1;
+  const wordJobs = [];
+  let lyricsRead = 0;
+  const printedDots = new Map();
+  const shownDots = new Set();
   const percent = share => 12 + Math.round((current - 1 + share) / total * 76);
   const progress = (pct, detail, more) => onEvent({
-    progress: { pct, stage: 'running_omr', detail, page: current, totalPages: total, ...more }
+    progress: {
+      pct, stage: 'running_omr', page: current, totalPages: total, ...more,
+      detail: !more?.stage && lyricsRead < wordJobs.length ? `${detail.replace(/…$/, '')} · Reading lyrics…` : detail
+    }
   });
   const onLive = event => {
     const of = `${current} of ${total}`;
     if (event.kind === 'staffs') {
+      printedDots.clear(); // A re-read can change how the staves are grouped.
       const staffBoxes = event.staffBoxes.map(({ x, y, w, h }) => ({ x, y, w, h }));
       progress(percent(0.06), `Found ${staffBoxes.length} staves${total > 1 ? ` on page ${current}` : ''}…`,
         { staffBoxes, staffIndex: 0, staffTotal: staffBoxes.length });
       return;
     }
     const { kind, ...live } = event;
+    if (live.staffNotes) {
+      live.staffNotes = live.staffNotes.filter(({ x, y, p }) => {
+        const key = `${x},${y}`;
+        printedDots.set(key, { x, y, p });
+        if (shownDots.has(key)) return false;
+        shownDots.add(key);
+        return true;
+      });
+    }
     const n = live.staffIndex ?? live.staffDone;
     progress(percent((kind === 'staff' ? n - 0.5 : n) / live.staffTotal),
       total > 1 ? `Reading page ${of} (staff ${n} of ${live.staffTotal})…` : `Reading staff ${n} of ${live.staffTotal}…`, live);
   };
-  clearTimeout(idle);
-  busy = true;
-  music ||= musicReader(assets);
-  const stop = () => dropMusic();   // stops a download too
-  signal.addEventListener('abort', stop, { once: true });
-  const doneReading = keepIt => {
-    if (!busy) return;
-    busy = false;
-    signal.removeEventListener('abort', stop);
-    if (music) music.listeners.onLive = music.listeners.onReady = music.listeners.onModels = null;
-    if (keepIt) restMusic(); else dropMusic();
-  };
-  Object.assign(music.listeners, {
-    onLive,
+  const music = musicReader({
+    assets, signal, onLive,
     onReady: () => progress(percent(0.02), 'Finding staves…'),
     onModels({ have, all, fromNetwork }) {
       const mb = bytes => Math.round(bytes / 1e6);
@@ -295,11 +296,13 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
     }
   });
   const words = wordReader({ assets, signal });
-  const found = [], images = [], wordJobs = [], texts = [];
+  const found = [], images = [], texts = [];
   try {
     for (const [i, number] of pages.entries()) {
       signal.throwIfAborted();
       current = i + 1;
+      printedDots.clear();
+      shownDots.clear();
       progress(percent(0.02), total > 1 ? `Opening page ${current} of ${total}…` : 'Finding staves…');
       let input;
       if (pdf) input = await pdfPageImage(pdf, number, signal);
@@ -311,7 +314,7 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
       images.push(input.image);
       let result;
       try {
-        result = await music.read(input.image, signal);
+        result = await music.read(input.image);
       } catch (error) {
         if (error.kind !== 'no-music') throw error;
       }
@@ -326,30 +329,34 @@ export async function readScan(file, { assets, signal, pdf, pages, onEvent }) {
             ocr: { width: input.width, height: input.height, lines: input.lines }
           }
         };
-        page.facts = { page: current, totalPages: total, ...pageFacts(page.xml, { ...input, staffBoxes: layout.staffBoxes }) };
+        page.facts = { page: current, totalPages: total, ...pageFacts(page.xml, {
+          width: input.width, height: input.height, staffBoxes: layout.staffBoxes, lines: layout.lines
+        }) };
+        const dots = [...printedDots.values()];
+        const limit = 360;
+        page.facts.noteDots = dots.length <= limit ? dots
+          : Array.from({ length: limit }, (_, i) => dots[Math.floor(i * dots.length / limit)]);
         if (page.facts.noteCount) {
           found.push(page);
-          wordJobs.push(words.read(page, input, layout));
+          wordJobs.push(words.read(page, input, layout).then(() => { lyricsRead++; }));
           onEvent({ page });
         }
       }
       progress(percent(0.98), total > 1 ? `Finished page ${current} of ${total}` : 'Finished reading page');
     }
-    doneReading(roomy);   // the words don't need its memory
-    let ready = 0;
-    for (const job of wordJobs) job.then(() => { ready++; });
+    music.close();   // Its models take a lot of memory; the words don't need them.
     for (const [done, job] of wordJobs.entries()) {
-      await Promise.resolve();
-      if (done >= ready) {
+      if (done >= lyricsRead) {
         progress(90 + Math.floor(3 * done / wordJobs.length),
-          `Notes are done. Reading the words: ${done} of ${wordJobs.length} pages read…`, { stage: 'merging' });
+          wordJobs.length === 1 ? 'Notes are done. Reading lyrics…'
+            : `Notes are done. Reading lyrics (${done} of ${wordJobs.length} pages done)…`, { stage: 'merging' });
       }
       await job;
     }
     signal.throwIfAborted();
     return { pages: found, images, pdfText: pdfTextFacts(texts.join('\n')) };
   } finally {
-    doneReading(false);   // only when the scan failed or was stopped
+    music.close();
     words.stop();
   }
 }

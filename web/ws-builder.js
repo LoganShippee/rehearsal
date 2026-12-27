@@ -6,6 +6,7 @@
    (payload = { title, instructions, perStudent, maxAttempts, dueAt, showAnswers, latePolicy, gradePolicy, sheet }).
    Without it, the button explains that assigning happens from the Homework tab.
    opts.startWith = { sheet, title, settings } opens that worksheet as a new draft (a copy of an assigned one).
+   opts.startIfNew = the same shape, used only when this browser has no worksheet to go back to.
    Drafts are named and kept by ws-library.js (this device, and the teacher's account when signed in);
    "My worksheets" lists them in a slide-over drawer; starter worksheets (ws-starters.js) have their own tab in the catalog. */
 var WS = globalThis.WS || (globalThis.WS = {});
@@ -295,7 +296,9 @@ WS.builder = (() => {
     else if (leftover && leftover.id && leftover.state) useDraft(leftover.id, leftover.state, false);
     else {
       const id = L.current(), s = id && L.getDraft(id);
-      if (s) useDraft(id, s); else useDraft(L.newId('d'), fresh());
+      if (s) useDraft(id, s);
+      else if (o.startIfNew) useDraft(L.newId('d'), fromSheet(o.startIfNew.sheet, o.startIfNew.title, o.startIfNew.settings));
+      else useDraft(L.newId('d'), fresh());
     }
     if (!state.blocks.length) addOpen = true;
     const seeds = {};   // sample number for each card, so "Show another" can change it
@@ -1244,4 +1247,7 @@ WS.builder = (() => {
 })();
 
 // The standalone page has an element with this id; the Homework tab mounts the builder itself.
-(() => { const el = typeof document !== 'undefined' && document.getElementById('wb-app'); if (el) WS.builder.mount(el, {}); })();
+(() => { const el = typeof document !== 'undefined' && document.getElementById('wb-app'); if (!el) return;
+  // ?start=<starter key> (the website's demo) shows a ready-made worksheet instead of a blank one and the Add window.
+  const k = new URLSearchParams(location.search).get('start');
+  WS.builder.mount(el, { startIfNew: k && WS.starters ? WS.starters.sheet(k) : null }); })();

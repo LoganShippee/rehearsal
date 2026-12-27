@@ -302,9 +302,11 @@ final class LocalServer {
     private func mime(for ext: String) -> String {
         switch ext.lowercased() {
         case "html": return "text/html; charset=utf-8"
-        case "js": return "text/javascript; charset=utf-8"
+        case "js", "mjs": return "text/javascript; charset=utf-8"
         case "css": return "text/css; charset=utf-8"
         case "json": return "application/json"
+        case "wasm": return "application/wasm"
+        case "onnx": return "application/octet-stream"
         case "svg": return "image/svg+xml"
         case "png": return "image/png"
         default: return UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"

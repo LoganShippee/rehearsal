@@ -886,7 +886,7 @@
         <h3 class="bs-card-title">Primary &amp; Alternates</h3>
         <div class="bs-alt-list">
           <button type="button" class="bs-alt-item ${altIdx === -1 ? 'on' : ''}" data-bs-alt="-1">
-            <div style="display:flex;align-items:center;justify-content:space-between;width:100%">
+            <div class="bs-alt-top">
               <strong>Primary Fingering</strong>
               <span class="bs-badge">${esc(formatKeysLabel(s.instId, norm.keys))}</span>
             </div>
@@ -894,7 +894,7 @@
           </button>
           ${alts.length ? alts.map((a, i) => `
             <button type="button" class="bs-alt-item ${altIdx === i ? 'on' : ''}" data-bs-alt="${i}">
-              <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;flex-wrap:wrap">
+              <div class="bs-alt-top">
                 <strong>${esc(a.label)}</strong>
                 <span class="bs-badge">${esc(formatKeysLabel(s.instId, a.keys))}</span>
               </div>

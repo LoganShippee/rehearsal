@@ -49,7 +49,7 @@ function scLookHTML(cls, base) {
   const dim = th.dim ?? 0.25, panel = th.panel ?? 0.1, sideFont = th.sideFont ?? 1, sidePanel = th.sidePanel ?? panel;
   return `<div class="themes">${THEMES.map((t, k) => `<span class="theme-chip ${t.bg === th.bg && t.accent === th.accent ? 'on' : ''}" style="background:${t.bg};color:${t.text}" data-action="theme" data-k="${k}">${t.name} <span style="color:${t.accent}">●</span></span>`).join('')}</div>
     ${window.LOOKS?.rowHTML(cls) || ''}
-    <div class="lp-bgs" style="margin-top:10px"><span class="lp-lbl">Rehearsal backgrounds</span>${BACKGROUNDS.map(([k, n]) => `<button type="button" class="lp-bg ${th.image === 'bg:' + k ? 'on' : ''}" data-action="theme-bg" data-bg="${k}" title="${n}" aria-label="${n}" style="background-image:url(backgrounds/${k}.svg)"></button>`).join('')}</div>
+    <div class="lp-bgs" style="margin-top:10px">${backgroundsHTML(th.image, 'theme-bg')}</div>
     <div class="sc-sub">Fine-tune colors, picture and panels</div>
     <div class="row">
       <label class="fld"><span>Background</span><input type="color" data-bind="${base}.theme.bg" data-rerender value="${th.bg}"></label>

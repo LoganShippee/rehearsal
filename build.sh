@@ -87,6 +87,26 @@ path.write_text(source)
 stamp("sw.js", f"CACHE_VER = '{sys.argv[2]}'", f"CACHE_VER = '{sys.argv[2]}-scan-prototype'")
 PY
 fi
+if [[ -n "$TEST" && -z "$SCAN_PROTOTYPE" ]]; then
+  # Bundle the local browser music reader (scan-runtime/) into the orange Test app only so
+  # reader/OCR changes can be tried locally; the real Rehearsal.app stays lean and uses the live site.
+  if tools/browser-scan/add-runtime.sh "$APP/Contents/Resources/web"; then
+    /usr/bin/python3 - "$APP/Contents/Resources/web/scan-local-client.js" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+source = path.read_text()
+old = "IS_NATIVE ? window.SCAN_READER_SITE || 'https://app.rehearsalmusic.com/' : document.baseURI"
+new = "IS_NATIVE ? window.SCAN_READER_SITE || document.baseURI : document.baseURI"
+if source.count(old) != 1:
+    raise SystemExit("Can't point the Test app's scan-local-client.js at its local scan-runtime/")
+path.write_text(source.replace(old, new, 1))
+PY
+    echo "Bundled local scan-runtime/ into $NAME.app"
+  else
+    echo "Warning: local scan-runtime/ was not bundled; $NAME.app will load the live reader." >&2
+  fi
+fi
 [[ -f "$ICON" ]] && cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 if [[ -n "$DEV_TOOLS" ]]; then
   # Point this Mac's purple Scan & Fix at the running prototype server (8789, started via the Dev menu);

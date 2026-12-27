@@ -1,0 +1,90 @@
+/* The homepage only (index.html). Loads after styles.css. */
+
+/* Use nearly the whole window. Everything below the classroom screen sits a little narrower. */
+.wrap, .nav-bar { max-width: 1560px; padding-inline: clamp(18px, 3vw, 56px); }
+.section .wrap { max-width: min(85vw, 1330px); }
+.section { padding: 62px 0; }
+.section h2 { font-size: clamp(26px, 2.5vw, 34px); margin-bottom: 8px; }
+.sec-lead { font-size: 16.5px; max-width: none; margin-bottom: 26px; }
+.nav-links a, .nav-quiet { font-size: 16.5px; }
+.trust-line { font-size: 15px; }
+
+.hero { padding: 40px 0 44px; }
+.hero h1 { font-size: clamp(30px, 3.6vw, 51px); max-width: 1100px; margin-bottom: 12px; }
+.hero-sub { font-size: 17.5px; max-width: none; margin-bottom: 20px; }
+
+/* Demos fill most of the window's height, and are drawn larger (--s) on bigger screens so they read easily. */
+.demo-frame { --s: 1; --frame-h: max(520px, calc((100svh - 205px) * .85)); }
+@media (min-width: 1150px) { .demo-frame { --s: .92; } }
+@media (min-width: 1450px) { .demo-frame { --s: 1.02; } }
+@media (min-width: 1750px) { .demo-frame { --s: 1.15; } }
+/* The classroom screen has the shape of the visitor's own screen (--ar, set in home.js) and always fits in the window. */
+.hero .demo-frame {
+  width: min(100%, calc((100svh - 90px) * var(--ar, 1.6)));
+  height: auto;
+  aspect-ratio: var(--ar, 1.6);
+  margin: 24px auto 0;
+}
+.hero .demo-frame iframe { height: calc(100% / var(--s)); }
+
+/* Tabs and links that look like something you press */
+.seg-tabs { gap: 8px; margin-bottom: 20px; padding: 0; background: none; border: 0; }
+.seg-tab {
+  min-height: 42px;
+  padding-inline: 16px;
+  background: var(--bg-surface);
+  border: 2px solid #8d99ae;
+  border-radius: 12px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.seg-tab[aria-selected="true"], .seg-tab[aria-selected="true"]:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+main .btn { min-height: 44px; padding-inline: 19px; font-size: 15px; }
+main .btn:not(.primary), .tab-copy a { background: var(--bg-surface); border: 2px solid #8d99ae; color: var(--ink); }
+.seg-tab:hover, main .btn:not(.primary):hover, .tab-copy a:hover { border-color: var(--accent); background: var(--bg-accent-soft); text-decoration: none; }
+
+.tab-copy { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 24px; margin-bottom: 14px; }
+.tab-copy h3 { font-size: 19px; }
+.tab-copy a { padding: 9px 16px; border-radius: 10px; font-weight: 600; font-size: 14.5px; }
+
+.scan-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 20px; }
+.scan-pair figure { margin: 0; }
+.scan-pair figcaption { font-size: 16.5px; font-weight: 600; margin-bottom: 8px; color: var(--ink); }
+.scan-pair img { display: block; width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: var(--radius-lg); background: #fff; }
+.scan-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.scan-foot p { margin: 0; font-size: 15px; color: var(--ink-muted); flex: 1 1 380px; }
+
+.plan { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px 40px; }
+.plan > div:first-child { flex: 1 1 440px; }
+.plan p { font-size: 16.5px; }
+.plan .hero-actions { margin: 0; }
+
+.foot { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 24px; font-size: 15px; }
+.foot b { display: block; color: var(--ink); margin-bottom: 8px; }
+.foot a { display: block; padding: 4px 0; color: var(--ink-muted); }
+
+/* Phones get a picture and a full-screen link in place of each demo. */
+.phone-shot { display: none; }
+@media (max-width: 700px) {
+  .hero { padding: 30px 0 34px; }
+  .hero-sub, .sec-lead, .plan p { font-size: 17px; }
+  .section { padding: 48px 0; }
+  .section .wrap { max-width: none; }
+  .demo-frame { display: none; }
+  .phone-shot { display: block; }
+  .phone-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); margin-bottom: 12px; }
+  .phone-shot .btn, .scan-foot .btn { width: 100%; }
+  .hero .phone-shot { width: 100%; margin-top: 22px; }
+  .tab-copy { gap: 10px 24px; }
+  .tab-copy h3 { font-size: 21px; }
+  /* Tool choices wrap in a tidy grid so all six show without sideways scrolling */
+  .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .seg-tab { min-height: 44px; padding: 7px 8px; font-size: 16px; }
+  .scan-pair { grid-template-columns: 1fr; gap: 18px; }
+  .foot { grid-template-columns: 1fr 1fr; }
+}

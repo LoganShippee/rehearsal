@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "pieces": {
+    "abide-with-me": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 87.27,
+        "onBeat": 99.57,
+        "gold": 270,
+        "scanned": 264,
+        "right": 233,
+        "shifted": 1,
+        "shiftedSameRhythm": 1,
+        "missing": 36,
+        "extra": 30,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 42.7,
+        "onBeat": 99.13,
+        "gold": 270,
+        "scanned": 264,
+        "right": 114,
+        "shifted": 1,
+        "shiftedSameRhythm": 1,
+        "missing": 155,
+        "extra": 149,
+        "unpaired": 0
+      }
+    },
+    "abide-with-me-photo": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 85.93,
+        "onBeat": 97.07,
+        "gold": 270,
+        "scanned": 270,
+        "right": 232,
+        "shifted": 7,
+        "shiftedSameRhythm": 1,
+        "missing": 31,
+        "extra": 31,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 21.85,
+        "onBeat": 100.0,
+        "gold": 270,
+        "scanned": 270,
+        "right": 59,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 211,
+        "extra": 211,
+        "unpaired": 0
+      }
+    },
+    "ave-verum-corpus": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 49.02,
+        "onBeat": 80.65,
+        "gold": 280,
+        "scanned": 230,
+        "right": 125,
+        "shifted": 30,
+        "shiftedSameRhythm": 0,
+        "missing": 125,
+        "extra": 75,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 49.02,
+        "onBeat": 80.65,
+        "gold": 280,
+        "scanned": 230,
+        "right": 125,
+        "shifted": 30,
+        "shiftedSameRhythm": 0,
+        "missing": 125,
+        "extra": 75,
+        "unpaired": 0
+      }
+    },
+    "locus-iste": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 81.06,
+        "onBeat": 99.69,
+        "gold": 412,
+        "scanned": 380,
+        "right": 321,
+        "shifted": 1,
+        "shiftedSameRhythm": 0,
+        "missing": 90,
+        "extra": 58,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 11.56,
+        "onBeat": 86.79,
+        "gold": 412,
+        "scanned": 384,
+        "right": 46,
+        "shifted": 7,
+        "shiftedSameRhythm": 0,
+        "missing": 359,
+        "extra": 331,
+        "unpaired": 0
+      }
+    },
+    "locus-iste-photo": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 79.84,
+        "onBeat": 99.03,
+        "gold": 412,
+        "scanned": 357,
+        "right": 307,
+        "shifted": 3,
+        "shiftedSameRhythm": 2,
+        "missing": 102,
+        "extra": 47,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 27.17,
+        "onBeat": 98.13,
+        "gold": 412,
+        "scanned": 361,
+        "right": 105,
+        "shifted": 2,
+        "shiftedSameRhythm": 1,
+        "missing": 305,
+        "extra": 254,
+        "unpaired": 0
+      }
+    },
+    "sicut-cervus": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 49.34,
+        "onBeat": 90.4,
+        "gold": 321,
+        "scanned": 137,
+        "right": 113,
+        "shifted": 12,
+        "shiftedSameRhythm": 0,
+        "missing": 196,
+        "extra": 12,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 43.57,
+        "onBeat": 90.09,
+        "gold": 321,
+        "scanned": 138,
+        "right": 100,
+        "shifted": 11,
+        "shiftedSameRhythm": 0,
+        "missing": 210,
+        "extra": 27,
+        "unpaired": 0
+      }
+    },
+    "stille-nacht": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 54.88,
+        "onBeat": 100.0,
+        "gold": 121,
+        "scanned": 94,
+        "right": 59,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 62,
+        "extra": 35,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 55.81,
+        "onBeat": 100.0,
+        "gold": 121,
+        "scanned": 94,
+        "right": 60,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 61,
+        "extra": 34,
+        "unpaired": 0
+      }
+    },
+    "stille-nacht-photo": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 68.62,
+        "onBeat": 100.0,
+        "gold": 121,
+        "scanned": 118,
+        "right": 82,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 39,
+        "extra": 36,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 68.62,
+        "onBeat": 100.0,
+        "gold": 121,
+        "scanned": 118,
+        "right": 82,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 39,
+        "extra": 36,
+        "unpaired": 0
+      }
+    },
+    "sub-tuum-praesidium": {
+      "scan": "stored",
+      "postprocessed": true,
+      "placement": {
+        "score": 80.0,
+        "onBeat": 99.22,
+        "gold": 321,
+        "scanned": 314,
+        "right": 254,
+        "shifted": 2,
+        "shiftedSameRhythm": 2,
+        "missing": 65,
+        "extra": 58,
+        "unpaired": 0
+      },
+      "rawPlacement": {
+        "score": 31.03,
+        "onBeat": 100.0,
+        "gold": 321,
+        "scanned": 317,
+        "right": 99,
+        "shifted": 0,
+        "shiftedSameRhythm": 0,
+        "missing": 222,
+        "extra": 218,
+        "unpaired": 0
+      }
+    }
+  }
+}

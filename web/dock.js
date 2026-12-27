@@ -4,7 +4,10 @@
 // after boot, so app.js can call these functions; tick() in app.js reads DOCKDRAG.
 const SCAN_FIX_ENABLED = false;
 const BROWSER_SCAN_ENABLED = true;
-const SHOW_SCAN_FIX = SCAN_FIX_ENABLED || (IS_NATIVE && !!window.REHEARSAL_DEV_TOOLS) || (!IS_NATIVE && (BROWSER_SCAN_ENABLED ||
+// The Mac app scans the way the website does. Not the Windows app yet: it hasn't been tried there. The two private
+// builds with their own scan server keep using it.
+const SCANS_IN_PAGE = BROWSER_SCAN_ENABLED && !SCAN_FIX_ENABLED && (!IS_NATIVE || (DEVICE === 'Mac' && !window.REHEARSAL_DEV_TOOLS));
+const SHOW_SCAN_FIX = SCAN_FIX_ENABLED || SCANS_IN_PAGE || (IS_NATIVE && !!window.REHEARSAL_DEV_TOOLS) || (!IS_NATIVE && (
   /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) &&
   new URLSearchParams(location.search).get('scanTest') === '1'));
 const DOCK_ITEMS = {

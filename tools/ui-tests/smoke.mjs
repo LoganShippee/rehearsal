@@ -16,9 +16,9 @@ import { runFlow17ScanLines } from './flows-scan-lines.mjs';
 import { runFlow18ScanSaved } from './flows-scan-saved.mjs';
 import { runFlow19ScoreVerses } from './flows-score-verses.mjs';
 import { runFlow20ScanStaves } from './flows-scan-staves.mjs';
-import { runFlow21ScanRepairs } from './flows-scan-repairs.mjs';
+import { runFlow21ScanRepairs, runFlow23ScanRhythmFixes } from './flows-scan-repairs.mjs';
 import { runFlow24ScanPlan } from './flows-scan-plan.mjs';
-import { runFlow23ScoreEdit } from './flows-score-edit.mjs';
+import { runFlow25ScoreEdit } from './flows-score-edit.mjs';
 import { runFlow22ScanInManage } from './flows-scan-manage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -430,7 +430,7 @@ try {
     runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow11Resources, runFlow12ClassSetup,
     runFlow13TurnInReminder, runFlow14ScanReview, runFlow15ScanLyricShift, runFlow16ScanVoices,
     runFlow17ScanLines, runFlow18ScanSaved, runFlow19ScoreVerses, runFlow20ScanStaves,
-    runFlow21ScanRepairs, runFlow22ScanInManage, runFlow23ScoreEdit, runFlow24ScanPlan,
+    runFlow21ScanRepairs, runFlow22ScanInManage, runFlow23ScanRhythmFixes, runFlow24ScanPlan, runFlow25ScoreEdit,
   ];
   // FLOWS=1,5,12 runs only those, so groups can run side by side. Leave it out to run them all.
   const only = (process.env.FLOWS || '').split(',').filter(Boolean).map(Number);

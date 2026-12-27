@@ -716,6 +716,10 @@ function sfRecalcMeasureOnsets(measure) {
   measure.tempos = tempos;
 }
 
+// Marks a gap the teacher left on purpose in a saved score, so it isn't taken for one the scanner left.
+// MusicXML allows an editorial <level> inside <forward>. Other apps, and older copies of this one, skip it.
+const SF_TEACHER_GAP = 'rehearsal-gap';
+
 function sfParseMusicXml(xmlString, opts) {
   const hints = opts && opts.hints ? opts.hints : null;
   const root = sfParseXml(xmlString);
@@ -1036,6 +1040,7 @@ function sfParseMusicXml(xmlString, opts) {
             voice,
             staff,
             onsetQ: 0,
+            ...(tag === 'forward' && sfXmlChildText(ch, 'level') === SF_TEACHER_GAP ? { isGap: true } : {}),
             extraXml: ''
           });
         } else {
@@ -1520,7 +1525,8 @@ function sfExportMusicXml(model) {
         } else if (e.kind === 'forward') {
           const v = e.voice ? `<voice>${sfXmlEscape(e.voice)}</voice>` : '';
           const st = e.staff ? `<staff>${e.staff}</staff>` : '';
-          lines.push(`      <forward><duration>${e.durationDivs}</duration>${v}${st}</forward>`);
+          const mark = e.isGap ? `<level>${SF_TEACHER_GAP}</level>` : '';
+          lines.push(`      <forward><duration>${e.durationDivs}</duration>${mark}${v}${st}</forward>`);
         } else if (e.rawXml && !movedEntries.has(e)) {
           lines.push('      ' + e.rawXml);
         }
@@ -3378,7 +3384,7 @@ function _sfIsLyricNote(e, staff, voice) {
 }
 
 function sfGetNoteLyricInfo(entry, verse) {
-  const empty = { text: '', syllabic: null, extend: false, hasHyphen: false };
+  const empty = { text: '', syllabic: null, extend: false, hasHyphen: false, uncertain: false };
   if (!entry || entry.isRest) return empty;
   const v = String(verse || 1);
   if (Array.isArray(entry.lyrics)) {
@@ -3389,7 +3395,8 @@ function sfGetNoteLyricInfo(entry, verse) {
       text: lyr.text || '',
       syllabic,
       extend: !!lyr.extend,
-      hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+      hasHyphen: syllabic === 'begin' || syllabic === 'middle',
+      uncertain: !!lyr.uncertain
     };
   }
   if (!entry.extraXml) return empty;
@@ -3402,7 +3409,8 @@ function sfGetNoteLyricInfo(entry, verse) {
         text: sfXmlChildText(ch, 'text') || '',
         syllabic,
         extend: !!sfXmlChild(ch, 'extend'),
-        hasHyphen: syllabic === 'begin' || syllabic === 'middle'
+        hasHyphen: syllabic === 'begin' || syllabic === 'middle',
+        uncertain: ch.attrs['data-uncertain'] === '1'
       };
     }
   }
@@ -3898,6 +3906,84 @@ function sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, ct
   return { status: 'conflict', checked, matched };
 }
 
+function _sfLyricWordLooseMatch(a, b, uncertain) {
+  const na = _sfNormLyricSyl(a);
+  const nb = _sfNormLyricSyl(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const minLen = Math.min(na.length, nb.length);
+  const maxLen = Math.max(na.length, nb.length);
+  if (maxLen === 1 && minLen === 1 && (
+    (na === 'i' && (nb === '1' || nb === 'l')) || (nb === 'i' && (na === '1' || na === 'l')) ||
+    (na === 'o' && nb === '0') || (nb === 'o' && na === '0')
+  )) {
+    return true;
+  }
+  if (minLen >= 2 && Math.abs(na.length - nb.length) <= 1 && (na.startsWith(nb) || nb.startsWith(na))) {
+    return true;
+  }
+  const d = _sfLyricEditDist(na, nb);
+  // Short words: allow edit distance <= 1 (for 2-char words, require OCR digit confusion or uncertain
+  // flag so distinct common words like "to"/"do" or "in"/"on" are not confused).
+  if (maxLen >= 3 && minLen >= 2 && d <= 1) return true;
+  if (maxLen === 2 && minLen === 2 && d <= 1 && (uncertain || /[0-9]/.test(na + nb))) return true;
+  // Longer words (len >= 4): allow edit distance <= 2.
+  if (maxLen >= 4 && minLen >= 3 && d <= 2) return true;
+  // Extra tolerance on longer words when OCR explicitly flagged the target lyric as uncertain.
+  if (uncertain && maxLen >= 6 && minLen >= 4 && d <= 3) return true;
+  return false;
+}
+
+function _sfLyricOcrMatch(a, b, corroborated = false) {
+  const na = _sfNormLyricSyl(a);
+  const nb = _sfNormLyricSyl(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length === nb.length && [...na].every((c, i) => {
+    const other = nb[i];
+    return c === other || ['1i', '1l', '0o'].some(pair => pair.includes(c) && pair.includes(other));
+  })) return true;
+  if (!corroborated) return false;
+  // Common misread letter shapes need agreement elsewhere in the bar.
+  const shapes = s => s.replace(/^[ij](?=.{2})/, 'j').replace(/^ni(?=.{3})/, 'm');
+  return shapes(na) === shapes(nb);
+}
+
+function _sfLyricBarAgreement(srcInfos, dstInfos, skipIndex) {
+  let matches = 0;
+  const differences = [];
+  for (let i = 0; i < srcInfos.length; i++) {
+    if (i === skipIndex) continue;
+    const source = srcInfos[i];
+    const target = dstInfos[i];
+    if (!source.text.trim()) continue;
+    if (_sfLyricOcrMatch(source.text, target.text)) matches++;
+    else if (target.text.trim() || target.extend) differences.push({ source, target });
+  }
+  const conflict = differences.some(({ source, target }) =>
+    !(matches >= 2 && _sfLyricOcrMatch(source.text, target.text, true)) &&
+    !(target.uncertain && (matches > differences.length || _sfLyricWordLooseMatch(source.text, target.text, true)))
+  );
+  return { matches, conflict };
+}
+
+function _sfCanCopyIntoExistingBar(srcInfos, dstInfos) {
+  const agreement = _sfLyricBarAgreement(srcInfos, dstInfos, -1);
+  return agreement.matches > 0 && !agreement.conflict;
+}
+
+function _sfBarWouldChange(srcInfos, dstInfos) {
+  for (let i = 0; i < srcInfos.length; i++) {
+    const s = srcInfos[i];
+    if (!s.text || !s.text.trim()) continue;
+    const d = dstInfos[i];
+    if (d.text !== s.text || d.hasHyphen !== s.hasHyphen || d.extend !== s.extend || d.uncertain) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measureIndex, opts) {
   const o = opts || {};
   const staff = o.staff || 1;
@@ -3918,10 +4004,16 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
   if (!srcNotes.length) return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   const srcInfos = srcNotes.map(n => sfGetNoteLyricInfo(n, verse));
   const editIndex = o.edit ? srcNotes.findIndex(n => n.id === o.edit.noteId) : -1;
-  if (o.edit && !srcInfos[editIndex]?.text.trim()) {
+  if (o.edit && editIndex < 0) {
     return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   }
-  if (!srcInfos.some(info => info.text && info.text.trim())) {
+  const hasLyric = info => !!(info && (info.text.trim() || info.extend));
+  const isEditClear = !!(o.edit && !hasLyric(srcInfos[editIndex]));
+  if (isEditClear) {
+    if (!hasLyric(o.edit.previous)) {
+      return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
+    }
+  } else if (!srcInfos.some(info => info.text && info.text.trim())) {
     return { ok: true, changed: false, filledParts: [], skippedConflict: [] };
   }
 
@@ -3941,26 +4033,50 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
       if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
 
       const dstInfos = dstNotes.map(n => sfGetNoteLyricInfo(n, verse));
-      const hasLyric = info => !!(info.text.trim() || info.extend);
       const hasExisting = dstInfos.some(hasLyric);
       let indices = srcInfos.map((_, i) => i);
-      let correction = false;
-      if (hasExisting) {
-        if (!o.edit) continue;
+      let skipVision = false;
+
+      if (isEditClear) {
         const previous = o.edit.previous;
         const target = dstInfos[editIndex];
-        correction = !!previous.text && target.text === previous.text &&
-          target.hasHyphen === previous.hasHyphen && target.extend === previous.extend;
-        // Continue filling a partial line only while its existing syllables agree.
-        const sharedGap = !previous.text && !previous.extend && !hasLyric(target) &&
-          dstInfos.every((info, i) => !hasLyric(info) ||
-            (info.text === srcInfos[i].text && info.hasHyphen === srcInfos[i].hasHyphen &&
-              info.extend === srcInfos[i].extend));
-        if (!correction && !sharedGap) continue;
+        if (!hasLyric(target)) continue;
+        const prevMatch = previous.text.trim()
+          ? _sfLyricOcrMatch(target.text, previous.text)
+          : (!target.text.trim() && !!target.extend && !!previous.extend);
+        if (!prevMatch) continue;
+        if (_sfLyricBarAgreement(srcInfos, dstInfos, editIndex).conflict) continue;
         indices = [editIndex];
+        skipVision = true;
+      } else if (hasExisting) {
+        if (!o.edit) {
+          if (!_sfCanCopyIntoExistingBar(srcInfos, dstInfos)) continue;
+          skipVision = true;
+        } else {
+          const previous = o.edit.previous || { text: '', hasHyphen: false, extend: false };
+          const edited = srcInfos[editIndex];
+          const target = dstInfos[editIndex];
+          const agreement = _sfLyricBarAgreement(srcInfos, dstInfos, editIndex);
+          if (agreement.conflict) continue;
+
+          if (!hasLyric(target)) {
+            const extendAgreed = dstInfos.every((info, i) =>
+              i === editIndex || !hasLyric(info) || (!info.text.trim() && info.extend && srcInfos[i].extend)
+            );
+            if (!agreement.matches && !extendAgreed) continue;
+          } else {
+            const prevMatch = !!(previous.text && previous.text.trim() &&
+              _sfLyricOcrMatch(target.text, previous.text, agreement.matches >= 2));
+            const uncertainEditMatch = !!(target.uncertain && edited.text && edited.text.trim() &&
+              _sfLyricWordLooseMatch(target.text, edited.text, true));
+            if (!prevMatch && !uncertainEditMatch) continue;
+            skipVision = true;
+          }
+          indices = [editIndex];
+        }
       }
 
-      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, correction ? null : lookupVision, {
+      const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, skipVision ? null : lookupVision, {
         part,
         measure: dstMeasure
       });
@@ -3973,6 +4089,14 @@ function sfPropagateMeasureLyricsToMatchingParts(model, sourcePartIndex, measure
 
       let count = 0;
       for (const i of indices) {
+        if (isEditClear) {
+          const result = sfSetNoteLyric(model, dstNotes[i].id, '', {
+            verse,
+            skipNormalize: true
+          });
+          if (result.changed) count++;
+          continue;
+        }
         const info = srcInfos[i];
         if (!info.text || !info.text.trim()) continue;
         const result = sfSetNoteLyric(model, dstNotes[i].id, info.text, {
@@ -4063,11 +4187,14 @@ function sfCountMatchingPartFillBars(model, sourcePartIndex, opts) {
         const dstVoice = _sfPrimaryVocalVoice(dstMeasure, targetStaff);
         const dstNotes = sfMeasureSungNotes(dstMeasure, targetStaff, dstVoice);
         if (!sfVocalMeasureRhythmMatches(srcNotes, dstNotes)) continue;
-        const hasExisting = dstNotes.some(n => {
-          const info = sfGetNoteLyricInfo(n, verse);
-          return !!((info.text && info.text.trim()) || info.extend);
-        });
-        if (hasExisting) continue;
+        const dstInfos = dstNotes.map(n => sfGetNoteLyricInfo(n, verse));
+        const hasExisting = dstInfos.some(info => !!((info.text && info.text.trim()) || info.extend));
+        if (hasExisting) {
+          if (!_sfCanCopyIntoExistingBar(srcInfos, dstInfos)) continue;
+          if (!_sfBarWouldChange(srcInfos, dstInfos)) continue;
+          wouldFill = true;
+          break;
+        }
         const check = sfCheckVisionLyricAgreement(srcInfos, dstNotes, verse, lookupVision, {
           part,
           measure: dstMeasure
@@ -7335,145 +7462,251 @@ function sfFmtQCount(q) {
   return String(r);
 }
 
-function sfSuggestRhythmFixes(model, flagReport) {
-  const suggestions = [];
-  if (!model || !flagReport || !Array.isArray(flagReport.measures)) return suggestions;
+// How long one beat is, for judging whether a rhythm sits on the beat. Null when the grouping can't be
+// known from the time signature: 5/8 and 7/8 may be 2+3 or 3+2.
+function _sfRhythmBeatQ(beats, beatType) {
+  if (beatType >= 8) return beats % 3 === 0 ? 12 / beatType : null;
+  return Math.min(1, 4 / beatType);
+}
 
-  const seen = new Set();
-  const stdTypes = ['16th', 'eighth', 'quarter', 'half', 'whole'];
-  const stdRestMap = [
-    { q: 0.25, type: '16th',    dots: 0 },
-    { q: 0.5,  type: 'eighth',  dots: 0 },
-    { q: 0.75, type: 'eighth',  dots: 1 },
-    { q: 1,    type: 'quarter', dots: 0 },
-    { q: 1.5,  type: 'quarter', dots: 1 },
-    { q: 2,    type: 'half',    dots: 0 },
-    { q: 3,    type: 'half',    dots: 1 }
-  ];
+// One voice of a bar in order: its notes and rests, and the hidden gaps the scanner left after them.
+// Null when they don't follow one another, so nothing can be said about what is missing.
+function _sfVoiceTimeline(measure, voice) {
+  const entries = measure.entries || [];
+  const items = [];
+  const gaps = [];
+  let endQ = null;
+  for (const [i, e] of entries.entries()) {
+    const isGap = e.kind === 'forward' && e.durationDivs > 0;
+    if (!isGap && ((e.kind !== 'note' && e.kind !== 'rest') || e.isGrace || e.isChord)) continue;
+    const owner = isGap && !e.voice ? sfGapNeighbor(entries, i) : e;
+    if (!owner || String(owner.voice || '1') !== voice) continue;
+    const onsetQ = e.onsetQ || 0;
+    if (endQ != null && Math.abs(onsetQ - endQ) > 1e-3) return null;
+    endQ = onsetQ + (e.durationQ || 0);
+    if (!isGap) items.push(e);
+    else if (items.length) gaps.push(e);   // before the first note, it is where the voice comes in
+  }
+  return items.length ? { items, gaps, endQ } : null;
+}
 
-  for (const fm of flagReport.measures) {
-    for (const f of fm.findings || []) {
-      if (f.rule !== 'duration_mismatch') continue;
-      const pi = f.partIndex != null ? f.partIndex : 0;
-      const mi = fm.measureIndex;
-      const vid = f.voice || '1';
-      const dedupeKey = `${pi}:${mi}:${vid}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+function _sfSameTuplet(a, b) {
+  return !!a && !!b && a.actualNotes === b.actualNotes && a.normalNotes === b.normalNotes;
+}
 
-      const part = model.parts && model.parts[pi];
-      const m = part && part.measures && part.measures[mi];
-      if (!m) continue;
+// Every single change that could make one voice fill the bar. needQ is the time the notes must gain.
+// Fixes that use up the hidden gaps carry their ids in removeGapIds.
+function _sfRhythmCandidates(line, expectedQ, beatType) {
+  const { items, gaps, endQ } = line;
+  const out = [];
+  const anchors = items.map(anchor => ({ anchor }));
+  const gapQ = gaps.reduce((q, g) => q + (g.durationQ || 0), 0);
+  // A gap the teacher made by deleting something is theirs to fill.
+  const plans = [{ needQ: expectedQ - endQ, removeGapIds: [] }];
+  if (gaps.length && !gaps.some(g => g.isGap)) plans.push({ needQ: expectedQ - endQ + gapQ, removeGapIds: gaps.map(g => g.id) });
 
-      const beats = (m.time && m.time.beats) || 4;
-      const bt = (m.time && m.time.beatType) || 4;
-      const expectedQ = beats * 4 / bt;
-      const items = (m.entries || []).filter(e =>
-        (e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.voice || '1') === vid
-      );
-      if (!items.length) continue;
+  for (const { needQ, removeGapIds } of plans) {
+    if (Math.abs(needQ) <= 1e-3) continue;
+    const add = c => out.push({ ...c, removeGapIds });
+    const fits = q => Math.abs(q - needQ) <= 1e-3;
 
-      let actualQ = 0;
-      let maxEndQ = 0;
-      let hasForward = false;
-      for (const e of m.entries || []) {
-        if (e.kind === 'forward' && (e.voice || '1') === vid) {
-          hasForward = true;
-          maxEndQ = Math.max(maxEndQ, (e.onsetQ || 0) + (e.durationQ || 0));
-        } else if ((e.kind === 'note' || e.kind === 'rest') && !e.isGrace && !e.isChord && (e.voice || '1') === vid) {
-          actualQ += (e.durationQ || 0);
-          maxEndQ = Math.max(maxEndQ, (e.onsetQ || 0) + (e.durationQ || 0));
+    items.forEach((e, i) => {
+      // One note of a triplet can't change length without breaking up the triplet.
+      if (e.timeModification || e.measureRest) return;
+      for (const type of ['16th', 'eighth', 'quarter', 'half', 'whole']) {
+        for (const dots of [0, 1]) {
+          if (!fits(SF_TYPE_TO_Q[type] * (dots ? 1.5 : 1) - (e.durationQ || 0))) continue;
+          const sameType = e.type === type;
+          const kind = sameType && dots && !e.dots ? 'add_dot' : sameType && !dots && e.dots === 1 ? 'remove_dot' : 'change_duration';
+          add({ kind, from: i, to: i, entryId: e.id, newType: type, newDots: dots });
         }
       }
-      if (hasForward) actualQ = maxEndQ;
+    });
 
-      const deltaQ = expectedQ - actualQ;
-      if (Math.abs(deltaQ) <= 1e-3) continue;
-
-      const itemLabel = e => e.isRest ? 'rest' : ((e.step || '') + (e.octave != null ? e.octave : ''));
-      const deltaBeats = deltaQ * bt / 4;
-
-      // 1. Missing dot
-      if (deltaQ > 0) {
-        const cand = items.find(e => !e.dots && Math.abs((e.durationQ || 0) - 2 * deltaQ) <= 1e-3);
-        if (cand) {
-          suggestions.push({
-            kind: 'add_dot',
-            partIndex: pi,
-            measureIndex: mi,
-            voice: vid,
-            entryId: cand.id,
-            label: `Add dot to ${itemLabel(cand)} (+${sfFmtQCount(deltaBeats)} beat)`
-          });
-        }
+    const tuplet = (kind, count, factor) => {
+      for (let i = 0; i + count <= items.length; i++) {
+        const group = items.slice(i, i + count);
+        const [first] = group;
+        const plainQ = sfTupletPlainQ(first);
+        if (plainQ == null || first.dots || group.some(e => e.type !== first.type || e.dots || e.measureRest) || group.every(e => e.isRest)) continue;
+        // Notes already in a tuplet only count when it is two notes marked as a triplet, which can't be right.
+        const tm = first.timeModification;
+        const cutOff = kind === 'duplet' && tm && group.every(e => _sfSameTuplet(e.timeModification, tm)) &&
+          !_sfSameTuplet(items[i - 1]?.timeModification, tm) && !_sfSameTuplet(items[i + count]?.timeModification, tm) &&
+          tm.actualNotes === 3;
+        if (!cutOff && group.some(e => e.timeModification)) continue;
+        if (kind === 'duplet' && plainQ * count * factor !== 12 / beatType) continue;
+        if (fits(plainQ * count * factor - group.reduce((q, e) => q + (e.durationQ || 0), 0))) add({ kind, from: i, to: i + count - 1, entryId: first.id });
       }
+    };
+    tuplet('triplet', 3, 2 / 3);
+    // Two notes in the time of three only happens where three eighths can make a beat.
+    if (beatType >= 8) tuplet('duplet', 2, 3 / 2);
 
-      // 2. Extra dot
-      if (deltaQ < 0) {
-        const cand = items.find(e => e.dots > 0 && Math.abs(((e.durationQ || 0) / 3) - (-deltaQ)) <= 1e-3);
-        if (cand) {
-          suggestions.push({
-            kind: 'remove_dot',
-            partIndex: pi,
-            measureIndex: mi,
-            voice: vid,
-            entryId: cand.id,
-            label: `Remove dot from ${itemLabel(cand)} (−${sfFmtQCount(-deltaBeats)} beat)`
-          });
-        }
+    // A tuplet that shouldn't be one.
+    items.forEach((e, i) => {
+      if (!e.timeModification) return;
+      const span = sfFindMarkedTupletSpan(anchors, i);
+      if (!span || span[0] !== i) return;
+      const group = items.slice(i, span[1] + 1);
+      const plain = group.map(sfTupletPlainQ);
+      if (group.some(x => !_sfSameTuplet(x.timeModification, e.timeModification)) || plain.includes(null)) return;
+      if (fits(plain.reduce((a, b) => a + b, 0) - group.reduce((q, x) => q + (x.durationQ || 0), 0))) {
+        add({ kind: 'no_tuplet', from: i, to: span[1], entryId: e.id });
       }
+    });
 
-      // 3. Wrong standard duration
-      for (const cand of items) {
-        for (const nt of stdTypes) {
-          const nq = SF_TYPE_TO_Q[nt];
-          if (Math.abs((nq - (cand.durationQ || 0)) - deltaQ) <= 1e-3) {
-            suggestions.push({
-              kind: 'change_duration',
-              partIndex: pi,
-              measureIndex: mi,
-              voice: vid,
-              entryId: cand.id,
-              newType: nt,
-              newDots: 0,
-              label: `Change ${itemLabel(cand)} to ${nt}`
-            });
-            break;
-          }
-        }
-      }
-
-      // 4. Trailing rest fill
-      if (deltaQ > 0) {
-        const rMatch = stdRestMap.find(r => Math.abs(r.q - deltaQ) <= 1e-3);
-        if (rMatch) {
-          const staff = (items[0] && items[0].staff) || 1;
-          suggestions.push({
-            kind: 'fill_rest',
-            partIndex: pi,
-            measureIndex: mi,
-            voice: vid,
-            staff,
-            restType: rMatch.type,
-            restDots: rMatch.dots,
-            label: `Add ${rMatch.dots ? 'dotted ' : ''}${rMatch.type} rest to finish measure`
-          });
+    if (needQ > 0 && !removeGapIds.length) {
+      for (const [type, dots] of [['16th', 0], ['eighth', 0], ['eighth', 1], ['quarter', 0], ['quarter', 1], ['half', 0], ['half', 1]]) {
+        if (fits(SF_TYPE_TO_Q[type] * (dots ? 1.5 : 1))) {
+          add({ kind: 'fill_rest', from: items.length, to: items.length, staff: items[items.length - 1].staff || 1, restType: type, restDots: dots });
         }
       }
     }
   }
+  return out;
+}
 
+// How badly a voice sits against the beat and its printed beams once a fix is in. 0 is a clean fit, and
+// below 0 the beams back the fix up. before: the voice as scanned, whose beams are the printed ones; an
+// edit redraws them.
+function _sfRhythmMisfit(before, after, cand, beatQ) {
+  const beams = sfExtractBeam1Spans(before.items.map(anchor => ({ anchor })));
+  const offBeat = (q, unit) => Math.abs(q / unit - Math.round(q / unit)) > 1e-3;
+  let misfit = 0;
+  after.items.forEach((e, i) => {
+    if (e.timeModification) {
+      const prev = after.items[i - 1];
+      const opens = !prev || !_sfSameTuplet(prev.timeModification, e.timeModification) || /<tuplet\b[^>]*type="start"/.test(e.extraXml || '');
+      const spanQ = SF_TYPE_TO_Q[e.type] * e.timeModification.normalNotes;
+      if (opens && beatQ && offBeat(e.onsetQ, spanQ < beatQ && !offBeat(beatQ, spanQ) ? spanQ : beatQ)) misfit++;
+      return;
+    }
+    const grid = Math.min(SF_TYPE_TO_Q[e.type] || 1, beatQ || 0.5, 0.5);
+    const intoBeat = beatQ ? e.onsetQ - beatQ * Math.floor(e.onsetQ / beatQ + 1e-6) : 0;
+    if (offBeat(e.onsetQ, grid) || (intoBeat > 1e-3 && intoBeat + (e.durationQ || 0) > (beatQ || 0) + 1e-3)) misfit++;
+  });
+  for (const [s, end] of beams) {
+    // Beamed notes start together on a beat, unless rests or a dotted note come first.
+    if (beatQ && after.items[s] && offBeat(after.items[s].onsetQ, beatQ) && !offBeat(before.items[s].onsetQ, beatQ)) misfit++;
+    if (cand.from > end || cand.to < s) continue;
+    const wholeBeam = cand.from === s && cand.to === end;
+    if (cand.kind === 'triplet' || cand.kind === 'duplet') misfit += wholeBeam ? -1 : 2;
+    else if (cand.kind === 'no_tuplet') misfit += wholeBeam ? 2 : 0;
+    else if (cand.newType && !_SF_BEAM_LEVELS[cand.newType]) misfit += 2;   // a beamed note can't be a quarter
+  }
+  return misfit;
+}
+
+// Whether a fix uses up gaps that are all somewhere else in the bar. The gap is usually right where the
+// time was lost, but not always, so this only settles the order of equal fits.
+function _sfGapElsewhere(line, cand) {
+  if (!cand.removeGapIds.length) return 0;
+  const last = line.items[cand.to];
+  const startQ = line.items[cand.from].onsetQ || 0;
+  const endQ = (last.onsetQ || 0) + (last.durationQ || 0);
+  return line.gaps.some(g => g.onsetQ > startQ - 1e-3 && g.onsetQ < endQ + 1e-3) ? 0 : 1;
+}
+
+// Tries a fix on a copy of just its bar. Null unless this voice then fills the bar exactly, only the
+// notes the button names have changed length, and every other voice is untouched.
+function _sfTryRhythmFix(part, measure, suggestion, line, cand, expectedQ) {
+  const copy = sfCloneModel({ parts: [{ staves: part.staves, measures: [measure] }] });
+  const res = sfApplyRhythmFix(copy, { ...suggestion, partIndex: 0, measureIndex: 0 });
+  if (!res.ok || !res.changed) return null;
+  const fixed = copy.parts[0].measures[0];
+  const others = m => m.entries.filter(e => (e.kind === 'note' || e.kind === 'rest') && String(e.voice || '1') !== suggestion.voice)
+    .map(e => `${e.id}@${(e.onsetQ || 0).toFixed(3)}+${(e.durationQ || 0).toFixed(3)}`).join();
+  if (others(fixed) !== others(measure)) return null;
+  const after = _sfVoiceTimeline(fixed, suggestion.voice);
+  if (!after || Math.abs(after.endQ - expectedQ) > 1e-3) return null;
+  const strayed = line.items.some((e, i) => (i < cand.from || i > cand.to) && Math.abs((after.items[i]?.durationQ || 0) - (e.durationQ || 0)) > 1e-3);
+  return strayed ? null : after;
+}
+
+function _sfRhythmFixLabel(c, items, beatType) {
+  const beatOf = q => sfFmtQCount(q * beatType / 4);
+  if (c.kind === 'fill_rest') return `Add ${c.restDots ? 'dotted ' : ''}${c.restType} rest to finish measure`;
+  const e = items[c.from];
+  const at = `on beat ${beatOf((e.onsetQ || 0) + 4 / beatType)}`;
+  const name = `${e.isRest ? 'rest' : (e.step || '') + (e.octave != null ? e.octave : '')} ${at}`;
+  if (c.kind === 'triplet' || c.kind === 'duplet') return `Change ${c.to - c.from + 1} notes from ${name} to a ${c.kind}`;
+  if (c.kind === 'no_tuplet') return `Remove tuplet from ${c.to - c.from + 1} notes from ${name}`;
+  if (c.kind === 'add_dot') return `Add dot to ${name} (+${beatOf((e.durationQ || 0) / 2)} beat)`;
+  if (c.kind === 'remove_dot') return `Remove dot from ${name} (−${beatOf((e.durationQ || 0) / 3)} beat)`;
+  return `Change ${name} to ${c.newDots ? 'dotted ' : ''}${c.newType}`;
+}
+
+// One-tap fixes for bars that don't add up, best fit first. Each voice is judged by itself. Nothing is
+// applied here: the teacher picks. confidence is 'likely' only when the printed beams back up one fix
+// and no other reading fits as well, and 'possible' otherwise. Fixes that leave the rhythm badly off the
+// beat are dropped: something else is wrong in that bar.
+function sfSuggestRhythmFixes(model, flagReport) {
+  const suggestions = [];
+  if (!model || !flagReport || !Array.isArray(flagReport.measures)) return suggestions;
+  const splitBars = model.parts && model.parts.length ? sfSplitBarLengths(model) : new Map();
+  const kindOrder = ['add_dot', 'remove_dot', 'triplet', 'duplet', 'no_tuplet', 'change_duration', 'fill_rest'];
+
+  for (const fm of flagReport.measures) {
+    const mi = fm.measureIndex;
+    const seen = new Set();
+    const byVoice = [];
+    for (const f of fm.findings || []) {
+      // An advisory bar already plays correctly.
+      if (f.rule !== 'duration_mismatch' || f.advisory) continue;
+      const pi = f.partIndex != null ? f.partIndex : 0;
+      const voice = String(f.voice || '1');
+      if (seen.has(`${pi}:${voice}`)) continue;
+      seen.add(`${pi}:${voice}`);
+
+      const part = model.parts && model.parts[pi];
+      const m = part && part.measures && part.measures[mi];
+      const line = m && _sfVoiceTimeline(m, voice);
+      if (!line) continue;
+      const beats = (m.time && m.time.beats) || 4;
+      const bt = (m.time && m.time.beatType) || 4;
+      const expectedQ = splitBars.get(mi) || beats * 4 / bt;
+      const beatQ = _sfRhythmBeatQ(beats, bt);
+
+      const ranked = [];
+      for (const c of _sfRhythmCandidates(line, expectedQ, bt)) {
+        const { from, to, ...fix } = c;
+        const s = { ...fix, partIndex: pi, measureIndex: mi, voice, label: _sfRhythmFixLabel(c, line.items, bt) };
+        const after = _sfTryRhythmFix(part, m, s, line, c, expectedQ);
+        const misfit = after ? _sfRhythmMisfit(line, after, c, beatQ) : Infinity;
+        if (misfit <= 2) ranked.push({ s, misfit, elsewhere: _sfGapElsewhere(line, c) });
+      }
+      if (!ranked.length) continue;
+      ranked.sort((a, b) => a.misfit - b.misfit || a.elsewhere - b.elsewhere || kindOrder.indexOf(a.s.kind) - kindOrder.indexOf(b.s.kind));
+      // In 5/8 or 7/8 the beat can't settle it, so another reading has to be further off to be ruled out.
+      const clear = ranked[0].misfit < 0 && (ranked.length === 1 || ranked[1].misfit > ranked[0].misfit + (beatQ ? 0 : 1));
+      byVoice.push(ranked.filter(r => r.misfit <= ranked[0].misfit + 1).slice(0, 4)
+        .map(({ s }, i) => ({ ...s, confidence: i === 0 && clear ? 'likely' : 'possible' })));
+    }
+    // The review panel only has room for a few, so every voice's best comes before anyone's second.
+    for (let i = 0; i < 4; i++) for (const list of byVoice) if (list[i]) suggestions.push(list[i]);
+  }
   return suggestions;
 }
 
 function sfApplyRhythmFix(model, suggestion) {
   if (!model || !suggestion) return { ok: false, changed: false, entryId: null };
-  if (suggestion.kind === 'add_dot' || suggestion.kind === 'remove_dot') {
-    const res = sfToggleDot(model, suggestion.entryId);
-    return { ok: res.ok, changed: res.changed, entryId: suggestion.entryId };
-  }
-  if (suggestion.kind === 'change_duration') {
-    const res = sfEditDuration(model, suggestion.entryId, suggestion.newType, !!suggestion.newDots);
+  const edit = {
+    add_dot: () => sfToggleDot(model, suggestion.entryId),
+    remove_dot: () => sfToggleDot(model, suggestion.entryId),
+    change_duration: () => sfEditDuration(model, suggestion.entryId, suggestion.newType, !!suggestion.newDots),
+    triplet: () => sfSetTupletGroup(model, suggestion.entryId, 'triplet'),
+    duplet: () => sfSetTupletGroup(model, suggestion.entryId, 'duplet'),
+    no_tuplet: () => sfSetTupletGroup(model, suggestion.entryId, 'none')
+  }[suggestion.kind];
+  if (edit) {
+    const res = edit();
+    const gapIds = suggestion.removeGapIds || [];
+    if (res.ok && gapIds.length) {
+      const { measure } = sfFindEntry(model, suggestion.entryId);
+      measure.entries = measure.entries.filter(e => e.kind !== 'forward' || !gapIds.includes(e.id));
+      sfRecalcMeasureOnsets(measure);
+    }
     return { ok: res.ok, changed: res.changed, entryId: suggestion.entryId };
   }
   if (suggestion.kind === 'fill_rest') {
@@ -10654,7 +10887,8 @@ function sfMergeMeasures(model, firstMeasureIndex) {
         continue;
       }
       if (e.kind === 'other') {
-        if (e.rawXml && seenRaw.has(e.rawXml)) continue;
+        // Two hairpins can end alike, and each needs its own end.
+        if (e.rawXml && seenRaw.has(e.rawXml) && !e.rawXml.includes('<wedge')) continue;
         dirEntries.push(e);
         if (e.rawXml) seenRaw.add(e.rawXml);
       }

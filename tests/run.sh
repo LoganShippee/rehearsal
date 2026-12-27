@@ -46,6 +46,12 @@ echo "== hw-cleanup-test"; "$J" -m tests/hw-cleanup-test.mjs || exit 1
 echo "== hw-account-test"; /usr/bin/python3 tests/hw-account-test.py || exit 1
 echo "== scan-test"; "$J" tests/scan-test.js || exit 1
 echo "== scan-lyrics-test"; "$J" tests/scan-lyrics-test.js || exit 1
+echo "== lyric-chords-test"; "$J" -m tests/lyric-chords-test.mjs || exit 1
+echo "== lyric-improve-test"; "$J" -m tests/lyric-improve-test.mjs || exit 1
+echo "== voice-pairs-test"; node tests/voice-pairs-test.mjs || exit 1
+echo "== compound-tuplets-test"; node tests/compound-tuplets-test.mjs || exit 1
+echo "== scan-marks-test"; "$J" -m tests/scan-marks-test.mjs || exit 1
+echo "== scan-measure-boxes-test"; "$J" -m tests/scan-measure-boxes-test.mjs || exit 1
 echo "== scan-lines-test"; "$J" tests/scan-lines-test.js || exit 1
 echo "== scan-line-check-test"; "$J" tests/scan-line-check-test.js || exit 1
 echo "== scan-staves-test"; "$J" tests/scan-staves-test.js || exit 1
@@ -53,8 +59,11 @@ echo "== scan-tabs-test"; "$J" tests/scan-tabs-test.js || exit 1
 echo "== scan-clef-test"; "$J" tests/scan-clef-test.js || exit 1
 echo "== scan-song-asks-test"; "$J" tests/scan-song-asks-test.js || exit 1
 echo "== scan-repair-asks-test"; "$J" tests/scan-repair-asks-test.js || exit 1
+echo "== scan-tie-accidental-test"; "$J" tests/scan-tie-accidental-test.js || exit 1
+echo "== scan-rhythm-test"; "$J" tests/scan-rhythm-test.js || exit 1
 echo "== omr-service-test"; /usr/bin/python3 tests/omr-service-test.py || exit 1
 SCAN_PY="$HOME/Library/Application Support/Rehearsal Test/Scan Prototype/runtime/bin/python"
 [[ -x "$SCAN_PY" ]] || SCAN_PY=/usr/bin/python3
 echo "== speckle-test"; "$SCAN_PY" tests/speckle-test.py || exit 1
+echo "== note-places-test"; "$SCAN_PY" tests/note-places-test.py || exit 1
 echo "== omr-bench-test";/usr/bin/python3 tests/omr-bench-test.py || exit 1
