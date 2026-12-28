@@ -860,8 +860,14 @@ def postprocess_with_jsc(
             if os.path.isfile(consensus_path)
             else ""
         )
+        model_loader = os.path.join(ROOT, "tests", "load-scan-model.js")
+        model_load_stmt = (
+            f"load({json.dumps(model_loader)});\n"
+            if os.path.isfile(model_loader)
+            else f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-model.js'))});\n"
+        )
         driver_js = (
-            f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-model.js'))});\n"
+            f"{model_load_stmt}"
             f"{wordlist_load}"
             f"{consensus_load}"
             f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-flags.js'))});\n"
@@ -880,6 +886,7 @@ def postprocess_with_jsc(
 
         proc = subprocess.run(
             [JSC_BIN, driver_path],
+            cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
