@@ -9,7 +9,8 @@ function check(name, cond, detail) {
 }
 
 print('==== scan-rhythm-test');
-for (const f of ['model', 'wordlist', 'consensus', 'flags']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['wordlist', 'consensus', 'flags']) load(`web/scan-${f}.js`);
 
 // Notes are written as "e" (eighth), "q." (dotted quarter), "eR" (rest), "e(" ... "e)" (beamed),
 // "e3" (marked as a triplet) and "gap2" (a hidden gap of 2 divisions). 12 divisions to a quarter.

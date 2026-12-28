@@ -9,7 +9,8 @@ function check(name, cond, detail) {
 }
 
 print('==== scan-tie-accidental-test');
-for (const f of ['model', 'wordlist', 'consensus', 'flags']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['wordlist', 'consensus', 'flags']) load(`web/scan-${f}.js`);
 
 const SIGN = { '#': [1, 'sharp'], b: [-1, 'flat'], n: [0, 'natural'], x: [2, 'double-sharp'] };
 const TYPES = { 1: 'quarter', 2: 'half', 4: 'whole', 0.5: 'eighth' };

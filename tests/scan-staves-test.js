@@ -9,7 +9,8 @@ function check(name, cond, detail) {
 }
 
 print('==== scan-staves-test');
-for (const f of ['model', 'flags', 'preflight', 'lines', 'staves']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['flags', 'preflight', 'lines', 'staves']) load(`web/scan-${f}.js`);
 
 const note = (step, octave, dur, extra = '', lyric = '', alter = 0, staff = 0, voice = '1') =>
   `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch>` +

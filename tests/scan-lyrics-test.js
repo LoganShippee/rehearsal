@@ -21,7 +21,7 @@ function approx(a, b, eps) {
 
 print('==== scan-lyrics-test');
 
-load('web/scan-model.js');
+load('tests/load-scan-model.js');
 
 const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="3.1">

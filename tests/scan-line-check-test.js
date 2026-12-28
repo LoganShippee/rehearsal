@@ -9,7 +9,8 @@ function check(name, got, want) {
 }
 
 print('==== scan-line-check-test');
-for (const f of ['model', 'flags', 'preflight', 'lines', 'line-check']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['flags', 'preflight', 'lines', 'line-check']) load(`web/scan-${f}.js`);
 
 // One bar per staff: G or F is a line with a note, g an empty one, P a piano.
 const page = staves => sfParseMusicXml(`<score-partwise><part-list>${[...staves].map((s, i) =>

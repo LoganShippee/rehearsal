@@ -397,7 +397,8 @@ function makeModel(partNames, count, opts) {
 
 // 11. With the real score model: a fix stays on its own bar when bars are added, merged or deleted.
 {
-  for (const f of ['model', 'song-asks', 'flags']) load(`web/scan-${f}.js`);
+  load('tests/load-scan-model.js');
+  for (const f of ['song-asks', 'flags']) load(`web/scan-${f}.js`);
   const bar = (n, clef) => `<measure number="${n}"${n ? '' : ' implicit="yes"'}><attributes>${n ? '' : '<divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'}${clef}</attributes><note><pitch><step>C</step><octave>3</octave></pitch><duration>${n ? 4 : 1}</duration><voice>1</voice></note></measure>`;
   const low = '<clef><sign>F</sign><line>4</line><clef-octave-change>-1</clef-octave-change></clef>';
   const plain = '<clef><sign>F</sign><line>4</line></clef>';

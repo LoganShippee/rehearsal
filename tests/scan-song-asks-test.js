@@ -9,7 +9,8 @@ function check(name, cond, detail) {
 }
 
 print('==== scan-song-asks-test');
-for (const f of ['model', 'song-asks', 'flags']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['song-asks', 'flags']) load(`web/scan-${f}.js`);
 
 const n = (dur, type, tm = '') => `<note><pitch><step>B</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${tm && `<time-modification><actual-notes>${tm[0]}</actual-notes><normal-notes>${tm[1]}</normal-notes></time-modification>`}</note>`;
 const whole = n(24, 'whole');

@@ -55,7 +55,7 @@ for (const f of optionalScripts) {
 }
 
 // Load scan-model.js, scan-wordlist.js, scan-consensus.js, and scan-flags.js into global scope
-load('web/scan-model.js');
+load('tests/load-scan-model.js');
 if (typeof sfIsKnownChoirWord === 'undefined') load('web/scan-wordlist.js');
 if (typeof sfAnalyzeCrossPartConsensus === 'undefined') load('web/scan-consensus.js');
 load('web/scan-flags.js');

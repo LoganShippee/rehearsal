@@ -9,7 +9,8 @@ function check(name, cond, detail) {
 }
 
 print('==== scan-clef-test');
-for (const f of ['model', 'flags', 'clef']) load(`web/scan-${f}.js`);
+load('tests/load-scan-model.js');
+for (const f of ['flags', 'clef']) load(`web/scan-${f}.js`);
 
 const CLEF = Object.fromEntries(SF_CLEF_CHOICES.map(c => [c.id, c]));
 const clefXml = (sign, line, n) => `<clef${n ? ` number="${n}"` : ''}><sign>${sign}</sign><line>${line}</line></clef>`;
