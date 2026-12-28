@@ -180,7 +180,7 @@ def parse_score_via_jsc(xml_text):
     escaped_xml = json.dumps(xml_text)
     js_code = f"""
 var window = this;
-load({json.dumps(os.path.join(REPO_ROOT, "web/scan-model.js"))});
+load({json.dumps(os.path.join(REPO_ROOT, "tests/load-scan-model.js"))});
 load({json.dumps(os.path.join(REPO_ROOT, "web/scan-wordlist.js"))});
 load({json.dumps(os.path.join(REPO_ROOT, "web/scan-consensus.js"))});
 load({json.dumps(os.path.join(REPO_ROOT, "web/scan-flags.js"))});
@@ -253,7 +253,7 @@ print(JSON.stringify({{
         tf.write(js_code)
         tf_path = tf.name
     try:
-        res = subprocess.run([jsc, tf_path], capture_output=True, text=True, check=True)
+        res = subprocess.run([jsc, tf_path], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
         return json.loads(res.stdout)
     finally:
         if os.path.exists(tf_path):

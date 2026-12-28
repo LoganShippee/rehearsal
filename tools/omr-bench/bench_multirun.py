@@ -84,7 +84,7 @@ def jsc_analyze_with_alternates(primary_xml: str, alternate_xmls: List[str]) -> 
             alt_paths.append(ap)
         drv = os.path.join(td, "drv.js")
         js = (
-            f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-model.js'))});\n"
+            f"load({json.dumps(os.path.join(ROOT, 'tests', 'load-scan-model.js'))});\n"
             f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-wordlist.js'))});\n"
             f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-consensus.js'))});\n"
             f"load({json.dumps(os.path.join(ROOT, 'web', 'scan-flags.js'))});\n"
@@ -99,7 +99,7 @@ def jsc_analyze_with_alternates(primary_xml: str, alternate_xmls: List[str]) -> 
         )
         with open(drv, "w", encoding="utf-8") as f:
             f.write(js)
-        pr = subprocess.run([g.JSC_BIN, drv], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+        pr = subprocess.run([g.JSC_BIN, drv], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
         obj = json.loads(pr.stdout)
         return obj["xml"], obj["flagReport"]
 

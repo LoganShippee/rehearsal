@@ -274,7 +274,7 @@
       handlePartialPagesProgress, readJobScore, lineIssueFor, answerLineIssue, enterReviewWithLiveDecisions
     } = liveModel;
     const {
-      setSongAnswer, getLiveUnresolvedQuestionCount
+      getAnsweredQuickCheckIdSet, setSongAnswer, getLiveUnresolvedQuestionCount
     } = liveQc;
     const {
       updateScanningLogDOM, stopActiveScan, renderScanning, updateScanningDOM
