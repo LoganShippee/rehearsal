@@ -43,6 +43,7 @@ RUN set -eux; \
 
 WORKDIR /app
 COPY server.py run.sh /app/
+COPY omr/ /app/omr/
 RUN chmod +x /app/server.py /app/run.sh && mkdir -p /data
 
 VOLUME ["/data"]

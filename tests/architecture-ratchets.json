@@ -39,7 +39,7 @@
     "tools/hw-worker/src/submissions.js": 1290,
     "tools/omr-service/homr_merge.py": 1750,
     "tools/omr-service/homr_vision.py": 1560,
-    "tools/omr-service/server.py": 4601
+    "tools/omr-service/server.py": 2750
   },
   "maxCssImportant": {
     "web/companion.css": 2,
