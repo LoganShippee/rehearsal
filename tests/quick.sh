@@ -11,6 +11,10 @@ echo "== invariants-test"
 "$J" tests/invariants-test.js || exit 1
 echo "== architecture-test"
 /usr/bin/python3 tests/architecture-test.py || exit 1
+echo "== bridge-contract-test"
+/usr/bin/python3 tests/bridge-contract-test.py || exit 1
+echo "== sync-sw-check"
+/usr/bin/python3 tools/sync-sw.py --check || exit 1
 
 changed=("${(@f)$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u )}")
 

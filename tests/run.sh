@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 J=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 echo "== invariants-test"; "$J" tests/invariants-test.js || exit 1
 echo "== architecture-test"; /usr/bin/python3 tests/architecture-test.py --self-test && /usr/bin/python3 tests/architecture-test.py || exit 1
+echo "== bridge-contract-test"; /usr/bin/python3 tests/bridge-contract-test.py || exit 1
+echo "== sync-sw-check"; /usr/bin/python3 tools/sync-sw.py --check || exit 1
 echo "== web-js-syntax"; while IFS= read -r f; do "$J" -e "new Function(readFile('$f'))" || { echo "FAIL: syntax error in $f"; exit 1; }; done < <(find web -type f -name '*.js' ! -path 'web/vendor/*' ! -path 'web/scan-runtime/*' | sort)
 echo "== edit-guard-test"; /usr/bin/python3 tests/edit-guard-test.py || exit 1
 for t in grader-test grader-test2 grader-rules-test tap-test; do
