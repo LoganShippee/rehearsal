@@ -671,5 +671,5 @@ window.gsCreateRenderer = function gsCreateRenderer(gCtx) {
     ctx.restore();
   }
 
-  return { render };
+  return { render, rebuildPathCache, globalPathYAt };
 };

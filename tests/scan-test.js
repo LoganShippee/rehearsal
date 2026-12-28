@@ -4766,21 +4766,24 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
   check('4× vamp pass 4: Voice 1 + Voice 2 + Piano (parts 0,1,2)', partsByPm(3) === '0,1,2');
   check('4× vamp bar 2 (outside repeat): all 3 parts play', partsByPm(4) === '0,1,2');
 
-  // Verify web/score.js syntax and parity of extracted playback helpers
+  // Verify web/score-parser.js + web/score.js syntax and parity of extracted playback helpers
+  const scoreParserSrc = tryRead('web/score-parser.js');
   const scoreSrc = tryRead('web/score.js');
+  check('web/score-parser.js exists', scoreParserSrc !== null);
   check('web/score.js exists', scoreSrc !== null);
-  if (scoreSrc !== null) {
+  if (scoreParserSrc !== null && scoreSrc !== null) {
     try {
+      new Function(scoreParserSrc);
       new Function(scoreSrc);
       check('syntax ok: web/score.js', true);
     } catch (e) {
       check('syntax ok: web/score.js', false, String(e));
     }
-    const startIdx = scoreSrc.indexOf('function spParsePlaybackCue(text)');
-    const endIdx = scoreSrc.indexOf('// Count-in click schedule');
-    check('score.js contains spParsePlaybackCue..spPerformance block', startIdx > 0 && endIdx > startIdx);
+    const startIdx = scoreParserSrc.indexOf('function spParsePlaybackCue(text)');
+    const endIdx = scoreParserSrc.indexOf('// Count-in click schedule');
+    check('score-parser.js contains spParsePlaybackCue..spPerformance block', startIdx > 0 && endIdx > startIdx);
     if (startIdx > 0 && endIdx > startIdx) {
-      const fnBody = scoreSrc.slice(startIdx, endIdx) +
+      const fnBody = scoreParserSrc.slice(startIdx, endIdx) +
         '\nreturn { spParsePlaybackCue, spBuildPassRules, spUnrollPasses, spUnroll, spPerformance };';
       const spHelpers = new Function(fnBody)();
       check('score.js spParsePlaybackCue matches "repeat 4 times"', spHelpers.spParsePlaybackCue('repeat 4 times')?.repeatTimes === 4);

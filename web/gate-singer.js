@@ -601,7 +601,7 @@
     triggerHyperdriveBoost, playPatternClearFanfare, playBonkSfx,
     stopDrone, updateDroneGain, toggleDrone, startMic
   } = window.gsCreateAudio(gsCtx);
-  const { render } = window.gsCreateRenderer(gsCtx);
+  const { render, rebuildPathCache, globalPathYAt } = window.gsCreateRenderer(gsCtx);
 
   // ---------- Varied Space Obstacles, Ambient Field & Fast Debris ----------
   function enabledObstacleKinds() {

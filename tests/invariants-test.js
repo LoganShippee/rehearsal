@@ -27,6 +27,9 @@ const jsFiles = [
   'web/load.js',
   'web/icons.js',
   'web/rhythm-core.js',
+  'web/sight-gen.js',
+  'web/sight-build.js',
+  'web/sight-print.js',
   'web/sight.js',
   'web/music.js',
   'web/grade.js',
@@ -47,6 +50,9 @@ const jsFiles = [
   'web/settings.js',
   'web/first-run.js',
   'web/dev-menu.js',
+  'web/score-parser.js',
+  'web/score-recorder.js',
+  'web/score-grader.js',
   'web/score.js',
   'web/tools.js',
   'web/band-audio.js',
@@ -97,6 +103,13 @@ const jsFiles = [
   'web/hw-student.js',
   'web/hw-api.js',
   'web/hw-teacher-api.js',
+  'web/rhythm-rush-data.js',
+  'web/rhythm-rush-audio.js',
+  'web/rhythm-rush-notation.js',
+  'web/rhythm-rush.js',
+  'web/gate-singer-audio.js',
+  'web/gate-singer-render.js',
+  'web/gate-singer.js',
   'web/sw.js'
 ];
 for (const f of jsFiles) {
