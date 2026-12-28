@@ -10,6 +10,7 @@ var document = {
 };
 var setTimeout = () => 0;
 var setInterval = () => 0;
+load('web/score-parser.js');
 load(SCORE);
 print('==== ' + LABEL);
 

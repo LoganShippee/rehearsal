@@ -50,7 +50,7 @@ for f in $changed; do
     tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
     web/files-manager.js|tests/files-manager-test.js) run_files=1 ;;
-    web/score.js|web/score-verses.js|tests/pickup-test.js|tests/score-verses-test.js) run_pickup=1 ;;
+    web/score.js|web/score-parser.js|web/score-recorder.js|web/score-grader.js|web/score-verses.js|tests/pickup-test.js|tests/score-verses-test.js) run_pickup=1 ;;
     web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
     web/curriculum.js|tests/curriculum-test.js) run_curriculum=1 ;;
     web/band-fingerings.js|tests/band-fingerings-test.js) run_band=1 ;;

@@ -6,7 +6,7 @@
 //   await hwVexReady()       -> true once vexflow.js alone has run (worksheets draw staffs with it)
 // The ?v= numbers match what hw.html used to load, so the service worker's saved copies still apply.
 const HW_VEX_FILE = 'vendor/vexflow.js';
-const HW_NOTATION_FILES = [HW_VEX_FILE, 'rhythm-core.js', 'sight.js?v=17', 'score.js?v=14'];
+const HW_NOTATION_FILES = [HW_VEX_FILE, 'rhythm-core.js', 'sight.js?v=17', 'score-parser.js?v=1', 'score-recorder.js?v=1', 'score-grader.js?v=1', 'score.js?v=15'];
 
 async function hwVexReady() {
   if (window.Vex) return true;

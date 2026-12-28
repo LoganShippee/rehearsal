@@ -120,7 +120,7 @@ const windowsJs = read('web/windows.js') || '';
 const inkJs = read('web/ink.js') || '';
 const pdfJs = read('web/pdfview.js') || '';
 const sightJs = read('web/sight.js') || '';
-const scoreJs = read('web/score.js') || '';
+const scoreJs = (read('web/score-parser.js') || '') + '\n' + (read('web/score-recorder.js') || '') + '\n' + (read('web/score-grader.js') || '') + '\n' + (read('web/score.js') || '');
 const toolsJs = read('web/tools.js') || '';
 const buildSh = read('build.sh') || '';
 
@@ -250,7 +250,7 @@ check('Narrow window: side panel stacks above the stage',
 // 6c. Homework piano guide: never plays unless the student ticks "headphones", and a teacher's own
 // practice setting must not leak into published assignments.
 {
-  const sp = read('web/score.js') || '', stu = (read('web/hw-student.js') || '') + '\n' + (read('web/hw-student-runners.js') || ''), drw = read('web/hw-teacher-drawer.js') || '';
+  const sp = (read('web/score-grader.js') || '') + '\n' + (read('web/score.js') || ''), stu = (read('web/hw-student.js') || '') + '\n' + (read('web/hw-student-runners.js') || ''), drw = read('web/hw-teacher-drawer.js') || '';
   check('Piano guide: score.js grading guide uses piano on its own gain into GR.out, only when not tapping',
     /if \(st\.gradeGuide && !tap\) \{[\s\S]{0,400}guideG\.connect\(GR\.out\)[\s\S]{0,900}spPianoNote\(guideG/.test(sp));
   check('Piano guide: student spState forces gradeGuide:false until the headphones tick',
@@ -357,7 +357,7 @@ check('Narrow window: side panel stacks above the stage',
       'let hw-notation.js load it (hwNotationReady / hwVexReady)');
   }
   const lazy = read('web/hw-notation.js') || '';
-  check('hw-notation.js loads vexflow, rhythm-core, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'rhythm-core\.js[^']*', 'sight\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
+  check('hw-notation.js loads vexflow, rhythm-core, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'rhythm-core\.js[^']*', 'sight\.js[^']*', 'score-parser\.js[^']*', 'score-recorder\.js[^']*', 'score-grader\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
   check('hw.html loads hw-notation.js before hw-student.js', hwHtml.indexOf('hw-notation.js') > 0 && hwHtml.indexOf('hw-notation.js') < hwHtml.indexOf('hw-student.js'));
 }
 

@@ -5,6 +5,7 @@ var window = this;
 var document = { addEventListener() {}, getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; } };
 var setTimeout = () => 0;
 var setInterval = () => 0;
+load('web/score-parser.js');
 load(SCORE);
 load(VERSES);
 print('==== ' + LABEL);
