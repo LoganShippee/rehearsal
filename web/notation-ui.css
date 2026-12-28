@@ -99,7 +99,7 @@
   height: auto;
   min-height: 32px;
   justify-content: flex-start;
-  padding: 7px 10px !important;
+  padding: 7px 10px;
   border: none;
   background: transparent;
   color: #1d2330;
@@ -552,9 +552,9 @@ body.notation-fs-active .p-body {
   gap: 0 !important;
 }
 
-body.notation-fs-active .p-wins {
-  margin: 0 !important;
-  inset: 0 !important;
+body.notation-fs-active .present .p-wins {
+  margin: 0;
+  inset: 0;
 }
 
 body.notation-fs-active .p-stage.is-nfs,
@@ -563,17 +563,17 @@ body.notation-fs-active .win.is-nfs {
   inset: 0 !important;
   width: 100vw !important;
   height: 100dvh !important;
-  max-width: none !important;
-  max-height: none !important;
-  border-radius: 0 !important;
-  border: none !important;
-  box-shadow: none !important;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
   transform: none !important;
 }
 
 body.notation-fs-active .win.is-nfs > .win-body {
-  inset: 0 !important;
-  height: 100% !important;
+  inset: 0;
+  height: 100%;
 }
 
 /* Hide tool chrome inside the active Fullscreen Notation host */
@@ -599,16 +599,16 @@ body.notation-fs-active .is-nfs-host .pq-resize {
 }
 
 body.notation-fs-active .is-nfs-host .sr-staff {
-  margin: 0 !important;
-  border-radius: 0 !important;
-  padding: calc(20px + env(safe-area-inset-top, 0px)) 28px 86px !important;
+  margin: 0;
+  border-radius: 0;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 28px 86px;
 }
 
 body.notation-fs-active .is-nfs-host .sp-score {
-  margin: 0 !important;
-  border-radius: 0 !important;
+  margin: 0;
+  border-radius: 0;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: 86px !important;
+  padding-bottom: 86px;
 }
 
 body.notation-fs-active .is-nfs-host .pn {

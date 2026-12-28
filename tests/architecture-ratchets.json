@@ -46,9 +46,9 @@
     "web/gr-live.css": 2,
     "web/hw-teacher.css": 3,
     "web/hw.css": 7,
-    "web/notation-ui.css": 32,
+    "web/notation-ui.css": 16,
     "web/scan.css": 11,
-    "web/styles.css": 269,
+    "web/styles.css": 58,
     "web/warmups.css": 11
   },
   "allowedHelpers": {
