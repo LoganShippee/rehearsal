@@ -8,12 +8,11 @@
         document.body.style.margin = '0 auto';
       }
       // ---------- Rhythm building blocks, generator & counting live in web/rhythm-core.js ----------
-      const SPEED_LEVELS = {
-        chill:  { label: 'Andante',    bpm: 72,  inc: 4, max: 144 },
-        steady: { label: 'Moderato',   bpm: 86,  inc: 4, max: 154 },
-        brisk:  { label: 'Allegretto', bpm: 102, inc: 5, max: 168 },
-        hyper:  { label: 'Allegro',    bpm: 118, inc: 6, max: 180 }
-      };
+      // ---------- Game catalog lives in web/rhythm-rush-data.js ----------
+      const {
+        SPEED_LEVELS, WORLDS, SKINS, TRAILS, BIOMES, DEFAULT_BOARDS,
+        TURBO_SIMPLE_IDS, TURBO_COMP_IDS
+      } = window.RR_DATA;
 
       let currentTs = '4/4';
       let currentRhySys = 'numbers';
@@ -28,33 +27,6 @@
         return { beats, kind, beatQ, barQ: beats * beatQ, subsPerBar: beats * (kind === 'compound' ? 3 : 2) };
       }
 
-      const WORLDS = [
-        { id: 'w1', num: 1, name: 'Pulse City',          ts: '4/4', bpm: 76,  ties: false, cells: ['q', 'h', 'w', 'qr'],                          biome: 'grid',      hue: 218, gimmick: 'classic',    gimmickLabel: '⚡ Classic Rush',   desc: 'Quarter, half, whole & rest' },
-        { id: 'w2', num: 2, name: 'Eighth Alley',        ts: '4/4', bpm: 84,  ties: false, cells: ['q', 'h', 'ee', 'qr', 'hr'],                   biome: 'stage',     hue: 320, gimmick: 'bounce',     gimmickLabel: '🦘 Hyper Bounce',   desc: 'Bouncy jump pads + 8ths' },
-        { id: 'w3', num: 3, name: 'Waltz Heights',       ts: '3/4', bpm: 86,  ties: true,  cells: ['q', 'h', 'hd', 'ee', 'qr'],                   biome: 'mountains', hue: 270, gimmick: 'fly',        gimmickLabel: '✈ Sky Ship',        desc: '3/4 flying ship mode & ties' },
-        { id: 'w4', num: 4, name: 'Syncopation Station', ts: '4/4', bpm: 88,  ties: false, cells: ['q', 'h', 'ee', 'qr', 'qde', 'er', 'syn'],     biome: 'grid',      hue: 165, gimmick: 'flip',       gimmickLabel: '↕ Gravity Flip',    desc: 'Upside-down ceiling flips each bar' },
-        { id: 'w5', num: 5, name: 'Subdivision Lab',     ts: '4/4', bpm: 82,  ties: false, cells: ['q', 'ee', 'ssss', 'ess', 'sse', 'des', 'qr'], biome: 'sonar',     hue: 192, gimmick: 'underwater', gimmickLabel: '🌊 Underwater',     desc: 'Buoyant ocean & sea-mines' },
-        { id: 'w6', num: 6, name: 'Triplet Nebula',      ts: '4/4', bpm: 86,  ties: false, cells: ['q', 'h', 'ee', 'trip', 'qr'],                 biome: 'starfield', hue: 255, gimmick: 'wave',       gimmickLabel: '🚀 Zero-G Wave',    desc: 'Space dart wave & triplets' },
-        { id: 'w7', num: 7, name: 'Compound Canyon',     ts: '6/8', bpm: 78,  ties: false, cells: ['dq', 'eee', 'qe', 'eq', 'dh', 'dqr', 'desse'],biome: 'mountains', hue: 28,  gimmick: 'canyon',     gimmickLabel: '🏔 Canyon Towers',  desc: 'Tall 6/8 cliffs & rest drops' },
-        { id: 'w8', num: 8, name: 'Overdrive Summit',    ts: '4/4', bpm: 94,  ties: true,  cells: ['q', 'ee', 'qde', 'syn', 'ssss', 'trip', 'qr'],biome: 'stage',     hue: 350, gimmick: 'chaos',      gimmickLabel: '🔥 Chaos Gauntlet', desc: 'Rotates Flip, Ship, Ocean & Wave!' }
-      ];
-      const SKINS = [
-        { id: 'classic',   name: 'Tempo Bot',       stars: 0,  fill: '#38bdf8' },
-        { id: 'treble',    name: 'Treble Visor',    stars: 2,  fill: '#22d3ee' },
-        { id: 'metronome', name: 'Metronome Gold',  stars: 5,  fill: '#facc15' },
-        { id: 'wireframe', name: 'Neon Wireframe',  stars: 9,  fill: '#c084fc' },
-        { id: 'cyber',     name: 'Cyber EQ Synth',  stars: 14, fill: '#f43f5e' },
-        { id: 'supernova', name: 'Supernova Crown', stars: 20, fill: '#fbbf24' }
-      ];
-      const TRAILS = [
-        { id: 'spark',    name: 'Spark',              stars: 0 },
-        { id: 'notes',    name: 'Music Notes ♪',      stars: 3 },
-        { id: 'laser',    name: 'Laser Ribbon',       stars: 6 },
-        { id: 'prism',    name: 'Prism Rainbow',      stars: 10 },
-        { id: 'stardust', name: 'Comet Stardust ✦',   stars: 15 },
-        { id: 'nova',     name: 'Supernova Flame 🔥', stars: 21 }
-      ];
-      const BIOMES = ['grid', 'mountains', 'sonar', 'starfield', 'stage'];
       const PROG_KEY_BASE = 'rehearsal-rhythm-rush-prog-v1';
       const LEGACY_PROG_KEY_BASE = 'rehearsal-rhythm-dash-prog-v1';
       const urlParams = new URLSearchParams(window.location.search || '');
@@ -63,68 +35,6 @@
       function progStorageKey() {
         return accountId ? `${PROG_KEY_BASE}:${accountId}` : PROG_KEY_BASE;
       }
-      const DEFAULT_BOARDS = {
-        weekly: [
-          { name: 'Maya R.',   animal: 'Neon Otter',   mode: 'pure',   portals: 6, acc: 98, score: 5120 },
-          { name: 'Devon K.',  animal: 'Solar Falcon', mode: 'tricks', portals: 5, acc: 94, score: 3680 },
-          { name: 'Chloe T.',  animal: 'Pulse Panda',  mode: 'tricks', portals: 4, acc: 91, score: 2940 },
-          { name: 'Samir P.',  animal: 'Tempo Lynx',   mode: 'visual', portals: 4, acc: 89, score: 1820 }
-        ],
-        w1: [
-          { name: 'Noah L.',   animal: 'Beat Badger',  mode: 'pure',   portals: 8, acc: 99, score: 4210 },
-          { name: 'Ava M.',    animal: 'Echo Finch',   mode: 'tricks', portals: 7, acc: 96, score: 3180 },
-          { name: 'Eli C.',    animal: 'Groove Fox',   mode: 'tricks', portals: 5, acc: 92, score: 2450 },
-          { name: 'Zoe H.',    animal: 'Pixel Koala',  mode: 'visual', portals: 4, acc: 90, score: 1590 }
-        ],
-        w2: [
-          { name: 'Maya R.',   animal: 'Neon Otter',   mode: 'pure',   portals: 9, acc: 97, score: 4820 },
-          { name: 'Devon K.',  animal: 'Solar Falcon', mode: 'tricks', portals: 7, acc: 94, score: 3410 },
-          { name: 'Chloe T.',  animal: 'Pulse Panda',  mode: 'tricks', portals: 6, acc: 91, score: 2890 },
-          { name: 'Samir P.',  animal: 'Tempo Lynx',   mode: 'visual', portals: 5, acc: 89, score: 1750 }
-        ],
-        w3: [
-          { name: 'Clara B.',  animal: 'Waltz Swan',   mode: 'pure',   portals: 7, acc: 96, score: 4390 },
-          { name: 'Lucas D.',  animal: 'Synth Hawk',   mode: 'tricks', portals: 6, acc: 93, score: 3250 },
-          { name: 'Priya S.',  animal: 'Rhythm Owl',   mode: 'tricks', portals: 5, acc: 90, score: 2610 },
-          { name: 'Ben W.',    animal: 'Metro Wolf',   mode: 'visual', portals: 4, acc: 88, score: 1640 }
-        ],
-        w4: [
-          { name: 'Devon K.',  animal: 'Solar Falcon', mode: 'pure',   portals: 8, acc: 95, score: 5240 },
-          { name: 'Maya R.',   animal: 'Neon Otter',   mode: 'tricks', portals: 7, acc: 94, score: 3890 },
-          { name: 'Jordan V.', animal: 'Sync Tiger',   mode: 'tricks', portals: 5, acc: 91, score: 2980 },
-          { name: 'Tessa N.',  animal: 'Bass Heron',   mode: 'visual', portals: 4, acc: 87, score: 1840 }
-        ],
-        w5: [
-          { name: 'Maya R.',   animal: 'Neon Otter',   mode: 'pure',   portals: 7, acc: 96, score: 5610 },
-          { name: 'Liam G.',   animal: 'Turbo Mink',   mode: 'tricks', portals: 6, acc: 93, score: 4120 },
-          { name: 'Chloe T.',  animal: 'Pulse Panda',  mode: 'tricks', portals: 5, acc: 90, score: 3190 },
-          { name: 'Samir P.',  animal: 'Tempo Lynx',   mode: 'visual', portals: 4, acc: 86, score: 2010 }
-        ],
-        w6: [
-          { name: 'Clara B.',  animal: 'Waltz Swan',   mode: 'pure',   portals: 7, acc: 97, score: 4980 },
-          { name: 'Noah L.',   animal: 'Beat Badger',  mode: 'tricks', portals: 6, acc: 92, score: 3560 },
-          { name: 'Ava M.',    animal: 'Echo Finch',   mode: 'tricks', portals: 5, acc: 89, score: 2740 },
-          { name: 'Eli C.',    animal: 'Groove Fox',   mode: 'visual', portals: 4, acc: 88, score: 1790 }
-        ],
-        w7: [
-          { name: 'Priya S.',  animal: 'Rhythm Owl',   mode: 'pure',   portals: 8, acc: 96, score: 5380 },
-          { name: 'Devon K.',  animal: 'Solar Falcon', mode: 'tricks', portals: 6, acc: 93, score: 3790 },
-          { name: 'Lucas D.',  animal: 'Synth Hawk',   mode: 'tricks', portals: 5, acc: 91, score: 2960 },
-          { name: 'Zoe H.',    animal: 'Pixel Koala',  mode: 'visual', portals: 4, acc: 87, score: 1880 }
-        ],
-        w8: [
-          { name: 'Maya R.',   animal: 'Neon Otter',   mode: 'pure',   portals: 12, acc: 96, score: 7840 },
-          { name: 'Liam G.',   animal: 'Turbo Mink',   mode: 'tricks', portals: 9,  acc: 93, score: 5490 },
-          { name: 'Devon K.',  animal: 'Solar Falcon', mode: 'tricks', portals: 8,  acc: 91, score: 4620 },
-          { name: 'Jordan V.', animal: 'Sync Tiger',   mode: 'visual', portals: 6,  acc: 88, score: 2850 }
-        ],
-        custom: [
-          { name: 'Chloe T.',  animal: 'Pulse Panda',  mode: 'pure',   portals: 7, acc: 95, score: 4480 },
-          { name: 'Ben W.',    animal: 'Metro Wolf',   mode: 'tricks', portals: 6, acc: 92, score: 3320 },
-          { name: 'Tessa N.',  animal: 'Bass Heron',   mode: 'tricks', portals: 5, acc: 90, score: 2640 },
-          { name: 'Samir P.',  animal: 'Tempo Lynx',   mode: 'visual', portals: 4, acc: 89, score: 1710 }
-        ]
-      };
 
       function loadProg() {
         try {
@@ -262,251 +172,38 @@
         return cachedTheme;
       }
 
-      // ---------- Web Audio Groove, Limiter Bus & Lookahead SFX ----------
-      let audioCtx = null;
-      let masterGain = null;
-      let masterComp = null;
-      let noiseBuffer = null;
-      let masterVol = 0.85;
+      // ---------- Web Audio Groove & Notation modules (rhythm-rush-audio.js, rhythm-rush-notation.js) ----------
       let avOffsetMs = Number(prog.avOffsetMs || 0);
       let calState = null; // { clicks: number[], taps: number[], timer: number|null }
 
-      function nowClockSec() {
-        return performance.now() / 1000;
-      }
+      const rrAudio = window.rrCreateAudio({
+        meterInfo: () => meterInfo(),
+        get grooveStyle() { return grooveStyle; },
+        get streak() { return streak; },
+        get portalBarOffset() { return portalBarOffset; },
+        onBeat(pulse, mb, mbs) { beatPulse = pulse; metroBeat = mb; metroBeats = mbs; },
+        onDownbeat(val) { downbeatPulse = val; }
+      });
+      const {
+        nowClockSec, toAudioTime, ensureAudio, setMasterVol, audioDest,
+        playOsc, playNoise, playChord, playKick, playSnare, playHiHat, playClick,
+        playVoiceNote, playPortalWarp, playCrashSfx, playBassNote, playChordPad,
+        playArpNote, playRide, playTom, playRhodes, playPowerGuitar, triggerGroove
+      } = rrAudio;
 
-      function toAudioTime(at) {
-        if (!audioCtx) return 0;
-        if (at == null) return audioCtx.currentTime;
-        return audioCtx.currentTime + Math.max(0, at - nowClockSec());
-      }
-
-      function ensureAudio() {
-        if (!audioCtx) {
-          const AC = window.AudioContext || window.webkitAudioContext;
-          if (AC) {
-            audioCtx = new AC();
-            masterGain = audioCtx.createGain();
-            masterGain.gain.value = masterVol;
-            masterComp = audioCtx.createDynamicsCompressor();
-            masterComp.threshold.value = -10;
-            masterComp.knee.value = 12;
-            masterComp.ratio.value = 6;
-            masterComp.attack.value = 0.003;
-            masterComp.release.value = 0.12;
-            masterGain.connect(masterComp);
-            masterComp.connect(audioCtx.destination);
-          }
-        }
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-        if (audioCtx && !noiseBuffer) {
-          noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.25, audioCtx.sampleRate);
-          const ch = noiseBuffer.getChannelData(0);
-          for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-        }
-      }
-
-      function audioDest() {
-        return masterGain || (audioCtx && audioCtx.destination);
-      }
-
-      function playOsc({ type = 'sine', freq, freqEnd = null, freqRampDur = 0, vol = 0.15, dur = 0.15, endVol = 0.001, stopPad = 0.02, stopAt = null, lpFreq = 0, at = null }) {
-        if (!audioCtx) return;
-        const t0 = toAudioTime(at);
-        const osc = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, t0);
-        if (freqEnd != null) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + (freqRampDur || dur));
-        g.gain.setValueAtTime(vol, t0);
-        g.gain.exponentialRampToValueAtTime(endVol, t0 + dur);
-        if (lpFreq) {
-          const lp = audioCtx.createBiquadFilter();
-          lp.type = 'lowpass'; lp.frequency.value = lpFreq;
-          osc.connect(lp); lp.connect(g);
-        } else {
-          osc.connect(g);
-        }
-        g.connect(audioDest());
-        osc.start(t0); osc.stop(t0 + (stopAt != null ? stopAt : dur + stopPad));
-      }
-
-      function playNoise({ filterType = 'bandpass', filterFreq = 1850, vol = 0.13, dur = 0.08, stopPad = 0.01, at = null }) {
-        if (!audioCtx || !noiseBuffer) return;
-        const t0 = toAudioTime(at);
-        const src = audioCtx.createBufferSource();
-        src.buffer = noiseBuffer;
-        const f = audioCtx.createBiquadFilter();
-        f.type = filterType; f.frequency.value = filterFreq;
-        const g = audioCtx.createGain();
-        g.gain.setValueAtTime(vol, t0);
-        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-        src.connect(f); f.connect(g); g.connect(audioDest());
-        src.start(t0); src.stop(t0 + dur + stopPad);
-      }
-
-      function playChord(freqs, opts) {
-        if (!audioCtx) return;
-        freqs.forEach((f, idx) => {
-          const vol = typeof opts.vol === 'function' ? opts.vol(f, idx) : opts.vol;
-          playOsc(Object.assign({}, opts, { freq: f, vol }));
-        });
-      }
-
-      const playKick = (v = 1, at = null) => playOsc({ type: 'sine', freq: 140, freqEnd: 46, freqRampDur: 0.1, vol: 0.25 * v, dur: 0.13, stopPad: 0.01, at });
-      const playSnare = (at = null) => playNoise({ filterType: 'bandpass', filterFreq: 1850, vol: 0.13, dur: 0.08, stopPad: 0.01, at });
-      const playHiHat = (loud = false, at = null) => playNoise({ filterType: 'highpass', filterFreq: 6000, vol: loud ? 0.06 : 0.028, dur: 0.035, stopPad: 0.005, at });
-      const playClick = (accent = false, at = null) => playOsc({ type: 'triangle', freq: accent ? 1140 : 800, freqEnd: accent ? 520 : 390, freqRampDur: 0.04, vol: accent ? 0.17 : 0.09, dur: 0.048, stopPad: 0.002, at });
-      const playVoiceNote = (freq, dur = 0.18, type = 'sine', vol = 0.18, at = null) => playOsc({ type, freq, vol, dur, stopPad: 0.02, at });
-      function playPortalWarp() {
-        if (!audioCtx) return;
-        const base = nowClockSec();
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playVoiceNote(f, 0.18, 'triangle', 0.12, base + i * 0.038));
-      }
-      const playCrashSfx = () => { playVoiceNote(130, 0.18, 'sawtooth', 0.22); playSnare(); };
-
-      const PROG_ROOTS = [130.81, 98.0, 110.0, 87.31]; // C3, G2, A2, F2
-      const PROG_CHORDS = [
-        [261.63, 329.63, 392.0], // C maj
-        [196.0,  246.94, 293.66], // G maj
-        [220.0,  261.63, 329.63], // A min
-        [174.61, 220.0,  261.63]  // F maj
-      ];
-      const ARP_OFFSETS = [2, 2.5, 3, 4, 3, 2.5, 2, 1.5]; // octave/fifth shimmer ratios
-
-      const playBassNote = (freq, dur = 0.24, at = null) => playOsc({ type: 'triangle', freq: freq * 0.5, lpFreq: 380, vol: 0.18, dur, stopPad: 0.02, at });
-      const playChordPad = (freqs, dur = 0.34, at = null) => playChord(freqs, { type: 'sine', vol: 0.045, dur, stopPad: 0.02, at });
-      const playArpNote = (freq, at = null) => playOsc({ type: 'triangle', freq, vol: 0.055, dur: 0.11, stopPad: 0.01, at });
-      const playRide = (accent = false, at = null) => playChord([2480, 3690, 5120], { type: 'triangle', vol: (f, i) => (accent ? 0.024 : 0.014) / (i + 1), dur: accent ? 0.16 : 0.09, endVol: 0.0005, stopAt: 0.18, at });
-      const playTom = (freq, at = null) => playOsc({ type: 'sine', freq: freq * 1.25, freqEnd: freq * 0.72, freqRampDur: 0.11, vol: 0.20, dur: 0.14, stopPad: 0.01, at });
-      const playRhodes = (freqs, dur = 0.55, at = null) => playChord(freqs, { type: 'sine', vol: 0.048, dur, stopPad: 0.03, at });
-      const playPowerGuitar = (freq, dur = 0.18, at = null) => playChord([freq, freq * 1.498], { type: 'sawtooth', lpFreq: 920, vol: (f, i) => (i === 0 ? 0.075 : 0.055), dur, stopPad: 0.02, at });
-
-      function triggerGroove(subIdx, isCountIn, at = null) {
-        const { beats, kind, subsPerBar } = meterInfo();
-        const stepsPerBar = subsPerBar;
-        const macroSub = kind === 'compound' ? 3 : 2;
-        const s = ((subIdx % stepsPerBar) + stepsPerBar) % stepsPerBar;
-        if (s % macroSub === 0) {
-          beatPulse = s === 0 ? 1.0 : (s === Math.floor(stepsPerBar / 2) ? 0.8 : 0.55);
-          metroBeat = Math.floor(s / macroSub); metroBeats = Math.max(1, Math.round(stepsPerBar / macroSub));
-        }
-        if (grooveStyle === 'click' || isCountIn) {
-          if (Math.abs(subIdx) % macroSub === 0) playClick(s === 0, at);
-        }
-        if (grooveStyle === 'click') return;
-
-        const absSub = portalBarOffset * stepsPerBar + subIdx;
-        const barIdx = ((Math.floor(absSub / stepsPerBar) % PROG_ROOTS.length) + PROG_ROOTS.length) % PROG_ROOTS.length;
-        const root = PROG_ROOTS[barIdx];
-        const chord = PROG_CHORDS[barIdx];
-        const isStrong = s === 0 || (beats === 4 && s === macroSub * 2);
-        const isBackbeat = (beats === 4 && (s === macroSub || s === macroSub * 3))
-          || (beats === 3 && s === macroSub * 2)
-          || (beats === 2 && s === macroSub);
-
-        if (grooveStyle === 'electro') {
-          // GD EDM House: 4-on-the-floor kick, offbeat hats, pumping octave synth bass from beat 1
-          if (s % macroSub === 0) { playKick(s === 0 ? 1.0 : 0.85, at); if (s === 0) downbeatPulse = 1.0; }
-          if (isBackbeat) playSnare(at);
-          if (s % macroSub !== 0) playHiHat(true, at);
-          playBassNote(s % macroSub === 0 ? root : root * 2, 0.14, at);
-          if (streak >= 5 && isStrong) playChordPad(chord, 0.34, at);
-          if (streak >= 10) playArpNote(root * ARP_OFFSETS[s % ARP_OFFSETS.length], at);
-          if (streak >= 15 && s % 2 === 0) playVoiceNote(chord[(s / 2) % chord.length] * 2, 0.12, 'sawtooth', 0.04, at);
-        } else if (grooveStyle === 'funk') {
-          // D-Dorian Slap Funk: syncopated kick, ghost rim, bouncy slap bass riff from beat 1
-          const funkRiff = [146.83, 0, 293.66, 174.61, 196.0, 0, 220.0, 261.63];
-          const funkChords = [
-            [293.66, 349.23, 440.0, 523.25], // Dm7
-            [196.0,  246.94, 293.66, 349.23] // G7
-          ];
-          if (s === 0 || s === macroSub + 1 || s === stepsPerBar - 1) { playKick(s === 0 ? 0.95 : 0.72, at); if (s === 0) downbeatPulse = 1.0; }
-          if (isBackbeat) playSnare(at);
-          else if (s === stepsPerBar - 2) playClick(false, at);
-          playHiHat(s % 2 === 1, at);
-          const fNote = funkRiff[s % funkRiff.length];
-          if (fNote) playVoiceNote(fNote * 0.5, 0.13, 'sawtooth', 0.10, at);
-          if (streak >= 5 && (s === 0 || s === macroSub + 1 || s === stepsPerBar - 1)) {
-            playChordPad(funkChords[barIdx % 2], 0.11, at);
-          }
-          if (streak >= 10 && s === stepsPerBar - 2) playVoiceNote(587.33, 0.12, 'square', 0.05, at);
-          if (streak >= 15 && s % 2 === 1) playArpNote(fNote ? fNote * 2 : 440, at);
-        } else if (grooveStyle === 'lofi') {
-          // Dusty Lo-Fi Chill: warm Rhodes maj7/min9 chords from beat 1 + mellow thump
-          const lofiChords = [
-            [174.61, 220.0, 261.63, 329.63], // Fmaj7
-            [164.81, 196.0, 246.94, 293.66], // Em7
-            [146.83, 220.0, 261.63, 329.63], // Dm9
-            [130.81, 196.0, 246.94, 329.63]  // Cmaj7
-          ];
-          if (s === 0) { playKick(0.62, at); downbeatPulse = 0.8; playRhodes(lofiChords[barIdx], 0.75, at); }
-          else if (s === stepsPerBar - 1) playKick(0.42, at);
-          if (isBackbeat) playVoiceNote(165, 0.10, 'triangle', 0.08, at);
-          if (s % 2 === 0) playHiHat(false, at);
-          if (streak >= 5 && isStrong) playBassNote(lofiChords[barIdx][0], 0.45, at);
-          if (streak >= 10 && s === macroSub + 1) playRhodes(lofiChords[barIdx], 0.45, at);
-          if (streak >= 15 && s % 2 === 0) playVoiceNote(lofiChords[barIdx][(s / 2) % 4] * 2, 0.28, 'sine', 0.045, at);
-        } else if (grooveStyle === 'rock') {
-          // Arena Driving Rock: palm-muted sawtooth power-chord 8ths from beat 1 + heavy snare
-          const rockRoots = [82.41, 98.0, 110.0, 123.47]; // E2, G2, A2, B2
-          const rRoot = rockRoots[barIdx];
-          if (s === 0) { playKick(1.05, at); downbeatPulse = 1.0; }
-          else if (isStrong || s === stepsPerBar - 1) playKick(0.88, at);
-          if (isBackbeat) playSnare(at);
-          playHiHat(true, at);
-          playPowerGuitar(rRoot, s % 2 === 0 ? 0.16 : 0.10, at);
-          if (streak >= 5 && isStrong) playPowerGuitar(rRoot * 2, 0.28, at);
-          if (streak >= 10 && s % 2 === 0) playVoiceNote(rRoot * 4, 0.13, 'sawtooth', 0.045, at);
-          if (streak >= 15) playVoiceNote(rRoot * 2 * ARP_OFFSETS[s % ARP_OFFSETS.length], 0.10, 'sawtooth', 0.04, at);
-        } else if (grooveStyle === 'march') {
-          // Drumline Cadence: marching bass + crisp snare flams + tenor tom fills from beat 1
-          const tenorPitch = [220, 185, 155, 130];
-          if (s % macroSub === 0) { playKick(s === 0 ? 1.0 : 0.78, at); if (s === 0) downbeatPulse = 1.0; }
-          if (isBackbeat || s === stepsPerBar - 1) {
-            playSnare(at);
-            if (at != null) playSnare(at + 0.032); // crisp drumline flam!
-          } else if (s === 1) {
-            playClick(false, at);
-          }
-          if (s >= stepsPerBar - 3) playTom(tenorPitch[s % tenorPitch.length], at);
-          if (streak >= 5 && s % macroSub === 0) playBassNote(root, 0.20, at);
-          if (streak >= 10 && s === 0) playChordPad([root * 2, root * 2.996, root * 4], 0.28, at);
-          if (streak >= 15 && s % macroSub === 0) playVoiceNote(chord[s % chord.length] * 2, 0.14, 'triangle', 0.06, at);
-        } else if (grooveStyle === 'chiptune') {
-          // 8-Bit NES Chiptune: pure square-wave arpeggio + pulse kick from beat 1
-          const chipNotes = [
-            [261.63, 329.63, 392.0, 523.25],
-            [220.0,  261.63, 329.63, 440.0],
-            [174.61, 220.0,  261.63, 349.23],
-            [196.0,  246.94, 293.66, 392.0]
-          ][barIdx];
-          if (s % macroSub === 0) { playVoiceNote(s === 0 ? 110 : 90, 0.07, 'square', 0.09, at); if (s === 0) downbeatPulse = 1.0; }
-          if (isBackbeat) playSnare(at);
-          playVoiceNote(chipNotes[s % 4], 0.08, 'square', 0.055, at);
-          if (streak >= 5 && s % 2 === 0) playVoiceNote(chipNotes[0] * 0.5, 0.14, 'triangle', 0.12, at);
-          if (streak >= 10 && s % 2 === 1) playVoiceNote(chipNotes[(s + 1) % 4] * 2, 0.07, 'square', 0.04, at);
-          if (streak >= 15) playVoiceNote(chipNotes[(s * 2) % 4] * 2, 0.06, 'square', 0.035, at);
-        } else if (grooveStyle === 'jazz') {
-          // Acoustic Jazz Swing: metallic ride cymbal + walking upright bass from beat 1 + comped 7ths
-          const walkScale = [1, 1.122, 1.26, 1.335, 1.498, 1.335, 1.26, 1.122];
-          if (s % macroSub === 0) {
-            playRide(s === 0, at);
-            playBassNote(root * walkScale[(barIdx * 2 + Math.floor(s / macroSub)) % walkScale.length], 0.34, at);
-            if (s === 0) downbeatPulse = 0.85;
-          } else if (s % macroSub === macroSub - 1) {
-            playRide(false, at); // swung "skip" ride beat
-          }
-          if (isBackbeat) playHiHat(true, at); // crisp hi-hat chick on 2 & 4
-          if (streak >= 5 && (s === 0 || s === stepsPerBar - 1)) playRhodes([...chord, chord[2] * 1.189], 0.36, at);
-          if (streak >= 10 && s === macroSub + 1) playRhodes(chord.map((f) => f * 1.5), 0.22, at);
-          if (streak >= 15 && s % 2 === 1) playVoiceNote(chord[s % chord.length] * 2, 0.16, 'sine', 0.05, at);
-        }
-      }
+      const { drawNotation } = window.rrCreateNotation({
+        notationCanvas,
+        nCtx,
+        prepCanvas: (...a) => prepCanvas(...a),
+        getTheme: () => getTheme(),
+        isStreamMode: () => isStreamMode(),
+        getState: () => ({
+          barQ, numMeasures, totalQ, phase, phaseBeat, activePortalMode,
+          currentTs, events, showCounts, crashInfo, popups
+        })
+      });
 
       // ---------- Rhythm-to-Dash Event Converter (uses Rehearsal srGenRhythm) ----------
-      const TURBO_SIMPLE_IDS = ['q', 'h', 'ee', 'qr'];
-      const TURBO_COMP_IDS = ['dq', 'eee', 'qe', 'dqr'];
 
       function cellsToDashEvents(measuresArr, startMeasureIdx, startId) {
         const { kind, barQ: mBarQ } = meterInfo();
@@ -4002,346 +3699,7 @@
         gCtx.restore();
       }
 
-      function drawNotation() {
-        const { w, h } = prepCanvas(notationCanvas, nCtx);
-        const t = getTheme();
-        nCtx.fillStyle = t.card;
-        nCtx.fillRect(0, 0, w, h);
-
-        const gateX = 56;
-        const portalX = w - 28;
-        const spanW = Math.max(160, portalX - gateX);
-        const isStream = isStreamMode();
-        const headX = Math.round(gateX + spanW * 0.22);
-        const padLeft = 18;
-        const padRight = 8;
-        const pxPerQNote = Math.max(66, Math.min(86, spanW / 6.2));
-        const streamMeasW = barQ * pxPerQNote + padLeft + padRight;
-        const fixedMeasW = spanW / Math.max(1, numMeasures);
-        const scrollQ = phase === 'idle' ? -0.5 : phaseBeat;
-
-        const streamQToPx = (q) => {
-          const m = Math.floor(q / barQ);
-          const loc = q - m * barQ;
-          return m * streamMeasW + padLeft + loc * pxPerQNote;
-        };
-        const scrollPx = isStream ? streamQToPx(scrollQ) : 0;
-
-        // Per-measure padded coordinates so beat 1 and trailing subdivisions NEVER overlap barlines
-        const barlineX = (m) => isStream
-          ? (headX + (m * streamMeasW - scrollPx))
-          : (gateX + m * fixedMeasW);
-        const bx = (q) => {
-          if (isStream) return headX + (streamQToPx(q) - scrollPx);
-          if (q >= totalQ - 1e-6) return gateX + spanW;
-          const m = Math.max(0, Math.min(numMeasures - 1, Math.floor(q / barQ + 1e-6)));
-          const loc = Math.max(0, q - m * barQ);
-          const innerW = Math.max(20, fixedMeasW - padLeft - padRight);
-          return gateX + m * fixedMeasW + padLeft + (loc / barQ) * innerW;
-        };
-        const staffY = 56;
-
-        const hideNotation = activePortalMode === 'echo' && phase === 'live';
-
-        const [tsNum, tsDen] = currentTs.split('/');
-        nCtx.fillStyle = t.fg;
-        nCtx.fillRect(10, staffY - 11, 3, 22);
-        nCtx.fillRect(15, staffY - 11, 3, 22);
-        nCtx.font = 'bold 15px system-ui, sans-serif';
-        nCtx.textAlign = 'center';
-        nCtx.fillText(tsNum, 32, staffY - 2);
-        nCtx.fillText(tsDen, 32, staffY + 14);
-
-        nCtx.strokeStyle = t.border;
-        nCtx.lineWidth = 1.6;
-        nCtx.beginPath();
-        nCtx.moveTo(8, staffY);
-        nCtx.lineTo(portalX + 4, staffY);
-        nCtx.stroke();
-
-        if (!hideNotation) {
-          nCtx.save();
-          if (isStream) {
-            nCtx.beginPath();
-            nCtx.rect(gateX - 6, 0, portalX - gateX + 18, h);
-            nCtx.clip();
-          }
-
-          const mStart = isStream ? Math.max(0, Math.floor(scrollQ / barQ) - 1) : 0;
-          const mEnd = isStream ? Math.ceil((scrollQ + barQ * 3) / barQ) : numMeasures;
-          for (let m = mStart; m <= mEnd; m++) {
-            const x = barlineX(m);
-            if (isStream && (x < gateX - 8 || x > portalX + 10)) continue;
-            const isFinalBar = !isStream && m === numMeasures;
-            if (isFinalBar) {
-              // Standard Western final double barline (thin + thick)
-              nCtx.strokeStyle = t.fg;
-              nCtx.lineWidth = 1.5;
-              nCtx.beginPath();
-              nCtx.moveTo(x - 5, staffY - 18);
-              nCtx.lineTo(x - 5, staffY + 18);
-              nCtx.stroke();
-              nCtx.lineWidth = 3.5;
-              nCtx.beginPath();
-              nCtx.moveTo(x, staffY - 18);
-              nCtx.lineTo(x, staffY + 18);
-              nCtx.stroke();
-            } else {
-              nCtx.strokeStyle = t.muted;
-              nCtx.lineWidth = 1.4;
-              nCtx.beginPath();
-              nCtx.moveTo(x, staffY - 18);
-              nCtx.lineTo(x, staffY + 18);
-              nCtx.stroke();
-            }
-          }
-
-          for (let i = 0; i < events.length; i++) {
-            const e = events[i];
-            if (e.beam === 'start') {
-              let endIdx = i;
-              while (endIdx + 1 < events.length && events[endIdx + 1].beam && events[endIdx + 1].beam !== 'start') {
-                endIdx++;
-                if (events[endIdx].beam === 'end') break;
-              }
-              const x1 = bx(e.beat) + 5.6;
-              const x2 = bx(events[endIdx].beat) + 5.6;
-              if (isStream && (x2 < gateX - 24 || x1 > portalX + 24)) continue;
-              nCtx.strokeStyle = t.fg;
-              nCtx.lineWidth = 3.8;
-              nCtx.beginPath();
-              nCtx.moveTo(x1, staffY - 30);
-              nCtx.lineTo(x2, staffY - 30);
-              nCtx.stroke();
-
-              // Secondary (16th-note) beams & partial 16th stubs inside the beamed run
-              nCtx.lineWidth = 2.8;
-              for (let ri = i; ri <= endIdx; ri++) {
-                if (!events[ri].is16) continue;
-                const rxA = bx(events[ri].beat) + 5.6;
-                if (ri + 1 <= endIdx && events[ri + 1].is16) {
-                  const rxB = bx(events[ri + 1].beat) + 5.6;
-                  nCtx.beginPath();
-                  nCtx.moveTo(rxA, staffY - 23.5);
-                  nCtx.lineTo(rxB, staffY - 23.5);
-                  nCtx.stroke();
-                } else if (!(ri - 1 >= i && events[ri - 1].is16)) {
-                  const stubDir = ri === endIdx ? -9 : 9;
-                  nCtx.beginPath();
-                  nCtx.moveTo(rxA, staffY - 23.5);
-                  nCtx.lineTo(rxA + stubDir, staffY - 23.5);
-                  nCtx.stroke();
-                }
-              }
-
-              if (e.trip) {
-                nCtx.fillStyle = t.muted;
-                nCtx.font = 'bold 11px system-ui, sans-serif';
-                nCtx.textAlign = 'center';
-                nCtx.fillText('3', (x1 + x2) / 2, staffY - 35);
-              }
-            }
-          }
-
-          for (let ei = 0; ei < events.length; ei++) {
-            const e = events[ei];
-            const x = bx(e.beat);
-            if (isStream && (x < gateX - 24 || x > portalX + 24)) continue;
-            let col = t.fg;
-            if (e.kind === 'tied') col = t.muted;
-            else if (e.result === 'perfect') col = t.success;
-            else if (e.result === 'good') col = t.warning;
-            else if (e.result === 'miss') col = t.error;
-            else if (phase === 'echo_listen' && e.echoFired) col = t.accent;
-
-            if (e.isHold) {
-              const hx1 = x + 2;
-              const endBeat = e.beat + e.dur;
-              const endsOnBar = Math.abs(endBeat - Math.round(endBeat / barQ) * barQ) < 0.02;
-              const rawHx2 = endsOnBar ? (barlineX(Math.round(endBeat / barQ)) - 8) : (bx(endBeat) - 10);
-              const hx2 = Math.max(hx1 + 26, rawHx2);
-              nCtx.strokeStyle = t.warning;
-              nCtx.lineWidth = 2.2;
-              nCtx.beginPath();
-              nCtx.moveTo(hx1, 15);
-              nCtx.lineTo(hx2, 15);
-              nCtx.stroke();
-              nCtx.fillStyle = t.warning;
-              nCtx.font = 'bold 10px system-ui, sans-serif';
-              nCtx.textAlign = 'center';
-              nCtx.fillText('HOLD', (hx1 + hx2) / 2, 11);
-            }
-
-            if (e.kind === 'note' || e.kind === 'tied') {
-              const code = e.durCode || '';
-              const isWhole = code === 'w' || (!e.tiedToNext && e.dur >= 3.99);
-              const isOpen = isWhole || code === 'h' || code === 'hd' || (!e.tiedToNext && e.dur >= 1.99);
-              nCtx.beginPath();
-              nCtx.ellipse(x, staffY, isWhole ? 7.8 : 6.6, isWhole ? 5.2 : 4.6, isWhole ? 0 : -0.28, 0, Math.PI * 2);
-              if (isOpen) {
-                nCtx.fillStyle = t.card;
-                nCtx.fill();
-                nCtx.lineWidth = 2.2;
-                nCtx.strokeStyle = col;
-                nCtx.stroke();
-              } else {
-                nCtx.fillStyle = col;
-                nCtx.fill();
-              }
-
-              if (e.dot) {
-                nCtx.fillStyle = col;
-                nCtx.beginPath();
-                nCtx.arc(x + 11.5, staffY - 2, 2.3, 0, Math.PI * 2);
-                nCtx.fill();
-              }
-
-              if (!isWhole) {
-                nCtx.strokeStyle = col;
-                nCtx.lineWidth = 2.1;
-                nCtx.beginPath();
-                nCtx.moveTo(x + 5.6, staffY - 1);
-                nCtx.lineTo(x + 5.6, staffY - 30);
-                nCtx.stroke();
-
-                if ((code.startsWith('8') || code.startsWith('16') || (!code && e.dur < 0.7)) && !e.beam) {
-                  nCtx.beginPath();
-                  nCtx.moveTo(x + 5.6, staffY - 30);
-                  nCtx.quadraticCurveTo(x + 14.5, staffY - 23, x + 11.5, staffY - 13);
-                  nCtx.stroke();
-                  if (e.is16) {
-                    nCtx.beginPath();
-                    nCtx.moveTo(x + 5.6, staffY - 23);
-                    nCtx.quadraticCurveTo(x + 14.5, staffY - 16, x + 11.5, staffY - 6);
-                    nCtx.stroke();
-                  }
-                }
-              }
-
-              if (e.tiedToNext && ei + 1 < events.length) {
-                const tx2 = bx(events[ei + 1].beat);
-                nCtx.strokeStyle = col;
-                nCtx.lineWidth = 1.8;
-                nCtx.beginPath();
-                nCtx.moveTo(x + 5, staffY + 8);
-                nCtx.quadraticCurveTo((x + tx2) / 2, staffY + 20, tx2 - 5, staffY + 8);
-                nCtx.stroke();
-              }
-            } else {
-              nCtx.strokeStyle = col;
-              nCtx.fillStyle = col;
-              if (e.dur >= 3.99) {
-                // Whole rest hangs below the staff line
-                nCtx.fillRect(x - 7, staffY, 14, 6);
-              } else if (e.dur >= 1.99) {
-                // Half rest sits on top of the staff line
-                nCtx.fillRect(x - 7, staffY - 6, 14, 6);
-              } else if (e.dur < 0.75) {
-                // Eighth rest glyph
-                nCtx.beginPath();
-                nCtx.arc(x - 2.5, staffY - 5, 2.6, 0, Math.PI * 2);
-                nCtx.fill();
-                nCtx.lineWidth = 2;
-                nCtx.beginPath();
-                nCtx.moveTo(x - 1, staffY - 4);
-                nCtx.quadraticCurveTo(x + 5, staffY - 4, x + 4, staffY - 7.5);
-                nCtx.lineTo(x - 1.5, staffY + 11);
-                nCtx.stroke();
-              } else {
-                // Quarter / dotted-quarter rest squiggle
-                nCtx.lineWidth = 2.2;
-                nCtx.beginPath();
-                nCtx.moveTo(x - 2.5, staffY - 12);
-                nCtx.lineTo(x + 3.5, staffY - 5);
-                nCtx.lineTo(x - 3.5, staffY + 1);
-                nCtx.lineTo(x + 3.5, staffY + 8);
-                nCtx.quadraticCurveTo(x - 2.5, staffY + 11, x + 1.5, staffY + 14);
-                nCtx.stroke();
-                if (e.dot) {
-                  nCtx.beginPath();
-                  nCtx.arc(x + 10, staffY - 2, 2.3, 0, Math.PI * 2);
-                  nCtx.fill();
-                }
-              }
-            }
-
-            if (showCounts && e.cnt) {
-              const nextEv = ei + 1 < events.length ? events[ei + 1] : null;
-              const gapPx = nextEv ? Math.abs(bx(nextEv.beat) - x) : 999;
-              const cntFontSize = (gapPx < 22 || e.cnt.length >= 4 && gapPx < 34) ? 10 : gapPx < 30 ? 11 : 13;
-              nCtx.fillStyle = e.kind === 'rest' ? t.muted : col;
-              nCtx.font = `bold ${cntFontSize}px ui-monospace, monospace`;
-              nCtx.textAlign = 'center';
-              nCtx.fillText(e.cnt, x, staffY + 38);
-            }
-
-            // Micro-Lesson Crash Highlight on the exact missed note/rest
-            if (phase === 'crashed' && crashInfo && crashInfo.event && crashInfo.event.id === e.id) {
-              nCtx.save();
-              nCtx.strokeStyle = '#ff4d6d';
-              nCtx.lineWidth = 2.6;
-              nCtx.beginPath();
-              nCtx.arc(x, staffY, 18, 0, Math.PI * 2);
-              nCtx.stroke();
-              const lbl = e.cnt ? `COUNT: ${e.cnt}` : (e.kind === 'rest' ? 'REST!' : 'HERE!');
-              nCtx.font = 'bold 10px system-ui, sans-serif';
-              const lw = nCtx.measureText(lbl).width + 10;
-              const clampedX = Math.max(gateX + lw / 2, Math.min(portalX - lw / 2, x));
-              nCtx.fillStyle = '#ff4d6d';
-              nCtx.fillRect(clampedX - lw / 2, 2, lw, 14);
-              nCtx.fillStyle = '#ffffff';
-              nCtx.textAlign = 'center';
-              nCtx.fillText(lbl, clampedX, 12);
-              nCtx.restore();
-            }
-
-            if (e.signedMs !== null && Number.isFinite(e.signedMs)) {
-              const dx = Math.max(-10, Math.min(10, (e.signedMs / 140) * 10));
-              nCtx.fillStyle = col;
-              nCtx.beginPath();
-              nCtx.arc(x + dx, staffY + 50, 2.6, 0, Math.PI * 2);
-              nCtx.fill();
-            }
-          }
-          nCtx.restore();
-        } else {
-          nCtx.strokeStyle = t.accent;
-          nCtx.setLineDash([5, 4]);
-          nCtx.strokeRect(gateX, 12, spanW, h - 24);
-          nCtx.setLineDash([]);
-          nCtx.fillStyle = t.accent;
-          nCtx.font = 'bold 13px system-ui, sans-serif';
-          nCtx.textAlign = 'center';
-          nCtx.fillText('MEMORY ECHO — PATTERN HIDDEN! JUMP FROM EAR', gateX + spanW / 2, h / 2 + 4);
-        }
-
-        // Playhead always off so students read the rhythm with their eyes (static left anchor tick only in Endless Stream)
-        if (isStream) {
-          nCtx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-          nCtx.lineWidth = 1.5;
-          nCtx.beginPath();
-          nCtx.moveTo(headX, staffY - 12);
-          nCtx.lineTo(headX, staffY + 12);
-          nCtx.stroke();
-        }
-
-        if (popups.length) {
-          nCtx.font = 'bold 10px system-ui, sans-serif';
-          nCtx.textAlign = 'center';
-          nCtx.lineJoin = 'round';
-          nCtx.lineWidth = 3;
-          nCtx.strokeStyle = 'rgba(13, 17, 29, 0.9)';
-          for (const p of popups) {
-            const px = bx(p.beat);
-            if (isStream && (px < gateX - 20 || px > portalX + 20)) continue;
-            nCtx.globalAlpha = Math.max(0, Math.min(1, p.life));
-            nCtx.strokeText(p.text, px, 26);
-            nCtx.fillStyle = p.color;
-            nCtx.fillText(p.text, px, 26);
-          }
-        }
-        nCtx.globalAlpha = 1;
-      }
+      // drawNotation extracted to web/rhythm-rush-notation.js (rrCreateNotation).
 
       function drawAll() {
         drawGame();
@@ -4544,9 +3902,8 @@
 
       volSlider.addEventListener('input', () => {
         const pct = Number(volSlider.value) || 0;
-        masterVol = pct / 100;
         volVal.textContent = `${pct}%`;
-        if (masterGain) masterGain.gain.value = masterVol;
+        setMasterVol(pct / 100);
       });
       volSlider.addEventListener('change', () => volSlider.blur());
 
