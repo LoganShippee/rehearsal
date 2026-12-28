@@ -28,6 +28,11 @@ const SCAN_UI_MODULES = [
   'web/scan-ui-popovers.js',
   'web/scan-ui-bar-popovers.js',
   'web/scan-ui-save.js',
+  'web/scan-ui-live-model.js',
+  'web/scan-ui-live-preview.js',
+  'web/scan-ui-live-qc.js',
+  'web/scan-ui-live-screen.js',
+  'web/scan-ui-flags.js',
   'web/scan-ui.js'
 ];
 
