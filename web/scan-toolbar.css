@@ -1,0 +1,537 @@
+/* Scan & Fix notation toolbar, inline lyric pill, paged review, responsive rules, and modals.
+   Extracted from web/scan.css; loaded right after scan.css via SCAN_FIX_FILES. */
+
+/* ---------- Notation toolbar ---------- */
+
+.sf-edit-mode {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--sf-btn-line);
+  border-radius: 6px;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font: inherit;
+  font-size: 12px;
+  padding-inline: 6px;
+}
+
+/* Tabs by topic, with the open tab's tools under them (web/scan-tabs.js). */
+.sf-tab-row, .sf-tab-tools, .sf-tab-voices {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+}
+.sf-tab-row, .sf-tab-tools { width: 100%; }
+.sf-tab-row {
+  padding-bottom: 4px; border-bottom: 1px solid var(--sf-line);
+}
+.sf-tab-row.is-compact {
+  padding-bottom: 0; border-bottom: 0;
+}
+.sf-tab-collapse {
+  color: var(--sf-muted);
+  font-size: 11.5px;
+}
+.sf-tabs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+}
+.sf-tabs .sf-tab {
+  min-height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--sf-muted);
+  font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.sf-tabs .sf-tab:hover:not(.on) {
+  background: var(--sf-btn-bg); color: var(--sf-text);
+}
+.sf-tabs .sf-tab.on {
+  background: var(--sf-accent); color: var(--sf-accent-ink); font-weight: 700;
+}
+.sf-tab:focus-visible {
+  outline: 2px solid var(--sf-accent); outline-offset: 1px;
+}
+.sf-tab-sel {
+  flex: 1 1 80px; min-width: 0; text-align: right;
+  font-size: 12px; color: var(--sf-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sf-tab-tools { min-height: 26px; }
+.sf-tab-tools .sf-scope-pill { min-height: 26px; font-size: 11.5px; }
+.sf-scope-pill.is-static {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sf-line);
+  background: var(--sf-bg-soft);
+  color: var(--sf-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sf-tool-grp-danger {
+  margin-inline-start: 4px;
+}
+.sf-time-scope-note {
+  margin-inline-start: 6px;
+}
+.sf-stack-preview-box {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--sf-line);
+  background: var(--sf-bg-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.sf-stack-letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sf-tab-note, .sf-tab-voices small {
+  font-size: 12px; color: var(--sf-muted);
+}
+.sf-tab-tools input[type="text"], .sf-tab-tools select {
+  min-height: 26px; padding: 0 6px; border-radius: 7px;
+  border: 1px solid var(--sf-btn-line); background: var(--sf-bg);
+  color: var(--sf-text); font-size: 12px;
+}
+.sf-tab-tools input[type="text"] {
+  width: 112px;
+}
+@media (pointer: coarse) {
+  .sf-tabs .sf-tab, .sf-tab-tools .sf-scope-pill,
+  .sf-tab-tools input[type="text"], .sf-tab-tools select { min-height: 40px; }
+}
+
+.sf-eb-grp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sf-ebtn.is-icon {
+  min-width: 26px;
+  padding: 0 5px;
+}
+
+
+.sf-ebtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 27px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--sf-btn-line);
+  background: var(--sf-btn-bg);
+  color: var(--sf-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sf-ebtn-nav {
+  min-width: 26px;
+  padding: 0 6px;
+}
+
+@media (pointer: coarse) {
+  .sf-ebtn {
+    min-height: 40px;
+  }
+  .sf-ebtn-nav {
+    min-width: 36px;
+  }
+}
+
+.sf-root .sf-ebtn:hover:not(:disabled) {
+  background: var(--sf-btn-hover);
+}
+
+.sf-duration-btn {
+  flex-direction: column;
+  gap: 0;
+  width: 42px;
+  height: 43px;
+  padding: 2px 3px;
+  line-height: 1;
+}
+
+.sf-duration-glyph {
+  height: 23px;
+  font-family: "Bravura", "Noto Music", "Segoe UI Symbol", serif;
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.sf-duration-name {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: .82;
+}
+
+.sf-ebtn.on {
+  background: var(--sf-accent);
+  color: var(--sf-accent-ink);
+  border-color: transparent;
+}
+
+.sf-ebtn.eraser.on {
+  background: #d64545;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.sf-ebtn.danger {
+  color: #d64545;
+  border-color: rgba(214, 69, 69, 0.35);
+}
+
+.sf-ebtn.danger:hover:not(:disabled) {
+  background: rgba(214, 69, 69, 0.14);
+}
+
+
+/* ---------- Inline Lyric / Direction Text Pill ---------- */
+.sf-inline-pill {
+  position: absolute;
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 9px;
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  color: var(--e-text, var(--sf-text, #1d2330));
+  border: 1.5px solid var(--sf-accent, #1f6fd1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+.sf-inline-pill.is-lyric {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translate(-50%, -50%);
+}
+
+.sf-osmd .sf-lyric-being-edited {
+  visibility: hidden;
+}
+
+.sf-inline-pill input {
+  width: 148px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  border-radius: 6px;
+  font-size: 12.5px;
+  background: var(--e-bg, var(--sf-bg-soft, #f8f9fc));
+  color: var(--e-text, var(--sf-text, #1d2330));
+}
+
+.sf-inline-pill button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  background: var(--sf-btn-bg, #f5f6fa);
+  color: var(--e-text, var(--sf-text, #1d2330));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sf-inline-pill button.primary {
+  background: var(--sf-accent, #1f6fd1);
+  color: var(--sf-accent-ink, #ffffff);
+  border-color: transparent;
+}
+
+.sf-inline-pill input:focus-visible,
+.sf-inline-pill button:focus-visible {
+  outline: 2px solid var(--sf-accent, #1f6fd1);
+  outline-offset: 1px;
+}
+
+.sf-inline-pill.is-lyric input {
+  box-sizing: content-box;
+  width: var(--sf-lyric-width, 2ch);
+  height: 1.15em;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--sf-accent, #1f6fd1);
+  border-radius: 0;
+  background: #fff;
+  color: #1d2330;
+  caret-color: #1f6fd1;
+  font: 16px/1.15 "Times New Roman", serif;
+  text-align: center;
+}
+
+.sf-inline-pill.is-lyric input:focus-visible {
+  outline: none;
+  border-bottom-width: 2px;
+}
+
+.sf-inline-pill.is-lyric input::placeholder {
+  color: color-mix(in srgb, #1d2330 70%, #fff);
+  opacity: 1;
+}
+
+/* Hangs below the lyric box so the box stays centered on its note. */
+.sf-inline-pill .sf-lyric-shift {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+/* Which verse is being typed. Sits below the last verse so it never covers the words. */
+.sf-inline-pill .sf-verse-tip {
+  position: absolute;
+  top: calc(100% + 8px + var(--sf-verses-below, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--sf-line, var(--e-line, #d3d9e6));
+  border-radius: 8px;
+  background: var(--e-panel, var(--sf-bg, #ffffff));
+  color: var(--e-text, var(--sf-text, #1d2330));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.sf-inline-pill .sf-verse-now {
+  font-weight: 600;
+}
+
+/* One note at a time under the lyric box. */
+.sf-inline-pill:has(.sf-lyric-shift) .sf-verse-tip {
+  display: none;
+}
+
+/* ---------- Whole page beside whole page (sized by scan-page-fit.js) ---------- */
+.sf-root.is-paged .sf-orig-view,
+.sf-root.is-paged .sf-score-scroll {
+  display: flex;
+  padding: 14px;
+  box-sizing: border-box;
+}
+
+.sf-root.is-paged .sf-orig-stage,
+.sf-root.is-paged .sf-score-stage {
+  flex: 0 0 auto;
+  margin: auto;
+  padding: 0;
+  min-height: 0;
+}
+
+.sf-root.is-paged .sf-orig-media {
+  max-width: none;
+}
+
+.sf-root.is-paged .sf-inline-pill.is-lyric input {
+  font-size: var(--sf-lyric-size, 16px);
+}
+
+/* Small markers, because full-size ones cover the line of music above. */
+.sf-root.is-paged :is(.sf-m-play, .sf-m-badge) {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.sf-root.is-paged .sf-m-badge {
+  order: -1;
+}
+
+.sf-root.is-paged .sf-m-bar:not(.is-current, .is-hover) .sf-m-play {
+  display: none;
+}
+
+.sf-pane-note {
+  margin-inline-start: 10px;
+  font-weight: 400;
+}
+
+.sf-resting-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: -4px;
+  white-space: nowrap;
+}
+
+.sf-resting-note .sf-ebtn { min-height: 22px; }
+
+/* ---------- Mobile & Narrow-Window Responsive Rules ---------- */
+@container sfroot (max-width: 899px) {
+  .sf-review-body {
+    flex-direction: column;
+  }
+  .sf-flag-panel {
+    flex: 0 1 auto;
+    width: 100%;
+    max-width: none;
+    max-height: min(40%, 240px);
+    border-inline-start: 0;
+    border-top: 1px solid var(--sf-line);
+  }
+  .sf-flag-panel-body .sf-drawer-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-workspace[data-layout="focus"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sf-workspace[data-layout="focus"] .sf-orig-pane {
+    display: none;
+  }
+}
+
+/* Narrow phone / mobile band-room bottom dock for notation bar */
+@container sfroot (max-width: 639px) {
+  .sf-bar {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .sf-title-in {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+  .sf-ebtn {
+    min-height: 40px;
+  }
+  .sf-ebtn-nav {
+    min-width: 36px;
+  }
+  .sf-mode-seg {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Unsaved-changes close prompt modal */
+.sf-close-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--sf-text) 32%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.sf-close-card {
+  width: min(420px, 100%);
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  border: 1px solid var(--sf-line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sf-close-card h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sf-close-msg {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--sf-muted);
+}
+
+.sf-close-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.sf-btn-danger {
+  color: #b42318;
+  border-color: rgba(180, 35, 24, 0.35);
+  background: rgba(180, 35, 24, 0.08);
+}
+
+.sf-btn-danger:hover {
+  background: rgba(180, 35, 24, 0.16);
+}
+
+/* 3-way What to scan selector */
+.sf-mode-row:not(.sf-eb-row) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sf-mode-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sf-muted);
+}
+
+.sf-mode-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sf-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sf-btn-line);
+  background: var(--sf-btn-bg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.sf-mode-btn:hover {
+  background: var(--sf-btn-hover);
+}
+
+.sf-mode-btn strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sf-mode-btn span {
+  font-size: 11px;
+  color: var(--sf-muted);
+  line-height: 1.25;
+}
+
+.sf-mode-btn.on {
+  border-color: var(--sf-accent);
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+}
+
+.sf-mode-btn.on strong {
+  color: var(--sf-accent);
+}
