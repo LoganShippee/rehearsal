@@ -119,7 +119,7 @@ const appJs = read('web/app.js') || '';
 const windowsJs = read('web/windows.js') || '';
 const inkJs = read('web/ink.js') || '';
 const pdfJs = read('web/pdfview.js') || '';
-const sightJs = read('web/sight.js') || '';
+const sightJs = (read('web/sight-gen.js') || '') + '\n' + (read('web/sight-build.js') || '') + '\n' + (read('web/sight-print.js') || '') + '\n' + (read('web/sight.js') || '');
 const scoreJs = (read('web/score-parser.js') || '') + '\n' + (read('web/score-recorder.js') || '') + '\n' + (read('web/score-grader.js') || '') + '\n' + (read('web/score.js') || '');
 const toolsJs = read('web/tools.js') || '';
 const buildSh = read('build.sh') || '';
@@ -357,7 +357,7 @@ check('Narrow window: side panel stacks above the stage',
       'let hw-notation.js load it (hwNotationReady / hwVexReady)');
   }
   const lazy = read('web/hw-notation.js') || '';
-  check('hw-notation.js loads vexflow, rhythm-core, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'rhythm-core\.js[^']*', 'sight\.js[^']*', 'score-parser\.js[^']*', 'score-recorder\.js[^']*', 'score-grader\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
+  check('hw-notation.js loads vexflow, rhythm-core, sight and score in order', /HW_VEX_FILE = 'vendor\/vexflow\.js'/.test(lazy) && /\[HW_VEX_FILE, 'rhythm-core\.js[^']*', 'sight-gen\.js[^']*', 'sight-build\.js[^']*', 'sight-print\.js[^']*', 'sight\.js[^']*', 'score-parser\.js[^']*', 'score-recorder\.js[^']*', 'score-grader\.js[^']*', 'score\.js[^']*'\]/.test(lazy));
   check('hw.html loads hw-notation.js before hw-student.js', hwHtml.indexOf('hw-notation.js') > 0 && hwHtml.indexOf('hw-notation.js') < hwHtml.indexOf('hw-student.js'));
 }
 

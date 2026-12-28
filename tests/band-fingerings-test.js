@@ -31,7 +31,7 @@ check(!!BF, 'window.BAND_FING is defined');
 // 1. Cross-check all 15 instruments against web/gate-instruments.js
 const giSrc = readFile('web/gate-instruments.js');
 const rcSrc = readFile('web/rhythm-core.js');
-const srSrc = readFile('web/sight.js');
+const srSrc = readFile('web/sight-gen.js') + '\n' + readFile('web/sight-build.js') + '\n' + readFile('web/sight.js');
 check(!!giSrc && !!rcSrc && !!srSrc, 'read gate-instruments.js, rhythm-core.js and sight.js');
 {
   const scope = {};

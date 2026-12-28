@@ -4,6 +4,8 @@
 const [SIGHT, LABEL] = arguments;
 var window = this; var document = { addEventListener(){}, getElementById(){ return null; } };
 load('web/rhythm-core.js');
+load('web/sight-gen.js');
+load('web/sight-build.js');
 load(SIGHT);
 print('==== ' + LABEL);
 
