@@ -10,7 +10,7 @@
      - **Skip** during back-and-forth comment tweaks, copy-only fixes, and docs-only edits.
      - Keep the reviewer scoped strictly to `git diff` (do not audit or re-test untouched subsystems like Scan & Fix / OMR).
 2. **Do not touch unrelated code:** only edit files/sections directly required for the user's request or bug fix. Never mutate source files through shell redirection (`sed -i`, `python -c`, `>`).
-3. **Run `tests/run.sh` before committing finished work:** runs `tests/invariants-test.js`, `tests/architecture-test.py` (all-file offline cache parity, PDF safety, zero dangerous sinks, universal file-size/CSS `!important`/duplicate-helper/`innerHTML` ratchets), all `web/**/*.js` syntax checks, `tests/edit-guard-test.py`, and all music/homework/scan/OMR suites.
+3. **Run `tests/run.sh` before committing finished work:** runs `tests/invariants-test.js`, `tests/architecture-test.py` (all-file offline cache parity, PDF safety, zero dangerous sinks, universal file-size/CSS `!important`/duplicate-helper/`innerHTML` ratchets), `tests/bridge-contract-test.py`, `tools/sync-sw.py --check`, `tools/lint/check.py` (dev-only Biome + TypeScript `checkJs` spell-checker for typos, undeclared symbols, duplicate keys, and broken imports — never shipped in builds; install locally via `npm --prefix tools/lint install`), all `web/**/*.js` syntax checks, `tests/edit-guard-test.py`, and all music/homework/scan/OMR suites.
 4. **Run `tests/check-diff.sh` before every commit:** audits every changed file and section against `HEAD` and flags touched Protected Zones (`tests/protected-zones.json`).
 5. **Quality skills** (`.claude/skills/` and `.agents/skills/`, keep both copies identical):
    - `grill-me`: settles a big or unclear request before planning.

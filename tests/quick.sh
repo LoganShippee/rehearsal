@@ -15,6 +15,8 @@ echo "== bridge-contract-test"
 /usr/bin/python3 tests/bridge-contract-test.py || exit 1
 echo "== sync-sw-check"
 /usr/bin/python3 tools/sync-sw.py --check || exit 1
+echo "== lint-biome"
+/usr/bin/python3 tools/lint/check.py --biome-only || exit 1
 
 changed=("${(@f)$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u )}")
 
@@ -43,9 +45,13 @@ run_scan=0
 run_omr=0
 run_paste=0
 run_files=0
+run_tsc=0
 
 for f in $changed; do
   [[ -z "$f" ]] && continue
+  case "$f" in
+    web/*.js|tools/hw-worker/src/*.js|tools/lint/*) run_tsc=1 ;;
+  esac
   case "$f" in
     tests/edit-guard-test.py|tests/protected-zones.json|.claude/hooks/*|.agents/*) run_edit_guard=1 ;;
     web/music.js|web/grade.js|web/gr-why.js|web/gr-live.js|web/gr-wave.js|web/gr-hold.js|web/gr-onset.js|tests/grader-*|tests/tap-test.js|tests/gr-why-test.js|tests/gr-live-test.js|tests/gr-hold-test.js|tests/gr-onset-test.js) run_grader=1 ;;
@@ -66,6 +72,9 @@ for f in $changed; do
 done
 
 ran_any=0
+if (( run_tsc )); then
+  ran_any=1; echo "== lint-typecheck"; /usr/bin/python3 tools/lint/check.py --tsc-only || exit 1
+fi
 if (( run_edit_guard )); then
   ran_any=1; echo "== edit-guard-test"; /usr/bin/python3 tests/edit-guard-test.py || exit 1
 fi

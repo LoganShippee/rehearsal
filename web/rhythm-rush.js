@@ -46,11 +46,9 @@
             const p = JSON.parse(raw);
             if (p && typeof p === 'object') {
               return {
-                stars: {},
                 skin: 'classic',
                 trail: 'spark',
                 coopPortals: 342,
-                bestByCat: {},
                 ...p,
                 stars: (p.stars && typeof p.stars === 'object') ? p.stars : {},
                 bestByCat: (p.bestByCat && typeof p.bestByCat === 'object') ? p.bestByCat : {}
@@ -4064,7 +4062,7 @@
           accountName = String(d.studentName || '').trim();
           if (d.prog && typeof d.prog === 'object') {
             prog = {
-              stars: {}, skin: 'classic', trail: 'spark', coopPortals: 342, bestByCat: {},
+              skin: 'classic', trail: 'spark', coopPortals: 342,
               ...d.prog,
               stars: (d.prog.stars && typeof d.prog.stars === 'object') ? d.prog.stars : {},
               bestByCat: (d.prog.bestByCat && typeof d.prog.bestByCat === 'object') ? d.prog.bestByCat : {}

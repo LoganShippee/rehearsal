@@ -1,0 +1,14 @@
+{
+  "name": "rehearsal-lint",
+  "private": true,
+  "description": "Dev-only static analysis (Biome + TypeScript checkJs) for Rehearsal. Never bundled into Mac, Windows, or Web builds.",
+  "scripts": {
+    "lint": "biome lint --config-path=. ../../web ../../tools/hw-worker/src",
+    "typecheck": "python3 check.py --tsc-only",
+    "check": "python3 check.py"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "typescript": "^5.8.2"
+  }
+}

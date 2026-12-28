@@ -32,8 +32,7 @@ function renderEditor() {
 }
 function tabHTML() {
   switch (TAB) {
-    case 'planning': TAB = 'classes';   // the older Planning tab now lives in Class setup
-    // falls through
+    case 'planning': TAB = 'classes'; return classSetupTab();   // the older Planning tab now lives in Class setup
     case 'classes': return classSetupTab();
     case 'homework': return typeof window.HW_TEACHER?.renderTab === 'function' ? window.HW_TEACHER.renderTab() : '<div class="card"><div class="empty">Online Homework could not load.</div></div>';
     case 'resources': return window.RESOURCES?.renderTab() || '<div class="card"><div class="empty">Resources could not load.</div></div>';

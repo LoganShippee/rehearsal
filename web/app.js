@@ -299,20 +299,21 @@ async function storeFile(file, replaceId, opts) {
       await idbDo('readwrite', st => st.put(blob, id));
       stored = true;
     } catch (e) {
+      let lastErr = e;
       // WebKit/Safari sometimes aborts IndexedDB Blob puts even when raw bytes store cleanly.
       const isQuota = /quota/i.test(String(e?.name || e?.message || ''));
       if (!isQuota) {
         try {
           await idbDo('readwrite', st => st.put({ bytes: new Uint8Array(ab), type: mime }, id));
           stored = true;
-        } catch (e2) { e = e2; }
+        } catch (e2) { lastErr = e2; }
       }
       if (!stored) {
         if (requirePersistent) {
           if (!silentError) toast("Couldn't save this file on this device.");
           const err = new Error("Couldn't save this file on this device. Your browser storage may be full or restricted.");
           err.code = 'STORAGE_FAILED';
-          err.cause = e;
+          err.cause = lastErr;
           throw err;
         }
         if (!silentError) toast("Couldn't save this file on this device, so it will be gone after you reload.");

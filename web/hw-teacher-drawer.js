@@ -146,7 +146,6 @@
       fromCurriculum: false,
       curriculumTrack: 'scales',
       rudimentTier: 1,
-      curriculumUnit: null,
       targetGroup: 'all',         // who it's for; the lists go with 'parts' and 'students' (hw-recipients.js)
       targetParts: [],
       targetStudents: [],

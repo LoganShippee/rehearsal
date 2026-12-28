@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./.tsbuildinfo-web",
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": false,
+    "moduleResolution": "bundler"
+  },
+  "include": [
+    "./globals.d.ts",
+    "../../web/*.js"
+  ],
+  "exclude": [
+    "../../web/vendor/**",
+    "../../web/scan-runtime/**",
+    "../../web/sw.js",
+    "../../web/hw-shim.js"
+  ]
+}

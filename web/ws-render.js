@@ -2,7 +2,7 @@
 /* Interactive worksheets: drawing a worksheet and collecting answers.
    WS.draw(el, notation) engraves one staff (VexFlow). WS.mount(host, opts) shows a whole worksheet.
    opts: { title, blocks (finished questions), practice (true = check as you go, false = turn in at the end), onSubmit(answers, result) } */
-var WS = typeof WS === 'undefined' ? {} : WS;
+var WS = (typeof globalThis !== 'undefined' && globalThis.WS) || {};
 
 // Big symbols from the symbol bank, one box each. A stacked time signature (top mark, digits, bottom mark,
 // digits) is several characters but one symbol. Bravura Text gives its digits no width (they are made to

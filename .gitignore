@@ -8,6 +8,7 @@ windows/obj/
 dist/
 node_modules/
 __pycache__/
+tools/lint/.tsbuildinfo-*
 .wrangler/
 .dev.vars
 tools/hw-worker/package-lock.json
