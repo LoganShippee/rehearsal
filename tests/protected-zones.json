@@ -133,7 +133,7 @@
           ]
         },
         {
-          "file": "web/app.js",
+          "file": "web/ink.js",
           "matchLines": [
             "^const INK_UI =",
             "^function placeInkBar\\("

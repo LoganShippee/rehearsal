@@ -2,7 +2,7 @@
   "description": "Architecture and hygiene ratchets for Rehearsal (enforced by tests/architecture-test.py). Numbers may only move DOWN as files are refactored; never raise a cap to make room for new features — extract a modular file instead.",
   "defaultMaxLines": 800,
   "maxLines": {
-    "web/app.js": 4425,
+    "web/app.js": 3403,
     "web/band-fingerings.js": 2110,
     "web/band-scales.js": 1439,
     "web/band-strip-print.js": 2086,
@@ -72,7 +72,7 @@
     ]
   },
   "maxRawInnerHtml": {
-    "web/app.js": 43,
+    "web/app.js": 32,
     "web/band-scales.js": 10,
     "web/band-strip-print.js": 19,
     "web/board.js": 5,

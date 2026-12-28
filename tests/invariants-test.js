@@ -35,6 +35,8 @@ const jsFiles = [
   'web/gr-wave.js',
   'web/pdfview.js',
   'web/app.js',
+  'web/windows.js',
+  'web/ink.js',
   'web/widgets.js',
   'web/quick-edit.js',
   'web/board.js',
@@ -114,6 +116,8 @@ const indexHtml = read('web/index.html') || '';
 const swJs = read('web/sw.js') || '';
 const stylesCss = read('web/styles.css') || '';
 const appJs = read('web/app.js') || '';
+const windowsJs = read('web/windows.js') || '';
+const inkJs = read('web/ink.js') || '';
 const pdfJs = read('web/pdfview.js') || '';
 const sightJs = read('web/sight.js') || '';
 const scoreJs = read('web/score.js') || '';
@@ -222,7 +226,7 @@ check('Stacking CSS: .ink z-index 20',
 check('Stacking CSS: .p-wins z-index 6',
   /\.p-wins\s*\{[^}]*z-index:\s*6\s*;/.test(stylesCss));
 check('Stacking JS: placeInkBar and INK_UI present',
-  appJs.includes('const INK_UI =') && appJs.includes('function placeInkBar()'));
+  inkJs.includes('const INK_UI =') && inkJs.includes('function placeInkBar()'));
 
 // 5. Persistent identifiers (never rename)
 check('Persistent ID: local.rehearsal.app in build.sh',
@@ -292,6 +296,23 @@ check('Narrow window: side panel stacks above the stage',
     scopeErr = String(e);
   }
   check('index.html classic script chain has no duplicate top-level const/let collisions', scopeOk, scopeErr);
+
+  // Also verify standalone/embed multi-script pages for duplicate top-level const/let collisions.
+  for (const page of ['web/embed-classroom.html', 'web/hw.html', 'web/embed-hw-student.html']) {
+    const html = read(page) || '';
+    const pageSrcs = [];
+    const re2 = /<script\s+src="([^"]+)"/g;
+    let m2;
+    while ((m2 = re2.exec(html)) !== null) {
+      const raw = m2[1].split('?')[0];
+      if (/^https?:\/\//.test(raw) || raw.startsWith('vendor/')) continue;
+      const src = read('web/' + raw);
+      if (src !== null) pageSrcs.push(`// --- ${raw} ---\n` + src.replace(/^\s*'use strict';\s*/gm, ''));
+    }
+    let pageOk = false, pageErr = '';
+    try { new Function(pageSrcs.join('\n;\n')); pageOk = true; } catch (e) { pageErr = String(e); }
+    check(`${page} classic script chain has no duplicate top-level const/let collisions`, pageOk, pageErr);
+  }
 }
 
 // 9. Anti-bloat file-size ratchets (put new features in dedicated web/<feature>.js/.css files)
@@ -372,10 +393,10 @@ check('Narrow window: side panel stacks above the stage',
 // 14. Window isolation, tick error guard, and service worker cache versioning.
 {
   check('renderWins: reconciles per window via _winHTML and keeps WIN.sig dirty when a typing window is skipped',
-    appJs.includes('cur._winHTML === html') &&
-    appJs.includes('cur.replaceWith(next)') &&
-    appJs.includes('if (!skipped) WIN.sig = sig;') &&
-    appJs.includes('mountSightHosts(el)'));
+    windowsJs.includes('cur._winHTML === html') &&
+    windowsJs.includes('cur.replaceWith(next)') &&
+    windowsJs.includes('if (!skipped) WIN.sig = sig;') &&
+    windowsJs.includes('mountSightHosts(el)'));
   check('Runtime errors: tick() is guarded and APP_ERRORS deduplicates consecutive errors',
     appJs.includes('const APP_ERRORS = []') &&
     appJs.includes('APP_LAST_ERR') &&
