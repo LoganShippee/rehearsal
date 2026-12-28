@@ -496,6 +496,21 @@ def run_repo_checks(root: Path, ratchets: Dict, quiet: bool = False) -> Runner:
             "remove stale path from tests/architecture-ratchets.json",
         )
 
+    # 8. Security headers & CSP shield (web/_headers)
+    headers_path = root / "web" / "_headers"
+    if headers_path.exists():
+        hdr = headers_path.read_text(encoding="utf-8")
+        r.check("security headers: X-Content-Type-Options: nosniff", "X-Content-Type-Options: nosniff" in hdr)
+        r.check("security headers: enforcing baseline CSP (object-src 'none' & base-uri 'self')",
+                bool(re.search(r"^\s*Content-Security-Policy:[^\n]*object-src 'none'[^\n]*base-uri 'self'", hdr, re.M)))
+        r.check("security headers: CSP report-only allows wasm-unsafe-eval for local Scan & Fix",
+                "Content-Security-Policy-Report-Only:" in hdr and "'wasm-unsafe-eval'" in hdr)
+        for route in ("/", "/index.html", "/hw", "/hw.html", "/hw-oauth", "/hw-oauth.html"):
+            r.check(
+                f"security headers: {route} enforces frame-ancestors 'self'",
+                bool(re.search(rf"^{re.escape(route)}\s*\n(?:[ \t]+[^\n]+\n)*?[ \t]+Content-Security-Policy:\s*frame-ancestors 'self'", hdr, re.M)),
+            )
+
     return r
 
 

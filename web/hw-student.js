@@ -222,7 +222,8 @@ async function hwSendTake(id) {
       hwRenderRunnerHeaderBar();
       const studyMsg = $('#hw-study-msg'), pWrap = $('#hw-study-pitches');
       if (take.autoSubmitted && studyMsg && pWrap) {
-        studyMsg.innerHTML = `<strong>Done!</strong> Turned in${take.overallPct != null ? ` (${take.overallPct}%)` : ''}.`;
+        const pctBit = take.overallPct != null ? ` (${Number(take.overallPct)}%)` : '';
+        studyMsg.innerHTML = `<strong>Done!</strong> Turned in${esc(pctBit)}.`;
         pWrap.innerHTML = `<span class="hw-pill submitted">Turned in</span>`;
       }
     }
@@ -318,8 +319,11 @@ function hwRenderLatestBanner() {
   const addTail = () => host.firstElementChild?.insertAdjacentHTML('beforeend', tail);
 
   if (HW_STATE.previewMode) {
+    const scoreBit = t.overallPct != null
+      ? ` — ${Number(t.overallPct)}% (Rhythm ${Number(t.rhythmPct)}%${t.pitchPct != null ? ` · Pitch ${Number(t.pitchPct)}%` : ''})`
+      : '';
     host.innerHTML = `<div class="hw-submit-banner draft">
-      <span><strong>Preview Take Graded:</strong> ${esc(t.label)}${t.overallPct != null ? ` — ${t.overallPct}% (Rhythm ${t.rhythmPct}%${t.pitchPct != null ? ` · Pitch ${t.pitchPct}%` : ''})` : ''}</span>
+      <span><strong>Preview Take Graded:</strong> ${esc(t.label)}${esc(scoreBit)}</span>
       <span class="hw-pill preview">Sandbox Only · Not Sent to Gradebook</span>
     </div>`;
     addTail();
@@ -338,13 +342,15 @@ function hwRenderLatestBanner() {
     const rbtn = $('#hw-banner-retry');
     if (rbtn) rbtn.onclick = () => hwUploadTake(t.id);
   } else if (t.status === 'submitted') {
+    const pctBit = t.overallPct != null ? ` · ${Number(t.overallPct)}%` : '';
     host.innerHTML = `<div class="hw-submit-banner">
-      <span role="status"><strong>Turned in</strong>${t.overallPct != null ? ` · ${t.overallPct}%` : ''}</span>
+      <span role="status"><strong>Turned in</strong>${esc(pctBit)}</span>
     </div>`;
   } else {
     const canSub = hwCanSubmitActive();
+    const pctBit = t.overallPct != null ? ` · ${Number(t.overallPct)}%` : '';
     host.innerHTML = `<div class="hw-submit-banner draft">
-      <span role="status"><strong>Saved · Not turned in</strong>${t.overallPct != null ? ` · ${t.overallPct}%` : ''} ${esc(t.lastUploadError || '')}</span>
+      <span role="status"><strong>Saved · Not turned in</strong>${esc(pctBit)} ${esc(t.lastUploadError || '')}</span>
       <button type="button" class="hw-btn good" id="hw-banner-submit" data-take-id="${esc(t.id)}" ${canSub ? '' : 'disabled'}>Turn in this take</button>
     </div>`;
     const btn = $('#hw-banner-submit');
@@ -687,10 +693,11 @@ function hwRenderAuthScreen() {
         scInput.value = hwFormatCodeInputValue(creds.students[0].code);
       }
       demoBox.hidden = false;
+      const demoBtnsHTML = () => creds.students.map((s, idx) => `<button type="button" class="hw-btn" data-demo-stu="${idx}">${esc(s.displayName)} (${esc(s.code)})</button>`).join('');
       demoBox.innerHTML = `
         <div><strong>Student Sandbox</strong> — The sample Class Code is <strong>${esc(creds.joinCode)}</strong>. Type it above to try the name list, or jump in as a sample student:</div>
         <div class="hw-demo-btns">
-          ${creds.students.map((s, idx) => `<button type="button" class="hw-btn" data-demo-stu="${idx}">${esc(s.displayName)} (${esc(s.code)})</button>`).join('')}
+          ${demoBtnsHTML()}
           <button type="button" class="hw-btn" id="hw-demo-google">Try Google Student</button>
         </div>`;
       demoBox.querySelectorAll('[data-demo-stu]').forEach(btn => {
@@ -1154,7 +1161,7 @@ function hwOpenRhythmRush() {
   // Class Code guests have no account, so the game must not say it is saving to one.
   const stu = HW_STATE.session?.guest ? null : HW_STATE.session?.student;
   const qs = stu && stu.id ? `?studentId=${encodeURIComponent(stu.id)}&studentName=${encodeURIComponent(stu.displayName || '')}` : '';
-  body.innerHTML = `<div class="hw-card" style="padding:0;overflow:hidden;background:#0d111d"><iframe id="hw-rush-frame" title="Rhythm Rush" src="rhythm-rush.html${qs}" style="width:100%;height:calc(100vh - 150px);min-height:520px;max-height:760px;border:0;display:block" allow="autoplay"></iframe></div>`;
+  body.innerHTML = `<div class="hw-card" style="padding:0;overflow:hidden;background:#0d111d"><iframe id="hw-rush-frame" title="Rhythm Rush" src="rhythm-rush.html${esc(qs)}" style="width:100%;height:calc(100vh - 150px);min-height:520px;max-height:760px;border:0;display:block" allow="autoplay"></iframe></div>`;
   hwActivityStart('rhythm_rush', '');
   const fr = $('#hw-rush-frame');
   if (fr) {
@@ -1217,15 +1224,8 @@ async function hwOpenPracticeTracks() {
   const draw = () => {
     const tracks = Array.isArray(HW_STATE.practiceTracks) ? HW_STATE.practiceTracks : [];
     const iconHtml = typeof IC === 'function' ? IC('ico:music') : '';
-    body.innerHTML = `<div class="hw-card">
-      <div class="hw-card-head">
-        <div>
-          <h2>Practice tracks</h2>
-          <div class="hw-submeta">Practice only — not graded</div>
-        </div>
-      </div>
-      ${tracks.length
-        ? `<div class="hw-tracks-list">${tracks.map(t => `<div class="hw-track-row">
+    const tracksListHTML = () => tracks.length
+      ? `<div class="hw-tracks-list">${tracks.map(t => `<div class="hw-track-row">
             <span class="hw-due-ico" aria-hidden="true">${iconHtml}</span>
             <div class="hw-track-main">
               <h3>${esc(t.title)}</h3>
@@ -1233,7 +1233,15 @@ async function hwOpenPracticeTracks() {
             </div>
             <button type="button" class="hw-btn" data-open-track="${esc(t.id)}">Open</button>
           </div>`).join('')}</div>`
-        : `<div class="hw-empty" style="padding:48px 20px">Your teacher hasn’t shared any practice tracks yet.</div>`}
+      : `<div class="hw-empty" style="padding:48px 20px">Your teacher hasn’t shared any practice tracks yet.</div>`;
+    body.innerHTML = `<div class="hw-card">
+      <div class="hw-card-head">
+        <div>
+          <h2>Practice tracks</h2>
+          <div class="hw-submeta">Practice only — not graded</div>
+        </div>
+      </div>
+      ${tracksListHTML()}
     </div>`;
     body.querySelectorAll('[data-open-track]').forEach(b => { b.onclick = () => hwOpenPracticeTrack(b.dataset.openTrack); });
   };
@@ -1422,8 +1430,8 @@ function hwRenderRunnerHeaderBar() {
     previewBanner.hidden = !HW_STATE.previewMode;
     if (HW_STATE.previewMode && previewMsg) {
       const clsName = HW_STATE.previewClass?.name ? ` (${HW_STATE.previewClass.name})` : '';
-      const draftNote = a?.published === false ? ' · <strong>Draft</strong> (not published to students yet)' : '';
-      previewMsg.innerHTML = `Testing <strong>${esc(a?.title || 'this assignment')}</strong>${esc(clsName)} as a student${draftNote} — takes stay local and are never saved to your Gradebook.`;
+      const draftNoteHTML = () => a?.published === false ? ' · <strong>Draft</strong> (not published to students yet)' : '';
+      previewMsg.innerHTML = `Testing <strong>${esc(a?.title || 'this assignment')}</strong>${esc(clsName)} as a student${draftNoteHTML()} — takes stay local and are never saved to your Gradebook.`;
     }
   }
 
@@ -1709,11 +1717,19 @@ function hwRenderTeacherOptions() {
     const o = st[curMode] || st.solfege;
     const countsOn = !!(o.showCounts ?? st.showCounts);
     const presets = typeof srSavedPresets === 'function' ? srSavedPresets() : [];
+    const presetOptsHTML = () => presets.map(p => `<option value="${esc(p.id || p.name)}">${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Solfege'})</option>`).join('');
+    const studySecHTML = () => HW_STATE.srTrueMode ? `<label>Study timer:
+        <select id="hw-t-srsec">
+          ${[15, 30, 45, 60].map(s => `<option value="${s}" ${HW_STATE.srStudySec === s ? 'selected' : ''}>${s}s</option>`).join('')}
+        </select>
+      </label>` : '';
+    const rhyOptsHTML = () => rhySystems.map(([v, l]) => `<option value="${esc(v)}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const strictHTML = () => typeof grStrictnessSlider === 'function' ? grStrictnessSlider(o.tempo || 80) : '';
     box.innerHTML = `
       <label>Assign Preset:
         <select id="hw-t-preset" ${presets.length ? '' : 'title="Save presets in Sight Reading Settings below or in the main Rehearsal app — they carry over automatically"'}>
           <option value="">${presets.length ? '— Pick a saved preset —' : 'No saved presets yet (save one in Settings below)'}</option>
-          ${presets.map(p => `<option value="${esc(p.id || p.name)}">${esc(p.name)} (${p.mode === 'rhythm' ? 'Rhythm' : 'Solfege'})</option>`).join('')}
+          ${presetOptsHTML()}
         </select>
       </label>
       <label>Assignment mode:
@@ -1722,16 +1738,12 @@ function hwRenderTeacherOptions() {
           <option value="practice" ${!HW_STATE.srTrueMode ? 'selected' : ''}>Practice Mode (rehearse + student clicks Submit)</option>
         </select>
       </label>
-      ${HW_STATE.srTrueMode ? `<label>Study timer:
-        <select id="hw-t-srsec">
-          ${[15, 30, 45, 60].map(s => `<option value="${s}" ${HW_STATE.srStudySec === s ? 'selected' : ''}>${s}s</option>`).join('')}
-        </select>
-      </label>` : ''}
+      ${studySecHTML()}
       ${curMode === 'solfege' ? `<label><input type="checkbox" id="hw-t-showsol" ${st.show ? 'checked' : ''}> Show Solfege to students</label>` : ''}
       <label><input type="checkbox" id="hw-t-showcnt" ${countsOn ? 'checked' : ''}> Show Counting to students</label>
       <label>Counting system:
         <select id="hw-t-rhysys">
-          ${rhySystems.map(([v, l]) => `<option value="${v}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          ${rhyOptsHTML()}
         </select>
       </label>
       <label>Graded playhead:
@@ -1741,7 +1753,7 @@ function hwRenderTeacherOptions() {
           <option value="off" ${st.gradePlayhead === 'off' ? 'selected' : ''}>Off</option>
         </select>
       </label>
-      <div style="width:100%;padding-top:4px">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(o.tempo || 80) : ''}</div>
+      <div style="width:100%;padding-top:4px">${strictHTML()}</div>
       <div class="small muted" style="width:100%">Full Rehearsal Sight Reading toolbar &amp; Settings are open below — configure key, clef, range, leaps, rhythms, presets, or Build your own excerpt, then click <strong>Preview Assignment as Student →</strong>.</div>`;
 
     const presetSel = $('#hw-t-preset');
@@ -1774,6 +1786,8 @@ function hwRenderTeacherOptions() {
     $('#hw-t-srph').onchange = e => { st.gradePlayhead = e.target.value; hwMountSightRunner(); };
   } else if (HW_STATE.tab === 'score') {
     const st = HW_STATE.spState || {};
+    const spRhyOptsHTML = () => rhySystems.map(([v, l]) => `<option value="${esc(v)}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const spStrictHTML = () => typeof grStrictnessSlider === 'function' ? grStrictnessSlider(st.tempo || 80) : '';
     box.innerHTML = `
       <label>Grading method:
         <select id="hw-t-spmode">
@@ -1785,7 +1799,7 @@ function hwRenderTeacherOptions() {
       <label><input type="checkbox" id="hw-t-spcnt" ${st.counts ? 'checked' : ''}> Show Counting to students</label>
       <label>Counting system:
         <select id="hw-t-sprhysys">
-          ${rhySystems.map(([v, l]) => `<option value="${v}" ${(S.settings.rhythmSystem || 'numbers') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          ${spRhyOptsHTML()}
         </select>
       </label>
       <label>Graded playhead:
@@ -1797,7 +1811,7 @@ function hwRenderTeacherOptions() {
       </label>
       <button type="button" class="hw-btn" id="hw-t-sppick">Load .mxl / .musicxml File…</button>
       <button type="button" class="hw-btn" id="hw-t-spsample">Reset to Sample Score</button>
-      <div style="width:100%;padding-top:4px">${typeof grStrictnessSlider === 'function' ? grStrictnessSlider(st.tempo || 80) : ''}</div>
+      <div style="width:100%;padding-top:4px">${spStrictHTML()}</div>
       <div class="small muted" style="width:100%">Full Rehearsal Score Practice controls &amp; Settings are open below — pick focus voice, measure selection, tempo, or solfege/counts, then click <strong>Preview Assignment as Student →</strong>.</div>`;
 
     $('#hw-t-spmode').onchange = e => { HW_STATE.spGradeMode = e.target.value; if (HW_STATE.spState) HW_STATE.spState.gradeMode = HW_STATE.spGradeMode; hwMountScoreRunner(); };
@@ -1823,7 +1837,7 @@ function hwRenderTeacherOptions() {
         <input type="text" id="hw-t-audprompt" value="${esc(a.prompt)}" style="flex:1;min-width:200px">
       </label>
       <label><input type="checkbox" id="hw-t-audci" ${a.countIn ? 'checked' : ''}> 4-beat count-in</label>
-      <label>BPM: <input type="number" id="hw-t-audbpm" min="40" max="208" value="${a.bpm}" style="width:66px"></label>`;
+      <label>BPM: <input type="number" id="hw-t-audbpm" min="40" max="208" value="${Number(a.bpm)}" style="width:66px"></label>`;
     $('#hw-t-audprompt').onchange = e => { a.prompt = e.target.value; hwMountAudioRunner(); };
     $('#hw-t-audci').onchange = e => { a.countIn = e.target.checked; hwMountAudioRunner(); };
     $('#hw-t-audbpm').onchange = e => { a.bpm = clamp(Number(e.target.value) || 84, 40, 208); hwMountAudioRunner(); };

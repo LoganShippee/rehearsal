@@ -1724,7 +1724,7 @@ function mountScore(host, st, onChange0, key) {
   ctl.drawTabs = () => {
     const box = $q('.sp-tabs'); if (box.hidden) return;
     box.innerHTML = `<div class="sp-spots-head"><b>${IC('ico:layers')} Scores tab in these classes</b><span class="sp-sp"></span><button data-sp="tabs" class="sp-primary">Done</button></div>
-      <div class="sp-cust-cols"><div>${S.classes.map(c => `<label class="srchk"><input type="checkbox" data-tabcls="${c.id}" ${c.resources.some(r => r.scoreTab) ? 'checked' : ''}> ${esc(c.name)}${c.subtitle ? ` <span class="sp-note">${esc(c.subtitle)}</span>` : ''}</label>`).join('')}</div></div>
+      <div class="sp-cust-cols"><div>${S.classes.map(c => `<label class="srchk"><input type="checkbox" data-tabcls="${esc(c.id)}" ${c.resources.some(r => r.scoreTab) ? 'checked' : ''}> ${esc(c.name)}${c.subtitle ? ` <span class="sp-note">${esc(c.subtitle)}</span>` : ''}</label>`).join('')}</div></div>
       <div class="sp-note">Each ticked class gets a ${IC('ico:score')} Scores tab on its class screen. It opens to the last score used there; switch scores with the list at the top.</div>`;
   };
   ctl.drawCustom = () => {
