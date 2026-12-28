@@ -23,11 +23,23 @@ function tryRead(path) {
   try { return readFile(path); } catch (e) { return null; }
 }
 
+const SCAN_UI_MODULES = [
+  'web/scan-ui-helpers.js',
+  'web/scan-ui-popovers.js',
+  'web/scan-ui-bar-popovers.js',
+  'web/scan-ui-save.js',
+  'web/scan-ui.js'
+];
+
+function readScanUiSources() {
+  return SCAN_UI_MODULES.map(p => tryRead(p) || '').join('\n');
+}
+
 print('==== scan-test');
 
 // 1. Syntax-check Scan & Fix scripts
 const requiredScripts = ['web/scan-model.js', 'web/scan-wordlist.js', 'web/scan-consensus.js', 'web/scan-flags.js', 'web/scan-preflight.js', 'web/scan-layout.js', 'web/scan-page-layout.js', 'web/scan-page-fit.js'];
-const optionalScripts = ['web/scan-client.js', 'web/scan-ui.js'];
+const optionalScripts = ['web/scan-client.js', ...SCAN_UI_MODULES];
 
 for (const f of requiredScripts) {
   const src = tryRead(f);
@@ -3484,7 +3496,7 @@ ${treble}<backup><duration>16</duration></backup>${n('E', 2, 16, 'whole', 5)}</m
     !!p2Tuplet && p2Tuplet.localMeasureIndex === 1 && p2Tuplet.previewMeasures[0] === 1);
 
   // --- Static guards: sequential replay + async sequence tokens in scan-ui ---
-  const scanUiSrc25d = tryRead('web/scan-ui.js') || '';
+  const scanUiSrc25d = readScanUiSources();
   check('quick-check replay applies decisions sequentially with remapped indices',
     scanUiSrc25d.includes('remapThroughApplied') && scanUiSrc25d.includes('appliedBeforeDecision') &&
     !scanUiSrc25d.includes('nonStructOps'));
@@ -3576,7 +3588,7 @@ ${treble}<backup><duration>16</duration></backup>${n('E', 2, 16, 'whole', 5)}</m
     sfHasCustomHints({ pickupMode: 'auto' }) === false);
 
   // Static wiring guards in scan-ui.js (closure-private, not directly callable)
-  const scanUiSrc25e = tryRead('web/scan-ui.js') || '';
+  const scanUiSrc25e = readScanUiSources();
   check('scan-ui wires note-range selection, beat readout, pickup toggle, and sliced mapping',
     scanUiSrc25e.includes('noteRangeIds') &&
     scanUiSrc25e.includes('sfMeasureVoiceSum') &&
@@ -5099,7 +5111,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
     /<tuplet number="1" type="stop"\/>/.test(dupEntries[4].extraXml));
 
   // 1c. Static check: scan-ui.js and score.js disable consecutive tuplet suppression
-  const scanUiSrc = tryRead('web/scan-ui.js') || '';
+  const scanUiSrc = readScanUiSources();
   const scoreJsSrc = tryRead('web/score.js') || '';
   check('web/scan-ui.js sets TupletNumberLimitConsecutiveRepetitions = false on both OSMDs',
     (scanUiSrc.match(/TupletNumberLimitConsecutiveRepetitions\s*=\s*false/g) || []).length >= 2);
@@ -6442,7 +6454,7 @@ check('SfSaveGate.recheckMeasure re-opens teacher_check measure',
 // =========================================================================
 {
   const layoutSrc = tryRead('web/scan-layout.js') || '';
-  const uiSrc = tryRead('web/scan-ui.js') || '';
+  const uiSrc = readScanUiSources();
   const cssSrc = tryRead('web/scan.css') || '';
   const prevWin = globalThis.window;
   globalThis.window = globalThis.window || {};
