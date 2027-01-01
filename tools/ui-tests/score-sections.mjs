@@ -264,6 +264,42 @@ try {
     return [singleOpen, multiOpen, multiClosed];
   });
   assert.deepEqual(selStates, [true, false, true]);
+  // New scores default to Sideways ('h') layout; switching to Down ('v') auto-scrolls without hiding lyrics.
+  const scrollCheck = await page.evaluate(() => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const defaultLayout = ctl.st.layout;
+    ctl.st.layout = 'v';
+    ctl.osmd.setOptions({ renderSingleHorizontalStaffline: false });
+    ctl.lastW = 0;
+    ctl.relayout();
+    const scEl = ctl.root.querySelector('.sp-score');
+    const sys0Top = ctl.beatX(0).r.sysTop;
+    const m = ctl.sc.perf.findIndex(p => ctl.beatX(p.start).r.sysTop > sys0Top + 40);
+    if (m < 0) return { defaultLayout, found: false };
+    scEl.style.maxHeight = '220px';
+    scEl.scrollTop = 0;
+    const q = ctl.sc.perf[m].start;
+    ctl.marks = [{ t: 0, q, hold: true }];
+    ctl.drawPlayhead(0, false);
+    const r = ctl.beatX(q).r;
+    const result = {
+      defaultLayout,
+      found: true,
+      clearTop: r.clearTop,
+      clearBot: r.clearBot,
+      scrollTop: scEl.scrollTop,
+      clientHeight: scEl.clientHeight
+    };
+    scEl.style.maxHeight = '';
+    return result;
+  });
+  assert.equal(scrollCheck.defaultLayout, 'h', JSON.stringify(scrollCheck));
+  assert.equal(scrollCheck.found, true, JSON.stringify(scrollCheck));
+  if (scrollCheck.clearBot - scrollCheck.clearTop > scrollCheck.clientHeight) {
+    assert.ok(scrollCheck.clearTop - scrollCheck.scrollTop <= 35 && scrollCheck.clearTop >= scrollCheck.scrollTop - 35, JSON.stringify(scrollCheck));
+  } else {
+    assert.ok(scrollCheck.clearBot <= scrollCheck.scrollTop + scrollCheck.clientHeight, JSON.stringify(scrollCheck));
+  }
   await page.evaluate(() => {
     // Extend the ruler with synthetic measures to exercise the same layout at song scale.
     const ctl = document.querySelector('.sp-root').__spCtl;

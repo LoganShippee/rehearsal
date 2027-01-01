@@ -375,6 +375,36 @@ function spTakeSpan(sc, rec) {
   return Number.isFinite(sp.start) ? sp : { start: rec.startMeasure, end: rec.startMeasure + 1 };
 }
 
+function spScrollBandIntoView(ctl, sc, r, topY, botY) {
+  if (!sc) return;
+  let mustTop = topY, mustBot = botY;
+  const h = sc.clientHeight;
+  if (typeof SP_VREC !== 'undefined' && SP_VREC.on && SP_VREC.ctl === ctl && r.staves?.length) {
+    const vocalParts = new Set((ctl.sc?.lines || []).filter(L => !L.acc).map(L => L.part));
+    const recPart = ctl.sc?.lines?.[SP_VREC.lineIdx]?.part;
+    const recStaves = r.staves.filter(s => s.pi === recPart);
+    const vocalStaves = r.staves.filter(s => vocalParts.has(s.pi));
+    const vTop = vocalStaves.length ? Math.min(topY, ...vocalStaves.map(s => s.top)) : topY;
+    const vBot = vocalStaves.length ? Math.max(...vocalStaves.map(s => s.bot)) + 52 : botY;
+    if (botY - topY > h - 20) {
+      if (vocalStaves.length && vBot - vTop <= h - 16) { mustTop = vTop; mustBot = vBot; }
+      else if (recStaves.length) {
+        mustTop = Math.min(...recStaves.map(s => s.top)) - 22;
+        mustBot = Math.max(...recStaves.map(s => s.bot)) + 56;
+      }
+    }
+  }
+  const bandH = mustBot - mustTop;
+  const outOfView = bandH <= h - 16
+    ? (mustTop < sc.scrollTop + 6 || mustBot > sc.scrollTop + h - 6)
+    : (mustTop < sc.scrollTop + 6 || mustTop > sc.scrollTop + 40);
+  if (!outOfView) return;
+  const headroom = bandH >= h - 24 ? 10 : Math.min(h * 0.2, Math.max(10, (h - bandH) * 0.3));
+  let target = Math.max(0, mustTop - headroom);
+  if (bandH <= h - 16 && mustBot > target + h - 10) target = Math.max(0, mustBot - h + 14);
+  sc.scrollTop = target;
+}
+
 // Reuses the app's .av-cal tap-along-with-clicks flow for headphones:
 // 4 count-in clicks, then tap Space (or the circle) on 8 clicks.
 async function spTapSyncRecording(opts = {}) {

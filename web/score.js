@@ -157,6 +157,7 @@ function spStop() {
 }
 function spDefaults(st) {
   st.tempo ??= 100; st.countIn ??= 1; st.metronome ??= true; st.pitches ??= 'none'; st.playhead ??= 'beat'; st.nums ??= true; st.colorParts ??= false;
+  st.layout ??= 'h';
   st.loop ||= { on: false, a: 0, b: 0 }; st.speed ||= { on: false, start: 70, step: 5 }; st.parts ||= {}; st.zoom ??= 0.8;
   st.recMode ??= false; st.recHeadphones ??= false;
   st.recGuide ??= true; st.recMetro ??= false; st.recSelfGuide ??= false; st.gradeGuide ??= false;
@@ -1484,7 +1485,7 @@ function mountScore(host, st, onChange0, key) {
         Object.assign(mhl.style, { transform: `translate(${r.x}px, ${topY}px)`, width: `${r.w}px`, height: `${h}px` });
         const sc = $q('.sp-score');
         if (sc) {
-          if (topY < sc.scrollTop + 10 || topY + h > sc.scrollTop + sc.clientHeight - 10) sc.scrollTop = Math.max(0, topY - sc.clientHeight * 0.25);
+          if (typeof spScrollBandIntoView === 'function') spScrollBandIntoView(ctl, sc, r, topY, topY + h);
           if (st.layout === 'h' && (r.x < sc.scrollLeft + 30 || r.x + r.w > sc.scrollLeft + sc.clientWidth - 30)) sc.scrollLeft = Math.max(0, r.x - sc.clientWidth * 0.25);
         }
       }
@@ -1519,8 +1520,8 @@ function mountScore(host, st, onChange0, key) {
     ph.children[0].style.height = topSegH + 'px';
     ph.children[1].style.top = botStart + 'px';
     ph.children[1].style.height = segLen + 'px';
-    const sc = $q('.sp-score');                                     // keep the playhead in view
-    if (y0 < sc.scrollTop + 10 || y0 + totalH > sc.scrollTop + sc.clientHeight - 10) sc.scrollTop = Math.max(0, y0 - sc.clientHeight * 0.25);
+    const sc = $q('.sp-score');                                     // keep the playhead and lyrics in view
+    if (typeof spScrollBandIntoView === 'function') spScrollBandIntoView(ctl, sc, r, y0, y0 + totalH);
     // sideways only in the one-long-line layout: in "Down" a score a little wider than its box got pulled left and lost its clef
     if (st.layout === 'h' && (x < sc.scrollLeft + 30 || x > sc.scrollLeft + sc.clientWidth - 60)) sc.scrollLeft = Math.max(0, x - sc.clientWidth * 0.3);
     if (ctl.lastIter !== ctl.iter) { ctl.lastIter = ctl.iter; ctl.updateBar(); }
