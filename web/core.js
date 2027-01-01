@@ -54,22 +54,18 @@ function audioSession(type) {
 }
 
 function ac() {
-  if (AC && AC_NEEDS_RESET) {
-    const busyRec = (typeof GR !== 'undefined' && GR.on)
-      || (typeof SP_VREC !== 'undefined' && (SP_VREC.on || SP_VREC.starting))
-      || (typeof SP_SYNC_BUSY !== 'undefined' && SP_SYNC_BUSY)
-      || (typeof REC !== 'undefined' && (REC.state === 'rec' || REC.state === 'countin'))
-      || (typeof MU_TUNER !== 'undefined' && !!MU_TUNER.stream);
-    if (!busyRec) return resetAudioEngine();
-  }
   if (!AC || AC.state === 'closed') {
     audioSession('playback');
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     const c = typeof trackAudioStartup === 'function' ? trackAudioStartup(audio) : audio;
+    // Safari also says "interrupted" for a moment while sound first starts, so only count it after sound has run.
+    // The reset itself waits for the next Play (acForPlayback): doing it here would cut off music that is playing.
+    let ran = false;
     c.onstatechange = () => {
       if (AC !== c) return;
       if (c.state === 'closed') AC = null;
-      else if (c.state === 'interrupted') AC_NEEDS_RESET = true;
+      else if (c.state === 'running') ran = true;
+      else if (c.state === 'interrupted' && ran) AC_NEEDS_RESET = true;
     };
     AC = c;
     AC_NEEDS_RESET = false;

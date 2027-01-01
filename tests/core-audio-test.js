@@ -28,20 +28,23 @@ function check(ok, msg) {
   else { failed++; print('FAIL: ' + msg); }
 }
 
+const turn = (c, state) => { c.state = state; c.onstatechange(); };
 const first = engine.ac();
-first.state = 'interrupted';
-first.onstatechange();
-const recovered = engine.ac();
-check(recovered !== first, 'a later sound request replaces an interrupted context');
+turn(first, 'interrupted'); turn(first, 'running');
+check(engine.acForPlayback() === first, 'the brief interruption while Safari starts sound is not a fault');
+turn(first, 'interrupted');
+check(engine.ac() === first, 'notes of a playing song never swap the context');
+const recovered = engine.acForPlayback();
+check(recovered !== first, 'the next Play replaces an interrupted context');
 check(first.state === 'closed', 'the unhealthy context is closed');
-check(made === 2, 'one fresh context is created for recovery');
+turn(recovered, 'interrupted'); turn(recovered, 'running');
+check(engine.acForPlayback() === recovered && made === 2, 'one fresh context is created for recovery, not one after another');
 
 const recordingEngine = new Function('window', 'navigator', 'IS_IOS', 'SP_SYNC_BUSY',
-  src.slice(start, end) + '\nreturn { ac };')(window, navigator, false, true);
+  src.slice(start, end) + '\nreturn { ac, acForPlayback };')(window, navigator, false, true);
 const recordingContext = recordingEngine.ac();
-recordingContext.state = 'interrupted';
-recordingContext.onstatechange();
-check(recordingEngine.ac() === recordingContext, 'recovery waits while synchronized recording is active');
+turn(recordingContext, 'running'); turn(recordingContext, 'interrupted');
+check(recordingEngine.acForPlayback() === recordingContext, 'recovery waits while synchronized recording is active');
 
 print(`${passed} passed, ${failed} failed`);
 if (failed) throw new Error('core-audio-test failed');
