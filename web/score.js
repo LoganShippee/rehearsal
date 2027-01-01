@@ -1252,8 +1252,8 @@ function mountScore(host, st, onChange0, key) {
     const spBox = $q('.sp-spots'); $q('[data-sp="spots"]')?.classList.toggle('on', !!(spBox && !spBox.hidden));
     const open = !!st.settingsOpen; root.classList.toggle('sp-closed', !open); root.classList.toggle('has-settings', open); $q('[data-sp="settings"]').classList.toggle('on', open);
     const la = Math.min(st.loop.a, st.loop.b), lb = Math.max(st.loop.a, st.loop.b);
-    const inRec = !!(ctl.inRecordings?.() || (typeof SP_VREC !== 'undefined' && SP_VREC.on && SP_VREC.ctl === ctl));
-    $q('.sp-looplbl').textContent = inRec ? 'Record section' : st.loop.on ? (la === lb ? `Loop m. ${mNum(la)}` : `Loop m. ${mNum(la)}–${mNum(lb)}`) : 'Loop';
+    $q('.sp-looplbl').textContent = 'Loop';
+    $q('[data-sp="loop"]').title = st.loop.on ? (la === lb ? `Looping m. ${mNum(la)} (click to turn off)` : `Looping m. ${mNum(la)}–${mNum(lb)} (click to turn off)`) : 'Loop the selected measures (click or drag on the music to choose them)';
     ctl.applyCtl?.();
     if (!ctl.pick && ctl.sc) {
       const hintEl = $q('.sp-hint');
@@ -1367,7 +1367,7 @@ function mountScore(host, st, onChange0, key) {
     return out;
   };
   let BOX = [];
-  const isBoundedSel = () => st.loop.on || ((ctl.inRecordings?.() || (SP_VREC.on && SP_VREC.ctl === ctl)) && st.loop.a !== st.loop.b);
+  const isBoundedSel = () => !!st.loop.on;
   ctl.drawSel = () => {
     const sel = $q('.sp-sel'); sel.innerHTML = '';
     const osmdEl = $q('.sp-osmd');
@@ -1898,8 +1898,8 @@ function mountScore(host, st, onChange0, key) {
   // click = select one measure, Shift-click = extend to here, drag across measures = select them all
   ctl.selectTo = (i, extend, keepNote) => {
     if (!keepNote) ctl.selNote = null;
-    if (extend && ctl.anchor != null) { st.loop.a = Math.min(ctl.anchor, i); st.loop.b = Math.max(ctl.anchor, i); }
-    else { ctl.anchor = i; st.loop.a = st.loop.b = i; }
+    if (extend && ctl.anchor != null) { st.loop.a = Math.min(ctl.anchor, i); st.loop.b = Math.max(ctl.anchor, i); if (ctl.inRecordings?.() && st.loop.a !== st.loop.b) st.loop.on = true; }
+    else { ctl.anchor = i; st.loop.a = st.loop.b = i; if (ctl.inRecordings?.()) st.loop.on = false; }
     ctl.startAt = Math.min(st.loop.a, st.loop.b); ctl.pick = null;
     onChange(); ctl.updateBar(); ctl.drawSel();
     if (ctl.playing) spPlay(ctl);

@@ -3,9 +3,34 @@
 function spSectionPanel(ctl) {
   const { root, st } = ctl;
   const panel = root.querySelector('.sp-sections');
-  let view = '', zoom = 0, left = 0, follow = true, expanded = '';
+  let view = '', zoom = 0, left = 0, follow = true, expanded = '', syncPopOpen = false;
   let followingMeasure = null;
   let probe = null, syncing = false, previewing = false, syncMessage = '';
+  let dragClipKey = '';
+  const closePopovers = () => {
+    root.querySelectorAll('.ss-pop').forEach(el => el.remove());
+    if (ctl.__ssPopAway) { document.removeEventListener('pointerdown', ctl.__ssPopAway, true); ctl.__ssPopAway = null; }
+  };
+  const placePopover = (pop, anchorEl) => {
+    closePopovers();
+    root.appendChild(pop);
+    const rr = root.getBoundingClientRect();
+    const ar = anchorEl.getBoundingClientRect();
+    const pr = pop.getBoundingClientRect();
+    const minL = Math.max(8, rr.left + 8), maxR = Math.min(innerWidth - 8, rr.right - 8);
+    const vx = Math.max(minL, Math.min(ar.left, maxR - pr.width));
+    const vy = Math.min(innerHeight - pr.height - 8, ar.bottom + 5);
+    pop.style.left = Math.round(vx - rr.left) + 'px';
+    pop.style.top = Math.round(vy - rr.top) + 'px';
+    ctl.__ssPopAway = ev => {
+      if (!pop.contains(ev.target) && !anchorEl.contains(ev.target)) {
+        syncPopOpen = false;
+        if (expanded) { expanded = ''; ctl.drawSections(); }
+        else closePopovers();
+      }
+    };
+    document.addEventListener('pointerdown', ctl.__ssPopAway, true);
+  };
   ctl.followRecordingBeat = beat => {
     if (view !== 'sections' || !follow) return;
     const measure = ctl.sc.perf.find(m => m.start <= beat && beat < m.start + m.len)?.w;
@@ -16,11 +41,11 @@ function spSectionPanel(ctl) {
   ctl.inRecordings = () => view === 'sections';
   ctl.openRecordingSync = () => {
     view = 'sections';
+    syncPopOpen = true;
     ctl.updateBar?.();
     ctl.drawSel?.();
-    const syncEl = panel.querySelector('.ss-sync');
-    syncEl?.scrollIntoView({ block: 'nearest' });
-    syncEl?.querySelector('[data-section="calibrate"]')?.focus();
+    const syncBtn = panel.querySelector('[data-section="sync-toggle"]');
+    if (syncBtn) openSyncPopover(syncBtn);
   };
   const line = () => ctl.sc.lines[st.recLine] ? Number(st.recLine) : spGradeLine(ctl);
   const clipGroups = () => {
@@ -50,7 +75,9 @@ function spSectionPanel(ctl) {
       if (host) host.unshift(rec);
       else active.push([rec]);
     }
-    return active.sort((a, b) => a.at(-1).startBeat - b.at(-1).startBeat);
+    // Priority order: highest index in `takes` is TOP (heard first).
+    const rankOf = list => Math.max(...list.map(r => takes.indexOf(r)));
+    return active.sort((a, b) => rankOf(b) - rankOf(a));
   };
   const rangeLabel = (a, b) => {
     const number = i => ctl.sc.measures[i]?.num ?? i + 1;
@@ -60,23 +87,66 @@ function spSectionPanel(ctl) {
     ? [Math.min(st.loop.a, st.loop.b), Math.max(st.loop.a, st.loop.b)]
     : [ctl.startAt || 0, ctl.sc.measures.length - 1];
   const updateSyncUI = () => {
-    const msgEl = panel.querySelector('[data-section="sync-msg"]');
+    const msgEl = root.querySelector('[data-section="sync-msg"]');
     if (msgEl) msgEl.textContent = syncMessage;
-    const synced = spRecordingOffset() != null;
-    const syncBox = panel.querySelector('.ss-sync');
-    if (syncBox) syncBox.classList.toggle('needs-sync', !synced);
+    const offset = spRecordingOffset(), synced = offset != null;
+    const syncBtn = panel.querySelector('[data-section="sync-toggle"]');
+    if (syncBtn) {
+      syncBtn.classList.toggle('ss-sync-primary', !synced);
+      syncBtn.textContent = synced ? `Audio sync · ${Math.round(offset * 1000)} ms ▾` : 'Audio sync ▾';
+    }
     const recBtn = panel.querySelector('[data-section="record"]');
     if (recBtn && !(SP_VREC.on || SP_VREC.starting || syncing || previewing)) {
       recBtn.disabled = !synced;
-      recBtn.title = synced ? '' : 'Sync audio first so recorded vocals line up with the score';
+      recBtn.title = synced ? '' : 'Sync audio first';
     }
   };
   const commitOffsetInput = () => {
-    const inp = panel.querySelector('[data-section="offset"]');
+    const inp = root.querySelector('[data-section="offset"]');
     if (!inp) return;
     spSetRecordingOffset(inp.value);
     syncMessage = spRecordingOffset() == null ? 'Sync required' : '';
     updateSyncUI();
+  };
+  const openSyncPopover = anchorEl => {
+    const offset = spRecordingOffset();
+    const pop = document.createElement('div');
+    pop.className = 'ss-pop ss-sync-pop';
+    pop.innerHTML = `<div class="ss-pop-btns">
+      <button type="button" class="ss-sync-primary" data-section="tap-sync" ${syncing || previewing ? 'disabled' : ''}>Headphones</button>
+      <button type="button" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>No headphones</button>
+    </div>
+    <div class="ss-pop-row">
+      <label>Offset <input data-section="offset" type="number" min="-120" max="650" step="1" aria-label="Recording offset" placeholder="—" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
+      ${probe ? `<button type="button" data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Test</button>` : ''}
+    </div>
+    <span data-section="sync-msg" aria-live="polite">${esc(syncMessage)}</span>`;
+    pop.oninput = ev => { if (ev.target.dataset.section === 'offset') { ev.stopPropagation(); commitOffsetInput(); } };
+    pop.onchange = ev => {
+      if (ev.target.dataset.section !== 'offset') return;
+      ev.stopPropagation();
+      commitOffsetInput();
+      const val = spRecordingOffset();
+      ev.target.value = val == null ? '' : String(Math.round(val * 1000));
+    };
+    pop.onclick = ev => handleSectionClick(ev);
+    placePopover(pop, anchorEl);
+  };
+  const openTakesPopover = (takes, anchorEl) => {
+    const active = takes.at(-1);
+    const ordered = [active, ...takes.slice(0, -1).sort((x, y) => y.createdAt - x.createdAt)];
+    const pop = document.createElement('div');
+    pop.className = 'ss-pop ss-takes-pop';
+    pop.innerHTML = ordered.map((rec, i) => {
+      const index = ctl.vocalRecs[line()].takes.indexOf(rec);
+      const { start, end } = spTakeSpan(ctl.sc, rec);
+      const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
+      return `<div class="ss-take">${rec === active ? '<b>Using</b>' : 'Take ' + (ordered.length - i)} · ${esc(label)} · ${rec.durationSec.toFixed(1)} s
+        ${rec === active ? '' : `<button type="button" data-section="use" data-index="${index}">Use this take</button>`}
+        <button type="button" class="ss-delete" data-section="delete" data-index="${index}" title="Delete take (${esc(label)})" aria-label="Delete take (${esc(label)})">×</button></div>`;
+    }).join('');
+    pop.onclick = ev => handleSectionClick(ev);
+    placePopover(pop, anchorEl);
   };
   function choose(a, b) {
     if (ctl.playing) spStop();
@@ -89,6 +159,9 @@ function spSectionPanel(ctl) {
   }
   ctl.toggleSections = name => {
     view = view === name ? '' : name;
+    syncPopOpen = false;
+    expanded = '';
+    closePopovers();
     ctl.updateBar?.();
     ctl.drawSel?.();
   };
@@ -99,7 +172,7 @@ function spSectionPanel(ctl) {
       button?.classList.toggle('on', view === name);
       button?.setAttribute('aria-expanded', String(view === name));
     }
-    if (panel.hidden) return;
+    if (panel.hidden) { closePopovers(); return; }
     if (!ctl.playing) followingMeasure = null;
     const busy = SP_VREC.on || SP_VREC.starting;
     const state = Object.values(ctl.vocalRecs).filter(g => g?.takes?.length || g?.saving || g?.unsaved);
@@ -107,6 +180,7 @@ function spSectionPanel(ctl) {
       : state.some(g => g.unsaved) ? 'Save failed — export a project copy'
       : state.some(g => g.saving) ? 'Saving…' : state.length ? 'Saved on this device' : '';
     if (view === 'project') {
+      closePopovers();
       panel.innerHTML = `<div class="ss-row"><strong>${esc(st.name || 'Score project')}</strong>
         <button type="button" data-section="save">Save project…</button><button type="button" data-section="open">Open project…</button>
         <span>Includes the score and all vocal takes. Opens as a new copy.</span></div>`;
@@ -122,30 +196,52 @@ function spSectionPanel(ctl) {
     if (follow && width < count && (anchor < left || anchor >= left + width)) left = Math.floor(anchor / width) * width;
     left = Math.max(0, Math.min(left, count - width));
     const right = left + width;
-    const selected = clips.find(takes => takes.at(-1).startBeat + ':' + takes.at(-1).endBeat === expanded);
-    const lanes = [];
+    const activeSegments = ctl.vocalRecs[line()]?.segments || [];
+    // clips is already sorted in priority order (index 0 = top / heard first).
+    // Pack non-overlapping clips into the highest lane where they don't collide.
+    const laneRows = [];
     const positions = clips.map(takes => {
       const rec = takes.at(-1);
       const { start, end } = spTakeSpan(ctl.sc, rec);
-      return { takes, rec, start, end };
-    }).sort((x, y) => x.start - y.start);
+      const takeSet = new Set(takes);
+      const heardSpans = activeSegments
+        .filter(s => takeSet.has(s.rec))
+        .map(s => spBeatSpan(ctl.sc, s.start, s.end))
+        .filter(sp => Number.isFinite(sp.start) && sp.end > sp.start);
+      return { takes, rec, start, end, heardSpans };
+    });
+    for (const item of positions) {
+      if (item.end <= left || item.start >= right) continue;
+      let laneIdx = laneRows.findIndex(row => row.every(o => o.end <= item.start + 0.01 || o.start >= item.end - 0.01));
+      if (laneIdx < 0) { laneIdx = laneRows.length; laneRows.push([]); }
+      laneRows[laneIdx].push(item);
+    }
     const percent = (n, total = width) => (100 * n / total).toFixed(4) + '%';
     const deleteHTML = (index, label) => `<button type="button" class="ss-delete" data-section="delete" data-index="${index}" title="Delete take (${esc(label)})" aria-label="Delete take (${esc(label)})">×</button>`;
-    const clipsHTML = () => positions.filter(p => p.end > left && p.start < right).map(({ takes, rec, start, end }) => {
-      const clipStart = Math.max(start, left), clipEnd = Math.min(end, right);
-      let lane = lanes.findIndex(edge => edge <= clipStart + 0.01);
-      if (lane < 0) lane = lanes.length;
-      lanes[lane] = clipEnd;
-      const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
-      const key = rec.startBeat + ':' + rec.endBeat;
-      const index = ctl.vocalRecs[line()].takes.indexOf(rec);
-      const isOpen = key === expanded;
-      const badge = takes.length > 1
-        ? `<span class="ss-takes-badge">${takes.length}<span class="ss-takes-word"> takes</span> ${isOpen ? '▴' : '▾'}</span>`
-        : '';
-      return `<div class="ss-clip-box" style="left:min(${percent(clipStart - left)}, calc(100% - 28px));width:${percent(clipEnd - clipStart)};top:${lane * 28}px">
-        <button type="button" class="ss-clip" aria-pressed="${takes === match}" aria-expanded="${isOpen}" title="${esc(label)}${takes.length > 1 ? ' · ' + takes.length + ' takes' : ''}" data-section="pick" data-key="${key}" data-a="${rec.startMeasure}" data-b="${rec.endMeasure}"><span class="ss-clip-lbl">${esc(label)}</span>${badge}</button>
-        ${takes.length === 1 ? deleteHTML(index, label) : ''}</div>`;
+    const lanesHTML = () => laneRows.map((rowItems, laneIdx) => {
+      const rowClips = rowItems.map(({ takes, rec, start, end, heardSpans }) => {
+        const clipStart = Math.max(start, left), clipEnd = Math.min(end, right);
+        const clipLen = Math.max(1e-6, clipEnd - clipStart);
+        const heardHTML = heardSpans.map(sp => {
+          const hs = Math.max(sp.start, clipStart), he = Math.min(sp.end, clipEnd);
+          if (he <= hs) return '';
+          const hLeft = (100 * (hs - clipStart) / clipLen).toFixed(3) + '%';
+          const hWidth = (100 * (he - hs) / clipLen).toFixed(3) + '%';
+          return `<div class="ss-clip-heard" style="left:${hLeft};width:${hWidth}"></div>`;
+        }).join('');
+        const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
+        const key = rec.startBeat + ':' + rec.endBeat;
+        const index = ctl.vocalRecs[line()].takes.indexOf(rec);
+        const isOpen = key === expanded;
+        const badge = takes.length > 1
+          ? `<span class="ss-takes-badge" data-section="takes-menu" data-key="${key}">${takes.length}<span class="ss-takes-word"> takes</span> ${isOpen ? '▴' : '▾'}</span>`
+          : '';
+        return `<div class="ss-clip-box" draggable="true" data-clip-key="${key}" style="left:min(${percent(clipStart - left)}, calc(100% - 28px));width:${percent(clipEnd - clipStart)}">
+          <div class="ss-clip-bg" aria-hidden="true">${heardHTML}</div>
+          <button type="button" class="ss-clip" aria-pressed="${takes === match}" aria-expanded="${isOpen}" title="${esc(label)}${takes.length > 1 ? ' · ' + takes.length + ' takes' : ''}" data-section="pick" data-key="${key}" data-a="${rec.startMeasure}" data-b="${rec.endMeasure}"><span class="ss-clip-grip" aria-hidden="true">⋮⋮</span><span class="ss-clip-lbl">${esc(label)}</span>${badge}</button>
+          ${takes.length === 1 ? deleteHTML(index, label) : ''}</div>`;
+      }).join('');
+      return `<div class="ss-lane" data-lane="${laneIdx}">${rowClips}</div>`;
     }).join('');
     const optionsHTML = () => ctl.sc.lines.map((part, i) => `<option value="${i}" ${i === line() ? 'selected' : ''}>${esc(part.name || 'Part ' + (i + 1))}</option>`).join('');
     const overviewHTML = () => positions.map(p => `<i style="left:${percent(p.start, count)};width:${percent(p.end - p.start, count)}"></i>`).join('');
@@ -156,34 +252,12 @@ function spSectionPanel(ctl) {
         return `<button type="button" style="left:${percent(m - left)}" data-section="pick" data-a="${m}" data-b="${m}" title="Select ${esc(rangeLabel(m, m))}">${esc(String(ctl.sc.measures[m].num ?? m + 1))}</button>`;
       }).join('');
     };
-    const historyHTML = () => {
-      if (!selected || selected.length < 2) return '';
-      const active = selected.at(-1);
-      const ordered = [active, ...selected.slice(0, -1).sort((x, y) => y.createdAt - x.createdAt)];
-      return ordered.map((rec, i) => {
-        const index = ctl.vocalRecs[line()].takes.indexOf(rec);
-        const { start, end } = spTakeSpan(ctl.sc, rec);
-        const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
-        return `<div class="ss-take">${rec === active ? '<b>Using</b>' : 'Take ' + (ordered.length - i)} · ${esc(label)} · ${rec.durationSec.toFixed(1)} s
-          ${rec === active ? '' : `<button type="button" data-section="use" data-index="${index}">Use this take</button>`}
-          ${deleteHTML(index, label)}</div>`;
-      }).join('');
-    };
-    const syncHTML = () => `<span class="ss-sync ${synced ? '' : 'needs-sync'}">
-      <strong>Audio sync</strong>
-      <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Calibrating…' : 'Calibrate no headphones'}</button>
-      <button type="button" data-section="tap-sync" ${syncing || previewing ? 'disabled' : ''}>Calibrate with headphones</button>
-      <label><input data-section="offset" type="number" min="-120" max="650" step="1" aria-label="Recording offset" placeholder="—" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
-      ${probe ? `<button type="button" data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Listen to alignment</button>` : ''}
-      ${syncMessage ? `<span data-section="sync-msg" aria-live="polite">${esc(syncMessage)}</span>` : '<span data-section="sync-msg" aria-live="polite"></span>'}
-    </span>`;
-    const laneMarkup = clipsHTML();
-    const lanesHTML = () => laneMarkup;
+    const syncLabel = synced ? `Audio sync · ${Math.round(offset * 1000)} ms ▾` : 'Audio sync ▾';
     panel.innerHTML = `<div class="ss-row"><select aria-label="Voice part">${optionsHTML()}</select>
       <strong>${esc(rangeLabel(a, b))}</strong>
       <button type="button" data-section="listen">${ctl.playing && !recording ? 'Stop' : 'Listen'}</button>
       <button type="button" class="ss-record" data-section="record" ${!recording && !synced ? 'disabled title="Sync audio first"' : ''}>${recording ? 'Stop recording' : match ? 'Redo section' : 'Record section'}</button>
-      ${syncHTML()}
+      <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="sync-toggle" aria-expanded="${esc(String(syncPopOpen))}">${esc(syncLabel)}</button>
       <span role="status">${esc(saved)}</span></div>
       <div class="ss-row"><button type="button" data-section="prev" aria-label="Previous measures" ${left === 0 ? 'disabled' : ''}>‹</button>
         <select data-section="zoom" aria-label="Timeline zoom">
@@ -197,10 +271,64 @@ function spSectionPanel(ctl) {
         <div class="ss-overview"><div aria-hidden="true">${overviewHTML()}<b style="left:${esc(String(percent(left, count)))};width:${esc(String(percent(width, count)))}"></b></div>
           <input type="range" min="1" max="${esc(String(count))}" value="${esc(String(a + 1))}" aria-label="Jump to measure"></div></div>
       <div class="ss-ruler">${ticksHTML()}</div>
-      <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(lanes.length * 28))}px">${lanesHTML()}</div></div>
-      <div class="ss-history">${historyHTML()}</div>`;
+      <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(laneRows.length * 28))}px">${lanesHTML()}</div></div>`;
     if (syncing || previewing) panel.querySelectorAll('[data-section=record], [data-section=listen]').forEach(el => { el.disabled = true; });
     if (busy) panel.querySelectorAll('button, select, input').forEach(el => { el.disabled = !recording || el.dataset.section !== 'record'; });
+    // Drag-and-drop vertical lane priority reordering (top lane = heard first)
+    panel.querySelectorAll('.ss-clip-box').forEach(box => {
+      box.ondragstart = ev => {
+        dragClipKey = box.dataset.clipKey || '';
+        box.classList.add('dragging');
+        ev.dataTransfer?.setData('text/plain', dragClipKey);
+      };
+      box.ondragend = () => {
+        dragClipKey = '';
+        box.classList.remove('dragging');
+        panel.querySelectorAll('.ss-lane.drop-over').forEach(l => l.classList.remove('drop-over'));
+      };
+    });
+    panel.querySelectorAll('.ss-lane').forEach(laneEl => {
+      laneEl.ondragover = ev => { if (!dragClipKey) return; ev.preventDefault(); laneEl.classList.add('drop-over'); };
+      laneEl.ondragleave = () => laneEl.classList.remove('drop-over');
+      laneEl.ondrop = ev => {
+        ev.preventDefault();
+        laneEl.classList.remove('drop-over');
+        const key = dragClipKey || ev.dataTransfer?.getData('text/plain');
+        if (!key) return;
+        const targetLane = Number(laneEl.dataset.lane);
+        const targetRow = laneRows[targetLane];
+        const movedGroup = clips.find(g => g.at(-1).startBeat + ':' + g.at(-1).endBeat === key);
+        if (!movedGroup || !targetRow) return;
+        const li = line(), all = ctl.vocalRecs[li]?.takes?.slice() || [];
+        const movedSet = new Set(movedGroup);
+        const rest = all.filter(t => !movedSet.has(t));
+        const moved = all.filter(t => movedSet.has(t));
+        let reordered;
+        if (targetLane === 0) {
+          reordered = [...rest, ...moved];
+        } else {
+          const anchorRec = targetRow[0]?.rec;
+          const idx = anchorRec ? rest.indexOf(anchorRec) : 0;
+          const insertAt = Math.max(0, idx);
+          reordered = [...rest.slice(0, insertAt), ...moved, ...rest.slice(insertAt)];
+        }
+        if (ctl.playing) spStop();
+        spSetTakes(ctl, li, reordered);
+        ctl.refreshVoicesUI?.();
+      };
+    });
+    // Restore open popover anchored to the newly rendered button
+    if (syncPopOpen) {
+      const btn = panel.querySelector('[data-section="sync-toggle"]');
+      if (btn) openSyncPopover(btn);
+    } else if (expanded) {
+      const selected = clips.find(takes => takes.at(-1).startBeat + ':' + takes.at(-1).endBeat === expanded);
+      const anchorBtn = panel.querySelector(`.ss-clip[data-key="${CSS.escape(expanded)}"]`);
+      if (selected && selected.length > 1 && anchorBtn) openTakesPopover(selected, anchorBtn);
+      else { expanded = ''; closePopovers(); }
+    } else {
+      closePopovers();
+    }
   };
   panel.oninput = event => {
     if (event.target.dataset.section !== 'offset') return;
@@ -233,7 +361,7 @@ function spSectionPanel(ctl) {
     ctl.drawSections();
     ctl.onChange();
   };
-  panel.onclick = async event => {
+  async function handleSectionClick(event) {
     const button = event.target.closest('[data-section]');
     if (!button) return;
     event.stopPropagation();
@@ -242,6 +370,19 @@ function spSectionPanel(ctl) {
     if (SP_VREC.on || SP_VREC.starting) {
       if (action === 'record' && SP_VREC.ctl === ctl) spStopVocalRec(true);
       else toast('Finish recording first.');
+      return;
+    }
+    if (action === 'sync-toggle') {
+      syncPopOpen = !syncPopOpen;
+      expanded = '';
+      ctl.drawSections();
+      return;
+    }
+    if (action === 'takes-menu') {
+      syncPopOpen = false;
+      const key = button.dataset.key || '';
+      expanded = key === expanded ? '' : key;
+      ctl.drawSections();
       return;
     }
     if (action === 'calibrate') {
@@ -282,6 +423,7 @@ function spSectionPanel(ctl) {
     if (action === 'tap-sync') {
       if (syncing || SP_SYNC_BUSY) return;
       syncing = true;
+      syncPopOpen = false;
       probe = null;
       syncMessage = 'Tap Space on the 8 clicks…';
       ctl.drawSections();
@@ -319,6 +461,7 @@ function spSectionPanel(ctl) {
       return;
     }
     if (action === 'pick') {
+      syncPopOpen = false;
       expanded = button.dataset.key === expanded ? '' : button.dataset.key || '';
       choose(Number(button.dataset.a), Number(button.dataset.b));
     }
@@ -361,12 +504,14 @@ function spSectionPanel(ctl) {
       const i = line(), takes = ctl.vocalRecs[i].takes.slice();
       const [chosen] = takes.splice(Number(button.dataset.index), 1);
       (st.parts[i] ||= {}).source = 'sung';
+      expanded = '';
       spSetTakes(ctl, i, [...takes, chosen]);
       ctl.onChange();
       ctl.refreshVoicesUI();
       ctl.updateBar();
     }
-  };
+  }
+  panel.onclick = handleSectionClick;
 }
 
 function spBeatSpan(sc, beatStart, beatEnd) {

@@ -91,9 +91,10 @@ try {
   assert.ok(Math.abs(knownSync.firstAttack - .1) < .008, JSON.stringify(knownSync));
   assert.equal(knownSync.silent, null);
   assert.equal(knownSync.continuous, null);
-  // Calibrate with headphones is visible, Escape cancels cleanly, and 8 Space taps compute a valid offset
-  assert.equal(await host.getByRole('button', { name: 'Calibrate with headphones' }).isVisible(), true);
-  await host.getByRole('button', { name: 'Calibrate with headphones' }).click();
+  // Audio sync popover opens cleanly; Headphones Escape cancels cleanly, and 8 Space taps compute a valid offset
+  await host.locator('[data-section="sync-toggle"]').click();
+  assert.equal(await page.getByRole('button', { name: 'Headphones', exact: true }).isVisible(), true);
+  await page.getByRole('button', { name: 'Headphones', exact: true }).click();
   await page.locator('#av-cal').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('#av-cal').waitFor({ state: 'detached' });
@@ -125,20 +126,21 @@ try {
   assert.equal(typeof tapSync.res.tapMs, 'number', JSON.stringify(tapSync));
   assert.equal(typeof tapSync.res.micMs, 'number', JSON.stringify(tapSync));
   await page.evaluate(() => spSetRecordingOffset(''));
-  // Recording sync is always visible (no collapsed submenu)
+  // Audio sync popover calibrates, tests alignment, and commits typed offsets immediately (macOS WebKit fix)
   await page.evaluate(() => {
     const c = ac(), output = c.createMediaStreamDestination(), delay = c.createDelay();
     delay.delayTime.value = .14;
     musicOut(c).connect(delay).connect(output);
     window.grMic = async () => ({ stream: output.stream, ready: true, c });
   });
-  await host.getByRole('button', { name: 'Calibrate no headphones' }).click();
-  const offsetControl = host.getByRole('spinbutton', { name: 'Recording offset' });
+  await host.locator('[data-section="sync-toggle"]').click();
+  await page.getByRole('button', { name: 'No headphones' }).click();
+  const offsetControl = page.getByRole('spinbutton', { name: 'Recording offset' });
   await page.waitForFunction(() => Number(document.querySelector('[data-section=offset]')?.value) >= 125);
   const measuredMs = Number(await offsetControl.inputValue());
   assert.ok(measuredMs < 255);
-  await host.getByRole('button', { name: 'Listen to alignment' }).click();
-  await host.getByRole('button', { name: 'Listen to alignment' }).and(host.locator('button:enabled')).waitFor();
+  await page.getByRole('button', { name: 'Test' }).click();
+  await page.getByRole('button', { name: 'Test' }).and(page.locator('button:enabled')).waitFor();
   // Typing an offset commits immediately without needing Tab (macOS WebKit fix)
   await offsetControl.fill('183');
   assert.equal(await page.evaluate(() => spRecordingOffset()), .183);
@@ -170,7 +172,7 @@ try {
     return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
   }), [0, 1, 0, true, true]);
   // Short redo take on 1–2 shows its own recorded span (m. 1) on the timeline.
-  assert.match(await page.locator('.ss-clip').first().textContent(), /^1/);
+  assert.match(await page.locator('.ss-clip .ss-clip-lbl').first().textContent(), /^1/);
 
   await page.locator('[data-sp="project"]').first().click();
   const download = page.waitForEvent('download');
@@ -294,31 +296,37 @@ try {
     const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
     const lanesHeight = ctl.root.querySelector('.ss-lanes')?.style.height;
     const labels = boxes.map(b => b.querySelector('.ss-clip-lbl')?.textContent);
+    const heardWidths = boxes.map(b => parseFloat(b.querySelector('.ss-clip-heard')?.style.width || '0'));
     spSetTakes(ctl, 0, []);
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
-    return { count: boxes.length, lanesHeight, labels };
+    return { count: boxes.length, lanesHeight, labels, heardWidths };
   });
-  assert.deepEqual(overlapLanes, { count: 2, lanesHeight: '56px', labels: ['1–3', '2–4'] });
-  // Selection highlight color in Recordings: single measure is blue (.off), multi-measure is orange (no .off), closing Recordings restores blue (.off).
+  assert.equal(overlapLanes.count, 2, JSON.stringify(overlapLanes));
+  assert.equal(overlapLanes.lanesHeight, '56px', JSON.stringify(overlapLanes));
+  assert.deepEqual(overlapLanes.labels, ['2–4', '1–3'], JSON.stringify(overlapLanes));
+  assert.equal(overlapLanes.heardWidths[0], 100, JSON.stringify(overlapLanes));
+  assert.ok(overlapLanes.heardWidths[1] > 0 && overlapLanes.heardWidths[1] < 100, JSON.stringify(overlapLanes));
+  // Loop label stays 'Loop'; selectTo(2, true) in Recordings turns loop on (orange), selectTo(0, false) turns it off (blue).
   const selStates = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;
     const sel = ctl.root.querySelector('.sp-sel');
     const lbl = ctl.root.querySelector('.sp-looplbl');
-    ctl.st.loop.on = false;
-    ctl.st.loop.a = 0; ctl.st.loop.b = 0; ctl.drawSel();
-    const singleOpen = sel.classList.contains('off');
+    ctl.selectTo(0, false);
+    const singleOpenOff = sel.classList.contains('off');
     const lblOpenSingle = lbl?.textContent;
-    ctl.st.loop.a = 0; ctl.st.loop.b = 2; ctl.drawSel();
-    const multiOpen = sel.classList.contains('off');
+    ctl.selectTo(2, true);
+    const multiOpenOn = ctl.st.loop.on && !sel.classList.contains('off');
     const lblOpenMulti = lbl?.textContent;
+    ctl.selectTo(0, false);
+    const singleOpenResetOff = !ctl.st.loop.on && sel.classList.contains('off');
     ctl.toggleSections('');
-    const multiClosed = sel.classList.contains('off');
+    const closedOff = sel.classList.contains('off');
     const lblClosed = lbl?.textContent;
     ctl.toggleSections('sections');
     const lblReopen = lbl?.textContent;
-    return [singleOpen, multiOpen, multiClosed, lblOpenSingle, lblOpenMulti, lblClosed, lblReopen];
+    return [singleOpenOff, multiOpenOn, singleOpenResetOff, closedOff, lblOpenSingle, lblOpenMulti, lblClosed, lblReopen];
   });
-  assert.deepEqual(selStates, [true, false, true, 'Record section', 'Record section', 'Loop', 'Record section']);
+  assert.deepEqual(selStates, [true, true, true, true, 'Loop', 'Loop', 'Loop', 'Loop']);
   // New scores default to Sideways ('h') layout; switching to Down ('v') auto-scrolls without hiding lyrics.
   const scrollCheck = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;
