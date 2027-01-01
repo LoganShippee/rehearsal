@@ -189,6 +189,8 @@ function spSectionPanel(ctl) {
       recBtn.disabled = !synced;
       recBtn.title = synced ? '' : 'Sync audio first';
     }
+    const hint = panel.querySelector('.ss-sync-hint');
+    if (hint) hint.hidden = synced;
   };
   const commitOffsetInput = () => {
     const inp = root.querySelector('[data-section="offset"]');
@@ -347,6 +349,7 @@ function spSectionPanel(ctl) {
       <strong>${esc(rangeLabel(a, b))}</strong>
       <button type="button" data-section="listen">${ctl.playing && !recording ? 'Stop' : 'Listen'}</button>
       <button type="button" class="ss-record" data-section="record" ${!recording && !synced ? 'disabled title="Sync audio first"' : ''}>${recording ? 'Stop recording' : match ? 'Redo section' : 'Record section'}</button>
+      <span class="ss-sync-hint" ${synced ? 'hidden' : ''}>To record, set up Audio sync first:</span>
       <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="sync-toggle" aria-expanded="${esc(String(syncPopOpen))}">${esc(syncLabel)}</button>
       <span role="status">${esc(saved)}</span></div>
       <div class="ss-row"><button type="button" data-section="prev" aria-label="Previous measures" ${left === 0 ? 'disabled' : ''}>‹</button>

@@ -61,8 +61,9 @@ try {
   await page.locator('[data-section="listen"]').click();
   await page.waitForFunction(() => testCtl.playing && testCtl.vocalNodes.length === 1);
   await page.locator('[data-section="listen"]').click();
-  // Sync is required before recording
+  // Sync is required before recording, and the bar says so in plain sight (a tooltip never shows on touchscreens)
   assert.equal(await page.locator('[data-section="record"]').isDisabled(), true);
+  assert.equal(await page.locator('.ss-sync-hint').isVisible(), true);
   const host = page.locator('.sp-root').first();
   const knownSync = await page.evaluate(() => {
     const rate = 48000, actual = .154, clicks = [.45, 1.28, 2.16];
@@ -149,6 +150,7 @@ try {
   assert.equal(await page.evaluate(() => spRecordingOffset()), .183);
   await offsetControl.fill(String(measuredMs));
   assert.equal(await page.locator('[data-section="record"]').isDisabled(), false);
+  assert.equal(await page.locator('.ss-sync-hint').isVisible(), false);
 
   await page.locator('[data-section="record"]').click();
   await page.locator('.sp-recmenu').waitFor();
