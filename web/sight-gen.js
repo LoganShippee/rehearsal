@@ -27,6 +27,34 @@ const SR_RANGES = {
 };
 const SR_LEAPS = { step: 'Steps only', third: 'Steps & 3rds', triad: 'Steps & do–mi–sol leaps', fifth: 'Up to a 5th', octave: 'Up to an octave' };
 
+const SR_CUSTOM_DEGREES = Array.from({ length: 21 }, (_, i) => i - 7);
+const srDoDegree = scale => scale === 'minor-la' ? 2 : 0;
+
+function srPitchPool(o) {
+  const custom = o.range === 'custom' && Array.isArray(o.customPitches)
+    ? SR_CUSTOM_DEGREES.filter(d => o.customPitches.includes(d)) : [];
+  if (custom.length) return custom;
+  const [, lo, hi] = SR_RANGES[o.range] || SR_RANGES['do-sol'];
+  return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+}
+
+function srLabel(scale, d) {
+  const relative = d - srDoDegree(scale);
+  const syllables = scale === 'minor' ? SR_SYL.minor : SR_SYL.major;
+  const octave = Math.floor(relative / 7);
+  return syllables[srMod7(relative)] + (octave < 0 ? ','.repeat(-octave) : "'".repeat(octave));
+}
+
+function srSightPitch(o, d, clef = o.clef) {
+  const shift = (Number(o.octaveShift) || 0) + (Number(o.doOctave) || 0);
+  return { ...srSpell(o.key, o.scale, d, clef, shift), syl: srLabel(o.scale, d) };
+}
+
+function srPitchName(o, d) {
+  const [note, octave] = srSightPitch(o, d).key.split('/');
+  return note[0].toUpperCase() + note.slice(1).replaceAll('b', '♭').replaceAll('#', '♯') + octave;
+}
+
 function srDefaults() {
   return {
     mode: 'solfege', show: false, settingsOpen: false, playhead: 'beat',
@@ -41,7 +69,7 @@ function srSavedPresets() {
 function srPresetSnapshot(o, mode) {
   const keys = mode === 'rhythm'
     ? ['ts', 'measures', 'tempo', 'metronome', 'sound', 'ties', 'measureNums', 'countIn', 'cells']
-    : ['key', 'scale', 'clef', 'range', 'melodyStyle', 'leap', 'parts', 'startDo', 'texture', 'canonDelay', 'partRhythm', 'unison', 'clef2', 'clef3', 'ts', 'measures', 'tempo', 'metronome', 'ties', 'measureNums', 'instrument', 'artic', 'countIn', 'countPitch', 'gradeVoice', 'cells'];
+    : ['key', 'scale', 'clef', 'range', 'doOctave', 'customPitches', 'melodyStyle', 'leap', 'parts', 'startDo', 'texture', 'canonDelay', 'partRhythm', 'unison', 'clef2', 'clef3', 'ts', 'measures', 'tempo', 'metronome', 'ties', 'measureNums', 'instrument', 'artic', 'countIn', 'countPitch', 'gradeVoice', 'cells'];
   const out = {};
   for (const k of keys) if (o[k] !== undefined) out[k] = Array.isArray(o[k]) ? [...o[k]] : o[k];
   return out;
@@ -77,16 +105,17 @@ function srSpell(key, scale, d, clef, octaveShift = 0) {
   const baseOct = clef === 'bass' ? (Lt <= 2 ? 3 : 2) : clef === 'alto' ? (Lt <= 1 ? 4 : 3) : (Lt <= 4 ? 4 : 3);
   const deg = ((d % 7) + 7) % 7;
   const li = Lt + d, letter = letters[((li % 7) + 7) % 7], oct = baseOct + Math.floor(li / 7);
-  const pcTarget = (tonicPc + SR_STEPS[scale][deg]) % 12;
+  const pitchScale = scale === 'minor-la' ? 'minor' : scale;
+  const pcTarget = (tonicPc + SR_STEPS[pitchScale][deg]) % 12;
   let diff = (pcTarget - SR_LETTER_PC[letter] + 12) % 12; if (diff > 6) diff -= 12;
   const accStr = diff === 1 ? '#' : diff === 2 ? '##' : diff === -1 ? 'b' : diff === -2 ? 'bb' : '';
   const midi = 12 * (oct + 1) + SR_LETTER_PC[letter] + diff;
-  return { key: `${letter}${accStr}/${oct}`, midi, syl: SR_SYL[scale][deg] };
+  return { key: `${letter}${accStr}/${oct}`, midi, syl: scale === 'minor-la' ? SR_SYL.major[srMod7(d - 2)] : SR_SYL[scale][deg] };
 }
 function srGenMelody(o) {
   const nM = Math.max(1, Math.min(16, Math.round(Number(o.measures)) || 1));
   const rhythm = srGenRhythm(o.ts, nM, srMelAllowed(o), o.ties);
-  const [, lo, hi] = SR_RANGES[o.range] || SR_RANGES['do-sol'];
+  const pool = srPitchPool(o), lo = pool[0], hi = pool[pool.length - 1];
   const maxLeap = { step: 1, third: 2, triad: 4, fifth: 4, octave: 7 }[o.leap] || 1;
   const triad = new Set([0, 2, 4, 7, -3, -5, 9]);
   const style = o.melodyStyle || 'mixed';
@@ -109,18 +138,18 @@ function srGenMelody(o) {
   const pitches = [], byM = [];
   const halfCadenceAt = patterns && nM >= 8 ? phraseLen - 1 : -1;
   const stepOnly = maxLeap === 1;
-  const homes = [0, 7].filter(d => d >= lo && d <= hi);
-  const homeDist = d => Math.min(...homes.map(h => Math.abs(h - d)));
+  const homes = pool.filter(d => srMod7(d) === 0);
+  const homeDist = d => homes.length ? Math.min(...homes.map(h => Math.abs(h - d))) : 0;
   const endLeap = stepOnly ? 1 : Math.max(maxLeap, 2);
   const next = (cur, goal) => {
     const left = total - 1 - pitches.length;
     let cand = [];
-    for (let d = lo; d <= hi; d++) {
+    for (const d of pool) {
       const step = Math.abs(d - cur);
       if (step > maxLeap) continue;
       if (o.leap === 'triad' && step > 1 && !(triad.has(cur) && triad.has(d))) continue;
       if (step === 0 && pitches.length >= 2 && pitches[pitches.length - 1] === cur && pitches[pitches.length - 2] === cur) continue;
-      if (left <= 3 && Math.abs(d) > left + 1 && Math.abs(d - 7) > left + 1) continue;
+      if (homes.length && left <= 3 && homeDist(d) > left + 1) continue;
       if (stepOnly && homeDist(d) > left) continue;
       const p2 = pitches.length >= 2 ? pitches[pitches.length - 2] : null, dir = p2 != null ? Math.sign(cur - p2) : 0, mv = Math.sign(d - cur);
       let w = step === 0 ? .5 : step === 1 ? 4 : step === 2 ? 1.8 : .8;
@@ -132,13 +161,17 @@ function srGenMelody(o) {
       if (goal && goal.includes(d)) w *= 6;
       for (let k = 0; k < Math.max(1, Math.round(w * 4)); k++) cand.push(d);
     }
-    if (left === 0) { cand = homes.filter(d => Math.abs(d - cur) <= endLeap); if (!cand.length) cand = homes.slice().sort((x, y) => Math.abs(x - cur) - Math.abs(y - cur)).slice(0, 1); }
-    if (left === 1) { const pen = [1, -1, 6, 4].filter(d => d >= lo && d <= hi && Math.abs(d - cur) <= endLeap && (!stepOnly || homeDist(d) <= 1)); if (pen.length) cand = pen; }
-    if (!cand.length) cand = [cur > lo ? cur - 1 : cur + 1];
+    if (left === 0 && homes.length) {
+      const reachable = homes.filter(d => Math.abs(d - cur) <= endLeap);
+      if (reachable.length) cand = reachable;
+      else if (o.range !== 'custom') cand = homes.slice().sort((x, y) => Math.abs(x - cur) - Math.abs(y - cur)).slice(0, 1);
+    }
+    if (left === 1) { const pen = [1, -1, 6, 4].filter(d => pool.includes(d) && Math.abs(d - cur) <= endLeap && (!stepOnly || homeDist(d) <= 1)); if (pen.length) cand = pen; }
+    if (!cand.length) cand = [cur > lo && pool.includes(cur - 1) ? cur - 1 : pool.includes(cur + 1) ? cur + 1 : cur];
     return srRand(cand);
   };
-  let cur = o.startDo || !triad.size ? 0 : srRand([0, 2, 4].filter(x => x >= lo && x <= hi));
-  cur = Math.min(Math.max(cur, lo), hi);
+  const starters = pool.filter(d => [0, 2, 4].includes(d));
+  let cur = o.startDo && pool.includes(0) ? 0 : srRand(starters.length ? starters : pool);
   let lastDelta = 0;
   for (let m = 0; m < nM; m++) {
     const n = slotsByM[m].length, pl = plan[m];
@@ -147,14 +180,14 @@ function srGenMelody(o) {
       const prevLast = pitches.length ? pitches[pitches.length - 1] : null;
       if (pl.echo) {
         const cand = byM[pl.src];
-        if (!cand.some(d => d < lo || d > hi) && (prevLast == null || Math.abs(cand[0] - prevLast) <= endLeap)
+        if (!cand.some(d => !pool.includes(d)) && (prevLast == null || Math.abs(cand[0] - prevLast) <= endLeap)
           && !(stepOnly && homeDist(cand[n - 1]) > total - pitches.length - n)) mine = cand.slice();
       } else {
         const ref = plan[m - 1] && !plan[m - 1].echo && plan[m - 1].src === pl.src ? byM[m - 1] : byM[pl.src];
         const order = lastDelta ? [lastDelta, -lastDelta, 2 * lastDelta] : (srRandom() < .5 ? [1, -1, 2, -2] : [-1, 1, -2, 2]);
         for (const delta of order) {
           const cand = ref.map(d => d + delta);
-          if (cand.some(d => d < lo || d > hi)) continue;
+          if (cand.some(d => !pool.includes(d))) continue;
           if (prevLast != null && Math.abs(cand[0] - prevLast) > endLeap) continue;
           if (o.leap === 'triad' && prevLast != null && Math.abs(cand[0] - prevLast) > 1 && !(triad.has(prevLast) && triad.has(cand[0]))) continue;
           if (stepOnly && homeDist(cand[n - 1]) > total - pitches.length - n) continue;
@@ -231,12 +264,12 @@ function srGenHarmony(o, P) {
     const clef = srPartClef(o, p), off = srAbsOff(clef, o.key), isBass = p === P - 1 && (P === 3 || clef === 'bass');
     const rhythm = o.partRhythm === 'different' ? srGenRhythm(o.ts, nM, calm.length ? calm : allowed) : top.rhythm;
     const ss = srSlots(rhythm), notes = ss.filter(s => !s.rest);
-    const [, rlo, rhi] = SR_RANGES[o.range] || SR_RANGES['do-sol'], lo = rlo + off, hi = rhi + off;
+    const pool = srPitchPool(o).map(d => d + off);
     let prev = null, prevUp = null; const hist = [], uniRun = { n: 0 };
     notes.forEach((s, i) => {
       const up = at(partSlots[p - 1], s.t), chord = SR_CHORDS[chords[s.m]], last = i === notes.length - 1;
       const cands = [];
-      for (let a = lo; a <= hi; a++) {
+      for (const a of pool) {
         const uni = up != null && a === up;
         if (up != null && a > up) continue;
         const ct = chord.includes(srMod7(a));
@@ -279,10 +312,10 @@ function srGenHarmony(o, P) {
       cands.sort((x, y) => y.sc - x.sc);
       let a = cands.length ? cands[0].a : null;
       if (a == null) {
-        const pool = []; for (let x = lo; x <= hi; x++) pool.push(x);
-        const target = up != null ? up : (prev ?? lo);
-        a = up != null && up >= lo && up <= hi ? up
-          : pool.filter(x => chord.includes(srMod7(x))).sort((x, y) => Math.abs(x - target) - Math.abs(y - target))[0] ?? Math.max(lo, Math.min(hi, target));
+        const target = up ?? prev ?? pool[0];
+        const nearest = (x, y) => Math.abs(x - target) - Math.abs(y - target);
+        a = pool.includes(up) ? up
+          : pool.filter(x => chord.includes(srMod7(x))).sort(nearest)[0] ?? pool.slice().sort(nearest)[0];
       }
       s.a = a; prev = a; prevUp = up; hist.push(a); uniRun.n = up != null && a === up ? uniRun.n + 1 : 0;
     });
@@ -293,7 +326,8 @@ function srGenHarmony(o, P) {
 }
 function srGenCanon(o, P) {
   const delay = Math.max(1, Math.min(2, Number(o.canonDelay) || 1));
-  const rhythm = srGenRhythm(o.ts, o.measures, srMelAllowed(o));
+  const custom = o.range === 'custom' ? srGenMelody(o) : null;
+  const rhythm = custom?.rhythm ?? srGenRhythm(o.ts, o.measures, srMelAllowed(o));
   const [, lo, hi] = SR_RANGES[o.range] || SR_RANGES['do-sol'];
   const triad = [-7, -5, -3, 0, 2, 4, 7, 9].filter(d => d >= lo && d <= hi);
   const near = c => triad.reduce((a, b) => Math.abs(b - c) < Math.abs(a - c) ? b : a, triad[0] ?? 0);
@@ -301,7 +335,8 @@ function srGenCanon(o, P) {
   const [beats, kind] = SR_METERS[o.ts], beatQ = kind === 'compound' ? 1.5 : 1;
   const isBeat = p => Math.abs(p / beatQ - Math.round(p / beatQ)) < 1e-6;
   let cur = 0;
-  notes.forEach((s, i) => {
+  if (custom) pitches.push(...custom.pitches);
+  else notes.forEach((s, i) => {
     const onBeat = isBeat(s.pos), nextOnBeat = notes[i + 1] && isBeat(notes[i + 1].pos);
     let cand;
     if (i === 0) cand = o.startDo ? [0] : triad.filter(d => [0, 2, 4].includes(d));

@@ -1182,3 +1182,16 @@ body.notation-fs-active .is-nfs-host .pq-staff-wrap {
   background: #e76f51;
   color: #ffffff;
 }
+
+.sr-custom-pitches {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.sr-custom-pitches small { opacity: .75; }

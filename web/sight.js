@@ -1,6 +1,6 @@
 'use strict';
 /* Sight-reading generator for Rehearsal: rhythm (1 e & a counting) and solfege melodies
-   (movable do, do-based minor), engraved with VexFlow, with playback and presets. */
+   (movable do), engraved with VexFlow, with playback and presets. */
 
 const SR_VF = window.Vex && Vex.Flow;
 
@@ -126,7 +126,7 @@ function srDraw(el, st) {
   // one or more parts, each on its own staff (solfege can have 2–3 parts)
   const parts = mode === 'solfege' && ex.parts && ex.parts.length > 1 ? ex.parts : [{ rhythm: ex.rhythm, pitches: ex.pitches || [], clef: mode === 'rhythm' ? 'percussion' : o.clef }];
   const P = parts.length, measures = parts[0].rhythm, nM = Math.max(...parts.map(p => p.rhythm.length));
-  const keySig = mode === 'solfege' ? (o.scale === 'minor' ? o.key + 'm' : o.key) : null;
+  const keySig = mode === 'solfege' ? (o.scale === 'major' ? o.key : o.key + 'm') : null;
   // Measure exact header widths: row 0 has clef + key + time; rows 1+ have clef + key (no blank hole after clef).
   let firstW = 90 + (keySig ? 50 : 0) + (P > 1 ? 20 : 0);
   let firstWR = 48 + (keySig ? 50 : 0) + (P > 1 ? 20 : 0);
@@ -216,7 +216,7 @@ function srDraw(el, st) {
           let keys = ['b/4'], label = srCount(pos, kind, rest, val, c.id, ei), info = null;
           const tiedIn = !rest && tieOpen[p];                  // the held-over half of a tied note
           if (mode === 'rhythm') keys = ['b/4'];
-          else if (!rest) { info = srSpell(o.key, o.scale, part.pitches[pIdx[p]++], clef, o.octaveShift); if (tiedIn) info = tieOpen[p].info; keys = [info.key]; label = info.syl; }
+          else if (!rest) { info = srSightPitch(o, part.pitches[pIdx[p]++], clef); if (tiedIn) info = tieOpen[p].info; keys = [info.key]; label = info.syl; }
           else keys = [clef === 'bass' ? 'd/3' : clef === 'alto' ? 'c/4' : 'b/4'];
           if (tiedIn) label = mode === 'rhythm' ? `(${srCount(pos, kind, false, val, c.id, ei)})` : '';
           const n = new VF.StaveNote({ keys, duration: dur.replace('d', '') + (rest ? 'r' : ''), clef, dots: dur.includes('d') ? 1 : 0, auto_stem: mode !== 'rhythm' });
@@ -647,18 +647,19 @@ function srPlay(st, timeline, onEnd) {
   const scheduleCountIn = tStartAudio => {
     for (let b = 0; b < countBeats; b++) click(tStartAudio + b * beatSec, b % beats === 0, 1.2);
     if (cuePitch !== 'none' && st.ex.solfege) {
-      const sp = d => srSpell(o.key, o.scale, d, o.clef, o.octaveShift), trans = Number(o.trans) || 0;
+      const sp = d => srSightPitch(o, d), trans = Number(o.trans) || 0;
+      const doDegree = srDoDegree(o.scale), chord = [doDegree, doDegree + 2, doDegree + 4];
       const first = sp(st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0), barSec = beats * beatSec;
       if (cuePitch === 'start') {
         if ((timeline.parts || 1) > 1) {                         // each part hears its own first note
           for (let pp = 0; pp < timeline.parts; pp++) { const e = timeline.find(x => x.part === pp && !x.rest && x.t >= tStart - 1e-6); if (e) tone(tStartAudio + pp * 0.12, e.midi, beatSec, true); }
         } else tone(tStartAudio, first.midi + trans, beatSec, true);
       }
-      else if (cuePitch === 'chord') { [0, 2, 4].forEach((d, i) => tone(tStartAudio + i * Math.min(beatSec, barSec / 3) * 0.5, sp(d).midi + trans, beatSec * 1.5, true)); }
-      else tone(tStartAudio, sp(0).midi + trans, beatSec, true);
-      cue = { heard: cuePitch === 'start' ? first.syl : cuePitch === 'chord' ? 'do – mi – sol' : 'do', start: first.syl };
+      else if (cuePitch === 'chord') { chord.forEach((d, i) => tone(tStartAudio + i * Math.min(beatSec, barSec / 3) * 0.5, sp(d).midi + trans, beatSec * 1.5, true)); }
+      else tone(tStartAudio, sp(doDegree).midi + trans, beatSec, true);
+      cue = { heard: cuePitch === 'start' ? first.syl : cuePitch === 'chord' ? chord.map(d => sp(d).syl).join(' – ') : 'do', start: first.syl };
     } else if (st.mode === 'solfege' && st.ex.solfege) {
-      cue = { heard: null, start: srSpell(o.key, o.scale, st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0, o.clef).syl };
+      cue = { heard: null, start: srSightPitch(o, st.ex.solfege.pitches[firstPitchIdx] ?? st.ex.solfege.pitches[0] ?? 0).syl };
     }
   };
   const t0 = c.currentTime + (c.state === 'running' ? 0.25 : 0.4);   // room for the output to start
@@ -972,13 +973,15 @@ function srSettingsHTML(st, host = null) {
       <div class="sr-scard-hd">Pitch &amp; Melody</div>
       <div class="sr-scard-bd">
         <label>Key <select data-k="key">${SR_KEYS.map(k => opt(k, o.key, k.replace('b', '♭'))).join('')}</select></label>
-        <label>Mode <select data-k="scale">${opt('major', o.scale, 'Major')}${opt('minor', o.scale, 'Minor (do-based)')}</select></label>
+        <label>Mode <select data-k="scale">${opt('major', o.scale, 'Major')}${opt('minor', o.scale, 'Minor (do-based)')}${opt('minor-la', o.scale, 'Minor (la-based)')}</select></label>
         <label>Clef <select data-k="clef">${opt('treble', o.clef, 'Treble')}${opt('alto', o.clef, 'Alto')}${opt('bass', o.clef, 'Bass')}</select></label>
-        <label>Range <select data-k="range">${Object.entries(SR_RANGES).map(([k, v]) => opt(k, o.range, v[0])).join('')}</select></label>
+        <label>Reference Do <select data-k="doOctave">${[-1, 0, 1].map(shift => opt(shift, o.doOctave ?? 0, srPitchName({ ...o, doOctave: shift }, srDoDegree(o.scale)))).join('')}</select></label>
+        <label>Range <select data-k="range">${Object.entries(SR_RANGES).map(([k, [, lo, hi]]) => opt(k, o.range, srLabel(o.scale, lo) + ' – ' + srLabel(o.scale, hi))).join('')}${opt('custom', o.range, 'Custom pitches')}</select></label>
+        ${o.range === 'custom' ? `<fieldset class="sr-custom-pitches"><legend>Allowed pitches</legend>${SR_CUSTOM_DEGREES.map(d => `<label class="sr-rhy-pill"><input type="checkbox" data-pitch="${d}" ${srPitchPool(o).includes(d) ? 'checked' : ''}> ${srLabel(o.scale, d)} <small>${srPitchName(o, d)}</small></label>`).join('')}</fieldset>` : ''}
         <label title="Sequences: a short idea repeated a step higher or lower, then a cadence. Mixed: some phrases use a sequence, others are written freely. Free: no sequences.">Melody <select data-k="melodyStyle">${opt('patterns', o.melodyStyle || 'mixed', 'Sequences')}${opt('mixed', o.melodyStyle || 'mixed', 'Mixed')}${opt('free', o.melodyStyle || 'mixed', 'Free')}</select></label>
         <label>Motion <select data-k="leap">${Object.entries(SR_LEAPS).map(([k, v]) => opt(k, o.leap, v)).join('')}</select></label>
         <label>Parts <select data-k="parts">${opt(1, o.parts || 1, '1 line')}${opt(2, o.parts || 1, '2 parts')}${opt(3, o.parts || 1, '3 parts')}</select></label>
-        <label class="srchk"><input type="checkbox" data-k="startDo" ${o.startDo ? 'checked' : ''}> Start on do</label>
+        <label class="srchk"><input type="checkbox" data-k="startDo" ${o.startDo ? 'checked' : ''}> Start on ${srLabel(o.scale, 0)}</label>
         ${(o.parts || 1) > 1 ? `<label>Type <select data-k="texture">${opt('harmony', o.texture || 'harmony', 'Harmony')}${opt('canon', o.texture || 'harmony', 'Canon (round)')}</select></label>
           ${(o.texture || 'harmony') === 'canon' ? `<label>Next part enters after <select data-k="canonDelay">${opt(1, o.canonDelay || 1, '1 measure')}${opt(2, o.canonDelay || 1, '2 measures')}</select></label>`
             : `<label>Rhythm <select data-k="partRhythm">${opt('same', o.partRhythm || 'same', 'Same in every part')}${opt('different', o.partRhythm || 'same', 'Different per part')}</select></label>
@@ -1116,8 +1119,8 @@ function mountSight(host, st, onChange) {
     }
     const o = st[st.mode];
     if (st.mode === 'rhythm') return `${o.ts} · ${o.measures}m`;
-    const rng = SR_RANGES[o.range]?.[0] || o.range;
-    return `${o.key.replace('b', '♭')} ${o.scale === 'minor' ? 'minor' : 'major'} · ${clefLbl(o.clef)} · ${o.ts} · ${rng}`;
+    const rng = o.range === 'custom' ? 'Custom pitches' : SR_RANGES[o.range]?.[0] || o.range;
+    return `${o.key.replace('b', '♭')} ${o.scale === 'major' ? 'major' : 'minor'} · ${clefLbl(o.clef)} · ${o.ts} · ${rng}`;
   };
   // Create outer .sr shell once on mount so setting changes never wipe .sr-settings scroll or .sr-staff scroll
   host.innerHTML = `<div class="sr">
@@ -1199,7 +1202,7 @@ function mountSight(host, st, onChange) {
     }
     const o = st[st.mode];
     const presetsSig = isBuild() ? '' : srSavedPresets().filter(p => p.mode === st.mode).map(p => p.id + ':' + p.name).join(',');
-    const structKey = [st.mode, SR_METERS[o.ts]?.[1] || '', o.parts || 1, o.texture || 'harmony', !!host.__savingPreset, presetsSig].join('|');
+    const structKey = [st.mode, SR_METERS[o.ts]?.[1] || '', o.parts || 1, o.texture || 'harmony', !!host.__savingPreset, o.key, o.scale, o.clef, o.range, o.doOctave, presetsSig].join('|');
     if (!force && !settingsEl.hidden && settingsEl.dataset.skey === structKey) {
       syncSettingsInPlace();
       return;
@@ -1561,6 +1564,7 @@ function mountSight(host, st, onChange) {
       if (p?.data) {
         srStop();
         const o = st[st.mode];
+        if (st.mode === 'solfege') { delete o.doOctave; delete o.customPitches; }
         for (const [pk, pv] of Object.entries(p.data)) o[pk] = Array.isArray(pv) ? [...pv] : pv;
         regen();
         onChange && onChange(st); render(true); return;
@@ -1630,7 +1634,16 @@ function mountSight(host, st, onChange) {
   host.onchange = e => {
     if (typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
     const el = e.target, o = st[st.mode];
-    if (el.dataset.cell) {
+    if (el.dataset.pitch != null) {
+      const pitches = new Set(srPitchPool(o)), pitch = Number(el.dataset.pitch);
+      if (!el.checked && pitches.size === 1) {
+        el.checked = true;
+        toast('Keep at least one pitch checked.');
+        return;
+      }
+      if (el.checked) pitches.add(pitch); else pitches.delete(pitch);
+      o.customPitches = [...pitches];
+    } else if (el.dataset.cell) {
       const set = new Set(o.cells); el.checked ? set.add(el.dataset.cell) : set.delete(el.dataset.cell); o.cells = [...set];
     } else if (el.dataset.k) {
       const k = el.dataset.k;
@@ -1639,6 +1652,7 @@ function mountSight(host, st, onChange) {
         if (typeof refreshRhythmCounts === 'function') refreshRhythmCounts();
         render(); return;
       }
+      if (k === 'range' && el.value === 'custom' && !o.customPitches?.length) o.customPitches = srPitchPool(o);
       o[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? clamp(k === 'measures' ? Math.round(Number(el.value) || 1) : Number(el.value) || 1, Number(el.min), Number(el.max)) : k === 'countIn' ? Number(el.value) : el.value;
       if (k === 'countIn' && o.countIn === 0 && st.mode === 'solfege') o.countPitch = 'none';
       if (k === 'ts' && (st.mode === 'rhythm' || st.mode === 'solfege')) {   // switching simple ↔ compound swaps the note choices

@@ -101,5 +101,25 @@ for (const [name, run, want] of pinned) {
 }
 srSeed();
 
+const laMinor = { ...srDefaults().solfege, key: 'A', scale: 'minor-la', doOctave: 1 };
+check(srPitchName(laMinor, 2) === 'C5', 'reference Do octave controls written pitch');
+check(J([0, 1, 2, 8, 9, 10].map(d => srSightPitch(laMinor, d).syl)) ===
+  J(['la,', 'ti,', 'do', 'ti', "do'", "re'"]), 'La-based minor labels are relative to Do');
+check([0, 1, 2, 3, 4, 5, 6].every(d =>
+  srSightPitch(laMinor, d).midi === srSpell('A', 'minor', d, 'treble', 1).midi), 'minor modes share pitches');
+for (const texture of ['harmony', 'canon']) {
+  for (const parts of [1, 2, 3]) {
+    for (const customPitches of [[-2], [-3, 1, 8], [0, 1, 4]]) {
+      srSeed(42);
+      const o = { ...laMinor, range: 'custom', texture, parts, customPitches };
+      const example = srGenParts(o);
+      check((example.parts ?? [example]).every(p => p.pitches.length > 0 &&
+        p.pitches.every(d => customPitches.includes(d))), `custom pitches in ${parts}-part ${texture}`);
+      check(srPresetMatches(o, { data: srPresetSnapshot(o, 'solfege') }), 'custom pitches and Do octave survive presets');
+    }
+  }
+}
+srSeed();
+
 print(`sight-test: ${passed} passed, ${failed} failed`);
 if (failed) throw new Error('sight-test failed');
