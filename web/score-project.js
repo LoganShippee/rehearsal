@@ -33,7 +33,7 @@ async function spProjectData(ctl) {
       for (let i = 0; i < bytes.length; i += 24576) chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
       takes.push({ ...metadata, wav: chunks.join('') });
     }
-    tracks.push({ part: key.slice(prefix.length), takes });
+    if (takes.length) tracks.push({ part: key.slice(prefix.length), takes });
   }
   return { format: 'Rehearsal score project', version: 1, name, xml, verse, tracks };
 }

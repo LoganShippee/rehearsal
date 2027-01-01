@@ -63,18 +63,22 @@ try {
   await page.evaluate(() => {
     const c = ac(), output = c.createMediaStreamDestination();
     const oscillator = c.createOscillator();
-    oscillator.connect(output);
+    const gain = c.createGain();
+    gain.gain.value = .18;
+    oscillator.connect(gain).connect(output);
     oscillator.start();
     window.grMic = async () => ({ stream: output.stream, ready: true, c });
   });
   await page.locator('[data-sp="recgo"][data-hp="0"]').click();
   await page.waitForFunction(() => SP_VREC.on && SP_VREC.c.currentTime > SP_VREC.T0 + .4);
+  await page.waitForFunction(() => document.querySelector('.ss-input.singing'));
+  await page.waitForFunction(() => document.querySelector('.ss-pitch-trace polyline'));
   await page.locator('[data-section="record"]').click();
   await page.waitForFunction(() => testCtl.vocalRecs[0].takes.length === 4 && !testCtl.vocalRecs[0].saving);
   assert.deepEqual(await page.evaluate(() => {
     const rec = testCtl.vocalRecs[0].takes.at(-1);
-    return [rec.startMeasure, rec.endMeasure, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
-  }), [0, 1, true, true]);
+    return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
+  }), [0, 1, 0, true, true]);
   await page.locator('[data-sp="project"]').first().click();
   const download = page.waitForEvent('download');
   await page.locator('[data-section="save"]').click();
@@ -87,6 +91,31 @@ try {
     const ctl = document.querySelector('.sp-root')?.__spCtl;
     return ctl !== testCtl && ctl?.vocalRecs[0]?.takes.length === 4;
   });
+  await page.locator('[data-sp="sections"]').first().click();
+  await page.locator('.ss-clip[data-a="3"]').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('.ss-clip-box:has(.ss-clip[data-a="3"]) .ss-delete').click();
+  assert.deepEqual(await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const key = spVocalKey(ctl, 0);
+    await SP_VOCAL_WRITES.get(key);
+    SP_VOCAL_MEM.delete(key);
+    await spLoadVocalRecs(ctl);
+    const ids = ctl.vocalRecs[0].takes.map(t => t.createdAt);
+    return [ids.length, ids.includes(2)];
+  }), [3, false]);
+  const host = page.locator('.sp-root').first();
+  await page.evaluate(() => {
+    // Extend the ruler with synthetic measures to exercise the same layout at song scale.
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    ctl.sc.measures = Array.from({ length: 128 }, (_, i) => ({ num: i + 1 }));
+    ctl.drawSections();
+  });
+  assert.equal(await host.locator('.ss-ruler button').count(), 8);
+  await host.getByRole('combobox', { name: 'Timeline zoom' }).selectOption('16');
+  await host.getByRole('button', { name: 'Next measures' }).click();
+  assert.equal(await host.locator('.ss-ruler button').first().textContent(), '17');
+  assert.equal(await host.locator('.ss-ruler button').count(), 8);
   assert.deepEqual(errors, []);
   console.log('Vocal sections, earlier takes, overlap, gaps, playback, legacy storage and project restore passed.');
 } finally { await browser.close(); }

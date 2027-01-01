@@ -67,21 +67,23 @@ function spToAudioBuffer(c, samples, sr) {
 // takeKey is only set while practicing a verse other than the usual one (score-verses.js), so each verse keeps its own recording.
 const spVocalKey = (ctl, lineIdx) => `${ctl.st.fileId}:${lineIdx}${ctl.sc?.takeKey ? ':' + ctl.sc.takeKey : ''}`;
 // Each record retains all takes. The last chosen take wins only where it has audio.
+function spRecordedEnd(sc, rec) {
+  const { startBeat: start, endBeat: end, durationSec } = rec;
+  const factor = rec.recordedTempoPct / 100 || rec.recordedBpm / spBpmAt(sc, start);
+  if (spTimeBetweenQ(sc, start, end, factor) <= durationSec + .01) return end;
+  let lo = start, hi = end;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    if (spTimeBetweenQ(sc, start, mid, factor) > durationSec) hi = mid;
+    else lo = mid;
+  }
+  return lo;
+}
+
 function spTakeGroup(takes, sc) {
   let segments = [];
   for (const rec of takes) {
-    const start = rec.startBeat;
-    let end = rec.endBeat;
-    const factor = rec.recordedTempoPct / 100 || rec.recordedBpm / spBpmAt(sc, start);
-    if (spTimeBetweenQ(sc, start, end, factor) > rec.durationSec + .01) {
-      let lo = start, hi = end;
-      for (let i = 0; i < 28; i++) {
-        const mid = (lo + hi) / 2;
-        if (spTimeBetweenQ(sc, start, mid, factor) > rec.durationSec) hi = mid;
-        else lo = mid;
-      }
-      end = lo;
-    }
+    const start = rec.startBeat, end = spRecordedEnd(sc, rec);
     const next = [];
     for (const old of segments) {
       if (old.end <= start || old.start >= end) next.push(old);
@@ -102,13 +104,16 @@ function spVocalAt(ctl, line, beat) {
 }
 
 function spStoredTakes(group) {
-  return { takes: group.takes.map(({ audioBuffer, ...stored }) => stored) };
+  return { deletedTakes: group.deletedTakes || [], takes: group.takes.map(({ audioBuffer, ...stored }) => stored) };
 }
 
 const SP_VOCAL_WRITES = new Map();
-function spSetTakes(ctl, line, takes) {
+function spSetTakes(ctl, line, takes, removed) {
   const key = spVocalKey(ctl, line);
   const group = spTakeGroup(takes, ctl.sc);
+  const deleted = new Set(SP_VOCAL_MEM.get(key)?.deletedTakes);
+  if (removed != null) deleted.add(removed);
+  group.deletedTakes = [...deleted];
   ctl.vocalRecs[line] = group;
   SP_VOCAL_MEM.set(key, group);
   group.saving = true;
@@ -118,15 +123,17 @@ function spSetTakes(ctl, line, takes) {
     request.onsuccess = () => {
       const saved = request.result;
       const existing = saved?.takes || (saved ? [saved] : []);
+      for (const id of saved?.deletedTakes || []) deleted.add(id);
+      group.deletedTakes = [...deleted];
       // A second window may have saved another take while this one was recording.
       const known = new Set(takes.map(t => t.createdAt));
-      const missing = existing.filter(t => !known.has(t.createdAt));
-      if (missing.length) {
+      const missing = existing.filter(t => !known.has(t.createdAt) && !deleted.has(t.createdAt));
+      if (missing.length || takes.some(t => deleted.has(t.createdAt))) {
         for (const rec of missing) {
           const { samples, sampleRate } = spDecodeWavToFloat32(rec.wavBuf);
           rec.audioBuffer = spToAudioBuffer(ac(), samples, sampleRate);
         }
-        Object.assign(group, spTakeGroup([...missing, ...takes], ctl.sc));
+        Object.assign(group, spTakeGroup([...missing, ...takes.filter(t => !deleted.has(t.createdAt))], ctl.sc));
       }
       store.put(spStoredTakes(group), key);
     };
@@ -177,8 +184,10 @@ async function spLoadVocalRecs(ctl) {
           rec.durationSec = samples.length / sampleRate;
         }
         group = spTakeGroup(takes, sc);
+        group.deletedTakes = stored.deletedTakes || [];
         SP_VOCAL_MEM.set(key, group);
       }
+      if (!group.takes.length) continue;
       recs[i] = group;
       (st.parts[i] ||= {}).source ??= 'sung';
     }
@@ -399,13 +408,14 @@ async function spStartVocalRec(ctl, lineIdx) {
     chunks: [], marks: [], n: 0, T0: 0, endT: 0, R, recordedBpm, hadMetro: !!(st.recHeadphones && st.recMetro),
   });
   sp.onaudioprocess = e => {
-    if (!SP_VREC.on) return;
+    if (!SP_VREC.on || SP_VREC.sp !== sp) return;
     const d = e.inputBuffer.getChannelData(0);
     SP_VREC.marks.push([SP_VREC.n + d.length, c.currentTime]);
     SP_VREC.chunks.push(new Float32Array(d));
     SP_VREC.n += d.length;
   };
   ctl.refreshVoicesUI?.();
+  ctl.showRecordingInput?.();
   spPlay(ctl, {
     range: R, recordingLine: lineIdx,
     forceCountIn: Math.max(1, Number(st.countIn) || 1),

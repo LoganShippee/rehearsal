@@ -9,10 +9,10 @@
   font-variant-numeric: tabular-nums;
   border-bottom: 1px solid #cbd5df;
 }
-.sp-sections .ss-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.sp-sections .ss-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .sp-sections .ss-row + .ss-row { margin-top: 7px; }
 .sp-sections button, .sp-sections select {
-  padding: 6px 10px;
+  padding: 3px 7px;
   background: white;
   border: 1px solid #bccbd8;
   border-radius: 7px;
@@ -21,12 +21,37 @@
   font: inherit;
   font-weight: 600;
 }
+.sp-sections [data-section="follow"][aria-pressed=true] { background: #e2edf8; }
 .sp-sections button:hover { border-color: #2364b5; }
 .sp-sections .ss-clip { color: #105e50; background: #d9eee9; border-color: #a8d2c7; }
 .sp-sections .ss-clip[aria-pressed=true] { outline: 2px solid #286ec3; }
-.sp-sections .ss-gap { border-style: dashed; }
 .sp-sections .ss-record { background: #af303d; border-color: #af303d; color: white; }
 .sp-sections span { color: #516379; font-size: 12px; }
 .sp-sections [role=status], .sp-sections .ss-take b { margin-left: auto; color: #146453; }
-.sp-sections .ss-take { border-top: 1px solid #dce3eb; padding-top: 5px; }
-.sp-sections canvas { display: block; margin: 2px auto; }
+.sp-sections .ss-take { border-top: 1px solid #dce3eb; }
+
+.sp-sections .ss-overview { position: relative; flex: 1 1 110px; height: 20px; }
+.ss-overview > div { position: absolute; inset: 4px 8px; background: #e2eaf2; border-radius: 3px; }
+.ss-overview i, .ss-overview b { position: absolute; inset-block: 0; min-width: 2px; }
+.ss-overview i { background: #80b5a8; }
+.ss-overview b { border: 1px solid #4a78ad; box-sizing: border-box; }
+.ss-overview input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: .01; cursor: pointer; }
+.ss-overview:focus-within { outline: 2px solid #286ec3; }
+.ss-ruler { position: relative; height: 21px; margin-top: 4px; border-bottom: 1px solid #cbd5df; }
+.sp-sections .ss-ruler button { position: absolute; border: 0; background: transparent; padding: 1px 4px; font-size: 11px; }
+.sp-sections .ss-ruler button:hover { background: #e2eaf2; }
+.ss-track { max-height: 84px; overflow: auto; }
+.ss-lanes { position: relative; }
+.ss-clip-box { position: absolute; display: flex; height: 25px; min-width: 28px; max-width: 100%; }
+.sp-sections .ss-clip { flex: 1; min-width: 0; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 11px; }
+.ss-clip-box:has(.ss-delete) .ss-clip { padding-right: 17px; }
+.sp-sections .ss-delete { position: absolute; top: 1px; right: 1px; padding: 0; width: 17px; height: 17px; line-height: 14px; font-size: 14px; }
+.ss-delete:hover { color: #a52532; }
+.ss-history { max-height: 91px; overflow: auto; }
+.sp-sections .ss-take { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 22px 3px 4px; }
+.ss-input { display: flex; flex: none; gap: 6px; align-items: center; padding: 4px 12px; font-size: 12px; color: #164f47; background: #e6f3ee; }
+.ss-input meter { width: 80px; height: 10px; accent-color: #138070; }
+.ss-input.singing span { font-weight: 700; }
+.ss-input.clipping { color: #a52532; background: #fbe7e7; }
+.ss-pitch-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ss-pitch-trace polyline { stroke: #118574; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
