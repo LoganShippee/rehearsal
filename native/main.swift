@@ -615,6 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     lazy var drive = DriveBrowser()
     private var displayActivity: NSObjectProtocol?
     private var screenRefreshWork: DispatchWorkItem?
+    private var screenRetryWork: DispatchWorkItem?
     private var screenSig = ""
     private var screenChanged = false
 
@@ -661,10 +662,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             guard let self else { return }
             if self.noteScreenChange() { self.refreshAllWindowsForDisplayChange() }
             self.screenRefreshWork?.cancel()
+            self.screenRetryWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 _ = self.noteScreenChange()
-                if self.screenChanged { self.screenChanged = false; self.refreshAllWindowsForDisplayChange() }
+                guard self.screenChanged else { return }
+                self.screenChanged = false
+                self.refreshAllWindowsForDisplayChange()
+                // Some docks and projectors finish mode negotiation well after macOS reports
+                // the screen change. Repaint once more after WebKit has a settled backing store.
+                let retry = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.screenRetryWork = nil
+                    self.refreshAllWindowsForDisplayChange()
+                }
+                self.screenRetryWork = retry
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: retry)
             }
             self.screenRefreshWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)

@@ -54,11 +54,23 @@ function audioSession(type) {
 }
 
 function ac() {
+  if (AC && AC_NEEDS_RESET) {
+    const busyRec = (typeof GR !== 'undefined' && GR.on)
+      || (typeof SP_VREC !== 'undefined' && (SP_VREC.on || SP_VREC.starting))
+      || (typeof SP_SYNC_BUSY !== 'undefined' && SP_SYNC_BUSY)
+      || (typeof REC !== 'undefined' && (REC.state === 'rec' || REC.state === 'countin'))
+      || (typeof MU_TUNER !== 'undefined' && !!MU_TUNER.stream);
+    if (!busyRec) return resetAudioEngine();
+  }
   if (!AC || AC.state === 'closed') {
     audioSession('playback');
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     const c = typeof trackAudioStartup === 'function' ? trackAudioStartup(audio) : audio;
-    c.onstatechange = () => { if (AC === c && c.state === 'closed') AC = null; };
+    c.onstatechange = () => {
+      if (AC !== c) return;
+      if (c.state === 'closed') AC = null;
+      else if (c.state === 'interrupted') AC_NEEDS_RESET = true;
+    };
     AC = c;
     AC_NEEDS_RESET = false;
   }
@@ -84,7 +96,8 @@ function resetAudioEngine(host) {
 
 function acForPlayback(host) {
   const busyRec = (typeof GR !== 'undefined' && GR.on)
-    || (typeof SP_VREC !== 'undefined' && SP_VREC.on)
+    || (typeof SP_VREC !== 'undefined' && (SP_VREC.on || SP_VREC.starting))
+    || (typeof SP_SYNC_BUSY !== 'undefined' && SP_SYNC_BUSY)
     || (typeof REC !== 'undefined' && (REC.state === 'rec' || REC.state === 'countin'))
     || (typeof MU_TUNER !== 'undefined' && !!MU_TUNER.stream);
   const needsReset = AC_NEEDS_RESET && !busyRec;

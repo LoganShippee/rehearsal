@@ -45,6 +45,7 @@ run_scan=0
 run_omr=0
 run_paste=0
 run_files=0
+run_audio=0
 run_tsc=0
 
 for f in $changed; do
@@ -60,6 +61,7 @@ for f in $changed; do
     tests/sight-test.js) run_sight=1 ;;
     web/setup-paste.js|tests/setup-paste-test.js) run_paste=1 ;;
     web/files-manager.js|tests/files-manager-test.js) run_files=1 ;;
+    web/core.js|tests/core-audio-test.js) run_audio=1 ;;
     web/score.js|web/score-parser.js|web/score-recorder.js|web/score-grader.js|web/score-verses.js|tests/pickup-test.js|tests/score-verses-test.js) run_pickup=1 ;;
     web/perc-lessons.js|tests/perc-lessons-test.js) run_perc=1 ;;
     web/curriculum.js|tests/curriculum-test.js) run_curriculum=1 ;;
@@ -96,6 +98,9 @@ if (( run_paste )); then
 fi
 if (( run_files )); then
   ran_any=1; echo "== files-manager-test"; "$J" tests/files-manager-test.js -- web/files-manager.js web/files-export.js files-manager-test || exit 1
+fi
+if (( run_audio )); then
+  ran_any=1; echo "== core-audio-test"; "$J" tests/core-audio-test.js -- web/core.js core-audio-test || exit 1
 fi
 if (( run_sight )); then
   ran_any=1; echo "== sight-test"; "$J" tests/sight-test.js -- web/sight.js sight-test || exit 1
