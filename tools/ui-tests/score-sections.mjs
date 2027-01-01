@@ -249,6 +249,21 @@ try {
     return [ctl.vocalRecs[0] === undefined, ctl.st.parts[0]?.source, ctl.root.querySelector('.sp-sections [role=status]')?.textContent];
   });
   assert.deepEqual(afterClear, [true, 'midi', '']);
+  // Selection highlight color in Recordings: single measure is blue (.off), multi-measure is orange (no .off), closing Recordings restores blue (.off).
+  const selStates = await page.evaluate(() => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const sel = ctl.root.querySelector('.sp-sel');
+    ctl.st.loop.on = false;
+    ctl.st.loop.a = 0; ctl.st.loop.b = 0; ctl.drawSel();
+    const singleOpen = sel.classList.contains('off');
+    ctl.st.loop.a = 0; ctl.st.loop.b = 2; ctl.drawSel();
+    const multiOpen = sel.classList.contains('off');
+    ctl.toggleSections('');
+    const multiClosed = sel.classList.contains('off');
+    ctl.toggleSections('sections');
+    return [singleOpen, multiOpen, multiClosed];
+  });
+  assert.deepEqual(selStates, [true, false, true]);
   await page.evaluate(() => {
     // Extend the ruler with synthetic measures to exercise the same layout at song scale.
     const ctl = document.querySelector('.sp-root').__spCtl;

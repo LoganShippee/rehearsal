@@ -359,6 +359,7 @@ function spStopVocalRec(saveTake = true) {
     }
   }
   SP_VREC.chunks = []; SP_VREC.marks = []; SP_VREC.n = 0; SP_VREC.ctl = null;
+  ctl?.drawSel?.();
   ctl?.updateBar?.();
   ctl?.refreshVoicesUI?.();
 }
@@ -436,6 +437,7 @@ async function spStartVocalRec(ctl, lineIdx) {
   });
   ctl.refreshVoicesUI?.();
   ctl.drawSections?.();
+  ctl.drawSel?.();
   spPlay(ctl, {
     range: R, recordingLine: lineIdx,
     forceCountIn: Math.max(1, Number(st.countIn) || 1),

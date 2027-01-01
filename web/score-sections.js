@@ -13,9 +13,11 @@ function spSectionPanel(ctl) {
     followingMeasure = measure;
     if (zoom && (measure < left || measure >= left + zoom)) ctl.drawSections();
   };
+  ctl.inRecordings = () => view === 'sections';
   ctl.openRecordingSync = () => {
     view = 'sections';
     ctl.drawSections();
+    ctl.drawSel?.();
     const syncEl = panel.querySelector('.ss-sync');
     syncEl?.scrollIntoView({ block: 'nearest' });
     syncEl?.querySelector('[data-section="calibrate"]')?.focus();
@@ -68,6 +70,7 @@ function spSectionPanel(ctl) {
   ctl.toggleSections = name => {
     view = view === name ? '' : name;
     ctl.drawSections();
+    ctl.drawSel?.();
   };
   ctl.drawSections = () => {
     panel.hidden = !view || !ctl.sc;

@@ -1365,12 +1365,13 @@ function mountScore(host, st, onChange0, key) {
     return out;
   };
   let BOX = [];
+  const isBoundedSel = () => st.loop.on || ((ctl.inRecordings?.() || (SP_VREC.on && SP_VREC.ctl === ctl)) && st.loop.a !== st.loop.b);
   ctl.drawSel = () => {
     const sel = $q('.sp-sel'); sel.innerHTML = '';
     const osmdEl = $q('.sp-osmd');
     osmdEl?.querySelectorAll('text[data-sp-hidemnum]').forEach(t => { t.style.opacity = ''; t.removeAttribute('data-sp-hidemnum'); });
     if (!BOX.length) return;
-    sel.classList.toggle('off', !st.loop.on);
+    sel.classList.toggle('off', !isBoundedSel());
     const a = Math.min(st.loop.a, st.loop.b), b = Math.max(st.loop.a, st.loop.b);
     const labelTxt = a === b ? `m. ${mNum(a)}` : `m. ${mNum(a)}–${mNum(b)}`;
     // Draw clean highlight bands in BOTH Loop (accent/coral) and non-Loop (blue) modes,
@@ -1512,7 +1513,7 @@ function mountScore(host, st, onChange0, key) {
     const botStart = (clearBot + gap) - y0;
     const totalH = botStart + segLen;
     ph.hidden = false;
-    ph.classList.toggle('is-play', !st.loop.on);
+    ph.classList.toggle('is-play', !isBoundedSel());
     ph.classList.toggle('pulse', !!inCount);
     Object.assign(ph.style, { transform: `translate(${x}px, ${y0}px)`, height: totalH + 'px' });
     ph.children[0].style.height = topSegH + 'px';
