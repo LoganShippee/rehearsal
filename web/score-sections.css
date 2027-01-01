@@ -38,7 +38,44 @@
 .ss-ruler { position: relative; height: 21px; margin-top: 4px; border-bottom: 1px solid #cbd5df; }
 .sp-sections .ss-ruler button { position: absolute; border: 0; background: transparent; padding: 1px 4px; font-size: 11px; }
 .sp-sections .ss-ruler button:hover { background: #e2eaf2; }
-.ss-track { max-height: 84px; overflow: auto; }
+.sp-sections:not([hidden]):has(.ss-track) {
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  padding-bottom: 3px;
+}
+.sp-sections > :not(.ss-track) { flex-shrink: 0; }
+.ss-track {
+  min-height: 56px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.ss-track::-webkit-scrollbar { width: 10px; }
+.ss-track::-webkit-scrollbar-track { background: #e6ecf2; border-radius: 999px; }
+.ss-track::-webkit-scrollbar-thumb { background: #94a7bc; border-radius: 999px; }
+.ss-track::-webkit-scrollbar-thumb:hover { background: #6d849e; }
+@supports not selector(::-webkit-scrollbar) {
+  .ss-track { scrollbar-width: thin; scrollbar-color: #94a7bc #e6ecf2; }
+}
+.ss-resize {
+  display: grid;
+  place-items: center;
+  height: 14px;
+  border-top: 1px solid #cbd5df;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ss-resize::after {
+  content: '';
+  width: 32px;
+  height: 4px;
+  background: #94a7bc;
+  border-radius: 999px;
+}
+.ss-resize:hover::after, .ss-resize.dragging::after { background: #6d849e; }
 .ss-lanes { position: relative; }
 .ss-lane { position: relative; height: 28px; border-radius: 6px; }
 .ss-lane[data-drop]::after {

@@ -4,6 +4,8 @@ function spSectionPanel(ctl) {
   const { root, st } = ctl;
   const panel = root.querySelector('.sp-sections');
   let view = '', zoom = 0, left = 0, follow = true, expanded = '', syncPopOpen = false;
+  const minTrackHeight = 56, maxTrackHeight = 260;
+  let trackHeight = 92;
   let followingMeasure = null;
   let probe = null, syncing = false, previewing = false, syncMessage = '';
   const closePopovers = () => {
@@ -60,6 +62,42 @@ function spSectionPanel(ctl) {
     }
     return Array.from(byKey.values(), group => group.reverse());
   };
+  function bindTrackResize(track, handle) {
+    let drag;
+    handle.setAttribute('aria-valuemin', minTrackHeight);
+    handle.setAttribute('aria-valuemax', maxTrackHeight);
+    function resize(height) {
+      trackHeight = Math.round(clamp(height, minTrackHeight, maxTrackHeight));
+      track.style.height = trackHeight + 'px';
+      handle.setAttribute('aria-valuenow', trackHeight);
+    }
+    resize(trackHeight);
+    handle.onpointerdown = ev => {
+      if (drag || !ev.isPrimary || ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      handle.focus({ preventScroll: true });
+      drag = { id: ev.pointerId, y: ev.clientY, height: track.offsetHeight };
+      handle.setPointerCapture(ev.pointerId);
+      handle.classList.add('dragging');
+    };
+    handle.onpointermove = ev => {
+      if (ev.pointerId === drag?.id) resize(drag.height + ev.clientY - drag.y);
+    };
+    handle.onlostpointercapture = () => {
+      drag = null;
+      handle.classList.remove('dragging');
+    };
+    handle.onclick = ev => ev.stopPropagation();
+    handle.onkeydown = ev => {
+      const height = track.offsetHeight;
+      const targets = { ArrowUp: height - 14, ArrowDown: height + 14, Home: minTrackHeight, End: maxTrackHeight };
+      if (!Object.hasOwn(targets, ev.key)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      resize(targets[ev.key]);
+    };
+  }
   function bindTakeDrag(track, rows, part) {
     const lanes = [...track.querySelectorAll('.ss-lane')];
     let drag;
@@ -217,7 +255,7 @@ function spSectionPanel(ctl) {
     ctl.drawSel?.();
   };
   ctl.drawSections = () => {
-    if (view === 'sections' && panel.querySelector('.ss-clip-box.dragging')) return;
+    if (view === 'sections' && panel.querySelector('.dragging')) return;
     panel.hidden = !view || !ctl.sc;
     for (const name of ['sections', 'project']) {
       const button = root.querySelector('[data-sp="' + name + '"]');
@@ -323,11 +361,13 @@ function spSectionPanel(ctl) {
         <div class="ss-overview"><div aria-hidden="true">${overviewHTML()}<b style="left:${esc(String(percent(left, count)))};width:${esc(String(percent(width, count)))}"></b></div>
           <input type="range" min="1" max="${esc(String(count))}" value="${esc(String(a + 1))}" aria-label="Jump to measure"></div></div>
       <div class="ss-ruler">${ticksHTML()}</div>
-      <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(laneRows.length * 28))}px">${lanesHTML()}</div></div>`;
+      <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(laneRows.length * 28))}px">${lanesHTML()}</div></div>
+      <div class="ss-resize" role="separator" tabindex="0" aria-label="Resize recording tracks"></div>`;
     if (syncing || previewing) panel.querySelectorAll('[data-section=record], [data-section=listen]').forEach(el => { el.disabled = true; });
     if (busy) panel.querySelectorAll('button, select, input').forEach(el => { el.disabled = !recording || el.dataset.section !== 'record'; });
     const track = panel.querySelector('.ss-track');
-    track.scrollTop = trackScroll;
+    bindTrackResize(track, panel.querySelector('.ss-resize'));
+    if (trackScroll) track.scrollTop = Math.min(trackScroll, track.scrollHeight - track.clientHeight);
     bindTakeDrag(track, laneRows, line());
     // Restore open popover anchored to the newly rendered button
     if (syncPopOpen) {

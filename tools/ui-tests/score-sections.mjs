@@ -271,7 +271,11 @@ try {
     spSetTakes(ctl, 0, recordings);
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
   }, takes);
+  const takesTrack = host.locator('.ss-track');
+  const trackHeight = () => takesTrack.evaluate(el => el.clientHeight);
+  assert.equal(await trackHeight(), 92);
   await seedTakes([[0, 3, 100], [1, 2, 101]]);
+  assert.equal(await trackHeight(), 92);
   const big = host.locator('.ss-clip-box:has(.ss-clip[data-a="0"][data-b="3"])');
   const small = host.locator('.ss-clip-box:has(.ss-clip[data-a="1"][data-b="2"])');
   const center = async locator => {
@@ -313,7 +317,7 @@ try {
   await checkTakes(true);
   await dragTake(small, await center(big), 'top');
   await checkTakes(false);
-  const track = await host.locator('.ss-track').boundingBox();
+  const track = await takesTrack.boundingBox();
   await dragTake(small, { x: track.x + track.width / 2, y: track.y + track.height + 8 }, 'bottom');
   await checkTakes(true);
   await dragTake(big, await center(small), 'bottom');
@@ -354,6 +358,35 @@ try {
   assert.deepEqual(overlapLanes.labels, ['2–4', '1–3'], JSON.stringify(overlapLanes));
   assert.equal(overlapLanes.heardWidths[0], 100, JSON.stringify(overlapLanes));
   assert.ok(overlapLanes.heardWidths[1] > 0 && overlapLanes.heardWidths[1] < 100, JSON.stringify(overlapLanes));
+  assert.equal(await trackHeight(), 92);
+  await seedTakes([[0, 3, 104], [1, 2, 105], [0, 2, 106], [1, 3, 107], [2, 3, 108]]);
+  assert.equal(await host.locator('.ss-lane').count(), 5);
+  assert.equal(await trackHeight(), 92);
+  assert.ok(await takesTrack.evaluate(el => el.scrollHeight > el.clientHeight && el.offsetWidth - el.clientWidth === 10));
+  const handle = host.getByRole('separator', { name: 'Resize recording tracks' });
+  const grip = await center(handle);
+  const beforeResize = await selection();
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 25, grip.y + 28, { steps: 8 });
+  await page.mouse.up();
+  assert.equal(await trackHeight(), 120);
+  assert.deepEqual(await selection(), beforeResize);
+  await page.evaluate(() => document.querySelector('.sp-root').__spCtl.drawSections());
+  assert.equal(await trackHeight(), 120);
+  const scrollTop = await takesTrack.evaluate(async el => {
+    el.lastElementChild.lastElementChild.scrollIntoView({ block: 'end' });
+    await new Promise(requestAnimationFrame);
+    return el.scrollTop;
+  });
+  assert.equal(scrollTop, 20);
+  await dragTake(big, await center(small), 'top');
+  await page.waitForFunction(top => document.querySelector('.ss-track').scrollTop === top, scrollTop);
+  assert.equal(await trackHeight(), 120);
+  assert.ok((await center(big)).y < (await center(small)).y);
+  await handle.press('Home');
+  assert.equal(await trackHeight(), 56);
+  await seedTakes([]);
   // Loop label stays 'Loop'; selectTo(2, true) in Recordings turns loop on (orange), selectTo(0, false) turns it off (blue).
   const selStates = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;
@@ -423,5 +456,5 @@ try {
   assert.equal(await host.locator('.ss-ruler button').first().textContent(), '17');
   assert.equal(await host.locator('.ss-ruler button').count(), 8);
   assert.deepEqual(errors, []);
-  console.log('Vocal sections, earlier takes, drag priority, overlap, gaps, playback, legacy storage and project restore passed.');
+  console.log('Vocal sections, take track resize and scrolling, drag priority, overlap, gaps, playback, legacy storage and project restore passed.');
 } finally { await browser.close(); }
