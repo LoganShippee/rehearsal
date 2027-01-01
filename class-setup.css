@@ -1,0 +1,137 @@
+/* App settings → Class setup (setup-times.js, setup-screens.js, setup-class.js).
+   Side list of three pages, the Classes & times table, and the Present screens grid with copy and quick edit.
+   Uses the :root --e-* tokens so light and dark modes match. The side list itself is .st-shell (setup-ui.css). */
+
+.e-wrap:has(.cs-shell) { max-width: 1340px; }
+.cs-nav-btn { display: flex; flex-direction: column; gap: 1px; }
+.cs-nav-meta { font-size: 12.5px; font-weight: 400; color: var(--e-muted); }
+.cs-head h2 { margin: 0 0 4px; font-size: 18px; }
+.cs-head .desc { margin: 0; }
+
+/* ---------- Classes & times ---------- */
+.st-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.st-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--e-line); border-radius: 8px; overflow: hidden; }
+.st-seg button {
+  border: none; background: var(--e-panel); color: var(--e-text); font: inherit; font-size: 14.5px; font-weight: 600;
+  padding: 6px 12px; cursor: pointer;
+}
+.st-seg button + button { border-left: 1px solid var(--e-line); }
+.st-seg button.on { background: var(--e-soft); color: var(--e-accent); }
+.st-std { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--e-muted); white-space: nowrap; }
+.st-std input { width: 58px; padding: 4px 6px; text-align: center; }
+.st-status { margin: 10px 0 6px; }
+.st-held { margin-bottom: 8px; }
+
+/* One grid for the header and every row (subgrid), so the column titles line up
+   with the inputs however wide the Roster/flag column gets. */
+.st-list {
+  display: grid; column-gap: 8px;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(110px, 1fr) 118px 118px auto;
+}
+.st-trow, .st-cells, .st-roster { grid-column: 1 / -1; }
+.st-trow { display: grid; grid-template-columns: subgrid; }
+.st-cells { display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 8px; }
+.st-cells > input { min-width: 0; width: 100%; }
+.st-colhead { padding: 6px 0 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--e-muted); }
+.st-trow { padding: 7px 0; border-top: 1px solid var(--e-line); }
+.st-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.st-dot { flex: none; }
+.st-name { flex: 1; min-width: 0; font-weight: 600; }
+.st-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.st-flag {
+  font-size: 12px; font-weight: 700; white-space: nowrap; padding: 2px 8px; border-radius: 99px;
+  color: var(--e-danger); background: color-mix(in srgb, var(--e-danger) 10%, var(--e-panel));
+}
+.st-flag[hidden] { display: none; }
+.st-roster-btn {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  font: inherit; font-size: 13.5px; font-weight: 600; padding: 5px 10px; border-radius: 8px; cursor: pointer;
+  color: var(--e-accent); background: var(--e-soft); border: 1px solid color-mix(in srgb, var(--e-accent) 25%, var(--e-line));
+}
+.st-roster-btn:hover { border-color: var(--e-accent); }
+.st-roster-btn .ico { width: 15px; height: 15px; }
+.st-trow.open .st-roster-btn { background: color-mix(in srgb, var(--e-accent) 16%, var(--e-panel)); }
+.st-roster { margin: 8px 0 4px 30px; display: flex; flex-direction: column; gap: 6px; }
+.st-roster textarea { width: 100%; }
+
+.st-noton { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; border-top: 1px solid var(--e-line); }
+.st-chip {
+  font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 99px; cursor: pointer;
+  border: 1px dashed var(--e-line); background: transparent; color: var(--e-text);
+}
+.st-chip:hover { border-color: var(--e-accent); color: var(--e-accent); }
+.st-addrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--e-line); }
+.st-addrow select { min-width: 190px; }
+
+@media (max-width: 900px) {
+  .st-colhead { display: none; }
+  .st-list { grid-template-columns: 1fr 1fr; }
+  .st-name-cell, .st-cells > input:nth-child(2) { grid-column: 1 / -1; }   /* so Starts and Ends share a row */
+  .st-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .st-roster { margin-left: 0; }
+}
+
+/* ---------- Present screens: grid, copy bar, quick edit ---------- */
+.scr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.scr-card {
+  background: var(--e-panel); border: 1px solid var(--e-line); border-radius: var(--radius);
+  padding: 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.scr-card.on, .scr-card.picked { border-color: var(--e-accent); box-shadow: 0 0 0 1px var(--e-accent); }
+.scr-card.src { border-style: dashed; border-color: var(--e-accent); }
+.scr-pick {
+  display: block; width: 100%; padding: 0; border: none; background: none; cursor: pointer; text-align: left;
+  border-radius: 8px; container-type: inline-size;
+}
+.scr-pick:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 2px; }
+.scr-foot { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; }
+.scr-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.scr-ttl > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-foot b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-foot .chk { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.scr-foot .setup-badge { white-space: nowrap; flex: none; }
+.scr-copy {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  font: inherit; font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 7px; cursor: pointer;
+  color: var(--e-accent); background: var(--e-soft); border: 1px solid color-mix(in srgb, var(--e-accent) 25%, var(--e-line));
+}
+.scr-copy .ico { width: 14px; height: 14px; }
+
+.scr-bar {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 10px 14px; border-radius: var(--radius);
+  background: var(--e-text); color: var(--e-panel); font-size: 14.5px;
+}
+.scr-part {
+  font: inherit; font-size: 13.5px; padding: 3px 10px; border-radius: 99px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--e-panel) 40%, transparent); background: transparent; color: inherit;
+}
+.scr-part.on { background: var(--e-panel); color: var(--e-text); border-color: var(--e-panel); font-weight: 600; }
+.scr-bar-cancel { font: inherit; background: none; border: none; color: inherit; opacity: .8; cursor: pointer; padding: 5px 8px; }
+.scr-bar-cancel:hover { opacity: 1; }
+.scr-apply {
+  font: inherit; font-weight: 600; padding: 6px 14px; border-radius: 8px; border: none; cursor: pointer;
+  background: var(--e-accent); color: var(--e-accent-ink);
+}
+.scr-apply:disabled { opacity: .45; cursor: default; }
+
+.scr-qe-h { margin: 8px 0 -6px; font-size: 16px; scroll-margin-top: 12px; }
+.scr-qe { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.scr-edit { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scr-head { padding: 12px 16px 0; }
+.scr-head-top { display: flex; align-items: flex-start; gap: 10px; }
+.scr-names { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scr-name { font-size: 17px; font-weight: 700; border-color: transparent; background: transparent; padding: 4px 6px; margin-left: -6px; }
+.scr-sub { font-size: 14px; border-color: transparent; background: transparent; padding: 3px 6px; margin-left: -6px; color: var(--e-muted); }
+.scr-name:hover, .scr-sub:hover, .scr-name:focus, .scr-sub:focus { border-color: var(--e-line); background: var(--e-panel); }
+.scr-secs { margin: 6px 0 0; border-bottom: none; }
+.scr-prev { position: sticky; top: 0; }
+.scr-big { container-type: inline-size; }
+/* The small screens grow with their box, so the big preview reads like the real Present screen. */
+.scr-big .sc-screen, .scr-pick .sc-screen { font-size: clamp(6px, 3cqw, 22px); padding: 3.5cqw; gap: 2.4cqw; border-radius: 1.8cqw; }
+
+@media (max-width: 1100px) {
+  .scr-qe { grid-template-columns: 1fr; }
+  .scr-prev { position: static; order: -1; }
+}

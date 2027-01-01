@@ -1,0 +1,40 @@
+/* The website's live demos only (embed-*.html). First-time visitors don't know what can be clicked, so every
+   control gets a white face, a firm outline and a hover color. The app itself keeps its quieter toolbar.
+   :root:root only raises these rules above the shared stylesheets they adjust. */
+:root { --demo-line: #8d99ae; --demo-ink: #14213d; --demo-blue: #2563eb; }
+
+/* Sight-reading, scores and warm-ups */
+:root:root :is(.sr-tabs, .sr-top, .sr-sub, .sr-zoom, .sp-top, .sp-grp, .sp-voices, .sp-part, .pn-grp, .pn-seg, .pn-bar, .pn-chords, .pq-row, .pq-pat-wrap, .pq-banner) > button:not(.on, .demo-grey, .sr-primary, .sp-primary, .pn-primary, .sp-pitch-btn, .tb-zpct),
+:root:root :is(.sr-top, .sr-sub) .sr-menu > summary,
+:root:root :is(.sr-step, .sp-step) {
+  background: #fff;
+  color: var(--demo-ink);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--demo-line);
+}
+:root:root :is(.sr-step, .sp-step) > button { background: transparent; box-shadow: none; color: var(--demo-ink); }
+:root:root .sr-tabs { background: transparent; gap: 4px; }
+
+/* Classroom screen: the tabs and small panel buttons */
+:root:root .p-stage .tabwrap > button:not(.on, .tab-x),
+:root:root :is(.side-edit-btn, .ag-nav > button) {
+  background: #fff;
+  color: var(--demo-ink);
+  box-shadow: inset 0 0 0 1.5px var(--demo-line);
+}
+
+/* Homework: the teacher's tabs, and links that open something */
+:root:root .hwt-subtab:not(.on), :root:root .hwgb-need { background: #fff; color: var(--demo-ink); box-shadow: inset 0 0 0 1.5px var(--demo-line); }
+:root:root :is(.hwt-shell, .hwt-card, .hwgb-tools, .hwt-header-actions) .btn:not(.primary), :root:root .hw-btn:not(.primary) { border-color: var(--demo-line); color: var(--demo-ink); }
+
+/* One hover for all of them */
+@media (hover: hover) {
+  :root:root :is(.sr-tabs, .sr-top, .sr-sub, .sr-zoom, .sp-top, .sp-grp, .sp-voices, .sp-part, .pn-grp, .pn-seg, .pn-bar, .pn-chords, .pq-row, .pq-pat-wrap, .pq-banner) > button:not(.on, .demo-grey, .sr-primary, .sp-primary, .pn-primary, .sp-pitch-btn, .tb-zpct):hover,
+  :root:root :is(.sr-top, .sr-sub) .sr-menu > summary:hover,
+  :root:root .p-stage .tabwrap > button:not(.on, .tab-x):hover,
+  :root:root :is(.side-edit-btn, .ag-nav > button):hover,
+  :root:root .hwt-subtab:not(.on):hover, :root:root .hwgb-need:hover {
+    background: #eef3ff;
+    box-shadow: inset 0 0 0 2px var(--demo-blue);
+  }
+}

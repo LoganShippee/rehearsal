@@ -1,0 +1,29 @@
+/* Paste classes & times (setup-paste.js). The dialog uses the shared .bug-card look. */
+.bug-card.sp-card { width: min(820px, 100%); }
+.sp-rows input { min-width: 0; width: 100%; }
+.sp-rows .sp-r-st { overflow-wrap: anywhere; }
+.sp-card .sp-to select { max-width: 100%; }
+@media (max-width: 800px) {
+  .sp-rows, .sp-rows tbody { display: block; }
+  .sp-rows tr:first-child { display: none; }
+  .sp-rows .sp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+  .sp-rows .sp-row td { padding: 4px; border: 0; }
+  .sp-rows .sp-row td:nth-child(3)::before { content: 'Starts'; }
+  .sp-rows .sp-row td:nth-child(4)::before { content: 'Ends'; }
+  .sp-rows .sp-row td:last-child { text-align: right; }
+  .sp-row + .sp-row { border-top: 1px solid var(--e-line); }
+}
+.sp-lead { margin: 0; color: var(--e-muted); }
+.sp-text { min-height: 128px; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sp-to { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sp-to .grow { flex: 1; }
+.sp-prev { max-height: 260px; overflow-y: auto; border: 1px solid var(--e-line); border-radius: 9px; padding: 2px 4px; }
+.sp-prev .tbl tr:first-child td { border-top: none; }
+.sp-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-skip { color: var(--e-danger); font-size: 12px; font-weight: 600; }
+
+/* Setup → Classes before any class exists */
+.sp-start { text-align: center; padding: 28px 12px; }
+.sp-start b { display: block; color: var(--e-text); font-size: 15px; margin-bottom: 4px; }
+.sp-start p { margin: 0 0 14px; }
+.sp-start .row { justify-content: center; gap: 8px; }

@@ -1,0 +1,89 @@
+/* Developer menu (Rehearsal Test app only, see dev-menu.js). Colours come from the Setup tokens (--e-*). */
+
+/* ---------- the button: beside full screen on Present, beside Help & Tutorials in Class setup */
+.dev-btn {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  border: 1px dashed color-mix(in srgb, currentColor 40%, transparent); background: transparent; border-radius: 7px;
+}
+.dev-btn .ico { width: 13px; height: 13px; }
+.dev-btn-present {
+  position: absolute; top: 4px; right: 42px; z-index: 3; height: 26px; padding: 0 7px;
+  color: var(--clock-text, var(--text)); opacity: .58;
+}
+.dev-btn-edit { height: 30px; padding: 0 10px; color: var(--e-muted); border-radius: 99px; }
+.dev-btn:hover, .dev-btn:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* ---------- the panel: top right, above popups so it can start one over another */
+.dev-panel {
+  position: fixed; top: 38px; right: 10px; z-index: 9700; width: min(440px, calc(100vw - 20px)); max-height: calc(100vh - 50px);
+  display: flex; flex-direction: column; background: var(--e-panel); color: var(--e-text);
+  border: 1px solid var(--e-line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0, 0, 0, .28); font-size: 13px;
+}
+.dev-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid var(--e-line); }
+.dev-head b { font-size: 14.5px; }
+.dev-head .grow { flex: 1; }
+.dev-body { overflow-y: auto; padding: 4px 12px 12px; }
+.dev-body h4 { margin: 12px 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--e-muted); }
+.dev-sub { color: var(--e-muted); font-size: 12px; font-weight: 400; }
+.dev-body > section > .dev-sub { margin: -2px 0 6px; }
+.dev-count { font-weight: 600; color: var(--e-text); margin-left: 4px; }
+.dev-empty { color: var(--e-muted); margin: 4px 0; }
+
+/* ---------- Scan & Fix server control */
+.dev-srv-card {
+  padding: 9px 10px; border-radius: 8px;
+  border: 1px solid var(--e-line); background: var(--e-bg);
+}
+.dev-srv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.dev-srv-status {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+  font-size: 12.5px; font-weight: 500; color: var(--e-text);
+  font-variant-numeric: tabular-nums;
+}
+.dev-srv-dot {
+  width: 8px; height: 8px; flex: 0 0 8px; border-radius: 99px;
+  background: var(--e-muted); opacity: .55;
+}
+.dev-srv-dot.on { background: #16a34a; opacity: 1; }
+.dev-srv-dot.off { background: var(--e-muted); opacity: .55; }
+.dev-srv-dot.busy { background: #d9822b; opacity: 1; }
+.dev-srv-actions { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.dev-srv-btn {
+  height: 26px; padding: 0 9px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text);
+}
+.dev-srv-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--e-accent) 45%, var(--e-line)); background: var(--e-soft); }
+.dev-srv-btn.primary {
+  border-color: var(--e-accent); background: var(--e-accent); color: var(--e-accent-ink);
+}
+.dev-srv-btn.primary:hover:not(:disabled) { opacity: .92; }
+.dev-srv-btn:disabled { opacity: .55; cursor: default; }
+.dev-srv-btn:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.dev-srv-note { margin: 6px 0 0; font-size: 11.5px; color: var(--e-muted); line-height: 1.35; }
+
+/* ---------- experiences: two columns of quiet buttons */
+.dev-exps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.dev-exp {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--e-line); background: var(--e-panel); color: var(--e-text); font: inherit;
+}
+.dev-exp b { font-size: 13px; }
+.dev-exp span { font-size: 11.5px; color: var(--e-muted); line-height: 1.3; }
+.dev-exp:hover { border-color: color-mix(in srgb, var(--e-accent) 45%, var(--e-line)); background: var(--e-soft); }
+.dev-exp:focus-visible { outline: 2px solid var(--e-accent); outline-offset: 1px; }
+.dev-aside {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 8px 10px;
+  border-radius: 8px; background: var(--e-soft);
+}
+
+/* ---------- recent changes */
+.dev-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dev-list li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; line-height: 1.35; }
+.dev-date { color: var(--e-muted); font-size: 12px; }
+.dev-files li { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--e-muted); }
+.dev-rel { margin-top: 8px; }
+.dev-rel summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.dev-rel .dev-list { margin: 4px 0 4px; }
+.dev-body code { font-size: 12px; }
