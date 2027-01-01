@@ -1,0 +1,92 @@
+// Run against a local web/ server with node tools/ui-tests/score-sections.mjs http://127.0.0.1:8936
+import assert from 'node:assert/strict';
+import { webkit } from 'playwright';
+import { newPage, dismissModals } from './helpers.mjs';
+
+const browser = await webkit.launch();
+try {
+  const { page, errors } = await newPage(browser);
+  page.setDefaultTimeout(10000);
+  await page.route('**/version.json', route => route.fulfill({ json: {} }));
+  await page.goto(process.argv[2] + '/?demo=1', { waitUntil: 'networkidle' });
+  await dismissModals(page);
+  await page.evaluate(async () => {
+    const file = await (await fetch('demo/ode-to-joy.musicxml')).blob();
+    const fileId = await storeFile(new File([file], 'Test.musicxml'));
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;z-index:10000;background:white';
+    document.body.append(host);
+    window.testCtl = mountScore(host, { fileId }, () => {}, 'sections-test');
+  });
+  await page.waitForFunction(() => testCtl.sc && testCtl.osmd && !testCtl.loadingVocals);
+  await page.locator('[data-sp="sections"]').first().click();
+  const result = await page.evaluate(async () => {
+    const ctl = testCtl;
+    const sc = ctl.sc;
+    const take = (first, last, createdAt) => {
+      const startBeat = sc.perf[first].start, endBeat = sc.perf[last].start + sc.perf[last].len;
+      const rate = 16000;
+      const samples = new Float32Array(Math.round(rate * spTimeBetweenQ(sc, startBeat, endBeat))).fill(.15);
+      return { startBeat, endBeat, recordedBpm: spBpmAt(sc, startBeat), recordedTempoPct: 100,
+        createdAt, startMeasure: first, endMeasure: last, sampleRate: rate, durationSec: samples.length / rate,
+        wavBuf: spEncodeWav(samples, rate), audioBuffer: spToAudioBuffer(ac(), samples, rate) };
+    };
+    const { audioBuffer, ...old } = take(0, 1, 1);
+    const key = spVocalKey(ctl, 0);
+    await spVocalIdbDo('readwrite', store => store.put(old, key));
+    await spLoadVocalRecs(ctl);
+    const legacy = ctl.vocalRecs[0].takes.length;
+    spSetTakes(ctl, 0, [...ctl.vocalRecs[0].takes, take(3, 4, 2), take(0, 1, 3)]);
+    await SP_VOCAL_WRITES.get(key);
+    const overlap = spTakeGroup([take(0, 4, 4), take(1, 2, 5)], sc);
+    return [legacy, overlap.segments.map(s => s.rec.createdAt), spVocalAt(ctl, 0, sc.perf[2].start) === undefined];
+  });
+  assert.deepEqual(result, [1, [4, 5, 4], true]);
+  await page.locator('.ss-clip').first().click();
+  await page.locator('[data-section="use"]').click();
+  assert.deepEqual(await page.evaluate(async () => {
+    const ctl = testCtl;
+    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    SP_VOCAL_MEM.clear();
+    const project = await spProjectData(ctl);
+    const fileId = await spRestoreProject(JSON.parse(JSON.stringify(project)));
+    const restored = { sc: ctl.sc, st: { fileId, parts: {} } };
+    await spLoadVocalRecs(restored);
+    const group = restored.vocalRecs[0];
+    return [fileId !== ctl.st.fileId, group.takes.length, group.segments.map(s => s.rec.createdAt)];
+  }), [true, 3, [1, 2]]);
+  await page.locator('[data-section="listen"]').click();
+  await page.waitForFunction(() => testCtl.playing && testCtl.vocalNodes.length === 1);
+  await page.locator('[data-section="listen"]').click();
+  await page.locator('[data-section="record"]').click();
+  await page.locator('.sp-recmenu').waitFor();
+  await page.evaluate(() => {
+    const c = ac(), output = c.createMediaStreamDestination();
+    const oscillator = c.createOscillator();
+    oscillator.connect(output);
+    oscillator.start();
+    window.grMic = async () => ({ stream: output.stream, ready: true, c });
+  });
+  await page.locator('[data-sp="recgo"][data-hp="0"]').click();
+  await page.waitForFunction(() => SP_VREC.on && SP_VREC.c.currentTime > SP_VREC.T0 + .4);
+  await page.locator('[data-section="record"]').click();
+  await page.waitForFunction(() => testCtl.vocalRecs[0].takes.length === 4 && !testCtl.vocalRecs[0].saving);
+  assert.deepEqual(await page.evaluate(() => {
+    const rec = testCtl.vocalRecs[0].takes.at(-1);
+    return [rec.startMeasure, rec.endMeasure, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
+  }), [0, 1, true, true]);
+  await page.locator('[data-sp="project"]').first().click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-section="save"]').click();
+  const backup = await download;
+  assert.match(backup.suggestedFilename(), /rehearsal.json$/);
+  const picker = page.waitForEvent('filechooser');
+  await page.locator('[data-section="open"]').click();
+  await (await picker).setFiles(await backup.path());
+  await page.waitForFunction(() => {
+    const ctl = document.querySelector('.sp-root')?.__spCtl;
+    return ctl !== testCtl && ctl?.vocalRecs[0]?.takes.length === 4;
+  });
+  assert.deepEqual(errors, []);
+  console.log('Vocal sections, earlier takes, overlap, gaps, playback, legacy storage and project restore passed.');
+} finally { await browser.close(); }

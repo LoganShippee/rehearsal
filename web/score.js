@@ -237,7 +237,7 @@ function spTimeBetweenQ(sc, qA, qB, fac = 1) {
 function spPlay(ctl, playOpts = null) {
   if (typeof GR !== 'undefined' && GR.on && typeof grStop === 'function') grStop(false);
   if (typeof grStopListen === 'function') grStopListen();
-  if (SP_VREC.on && playOpts?.recordingLine == null) spStopVocalRec(false);
+  if (SP_VREC.on && playOpts?.recordingLine == null) spStopVocalRec(true);
   spHoldStop();
   if (SP_PLAY.ctl) {
     const prev = SP_PLAY.ctl;
@@ -329,53 +329,14 @@ function spPlay(ctl, playOpts = null) {
   // Schedule sung-voice AudioBufferSourceNodes for a pass over [passStartBeat, passEndBeat] starting at passStartTime
   const scheduleVocalPass = (passStartBeat, passEndBeat, passStartTime, passIter) => {
     if (playOpts?.ignoreVocalRecs) return;
-    spStopVocalNodes(ctl);
     const curFac = factorAt(passIter);
     sc.lines.forEach((_, li) => {
       if (playOpts?.recordingLine === li) return;
       if (playOpts?.recordingLine != null && !(st.recHeadphones && spRecHear(st, sc, playOpts.recordingLine, li))) return;
       if (!spIsLineSung(ctl, li)) return;
-      const rec = ctl.vocalRecs?.[li];
-      if (!rec || !rec.audioBuffer) return;
-      const segStartBeat = Math.max(passStartBeat, rec.startBeat ?? 0);
-      const segEndBeat = Math.min(passEndBeat, rec.endBeat ?? sc.ptotal);
-      if (segEndBeat <= segStartBeat + 1e-6) return;
-      const recStartBeat = rec.startBeat ?? 0;
-      const recBpm = rec.recordedBpm || 100;
-      const recFac = Number(rec.recordedTempoPct) / 100 || recBpm / spBpmAt(sc, recStartBeat);
-      const playbackRate = Math.max(0.25, Math.min(4, curFac / recFac));
-      const delaySec = spTimeBetweenQ(sc, passStartBeat, segStartBeat, curFac);
-      let whenSec = passStartTime + delaySec;
-      let offsetSec = spTimeBetweenQ(sc, recStartBeat, segStartBeat, recFac);
-      let durBufSec = spTimeBetweenQ(sc, segStartBeat, segEndBeat, recFac);
-      if (whenSec < c.currentTime) {
-        const lateWall = c.currentTime - whenSec;
-        offsetSec += lateWall * playbackRate;
-        durBufSec -= lateWall * playbackRate;
-        whenSec = c.currentTime;
+      for (const segment of ctl.vocalRecs[li].segments) {
+        spScheduleSegment(ctl, li, segment, c, passStartBeat, passEndBeat, passStartTime, curFac);
       }
-      if (offsetSec < 0) {
-        const earlyWall = -offsetSec / playbackRate;
-        whenSec += earlyWall;
-        durBufSec += offsetSec;
-        offsetSec = 0;
-      }
-      if (durBufSec <= 0.01 || offsetSec >= rec.audioBuffer.duration - 0.01) return;
-      durBufSec = Math.min(durBufSec, rec.audioBuffer.duration - offsetSec);
-      const wallDur = durBufSec / playbackRate;
-      const src = c.createBufferSource(), vg = c.createGain();
-      src.buffer = rec.audioBuffer;
-      src.playbackRate.setValueAtTime(playbackRate, whenSec);
-      vg.gain.setValueAtTime(0.0001, whenSec);
-      vg.gain.linearRampToValueAtTime(1, whenSec + Math.min(0.008, wallDur * 0.25));
-      if (wallDur > 0.03) {
-        vg.gain.setValueAtTime(1, whenSec + wallDur - 0.012);
-        vg.gain.linearRampToValueAtTime(0.0001, whenSec + wallDur);
-      }
-      // Route directly through this voice part's existing GainNode (controlled by volume slider, mute, solo/focus)
-      src.connect(vg).connect(ctl.gains[li]);
-      src.start(whenSec, offsetSec, durBufSec);
-      ctl.vocalNodes.push({ src, vg, li });
     });
   };
   scheduleVocalPass(R.a, R.b, pass0StartT, 0);
@@ -420,6 +381,7 @@ function spPlay(ctl, playOpts = null) {
       lastVocalSig = curSig;
       const curQ = beatAtTime(now);
       if (curQ >= R.a - 1e-6 && curQ < R.b - 1e-6 && now >= pass0StartT - 1e-3) {
+        spStopVocalNodes(ctl);
         scheduleVocalPass(curQ, R.b, now, iter);
       }
     }
@@ -447,7 +409,7 @@ function spPlay(ctl, playOpts = null) {
               if (soloSet.length && !soloSet.includes(e.line)) continue;
             }
             // Skip MIDI notes when this part is in Sung mode with a valid recording
-            if (!playOpts?.ignoreVocalRecs && spIsLineSung(ctl, e.line)) continue;
+            if (!playOpts?.ignoreVocalRecs && spVocalAt(ctl, e.line, e.q)) continue;
             const len = Math.min(e.q + e.dur, R.b) - e.q;
             spPianoNote(ctl.gains[e.line], Math.max(now, walker.t), e.midi, len * sp * 0.97);
           }
@@ -464,13 +426,13 @@ function spPlay(ctl, playOpts = null) {
                 const soloSet = spSoloNow(ctl).filter(x => sc.lines[x]);
                 if (soloSet.length && !soloSet.includes(li)) continue;
               }
-              if (hasLine && !playOpts?.ignoreVocalRecs && spIsLineSung(ctl, li)) continue;
+              if (hasLine && !playOpts?.ignoreVocalRecs && spVocalAt(ctl, li, s.q)) continue;
               const v = hasLine ? recVolFor(li) : 1;
               if (v > 1e-4 && v > bestVol) { bestVol = v; bestDest = hasLine ? ctl.gains[li] : master; }
             }
             if (bestDest) spSpokenClick(bestDest, Math.max(now, walker.t));
           }
-          const anySungHasMetro = !playOpts?.ignoreVocalRecs && sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro);
+          const anySungHasMetro = !playOpts?.ignoreVocalRecs && sc.lines.some((_, li) => spLineVol(ctl, li) > 0 && spVocalAt(ctl, li, s.q)?.hadMetro);
           const allowMetro = playOpts?.recordingLine != null
             ? !!(st.recHeadphones && st.recMetro)
             : (!playOpts?.noMetro && !anySungHasMetro && !!st.metronome);
@@ -614,6 +576,7 @@ function mountScore(host, st, onChange0, key) {
   const spBarHTML = () => `<div class="sp-top">
       ${BAR.file()}<span class="tb-div" aria-hidden="true"></span>${BAR.play()}${BAR.loop()}${BAR.range()}${BAR.verse()}${BAR.tempo()}${BAR.metronome()}${BAR.spots()}
       <span class="sr-sp"></span>
+      ${typeof spSectionPanel === 'function' ? '<button data-sp="sections">Recordings ▾</button><button data-sp="project">Project ▾</button>' : ''}
       ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">Assign</button>` : ''}${BAR.voices()}${BAR.settings()}
     </div>`;
   root.innerHTML = `${spBarHTML()}
@@ -623,6 +586,7 @@ function mountScore(host, st, onChange0, key) {
     <div class="sp-voices" hidden></div>
     <div class="sp-choir" hidden></div>
     <div class="sp-hint"></div>
+    <div class="sp-sections" hidden></div>
     <div class="sp-audio-status"></div>
     <div class="sp-body-wrap">
       <div class="sp-main-col">
@@ -635,6 +599,7 @@ function mountScore(host, st, onChange0, key) {
   const $q = s => root.querySelector(s);
   const ctl = { st, host, root, sc: null, osmd: null, playing: false, marks: [], startAt: 0, iter: 0, pick: null, vocalRecs: {}, vocalNodes: [], onChange, __accOpen: { play: true, labels: true } };
   root.__spCtl = ctl;
+  if (typeof spSectionPanel === 'function') spSectionPanel(ctl);
   SP_CACHE[ck] = ctl;
   host.__grRedraw = () => ctl.drawGradeMarks?.();
   host.__listen = (tempo, opts) => spListenGrade(ctl, tempo, opts);
@@ -720,7 +685,7 @@ function mountScore(host, st, onChange0, key) {
     if (!id || id === st.fileId) return;
     if (typeof GR !== 'undefined' && GR.on && typeof grStop === 'function') grStop(false);
   if (typeof grStopListen === 'function') grStopListen();
-    if (SP_VREC.on && SP_VREC.ctl === ctl) spStopVocalRec(false);
+    if (SP_VREC.on && SP_VREC.ctl === ctl) spStopVocalRec(true);
     if (SP_PLAY.ctl === ctl) spStop();
     spHoldStop();
     (S.scoreSettings ||= {})[st.fileId] = JSON.parse(JSON.stringify(st));
@@ -777,7 +742,7 @@ function mountScore(host, st, onChange0, key) {
       const isSolo = soloList.includes(i);
       const on = st.parts[i]?.on !== false;
       const vol = st.parts[i]?.vol ?? 1;
-      const recRangeLbl = hasRec
+      const recRangeLbl = rec?.takes?.length > 1 ? rec.takes.length + ' takes' : hasRec
         ? `${rec.startMeasure === rec.endMeasure ? 'm.' + mNum(rec.startMeasure) : 'm.' + mNum(rec.startMeasure) + '–' + mNum(rec.endMeasure)} · ${Math.round(rec.recordedBpm)} BPM`
         : '';
       const curScoreBpm = sc ? spBpmAt(sc, sc.measures[Math.min(st.loop.a, st.loop.b)]?.start || 0) * ((Number(st.tempo) || 100) / 100) : 0;
@@ -1198,6 +1163,7 @@ function mountScore(host, st, onChange0, key) {
     if (play) spPlay(ctl); else if (ctl.playing) spPlay(ctl);
   };
   ctl.updateBar = () => {
+    ctl.drawSections?.();
     $q('[data-sp="play"]').innerHTML = ctl.playing ? IC('ico:stop') + ' Stop' : IC('ico:play') + ' Play';
     $q('[data-sp="loop"]').classList.toggle('on', !!st.loop.on);
     const layBtn = $q('[data-sp="layout"]');
@@ -1257,7 +1223,7 @@ function mountScore(host, st, onChange0, key) {
       phBtn.classList.toggle('on', pm !== 'off');
       phBtn.innerHTML = `<b>${({ beat: 'Beat', notes: 'Note', off: 'Off' })[pm] || 'Off'}</b>`;
     }
-    const anySungMetro = !!(ctl.sc && ctl.sc.lines.some((_, li) => spIsLineSung(ctl, li) && spLineVol(ctl, li) > 0 && ctl.vocalRecs?.[li]?.hadMetro));
+    const anySungMetro = !!ctl.sc?.lines.some((_, li) => spLineVol(ctl, li) > 0 && spIsLineSung(ctl, li) && ctl.vocalRecs[li].segments.some(segment => segment.rec.hadMetro));
     root.querySelectorAll('[data-sp="metro"]').forEach(mBtn => {
       mBtn.classList.toggle('on', !!st.metronome || anySungMetro);
       mBtn.innerHTML = `${anySungMetro ? 'Metronome (rec)' : 'Metronome'}`;
@@ -1714,6 +1680,8 @@ function mountScore(host, st, onChange0, key) {
       const k = b.dataset.sp;
       const metroLive = k === 'metro' && typeof GR !== 'undefined' && GR.on && GR.host === ctl.host && GR.metroGain;   // Metronome mid-take: just switch the clicks
       if (k !== 'grade' && k !== 'grade-menu' && k !== 'gradego' && !metroLive && typeof GR !== 'undefined' && (GR.on || GR.starting)) grStop(false);
+      if (k === 'sections' || k === 'project') { ctl.toggleSections(k); return; }
+      if (k === 'open-project') { spOpenProject(ctl); return; }
       if (k === 'play') { if (ctl.playing) spStop(); else if (ctl.sc) spPlay(ctl); }
       if (k === 'tempo-step') { st.tempo = Math.max(30, Math.min(150, st.tempo + Number(b.dataset.d))); ctl.updateBar(); ctl.drawVoices(); onChange(); }
       if (k === 'tempo-reset') { if (st.tempo !== 100) { st.tempo = 100; ctl.updateBar(); ctl.drawVoices(); onChange(); } }
@@ -1808,7 +1776,10 @@ function mountScore(host, st, onChange0, key) {
         onChange(); ctl.refreshVoicesUI();
         return;
       }
-      if (k === 'vdel') { spDeleteVocalRec(ctl, +b.dataset.line); return; }
+      if (k === 'vdel') {
+        if (confirm('Delete every recorded section and take for this part in the current verse?')) spDeleteVocalRec(ctl, +b.dataset.line);
+        return;
+      }
       if (k === 'grade') {
         ctl.closeGradeMenu();
         spGradeStart(ctl, $q('[data-sp="grade"]'), st.gradeMode || 'mic');
@@ -2144,6 +2115,7 @@ function mountScore(host, st, onChange0, key) {
       ${pick}
       <div class="sp-empty-acts">
         <button type="button" data-sp="addscore">${IC('ico:plus')} Choose score file…</button>
+        ${typeof spOpenProject === 'function' ? '<button type="button" data-sp="open-project">Open project…</button>' : ''}
         <button type="button" class="sp-sample-btn" data-sp="sample">${IC('ico:music')} Try sample score (Ode to Joy)</button>
       </div>
     </div>`;

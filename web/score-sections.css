@@ -1,0 +1,32 @@
+.sp-sections {
+  flex: none;
+  max-height: 38%;
+  overflow: auto;
+  padding: 8px 12px;
+  background: #f5f7fa;
+  color: #1d3044;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid #cbd5df;
+}
+.sp-sections .ss-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.sp-sections .ss-row + .ss-row { margin-top: 7px; }
+.sp-sections button, .sp-sections select {
+  padding: 6px 10px;
+  background: white;
+  border: 1px solid #bccbd8;
+  border-radius: 7px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.sp-sections button:hover { border-color: #2364b5; }
+.sp-sections .ss-clip { color: #105e50; background: #d9eee9; border-color: #a8d2c7; }
+.sp-sections .ss-clip[aria-pressed=true] { outline: 2px solid #286ec3; }
+.sp-sections .ss-gap { border-style: dashed; }
+.sp-sections .ss-record { background: #af303d; border-color: #af303d; color: white; }
+.sp-sections span { color: #516379; font-size: 12px; }
+.sp-sections [role=status], .sp-sections .ss-take b { margin-left: auto; color: #146453; }
+.sp-sections .ss-take { border-top: 1px solid #dce3eb; padding-top: 5px; }
+.sp-sections canvas { display: block; margin: 2px auto; }
