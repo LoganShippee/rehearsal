@@ -155,12 +155,13 @@ function spSectionPanel(ctl) {
     const syncHTML = () => `<div class="ss-sync ${synced ? '' : 'needs-sync'}">
       <div class="ss-row">
         <strong>${synced ? 'Audio sync' : 'Sync audio before recording'}</strong>
-        <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Calibrating…' : synced ? 'Recalibrate' : 'Calibrate with clicks'}</button>
+        <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Calibrating…' : 'Calibrate with clicks (speakers)'}</button>
+        <button type="button" data-section="tap-sync" ${syncing || previewing ? 'disabled' : ''}>Tap Space (headphones)</button>
         <label>Recording offset <input data-section="offset" type="number" min="-120" max="650" step="1" placeholder="Not synced" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
         ${probe ? `<button type="button" data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Listen to alignment</button>` : ''}
         <span data-section="sync-msg" aria-live="polite">${esc(syncMessage)}</span>
       </div>
-      <span>Hold a headphone earcup near the mic (or use speakers) so it hears three clicks. If the voice plays late, increase the offset.</span>
+      <span>Use speakers for 3 clicks, or wear headphones and tap Space along with 8 clicks. If the voice plays late, increase the offset.</span>
     </div>`;
     const laneMarkup = clipsHTML();
     const lanesHTML = () => laneMarkup;
@@ -264,6 +265,35 @@ function spSectionPanel(ctl) {
       }
       return;
     }
+    if (action === 'tap-sync') {
+      if (syncing || SP_SYNC_BUSY) return;
+      syncing = true;
+      probe = null;
+      syncMessage = 'Tap Space on the 8 clicks…';
+      ctl.drawSections();
+      try {
+        const measured = await spTapSyncRecording();
+        if (measured?.aborted) {
+          syncMessage = '';
+        } else if (measured?.offset != null) {
+          const ms = Math.round(measured.offset * 1000);
+          spSetRecordingOffset(String(ms));
+          syncMessage = `${ms} ms saved for new takes (${measured.tapMs} ms tap + ${measured.micMs} ms mic)`;
+        } else if (measured?.reason === 'too-few') {
+          syncMessage = 'Not enough taps. Try again and tap Space on all 8 clicks.';
+        } else if (measured?.reason === 'busy') {
+          syncMessage = 'Finish other audio first, then try again.';
+        } else {
+          syncMessage = 'Audio engine did not start. Try again.';
+        }
+      } catch {
+        syncMessage = 'Could not start tap sync. Try again.';
+      } finally {
+        syncing = false;
+        ctl.drawSections();
+      }
+      return;
+    }
     if (action === 'sync-preview' && probe) {
       if (ctl.playing) spStop();
       previewing = true;
@@ -340,4 +370,108 @@ function spBeatSpan(sc, beatStart, beatEnd) {
 function spTakeSpan(sc, rec) {
   const sp = spBeatSpan(sc, rec.startBeat, spRecordedEnd(sc, rec));
   return Number.isFinite(sp.start) ? sp : { start: rec.startMeasure, end: rec.startMeasure + 1 };
+}
+
+// Reuses the app's .av-cal tap-along-with-clicks flow for headphones:
+// 4 count-in clicks, then tap Space (or the circle) on 8 clicks.
+async function spTapSyncRecording(opts = {}) {
+  if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting || (typeof GR !== 'undefined' && (GR.on || GR.starting))) return { reason: 'busy' };
+  SP_SYNC_BUSY = true;
+  if (SP_PLAY.ctl) spStop();
+  if (typeof spHoldStop === 'function') spHoldStop();
+  if (typeof grStopListen === 'function') grStopListen();
+  document.querySelector('#av-cal')?.remove();
+  let c;
+  try {
+    c = (typeof AC_NEEDS_RESET !== 'undefined' && AC_NEEDS_RESET && typeof resetAudioEngine === 'function') ? resetAudioEngine() : ac();
+    if (!await spResumeAudio(c, null, 1500)) { SP_SYNC_BUSY = false; return { reason: 'audio' }; }
+  } catch {
+    SP_SYNC_BUSY = false;
+    return { reason: 'audio' };
+  }
+  return new Promise(resolve => {
+    const box = document.createElement('div');
+    box.id = 'av-cal';
+    box.className = 'av-cal';
+    box.innerHTML = `<div class="av-card"><h3>Tap Space with the clicks</h3><p>Keep your headphones on. Listen to 4 clicks, then press Space (or tap the circle) on each of the next 8.</p>
+      <button type="button" class="av-pad" data-av="tap"><span>Tap</span></button><div class="av-st">Starting…</div><button type="button" class="btn" data-av="close">Cancel</button></div>`;
+    document.body.appendChild(box);
+    const beat = Number(opts.beatSec) > 0 ? Number(opts.beatSec) : 60 / 90;
+    const lead = 4, n = 8, t0 = c.currentTime + Math.min(0.6, beat * 0.9);
+    const clickBus = c.createGain();
+    clickBus.gain.value = 1;
+    clickBus.connect(c.destination);
+    const clicks = [], clickNodes = [], timers = [];
+    const volScale = typeof metVol === 'function' ? metVol() : 0.8;
+    for (let i = 0; i < lead + n; i++) {
+      const t = t0 + i * beat;
+      const osc = c.createOscillator(), env = c.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = i % 4 === 0 ? 1100 : 780;
+      const vol = (i % 4 === 0 ? 0.34 : 0.24) * volScale;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(Math.max(0.001, vol), t + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+      osc.connect(env).connect(clickBus);
+      osc.start(t);
+      osc.stop(t + 0.06);
+      clickNodes.push({ osc, env });
+      if (i >= lead) clicks.push(t);
+    }
+    const diffs = [], used = new Set();
+    const st = box.querySelector('.av-st'), pad = box.querySelector('.av-pad');
+    let settled = false;
+    const cleanup = () => {
+      document.removeEventListener('keydown', key, true);
+      timers.forEach(clearTimeout);
+      for (const nd of clickNodes) {
+        try { nd.osc.stop(); } catch { }
+        try { nd.osc.disconnect(); nd.env.disconnect(); } catch { }
+      }
+      try { clickBus.disconnect(); } catch { }
+      if (SP_SYNC_ABORT === abort) SP_SYNC_ABORT = null;
+      box.remove();
+      SP_SYNC_BUSY = false;
+    };
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const abort = () => finish({ aborted: true });
+    SP_SYNC_ABORT = abort;
+    const tap = e => {
+      if (settled) return;
+      const t = typeof grTapTime === 'function' ? grTapTime(c, e) : c.currentTime;
+      let bestIdx = -1, bestDist = Infinity;
+      for (let i = 0; i < clicks.length; i++) {
+        const dist = Math.abs(clicks[i] - t);
+        if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+      }
+      if (bestIdx >= 0 && bestDist < beat / 2 && !used.has(bestIdx)) {
+        used.add(bestIdx);
+        diffs.push(t - clicks[bestIdx]);
+      }
+      pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit');
+      st.textContent = `${diffs.length} of ${n}`;
+    };
+    const key = e => {
+      if (!box.isConnected) return abort();
+      if (e.code === 'Space' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); tap(e); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); abort(); }
+    };
+    pad.addEventListener('pointerdown', e => { e.preventDefault(); tap(e); });
+    box.querySelector('[data-av="close"]').onclick = () => abort();
+    document.addEventListener('keydown', key, true);
+    timers.push(setTimeout(() => { st.textContent = 'Get ready…'; }, Math.max(0, (t0 - c.currentTime) * 1000)));
+    timers.push(setTimeout(() => { st.textContent = 'Press Space now!'; }, Math.max(0, (t0 + lead * beat - 0.15 - c.currentTime) * 1000)));
+    timers.push(setTimeout(() => {
+      if (diffs.length < 5) return finish({ reason: 'too-few' });
+      const medianSec = [...diffs].sort((a, b) => a - b)[Math.floor(diffs.length / 2)];
+      const micSec = Math.max(0.02, 1024 / c.sampleRate);
+      const totalSec = Math.max(-0.12, Math.min(0.65, medianSec + micSec));
+      finish({ offset: totalSec, tapMs: Math.round(medianSec * 1000), micMs: Math.round(micSec * 1000) });
+    }, Math.max(0, (t0 + (lead + n) * beat + Math.min(0.55, beat * 0.85) - c.currentTime) * 1000)));
+  });
 }

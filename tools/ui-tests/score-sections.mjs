@@ -91,6 +91,40 @@ try {
   assert.ok(Math.abs(knownSync.firstAttack - .1) < .008, JSON.stringify(knownSync));
   assert.equal(knownSync.silent, null);
   assert.equal(knownSync.continuous, null);
+  // Tap Space (headphones) is visible, Escape cancels cleanly, and 8 Space taps compute a valid offset
+  assert.equal(await host.getByRole('button', { name: 'Tap Space (headphones)' }).isVisible(), true);
+  await host.getByRole('button', { name: 'Tap Space (headphones)' }).click();
+  await page.locator('#av-cal').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#av-cal').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => SP_SYNC_BUSY), false);
+  const tapSync = await page.evaluate(async () => {
+    const c = ac();
+    const beat = 0.12, lead = 4, n = 8;
+    const p = spTapSyncRecording({ beatSec: beat });
+    const tStart = c.currentTime;
+    const t0 = tStart + Math.min(0.6, beat * 0.9);
+    const timers = [];
+    for (let i = 0; i < n; i++) {
+      const target = t0 + (lead + i) * beat + 0.04;
+      const fire = () => {
+        if (c.currentTime >= target - 0.005) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+        } else {
+          timers.push(setTimeout(fire, Math.max(4, (target - c.currentTime) * 1000)));
+        }
+      };
+      timers.push(setTimeout(fire, Math.max(0, (target - c.currentTime) * 1000)));
+    }
+    const res = await p;
+    timers.forEach(clearTimeout);
+    return { res, busy: SP_SYNC_BUSY };
+  });
+  assert.equal(tapSync.busy, false, JSON.stringify(tapSync));
+  assert.ok(tapSync.res && typeof tapSync.res.offset === 'number' && tapSync.res.offset > 0, JSON.stringify(tapSync));
+  assert.equal(typeof tapSync.res.tapMs, 'number', JSON.stringify(tapSync));
+  assert.equal(typeof tapSync.res.micMs, 'number', JSON.stringify(tapSync));
+  await page.evaluate(() => spSetRecordingOffset(''));
   // Recording sync is always visible (no collapsed submenu)
   await page.evaluate(() => {
     const c = ac(), output = c.createMediaStreamDestination(), delay = c.createDelay();
@@ -98,7 +132,7 @@ try {
     musicOut(c).connect(delay).connect(output);
     window.grMic = async () => ({ stream: output.stream, ready: true, c });
   });
-  await host.getByRole('button', { name: 'Calibrate with clicks' }).click();
+  await host.getByRole('button', { name: 'Calibrate with clicks (speakers)' }).click();
   const offsetControl = host.getByRole('spinbutton', { name: 'Recording offset' });
   await page.waitForFunction(() => Number(document.querySelector('[data-section=offset]')?.value) >= 125);
   const measuredMs = Number(await offsetControl.inputValue());
