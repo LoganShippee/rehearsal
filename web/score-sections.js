@@ -6,7 +6,6 @@ function spSectionPanel(ctl) {
   let view = '', zoom = 0, left = 0, follow = true, expanded = '', syncPopOpen = false;
   let followingMeasure = null;
   let probe = null, syncing = false, previewing = false, syncMessage = '';
-  let dragClipKey = '';
   const closePopovers = () => {
     root.querySelectorAll('.ss-pop').forEach(el => el.remove());
     if (ctl.__ssPopAway) { document.removeEventListener('pointerdown', ctl.__ssPopAway, true); ctl.__ssPopAway = null; }
@@ -25,8 +24,9 @@ function spSectionPanel(ctl) {
     ctl.__ssPopAway = ev => {
       if (!pop.contains(ev.target) && !anchorEl.contains(ev.target)) {
         syncPopOpen = false;
-        if (expanded) { expanded = ''; ctl.drawSections(); }
-        else closePopovers();
+        expanded = '';
+        anchorEl.setAttribute('aria-expanded', 'false');
+        closePopovers();
       }
     };
     document.addEventListener('pointerdown', ctl.__ssPopAway, true);
@@ -48,37 +48,88 @@ function spSectionPanel(ctl) {
     if (syncBtn) openSyncPopover(syncBtn);
   };
   const line = () => ctl.sc.lines[st.recLine] ? Number(st.recLine) : spGradeLine(ctl);
+  const takeKey = rec => rec.startBeat + ':' + rec.endBeat;
   const clipGroups = () => {
     const takes = ctl.vocalRecs[line()]?.takes || [];
-    const activeSegs = ctl.vocalRecs[line()]?.segments || [];
-    const activeSet = new Set(activeSegs.map(s => s.rec));
     const byKey = new Map();
-    for (const rec of takes) {
-      const key = rec.startBeat + ':' + rec.endBeat;
+    // Visit highest priority first, then return each section's takes in playback order.
+    for (const rec of takes.slice().reverse()) {
+      const key = takeKey(rec);
       if (!byKey.has(key)) byKey.set(key, []);
       byKey.get(key).push(rec);
     }
-    const active = [], hidden = [];
-    for (const list of byKey.values()) {
-      if (list.some(r => activeSet.has(r))) active.push(list);
-      else hidden.push(...list);
-    }
-    // Nest takes completely covered by a newer take inside the active clip that covers them
-    // so only genuinely overlapping active clips ever stack onto a second lane.
-    for (const rec of hidden) {
-      const sp = spTakeSpan(ctl.sc, rec);
-      const mid = (sp.start + sp.end) / 2;
-      const host = active.find(list => {
-        const hs = spTakeSpan(ctl.sc, list.at(-1));
-        return hs.start <= mid && mid <= hs.end;
-      }) || active[0];
-      if (host) host.unshift(rec);
-      else active.push([rec]);
-    }
-    // Priority order: highest index in `takes` is TOP (heard first).
-    const rankOf = list => Math.max(...list.map(r => takes.indexOf(r)));
-    return active.sort((a, b) => rankOf(b) - rankOf(a));
+    return Array.from(byKey.values(), group => group.reverse());
   };
+  function bindTakeDrag(track, rows, part) {
+    const lanes = [...track.querySelectorAll('.ss-lane')];
+    let drag;
+    track.onpointerdown = ev => {
+      const clip = ev.target.closest('.ss-clip:enabled');
+      if (drag || !ev.isPrimary || ev.button !== 0 || !clip || ev.target.closest('.ss-takes-badge')) return;
+      drag = { id: ev.pointerId, origin: ev.target, y: ev.clientY, box: clip.parentElement,
+        from: lanes.indexOf(clip.parentElement.parentElement), indicator: null };
+      drag.origin.setPointerCapture(drag.id);
+    };
+    function dropTarget(ev) {
+      const bounds = track.getBoundingClientRect();
+      const rowHeight = lanes[0].offsetHeight;
+      if (ev.clientX < bounds.left || ev.clientX > bounds.right ||
+          ev.clientY < bounds.top - rowHeight || ev.clientY > bounds.bottom + rowHeight) return null;
+      const y = Math.max(bounds.top, Math.min(ev.clientY, bounds.bottom - 1)) - lanes[0].getBoundingClientRect().top;
+      const row = Math.max(0, Math.min(lanes.length - 1, Math.floor(y / rowHeight)));
+      if (ev.clientY < bounds.top) return { row, edge: 'top' };
+      if (ev.clientY >= bounds.bottom) return { row, edge: 'bottom' };
+      if (row === drag.from) return null;
+      return { row, edge: row < drag.from ? 'top' : 'bottom', anchor: row < drag.from ? rows[row][0] : rows[row].at(-1) };
+    }
+    track.onpointermove = ev => {
+      if (ev.pointerId !== drag?.id) return;
+      if (!drag.active) {
+        if (Math.abs(ev.clientY - drag.y) < 5) return;
+        drag.active = true;
+        // Capture on the track so the ensuing click cannot select the clip or hit a button.
+        track.setPointerCapture(drag.id);
+        drag.box.classList.add('dragging');
+      }
+      drag.indicator?.removeAttribute('data-drop');
+      const target = dropTarget(ev);
+      drag.indicator = target ? lanes[target.row] : null;
+      drag.indicator?.setAttribute('data-drop', target.edge);
+    };
+    function finish(ev, drop) {
+      if (ev.pointerId !== drag?.id) return;
+      const wasArranging = drag.active;
+      const target = drop && wasArranging ? dropTarget(ev) : null;
+      const key = drag.box.dataset.clipKey;
+      drag.indicator?.removeAttribute('data-drop');
+      drag.box.classList.remove('dragging');
+      drag = null;
+      if (!wasArranging) return;
+      if (target) {
+        const all = ctl.vocalRecs[part]?.takes || [];
+        const moved = all.filter(rec => takeKey(rec) === key);
+        const rest = all.filter(rec => takeKey(rec) !== key);
+        const anchorKey = target.anchor && takeKey(target.anchor.rec);
+        const anchorIndex = rest.findLastIndex(rec => takeKey(rec) === anchorKey);
+        // Playback applies takes from lowest to highest priority.
+        const at = anchorIndex < 0 ? (target.edge === 'top' ? rest.length : 0)
+          : anchorIndex + (target.edge === 'top' ? 1 : 0);
+        const reordered = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+        if (moved.length && reordered.some((rec, i) => rec !== all[i])) {
+          if (ctl.playing) spStop();
+          spSetTakes(ctl, part, reordered);
+          ctl.refreshVoicesUI?.();
+          return;
+        }
+      }
+      ctl.drawSections();
+    }
+    track.onpointerup = ev => finish(ev, true);
+    track.onpointercancel = ev => finish(ev, false);
+    track.onlostpointercapture = ev => {
+      if (ev.target === (drag?.active ? track : drag?.origin)) finish(ev, false);
+    };
+  }
   const rangeLabel = (a, b) => {
     const number = i => ctl.sc.measures[i]?.num ?? i + 1;
     return a === b ? String(number(a)) : number(a) + '–' + number(b);
@@ -166,6 +217,7 @@ function spSectionPanel(ctl) {
     ctl.drawSel?.();
   };
   ctl.drawSections = () => {
+    if (view === 'sections' && panel.querySelector('.ss-clip-box.dragging')) return;
     panel.hidden = !view || !ctl.sc;
     for (const name of ['sections', 'project']) {
       const button = root.querySelector('[data-sp="' + name + '"]');
@@ -198,7 +250,7 @@ function spSectionPanel(ctl) {
     const right = left + width;
     const activeSegments = ctl.vocalRecs[line()]?.segments || [];
     // clips is already sorted in priority order (index 0 = top / heard first).
-    // Pack non-overlapping clips into the highest lane where they don't collide.
+    // Keep a lower-priority clip below every higher-priority clip it overlaps.
     const laneRows = [];
     const positions = clips.map(takes => {
       const rec = takes.at(-1);
@@ -212,9 +264,8 @@ function spSectionPanel(ctl) {
     });
     for (const item of positions) {
       if (item.end <= left || item.start >= right) continue;
-      let laneIdx = laneRows.findIndex(row => row.every(o => o.end <= item.start + 0.01 || o.start >= item.end - 0.01));
-      if (laneIdx < 0) { laneIdx = laneRows.length; laneRows.push([]); }
-      laneRows[laneIdx].push(item);
+      const laneIdx = laneRows.findLastIndex(row => row.some(o => o.end > item.start && o.start < item.end)) + 1;
+      (laneRows[laneIdx] ||= []).push(item);
     }
     const percent = (n, total = width) => (100 * n / total).toFixed(4) + '%';
     const deleteHTML = (index, label) => `<button type="button" class="ss-delete" data-section="delete" data-index="${index}" title="Delete take (${esc(label)})" aria-label="Delete take (${esc(label)})">×</button>`;
@@ -230,13 +281,13 @@ function spSectionPanel(ctl) {
           return `<div class="ss-clip-heard" style="left:${hLeft};width:${hWidth}"></div>`;
         }).join('');
         const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
-        const key = rec.startBeat + ':' + rec.endBeat;
+        const key = takeKey(rec);
         const index = ctl.vocalRecs[line()].takes.indexOf(rec);
         const isOpen = key === expanded;
         const badge = takes.length > 1
-          ? `<span class="ss-takes-badge" data-section="takes-menu" data-key="${key}">${takes.length}<span class="ss-takes-word"> takes</span> ${isOpen ? '▴' : '▾'}</span>`
+          ? `<span class="ss-takes-badge" data-section="takes-menu" data-key="${key}">${takes.length}<span class="ss-takes-word"> takes</span></span>`
           : '';
-        return `<div class="ss-clip-box" draggable="true" data-clip-key="${key}" style="left:min(${percent(clipStart - left)}, calc(100% - 28px));width:${percent(clipEnd - clipStart)}">
+        return `<div class="ss-clip-box" data-clip-key="${key}" style="left:min(${percent(clipStart - left)}, calc(100% - 28px));width:${percent(clipEnd - clipStart)}">
           <div class="ss-clip-bg" aria-hidden="true">${heardHTML}</div>
           <button type="button" class="ss-clip" aria-pressed="${takes === match}" aria-expanded="${isOpen}" title="${esc(label)}${takes.length > 1 ? ' · ' + takes.length + ' takes' : ''}" data-section="pick" data-key="${key}" data-a="${rec.startMeasure}" data-b="${rec.endMeasure}"><span class="ss-clip-grip" aria-hidden="true">⋮⋮</span><span class="ss-clip-lbl">${esc(label)}</span>${badge}</button>
           ${takes.length === 1 ? deleteHTML(index, label) : ''}</div>`;
@@ -253,6 +304,7 @@ function spSectionPanel(ctl) {
       }).join('');
     };
     const syncLabel = synced ? `Audio sync · ${Math.round(offset * 1000)} ms ▾` : 'Audio sync ▾';
+    const trackScroll = panel.querySelector('.ss-track')?.scrollTop || 0;
     panel.innerHTML = `<div class="ss-row"><select aria-label="Voice part">${optionsHTML()}</select>
       <strong>${esc(rangeLabel(a, b))}</strong>
       <button type="button" data-section="listen">${ctl.playing && !recording ? 'Stop' : 'Listen'}</button>
@@ -274,55 +326,15 @@ function spSectionPanel(ctl) {
       <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(laneRows.length * 28))}px">${lanesHTML()}</div></div>`;
     if (syncing || previewing) panel.querySelectorAll('[data-section=record], [data-section=listen]').forEach(el => { el.disabled = true; });
     if (busy) panel.querySelectorAll('button, select, input').forEach(el => { el.disabled = !recording || el.dataset.section !== 'record'; });
-    // Drag-and-drop vertical lane priority reordering (top lane = heard first)
-    panel.querySelectorAll('.ss-clip-box').forEach(box => {
-      box.ondragstart = ev => {
-        dragClipKey = box.dataset.clipKey || '';
-        box.classList.add('dragging');
-        ev.dataTransfer?.setData('text/plain', dragClipKey);
-      };
-      box.ondragend = () => {
-        dragClipKey = '';
-        box.classList.remove('dragging');
-        panel.querySelectorAll('.ss-lane.drop-over').forEach(l => l.classList.remove('drop-over'));
-      };
-    });
-    panel.querySelectorAll('.ss-lane').forEach(laneEl => {
-      laneEl.ondragover = ev => { if (!dragClipKey) return; ev.preventDefault(); laneEl.classList.add('drop-over'); };
-      laneEl.ondragleave = () => laneEl.classList.remove('drop-over');
-      laneEl.ondrop = ev => {
-        ev.preventDefault();
-        laneEl.classList.remove('drop-over');
-        const key = dragClipKey || ev.dataTransfer?.getData('text/plain');
-        if (!key) return;
-        const targetLane = Number(laneEl.dataset.lane);
-        const targetRow = laneRows[targetLane];
-        const movedGroup = clips.find(g => g.at(-1).startBeat + ':' + g.at(-1).endBeat === key);
-        if (!movedGroup || !targetRow) return;
-        const li = line(), all = ctl.vocalRecs[li]?.takes?.slice() || [];
-        const movedSet = new Set(movedGroup);
-        const rest = all.filter(t => !movedSet.has(t));
-        const moved = all.filter(t => movedSet.has(t));
-        let reordered;
-        if (targetLane === 0) {
-          reordered = [...rest, ...moved];
-        } else {
-          const anchorRec = targetRow[0]?.rec;
-          const idx = anchorRec ? rest.indexOf(anchorRec) : 0;
-          const insertAt = Math.max(0, idx);
-          reordered = [...rest.slice(0, insertAt), ...moved, ...rest.slice(insertAt)];
-        }
-        if (ctl.playing) spStop();
-        spSetTakes(ctl, li, reordered);
-        ctl.refreshVoicesUI?.();
-      };
-    });
+    const track = panel.querySelector('.ss-track');
+    track.scrollTop = trackScroll;
+    bindTakeDrag(track, laneRows, line());
     // Restore open popover anchored to the newly rendered button
     if (syncPopOpen) {
       const btn = panel.querySelector('[data-section="sync-toggle"]');
       if (btn) openSyncPopover(btn);
     } else if (expanded) {
-      const selected = clips.find(takes => takes.at(-1).startBeat + ':' + takes.at(-1).endBeat === expanded);
+      const selected = clips.find(takes => takeKey(takes.at(-1)) === expanded);
       const anchorBtn = panel.querySelector(`.ss-clip[data-key="${CSS.escape(expanded)}"]`);
       if (selected && selected.length > 1 && anchorBtn) openTakesPopover(selected, anchorBtn);
       else { expanded = ''; closePopovers(); }

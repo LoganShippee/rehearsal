@@ -42,8 +42,11 @@ try {
     return [legacy, overlap.segments.map(s => s.rec.createdAt), spVocalAt(ctl, 0, sc.perf[2].start) === undefined];
   });
   assert.deepEqual(result, [1, [4, 5, 4], true]);
-  await page.locator('.ss-clip').first().click();
+  await page.locator('.ss-takes-badge').click();
+  assert.equal(await page.locator('.ss-takes-pop .ss-take').count(), 2);
   await page.locator('[data-section="use"]').click();
+  await page.locator('.ss-clip').first().click();
+  assert.deepEqual(await page.evaluate(() => [testCtl.st.loop.a, testCtl.st.loop.b]), [0, 1]);
   assert.deepEqual(await page.evaluate(async () => {
     const ctl = testCtl;
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
@@ -254,43 +257,88 @@ try {
     return [ctl.vocalRecs[0] === undefined, ctl.st.parts[0]?.source, ctl.root.querySelector('.sp-sections [role=status]')?.textContent];
   });
   assert.deepEqual(afterClear, [true, 'midi', '']);
-  // A take completely covered by a newer take nests into the active clip's dropdown instead of adding a lane.
-  const nestedCheck = await page.evaluate(async () => {
+  const seedTakes = async takes => page.evaluate(async ranges => {
     const ctl = document.querySelector('.sp-root').__spCtl;
     const sc = ctl.sc;
-    const makeTake = (first, last, createdAt) => {
+    const recordings = ranges.map(([first, last, createdAt]) => {
       const startBeat = sc.perf[first].start, endBeat = sc.perf[last].start + sc.perf[last].len;
       const rate = 16000;
       const samples = new Float32Array(Math.round(rate * spTimeBetweenQ(sc, startBeat, endBeat))).fill(.1);
       return { startBeat, endBeat, recordedBpm: spBpmAt(sc, startBeat), recordedTempoPct: 100,
         createdAt, startMeasure: first, endMeasure: last, sampleRate: rate, durationSec: samples.length / rate,
         wavBuf: spEncodeWav(samples, rate), audioBuffer: spToAudioBuffer(ac(), samples, rate) };
-    };
-    spSetTakes(ctl, 0, [makeTake(1, 1, 100), makeTake(0, 2, 101)]);
+    });
+    spSetTakes(ctl, 0, recordings);
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
-    ctl.drawSections();
-    const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
-    const lanesHeight = ctl.root.querySelector('.ss-lanes')?.style.height;
-    const label = boxes[0]?.querySelector('.ss-clip-lbl')?.textContent;
-    const badge = boxes[0]?.querySelector('.ss-takes-badge')?.textContent;
-    spSetTakes(ctl, 0, []);
-    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
-    return { count: boxes.length, lanesHeight, label, badge };
+  }, takes);
+  await seedTakes([[0, 3, 100], [1, 2, 101]]);
+  const big = host.locator('.ss-clip-box:has(.ss-clip[data-a="0"][data-b="3"])');
+  const small = host.locator('.ss-clip-box:has(.ss-clip[data-a="1"][data-b="2"])');
+  const center = async locator => {
+    const box = await locator.boundingBox();
+    assert.ok(box);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const checkTakes = async bigFirst => {
+    assert.ok(await big.isVisible() && await small.isVisible());
+    assert.equal(await host.locator('.ss-takes-badge').count(), 0);
+    const spans = clip => clip.locator('.ss-clip-heard').evaluateAll(els =>
+      els.map(el => [parseFloat(el.style.left), parseFloat(el.style.width)]));
+    assert.deepEqual(await spans(big), bigFirst ? [[0, 100]] : [[0, 25], [75, 25]]);
+    assert.deepEqual(await spans(small), bigFirst ? [] : [[0, 100]]);
+    assert.deepEqual(await page.evaluate(() => {
+      const ctl = document.querySelector('.sp-root').__spCtl;
+      const beat = ctl.sc.perf.slice(0, 5).map(m => m.start);
+      return ctl.vocalRecs[0].segments.map(s => [s.rec.createdAt, beat.indexOf(s.start), beat.indexOf(s.end)]);
+    }), bigFirst ? [[100, 0, 4]] : [[100, 0, 1], [101, 1, 3], [100, 3, 4]]);
+    assert.equal((await center(big)).y < (await center(small)).y, bigFirst);
+  };
+  const dragTake = async (clip, destination, edge) => {
+    const start = await center(clip.locator('.ss-clip-grip'));
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(destination.x, destination.y, { steps: 8 });
+    assert.ok(await big.isVisible() && await small.isVisible());
+    assert.equal(await host.locator('.ss-lane[data-drop]').getAttribute('data-drop'), edge);
+    await page.mouse.up();
+    assert.equal(await host.locator('.ss-lane[data-drop]').count(), 0);
+  };
+  const selection = () => page.evaluate(() => {
+    const { loop } = document.querySelector('.sp-root').__spCtl.st;
+    return [loop.a, loop.b, loop.on];
   });
-  assert.deepEqual(nestedCheck, { count: 1, lanesHeight: '28px', label: '1–3', badge: '2 takes ▾' });
+  const priorSelection = await selection();
+  await checkTakes(false);
+  await dragTake(big, await center(small), 'top');
+  await checkTakes(true);
+  await dragTake(small, await center(big), 'top');
+  await checkTakes(false);
+  const track = await host.locator('.ss-track').boundingBox();
+  await dragTake(small, { x: track.x + track.width / 2, y: track.y + track.height + 8 }, 'bottom');
+  await checkTakes(true);
+  await dragTake(big, await center(small), 'bottom');
+  await checkTakes(false);
+  assert.deepEqual(await selection(), priorSelection);
+  // Verify the priority and both takes survive a reload from IndexedDB.
+  await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const key = spVocalKey(ctl, 0);
+    await SP_VOCAL_WRITES.get(key);
+    SP_VOCAL_MEM.delete(key);
+    await spLoadVocalRecs(ctl);
+  });
+  await checkTakes(false);
+  await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    for (const id of [100, 101]) {
+      spSetTakes(ctl, 0, ctl.vocalRecs[0].takes.filter(rec => rec.createdAt !== id), id);
+      await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    }
+  });
   // Two overlapping active takes (1–3 and 2–4) render on 2 separate lanes.
+  await seedTakes([[0, 2, 102], [1, 3, 103]]);
   const overlapLanes = await page.evaluate(async () => {
     const ctl = document.querySelector('.sp-root').__spCtl;
-    const sc = ctl.sc;
-    const makeTake = (first, last, createdAt) => {
-      const startBeat = sc.perf[first].start, endBeat = sc.perf[last].start + sc.perf[last].len;
-      const rate = 16000;
-      const samples = new Float32Array(Math.round(rate * spTimeBetweenQ(sc, startBeat, endBeat))).fill(.1);
-      return { startBeat, endBeat, recordedBpm: spBpmAt(sc, startBeat), recordedTempoPct: 100,
-        createdAt, startMeasure: first, endMeasure: last, sampleRate: rate, durationSec: samples.length / rate,
-        wavBuf: spEncodeWav(samples, rate), audioBuffer: spToAudioBuffer(ac(), samples, rate) };
-    };
-    spSetTakes(ctl, 0, [makeTake(0, 2, 102), makeTake(1, 3, 103)]);
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
     ctl.drawSections();
     const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
@@ -375,5 +423,5 @@ try {
   assert.equal(await host.locator('.ss-ruler button').first().textContent(), '17');
   assert.equal(await host.locator('.ss-ruler button').count(), 8);
   assert.deepEqual(errors, []);
-  console.log('Vocal sections, earlier takes, overlap, gaps, playback, legacy storage and project restore passed.');
+  console.log('Vocal sections, earlier takes, drag priority, overlap, gaps, playback, legacy storage and project restore passed.');
 } finally { await browser.close(); }
