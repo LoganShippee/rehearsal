@@ -245,7 +245,7 @@ async function spStartVocalRec(ctl, lineIdx) {
   try {
     const c = ac();
     await Promise.race([c.resume().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
-    await spPianoReady(sc.events.map(e => e.midi));
+    await spPianoReady(sc.events.map(e => e.midi), ctl.root);
     if (typeof grMic === 'function') {
       const m = await grMic();
       stream = m.stream;

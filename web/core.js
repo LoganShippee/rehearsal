@@ -56,7 +56,8 @@ function audioSession(type) {
 function ac() {
   if (!AC || AC.state === 'closed') {
     audioSession('playback');
-    const c = new (window.AudioContext || window.webkitAudioContext)();
+    const audio = new (window.AudioContext || window.webkitAudioContext)();
+    const c = typeof trackAudioStartup === 'function' ? trackAudioStartup(audio) : audio;
     c.onstatechange = () => { if (AC === c && c.state === 'closed') AC = null; };
     AC = c;
     AC_NEEDS_RESET = false;
@@ -64,7 +65,7 @@ function ac() {
   return AC;
 }
 
-function resetAudioEngine() {
+function resetAudioEngine(host) {
   try { if (typeof spHoldStop === 'function') spHoldStop(); } catch { }
   try { if (typeof muDroneStop === 'function') muDroneStop(0); } catch { }
   try { if (typeof GR !== 'undefined' && GR.mic && !GR.mic.own && typeof grMicClose === 'function') grMicClose(); } catch { }
@@ -77,18 +78,19 @@ function resetAudioEngine() {
     try { if (old.state !== 'closed') old.close(); } catch { }
   }
   const fresh = ac();
-  fresh.resume?.().catch(() => { });
+  fresh.resume?.(host).catch(() => {});
   return fresh;
 }
 
-function acForPlayback() {
+function acForPlayback(host) {
   const busyRec = (typeof GR !== 'undefined' && GR.on)
     || (typeof SP_VREC !== 'undefined' && SP_VREC.on)
     || (typeof REC !== 'undefined' && (REC.state === 'rec' || REC.state === 'countin'))
     || (typeof MU_TUNER !== 'undefined' && !!MU_TUNER.stream);
-  const c = (AC_NEEDS_RESET && !busyRec) ? resetAudioEngine() : ac();
+  const needsReset = AC_NEEDS_RESET && !busyRec;
+  const c = needsReset ? resetAudioEngine(host) : ac();
   if (!AC_LIVE_MICS) audioSession('playback');
-  if (c.state !== 'running') c.resume?.().catch(() => { });
+  if (!needsReset && c.state !== 'running') c.resume?.(host).catch(() => {});
   return c;
 }
 
@@ -121,20 +123,23 @@ if (typeof navigator !== 'undefined' && navigator.mediaDevices) {
     if (!md.getUserMedia) return;
     const live = new Set(), gum = md.getUserMedia.bind(md);
     md.getUserMedia = async c => {
-      if (c?.audio) audioSession('play-and-record');
-      let s;
-      try { s = await gum(c); }
-      catch (e) {
-        // "AudioSession category is not compatible with audio capture": the audio mode is stuck on playback
-        // (it is shared by the whole app, so it can outlast a page reload). Ask for record mode and try again.
-        if (!c?.audio || !/AudioSession|category/i.test(e?.message || '')) throw e;
-        try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { }
-        s = await gum(c);
-      }
-      s.getAudioTracks().forEach(t => live.add(t));
-      AC_LIVE_MICS = live.size;
-      if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
-      return s;
+      const done = c?.audio && typeof beginAudioStatus === 'function' ? beginAudioStatus('Starting microphone…') : null;
+      try {
+        if (c?.audio) audioSession('play-and-record');
+        let s;
+        try { s = await gum(c); }
+        catch (e) {
+          // "AudioSession category is not compatible with audio capture": the audio mode is stuck on playback
+          // (it is shared by the whole app, so it can outlast a page reload). Ask for record mode and try again.
+          if (!c?.audio || !/AudioSession|category/i.test(e?.message || '')) throw e;
+          try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { }
+          s = await gum(c);
+        }
+        s.getAudioTracks().forEach(t => live.add(t));
+        AC_LIVE_MICS = live.size;
+        if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => { });
+        return s;
+      } finally { done?.(); }
     };
     const stop = MediaStreamTrack.prototype.stop;
     MediaStreamTrack.prototype.stop = function () {

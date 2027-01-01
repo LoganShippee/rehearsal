@@ -47,6 +47,7 @@
     try { Object.defineProperty(window, 'sessionStorage', { value: makeMemStorage(), configurable: true }); } catch {}
   })();
 </script>
+<link rel="stylesheet" href="audio-status.css">
 </head>
 <body class="hw-page">
   <header class="hw-header">
@@ -192,6 +193,7 @@
 
   <div id="print-area"></div>
 
+  <script src="audio-status.js"></script>
   <script src="core.js"></script>
   <script src="load.js"></script>
   <script src="hw-presence.js"></script>

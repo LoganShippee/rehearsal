@@ -11,26 +11,29 @@
 const SP_PIANO = { buffers: {}, loading: null };
 const SP_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const spNoteName = midi => { const m = Math.max(21, Math.min(108, midi)); return SP_NAMES[m % 12] + (Math.floor(m / 12) - 1); };
-async function spPianoReady(midis) {
-  await loadOnce('vendor/piano.js');
-  const font = window.MIDI?.Soundfont?.acoustic_grand_piano; if (!font) throw new Error('piano sound missing');
-  const c = ac();
-  await Promise.all([...new Set(midis.map(spNoteName))].map(async n => {
-    if (SP_PIANO.buffers[n] || !font[n]) return;
-    const b = await (await fetch(font[n])).arrayBuffer();
-    const buf = await new Promise((res, rej) => c.decodeAudioData(b, res, rej));
-    const d = buf.getChannelData(0); let i = 0, peak = 0;
-    for (let k = 0; k < Math.min(d.length, buf.sampleRate * 0.3); k++) peak = Math.max(peak, Math.abs(d[k]));
-    while (i < d.length && Math.abs(d[i]) < peak * 0.05) i++;
-    buf.lead = Math.max(0, i / buf.sampleRate - 0.003);           // mp3s start with a little silence
-    const s0 = Math.max(0, Math.min(d.length, Math.floor((buf.lead + 0.35) * buf.sampleRate)));
-    const s1 = Math.max(s0, Math.min(d.length, Math.floor((buf.lead + 0.75) * buf.sampleRate)));
-    let sum = 0;
-    for (let k = s0; k < s1; k++) sum += d[k] * d[k];
-    const rms = s1 > s0 ? Math.sqrt(sum / (s1 - s0)) : 0.025;
-    buf.sustainGain = Math.min(0.12, Math.max(0.008, rms));
-    SP_PIANO.buffers[n] = buf;
-  }));
+async function spPianoReady(midis, host) {
+  const done = host && typeof beginAudioStatus === 'function' ? beginAudioStatus('Loading piano…', host) : null;
+  try {
+    await loadOnce('vendor/piano.js');
+    const font = window.MIDI?.Soundfont?.acoustic_grand_piano; if (!font) throw new Error('piano sound missing');
+    const c = ac();
+    await Promise.all([...new Set(midis.map(spNoteName))].map(async n => {
+      if (SP_PIANO.buffers[n] || !font[n]) return;
+      const b = await (await fetch(font[n])).arrayBuffer();
+      const buf = await new Promise((res, rej) => c.decodeAudioData(b, res, rej));
+      const d = buf.getChannelData(0); let i = 0, peak = 0;
+      for (let k = 0; k < Math.min(d.length, buf.sampleRate * 0.3); k++) peak = Math.max(peak, Math.abs(d[k]));
+      while (i < d.length && Math.abs(d[i]) < peak * 0.05) i++;
+      buf.lead = Math.max(0, i / buf.sampleRate - 0.003);           // mp3s start with a little silence
+      const s0 = Math.max(0, Math.min(d.length, Math.floor((buf.lead + 0.35) * buf.sampleRate)));
+      const s1 = Math.max(s0, Math.min(d.length, Math.floor((buf.lead + 0.75) * buf.sampleRate)));
+      let sum = 0;
+      for (let k = s0; k < s1; k++) sum += d[k] * d[k];
+      const rms = s1 > s0 ? Math.sqrt(sum / (s1 - s0)) : 0.025;
+      buf.sustainGain = Math.min(0.12, Math.max(0.008, rms));
+      SP_PIANO.buffers[n] = buf;
+    }));
+  } finally { done?.(); }
 }
 function spPianoNote(dest, time, midi, dur, vel = 0.8) {
   if (!dest || !isFinite(time) || !isFinite(midi) || !isFinite(dur) || dur <= 0) return;
@@ -206,7 +209,7 @@ function spFirstNotes(sc, li, R) {
 // give a starting pitch now: one line, or every vocal line together / one after another (low to high)
 async function spGivePitch(ctl, which) {
   const { sc } = ctl, c = ac(); c.resume && c.resume();
-  await spPianoReady(sc.events.map(e => e.midi));
+  await spPianoReady(sc.events.map(e => e.midi), ctl.root);
   const R = spRange(ctl), out = c.createGain(); out.gain.value = 0.9; out.connect(musicOut(c));
   const t = c.currentTime + 0.05, vocal = sc.lines.map((L, i) => i).filter(i => !sc.lines[i].acc);
   if (which === 'together') vocal.forEach(i => spFirstNotes(sc, i, R).forEach(m => spPianoNote(out, t, m, 2.2, 0.6)));
@@ -245,8 +248,10 @@ function spPlay(ctl, playOpts = null) {
     if (prev !== ctl) { prev.playing = false; prev.hideCountOverlay?.(); prev.hidePlayhead(); prev.updateBar(); }
     SP_PLAY.master = null; SP_PLAY.ctl = null;
   }
-  const { sc, st } = ctl, c = (playOpts?.recordingLine == null && typeof acForPlayback === 'function') ? acForPlayback() : ac();
-  c.resume && c.resume();
+  const { sc, st } = ctl;
+  const sharedPlayback = playOpts?.recordingLine == null && typeof acForPlayback === 'function';
+  const c = sharedPlayback ? acForPlayback(ctl.root) : ac();
+  if (!sharedPlayback) c.resume?.();
   if (typeof srKeepAwake === 'function') srKeepAwake(c);
   SP_ACTIVE = ctl;
   const master = playOut(c, 0.9);
@@ -514,7 +519,9 @@ function spPlay(ctl, playOpts = null) {
         } else if (playOpts?.recordingLine != null) {
           const bi = Math.max(0, Math.floor((heard - countMeta.endT) / countMeta.beatSec + 1e-6));
           const bNum = (bi % countMeta.nb) + 1;
-          ctl.showRecOverlay?.(`Recording <b>${esc(countMeta.lineName)}</b> · ${st.recHeadphones ? 'Headphones' : 'Silent (pure voice)'}`, bNum, bNum === 1);
+          const elapsed = Math.max(0, Math.floor(heard - countMeta.endT));
+          const time = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');
+          ctl.showRecOverlay?.(`Recording <b>${esc(countMeta.lineName)}</b> · ${st.recHeadphones ? 'Headphones' : 'Silent (pure voice)'} · ${time}`, bNum, bNum === 1);
         } else {
           ctl.hideCountOverlay?.();
         }
@@ -616,6 +623,7 @@ function mountScore(host, st, onChange0, key) {
     <div class="sp-voices" hidden></div>
     <div class="sp-choir" hidden></div>
     <div class="sp-hint"></div>
+    <div class="sp-audio-status"></div>
     <div class="sp-body-wrap">
       <div class="sp-main-col">
         <div class="sp-score-tools">${BAR.zoom()}${typeof window.toggleNotationFS === 'function' ? `<button type="button" class="sp-fs-btn" data-sp="fullscreen" title="Classroom Fullscreen Notation (F)" aria-label="Fullscreen notation">${IC('ico:fullscreen')}</button>` : ''}</div>
@@ -631,6 +639,11 @@ function mountScore(host, st, onChange0, key) {
   host.__grRedraw = () => ctl.drawGradeMarks?.();
   host.__listen = (tempo, opts) => spListenGrade(ctl, tempo, opts);
   host.__listenStop = () => spStop();
+  const startVocal = async line => {
+    const done = typeof beginAudioStatus === 'function' ? beginAudioStatus('Preparing to record…', root) : null;
+    try { await spStartVocalRec(ctl, line); }
+    finally { done?.(); }
+  };
   const status = msg => { $q('.sp-hint').textContent = msg || ''; };
   const mNum = i => ctl.sc?.measures[i]?.num ?? String(i + 1);
   const mIdx = txt => { const M = ctl.sc?.measures || []; const i = M.findIndex(m => m.num === String(txt).trim()); return i >= 0 ? i : Math.max(0, Math.min(M.length - 1, (parseInt(txt) || 1) - 1)); };
@@ -1254,7 +1267,7 @@ function mountScore(host, st, onChange0, key) {
     if (rBtn) {
       const isRecNow = SP_VREC.on && SP_VREC.ctl === ctl;
       rBtn.classList.toggle('rec-on', isRecNow);
-      rBtn.innerHTML = isRecNow ? spSvg('stop') + ' Stop rec' : 'Record vocals ▾';
+      rBtn.innerHTML = isRecNow ? spSvg('stop') + ' Stop recording' : 'Record vocals ▾';
       rBtn.title = isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)';
     }
     const lblSum = $q('.sp-acc[data-acc="labels"] > .sp-acc-sum small');
@@ -1294,7 +1307,7 @@ function mountScore(host, st, onChange0, key) {
         <span class="sp-grp" data-ctl="speedup"><label class="srchk"><input type="checkbox" data-spk="speedOn" ${st.speed.on ? 'checked' : ''}> Speed up each repeat (requires Loop)</label>
         <label>start at <input type="number" min="30" max="100" step="5" data-spk="speedStart" value="${st.speed.start}">%</label>
         <label>+<input type="number" min="1" max="25" data-spk="speedStep" value="${st.speed.step}">% per loop</label></span>
-        <label>Vocal recording <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop rec' : 'Record vocals ▾'}</button></label>
+        <label>Vocal recording <button type="button" class="sp-vrec-btn ${isRecNow ? 'rec-on' : ''}" data-sp="rec-menu" title="${isRecNow ? 'Stop recording vocals' : 'Record your sung voice for any part (choose Silent or Headphones mode)'}">${isRecNow ? spSvg('stop') + ' Stop recording' : 'Record vocals ▾'}</button></label>
       </div>
     </details>
     <details class="sp-acc" data-acc="labels" ${acc('labels') ? 'open' : ''}>
@@ -1784,10 +1797,10 @@ function mountScore(host, st, onChange0, key) {
         st.recGuide = !!(ctl.sc?.lines || []).some((_, i) => i !== li && st.recHear[i]);
         onChange();
         ctl.closeGradeMenu();
-        spStartVocalRec(ctl, li);
+        startVocal(li);
         return;
       }
-      if (k === 'vrec') { spStartVocalRec(ctl, +b.dataset.line); return; }
+      if (k === 'vrec') { startVocal(+b.dataset.line); return; }
       if (k === 'vsrc') {
         const li = +b.dataset.line, src = b.dataset.src;
         if (src === 'sung' && !ctl.vocalRecs?.[li]?.audioBuffer) { toast('Record your sung voice first (Rec).'); return; }
@@ -1925,7 +1938,7 @@ function mountScore(host, st, onChange0, key) {
   ctl.playEv = async ev => {
     if (ctl.quiet()) return;
     const c = ac(); c.resume && c.resume();
-    await spPianoReady([ev.midi]).catch(() => {});
+    await spPianoReady([ev.midi], ctl.root).catch(() => {});
     spPianoNote(musicOut(c), c.currentTime + 0.01, ev.midi, 1.2, 0.75);
   };
   // Select one note, like MuseScore: hear it (unless the score is playing: then playback jumps to it), ring it, and
@@ -2181,8 +2194,8 @@ function mountScore(host, st, onChange0, key) {
       ctl.updateBar();
       ctl.applyCtl();   // controls shown unless you hide them
       if ((st.view || 'all') !== 'all') ctl.applyView(); else { ctl.lastW = 0; ctl.relayout(); }
-      status('Loading the piano…');
-      await spPianoReady(ctl.sc.events.map(e => e.midi));
+      status('');
+      await spPianoReady(ctl.sc.events.map(e => e.midi), root);
       ctl.updateBar();
     } catch (err) {
       showEmptyState(err.message || String(err));

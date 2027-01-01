@@ -62,10 +62,12 @@
     try { Object.defineProperty(window, 'sessionStorage', { value: makeMemStorage(), configurable: true }); } catch {}
   })();
 </script>
+<link rel="stylesheet" href="audio-status.css">
 </head>
 <body>
 <div id="app"><div class="loading">Loading classroom screen…</div></div>
 <div id="print-area"></div>
+<script src="audio-status.js"></script>
 <script src="core.js"></script>
 <script src="load.js"></script>
 <script src="icons.js"></script>

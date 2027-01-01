@@ -16,7 +16,7 @@ Draft by Claude Code, 2026-11-23, for Logan to correct. Antigravity and Claude C
 | 3 | Listen back | web/grade.js, web/sight.js | Take plays back lined up with the example, delay removed. | Quiet | None |
 | 4 | Sight Reading generator | web/sight.js | Measures add up; only chosen notes/rests/key/range; Do- and La-based minor, reference Do octave, and pitch checkboxes match the answers. | Quiet | Behavior tests (sight-test, seeded via srSeed; the app itself is never seeded): measures add up in every meter, only chosen rhythms, pitches in range, starts/ends on do, leap setting kept ("Steps only" = steps everywhere, including endings and repeated patterns), 2–3 parts, 4 pinned exercises. |
 | 5 | Worksheet + answer key | web/sight.js | Printed sheet and page-2 key match. | Quiet | None |
-| 6 | Score Practice | web/score.js, native/main.swift | Files open, show and play the right notes; loops, count-ins, focus, solfege follow the score. | Break-it-all / quiet | Shape checks only. No sample score files. |
+| 6 | Score Practice | web/score.js, native/main.swift | Files open, show and play the right notes; loops, count-ins, focus, solfege follow the score. Startup status clears when audio is ready, and the recording indicator stays steady. | Break-it-all / quiet | Shape checks only. No sample score files. |
 | 7 | Tuner & drone | web/music.js | Right note and cents for Concert/B♭/E♭/F. | Quiet | Pitch detection indirectly via grader tests; transposition none |
 | 8 | Metronome | web/music.js | Right tempo, accents, subdivisions. | Quiet | None |
 | 9 | Piano, warm-ups, solfege board | web/tools.js, web/app.js | Right pitches and labels. | Cosmetic–quiet | Shape checks only |
