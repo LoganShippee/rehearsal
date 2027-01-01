@@ -25,6 +25,7 @@ window.rrCreateAudio = function rrCreateAudio(rrCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
         audioCtx = new AC();
+        if (typeof trackAudioStartup === 'function') trackAudioStartup(audioCtx);
         masterGain = audioCtx.createGain();
         masterGain.gain.value = masterVol;
         masterComp = audioCtx.createDynamicsCompressor();

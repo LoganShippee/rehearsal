@@ -394,7 +394,10 @@
     } catch { }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    if (!localAudioCtx) localAudioCtx = new AC();
+    if (!localAudioCtx) {
+      localAudioCtx = new AC();
+      if (typeof trackAudioStartup === 'function') trackAudioStartup(localAudioCtx);
+    }
     if (localAudioCtx.state === 'suspended') localAudioCtx.resume().catch(() => {});
     return { ctx: localAudioCtx, out: localAudioCtx.destination };
   }
