@@ -23,18 +23,38 @@ function spSectionPanel(ctl) {
     syncEl?.querySelector('[data-section="calibrate"]')?.focus();
   };
   const line = () => ctl.sc.lines[st.recLine] ? Number(st.recLine) : spGradeLine(ctl);
-  const groups = () => {
-    const ranges = new Map();
-    for (const rec of ctl.vocalRecs[line()]?.takes || []) {
+  const clipGroups = () => {
+    const takes = ctl.vocalRecs[line()]?.takes || [];
+    const activeSegs = ctl.vocalRecs[line()]?.segments || [];
+    const activeSet = new Set(activeSegs.map(s => s.rec));
+    const byKey = new Map();
+    for (const rec of takes) {
       const key = rec.startBeat + ':' + rec.endBeat;
-      if (!ranges.has(key)) ranges.set(key, []);
-      ranges.get(key).push(rec);
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push(rec);
     }
-    return [...ranges.values()].sort((a, b) => a[0].startBeat - b[0].startBeat);
+    const active = [], hidden = [];
+    for (const list of byKey.values()) {
+      if (list.some(r => activeSet.has(r))) active.push(list);
+      else hidden.push(...list);
+    }
+    // Nest takes completely covered by a newer take inside the active clip that covers them
+    // so only genuinely overlapping active clips ever stack onto a second lane.
+    for (const rec of hidden) {
+      const sp = spTakeSpan(ctl.sc, rec);
+      const mid = (sp.start + sp.end) / 2;
+      const host = active.find(list => {
+        const hs = spTakeSpan(ctl.sc, list.at(-1));
+        return hs.start <= mid && mid <= hs.end;
+      }) || active[0];
+      if (host) host.unshift(rec);
+      else active.push([rec]);
+    }
+    return active.sort((a, b) => a.at(-1).startBeat - b.at(-1).startBeat);
   };
   const rangeLabel = (a, b) => {
     const number = i => ctl.sc.measures[i]?.num ?? i + 1;
-    return a === b ? 'm. ' + number(a) : 'mm. ' + number(a) + '–' + number(b);
+    return a === b ? String(number(a)) : number(a) + '–' + number(b);
   };
   const range = () => st.loop.on || st.loop.a !== st.loop.b
     ? [Math.min(st.loop.a, st.loop.b), Math.max(st.loop.a, st.loop.b)]
@@ -55,7 +75,7 @@ function spSectionPanel(ctl) {
     const inp = panel.querySelector('[data-section="offset"]');
     if (!inp) return;
     spSetRecordingOffset(inp.value);
-    syncMessage = spRecordingOffset() == null ? 'Sync required before recording' : 'Offset saved for new takes';
+    syncMessage = spRecordingOffset() == null ? 'Sync required' : '';
     updateSyncUI();
   };
   function choose(a, b) {
@@ -92,8 +112,8 @@ function spSectionPanel(ctl) {
         <span>Includes the score and all vocal takes. Opens as a new copy.</span></div>`;
       return;
     }
-    const [a, b] = range(), clips = groups(), R = spGradeRange(ctl);
-    const match = clips.find(takes => takes[0].startBeat === R.a && takes[0].endBeat === R.b);
+    const [a, b] = range(), clips = clipGroups(), R = spGradeRange(ctl);
+    const match = clips.find(takes => takes.at(-1).startBeat === R.a && takes.at(-1).endBeat === R.b);
     const recording = SP_VREC.on && SP_VREC.ctl === ctl;
     const offset = spRecordingOffset(), synced = offset != null;
     const count = ctl.sc.measures.length;
@@ -125,9 +145,9 @@ function spSectionPanel(ctl) {
     const deleteHTML = (index, label) => `<button type="button" class="ss-delete" data-section="delete" data-index="${index}" title="Delete take (${esc(label)})" aria-label="Delete take (${esc(label)})">×</button>`;
     const clipsHTML = () => positions.filter(p => p.end > left && p.start < right).map(({ takes, rec, start, end }) => {
       const clipStart = Math.max(start, left), clipEnd = Math.min(end, right);
-      let lane = lanes.findIndex(edge => edge + width * .045 <= clipStart);
+      let lane = lanes.findIndex(edge => edge <= clipStart + 0.01);
       if (lane < 0) lane = lanes.length;
-      lanes[lane] = Math.max(clipEnd, clipStart + width * .045);
+      lanes[lane] = clipEnd;
       const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
       const key = rec.startBeat + ':' + rec.endBeat;
       const index = ctl.vocalRecs[line()].takes.indexOf(rec);
@@ -146,34 +166,33 @@ function spSectionPanel(ctl) {
     };
     const historyHTML = () => {
       if (!selected || selected.length < 2) return '';
-      return selected.slice().sort((x, y) => x.createdAt - y.createdAt).map((rec, i) => {
+      const active = selected.at(-1);
+      const ordered = [active, ...selected.slice(0, -1).sort((x, y) => y.createdAt - x.createdAt)];
+      return ordered.map((rec, i) => {
         const index = ctl.vocalRecs[line()].takes.indexOf(rec);
         const { start, end } = spTakeSpan(ctl.sc, rec);
         const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
-        return `<div class="ss-take">Take ${i + 1} · ${esc(label)} · ${rec.durationSec.toFixed(1)} s
-          ${rec === selected.at(-1) ? '<b>Selected</b>' : `<button type="button" data-section="use" data-index="${index}">Use this take</button>`}
+        return `<div class="ss-take">${rec === active ? '<b>Using</b>' : 'Take ' + (ordered.length - i)} · ${esc(label)} · ${rec.durationSec.toFixed(1)} s
+          ${rec === active ? '' : `<button type="button" data-section="use" data-index="${index}">Use this take</button>`}
           ${deleteHTML(index, label)}</div>`;
       }).join('');
     };
-    const syncHTML = () => `<div class="ss-sync ${synced ? '' : 'needs-sync'}">
-      <div class="ss-row">
-        <strong>${synced ? 'Audio sync' : 'Sync audio before recording'}</strong>
-        <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Calibrating…' : 'Calibrate with clicks (speakers)'}</button>
-        <button type="button" data-section="tap-sync" ${syncing || previewing ? 'disabled' : ''}>Tap Space (headphones)</button>
-        <label>Recording offset <input data-section="offset" type="number" min="-120" max="650" step="1" placeholder="Not synced" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
-        ${probe ? `<button type="button" data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Listen to alignment</button>` : ''}
-        <span data-section="sync-msg" aria-live="polite">${esc(syncMessage)}</span>
-      </div>
-      <span>Use speakers for 3 clicks, or wear headphones and tap Space along with 8 clicks. If the voice plays late, increase the offset.</span>
-    </div>`;
+    const syncHTML = () => `<span class="ss-sync ${synced ? '' : 'needs-sync'}">
+      <strong>Audio sync</strong>
+      <button type="button" class="${synced ? '' : 'ss-sync-primary'}" data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Calibrating…' : 'Calibrate no headphones'}</button>
+      <button type="button" data-section="tap-sync" ${syncing || previewing ? 'disabled' : ''}>Calibrate with headphones</button>
+      <label><input data-section="offset" type="number" min="-120" max="650" step="1" aria-label="Recording offset" placeholder="—" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
+      ${probe ? `<button type="button" data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Listen to alignment</button>` : ''}
+      ${syncMessage ? `<span data-section="sync-msg" aria-live="polite">${esc(syncMessage)}</span>` : '<span data-section="sync-msg" aria-live="polite"></span>'}
+    </span>`;
     const laneMarkup = clipsHTML();
     const lanesHTML = () => laneMarkup;
     panel.innerHTML = `<div class="ss-row"><select aria-label="Voice part">${optionsHTML()}</select>
       <strong>${esc(rangeLabel(a, b))}</strong>
       <button type="button" data-section="listen">${ctl.playing && !recording ? 'Stop' : 'Listen'}</button>
-      <button type="button" class="ss-record" data-section="record" ${!recording && !synced ? 'disabled title="Sync audio first so recorded vocals line up with the score"' : ''}>${recording ? 'Stop recording' : match ? 'Redo section' : 'Record section'}</button>
-      <span role="status">${esc(saved)}</span></div>
+      <button type="button" class="ss-record" data-section="record" ${!recording && !synced ? 'disabled title="Sync audio first"' : ''}>${recording ? 'Stop recording' : match ? 'Redo section' : 'Record section'}</button>
       ${syncHTML()}
+      <span role="status">${esc(saved)}</span></div>
       <div class="ss-row"><button type="button" data-section="prev" aria-label="Previous measures" ${left === 0 ? 'disabled' : ''}>‹</button>
         <select data-section="zoom" aria-label="Timeline zoom">
           <option value="0" ${!zoom ? 'selected' : ''}>All ${esc(String(count))} measures</option>
@@ -250,15 +269,15 @@ function spSectionPanel(ctl) {
           probe = measured;
           const ms = Math.round(probe.offset * 1000);
           spSetRecordingOffset(String(ms));
-          syncMessage = ms + ' ms saved for new takes';
+          syncMessage = ms + ' ms';
         } else if (measured?.reason === 'busy') {
-          syncMessage = 'Finish other audio first, then try again.';
+          syncMessage = 'Stop other audio first.';
         } else if (measured?.reason === 'audio') {
-          syncMessage = 'Audio engine did not start. Click Calibrate again.';
+          syncMessage = 'Audio did not start. Try again.';
         } else if (measured?.reason === 'mic-timeout') {
-          syncMessage = 'Microphone did not start in time. Try again.';
+          syncMessage = 'Mic did not start. Try again.';
         } else {
-          syncMessage = 'Could not hear all three clicks. Hold a headphone earcup near the mic or turn up the speakers.';
+          syncMessage = 'Did not hear all 3 clicks. Turn up speakers.';
         }
       } catch (e) {
         syncMessage = typeof muMicErrMsg === 'function' ? muMicErrMsg(e) : 'Could not start calibration. Check microphone access and try again.';
@@ -281,13 +300,13 @@ function spSectionPanel(ctl) {
         } else if (measured?.offset != null) {
           const ms = Math.round(measured.offset * 1000);
           spSetRecordingOffset(String(ms));
-          syncMessage = `${ms} ms saved for new takes (${measured.tapMs} ms tap + ${measured.micMs} ms mic)`;
+          syncMessage = ms + ' ms';
         } else if (measured?.reason === 'too-few') {
-          syncMessage = 'Not enough taps. Try again and tap Space on all 8 clicks.';
+          syncMessage = 'Not enough taps. Try again.';
         } else if (measured?.reason === 'busy') {
-          syncMessage = 'Finish other audio first, then try again.';
+          syncMessage = 'Stop other audio first.';
         } else {
-          syncMessage = 'Audio engine did not start. Try again.';
+          syncMessage = 'Audio did not start. Try again.';
         }
       } catch {
         syncMessage = 'Could not start tap sync. Try again.';

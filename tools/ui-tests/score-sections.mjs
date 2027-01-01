@@ -91,9 +91,9 @@ try {
   assert.ok(Math.abs(knownSync.firstAttack - .1) < .008, JSON.stringify(knownSync));
   assert.equal(knownSync.silent, null);
   assert.equal(knownSync.continuous, null);
-  // Tap Space (headphones) is visible, Escape cancels cleanly, and 8 Space taps compute a valid offset
-  assert.equal(await host.getByRole('button', { name: 'Tap Space (headphones)' }).isVisible(), true);
-  await host.getByRole('button', { name: 'Tap Space (headphones)' }).click();
+  // Calibrate with headphones is visible, Escape cancels cleanly, and 8 Space taps compute a valid offset
+  assert.equal(await host.getByRole('button', { name: 'Calibrate with headphones' }).isVisible(), true);
+  await host.getByRole('button', { name: 'Calibrate with headphones' }).click();
   await page.locator('#av-cal').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('#av-cal').waitFor({ state: 'detached' });
@@ -132,7 +132,7 @@ try {
     musicOut(c).connect(delay).connect(output);
     window.grMic = async () => ({ stream: output.stream, ready: true, c });
   });
-  await host.getByRole('button', { name: 'Calibrate with clicks (speakers)' }).click();
+  await host.getByRole('button', { name: 'Calibrate no headphones' }).click();
   const offsetControl = host.getByRole('spinbutton', { name: 'Recording offset' });
   await page.waitForFunction(() => Number(document.querySelector('[data-section=offset]')?.value) >= 125);
   const measuredMs = Number(await offsetControl.inputValue());
@@ -166,8 +166,8 @@ try {
     const rec = testCtl.vocalRecs[0].takes.at(-1);
     return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
   }), [0, 1, 0, true, true]);
-  // Short redo take on mm. 1-2 still shows full mm. 1-2 span on timeline because older take covers m. 2
-  assert.match(await page.locator('.ss-clip').first().textContent(), /mm\. 1–2/);
+  // Short redo take on 1–2 still shows full 1–2 span on timeline because older take covers m. 2
+  assert.match(await page.locator('.ss-clip').first().textContent(), /^1–2/);
 
   await page.locator('[data-sp="project"]').first().click();
   const download = page.waitForEvent('download');
@@ -249,6 +249,29 @@ try {
     return [ctl.vocalRecs[0] === undefined, ctl.st.parts[0]?.source, ctl.root.querySelector('.sp-sections [role=status]')?.textContent];
   });
   assert.deepEqual(afterClear, [true, 'midi', '']);
+  // A take completely covered by a newer take nests into the active clip's dropdown instead of adding a lane.
+  const nestedCheck = await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const sc = ctl.sc;
+    const makeTake = (first, last, createdAt) => {
+      const startBeat = sc.perf[first].start, endBeat = sc.perf[last].start + sc.perf[last].len;
+      const rate = 16000;
+      const samples = new Float32Array(Math.round(rate * spTimeBetweenQ(sc, startBeat, endBeat))).fill(.1);
+      return { startBeat, endBeat, recordedBpm: spBpmAt(sc, startBeat), recordedTempoPct: 100,
+        createdAt, startMeasure: first, endMeasure: last, sampleRate: rate, durationSec: samples.length / rate,
+        wavBuf: spEncodeWav(samples, rate), audioBuffer: spToAudioBuffer(ac(), samples, rate) };
+    };
+    spSetTakes(ctl, 0, [makeTake(1, 1, 100), makeTake(0, 2, 101)]);
+    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    ctl.drawSections();
+    const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
+    const lanesHeight = ctl.root.querySelector('.ss-lanes')?.style.height;
+    const label = boxes[0]?.querySelector('.ss-clip')?.textContent;
+    spSetTakes(ctl, 0, []);
+    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    return { count: boxes.length, lanesHeight, label };
+  });
+  assert.deepEqual(nestedCheck, { count: 1, lanesHeight: '28px', label: '1–3 · 2 ▾' });
   // Selection highlight color in Recordings: single measure is blue (.off), multi-measure is orange (no .off), closing Recordings restores blue (.off).
   const selStates = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;
