@@ -179,6 +179,11 @@
             <td>Optional Google Identity Services sign-in flow</td>
           </tr>
           <tr>
+            <td><code>https://checkout.stripe.com</code>, <code>https://billing.stripe.com</code>, <code>https://js.stripe.com</code>, <code>https://link.com</code> <em>(optional, teachers only)</em></td>
+            <td>HTTPS (443)</td>
+            <td>Only needed if a teacher subscribes or manages their plan on the school network. Students never use these</td>
+          </tr>
+          <tr>
             <td>Sender: <code>noreply@rehearsalmusic.com</code> (or configured <code>FROM_EMAIL</code>)</td>
             <td>Email / SPF/DKIM</td>
             <td>Teacher 6-digit sign-in verification codes (allowlist against aggressive spam quarantines)</td>

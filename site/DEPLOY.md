@@ -26,10 +26,8 @@ If connecting Git-based auto-deploys in the Cloudflare Dashboard → **Workers &
 
 In Cloudflare Pages → `rehearsal-site` → **Settings → Environment variables / Bindings**:
 
-### Demo & School Purchase Order Inquiry Form (`POST /api/inquiry`)
-- `RESEND_API_KEY` *(Secret)* — Your Resend API key
-- `FROM_EMAIL` *(Text, optional)* — Defaults to `Rehearsal <noreply@rehearsalmusic.com>`
-- `INQUIRY_TO_EMAIL` *(Text, optional)* — Defaults to `privacy@rehearsalmusic.com`
+### Contact form (`POST /api/inquiry`)
+Not part of this site: the small Worker `rehearsal-contact` (`tools/contact-worker/`) answers that one address and emails `rehearsalapp@pm.me` through Cloudflare Email Routing. It needs no key. Deploy steps and how to change the inbox are at the top of its `wrangler.toml`. `privacy@rehearsalmusic.com` forwards to the same inbox (Cloudflare → Email Routing).
 
 ### Visit counts (`VISIT_KEY`)
 - `VISIT_KEY` *(Secret)*: the same random value set on the homework server (`wrangler secret put VISIT_KEY` in `tools/hw-worker`). With it, the site's server counts page visits (page, promo link source, day; nothing about the visitor) in the homework database's `visit_counts` table. Without it, nothing is counted. No script or cookie is added to any page.

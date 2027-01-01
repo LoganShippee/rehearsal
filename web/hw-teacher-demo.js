@@ -132,7 +132,7 @@
           trialEndsAt: endsAt,
           daysLeft: 0,
           studentSoftCap: softCap,
-          reason: 'Your 30-day free trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
+          reason: 'Your 30-day trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
         };
       }
 
@@ -186,7 +186,7 @@
         studentSoftCap: softCap,
         reason: status === 'canceled'
           ? 'Your plan is inactive. You can still view grades, play saved audio, export CSVs, and delete data.'
-          : 'Your 30-day free trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
+          : 'Your 30-day trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
       };
     }
 

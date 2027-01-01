@@ -8,13 +8,19 @@
 //   canceled  : graceful Read-Only Mode (view grades, play non-expired audio, export CSV/JSON, delete data)
 //   expired   : graceful Read-Only Mode (trial or grace ended)
 
-import { DAY_MS, cleanText, errResponse, getBearerToken, jsonResponse, normalizeEmail, nowMs, readJsonBody } from './util.js';
+import { DAY_MS, cleanText, errResponse, getBearerToken, jsonResponse, normalizeEmail, nowMs, originAllowed, readJsonBody } from './util.js';
 import { timingSafeEqual, verifyStripeSignature } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
+import { closeOpenCheckouts, stripeRequest, syncPlanFromStripe, teacherForStripeObject } from './stripe-sync.js';
 
 export const TRIAL_DAYS = 30;
-export const GRACE_DAYS = 7;
 export const DEFAULT_STUDENT_SOFT_CAP = 300;
+const APP_URL = 'https://app.rehearsalmusic.com/';
+// Stripe renews a plan at the moment it ends; this keeps a teacher working if its message arrives late, and until the
+// daily cleanup looks at the paid plan behind a license that just ended.
+const RENEWAL_SLACK_MS = 3 * DAY_MS;
+// The app sends the price it showed. Apps from before v1.4.78 showed $5 and $49 and send none. Same as PRICE in web/hw-billing.js.
+const SHOWN_PRICE = { monthly: '$9/month', annual: '$79/year' };
 
 export function getServerCapabilities(env) {
   const googleSignInEnabled = Boolean(env?.GOOGLE_CLIENT_ID && String(env.GOOGLE_CLIENT_ID).trim());
@@ -59,7 +65,7 @@ export function computePlanState(teacher, now = Date.now()) {
         trialEndsAt: 0,
         daysLeft: 0,
         studentSoftCap: softCap,
-        reason: 'Start your free 30-day trial to use Online Homework.',
+        reason: 'Start your 30-day trial to use Online Homework.',
       };
     }
     return {
@@ -70,13 +76,14 @@ export function computePlanState(teacher, now = Date.now()) {
       trialEndsAt: endsAt,
       daysLeft: 0,
       studentSoftCap: softCap,
-      reason: 'Your 30-day free trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
+      reason: 'Your 30-day trial has ended. Your gradebook is in read-only mode — upgrade to create new assignments or accept submissions.',
     };
   }
 
   if (raw === 'active' || raw === 'po_active') {
     const endsAt = teacher.plan_ends_at ? Number(teacher.plan_ends_at) : null;
-    if (!endsAt || endsAt > now) {
+    const slack = teacher.stripe_subscription_id ? RENEWAL_SLACK_MS : 0;
+    if (!endsAt || endsAt + slack > now) {
       return {
         status: raw,
         canWrite: true,
@@ -178,177 +185,120 @@ export async function assertClassTeacherWritable(classId, request, env) {
   return { error: null, teacher, plan };
 }
 
-function formEncode(obj) {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
-  }
-  return params.toString();
+// Only our own pages may be sent to Stripe as the place to come back to.
+function returnAddress(env, raw, fallbackQuery = '') {
+  const allowed = String(env?.APP_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    const url = new URL(cleanText(raw, 500));
+    if (originAllowed(url.origin, allowed)) return url.href;
+  } catch { }
+  return `${APP_URL}${fallbackQuery}`;
 }
 
-async function stripeRequest(env, path, params) {
-  const key = String(env?.STRIPE_SECRET_KEY || '').trim();
-  if (!key) return { ok: false, status: 503, error: 'Stripe billing is not configured yet.' };
-  const res = await fetch(`https://api.stripe.com/v1${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: formEncode(params),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return { ok: false, status: 502, error: data?.error?.message || `Stripe error (${res.status})` };
-  }
-  return { ok: true, data };
+// One Stripe customer per teacher, made before the first payment, so two open checkout pages can't make two.
+async function ensureStripeCustomer(env, teacher) {
+  if (teacher.stripe_customer_id) return { ok: true, id: teacher.stripe_customer_id };
+  const out = await stripeRequest(env, 'POST', '/customers', { email: teacher.email, 'metadata[teacher_id]': teacher.id },
+    { 'Idempotency-Key': `customer-${teacher.id}` });
+  if (!out.ok) return out;
+  await env.DB.prepare('UPDATE teachers SET stripe_customer_id = ?, updated_at = ? WHERE id = ? AND stripe_customer_id IS NULL')
+    .bind(out.data.id, nowMs(env), teacher.id).run();
+  return { ok: true, id: out.data.id };
 }
 
 export async function handleBillingCheckout(request, env, teacher) {
   const body = await readJsonBody(request);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
   const interval = body.data.interval === 'annual' ? 'annual' : 'monthly';
-  const priceId = interval === 'annual'
-    ? String(env?.STRIPE_PRICE_ID_ANNUAL || '').trim()
-    : String(env?.STRIPE_PRICE_ID_MONTHLY || '').trim();
+  const priceId = String((interval === 'annual' ? env?.STRIPE_PRICE_ID_ANNUAL : env?.STRIPE_PRICE_ID_MONTHLY) || '').trim();
   if (!priceId) return errResponse('Billing plan price is not configured yet.', 503, 'BILLING_UNCONFIGURED', request, env);
 
-  const successUrl = cleanText(body.data.successUrl, 500) || 'https://loganshippee.github.io/rehearsal/?billing=success';
-  const cancelUrl = cleanText(body.data.cancelUrl, 500) || 'https://loganshippee.github.io/rehearsal/?billing=canceled';
+  if (body.data.price !== SHOWN_PRICE[interval]) {
+    return errResponse('Please update or reload Rehearsal to see the current price, then subscribe.', 409, 'UPDATE_NEEDED', request, env);
+  }
 
-  const params = {
+  // Never sell a second plan to someone who has one, or leave an older payment page open beside the new one.
+  if (teacher.stripe_customer_id) {
+    const closed = await closeOpenCheckouts(env, teacher.stripe_customer_id);
+    if (!closed.ok) return errResponse(closed.error, closed.status, 'STRIPE_ERROR', request, env);
+  }
+  const synced = await syncPlanFromStripe(env, teacher);
+  if (!synced.ok) return errResponse(synced.error, synced.status, 'STRIPE_ERROR', request, env);
+  const plan = computePlanState(synced.teacher, nowMs(env));
+  if (['active', 'past_due'].includes(synced.teacher.plan_status) && synced.teacher.stripe_subscription_id) {
+    return errResponse('You already have a plan. Use Manage billing to change it.', 409, 'ALREADY_SUBSCRIBED', request, env, { plan });
+  }
+  if (plan.status === 'po_active') {
+    return errResponse('Your current access already covers everything. You can subscribe when it ends.', 409, 'ALREADY_COVERED', request, env, { plan });
+  }
+
+  const customer = await ensureStripeCustomer(env, synced.teacher);
+  if (!customer.ok) return errResponse(customer.error, customer.status, 'STRIPE_ERROR', request, env);
+  const out = await stripeRequest(env, 'POST', '/checkout/sessions', {
     mode: 'subscription',
+    customer: customer.id,
     'line_items[0][price]': priceId,
     'line_items[0][quantity]': '1',
-    success_url: successUrl,
-    cancel_url: cancelUrl,
+    success_url: returnAddress(env, body.data.successUrl, '?billing=success'),
+    cancel_url: returnAddress(env, body.data.cancelUrl, '?billing=canceled'),
     client_reference_id: teacher.id,
+    allow_promotion_codes: 'true',
     'metadata[teacher_id]': teacher.id,
     'subscription_data[metadata][teacher_id]': teacher.id,
-  };
-  if (teacher.stripe_customer_id) params.customer = teacher.stripe_customer_id;
-  else params.customer_email = teacher.email;
-
-  const out = await stripeRequest(env, '/checkout/sessions', params);
+  });
   if (!out.ok) return errResponse(out.error, out.status, 'STRIPE_ERROR', request, env);
+  // Two clicks at once each make a page; only the newest stays open.
+  const closed = await closeOpenCheckouts(env, customer.id, { keepNewest: true });
+  if (!closed.ok) return errResponse(closed.error, closed.status, 'STRIPE_ERROR', request, env);
   return jsonResponse({ ok: true, url: out.data.url, sessionId: out.data.id }, 200, request, env);
 }
 
 export async function handleBillingPortal(request, env, teacher) {
   if (!teacher.stripe_customer_id) {
-    return errResponse('No active Stripe billing profile yet. Start a subscription first.', 400, 'NO_STRIPE_CUSTOMER', request, env);
+    return errResponse('You don’t have a paid plan to manage yet.', 400, 'NO_STRIPE_CUSTOMER', request, env);
   }
   const body = await readJsonBody(request);
   if (!body.ok) return errResponse(body.error, body.status, 'BAD_REQUEST', request, env);
-  const returnUrl = cleanText(body.data.returnUrl, 500) || 'https://loganshippee.github.io/rehearsal/';
-
-  const out = await stripeRequest(env, '/billing_portal/sessions', {
+  const out = await stripeRequest(env, 'POST', '/billing_portal/sessions', {
     customer: teacher.stripe_customer_id,
-    return_url: returnUrl,
+    return_url: returnAddress(env, body.data.returnUrl),
   });
   if (!out.ok) return errResponse(out.error, out.status, 'STRIPE_ERROR', request, env);
   return jsonResponse({ ok: true, url: out.data.url }, 200, request, env);
 }
+
+// The app asks for this when a teacher comes back from paying, in case Stripe's own message is slow.
+export async function handleBillingRefresh(request, env, teacher) {
+  const rl = await checkRateLimit(env, `billing:${teacher.id}`, 30, 60 * 60 * 1000);
+  if (!rl.allowed) return errResponse('Please wait a bit and try again.', 429, 'RATE_LIMITED', request, env);
+  const synced = await syncPlanFromStripe(env, teacher);
+  if (!synced.ok) return errResponse(synced.error, synced.status, 'STRIPE_ERROR', request, env);
+  return jsonResponse({ ok: true, plan: computePlanState(synced.teacher, nowMs(env)) }, 200, request, env);
+}
+
+const PLAN_EVENTS = new Set(['checkout.session.completed', 'invoice.paid', 'invoice.payment_failed',
+  'customer.subscription.updated', 'customer.subscription.deleted']);
 
 export async function handleStripeWebhook(request, env) {
   const secret = String(env?.STRIPE_WEBHOOK_SECRET || '').trim();
   if (!secret) return errResponse('Stripe webhook secret is not configured', 503, 'WEBHOOK_UNCONFIGURED', request, env);
 
   const rawBody = await request.text();
-  const sig = request.headers.get('stripe-signature') || '';
-  const now = nowMs(env);
-  const valid = await verifyStripeSignature(rawBody, sig, secret, now);
+  const valid = await verifyStripeSignature(rawBody, request.headers.get('stripe-signature') || '', secret, nowMs(env));
   if (!valid) return errResponse('Invalid webhook signature', 400, 'INVALID_SIGNATURE', request, env);
 
   let event;
   try { event = JSON.parse(rawBody); } catch { return errResponse('Malformed JSON', 400, 'BAD_JSON', request, env); }
   const type = event?.type || '';
   const obj = event?.data?.object || {};
+  const ignored = reason => jsonResponse({ ok: true, ignored: true, reason }, 200, request, env);
+  if (!PLAN_EVENTS.has(type) || !obj.customer) return ignored('not_about_a_plan');
+  const teacher = await teacherForStripeObject(env, obj);
+  if (!teacher) return ignored('teacher_not_found');
 
-  async function findTeacherForStripeObj() {
-    const teacherId = obj?.metadata?.teacher_id || obj?.client_reference_id || null;
-    if (teacherId) {
-      const row = await env.DB.prepare('SELECT * FROM teachers WHERE id = ?').bind(teacherId).first();
-      if (row) return row;
-    }
-    if (obj.customer) {
-      const row = await env.DB.prepare('SELECT * FROM teachers WHERE stripe_customer_id = ?').bind(String(obj.customer)).first();
-      if (row) return row;
-    }
-    if (obj.subscription) {
-      const row = await env.DB.prepare('SELECT * FROM teachers WHERE stripe_subscription_id = ?').bind(String(obj.subscription)).first();
-      if (row) return row;
-    }
-    const email = normalizeEmail(obj.customer_email || obj.customer_details?.email || '');
-    if (email) {
-      return await env.DB.prepare('SELECT * FROM teachers WHERE email = ?').bind(email).first();
-    }
-    return null;
-  }
-
-  const teacher = await findTeacherForStripeObj();
-  if (!teacher) {
-    return jsonResponse({ ok: true, ignored: true, reason: 'teacher_not_found' }, 200, request, env);
-  }
-
-  if (type === 'checkout.session.completed') {
-    const customerId = obj.customer ? String(obj.customer) : teacher.stripe_customer_id;
-    const subId = obj.subscription ? String(obj.subscription) : teacher.stripe_subscription_id;
-    await env.DB.prepare(
-      `UPDATE teachers
-       SET plan_status = 'active', stripe_customer_id = ?, stripe_subscription_id = ?,
-           grace_ends_at = NULL, plan_ends_at = NULL, updated_at = ?
-       WHERE id = ?`
-    ).bind(customerId, subId, now, teacher.id).run();
-  } else if (type === 'invoice.paid') {
-    const periodEndMs = obj?.lines?.data?.[0]?.period?.end
-      ? Number(obj.lines.data[0].period.end) * 1000
-      : null;
-    await env.DB.prepare(
-      `UPDATE teachers
-       SET plan_status = 'active', grace_ends_at = NULL,
-           plan_ends_at = COALESCE(?, plan_ends_at), updated_at = ?
-       WHERE id = ?`
-    ).bind(periodEndMs, now, teacher.id).run();
-  } else if (type === 'invoice.payment_failed') {
-    // 7-day grace window starting from first failed invoice (don't extend an existing grace window forever)
-    const graceEnds = teacher.plan_status === 'past_due' && teacher.grace_ends_at
-      ? teacher.grace_ends_at
-      : now + GRACE_DAYS * DAY_MS;
-    await env.DB.prepare(
-      `UPDATE teachers
-       SET plan_status = 'past_due', grace_ends_at = ?, updated_at = ?
-       WHERE id = ?`
-    ).bind(graceEnds, now, teacher.id).run();
-  } else if (type === 'customer.subscription.updated') {
-    const st = obj.status;
-    const periodEndMs = obj.current_period_end ? Number(obj.current_period_end) * 1000 : null;
-    let nextStatus = teacher.plan_status;
-    let graceEnds = teacher.grace_ends_at;
-    if (st === 'active' || st === 'trialing') {
-      nextStatus = 'active';
-      graceEnds = null;
-    } else if (st === 'past_due' || st === 'unpaid') {
-      nextStatus = 'past_due';
-      if (!graceEnds) graceEnds = now + GRACE_DAYS * DAY_MS;
-    } else if (st === 'canceled' || st === 'incomplete_expired') {
-      nextStatus = 'canceled';
-      graceEnds = null;
-    }
-    await env.DB.prepare(
-      `UPDATE teachers
-       SET plan_status = ?, plan_ends_at = ?, grace_ends_at = ?,
-           stripe_subscription_id = COALESCE(?, stripe_subscription_id), updated_at = ?
-       WHERE id = ?`
-    ).bind(nextStatus, periodEndMs, graceEnds, obj.id ? String(obj.id) : null, now, teacher.id).run();
-  } else if (type === 'customer.subscription.deleted') {
-    await env.DB.prepare(
-      `UPDATE teachers
-       SET plan_status = 'canceled', grace_ends_at = NULL, updated_at = ?
-       WHERE id = ?`
-    ).bind(now, teacher.id).run();
-  }
-
+  const synced = await syncPlanFromStripe(env, teacher, String(obj.customer));
+  // An error makes Stripe send the message again later.
+  if (!synced.ok) return errResponse('Could not read the subscription from Stripe.', 503, 'STRIPE_ERROR', request, env);
   return jsonResponse({ ok: true, handled: type }, 200, request, env);
 }
 

@@ -130,6 +130,7 @@ if (( run_hw )); then
   echo "== hw-practice-goal-test"; "$J" -m tests/hw-practice-goal-test.mjs || exit 1
   /usr/bin/python3 tests/hw-practice-goal-test.py || exit 1
   echo "== hw-schema-test"; /usr/bin/python3 tests/hw-schema-test.py || exit 1
+  echo "== hw-billing-test"; tests/hw-billing-test.sh || exit 1
 fi
 if (( run_scan )); then
   ran_any=1; echo "== scan-test"; "$J" tests/scan-test.js || exit 1

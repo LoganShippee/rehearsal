@@ -35,7 +35,7 @@ const PROMO_SOURCES = new Set(Object.values(PROMO_LINKS));
 // Only the site's real pages are counted. Anything else isn't: scanner bots that pose as browsers
 // try thousands of made-up addresses (/wp-login.php, /.env…) and once made up most of the count.
 // Those now get 404.html with a 404 status, which isn't counted either.
-const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/faq', '/schools', '/homework', '/devices',
+const COUNTED_PAGES = new Set(['/', '/download', '/pricing', '/terms', '/faq', '/schools', '/homework', '/devices',
   '/contact', '/changelog', '/privacy', '/privacy-sdpc', '/it-whitelisting',
   '/teacher-bundles', '/alto-sax-fingering-chart',
   '/bass-clarinet-fingering-chart', '/clarinet-fingering-chart', '/euphonium-fingering-chart',
@@ -133,78 +133,6 @@ async function handleDownload(file, env) {
   return new Response(upstream.body, { status: 200, headers });
 }
 
-async function handleInquiry(request, env) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid request body.' }, 400);
-  }
-
-  // Silent honeypot success to deter bots
-  if (body && String(body.website || '').trim()) {
-    return jsonResponse({ ok: true });
-  }
-
-  const name = String(body?.name || '').trim().slice(0, 120);
-  const email = String(body?.email || '').trim().slice(0, 160);
-  const kind = String(body?.kind || 'demo').trim().slice(0, 40);
-  const school = String(body?.school || '').trim().slice(0, 160);
-  const role = String(body?.role || '').trim().slice(0, 160);
-  const platform = String(body?.platform || '').trim().slice(0, 80);
-  const message = String(body?.message || '').trim().slice(0, 2500);
-
-  if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return jsonResponse({ ok: false, error: 'Please provide your name and a valid email address.' }, 400);
-  }
-
-  if (!env.RESEND_API_KEY) {
-    return jsonResponse({
-      ok: false,
-      error: 'Web form email is not configured yet. Please email privacy@rehearsalmusic.com directly.',
-    }, 503);
-  }
-
-  const from = env.FROM_EMAIL || 'Rehearsal <noreply@rehearsalmusic.com>';
-  const to = env.INQUIRY_TO_EMAIL || 'privacy@rehearsalmusic.com';
-  const subject = `[Rehearsal ${kind.toUpperCase()}] ${school || name}`;
-  const text = [
-    `Request type: ${kind}`,
-    `Name: ${name}`,
-    `Email: ${email}`,
-    `School / District: ${school || '(not specified)'}`,
-    `Ensembles / Role: ${role || '(not specified)'}`,
-    `Primary Platform: ${platform || '(not specified)'}`,
-    '',
-    'Message:',
-    message || '(no extra notes)',
-  ].join('\n');
-
-  const resendRes = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      reply_to: email,
-      subject,
-      text,
-    }),
-  });
-
-  if (!resendRes.ok) {
-    return jsonResponse({
-      ok: false,
-      error: 'Could not deliver message right now. Please email privacy@rehearsalmusic.com.',
-    }, 502);
-  }
-
-  return jsonResponse({ ok: true });
-}
-
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -217,9 +145,6 @@ export default {
       return Response.redirect(`https://rehearsalmusic.com${path}${url.search}`, 301);
     }
 
-    if (request.method === 'POST' && path === '/api/inquiry') {
-      return handleInquiry(request, env);
-    }
     if ((request.method === 'GET' || request.method === 'HEAD') && path.startsWith('/dl/')) {
       const file = decodeURIComponent(path.slice(4));
       return handleDownload(file, env);

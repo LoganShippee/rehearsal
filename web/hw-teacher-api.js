@@ -342,7 +342,7 @@
         clearSession();
         return;
       }
-      if (token !== getToken() || ephemeral) clearScores();
+      if (token !== getToken() || ephemeral) { clearScores(); forgetScanPlan(); }
       if (ephemeral) {
         sessionStorage.setItem(TOKEN_KEY, token);
         localStorage.removeItem(TOKEN_KEY);
@@ -353,8 +353,10 @@
     } catch { }
   }
 
+  const forgetScanPlan = () => { try { localStorage.removeItem('rehearsal-scan-plan'); } catch { } };   // see scan-plan.js
   function clearSession() {
     clearScores();
+    forgetScanPlan();
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { }
     try { localStorage.removeItem(TOKEN_KEY); } catch { }
   }
@@ -724,7 +726,7 @@
     async getCapabilities(force = false) {
       const base = getApiBase();
       if (!base) {
-        return { ok: true, devMode: true, googleSignInEnabled: true, billingEnabled: true };
+        return { ok: true, devMode: true, googleSignInEnabled: true, billingEnabled: false };
       }
       if (!force && capsByBase.has(base)) return capsByBase.get(base);
       const res = await liveFetch('/api/health', { method: 'GET', auth: false });
@@ -871,11 +873,13 @@
       if (isDemoMode()) return demo.billingCheckout();
       let returnBase = '';
       try {
-        if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
+        // The Mac and Windows apps pay in the teacher's browser, so they come back to app.rehearsalmusic.com (the server's default).
+        if (!IS_NATIVE && /^https?:/.test(location.protocol)) {
           returnBase = `${location.origin}${location.pathname}`;
         }
       } catch { }
       const body = { interval: interval === 'annual' ? 'annual' : 'monthly' };
+      body.price = window.HW_BILLING?.PRICE[body.interval];   // the server refuses if this isn't today's price
       if (returnBase) {
         body.successUrl = `${returnBase}?billing=success`;
         body.cancelUrl = `${returnBase}?billing=canceled`;
@@ -887,7 +891,7 @@
       if (isDemoMode()) return demo.billingPortal();
       let returnUrl = '';
       try {
-        if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
+        if (!IS_NATIVE && /^https?:/.test(location.protocol)) {
           returnUrl = `${location.origin}${location.pathname}`;
         }
       } catch { }
@@ -896,6 +900,12 @@
         json: returnUrl ? { returnUrl } : {},
       });
     },
+
+    billingRefresh: async () => (isDemoMode() ? { ok: true } : liveFetch('/api/billing/refresh', { method: 'POST', json: {} })),
+
+    // Scan & Fix: may a new scan start, and one was read. `hash` is the file's SHA-256; the file itself is never sent.
+    scanAccess: hash => liveFetch('/api/scan/access' + (hash ? `?file=${encodeURIComponent(hash)}` : '')),
+    scanUsed: hash => liveFetch('/api/scan/used', { method: 'POST', json: { file: hash } }),
 
     // Starts the 30-day trial for an account that signed in only for backup. Nothing starts until this is called.
     async startTrial() {

@@ -5,6 +5,7 @@
 
 import { DAY_MS, nowMs } from './util.js';
 import { purgeLapsedTeachers } from './account.js';
+import { resumePlansAfterLicense } from './stripe-sync.js';
 
 const AUDIO_BATCH_SIZE = 200;
 const AUDIO_MAX_BATCHES = 10;
@@ -73,6 +74,9 @@ export async function runDailyCleanup(env) {
     'DELETE FROM rate_limits WHERE window_start <= ? AND (blocked_until IS NULL OR blocked_until <= ?)'
   ).bind(now - DAY_MS, now).run();
   const rateLimitsPurged = Number(rateRes?.meta?.changes || 0);
+
+  // 5b. Someone who also pays by card goes back to that plan when their license ends
+  await resumePlansAfterLicense(env, now);
 
   // 6. Mark expired trialing and lapsed past_due teachers as 'expired'
   const teachersRes = await env.DB.prepare(

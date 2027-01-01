@@ -17,6 +17,8 @@ import { runFlow18ScanSaved } from './flows-scan-saved.mjs';
 import { runFlow19ScoreVerses } from './flows-score-verses.mjs';
 import { runFlow20ScanStaves } from './flows-scan-staves.mjs';
 import { runFlow21ScanRepairs, runFlow23ScanRhythmFixes } from './flows-scan-repairs.mjs';
+import { runFlow24ScanPlan } from './flows-scan-plan.mjs';
+import { runFlow25ScoreEdit } from './flows-score-edit.mjs';
 import { runFlow22ScanInManage } from './flows-scan-manage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -368,30 +370,19 @@ async function runFlow4HomeworkAndEmbeds(browser, baseUrl) {
   // 2. Sample class Sight Reading & Score Practice assignments
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('#hw-back-list').click();
-  await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
-  const cardCount = await page.locator('.hw-asgn-card [data-open-asgn]').count();
-  let sawSightAsgn = false, sawScoreAsgn = false;
-  for (let i = 0; i < cardCount && (!sawSightAsgn || !sawScoreAsgn); i++) {
-    await page.locator('.hw-asgn-card [data-open-asgn]').nth(i).click();
+  const samples = [
+    { id: 'asgn_true_sr', view: '#hw-study-cover', ready: '#hw-study-cover' },
+    { id: 'asgn_rhythm_drill', view: '.sr-staff', ready: '.sr-staff svg' },
+    { id: 'asgn_score_vocal', view: '.sp-score', ready: '.sp-score svg' },
+  ];
+  for (const { id, view, ready } of samples) {
+    await page.locator(`[data-open-asgn="${id}"]`).click({ timeout: 10000 });
     await page.waitForSelector('#hw-runner-wrap:not([hidden])', { timeout: 5000 });
-    await page.waitForTimeout(700);
-    const sr = await boxInfo('.sr-staff');
-    const sp = await boxInfo('.sp-score');
-    const cover = await boxInfo('#hw-study-cover');
-    if (cover) {
-      assert.ok(cover.h >= 200, `True Sight-Read cover collapsed: ${JSON.stringify(cover)}`);
-    } else if (sr && sr.svgs >= 1) {
-      assert.ok(sr.h >= 200, `Sight assignment .sr-staff collapsed: ${JSON.stringify(sr)}`);
-      sawSightAsgn = true;
-    } else if (sp && sp.svgs >= 1) {
-      assert.ok(sp.h >= 200, `Score assignment .sp-score collapsed: ${JSON.stringify(sp)}`);
-      sawScoreAsgn = true;
-    }
+    await page.waitForSelector(ready, { timeout: 10000 });
+    const box = await boxInfo(view);
+    assert.ok(box && box.h >= 200, `Sample assignment ${id} collapsed: ${JSON.stringify(box)}`);
     await page.locator('#hw-back-list').click();
-    await page.waitForSelector('.hw-asgn-card [data-open-asgn]', { timeout: 5000 });
   }
-  assert.equal(sawSightAsgn, true, 'Expected at least one Sight Reading assignment in sample class');
-  assert.equal(sawScoreAsgn, true, 'Expected at least one Score Practice assignment in sample class');
 
   // 3. embed-sight.html and embed-score.html
   await page.goto(`${baseUrl}/embed-sight.html`, { waitUntil: 'networkidle' });
@@ -428,7 +419,7 @@ try {
     runFlow9GettingStarted, runFlow10TurnedInAndLinks, runFlow11Resources, runFlow12ClassSetup,
     runFlow13TurnInReminder, runFlow14ScanReview, runFlow15ScanLyricShift, runFlow16ScanVoices,
     runFlow17ScanLines, runFlow18ScanSaved, runFlow19ScoreVerses, runFlow20ScanStaves,
-    runFlow21ScanRepairs, runFlow22ScanInManage, runFlow23ScanRhythmFixes,
+    runFlow21ScanRepairs, runFlow22ScanInManage, runFlow23ScanRhythmFixes, runFlow24ScanPlan, runFlow25ScoreEdit,
   ];
   // FLOWS=1,5,12 runs only those, so groups can run side by side. Leave it out to run them all.
   const only = (process.env.FLOWS || '').split(',').filter(Boolean).map(Number);

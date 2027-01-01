@@ -258,6 +258,7 @@
           ctx.showErrorScreen('Could not read sheet music from this scan', done.error || 'Try another copy of the page.', 'scan');
           return;
         }
+        ctx.countScan(jobId);
         ctx.handlePartialPagesProgress(done, jobId, null, done.hints || state.lastJobHints, done.scanMode || state.scanMode || 'full');
         await ctx.enterReviewWithLiveDecisions(done, done.hints || state.lastJobHints);
         return;
@@ -281,6 +282,7 @@
         return;
       }
 
+      ctx.countScan(jobId);
       await finishRestoredJob(job);
     }
 
@@ -357,7 +359,14 @@
         }
         const model = await sfParseScoreInput(input, { finished: true });
         if (!state.title) state.title = model.workTitle || (fMeta.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
+        const openAt = Math.min(Number(winState.openAt) || 0, model.parts[0].measures.length - 1);
+        delete winState.openAt;   // once: a reload starts at the top as usual
         ctx.enterReview(model, '', '', null, { clean: true });
+        if (openAt > 0) {
+          ctx.focusMeasure(openAt, false, false, false);
+          await ctx.renderOsmdScore(false, openAt);
+          if (!state.destroyed) ctx.scrollScoreToMeasure(openAt, 'auto');
+        }
       } catch (err) {
         const raw = String(err?.message || '').trim();
         const friendly = !raw || /^load failed$/i.test(raw) || /^failed to fetch$/i.test(raw)

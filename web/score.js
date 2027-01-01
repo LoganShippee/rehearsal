@@ -585,7 +585,7 @@ function mountScore(host, st, onChange0, key) {
       ${BAR.file()}<span class="tb-div" aria-hidden="true"></span>${BAR.play()}${BAR.loop()}${BAR.range()}${BAR.verse()}${BAR.tempo()}${BAR.metronome()}${BAR.spots()}
       <span class="sr-sp"></span>
       ${typeof spSectionPanel === 'function' ? '<button data-sp="sections">Recordings ▾</button><button data-sp="project">Project ▾</button>' : ''}
-      ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">Assign</button>` : ''}${BAR.voices()}${BAR.settings()}
+      ${BAR.grade()}${typeof GR_RECENT !== 'undefined' && GR_RECENT.length ? `<button data-sp="grrecent" title="View recent grading attempts">Recent (${GR_RECENT.length})</button>` : ''}${typeof window.HW_TEACHER?.openAssignFromScore === 'function' ? `<button data-sp="assign" title="Assign this score as Online Homework">Assign</button>` : ''}${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? `<button data-sp="editscore" title="Fix notes, rhythms, lyrics or markings, starting at this measure">Edit</button>` : ''}${BAR.voices()}${BAR.settings()}
     </div>`;
   root.innerHTML = `${spBarHTML()}
     <div class="sp-custom" hidden></div>
@@ -1298,7 +1298,7 @@ function mountScore(host, st, onChange0, key) {
         <label class="srchk" data-ctl="colour" title="Color each voice part on the sheet music"><input type="checkbox" data-spk="colorParts" ${st.colorParts === true ? 'checked' : ''}> Colour parts</label>
         <label data-ctl="solminor" title="How minor keys are sung">Minor <select data-spk="solMinor">${opt('do', S.settings.solMinor || 'do', 'do-based (do = tonic)')}${opt('la', S.settings.solMinor || 'do', 'la-based (la = tonic)')}</select></label>
         <label data-ctl="rhysys" title="Syllables used when Counts is turned on">Counts <select data-spk="rhythmSystem">${(typeof RHYTHM_SYSTEMS !== 'undefined' ? RHYTHM_SYSTEMS : [['numbers', 'Numbers (1 e & a)']]).map(([v, l]) => opt(v, S.settings.rhythmSystem || 'numbers', l)).join('')}</select></label>
-        <div class="sp-acc-acts"><button type="button" data-sp="custom">${IC('ico:eye')} Buttons to show…</button>${typeof SHOW_SCAN_FIX !== 'undefined' && SHOW_SCAN_FIX ? `<button type="button" data-sp="editscore" title="Open this score in Scan &amp; Fix to edit notes, rhythms, lyrics, or markings">${IC('ico:quickedit')} Edit score…</button>` : ''}</div>
+        <div class="sp-acc-acts"><button type="button" data-sp="custom">${IC('ico:eye')} Buttons to show…</button></div>
         <div class="sp-note" data-ctl="help">Speed-up starts at that percentage of the tempo slider and adds the step each time the loop repeats, until it reaches the full tempo. Repeat signs and 1st / 2nd endings are followed (D.C. / D.S. / Coda are not yet).</div>
       </div>
     </details>
@@ -1468,7 +1468,7 @@ function mountScore(host, st, onChange0, key) {
     const P = ctl.sc.perf, ms = ctl.sc.measures;
     let pi = P.findIndex(m => q >= m.start - 1e-9 && q < m.start + m.len - 1e-9); if (pi < 0) pi = P.length - 1;
     ctl.showVerse?.(P[pi].verse);
-    const mi = P[pi].w, r = BOX[mi], ph = $q('.sp-ph'), mhl = $q('.sp-mhl');
+    const mi = ctl.playMi = P[pi].w, r = BOX[mi], ph = $q('.sp-ph'), mhl = $q('.sp-mhl');
     if (!r || !ph) { if (ph) ph.hidden = true; if (mhl) mhl.hidden = true; return; }
     // During grading, use the assignment's graded playhead setting ('measure' / 'beat' / 'off', defaulting to 'off' in standalone app);
     // during normal playback, follow the toolbar Playhead toggle.
@@ -1866,7 +1866,7 @@ function mountScore(host, st, onChange0, key) {
         if (typeof SHOW_SCAN_FIX === 'undefined' || !SHOW_SCAN_FIX) return;
         if (st.fileId) {
           const title = (st.name || S.files[st.fileId]?.name || 'Score').replace(/\.(mxl|musicxml|xml|mscz|mscx)$/i, '');
-          window.RESOURCES?.openScan({ sourceFileId: st.fileId, title });
+          window.exitNotationFS?.(); window.RESOURCES?.openScan({ sourceFileId: st.fileId, title, measure: (ctl.playing ? ctl.playMi : null) ?? Math.min(st.loop.a, st.loop.b), fromScore: VIEW === 'present' });
         } else {
           toast('Open a MusicXML score first to edit it.');
         }

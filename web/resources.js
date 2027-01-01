@@ -5,7 +5,7 @@
      Charts: pictures (PNG) to drag onto a slide or document, copy, or save (res-image.js); they can be printed too.
      Worksheets: the Worksheet Builder's starter worksheets, printed with an answer key (res-worksheets.js).
    The drawings are the Worksheet Builder's (ws-diagrams.js) plus res-sheets.js; they load the first time the tab opens.
-   Exposes window.RESOURCES = { renderTab, mount, openTab, openScan, pauseScan } (editor.js, app.js and score.js call them). */
+   Exposes window.RESOURCES = { renderTab, mount, openTab, openScan, backToScore, pauseScan } (editor.js, app.js and score.js call them). */
 (() => {
   const ENS = [['band', 'Band'], ['choir', 'Choir'], ['orchestra', 'Orchestra'], ['everyone', 'Everyone'], ['worksheets', 'Worksheets'], ['scan', 'Scan & Fix'], ['files', 'Files']].filter(([k]) => k !== 'scan' || SHOW_SCAN_FIX);
   const LS_TAB = 'rehearsal-res-tab', LS_PRINT = 'rehearsal-res-print', LS_INST = 'rehearsal-band-inst';
@@ -132,18 +132,31 @@
     });
   }
   // Opens a saved score to fix. Unsaved work on another score is asked about first.
-  function openScan({ sourceFileId, title }) {
+  // measure: where to start (0 is the first). fromScore: came from a player on the Present screen, so offer the way back.
+  function openScan({ sourceFileId, title, measure = 0, fromScore = false }) {
+    window.FILES_MANAGER?.closePreview();
     const showTab = () => { openTab('scan'); TAB = 'resources'; VIEW === 'edit' ? renderEditor() : go('edit'); };
     const replace = () => {
       scanHost?.__sfCleanup?.();
       scanHost = null;
-      S.resScan = { sourceFileId, title };
+      S.resScan = { sourceFileId, title, openAt: measure, fromScore };
       save();
       showTab();
     };
     if (!scanHost?.__sfRequestClose) { replace(); return; }
     showTab();
     scanHost.__sfRequestClose(replace);
+  }
+
+  // Back to the player the score was opened from. Unsaved fixes are asked about first.
+  function backToScore() {
+    scanHost?.__sfRequestClose?.(() => {
+      scanHost.__sfCleanup?.();
+      scanHost = null;
+      S.resScan = {};
+      save();
+      go('present');
+    });
   }
 
   function openTab(next) {
@@ -347,5 +360,5 @@
     ov.querySelector('[data-rp="copy"]').focus();
   }
 
-  window.RESOURCES = { renderTab, mount, openTab, openScan, pauseScan };
+  window.RESOURCES = { renderTab, mount, openTab, openScan, backToScore, pauseScan };
 })();

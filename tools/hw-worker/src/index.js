@@ -25,9 +25,11 @@ import {
   handleAdminPoGrant,
   handleBillingCheckout,
   handleBillingPortal,
+  handleBillingRefresh,
   handleStripeWebhook,
   handleRedeemBeta,
 } from './billing.js';
+import { handleScanAccess, handleScanUsed } from './scan-usage.js';
 import { handleVisit } from './visits.js';
 import { handleSetMark } from './marks.js';
 import { handleReorderStudents } from './student-order.js';
@@ -221,6 +223,9 @@ const STATIC_ROUTES = new Map([
   // Billing & admin PO grants
   ['POST /api/billing/checkout', ['teacher', (req, env, auth) => handleBillingCheckout(req, env, auth.teacher)]],
   ['POST /api/billing/portal', ['teacher', (req, env, auth) => handleBillingPortal(req, env, auth.teacher)]],
+  ['POST /api/billing/refresh', ['teacher', (req, env, auth) => handleBillingRefresh(req, env, auth.teacher)]],
+  ['GET /api/scan/access', ['teacher', handleScanAccess]],
+  ['POST /api/scan/used', ['teacher', handleScanUsed]],
   ['POST /api/billing/webhook', ['public', handleStripeWebhook]],
   ['POST /api/teacher/redeem-beta', ['teacher', handleRedeemBeta]],
   ['POST /api/admin/po-grant', ['public', handleAdminPoGrant]],

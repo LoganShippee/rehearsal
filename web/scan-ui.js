@@ -215,6 +215,9 @@
       clearSelection: (...a) => clearSelection(...a),
       getOrderedStaves: (...a) => getOrderedStaves(...a),
       focusMeasure: (...a) => focusMeasure(...a),
+      renderOsmdScore: (...a) => renderOsmdScore(...a),
+      scrollScoreToMeasure: (...a) => scrollScoreToMeasure(...a),
+      cleanupMedia: (...a) => cleanupMedia(...a),
       setLineRole: (...a) => setLineRole(...a),
       renderEditBar: (...a) => renderEditBar(...a),
       updateMeasureOverlays: (...a) => updateMeasureOverlays(...a),
@@ -242,6 +245,7 @@
     Object.assign(uiCtx, popovers);
     const barPopovers = window.sfCreateScanBarPopovers(uiCtx);
     Object.assign(uiCtx, barPopovers);
+    const { usageHTML, showUsage, countScan, showPlanStop } = Object.assign(uiCtx, window.sfCreateScanPlan(uiCtx));
     const saveApi = window.sfCreateScanSave(uiCtx);
     Object.assign(uiCtx, saveApi);
     const liveModel = window.sfCreateScanLiveModel(uiCtx);
@@ -580,6 +584,8 @@
               ${browserScan ? '' : healthBadgeHTML()}
             </div>
 
+            ${usageHTML()}
+
             ${srvWarnInline}
             <div class="sf-drop ${isUnavailable ? 'is-unavailable' : ''}" id="sf-drop">
               <div class="sf-drop-cta-row">
@@ -597,7 +603,7 @@
               <input type="file" id="sf-xml-in" accept=".mxl,.musicxml,.xml,application/xml,text/xml" hidden>
             </div>
 
-            ${browserScan ? `<details class="sf-credits-details"><summary>Credits &amp; licenses</summary><p class="sf-sub">Uses <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">homr</a>, licensed under AGPL-3.0. <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">Browser port</a>, <a href="scan-runtime/source/homr-web.tar.gz" download>with our changes</a>. homr model weights by the homr contributors, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p></details>` : (SCAN_PROTOTYPE ? '' : `<details class="sf-srv-details">
+            ${browserScan ? `<details class="sf-credits-details"><summary>Credits &amp; licenses</summary><p class="sf-sub">Uses homr (<a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">https://github.com/liebharc/homr</a>), licensed under <a href="scan-runtime/source/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a>. Source code: <a href="https://github.com/claudiamatosa/homr-web" target="_blank" rel="noopener">browser version</a> and <a href="scan-runtime/source/homr-web.tar.gz" download>our changes</a>. homr model weights by the homr contributors, <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">https://github.com/liebharc/homr</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p></details>` : (SCAN_PROTOTYPE ? '' : `<details class="sf-srv-details">
               <summary>Scan server address</summary>
               <div class="sf-srv-box">
                 <div class="sf-srv-row">
@@ -624,6 +630,7 @@
         if (typeof native === 'function' && native('openExternal', { url })) return;
         window.open(url, '_blank');
       });
+      showUsage();
       const drop = host.querySelector('#sf-drop');
       const fileIn = host.querySelector('#sf-file-in');
       const xmlIn = host.querySelector('#sf-xml-in');
@@ -670,8 +677,12 @@
 
     async function openPreflight(file, resume = false) {
       disposePreflight();
-      if (!resume) await loadOriginalFilePreview(file);
+      const [scan] = await Promise.all([
+        client.hashBytes(file).then(window.SCAN_PLAN.check),
+        resume ? null : loadOriginalFilePreview(file)
+      ]);
       if (state.destroyed) return;
+      if (!scan.allowed) { showPlanStop(file, scan); return; }
       const isMultiPdf = state.fileKind === 'pdf' && state.pdfDoc && state.pdfTotalPages > 1;
       if (!resume) {
         state.selectedPages = isMultiPdf ? Array.from({ length: state.pdfTotalPages }, (_, i) => i + 1) : [];
@@ -909,6 +920,7 @@
       state.liveScan.jobId = created.jobId;
       state.liveScan.active = true;
       winState.jobId = created.jobId;
+      winState.countJob = created.cacheHit ? null : { id: created.jobId, hash: state.uploadHash };
       winState.songAnswers = null;
       winState.title = state.title;
       winState.instrument = state.instrument;
@@ -992,6 +1004,7 @@
         return;
       }
 
+      countScan(created.jobId);
       handlePartialPagesProgress(job, created.jobId, null, job.hints || effectiveHints, job.scanMode || state.scanMode || 'full');
       const lsBefore = state.liveScan;
       await Promise.allSettled(Array.from(lsBefore?.inFlightPromises || []));
@@ -1353,6 +1366,7 @@
       host.innerHTML = `<div class="sf-root sf-review ${state.mode === 'erase' ? 'is-eraser' : ''} ${state.mode === 'input' ? 'is-note-input' : ''}">
         <div class="sf-bar sf-review-bar sf-review-row1" aria-label="Piece and view controls">
           <div class="sf-review-group">
+            ${winState.fromScore && winState.sourceFileId ? `<button type="button" class="sf-btn" id="sf-back-score" title="Return to the score on the Present screen">Back to score</button>` : ''}
             <button type="button" class="sf-btn" id="sf-new-scan" title="Start over with another file">New scan</button>
             <input type="text" class="sf-title-in" id="sf-rev-title" value="${hEsc(state.title)}" placeholder="Piece title" aria-label="Piece title">
           </div>
@@ -2418,6 +2432,7 @@
         client.clearLocalCache();
         startScanUpload(state.file, { skipCache: true });
       });
+      host.querySelector('#sf-back-score')?.addEventListener('click', () => window.RESOURCES?.backToScore());
       host.querySelector('#sf-signin-btn')?.addEventListener('click', () => {
         if (typeof window.HWSYNC?.openSignIn === 'function') window.HWSYNC.openSignIn();
         else if (typeof toast === 'function') toast('Sign in from Settings or the top-right account button.');
@@ -2425,6 +2440,7 @@
       host.querySelector('#sf-open-practice')?.addEventListener('click', () => {
         if (!state.savedFileId || typeof addWindow !== 'function') return;
         stopPlayback();
+        if (winState.fromScore && state.savedFileId === winState.sourceFileId) { window.RESOURCES?.backToScore(); return; }
         addWindow({ kind: 'score', score: { fileId: state.savedFileId, name: state.savedName || 'Scanned Score.mxl' } }, { w: 0.72, h: 0.84 });
         go('present');
       });
@@ -6812,6 +6828,7 @@
     host.__sfPause = stopPlayback;
     // Back on screen: a score that was still being drawn when the teacher left was dropped, so draw it now.
     host.__sfResume = () => {
+      if (state.screen === 'upload') showUsage();   // they may have just signed in or bought a plan
       if (state.screen === 'review' && state.model && state.scoreDrawnSeq !== state.scoreRenderSeq) renderOsmdScore(false, state.activeMeasure);
     };
 
