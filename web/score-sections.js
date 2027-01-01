@@ -151,8 +151,12 @@ function spSectionPanel(ctl) {
       const label = rangeLabel(Math.floor(start), Math.ceil(end) - 1);
       const key = rec.startBeat + ':' + rec.endBeat;
       const index = ctl.vocalRecs[line()].takes.indexOf(rec);
+      const isOpen = key === expanded;
+      const badge = takes.length > 1
+        ? `<span class="ss-takes-badge">${takes.length}<span class="ss-takes-word"> takes</span> ${isOpen ? '▴' : '▾'}</span>`
+        : '';
       return `<div class="ss-clip-box" style="left:min(${percent(clipStart - left)}, calc(100% - 28px));width:${percent(clipEnd - clipStart)};top:${lane * 28}px">
-        <button type="button" class="ss-clip" aria-pressed="${takes === match}" aria-expanded="${key === expanded}" title="${esc(label)}" data-section="pick" data-key="${key}" data-a="${rec.startMeasure}" data-b="${rec.endMeasure}">${esc(label)}${takes.length > 1 ? ' · ' + takes.length + ' ▾' : ''}</button>
+        <button type="button" class="ss-clip" aria-pressed="${takes === match}" aria-expanded="${isOpen}" title="${esc(label)}${takes.length > 1 ? ' · ' + takes.length + ' takes' : ''}" data-section="pick" data-key="${key}" data-a="${rec.startMeasure}" data-b="${rec.endMeasure}"><span class="ss-clip-lbl">${esc(label)}</span>${badge}</button>
         ${takes.length === 1 ? deleteHTML(index, label) : ''}</div>`;
     }).join('');
     const optionsHTML = () => ctl.sc.lines.map((part, i) => `<option value="${i}" ${i === line() ? 'selected' : ''}>${esc(part.name || 'Part ' + (i + 1))}</option>`).join('');
@@ -392,6 +396,57 @@ function spBeatSpan(sc, beatStart, beatEnd) {
 function spTakeSpan(sc, rec) {
   const sp = spBeatSpan(sc, rec.startBeat, spRecordedEnd(sc, rec));
   return Number.isFinite(sp.start) ? sp : { start: rec.startMeasure, end: rec.startMeasure + 1 };
+}
+
+function spClearRecNote(ctl) {
+  if (!ctl?.__recLiveEls?.length) return;
+  for (const el of ctl.__recLiveEls) el.classList.remove('sp-rec-live');
+  ctl.__recLiveEls = [];
+  ctl.__recLiveKey = '';
+}
+
+function spHighlightRecNote(ctl, lineIdx, mi, dq) {
+  const osmd = ctl.osmd, part = ctl.sc?.lines?.[lineIdx];
+  const staffs = osmd?.GraphicSheet?.MeasureList?.[mi];
+  const inst = osmd?.Sheet?.Instruments?.[part?.part];
+  if (!staffs || !inst) { spClearRecNote(ctl); return null; }
+  const matching = staffs.filter(gm => gm?.ParentStaff?.ParentInstrument === inst);
+  let bestGve = null, bestStart = -1, bestDur = 0;
+  for (const gm of matching) {
+    for (const se of gm.staffEntries || []) {
+      const tq = (se.relInMeasureTimestamp?.RealValue ?? NaN) * 4;
+      if (!Number.isFinite(tq) || tq > dq + 0.02) continue;
+      const gve = se.graphicalVoiceEntries?.find(v => String(v.parentVoiceEntry?.ParentVoice?.VoiceId ?? '1') === part.voice)
+        || (!part.voice ? se.graphicalVoiceEntries?.[0] : null);
+      if (!gve?.notes?.length) continue;
+      const pitched = gve.notes.filter(n => !n.sourceNote?.isRest?.());
+      if (!pitched.length) continue;
+      const dur = Math.max(...pitched.map(n => (n.sourceNote?.Length?.RealValue ?? 0.25) * 4));
+      if (tq >= bestStart) { bestStart = tq; bestDur = dur; bestGve = gve; }
+    }
+  }
+  if (!bestGve || dq > bestStart + bestDur + 0.05) {
+    spClearRecNote(ctl);
+    return null;
+  }
+  const key = mi + ':' + bestStart.toFixed(3);
+  if (ctl.__recLiveKey !== key) {
+    spClearRecNote(ctl);
+    const els = [];
+    for (const n of bestGve.notes) {
+      if (n.sourceNote?.isRest?.()) continue;
+      const g = n.getSVGGElement?.();
+      if (g) { g.classList.add('sp-rec-live'); els.push(g); }
+    }
+    ctl.__recLiveEls = els;
+    ctl.__recLiveKey = key;
+  }
+  const posX = bestGve.notes[0]?.PositionAndShape?.AbsolutePosition?.x;
+  const svg = ctl.root.querySelector('.sp-osmd svg, .sp-osmd canvas');
+  const ov = ctl.root.querySelector('.sp-ov');
+  if (!Number.isFinite(posX) || !svg || !ov) return null;
+  const sr = svg.getBoundingClientRect(), or = ov.getBoundingClientRect();
+  return sr.left - or.left + posX * (osmd.zoom || 1) * 10;
 }
 
 function spScrollBandIntoView(ctl, sc, r, topY, botY) {

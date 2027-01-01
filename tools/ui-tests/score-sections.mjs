@@ -158,10 +158,13 @@ try {
   });
   await page.locator('[data-sp="recgo"][data-hp="0"]').click();
   await page.waitForFunction(() => SP_VREC.on && SP_VREC.c.currentTime > SP_VREC.T0 + .4);
+  // Note-by-note live recording highlight appears during recording
+  assert.ok(await page.locator('.sp-rec-live').count() > 0);
   // Top mic meter and live pitch trace are removed
   assert.equal(await page.locator('.ss-input, .ss-pitch-trace').count(), 0);
   await page.locator('[data-section="record"]').click();
   await page.waitForFunction(() => testCtl.vocalRecs[0].takes.length === 4 && !testCtl.vocalRecs[0].saving);
+  assert.equal(await page.locator('.sp-rec-live').count(), 0);
   assert.deepEqual(await page.evaluate(() => {
     const rec = testCtl.vocalRecs[0].takes.at(-1);
     return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
@@ -266,12 +269,13 @@ try {
     ctl.drawSections();
     const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
     const lanesHeight = ctl.root.querySelector('.ss-lanes')?.style.height;
-    const label = boxes[0]?.querySelector('.ss-clip')?.textContent;
+    const label = boxes[0]?.querySelector('.ss-clip-lbl')?.textContent;
+    const badge = boxes[0]?.querySelector('.ss-takes-badge')?.textContent;
     spSetTakes(ctl, 0, []);
     await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
-    return { count: boxes.length, lanesHeight, label };
+    return { count: boxes.length, lanesHeight, label, badge };
   });
-  assert.deepEqual(nestedCheck, { count: 1, lanesHeight: '28px', label: '1–3 · 2 ▾' });
+  assert.deepEqual(nestedCheck, { count: 1, lanesHeight: '28px', label: '1–3', badge: '2 takes ▾' });
   // Selection highlight color in Recordings: single measure is blue (.off), multi-measure is orange (no .off), closing Recordings restores blue (.off).
   const selStates = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;

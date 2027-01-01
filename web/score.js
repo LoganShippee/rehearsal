@@ -1423,6 +1423,7 @@ function mountScore(host, st, onChange0, key) {
   ctl.hidePlayhead = () => {
     const ph = $q('.sp-ph'); if (ph) { ph.hidden = true; ph.classList.remove('pulse'); }
     const mhl = $q('.sp-mhl'); if (mhl) { mhl.hidden = true; mhl.classList.remove('in-count'); }
+    if (typeof spClearRecNote === 'function') spClearRecNote(ctl);
     if (typeof grClearVisualMetro === 'function') grClearVisualMetro($q('.sp-score'));
     ctl.showVerse?.();
   };
@@ -1471,7 +1472,8 @@ function mountScore(host, st, onChange0, key) {
     // During grading, use the assignment's graded playhead setting ('measure' / 'beat' / 'off', defaulting to 'off' in standalone app);
     // during normal playback, follow the toolbar Playhead toggle.
     const gradingHere = typeof GR !== 'undefined' && GR.on && GR.host === ctl.host;
-    const phMode = gradingHere ? (st.gradePlayhead ?? 'off') : (st.playhead ?? 'beat');
+    const recordingHere = typeof SP_VREC !== 'undefined' && SP_VREC.on && SP_VREC.ctl === ctl;
+    const phMode = gradingHere ? (st.gradePlayhead ?? 'off') : recordingHere ? 'notes' : (st.playhead ?? 'beat');
     if (phMode === 'off') { ph.hidden = true; if (mhl) mhl.hidden = true; return; }
     if (phMode === 'measure') {
       ph.hidden = true;
@@ -1499,8 +1501,10 @@ function mountScore(host, st, onChange0, key) {
     if (K.length && phMode === 'notes') {
       // jump note-to-note, slightly left of each notehead so notes are never covered
       let j = 0; while (j < K.length - 1 && dq >= K[j + 1][0]) j++;
-      x = K[j][1];
+      const recX = recordingHere && !inCount && typeof spHighlightRecNote === 'function' ? spHighlightRecNote(ctl, SP_VREC.lineIdx, mi, dq) : null;
+      x = recX ?? K[j][1];
     } else {
+      if (typeof spClearRecNote === 'function') spClearRecNote(ctl);
       x = ctl.beatX(q, rangeEnd).x;
     }
     x = Math.max(r.x + 2, x - 6);

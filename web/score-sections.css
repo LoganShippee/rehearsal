@@ -42,8 +42,23 @@
 .sp-sections .ss-ruler button:hover { background: #e2eaf2; }
 .ss-track { max-height: 84px; overflow: auto; }
 .ss-lanes { position: relative; }
-.ss-clip-box { position: absolute; display: flex; height: 25px; min-width: 28px; max-width: 100%; }
-.sp-sections .ss-clip { flex: 1; min-width: 0; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 11px; }
+.ss-clip-box { position: absolute; display: flex; height: 25px; min-width: 28px; max-width: 100%; container-type: inline-size; }
+.sp-sections .ss-clip { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 2px 4px; text-align: left; font-size: 11px; }
+.sp-sections .ss-clip-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: inherit; font-size: inherit; }
+.sp-sections .ss-takes-badge {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #146453;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.sp-sections [aria-expanded="true"] .ss-takes-badge { background: #0d4a3d; }
+@container (max-width: 115px) { .ss-takes-word { display: none; } }
 .ss-clip-box:has(.ss-delete) .ss-clip { padding-right: 17px; }
 .sp-sections .ss-delete { position: absolute; top: 1px; right: 1px; padding: 0; width: 17px; height: 17px; line-height: 14px; font-size: 14px; }
 .ss-delete:hover { color: #a52532; }
@@ -80,3 +95,8 @@
 .sp-sections .ss-sync input[type="number"]:focus-visible { outline: 2px solid #286ec3; outline-offset: 1px; border-color: #286ec3; }
 .sp-sections button:disabled, .sp-sections select:disabled, .sp-sections input:disabled { opacity: .55; cursor: default; }
 .sp-sections button:disabled:hover, .sp-sections input:disabled:hover { border-color: #bccbd8; }
+.sp-osmd .sp-rec-live path, .sp-osmd .sp-rec-live rect, .sp-osmd .sp-rec-live polygon,
+.sp-osmd.sp-colored [data-line].sp-rec-live path, .sp-osmd.sp-colored [data-line].sp-rec-live rect, .sp-osmd.sp-colored [data-line].sp-rec-live polygon {
+  fill: #e76f51;
+  stroke: #e76f51;
+}
