@@ -162,7 +162,7 @@ function spStopVocalRec(saveTake = true) {
     ctl.playing = false; ctl.hidePlayhead();
   }
   ctl?.hideCountOverlay?.();
-  if (saveTake && ctl && c && n > 0 && R) {
+  if (saveTake && ctl && c && n > 0 && R && T0 > 0 && c.currentTime > T0) {
     const sr = c.sampleRate;
     const raw = new Float32Array(n);
     let o = 0;
@@ -180,7 +180,8 @@ function spStopVocalRec(saveTake = true) {
     const latSec = Math.max(0, Math.min(0.35, spAvDelay()));
     const s0 = Math.max(0, Math.min(raw.length - 1, Math.round(sampleAt(T0 + latSec))));
     const actualEndT = Math.min(c.currentTime, endT || c.currentTime);
-    const expectedSamples = Math.max(Math.round(sr * 0.25), Math.round(((R.b - R.a) * 60 / (recordedBpm || 100)) * sr));
+    // Playback already calculated the end using the score's tempo changes.
+    const expectedSamples = Math.max(1, Math.round((endT - T0) * sr));
     const s1 = Math.max(s0 + 1, Math.min(raw.length, s0 + expectedSamples, Math.round(sampleAt(actualEndT + latSec)) + Math.round(sr * 0.08)));
     const trimmed = raw.slice(s0, s1);
     if (trimmed.length >= Math.round(sr * 0.15)) {
