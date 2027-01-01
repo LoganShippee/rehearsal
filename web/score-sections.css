@@ -57,6 +57,7 @@
   line-height: 1.3;
   white-space: nowrap;
 }
+.sp-sections .ss-takes-badge span { color: inherit; font-size: inherit; }
 .sp-sections [aria-expanded="true"] .ss-takes-badge { background: #0d4a3d; }
 @container (max-width: 115px) { .ss-takes-word { display: none; } }
 .ss-clip-box:has(.ss-delete) .ss-clip { padding-right: 17px; }
@@ -97,6 +98,8 @@
 .sp-sections button:disabled:hover, .sp-sections input:disabled:hover { border-color: #bccbd8; }
 .sp-osmd .sp-rec-live path, .sp-osmd .sp-rec-live rect, .sp-osmd .sp-rec-live polygon,
 .sp-osmd.sp-colored [data-line].sp-rec-live path, .sp-osmd.sp-colored [data-line].sp-rec-live rect, .sp-osmd.sp-colored [data-line].sp-rec-live polygon {
-  fill: #e76f51;
-  stroke: #e76f51;
+  fill: #1f6fd1;
+  stroke: #1f6fd1;
+  transition: fill 80ms ease-out, stroke 80ms ease-out;
 }
+.sp-ph.is-rec-notes { transition: transform 65ms ease-out; }

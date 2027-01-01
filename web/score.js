@@ -1252,7 +1252,8 @@ function mountScore(host, st, onChange0, key) {
     const spBox = $q('.sp-spots'); $q('[data-sp="spots"]')?.classList.toggle('on', !!(spBox && !spBox.hidden));
     const open = !!st.settingsOpen; root.classList.toggle('sp-closed', !open); root.classList.toggle('has-settings', open); $q('[data-sp="settings"]').classList.toggle('on', open);
     const la = Math.min(st.loop.a, st.loop.b), lb = Math.max(st.loop.a, st.loop.b);
-    $q('.sp-looplbl').textContent = st.loop.on ? (la === lb ? `Loop m. ${mNum(la)}` : `Loop m. ${mNum(la)}–${mNum(lb)}`) : 'Loop';
+    const inRec = !!(ctl.inRecordings?.() || (typeof SP_VREC !== 'undefined' && SP_VREC.on && SP_VREC.ctl === ctl));
+    $q('.sp-looplbl').textContent = inRec ? 'Record section' : st.loop.on ? (la === lb ? `Loop m. ${mNum(la)}` : `Loop m. ${mNum(la)}–${mNum(lb)}`) : 'Loop';
     ctl.applyCtl?.();
     if (!ctl.pick && ctl.sc) {
       const hintEl = $q('.sp-hint');
@@ -1518,7 +1519,8 @@ function mountScore(host, st, onChange0, key) {
     const botStart = (clearBot + gap) - y0;
     const totalH = botStart + segLen;
     ph.hidden = false;
-    ph.classList.toggle('is-play', !isBoundedSel());
+    ph.classList.toggle('is-play', recordingHere || !isBoundedSel());
+    ph.classList.toggle('is-rec-notes', recordingHere);
     ph.classList.toggle('pulse', !!inCount);
     Object.assign(ph.style, { transform: `translate(${x}px, ${y0}px)`, height: totalH + 'px' });
     ph.children[0].style.height = topSegH + 'px';

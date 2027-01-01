@@ -169,8 +169,8 @@ try {
     const rec = testCtl.vocalRecs[0].takes.at(-1);
     return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
   }), [0, 1, 0, true, true]);
-  // Short redo take on 1–2 still shows full 1–2 span on timeline because older take covers m. 2
-  assert.match(await page.locator('.ss-clip').first().textContent(), /^1–2/);
+  // Short redo take on 1–2 shows its own recorded span (m. 1) on the timeline.
+  assert.match(await page.locator('.ss-clip').first().textContent(), /^1/);
 
   await page.locator('[data-sp="project"]').first().click();
   const download = page.waitForEvent('download');
@@ -276,21 +276,49 @@ try {
     return { count: boxes.length, lanesHeight, label, badge };
   });
   assert.deepEqual(nestedCheck, { count: 1, lanesHeight: '28px', label: '1–3', badge: '2 takes ▾' });
+  // Two overlapping active takes (1–3 and 2–4) render on 2 separate lanes.
+  const overlapLanes = await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const sc = ctl.sc;
+    const makeTake = (first, last, createdAt) => {
+      const startBeat = sc.perf[first].start, endBeat = sc.perf[last].start + sc.perf[last].len;
+      const rate = 16000;
+      const samples = new Float32Array(Math.round(rate * spTimeBetweenQ(sc, startBeat, endBeat))).fill(.1);
+      return { startBeat, endBeat, recordedBpm: spBpmAt(sc, startBeat), recordedTempoPct: 100,
+        createdAt, startMeasure: first, endMeasure: last, sampleRate: rate, durationSec: samples.length / rate,
+        wavBuf: spEncodeWav(samples, rate), audioBuffer: spToAudioBuffer(ac(), samples, rate) };
+    };
+    spSetTakes(ctl, 0, [makeTake(0, 2, 102), makeTake(1, 3, 103)]);
+    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    ctl.drawSections();
+    const boxes = [...ctl.root.querySelectorAll('.ss-clip-box')];
+    const lanesHeight = ctl.root.querySelector('.ss-lanes')?.style.height;
+    const labels = boxes.map(b => b.querySelector('.ss-clip-lbl')?.textContent);
+    spSetTakes(ctl, 0, []);
+    await SP_VOCAL_WRITES.get(spVocalKey(ctl, 0));
+    return { count: boxes.length, lanesHeight, labels };
+  });
+  assert.deepEqual(overlapLanes, { count: 2, lanesHeight: '56px', labels: ['1–3', '2–4'] });
   // Selection highlight color in Recordings: single measure is blue (.off), multi-measure is orange (no .off), closing Recordings restores blue (.off).
   const selStates = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;
     const sel = ctl.root.querySelector('.sp-sel');
+    const lbl = ctl.root.querySelector('.sp-looplbl');
     ctl.st.loop.on = false;
     ctl.st.loop.a = 0; ctl.st.loop.b = 0; ctl.drawSel();
     const singleOpen = sel.classList.contains('off');
+    const lblOpenSingle = lbl?.textContent;
     ctl.st.loop.a = 0; ctl.st.loop.b = 2; ctl.drawSel();
     const multiOpen = sel.classList.contains('off');
+    const lblOpenMulti = lbl?.textContent;
     ctl.toggleSections('');
     const multiClosed = sel.classList.contains('off');
+    const lblClosed = lbl?.textContent;
     ctl.toggleSections('sections');
-    return [singleOpen, multiOpen, multiClosed];
+    const lblReopen = lbl?.textContent;
+    return [singleOpen, multiOpen, multiClosed, lblOpenSingle, lblOpenMulti, lblClosed, lblReopen];
   });
-  assert.deepEqual(selStates, [true, false, true]);
+  assert.deepEqual(selStates, [true, false, true, 'Record section', 'Record section', 'Loop', 'Record section']);
   // New scores default to Sideways ('h') layout; switching to Down ('v') auto-scrolls without hiding lyrics.
   const scrollCheck = await page.evaluate(() => {
     const ctl = document.querySelector('.sp-root').__spCtl;

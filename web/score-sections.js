@@ -16,7 +16,7 @@ function spSectionPanel(ctl) {
   ctl.inRecordings = () => view === 'sections';
   ctl.openRecordingSync = () => {
     view = 'sections';
-    ctl.drawSections();
+    ctl.updateBar?.();
     ctl.drawSel?.();
     const syncEl = panel.querySelector('.ss-sync');
     syncEl?.scrollIntoView({ block: 'nearest' });
@@ -89,7 +89,7 @@ function spSectionPanel(ctl) {
   }
   ctl.toggleSections = name => {
     view = view === name ? '' : name;
-    ctl.drawSections();
+    ctl.updateBar?.();
     ctl.drawSel?.();
   };
   ctl.drawSections = () => {
@@ -124,21 +124,9 @@ function spSectionPanel(ctl) {
     const right = left + width;
     const selected = clips.find(takes => takes.at(-1).startBeat + ':' + takes.at(-1).endBeat === expanded);
     const lanes = [];
-    const activeSegments = ctl.vocalRecs[line()]?.segments || [];
     const positions = clips.map(takes => {
       const rec = takes.at(-1);
-      const takeSet = new Set(takes);
-      const segs = activeSegments.filter(s => takeSet.has(s.rec));
-      let start = Infinity, end = -Infinity;
-      for (const s of segs) {
-        const sp = spBeatSpan(ctl.sc, s.start, s.end);
-        start = Math.min(start, sp.start);
-        end = Math.max(end, sp.end);
-      }
-      if (!Number.isFinite(start)) {
-        const sp = spTakeSpan(ctl.sc, rec);
-        start = sp.start; end = sp.end;
-      }
+      const { start, end } = spTakeSpan(ctl.sc, rec);
       return { takes, rec, start, end };
     }).sort((x, y) => x.start - y.start);
     const percent = (n, total = width) => (100 * n / total).toFixed(4) + '%';
@@ -407,7 +395,8 @@ function spClearRecNote(ctl) {
 
 function spHighlightRecNote(ctl, lineIdx, mi, dq) {
   const osmd = ctl.osmd, part = ctl.sc?.lines?.[lineIdx];
-  const staffs = osmd?.GraphicSheet?.MeasureList?.[mi];
+  const ml = osmd?.GraphicSheet?.MeasureList;
+  const staffs = ml?.[mi];
   const inst = osmd?.Sheet?.Instruments?.[part?.part];
   if (!staffs || !inst) { spClearRecNote(ctl); return null; }
   const matching = staffs.filter(gm => gm?.ParentStaff?.ParentInstrument === inst);
@@ -415,7 +404,8 @@ function spHighlightRecNote(ctl, lineIdx, mi, dq) {
   for (const gm of matching) {
     for (const se of gm.staffEntries || []) {
       const tq = (se.relInMeasureTimestamp?.RealValue ?? NaN) * 4;
-      if (!Number.isFinite(tq) || tq > dq + 0.02) continue;
+      // Slight visual lead (~0.08 beats) so the blue highlight lands on the audio attack instead of lagging.
+      if (!Number.isFinite(tq) || tq > dq + 0.08) continue;
       const gve = se.graphicalVoiceEntries?.find(v => String(v.parentVoiceEntry?.ParentVoice?.VoiceId ?? '1') === part.voice)
         || (!part.voice ? se.graphicalVoiceEntries?.[0] : null);
       if (!gve?.notes?.length) continue;
@@ -425,18 +415,33 @@ function spHighlightRecNote(ctl, lineIdx, mi, dq) {
       if (tq >= bestStart) { bestStart = tq; bestDur = dur; bestGve = gve; }
     }
   }
-  if (!bestGve || dq > bestStart + bestDur + 0.05) {
+  if (!bestGve || dq > bestStart + bestDur + 0.08) {
     spClearRecNote(ctl);
     return null;
   }
-  const key = mi + ':' + bestStart.toFixed(3);
+  const ties = new Set(bestGve.notes.map(n => n.sourceNote?.NoteTie).filter(Boolean));
+  const key = ties.size ? 'tie:' + mi + ':' + bestStart.toFixed(3) : mi + ':' + bestStart.toFixed(3);
   if (ctl.__recLiveKey !== key) {
     spClearRecNote(ctl);
     const els = [];
-    for (const n of bestGve.notes) {
-      if (n.sourceNote?.isRest?.()) continue;
-      const g = n.getSVGGElement?.();
-      if (g) { g.classList.add('sp-rec-live'); els.push(g); }
+    const addGve = gve => {
+      for (const n of gve.notes || []) {
+        if (n.sourceNote?.isRest?.()) continue;
+        const g = n.getSVGGElement?.();
+        if (g && !els.includes(g)) { g.classList.add('sp-rec-live'); els.push(g); }
+      }
+    };
+    addGve(bestGve);
+    if (ties.size) {
+      for (let m = Math.max(0, mi - 1); m <= Math.min(ml.length - 1, mi + 1); m++) {
+        for (const gm of (ml[m] || []).filter(gm => gm?.ParentStaff?.ParentInstrument === inst)) {
+          for (const se of gm.staffEntries || []) {
+            for (const gve of se.graphicalVoiceEntries || []) {
+              if ((gve.notes || []).some(n => ties.has(n.sourceNote?.NoteTie))) addGve(gve);
+            }
+          }
+        }
+      }
     }
     ctl.__recLiveEls = els;
     ctl.__recLiveKey = key;
