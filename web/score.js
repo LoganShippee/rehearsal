@@ -451,7 +451,8 @@ function spPlay(ctl, playOpts = null) {
       }
     }
     if (ctl.marks.length > 400) ctl.marks = ctl.marks.filter(m => m.t > now - 2).concat([]);
-    if (ending && now > ending + 0.3) spStop();
+    const captureTail = playOpts?.recordingLine != null ? Math.max(0.3, SP_VREC.offset + 0.12) : 0.3;
+    if (ending && now > ending + captureTail) spStop();
     // Keep playhead moving if Windows WebView2 throttles or drops rAF during window resize / fullscreen.
     if (SP_PLAY.ctl === ctl && performance.now() - lastFrameAt > 55) paintFrame(true);
   };
@@ -460,9 +461,12 @@ function spPlay(ctl, playOpts = null) {
     if (SP_PLAY.ctl !== ctl) return false;
     lastFrameAt = performance.now();
     try {
-      const heard = spHeardTime(c);
+      // The mic may still be capturing delayed input after the section ends.
+      // Keep the cursor on its last measure through that capture tail.
+      const heard = ending ? Math.min(spHeardTime(c), ending - .00005) : spHeardTime(c);
       const inCount = !!(countMeta && heard < countMeta.endT);
       ctl.drawPlayhead(heard, inCount);
+      if (!inCount) ctl.followRecordingBeat?.(beatAtTime(heard));
       if (countMeta) {
         if (inCount) {
           let bNum = 1;

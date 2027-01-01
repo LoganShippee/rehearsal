@@ -4,24 +4,16 @@ function spSectionPanel(ctl) {
   const { root, st } = ctl;
   const panel = root.querySelector('.sp-sections');
   let view = '', zoom = 0, left = 0, follow = true, expanded = '';
-  let followingMeasure = null, followFrame = 0;
+  let followingMeasure = null;
+  let syncOpen = false, probe = null, syncing = false, previewing = false, syncMessage = '';
   ctl.showRecordingInput = () => spShowRecordingInput(ctl);
   ctl.followRecordingBeat = beat => {
+    if (view !== 'sections' || !follow) return;
     const measure = ctl.sc.perf.find(m => m.start <= beat && beat < m.start + m.len)?.w;
     if (measure === undefined || measure === followingMeasure) return;
     followingMeasure = measure;
-    if (view === 'sections' && follow && zoom && (measure < left || measure >= left + zoom)) ctl.drawSections();
+    if (zoom && (measure < left || measure >= left + zoom)) ctl.drawSections();
   };
-  function followPlayback() {
-    followFrame = 0;
-    if (!ctl.playing || view !== 'sections' || !panel.isConnected) {
-      followingMeasure = null;
-      return;
-    }
-    const beat = spTimelineBeat(ctl.marks, ac().currentTime - spAvDelay());
-    if (beat != null) ctl.followRecordingBeat(beat);
-    followFrame = requestAnimationFrame(followPlayback);
-  }
   const line = () => ctl.sc.lines[st.recLine] ? Number(st.recLine) : spGradeLine(ctl);
   const groups = () => {
     const ranges = new Map();
@@ -60,7 +52,6 @@ function spSectionPanel(ctl) {
       button?.setAttribute('aria-expanded', String(view === name));
     }
     if (panel.hidden) return;
-    if (view === 'sections' && ctl.playing && !followFrame) followFrame = requestAnimationFrame(followPlayback);
     if (!ctl.playing) followingMeasure = null;
     const busy = SP_VREC.on || SP_VREC.starting;
     const state = Object.values(ctl.vocalRecs);
@@ -123,6 +114,18 @@ function spSectionPanel(ctl) {
           ${deleteHTML(index, label)}</div>`;
       }).join('');
     };
+    const syncHTML = () => {
+      const offset = spRecordingOffset();
+      return `<details class="ss-sync" ${syncOpen ? 'open' : ''}>
+        <summary>Recording sync</summary>
+        <div class="ss-row">
+          <label>Recording offset <input data-section="offset" type="number" min="-120" max="650" step="1" placeholder="Auto" value="${esc(offset == null ? '' : String(Math.round(offset * 1000)))}"> ms</label>
+          <button data-section="calibrate" ${syncing || previewing ? 'disabled' : ''}>${syncing ? 'Listening…' : 'Calibrate with clicks'}</button>
+          ${probe ? `<button data-section="sync-preview" ${syncing || previewing ? 'disabled' : ''}>Listen to alignment</button>` : ''}
+          <span aria-live="polite">${esc(syncMessage)}</span>
+        </div><span>Use speakers so the mic can hear three clicks. If the voice plays late, increase the offset. Clear it for automatic timing.</span>
+      </details>`;
+    };
     const laneMarkup = clipsHTML();
     const lanesHTML = () => laneMarkup;
     panel.innerHTML = `<div class="ss-row"><select aria-label="Voice part">${optionsHTML()}</select>
@@ -143,11 +146,21 @@ function spSectionPanel(ctl) {
           <input type="range" min="1" max="${esc(String(count))}" value="${esc(String(a + 1))}" aria-label="Jump to measure"></div></div>
       <div class="ss-ruler">${ticksHTML()}</div>
       <div class="ss-track"><div class="ss-lanes" style="height:${esc(String(lanes.length * 28))}px">${lanesHTML()}</div></div>
-      <div class="ss-history">${historyHTML()}</div>`;
+      <div class="ss-history">${historyHTML()}</div>
+      ${syncHTML()}`;
+    const sync = panel.querySelector('.ss-sync');
+    sync.ontoggle = () => { if (sync.isConnected) syncOpen = sync.open; };
+    if (syncing || previewing) panel.querySelectorAll('[data-section=record], [data-section=listen]').forEach(el => { el.disabled = true; });
     if (busy) panel.querySelectorAll('button, select, input').forEach(el => { el.disabled = !recording || el.dataset.section !== 'record'; });
   };
   panel.onchange = event => {
     event.stopPropagation();
+    if (event.target.dataset.section === 'offset') {
+      spSetRecordingOffset(event.target.value);
+      syncMessage = spRecordingOffset() == null ? 'Automatic timing' : 'Offset saved for new takes';
+      ctl.drawSections();
+      return;
+    }
     const value = Number(event.target.value);
     if (event.target.matches('input')) {
       if (!zoom && ctl.sc.measures.length > 32) zoom = 16;
@@ -166,7 +179,7 @@ function spSectionPanel(ctl) {
     ctl.drawSections();
     ctl.onChange();
   };
-  panel.onclick = event => {
+  panel.onclick = async event => {
     const button = event.target.closest('[data-section]');
     if (!button) return;
     event.stopPropagation();
@@ -174,6 +187,40 @@ function spSectionPanel(ctl) {
     if (SP_VREC.on || SP_VREC.starting) {
       if (action === 'record' && SP_VREC.ctl === ctl) spStopVocalRec(true);
       else toast('Finish recording first.');
+      return;
+    }
+    if (action === 'calibrate') {
+      if (syncing || SP_SYNC_BUSY) return;
+      syncing = true;
+      syncOpen = true;
+      probe = null;
+      syncMessage = 'Keep quiet while the clicks play.';
+      ctl.drawSections();
+      try {
+        const measured = await spCalibrateRecording();
+        if (measured?.offset != null) {
+          probe = measured;
+          const ms = Math.round(probe.offset * 1000);
+          spSetRecordingOffset(String(ms));
+          syncMessage = ms + ' ms saved for new takes';
+        } else {
+          syncMessage = 'Could not hear all three clicks. Turn up the speakers or enter an offset.';
+        }
+      } catch {
+        syncMessage = 'Could not start calibration. Check microphone access and try again.';
+      } finally {
+        syncing = false;
+        ctl.drawSections();
+      }
+      return;
+    }
+    if (action === 'sync-preview' && probe) {
+      if (ctl.playing) spStop();
+      previewing = true;
+      ctl.drawSections();
+      try { await spPreviewRecordingSync(probe); }
+      catch { syncMessage = 'Could not play the sync check.'; }
+      finally { previewing = false; ctl.drawSections(); }
       return;
     }
     if (action === 'pick') {
@@ -259,34 +306,60 @@ function spShowRecordingInput(ctl) {
   const { sp: processor, lineIdx: line } = SP_VREC;
   const { sc } = ctl, part = sc.lines[line];
   const notes = sc.pevents.filter(ev => ev.line === line && ev.q < SP_VREC.R.b && ev.q + ev.dur > SP_VREC.R.a);
+  const analyser = SP_VREC.c.createAnalyser();
+  analyser.fftSize = SP_VREC.c.sampleRate > 60000 ? 4096 : 2048;
+  const samples = new Float32Array(analyser.fftSize);
+  const rate = SP_VREC.c.sampleRate, stride = rate >= 32000 ? 2 : 1;
+  const pitchSamples = stride === 1 ? samples : new Float32Array(samples.length / stride);
+  const input = SP_VREC.src;
+  input.connect(analyser);
   const points = [];
-  let last = null, system, graph, noteIndex = 0;
-  const timer = setInterval(() => {
+  let system, graph, noteIndex = 0, pitchTime = -Infinity, pitch = null;
+  let latestPitch = null, lastHeard = -Infinity, lastFrame = 0;
+  const pitchHistory = [];
+  function frame() {
     const rec = SP_VREC;
     if (!rec.on || rec.sp !== processor || !meter.isConnected) {
-      clearInterval(timer);
+      try { input.disconnect(analyser); } catch { }
       trace.remove();
       meter.remove();
       return;
     }
-    const samples = rec.chunks.at(-1);
-    if (!samples || last === samples) return;
-    last = samples;
+    requestAnimationFrame(frame);
     const now = rec.c.currentTime;
-    const { f, rms } = muDetectPitch(samples, rec.c.sampleRate, GR_MIN_RMS, GR_PITCH_OPTS);
+    const dt = Math.min(.065, Math.max(0, now - lastFrame));
+    lastFrame = now;
+    if (now - pitchTime >= .024) {
+      pitchTime = now;
+      analyser.getFloatTimeDomainData(samples);
+      if (stride === 2) {
+        for (let i = 0; i < pitchSamples.length; i++) pitchSamples[i] = (samples[2 * i] + samples[2 * i + 1]) / 2;
+      }
+      pitch = muDetectPitch(pitchSamples, rate / stride, GR_MIN_RMS, GR_PITCH_OPTS);
+      if (pitch.f > 0) {
+        if (now - lastHeard > .06) pitchHistory.length = 0;
+        pitchHistory.push(69 + 12 * Math.log2(pitch.f / 440));
+        if (pitchHistory.length > 3) pitchHistory.shift();
+        latestPitch = pitchHistory.length === 3 ? pitchHistory.slice().sort((a, b) => a - b)[1] : pitchHistory.at(-1);
+        lastHeard = now;
+      }
+    }
+    const { f, rms } = pitch;
     const clipping = samples.some(v => Math.abs(v) >= .98);
     level.value = Math.max(0, Math.min(1, (20 * Math.log10(rms) + 60) / 60));
     meter.classList.toggle('clipping', clipping);
     meter.classList.toggle('singing', f > 0 && !clipping);
-    const label = clipping ? 'Clipping' : !rec.T0 || now < rec.T0 ? 'Count-in'
+    const heard = spHeardTime(rec.c);
+    const finishing = rec.endT > 0 && heard >= rec.endT;
+    const label = finishing ? 'Finishing…' : clipping ? 'Clipping' : !rec.T0 || heard < rec.T0 ? 'Count-in'
       : rms < GR_MIN_RMS ? 'Quiet' : f > 0 ? 'Singing' : 'Mic active';
     if (status.textContent !== label) status.textContent = label;
-    const beat = rec.T0 && now >= rec.T0 ? spTimelineBeat(ctl.marks, now - spAvDelay()) : null;
+    if (!rec.T0 || heard < rec.T0 || finishing) return;
+    const beat = spTimelineBeat(ctl.marks, heard);
     if (beat == null) return;
-    ctl.followRecordingBeat?.(beat);
     while (noteIndex + 1 < notes.length && notes[noteIndex + 1].q <= beat) noteIndex++;
     const note = notes[noteIndex];
-    if (!note || beat < note.q || beat >= note.q + note.dur || f <= 0) {
+    if (!note || beat < note.q || beat >= note.q + note.dur || now - lastHeard > .06) {
       graph = null;
       return;
     }
@@ -321,12 +394,27 @@ function spShowRecordingInput(ctl) {
     const nextX = next?.PositionAndShape?.AbsolutePosition?.x;
     const fraction = Math.min(1, (beat - note.q) / note.dur);
     const x = bounds.left - origin.left + (pos.x + .6 + fraction * Math.max(.5, (nextX ?? pos.x + 2) - pos.x)) * unit;
-    let delta = 69 + 12 * Math.log2(f / 440) - note.midi;
-    delta -= 12 * Math.round(delta / 12);
-    const y = bounds.top - origin.top + (pos.y - delta * 7 / 24) * unit;
-    if (points.length && x < points.at(-1)[0]) points.length = 0;
-    points.push([x, y], [x + .5, y]);
-    if (points.length > 160) points.splice(0, 2);
-    graph.setAttribute('points', points.map(p => p.join(',')).join(' '));
-  }, 80);
+    const sung = latestPitch - 12 * Math.round((latestPitch - note.midi) / 12);
+    const staffDelta = spTraceStaffStep(sung) - spTraceStaffStep(note.midi);
+    const y = bounds.top - origin.top + (pos.y - staffDelta / 2) * unit;
+    const prev = points.at(-1);
+    if (prev && x < prev[0] - 12) points.length = 0;
+    const last = points.at(-1);
+    const blend = 1 - Math.exp(-dt / .045);
+    const smoothX = last ? Math.max(last[0], last[0] + (x - last[0]) * blend) : x;
+    const smoothY = last ? last[1] + (y - last[1]) * blend : y;
+    if (last && Math.abs(smoothY - last[1]) < .15 && smoothX - last[0] < .25) return;
+    points.push([smoothX, smoothY]);
+    if (points.length > 180) points.shift();
+    const path = points.map(([px, py]) => px.toFixed(1) + ',' + py.toFixed(1)).join(' ');
+    graph.setAttribute('points', points.length === 1 ? path + ' ' + (smoothX + .5).toFixed(1) + ',' + smoothY.toFixed(1) : path);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Translate semitones into staff steps, interpolating between neighboring pitches.
+const SP_TRACE_STEPS = [0, .5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7];
+function spTraceStaffStep(midi) {
+  const oct = Math.floor(midi / 12), relative = midi - oct * 12, i = Math.floor(relative);
+  return oct * 7 + SP_TRACE_STEPS[i] + (relative - i) * (SP_TRACE_STEPS[i + 1] - SP_TRACE_STEPS[i]);
 }

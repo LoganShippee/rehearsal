@@ -289,26 +289,9 @@ function spStopVocalRec(saveTake = true) {
   ctl?.hideCountOverlay?.();
   if (saveTake && ctl && c && n > 0 && R && T0 > 0 && c.currentTime > T0) {
     const sr = c.sampleRate;
-    const raw = new Float32Array(n);
-    let o = 0;
-    for (const a of chunks) { raw.set(a, o); o += a.length; }
-    // Map audio-clock time -> sample index using linear regression on (contextTime, sampleEnd)
-    let sampleAt = t => (t - (marks[0]?.[1] || T0)) * sr;
-    if (marks.length >= 2) {
-      let sx = 0, sy = 0, sxx = 0, sxy = 0; const k = marks.length;
-      for (const [sm, t] of marks) { sx += t; sy += sm; sxx += t * t; sxy += t * sm; }
-      const denom = k * sxx - sx * sx;
-      const slope = Math.abs(denom) > 1e-9 ? (k * sxy - sx * sy) / denom : sr;
-      const icpt = (sy - slope * sx) / k;
-      sampleAt = t => icpt + slope * t;
-    }
-    const latSec = Math.max(0, Math.min(0.35, spAvDelay()));
-    const s0 = Math.max(0, Math.min(raw.length - 1, Math.round(sampleAt(T0 + latSec))));
+    const raw = spCapturedSamples(chunks, n);
     const actualEndT = Math.min(c.currentTime, endT || c.currentTime);
-    // Playback already calculated the end using the score's tempo changes.
-    const expectedSamples = Math.max(1, Math.round((endT - T0) * sr));
-    const s1 = Math.max(s0 + 1, Math.min(raw.length, s0 + expectedSamples, Math.round(sampleAt(actualEndT + latSec)) + Math.round(sr * 0.08)));
-    const trimmed = raw.slice(s0, s1);
+    const trimmed = spAlignVocal(raw, marks, sr, T0, actualEndT, SP_VREC.offset);
     if (trimmed.length >= Math.round(sr * 0.15)) {
       let peak = 0;
       for (let i = 0; i < trimmed.length; i++) { const v = Math.abs(trimmed[i]); if (v > peak) peak = v; }
@@ -359,7 +342,7 @@ function spStopVocalRec(saveTake = true) {
 
 async function spStartVocalRec(ctl, lineIdx) {
   if (SP_VREC.on && SP_VREC.ctl === ctl && SP_VREC.lineIdx === lineIdx) { spStopVocalRec(true); return; }
-  if (SP_VREC.starting) return;
+  if (SP_VREC.starting || SP_SYNC_BUSY) return;
   if (SP_VREC.on) spStopVocalRec(true);
   if (typeof GR !== 'undefined' && GR.on && typeof grStop === 'function') grStop(false);
   if (typeof grStopListen === 'function') grStopListen();
@@ -394,26 +377,22 @@ async function spStartVocalRec(ctl, lineIdx) {
   if (ctl.sc !== sc || !ctl.root.isConnected || spVocalKey(ctl, lineIdx) !== key) return;
   const c = ac();
   if (typeof srKeepAwake === 'function') srKeepAwake(c);
-  const src = c.createMediaStreamSource(stream);
-  const sp = c.createScriptProcessor(4096, 1, 1);
-  const mute = c.createGain(); mute.gain.value = 0;
-  src.connect(sp); sp.connect(mute).connect(c.destination);
+  const capture = spVocalCapture(c, stream, (d, time) => {
+    if (!SP_VREC.on || SP_VREC.sp !== capture.sp) return;
+    SP_VREC.chunks.push(new Float32Array(d));
+    SP_VREC.n += d.length;
+    SP_VREC.marks.push([SP_VREC.n, time]);
+  });
   const R = spGradeRange(ctl);
   R.section = st.loop.on || st.loop.a !== st.loop.b;
   R.firstMeasure = R.section ? Math.min(st.loop.a, st.loop.b) : (ctl.startAt || 0);
   R.lastMeasure = R.section ? Math.max(st.loop.a, st.loop.b) : sc.measures.length - 1;
   const recordedBpm = spBpmAt(sc, R.a) * ((Number(st.tempo) || 100) / 100);
-  Object.assign(SP_VREC, {
-    on: true, ctl, lineIdx, c, src, sp, mute,
+  Object.assign(SP_VREC, capture, {
+    on: true, ctl, lineIdx, c,
+    offset: spRecordingOffset() ?? spEstimatedRecordingOffset(c, stream),
     chunks: [], marks: [], n: 0, T0: 0, endT: 0, R, recordedBpm, hadMetro: !!(st.recHeadphones && st.recMetro),
   });
-  sp.onaudioprocess = e => {
-    if (!SP_VREC.on || SP_VREC.sp !== sp) return;
-    const d = e.inputBuffer.getChannelData(0);
-    SP_VREC.marks.push([SP_VREC.n + d.length, c.currentTime]);
-    SP_VREC.chunks.push(new Float32Array(d));
-    SP_VREC.n += d.length;
-  };
   ctl.refreshVoicesUI?.();
   ctl.showRecordingInput?.();
   spPlay(ctl, {
@@ -421,4 +400,182 @@ async function spStartVocalRec(ctl, lineIdx) {
     forceCountIn: Math.max(1, Number(st.countIn) || 1),
     noLoop: true,
   });
+}
+
+const SP_OFFSET_KEY = 'rehearsal-score-recording-offset-ms';
+let SP_SYNC_BUSY = false;
+
+function spRecordingOffset() {
+  const value = localStorage.getItem(SP_OFFSET_KEY);
+  return value == null ? null : Number(value) / 1000;
+}
+
+function spSetRecordingOffset(ms) {
+  if (ms === '') localStorage.removeItem(SP_OFFSET_KEY);
+  else if (Number.isFinite(Number(ms))) localStorage.setItem(SP_OFFSET_KEY, String(Math.round(Math.max(-120, Math.min(650, Number(ms))))));
+}
+
+function spEstimatedRecordingOffset(c, stream) {
+  const input = stream.getAudioTracks()[0]?.getSettings?.().latency || 0;
+  const output = (c.outputLatency || 0) + (c.baseLatency || 0);
+  return Math.min(.65, Math.max(0, input + output + 1024 / c.sampleRate));
+}
+
+function spVocalCapture(c, stream, onSamples) {
+  const src = c.createMediaStreamSource(stream);
+  const sp = c.createScriptProcessor(1024, 1, 1), mute = c.createGain();
+  mute.gain.value = 0;
+  sp.onaudioprocess = e => onSamples(e.inputBuffer.getChannelData(0), c.currentTime);
+  src.connect(sp).connect(mute).connect(c.destination);
+  return { src, sp, mute };
+}
+
+function spCapturedSamples(chunks, size) {
+  const raw = new Float32Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    raw.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return raw;
+}
+
+// Fit the sample clock against callback times, averaging callback jitter.
+// Calibration and recording use the same block size and timestamp reference.
+function spCaptureClock(marks, rate) {
+  const first = marks[0];
+  if (!first) return time => time * rate;
+  const count = marks.length;
+  let timeSum = 0, sampleSum = 0, timeSq = 0, cross = 0;
+  for (const [sample, time] of marks) {
+    const x = time - first[1], y = sample - first[0];
+    timeSum += x;
+    sampleSum += y;
+    timeSq += x * x;
+    cross += x * y;
+  }
+  const variance = count * timeSq - timeSum * timeSum;
+  const fitted = variance > 1e-8 ? (count * cross - timeSum * sampleSum) / variance : rate;
+  const slope = Math.abs(fitted / rate - 1) < .02 ? fitted : rate;
+  const intercept = first[0] + (sampleSum - slope * timeSum) / count;
+  return t => intercept + slope * (t - first[1]);
+}
+
+function spAlignVocal(raw, marks, rate, start, end, offset) {
+  const sampleAt = spCaptureClock(marks, rate);
+  const first = Math.round(sampleAt(start + offset));
+  const usable = Math.min(Math.round((end - start) * rate), raw.length - first);
+  if (usable <= 0 || first >= raw.length) return new Float32Array(0);
+  const aligned = new Float32Array(usable);
+  const copyEnd = first + usable;
+  if (copyEnd > 0) aligned.set(raw.subarray(Math.max(0, first), copyEnd), Math.max(0, -first));
+  return aligned;
+}
+
+const SP_SYNC_PITCH = 2400;
+function spSyncClick(c, dest, at) {
+  const tone = c.createOscillator(), gain = c.createGain();
+  tone.frequency.value = SP_SYNC_PITCH;
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(.22, at + .002);
+  gain.gain.exponentialRampToValueAtTime(.001, at + .022);
+  tone.connect(gain).connect(dest);
+  tone.start(at);
+  tone.stop(at + .025);
+}
+
+// Find the first matching burst at each scheduled click. Require agreement across
+// all three clicks so speech and room noise don't become a saved offset.
+function spMeasureRecordingOffset(samples, marks, rate, clicks) {
+  const sampleAt = spCaptureClock(marks, rate);
+  const window = Math.round(rate * .005), step = Math.round(rate * .002);
+  const sine = Float32Array.from({ length: window }, (_, i) => Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate));
+  const cosine = Float32Array.from({ length: window }, (_, i) => Math.cos(2 * Math.PI * SP_SYNC_PITCH * i / rate));
+  const traces = clicks.map(click => {
+    const trace = [], center = Math.round(sampleAt(click));
+    for (let j = -Math.floor(.12 * rate / step); j <= Math.floor(.65 * rate / step); j++) {
+      const start = center + j * step;
+      let re = 0, im = 0, energy = 0;
+      for (let k = 0; k < window; k++) {
+        const value = samples[start + k] || 0;
+        re += value * cosine[k];
+        im += value * sine[k];
+        energy += value * value;
+      }
+      const power = 2 * (re * re + im * im) / (window * window);
+      trace.push({ offset: j * step / rate, power: power > .55 * energy / window ? power : 0 });
+    }
+    return trace;
+  });
+  const thresholds = traces.map(trace => {
+    const powers = trace.map(p => p.power).sort((a, b) => a - b);
+    const peak = powers.at(-1), background = powers[Math.floor(powers.length / 2)];
+    return peak >= Math.max(1e-6, 8 * background) ? peak * .32 : Infinity;
+  });
+  if (thresholds.some(t => t === Infinity)) return null;
+  for (let i = 0; i < traces[0].length; i++) {
+    const matched = traces.every((trace, k) =>
+      trace.slice(Math.max(0, i - 3), i + 4).some(p => p.power >= thresholds[k]));
+    if (matched) return Math.round(1000 * traces[0][i].offset) / 1000;
+  }
+  return null;
+}
+
+async function spCalibrateRecording() {
+  if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting || (typeof GR !== 'undefined' && (GR.on || GR.starting))) return null;
+  SP_SYNC_BUSY = true;
+  if (SP_PLAY.ctl) spStop();
+  let capture, mic;
+  try {
+    const c = ac();
+    await c.resume();
+    mic = await grMic();
+    if (!await grMicReady(mic, null)) return null;
+    const chunks = [], marks = [];
+    let size = 0;
+    capture = spVocalCapture(c, mic.stream, (data, time) => {
+      chunks.push(new Float32Array(data));
+      size += data.length;
+      marks.push([size, time]);
+    });
+    const t0 = c.currentTime + .45, clicks = [t0, t0 + .83, t0 + 1.71];
+    for (const at of clicks) spSyncClick(c, musicOut(c), at);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const rate = c.sampleRate, samples = spCapturedSamples(chunks, size);
+    const offset = spMeasureRecordingOffset(samples, marks, rate, clicks);
+    return { samples, marks, rate, clicks, offset };
+  } finally {
+    capture?.src.disconnect();
+    capture?.sp.disconnect();
+    capture?.mute.disconnect();
+    if (mic && GR.mic === mic) mic.idle = setTimeout(grMicClose, GR_MIC_IDLE);
+    SP_SYNC_BUSY = false;
+  }
+}
+
+async function spPreviewRecordingSync(probe) {
+  if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting) return;
+  SP_SYNC_BUSY = true;
+  try {
+    const c = ac();
+    await c.resume();
+    const on = c.currentTime + .2, reference = probe.clicks[0] - .12;
+    const samples = spAlignVocal(probe.samples, probe.marks, probe.rate, reference,
+      probe.clicks.at(-1) + .12, spRecordingOffset() ?? probe.offset);
+    if (!samples.length) return;
+    const source = c.createBufferSource();
+    source.buffer = spToAudioBuffer(c, samples, probe.rate);
+    source.connect(musicOut(c));
+    const ended = new Promise(resolve => {
+      source.onended = resolve;
+      // A suspended audio context may delay ended until playback resumes.
+      setTimeout(resolve, 3000);
+    });
+    source.start(on);
+    for (const click of probe.clicks) spSyncClick(c, musicOut(c), on + click - reference);
+    await ended;
+    source.disconnect();
+  } finally {
+    SP_SYNC_BUSY = false;
+  }
 }
