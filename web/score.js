@@ -137,6 +137,7 @@ function spHeardRaw(c) {
 }
 let SP_ACTIVE = null;          // the score Space bar plays/stops
 function spStop() {
+  if (typeof spAbortRecordingSync === 'function') spAbortRecordingSync();
   if (SP_VREC.on) {
     spStopVocalRec(true);
     spHoldStop();
@@ -235,6 +236,8 @@ function spTimeBetweenQ(sc, qA, qB, fac = 1) {
   return sec;
 }
 function spPlay(ctl, playOpts = null) {
+  if (typeof SP_SYNC_BUSY !== 'undefined' && SP_SYNC_BUSY) return;
+  if (typeof SP_VREC !== 'undefined' && SP_VREC.starting && playOpts?.recordingLine == null) return;
   if (typeof GR !== 'undefined' && GR.on && typeof grStop === 'function') grStop(false);
   if (typeof grStopListen === 'function') grStopListen();
   if (SP_VREC.on && playOpts?.recordingLine == null) spStopVocalRec(true);
@@ -451,7 +454,7 @@ function spPlay(ctl, playOpts = null) {
       }
     }
     if (ctl.marks.length > 400) ctl.marks = ctl.marks.filter(m => m.t > now - 2).concat([]);
-    const captureTail = playOpts?.recordingLine != null ? Math.max(0.3, SP_VREC.offset + 0.12) : 0.3;
+    const captureTail = playOpts?.recordingLine != null ? Math.max(0.3, SP_VREC.offset + 0.12, spAvDelay() + 0.12) : 0.3;
     if (ending && now > ending + captureTail) spStop();
     // Keep playhead moving if Windows WebView2 throttles or drops rAF during window resize / fullscreen.
     if (SP_PLAY.ctl === ctl && performance.now() - lastFrameAt > 55) paintFrame(true);
@@ -465,7 +468,7 @@ function spPlay(ctl, playOpts = null) {
       // Keep the cursor on its last measure through that capture tail.
       const heard = ending ? Math.min(spHeardTime(c), ending - .00005) : spHeardTime(c);
       const inCount = !!(countMeta && heard < countMeta.endT);
-      ctl.drawPlayhead(heard, inCount);
+      ctl.drawPlayhead(heard, inCount, R.b);
       if (!inCount) ctl.followRecordingBeat?.(beatAtTime(heard));
       if (countMeta) {
         if (inCount) {
@@ -687,6 +690,7 @@ function mountScore(host, st, onChange0, key) {
   };
   ctl.switchTo = id => {
     if (!id || id === st.fileId) return;
+    if (typeof spAbortRecordingSync === 'function') spAbortRecordingSync();
     if (typeof GR !== 'undefined' && GR.on && typeof grStop === 'function') grStop(false);
   if (typeof grStopListen === 'function') grStopListen();
     if (SP_VREC.on && SP_VREC.ctl === ctl) spStopVocalRec(true);
@@ -889,9 +893,11 @@ function mountScore(host, st, onChange0, key) {
         <label class="sp-grm-chk sp-rec-part sp-rec-metro"><input type="checkbox" data-spk="recMetro" ${st.recMetro ? 'checked' : ''}><span>Click track (metronome)</span></label>
       </div>
       <div class="sp-grm-sec">Start Recording</div>
-      <button type="button" class="sp-grm-btn ${!st.recHeadphones ? 'last' : ''}" data-sp="recgo" data-hp="0">${spSvg('mic')}<span><b>Silent Recording (No headphones)</b><small>Pure voice — starting pitch &amp; count-in play first, then all score audio mutes for ${esc(curName)}</small></span></button>
+      ${typeof spRecordingOffset === 'function' && spRecordingOffset() == null
+        ? `<button type="button" class="sp-grm-btn last" data-sp="sync-check">${IC('ico:sliders')}<span><b>Sync audio before recording…</b><small>Required once per audio setup so recorded vocals line up with the score</small></span></button>`
+        : `<button type="button" class="sp-grm-btn ${!st.recHeadphones ? 'last' : ''}" data-sp="recgo" data-hp="0">${spSvg('mic')}<span><b>Silent Recording (No headphones)</b><small>Pure voice — starting pitch &amp; count-in play first, then all score audio mutes for ${esc(curName)}</small></span></button>
       <button type="button" class="sp-grm-btn ${st.recHeadphones ? 'last' : ''}" data-sp="recgo" data-hp="1">${IC('ico:audio')}<span><b>Headphones Recording (Hear selected)</b><small>Hear every checked part &amp; click above in headphones while recording ${esc(curName)}</small></span></button>
-      ${typeof openAvCal === 'function' ? `<button type="button" class="sp-grm-btn" data-sp="sync-check">${IC('ico:sliders')}<span><b>Check recording sync…</b><small>Calibrate speaker/headphone delay (${avDelayMs()} ms)</small></span></button>` : ''}`;
+      ${typeof spRecordingOffset === 'function' ? `<button type="button" class="sp-grm-btn" data-sp="sync-check">${IC('ico:sliders')}<span><b>Recording sync…</b><small>Aligned at ${Math.round(spRecordingOffset() * 1000)} ms</small></span></button>` : ''}`}`;
     placePop(m, btn);
     ctl.__grMenuAway = ev => { if (!m.contains(ev.target) && !btn.contains(ev.target)) ctl.closeGradeMenu(); };
     document.addEventListener('pointerdown', ctl.__grMenuAway, true);
@@ -1418,7 +1424,39 @@ function mountScore(host, st, onChange0, key) {
     if (typeof grClearVisualMetro === 'function') grClearVisualMetro($q('.sp-score'));
     ctl.showVerse?.();
   };
-  ctl.drawPlayhead = (now, inCount = false) => {
+  ctl.beatX = (q, rangeEnd = null) => {
+    if (!ctl.sc) return null;
+    const P = ctl.sc.perf, ms = ctl.sc.measures;
+    let pi = P.findIndex(m => q >= m.start - 1e-9 && q < m.start + m.len - 1e-9); if (pi < 0) pi = P.length - 1;
+    const mi = P[pi].w, r = BOX[mi];
+    if (!r) return null;
+    const m = ms[mi], dq = Math.max(0, Math.min(m.len, q - P[pi].start));
+    const K = r.knots || [];
+    let x;
+    if (K.length) {
+      const atRangeEnd = rangeEnd != null && P[pi].start + P[pi].len >= rangeEnd - 1e-6;
+      const nb = atRangeEnd ? null : BOX[P[pi + 1]?.w];
+      const sameRow = nb && nb.knots?.length && Math.abs((nb.sysTop ?? nb.y) - (r.sysTop ?? r.y)) < 4 && nb.x >= r.x + r.w - 4;
+      const G = [];
+      for (let bq = 0; bq < m.len - 1e-6; bq++) { const k = K.find(p => Math.abs(p[0] - bq) < 1e-3); G.push([bq, k ? k[1] : NaN]); }
+      if (!G.length) G.push([0, NaN]);
+      if (!isFinite(G[0][1])) G[0][1] = K[0][0] <= 1e-3 ? K[0][1] : Math.min(K[0][1], r.x + Math.min(14, r.w * 0.08));
+      G.push([m.len, Math.max(G[0][1], sameRow ? nb.knots[0][1] : r.x + r.w - 4)]);
+      for (let j = 1; j < G.length - 1; j++) if (!isFinite(G[j][1])) {
+        let e = j + 1; while (!isFinite(G[e][1])) e++;
+        G[j][1] = G[j - 1][1] + (G[e][1] - G[j - 1][1]) * (G[j][0] - G[j - 1][0]) / (G[e][0] - G[j - 1][0]);
+      }
+      for (let j = 1; j < G.length; j++) G[j][1] = Math.max(G[j][1], G[j - 1][1]);
+      let j = 0; while (j < G.length - 2 && dq >= G[j + 1][0]) j++;
+      const [qa, xa] = G[j], [qb, xb] = G[j + 1];
+      x = xa + (xb - xa) * Math.max(0, Math.min(1, (dq - qa) / ((qb - qa) || 1)));
+    } else {
+      const f = Math.max(0, Math.min(1, dq / (m.len || 1))), pad = Math.min(14, r.w * 0.08);
+      x = r.x + pad + f * (r.w - pad * 1.5);
+    }
+    return { x, pi, mi, r };
+  };
+  ctl.drawPlayhead = (now, inCount = false, rangeEnd = null) => {
     const M = ctl.marks; if (!M.length || !ctl.sc) return;
     let i = M.length - 1; while (i > 0 && M[i].t > now) i--;
     const a = M[i], b = M[i + 1];
@@ -1460,26 +1498,9 @@ function mountScore(host, st, onChange0, key) {
       // jump note-to-note, slightly left of each notehead so notes are never covered
       let j = 0; while (j < K.length - 1 && dq >= K[j + 1][0]) j++;
       x = K[j][1];
-    } else if (K.length) {
-      // Glide on a beat grid. Printed music isn't spaced by time (a half note gets barely more room than a
-      // quarter), so gliding note to note sped up and slowed down. Beats that start a note are pinned to that
-      // note; the beats in between are spaced evenly. The measure ends where the next measure's first beat is
-      // drawn when it's on the same line, so the playhead carries on past the barline instead of jumping.
-      const nb = BOX[P[pi + 1]?.w], sameRow = nb && nb.knots?.length && Math.abs((nb.sysTop ?? nb.y) - (r.sysTop ?? r.y)) < 4 && nb.x >= r.x + r.w - 4;
-      const G = [];
-      for (let bq = 0; bq < m.len - 1e-6; bq++) { const k = K.find(p => Math.abs(p[0] - bq) < 1e-3); G.push([bq, k ? k[1] : NaN]); }
-      if (!G.length) G.push([0, NaN]);
-      if (!isFinite(G[0][1])) G[0][1] = K[0][0] <= 1e-3 ? K[0][1] : Math.min(K[0][1], r.x + Math.min(14, r.w * 0.08));
-      G.push([m.len, Math.max(G[0][1], sameRow ? nb.knots[0][1] : r.x + r.w - 4)]);
-      for (let j = 1; j < G.length - 1; j++) if (!isFinite(G[j][1])) {
-        let e = j + 1; while (!isFinite(G[e][1])) e++;
-        G[j][1] = G[j - 1][1] + (G[e][1] - G[j - 1][1]) * (G[j][0] - G[j - 1][0]) / (G[e][0] - G[j - 1][0]);
-      }
-      for (let j = 1; j < G.length; j++) G[j][1] = Math.max(G[j][1], G[j - 1][1]);   // never backwards
-      let j = 0; while (j < G.length - 2 && dq >= G[j + 1][0]) j++;
-      const [qa, xa] = G[j], [qb, xb] = G[j + 1];
-      x = xa + (xb - xa) * Math.max(0, Math.min(1, (dq - qa) / ((qb - qa) || 1)));
-    } else { const f = Math.max(0, Math.min(1, dq / (m.len || 1))), pad = Math.min(14, r.w * 0.08); x = r.x + pad + f * (r.w - pad * 1.5); }
+    } else {
+      x = ctl.beatX(q, rangeEnd).x;
+    }
     x = Math.max(r.x + 2, x - 6);
     if (!ph.firstChild) ph.innerHTML = '<i class="seg top"></i><i class="seg bot"></i>';
     const segLen = 20, gap = 8;
@@ -1714,7 +1735,7 @@ function mountScore(host, st, onChange0, key) {
         return;
       }
       if (k === 'loop-sel') { st.loop.on = true; onChange(); ctl.updateBar(); ctl.drawSel(); return; }
-      if (k === 'sync-check') { ctl.closeGradeMenu(); if (typeof openAvCal === 'function') openAvCal(); return; }
+      if (k === 'sync-check') { ctl.closeGradeMenu(); if (ctl.openRecordingSync) ctl.openRecordingSync(); else if (typeof openAvCal === 'function') openAvCal(); return; }
       if (k === 'metro') {
         st.metronome = !st.metronome; onChange(); ctl.updateBar();
         if (metroLive) try { GR.metroGain.gain.setTargetAtTime(st.metronome ? 0.45 : 0, GR.c.currentTime, 0.01); } catch { }
@@ -2199,6 +2220,7 @@ document.addEventListener('pointerdown', e => { const c = SP_ACTIVE; if (c && !c
 // Space bar plays / stops the score you used last (unless you're typing).
 document.addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.repeat || (window.__spaceTarget && window.__spaceTarget !== 'sp') || !SP_ACTIVE || !SP_ACTIVE.root.isConnected || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+  if ((typeof SP_SYNC_BUSY !== 'undefined' && SP_SYNC_BUSY) || (typeof SP_VREC !== 'undefined' && SP_VREC.starting)) return;
   if (document.querySelector('#bug-modal, #wn-modal, #av-cal, #sr-ws-modal, #gr-card, .modal:not([hidden])')) return;
   e.preventDefault(); if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   if (SP_ACTIVE.playing) spStop(); else if (SP_ACTIVE.sc) spPlay(SP_ACTIVE);

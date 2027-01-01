@@ -58,6 +58,59 @@ try {
   await page.locator('[data-section="listen"]').click();
   await page.waitForFunction(() => testCtl.playing && testCtl.vocalNodes.length === 1);
   await page.locator('[data-section="listen"]').click();
+  // Sync is required before recording
+  assert.equal(await page.locator('[data-section="record"]').isDisabled(), true);
+  const host = page.locator('.sp-root').first();
+  const knownSync = await page.evaluate(() => {
+    const rate = 48000, actual = .154, clicks = [.45, 1.28, 2.16];
+    const raw = new Float32Array(rate * 3);
+    for (let i = 0; i < raw.length; i++) {
+      // Simulate low-frequency classroom HVAC rumble (~90 Hz)
+      raw[i] = .06 * Math.sin(2 * Math.PI * 90 * i / rate);
+    }
+    for (const click of clicks) {
+      const j = Math.round((click + actual) * rate);
+      for (let i = 0; i < .022 * rate; i++) {
+        raw[j + i] += .2 * Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate) * Math.exp(-i / 400);
+      }
+    }
+    const marks = Array.from({ length: 120 }, (_, i) => {
+      const end = (i + 1) * 1024;
+      return [end, end / rate + Math.sin(i) * .004];
+    });
+    const marksWithDrop = marks.map(([s, t], i) => [s, t + (i >= 90 ? .08 : 0)]);
+    const measured = spMeasureRecordingOffset(raw, marks, rate, clicks);
+    const aligned = spAlignVocal(raw, marksWithDrop, rate, .35, 1.8, measured);
+    const firstAttack = aligned.findIndex(v => Math.abs(v) > .14) / rate;
+    const silent = spMeasureRecordingOffset(new Float32Array(raw.length), marks, rate, clicks);
+    const hum = Float32Array.from(raw, (_, i) => .1 * Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate));
+    const continuous = spMeasureRecordingOffset(hum, marks, rate, clicks);
+    return { measured, firstAttack, silent, continuous };
+  });
+  assert.ok(Math.abs(knownSync.measured - .154) < .006, JSON.stringify(knownSync));
+  assert.ok(Math.abs(knownSync.firstAttack - .1) < .008, JSON.stringify(knownSync));
+  assert.equal(knownSync.silent, null);
+  assert.equal(knownSync.continuous, null);
+  // Recording sync is always visible (no collapsed submenu)
+  await page.evaluate(() => {
+    const c = ac(), output = c.createMediaStreamDestination(), delay = c.createDelay();
+    delay.delayTime.value = .14;
+    musicOut(c).connect(delay).connect(output);
+    window.grMic = async () => ({ stream: output.stream, ready: true, c });
+  });
+  await host.getByRole('button', { name: 'Calibrate with clicks' }).click();
+  const offsetControl = host.getByRole('spinbutton', { name: 'Recording offset' });
+  await page.waitForFunction(() => Number(document.querySelector('[data-section=offset]')?.value) >= 125);
+  const measuredMs = Number(await offsetControl.inputValue());
+  assert.ok(measuredMs < 255);
+  await host.getByRole('button', { name: 'Listen to alignment' }).click();
+  await host.getByRole('button', { name: 'Listen to alignment' }).and(host.locator('button:enabled')).waitFor();
+  // Typing an offset commits immediately without needing Tab (macOS WebKit fix)
+  await offsetControl.fill('183');
+  assert.equal(await page.evaluate(() => spRecordingOffset()), .183);
+  await offsetControl.fill(String(measuredMs));
+  assert.equal(await page.locator('[data-section="record"]').isDisabled(), false);
+
   await page.locator('[data-section="record"]').click();
   await page.locator('.sp-recmenu').waitFor();
   await page.evaluate(() => {
@@ -71,17 +124,17 @@ try {
   });
   await page.locator('[data-sp="recgo"][data-hp="0"]').click();
   await page.waitForFunction(() => SP_VREC.on && SP_VREC.c.currentTime > SP_VREC.T0 + .4);
-  await page.waitForFunction(() => document.querySelector('.ss-input.singing'));
-  await page.waitForFunction(() => {
-    const line = document.querySelector('.ss-pitch-trace polyline');
-    return line?.points.numberOfItems >= 6;
-  });
+  // Top mic meter and live pitch trace are removed
+  assert.equal(await page.locator('.ss-input, .ss-pitch-trace').count(), 0);
   await page.locator('[data-section="record"]').click();
   await page.waitForFunction(() => testCtl.vocalRecs[0].takes.length === 4 && !testCtl.vocalRecs[0].saving);
   assert.deepEqual(await page.evaluate(() => {
     const rec = testCtl.vocalRecs[0].takes.at(-1);
     return [rec.startMeasure, rec.endMeasure, Math.ceil(spTakeSpan(testCtl.sc, rec).end) - 1, rec.durationSec > .15, rec.audioBuffer.getChannelData(0).some(x => Math.abs(x) > .01)];
   }), [0, 1, 0, true, true]);
+  // Short redo take on mm. 1-2 still shows full mm. 1-2 span on timeline because older take covers m. 2
+  assert.match(await page.locator('.ss-clip').first().textContent(), /mm\. 1–2/);
+
   await page.locator('[data-sp="project"]').first().click();
   const download = page.waitForEvent('download');
   await page.locator('[data-section="save"]').click();
@@ -107,52 +160,13 @@ try {
     const ids = ctl.vocalRecs[0].takes.map(t => t.createdAt);
     return [ids.length, ids.includes(2)];
   }), [3, false]);
-  const host = page.locator('.sp-root').first();
-  const knownSync = await page.evaluate(() => {
-    const rate = 48000, actual = .154, clicks = [.45, 1.28, 2.16];
-    const raw = new Float32Array(rate * 3);
-    for (const click of clicks) {
-      const j = Math.round((click + actual) * rate);
-      for (let i = 0; i < .022 * rate; i++) {
-        raw[j + i] = .2 * Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate) * Math.exp(-i / 400);
-      }
-    }
-    const marks = Array.from({ length: 120 }, (_, i) => {
-      const end = (i + 1) * 1024;
-      return [end, end / rate + Math.sin(i) * .004];
-    });
-    const measured = spMeasureRecordingOffset(raw, marks, rate, clicks);
-    const aligned = spAlignVocal(raw, marks, rate, .35, 2.4, measured);
-    const firstAttack = aligned.findIndex(v => Math.abs(v) > .08) / rate;
-    const silent = spMeasureRecordingOffset(new Float32Array(raw.length), marks, rate, clicks);
-    const hum = Float32Array.from(raw, (_, i) => .1 * Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate));
-    const continuous = spMeasureRecordingOffset(hum, marks, rate, clicks);
-    return { measured, firstAttack, silent, continuous };
-  });
-  assert.ok(Math.abs(knownSync.measured - .154) < .012, JSON.stringify(knownSync));
-  assert.ok(Math.abs(knownSync.firstAttack - .1) < .012, JSON.stringify(knownSync));
-  assert.equal(knownSync.silent, null);
-  assert.equal(knownSync.continuous, null);
-  await host.locator('.ss-sync summary').click();
+  // Verify aligned recording with 140ms delay and playhead staying inside measure 1 during capture tail
   await page.evaluate(() => {
     const c = ac(), output = c.createMediaStreamDestination(), delay = c.createDelay();
     delay.delayTime.value = .14;
     musicOut(c).connect(delay).connect(output);
     window.grMic = async () => ({ stream: output.stream, ready: true, c });
   });
-  await host.getByRole('button', { name: 'Calibrate with clicks' }).click();
-  const offsetControl = host.getByRole('spinbutton', { name: 'Recording offset' });
-  await page.waitForFunction(() => Number(document.querySelector('[data-section=offset]')?.value) >= 125);
-  const measuredMs = Number(await offsetControl.inputValue());
-  assert.ok(measuredMs < 255);
-  await host.getByRole('button', { name: 'Listen to alignment' }).click();
-  await host.getByRole('button', { name: 'Listen to alignment' }).and(host.locator('button:enabled')).waitFor();
-  await offsetControl.fill('183');
-  await offsetControl.press('Tab');
-  assert.equal(await page.evaluate(() => spRecordingOffset()), .183);
-  await offsetControl.fill(String(measuredMs));
-  await offsetControl.press('Tab');
-  await host.locator('.ss-sync summary').click();
   await host.locator('.ss-ruler [data-a="0"]').click();
   await host.locator('[data-section="record"]').click();
   await host.locator('[data-sp="recgo"][data-hp="0"]').click();
@@ -161,9 +175,15 @@ try {
     const { c, T0, endT, ctl } = SP_VREC;
     const original = ctl.drawPlayhead;
     window.tailFrames = [];
-    ctl.drawPlayhead = (time, inCount) => {
-      if (SP_VREC.on && spHeardTime(c) >= endT) window.tailFrames.push(time - endT);
-      original(time, inCount);
+    window.tailXs = [];
+    ctl.drawPlayhead = (time, inCount, rangeEnd) => {
+      original(time, inCount, rangeEnd);
+      if (SP_VREC.on && spHeardTime(c) >= endT) {
+        window.tailFrames.push(time - endT);
+        const ph = ctl.root.querySelector('.sp-ph');
+        const m = ph?.style.transform.match(/translate\(([^p]+)px/);
+        if (m) window.tailXs.push(Number(m[1]));
+      }
     };
     const tone = c.createOscillator(), gain = c.createGain();
     gain.gain.value = .2;
@@ -176,10 +196,25 @@ try {
     const ctl = document.querySelector('.sp-root').__spCtl;
     const take = ctl.vocalRecs[0].takes.at(-1);
     const attack = take.audioBuffer.getChannelData(0).findIndex(v => Math.abs(v) > .06) / take.sampleRate;
-    return { attack, tailFrames };
+    const m0End = ctl.beatX(ctl.sc.perf[0].start + ctl.sc.perf[0].len, ctl.sc.perf[0].start + ctl.sc.perf[0].len).r;
+    return { attack, tailFrames, tailXs, maxAllowedX: m0End.x + m0End.w };
   });
   assert.ok(Math.abs(recorded.attack - .22) < .045, JSON.stringify(recorded));
   assert.ok(recorded.tailFrames.length > 1 && recorded.tailFrames.every(t => t < 0 && t > -.001), JSON.stringify(recorded));
+  assert.ok(recorded.tailXs.length > 1 && recorded.tailXs.every(x => x <= recorded.maxAllowedX), JSON.stringify(recorded));
+  // Deleting all takes clears "Saved on this device" and resets part source to midi
+  const afterClear = await page.evaluate(async () => {
+    const ctl = document.querySelector('.sp-root').__spCtl;
+    const key = spVocalKey(ctl, 0);
+    while (ctl.vocalRecs[0]?.takes?.length) {
+      const takes = ctl.vocalRecs[0].takes.slice();
+      const [removed] = takes.splice(0, 1);
+      spSetTakes(ctl, 0, takes, removed.createdAt);
+      await SP_VOCAL_WRITES.get(key);
+    }
+    return [ctl.vocalRecs[0] === undefined, ctl.st.parts[0]?.source, ctl.root.querySelector('.sp-sections [role=status]')?.textContent];
+  });
+  assert.deepEqual(afterClear, [true, 'midi', '']);
   await page.evaluate(() => {
     // Extend the ruler with synthetic measures to exercise the same layout at song scale.
     const ctl = document.querySelector('.sp-root').__spCtl;

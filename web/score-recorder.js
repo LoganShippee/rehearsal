@@ -114,7 +114,12 @@ function spSetTakes(ctl, line, takes, removed) {
   const deleted = new Set(SP_VOCAL_MEM.get(key)?.deletedTakes);
   if (removed != null) deleted.add(removed);
   group.deletedTakes = [...deleted];
-  ctl.vocalRecs[line] = group;
+  if (group.takes.length) {
+    ctl.vocalRecs[line] = group;
+  } else {
+    delete ctl.vocalRecs[line];
+    if (ctl.st?.parts?.[line]) ctl.st.parts[line].source = 'midi';
+  }
   SP_VOCAL_MEM.set(key, group);
   group.saving = true;
   ctl.drawSections?.();
@@ -134,6 +139,11 @@ function spSetTakes(ctl, line, takes, removed) {
           rec.audioBuffer = spToAudioBuffer(ac(), samples, sampleRate);
         }
         Object.assign(group, spTakeGroup([...missing, ...takes.filter(t => !deleted.has(t.createdAt))], ctl.sc));
+        if (group.takes.length) ctl.vocalRecs[line] = group;
+        else {
+          delete ctl.vocalRecs[line];
+          if (ctl.st?.parts?.[line]) ctl.st.parts[line].source = 'midi';
+        }
       }
       store.put(spStoredTakes(group), key);
     };
@@ -267,18 +277,31 @@ function spStopVocalNodes(ctl) {
 }
 
 // ---------- Active Vocal Recording State
-const SP_VREC = { on: false, starting: false, ctl: null, lineIdx: -1, c: null, src: null, sp: null, mute: null, chunks: [], marks: [], n: 0, T0: 0, endT: 0, R: null, recordedBpm: 100, hadMetro: false };
+const SP_VREC = { on: false, starting: false, ctl: null, lineIdx: -1, c: null, src: null, sp: null, mute: null, fallbackStream: null, chunks: [], marks: [], n: 0, T0: 0, endT: 0, R: null, recordedBpm: 100, hadMetro: false };
+
+function spArmMicIdle(mic) {
+  if (mic && typeof GR !== 'undefined' && GR.mic === mic && typeof grMicClose === 'function') {
+    clearTimeout(mic.idle);
+    mic.idle = setTimeout(grMicClose, typeof GR_MIC_IDLE !== 'undefined' ? GR_MIC_IDLE : 120000);
+  }
+}
+
+async function spResumeAudio(c, host, ms = 1500) {
+  if (!c) return false;
+  if (c.state === 'running') return true;
+  await Promise.race([c.resume?.(host).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+  return c.state === 'running';
+}
 
 function spStopVocalRec(saveTake = true) {
   if (!SP_VREC.on) return;
-  const { ctl, lineIdx, c, chunks, marks, n, T0, endT, R, recordedBpm, hadMetro } = SP_VREC;
+  const { ctl, lineIdx, c, chunks, marks, n, T0, endT, R, recordedBpm, hadMetro, fallbackStream } = SP_VREC;
   SP_VREC.on = false;
+  if (SP_VREC.sp) SP_VREC.sp.onaudioprocess = null;
   try { SP_VREC.sp?.disconnect(); SP_VREC.src?.disconnect(); SP_VREC.mute?.disconnect(); } catch { }
-  SP_VREC.sp = null; SP_VREC.src = null; SP_VREC.mute = null;
-  if (typeof GR !== 'undefined' && GR.mic && typeof grMicClose === 'function') {
-    clearTimeout(GR.mic.idle);
-    GR.mic.idle = setTimeout(grMicClose, typeof GR_MIC_IDLE !== 'undefined' ? GR_MIC_IDLE : 120000);
-  }
+  SP_VREC.sp = null; SP_VREC.src = null; SP_VREC.mute = null; SP_VREC.fallbackStream = null;
+  if (fallbackStream) try { fallbackStream.getTracks().forEach(t => t.stop()); } catch { }
+  if (typeof GR !== 'undefined' && GR.mic) spArmMicIdle(GR.mic);
   if (SP_PLAY.ctl === ctl && ctl?.playing) {
     clearInterval(SP_PLAY.timer); SP_PLAY.timer = null; cancelAnimationFrame(SP_PLAY.raf);
     outKill(SP_PLAY.master);
@@ -350,31 +373,49 @@ async function spStartVocalRec(ctl, lineIdx) {
   const { sc, st } = ctl;
   if (!sc || !sc.lines[lineIdx]) return;
   if (ctl.vocalLoadError || ctl.loadingVocals) return toast('Reopen the score to load saved recordings before recording.');
+  if (spRecordingOffset() == null) {
+    ctl.openRecordingSync?.();
+    return toast('Sync audio first so your recording lines up with the score.');
+  }
   const key = spVocalKey(ctl, lineIdx);
   SP_VREC.starting = true;
-  let stream = null;
+  ctl.drawSections?.();
+  let stream = null, mic = null, usedGrMic = false, needsFreshCtx = typeof AC_NEEDS_RESET !== 'undefined' && AC_NEEDS_RESET;
+  const bail = () => {
+    SP_VREC.starting = false;
+    if (usedGrMic) spArmMicIdle(mic);
+    else if (stream) try { stream.getTracks().forEach(t => t.stop()); } catch { }
+    ctl.drawSections?.();
+  };
   try {
-    const c = ac();
-    await Promise.race([c.resume().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    let c = ac();
+    await spResumeAudio(c, ctl.root, 1500);
     await spPianoReady(sc.events.map(e => e.midi), ctl.root);
     if (typeof grMic === 'function') {
-      const m = await grMic();
-      stream = m.stream;
+      usedGrMic = true;
+      mic = await grMic();
+      stream = mic.stream;
+      const wasReady = !!mic.ready;
       if (typeof grMicReady === 'function') {
-        const ok = await grMicReady(m, null);
-        if (!ok) { SP_VREC.starting = false; return; }
+        const ok = await grMicReady(mic, null);
+        if (!ok) { bail(); return; }
       }
+      if (!wasReady) needsFreshCtx = true;
     } else {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     }
+    if (needsFreshCtx && typeof resetAudioEngine === 'function') {
+      c = resetAudioEngine(ctl.root);
+      await spResumeAudio(c, ctl.root, 1500);
+    }
   } catch (e) {
-    SP_VREC.starting = false;
+    bail();
     if (typeof grShowMicError === 'function') grShowMicError(ctl.host, e);
     else toast('Microphone not available: ' + (e.message || e));
     return;
   }
+  if (ctl.sc !== sc || !ctl.root.isConnected || spVocalKey(ctl, lineIdx) !== key) { bail(); return; }
   SP_VREC.starting = false;
-  if (ctl.sc !== sc || !ctl.root.isConnected || spVocalKey(ctl, lineIdx) !== key) return;
   const c = ac();
   if (typeof srKeepAwake === 'function') srKeepAwake(c);
   const capture = spVocalCapture(c, stream, (d, time) => {
@@ -389,12 +430,12 @@ async function spStartVocalRec(ctl, lineIdx) {
   R.lastMeasure = R.section ? Math.max(st.loop.a, st.loop.b) : sc.measures.length - 1;
   const recordedBpm = spBpmAt(sc, R.a) * ((Number(st.tempo) || 100) / 100);
   Object.assign(SP_VREC, capture, {
-    on: true, ctl, lineIdx, c,
+    on: true, ctl, lineIdx, c, fallbackStream: usedGrMic ? null : stream,
     offset: spRecordingOffset() ?? spEstimatedRecordingOffset(c, stream),
     chunks: [], marks: [], n: 0, T0: 0, endT: 0, R, recordedBpm, hadMetro: !!(st.recHeadphones && st.recMetro),
   });
   ctl.refreshVoicesUI?.();
-  ctl.showRecordingInput?.();
+  ctl.drawSections?.();
   spPlay(ctl, {
     range: R, recordingLine: lineIdx,
     forceCountIn: Math.max(1, Number(st.countIn) || 1),
@@ -404,19 +445,28 @@ async function spStartVocalRec(ctl, lineIdx) {
 
 const SP_OFFSET_KEY = 'rehearsal-score-recording-offset-ms';
 let SP_SYNC_BUSY = false;
+let SP_SYNC_ABORT = null;
+function spAbortRecordingSync() { try { SP_SYNC_ABORT?.(); } catch { } }
 
 function spRecordingOffset() {
-  const value = localStorage.getItem(SP_OFFSET_KEY);
-  return value == null ? null : Number(value) / 1000;
+  try {
+    const raw = localStorage.getItem(SP_OFFSET_KEY);
+    if (raw == null || raw.trim() === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n / 1000 : null;
+  } catch { return null; }
 }
 
 function spSetRecordingOffset(ms) {
-  if (ms === '') localStorage.removeItem(SP_OFFSET_KEY);
-  else if (Number.isFinite(Number(ms))) localStorage.setItem(SP_OFFSET_KEY, String(Math.round(Math.max(-120, Math.min(650, Number(ms))))));
+  try {
+    const raw = String(ms ?? '').trim();
+    if (raw === '') localStorage.removeItem(SP_OFFSET_KEY);
+    else if (Number.isFinite(Number(raw))) localStorage.setItem(SP_OFFSET_KEY, String(Math.round(Math.max(-120, Math.min(650, Number(raw))))));
+  } catch { }
 }
 
 function spEstimatedRecordingOffset(c, stream) {
-  const input = stream.getAudioTracks()[0]?.getSettings?.().latency || 0;
+  const input = stream?.getAudioTracks?.()?.[0]?.getSettings?.().latency || 0;
   const output = (c.outputLatency || 0) + (c.baseLatency || 0);
   return Math.min(.65, Math.max(0, input + output + 1024 / c.sampleRate));
 }
@@ -440,25 +490,36 @@ function spCapturedSamples(chunks, size) {
   return raw;
 }
 
-// Fit the sample clock against callback times, averaging callback jitter.
-// Calibration and recording use the same block size and timestamp reference.
+// Anchor sample indices against audio callback times using the median offset of
+// clean contiguous callbacks so mid-recording dropouts cannot shift start alignment.
 function spCaptureClock(marks, rate) {
-  const first = marks[0];
-  if (!first) return time => time * rate;
-  const count = marks.length;
-  let timeSum = 0, sampleSum = 0, timeSq = 0, cross = 0;
-  for (const [sample, time] of marks) {
-    const x = time - first[1], y = sample - first[0];
-    timeSum += x;
-    sampleSum += y;
-    timeSq += x * x;
-    cross += x * y;
+  if (!marks || !marks.length) return time => time * rate;
+  const blockSamples = marks.length > 1 ? Math.max(256, marks[1][0] - marks[0][0]) : 1024;
+  const blockDur = blockSamples / rate;
+  const runs = [[marks[0]]];
+  for (let i = 1; i < marks.length; i++) {
+    const prev = marks[i - 1], cur = marks[i];
+    const dt = cur[1] - prev[1], ds = cur[0] - prev[0];
+    if (dt > blockDur * 1.65 || dt < 0 || ds > blockSamples * 1.5) runs.push([cur]);
+    else runs[runs.length - 1].push(cur);
   }
-  const variance = count * timeSq - timeSum * timeSum;
-  const fitted = variance > 1e-8 ? (count * cross - timeSum * sampleSum) / variance : rate;
-  const slope = Math.abs(fitted / rate - 1) < .02 ? fitted : rate;
-  const intercept = first[0] + (sampleSum - slope * timeSum) / count;
-  return t => intercept + slope * (t - first[1]);
+  const medianOffset = run => {
+    const vals = run.map(([s, t]) => s - rate * t).sort((a, b) => a - b);
+    return vals[vals.length >> 1];
+  };
+  const anchors = runs.map(run => ({
+    start: run[0][1],
+    end: run[run.length - 1][1],
+    base: medianOffset(run),
+  }));
+  return t => {
+    let best = anchors[0], bestDist = Infinity;
+    for (const a of anchors) {
+      const d = t < a.start ? a.start - t : t > a.end ? t - a.end : 0;
+      if (d < bestDist) { bestDist = d; best = a; if (d === 0) break; }
+    }
+    return best.base + rate * t;
+  };
 }
 
 function spAlignVocal(raw, marks, rate, start, end, offset) {
@@ -482,16 +543,18 @@ function spSyncClick(c, dest, at) {
   tone.connect(gain).connect(dest);
   tone.start(at);
   tone.stop(at + .025);
+  return { tone, gain };
 }
 
-// Find the first matching burst at each scheduled click. Require agreement across
-// all three clicks so speech and room noise don't become a saved offset.
+// Find each click's onset independently above its local noise floor, then require
+// agreement across all three clicks so speech, room noise, or steady hum are rejected.
 function spMeasureRecordingOffset(samples, marks, rate, clicks) {
   const sampleAt = spCaptureClock(marks, rate);
   const window = Math.round(rate * .005), step = Math.round(rate * .002);
   const sine = Float32Array.from({ length: window }, (_, i) => Math.sin(2 * Math.PI * SP_SYNC_PITCH * i / rate));
   const cosine = Float32Array.from({ length: window }, (_, i) => Math.cos(2 * Math.PI * SP_SYNC_PITCH * i / rate));
-  const traces = clicks.map(click => {
+  const onsets = [];
+  for (const click of clicks) {
     const trace = [], center = Math.round(sampleAt(click));
     for (let j = -Math.floor(.12 * rate / step); j <= Math.floor(.65 * rate / step); j++) {
       const start = center + j * step;
@@ -503,52 +566,93 @@ function spMeasureRecordingOffset(samples, marks, rate, clicks) {
         energy += value * value;
       }
       const power = 2 * (re * re + im * im) / (window * window);
-      trace.push({ offset: j * step / rate, power: power > .55 * energy / window ? power : 0 });
+      trace.push({ offset: (j * step + window * .5) / rate, power: power > .2 * energy / window ? power : 0 });
     }
-    return trace;
-  });
-  const thresholds = traces.map(trace => {
     const powers = trace.map(p => p.power).sort((a, b) => a - b);
     const peak = powers.at(-1), background = powers[Math.floor(powers.length / 2)];
-    return peak >= Math.max(1e-6, 8 * background) ? peak * .32 : Infinity;
-  });
-  if (thresholds.some(t => t === Infinity)) return null;
-  for (let i = 0; i < traces[0].length; i++) {
-    const matched = traces.every((trace, k) =>
-      trace.slice(Math.max(0, i - 3), i + 4).some(p => p.power >= thresholds[k]));
-    if (matched) return Math.round(1000 * traces[0][i].offset) / 1000;
+    if (!(peak >= Math.max(1e-6, 8 * background))) return null;
+    const thresh = peak * .32;
+    if (trace[0].power >= thresh) return null;
+    const hit = trace.find(p => p.power >= thresh);
+    if (!hit) return null;
+    onsets.push(hit.offset);
   }
-  return null;
+  onsets.sort((a, b) => a - b);
+  if (onsets.at(-1) - onsets[0] > .012) return null;
+  return Math.round(1000 * onsets[onsets.length >> 1]) / 1000;
 }
 
-async function spCalibrateRecording() {
-  if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting || (typeof GR !== 'undefined' && (GR.on || GR.starting))) return null;
+async function spCalibrateRecording(onPhase) {
+  if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting || (typeof GR !== 'undefined' && (GR.on || GR.starting))) return { reason: 'busy' };
   SP_SYNC_BUSY = true;
   if (SP_PLAY.ctl) spStop();
-  let capture, mic;
+  if (typeof spHoldStop === 'function') spHoldStop();
+  if (typeof grStopListen === 'function') grStopListen();
+  let capture, mic, fallbackStream, aborted = false, timer = 0;
+  const clickNodes = [];
+  let finishWait = null;
+  const abort = () => {
+    aborted = true;
+    clearTimeout(timer);
+    for (const n of clickNodes) {
+      try { n.tone.stop(); } catch { }
+      try { n.tone.disconnect(); n.gain.disconnect(); } catch { }
+    }
+    finishWait?.();
+  };
+  SP_SYNC_ABORT = abort;
   try {
-    const c = ac();
-    await c.resume();
-    mic = await grMic();
-    if (!await grMicReady(mic, null)) return null;
+    let needsFreshCtx = typeof AC_NEEDS_RESET !== 'undefined' && AC_NEEDS_RESET;
+    let c = ac();
+    if (!await spResumeAudio(c, null, 1500)) return { reason: 'audio' };
+    if (aborted) return { aborted: true };
+    onPhase?.('mic');
+    let stream;
+    if (typeof grMic === 'function') {
+      mic = await grMic();
+      stream = mic.stream;
+      const wasReady = !!mic.ready;
+      if (typeof grMicReady === 'function') {
+        if (!await grMicReady(mic, null)) return { reason: 'mic-timeout' };
+      }
+      if (!wasReady) needsFreshCtx = true;
+    } else {
+      stream = fallbackStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    }
+    if (aborted) return { aborted: true };
+    if (needsFreshCtx && typeof resetAudioEngine === 'function') {
+      c = resetAudioEngine();
+      if (!await spResumeAudio(c, null, 1500)) return { reason: 'audio' };
+    }
+    if (aborted) return { aborted: true };
+    onPhase?.('clicks');
     const chunks = [], marks = [];
     let size = 0;
-    capture = spVocalCapture(c, mic.stream, (data, time) => {
+    capture = spVocalCapture(c, stream, (data, time) => {
       chunks.push(new Float32Array(data));
       size += data.length;
       marks.push([size, time]);
     });
     const t0 = c.currentTime + .45, clicks = [t0, t0 + .83, t0 + 1.71];
-    for (const at of clicks) spSyncClick(c, musicOut(c), at);
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    for (const at of clicks) clickNodes.push(spSyncClick(c, musicOut(c), at));
+    await new Promise(resolve => {
+      finishWait = resolve;
+      timer = setTimeout(resolve, 3000);
+    });
+    if (aborted) return { aborted: true };
     const rate = c.sampleRate, samples = spCapturedSamples(chunks, size);
     const offset = spMeasureRecordingOffset(samples, marks, rate, clicks);
-    return { samples, marks, rate, clicks, offset };
+    const autoOffset = spEstimatedRecordingOffset(c, stream);
+    return { samples, marks, rate, clicks, offset, autoOffset, reason: offset == null ? 'no-clicks' : null };
   } finally {
-    capture?.src.disconnect();
-    capture?.sp.disconnect();
-    capture?.mute.disconnect();
-    if (mic && GR.mic === mic) mic.idle = setTimeout(grMicClose, GR_MIC_IDLE);
+    clearTimeout(timer);
+    if (SP_SYNC_ABORT === abort) SP_SYNC_ABORT = null;
+    if (capture?.sp) capture.sp.onaudioprocess = null;
+    try { capture?.src?.disconnect(); } catch { }
+    try { capture?.sp?.disconnect(); } catch { }
+    try { capture?.mute?.disconnect(); } catch { }
+    if (fallbackStream) try { fallbackStream.getTracks().forEach(t => t.stop()); } catch { }
+    spArmMicIdle(mic);
     SP_SYNC_BUSY = false;
   }
 }
@@ -556,26 +660,45 @@ async function spCalibrateRecording() {
 async function spPreviewRecordingSync(probe) {
   if (SP_SYNC_BUSY || SP_VREC.on || SP_VREC.starting) return;
   SP_SYNC_BUSY = true;
+  if (typeof spHoldStop === 'function') spHoldStop();
+  if (typeof grStopListen === 'function') grStopListen();
+  let source = null, timer = 0, finishWait = null;
+  const clickNodes = [];
+  const abort = () => {
+    clearTimeout(timer);
+    try { source?.stop(); } catch { }
+    try { source?.disconnect(); } catch { }
+    for (const n of clickNodes) {
+      try { n.tone.stop(); } catch { }
+      try { n.tone.disconnect(); n.gain.disconnect(); } catch { }
+    }
+    finishWait?.();
+  };
+  SP_SYNC_ABORT = abort;
   try {
-    const c = ac();
-    await c.resume();
+    const c = (typeof AC_NEEDS_RESET !== 'undefined' && AC_NEEDS_RESET && typeof resetAudioEngine === 'function') ? resetAudioEngine() : ac();
+    if (!await spResumeAudio(c, null, 1500)) throw new Error('Audio did not start');
     const on = c.currentTime + .2, reference = probe.clicks[0] - .12;
+    const activeOffset = spRecordingOffset() ?? probe.autoOffset ?? probe.offset;
     const samples = spAlignVocal(probe.samples, probe.marks, probe.rate, reference,
-      probe.clicks.at(-1) + .12, spRecordingOffset() ?? probe.offset);
+      probe.clicks.at(-1) + .12, activeOffset);
     if (!samples.length) return;
-    const source = c.createBufferSource();
+    source = c.createBufferSource();
     source.buffer = spToAudioBuffer(c, samples, probe.rate);
     source.connect(musicOut(c));
     const ended = new Promise(resolve => {
+      finishWait = resolve;
       source.onended = resolve;
       // A suspended audio context may delay ended until playback resumes.
-      setTimeout(resolve, 3000);
+      timer = setTimeout(resolve, 3000);
     });
     source.start(on);
-    for (const click of probe.clicks) spSyncClick(c, musicOut(c), on + click - reference);
+    for (const click of probe.clicks) clickNodes.push(spSyncClick(c, musicOut(c), on + click - reference));
     await ended;
-    source.disconnect();
   } finally {
+    clearTimeout(timer);
+    if (SP_SYNC_ABORT === abort) SP_SYNC_ABORT = null;
+    try { source?.disconnect(); } catch { }
     SP_SYNC_BUSY = false;
   }
 }
